@@ -209,7 +209,8 @@ var stagedT0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 //	#32 t-s2        0.60 s-2 at 4:00, its successor 0.40 s-2b at 6:00
 //	#33 t-s3        0.70 s-3 at 26:00, its screening 0.05 none at 25:50
 //	#35 t-s5        0.10 s-5 at 1:30
-//	the chat        0.30 none at 3:30, a check-in no account counts
+//	the chat        0.30 none at 3:30, a call that names no card, which no
+//	                account counts
 //
 // and case steps: 0.09 on a case of #31 at 4:00, 0.06 on a case of the
 // plan at 27:00, 0.50 on a case of the chat.
@@ -298,17 +299,59 @@ func TestThePlanCardShowsItsAccountByStage(t *testing.T) {
 	stagedPlan(t, r)
 	ck, _ := r.loggedIn(t)
 	body := drawer(t, r, ck, "t-sp", "overview")
-	row := func(name, eur, sessions, filed, done, cases string) string {
-		return `<tr><th scope="row">` + name + `</th><td class="num">` + eur + `</td><td class="num">` + sessions + `</td><td class="num">` +
-			filed + `</td><td class="num">` + done + `</td><td class="num">` + cases + `</td></tr>`
-	}
-	want := row("1. The board and its API", "3.29", "7", "3", "2", "0.09") + row("2. Polish the toolbar", "1.23", "3", "2", "0", "0.06") +
-		row("3. Share a board", "0.00", "0", "0", "0", "0.00") + row("Total", "4.52", "10", "5", "2", "0.15")
+	want := accountTableRow("1. The board and its API", "3.29", "7", "3", "2", "0.09", "0.00") + accountTableRow("2. Polish the toolbar", "1.23", "3", "2", "0", "0.06", "0.00") +
+		accountTableRow("3. Share a board", "0.00", "0", "0", "0", "0.00", "0.00") + accountTableRow("Total", "4.52", "10", "5", "2", "0.15", "0.00")
 	if !strings.Contains(body, `<tbody>`+want+`</tbody>`) {
 		t.Errorf("the plan card's account lacks\n%s\nin\n%s", want, body)
 	}
-	if note := `<p class="meta">EUR includes the cost of cases. Not counted: check-ins and chat turns outside a case, as their calls name no card.</p>`; !strings.Contains(body, note) {
+	if note := `<p class="meta">EUR includes the cost of cases and of check-ins. Not counted: the card editor's briefs and chat turns outside a case.</p>`; !strings.Contains(body, note) {
 		t.Errorf("the plan card's account lacks its note %s", note)
+	}
+}
+
+// accountTableRow is a row of the plan card's account table.
+func accountTableRow(name, eur, sessions, filed, done, cases, checkins string) string {
+	return `<tr><th scope="row">` + name + `</th><td class="num">` + eur + `</td><td class="num">` + sessions + `</td><td class="num">` +
+		filed + `</td><td class="num">` + done + `</td><td class="num">` + cases + `</td><td class="num">` + checkins + `</td></tr>`
+}
+
+// The plan's account counts the check-ins of its cards, which the
+// project's chat pays and whose rows name the card, as a part of their
+// stage's EUR. Over stagedPlan: a check-in of #31 at 3:30 for 0.12 makes
+// core 3.29 + 0.12 = 3.41 with 0.12 on check-ins; one of #33 at 26:10 for
+// 0.08 and one of the plan's own card at 25:10 for 0.05 make polish 1.23 +
+// 0.08 + 0.05 = 1.36 with 0.13 on check-ins. #31's rung 1 check-in of
+// 0.04 counts through its case's step alone, and #33's brief of 0.03 is no
+// check-in. The total: 3.41 + 1.36 = 4.77, 0.15 on cases, 0.12 + 0.13 =
+// 0.25 on check-ins; the sessions stay 7, 3 and 10.
+func TestAPlansAccountCountsTheCheckinsOfItsCards(t *testing.T) {
+	r := newRig(t)
+	stagedPlan(t, r)
+	chat, err := r.pg.EnsureChatTask(context.Background(), "ai-software-factory-code", "sf/code", 100, stagedT0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []struct {
+		card, ref string
+		at        time.Duration
+		eur       float64
+		caseID    int64
+	}{
+		{"t-s1", "checkin/big", 3*time.Hour + 30*time.Minute, 0.12, 0},
+		{"t-s3", "checkin/big", 26*time.Hour + 10*time.Minute, 0.08, 0},
+		{"t-sp", "checkin/big", 25*time.Hour + 10*time.Minute, 0.05, 0},
+		{"t-s1", "checkin/big", 4 * time.Hour, 0.04, 7},
+		{"t-s3", "brief/big", 26 * time.Hour, 0.03, 0},
+	} {
+		r.sql(t, `INSERT INTO ledger (task_id, day, kind, ref, eur, created_at, card, case_id) VALUES ($1, ($2::timestamptz AT TIME ZONE 'UTC')::date, 'model', $3, $4, $2, $5, $6)`,
+			nil, chat.ID, stagedT0.Add(l.at), l.ref, l.eur, l.card, l.caseID)
+	}
+	ck, _ := r.loggedIn(t)
+	body := drawer(t, r, ck, "t-sp", "overview")
+	want := accountTableRow("1. The board and its API", "3.41", "7", "3", "2", "0.09", "0.12") + accountTableRow("2. Polish the toolbar", "1.36", "3", "2", "0", "0.06", "0.13") +
+		accountTableRow("3. Share a board", "0.00", "0", "0", "0", "0.00", "0.00") + accountTableRow("Total", "4.77", "10", "5", "2", "0.15", "0.25")
+	if !strings.Contains(body, `<tbody>`+want+`</tbody>`) {
+		t.Errorf("the plan card's account lacks\n%s\nin\n%s", want, body)
 	}
 }
 

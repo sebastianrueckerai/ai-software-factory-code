@@ -135,7 +135,7 @@ func TestTheDropOfAnAskKeepsAnExtraPromiseAGateFoundMet(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: "sebastian", Rung: 3, Res: cases.Resolution{Action: cases.ActDropPromise}})
-	want := fmt.Sprintf("Took 1 extra promise off plan #%d: no test of them runs at the gate. A criteria gate found holdout-2 met already, so the plan keeps it.", plan.IssueNumber)
+	want := fmt.Sprintf("Took 1 extra promise off plan #%d: no test of it runs at the gate. A criteria gate found the extra promise \"Every key turn lands in the log\" met already, so the plan keeps it.", plan.IssueNumber)
 	if err != nil || len(res.Did) != 1 || res.Did[0].Result != want {
 		t.Fatalf("the drop = %+v, %v; want %q", res.Did, err, want)
 	}

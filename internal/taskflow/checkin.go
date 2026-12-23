@@ -232,14 +232,14 @@ func RepeatAsk(prev, mark activityio.CheckinStopMark) cases.Stop {
 	same := prev.RaisedSessions == mark.RaisedSessions
 	sha := textutil.ShortSHA(mark.Tip)
 	kind := sessionfacts.CheckSpend
-	if checkinFailedKind(mark.Kind) {
+	if sessionfacts.CheckinFailedKind(mark.Kind) {
 		kind = mark.Kind
 	}
 	label := "check-in: " + kind + ": "
 	switch {
 	case prev.Granted:
 		return checkinCase(kind, false, label+fmt.Sprintf("The restart produced no new commit — the head is still %s. What should the agent do?", sha))
-	case same && !checkinFailedKind(mark.Kind):
+	case same && !sessionfacts.CheckinFailedKind(mark.Kind):
 		return checkinCase(kind, true, label+fmt.Sprintf("%s: the head %s and the card's limits are unchanged since the last stop. Give the card more room, overrule the review, end the card, or leave it waiting.", DeadlockAskMark, sha))
 	}
 	return cases.Stop{}
@@ -269,7 +269,7 @@ func CheckinReason(kind, reason string, cap time.Duration, findings []sessionfac
 func checkinCase(kind string, deadlock bool, reason string) cases.Stop {
 	s := cases.Stop{Reason: reason, Kind: casekinds.CaseCheckinHuman, Facts: map[string]any{"reason_kind": kind}}
 	switch {
-	case checkinFailedKind(kind):
+	case sessionfacts.CheckinFailedKind(kind):
 		s.Kind = casekinds.CaseCheckinFailed
 	case deadlock:
 		s.Kind, s.Facts = casekinds.CaseFindingsRepeated, nil
@@ -279,11 +279,6 @@ func checkinCase(kind string, deadlock bool, reason string) cases.Stop {
 		s.Kind = casekinds.CasePolicyClass
 	}
 	return s
-}
-
-// checkinFailedKind says kind is a check-in that failed.
-func checkinFailedKind(kind string) bool {
-	return kind == sessionfacts.CheckTimeCap || kind == sessionfacts.CheckCallCap || kind == sessionfacts.CheckUnreadable
 }
 
 // stopFamily is the kind the repeat guard compares: a stop recorded before

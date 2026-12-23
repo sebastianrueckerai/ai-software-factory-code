@@ -124,7 +124,7 @@ func answerSystem(f ScreenMarkers) (string, error) {
 }
 
 // trackFacts is the track step's facts: the direct track's line bound,
-// lines, and the question that closes them.
+// lines. Its paragraph asks the question.
 func trackFacts(lines int) (string, error) {
-	return lineBoundFact(lines) + " Which track fits the whole change the card in `state` needs?", nil
+	return lineBoundFact("The direct track's", lines), nil
 }

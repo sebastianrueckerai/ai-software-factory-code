@@ -79,7 +79,7 @@ func answerOf(name string) (answerType, bool) {
 //
 //	json:"name,omitempty"  the property name, and optional
 //	desc:"..."             the property's description
-//	line:"title"           the description, a card line of writingguide: title, why, summary or brief
+//	line:"title"           the description, a card line of writingguide: title, why, summary, brief or rung
 //	enum:"a,b"             a closed string set
 //	max:"limit"            string: maxLength, slice: maxItems, the registered limit's value
 //	accept:"limit"         string with max: the most characters Check passes as it is, in
@@ -192,7 +192,7 @@ func fieldSchema(f reflect.StructField, where, path string, accept map[string]in
 
 // cardLines are the card lines a line tag names.
 var cardLines = map[string]string{"title": writingguide.TitleLine, "why": writingguide.WhyLine,
-	"summary": writingguide.SummaryLine, "brief": writingguide.CardBriefLine}
+	"summary": writingguide.SummaryLine, "brief": writingguide.CardBriefLine, "rung": writingguide.RungLine}
 
 // valueSchema is the schema of a value of type t at path; where names it in a panic.
 func valueSchema(t reflect.Type, where, path string, accept map[string]int) map[string]any {

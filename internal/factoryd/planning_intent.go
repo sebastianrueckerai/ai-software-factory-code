@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -45,20 +47,48 @@ func AddIntent(ctx context.Context, store IntentStore, t kernel.Task, e plans.In
 }
 
 // AnswerIntent is answer q to a question of revision as the intent holds
-// it: the question and the reply, a confirmation by its revision alone,
-// whose text is the plan's own.
+// it: a change kept or undone by the change's lines (keptLines), with
+// the words a confirm that keeps it carries, a confirmation by its
+// revision alone, whose text is the plan's own, and any other question by
+// its words and the reply.
 func AnswerIntent(revision int, q plans.PlanQuestion) string {
-	if q.Kind == plans.QuestionConfirmation {
+	change := keptLines(q.Change)
+	switch {
+	case q.AsksIntent() && q.AsFiled() && q.Kind == plans.QuestionConfirmation && q.Answer != "":
+		return fmt.Sprintf("Kept the change of revision %d (%s): %s", revision, change, q.Answer)
+	case q.AsksIntent() && q.AsFiled():
+		return fmt.Sprintf("Kept the change of revision %d: %s.", revision, change)
+	case q.Kind == plans.QuestionIntent && q.Answer == plans.IntentUndo:
+		return fmt.Sprintf("Undid the change of revision %d: %s.", revision, change)
+	case q.Kind == plans.QuestionIntent:
+		return fmt.Sprintf("On the change of revision %d (%s): %s", revision, change, q.Reply())
+	case q.Kind == plans.QuestionConfirmation:
 		return fmt.Sprintf("Confirmation of revision %d: %s", revision, q.Reply())
 	}
 	return q.Text + ": " + q.Reply()
 }
 
+// keptLines are change lines as the intent keeps them, joined by "; ":
+// without the planner's reasons of a drop or a removal, which are no
+// human's words.
+func keptLines(change []string) string {
+	out := make([]string, len(change))
+	for i, line := range change {
+		out[i] = line
+		for _, op := range []string{" dropped: ", " removed: "} {
+			if head, _, ok := strings.Cut(line, op); ok {
+				out[i] = head + strings.TrimSuffix(op, ": ")
+			}
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
 // answerLine is answered question q as the planner reads it: its words and
-// the reply, and an intent question's change lines.
+// the reply, and the change lines of one that asks to keep the change.
 func answerLine(q plans.PlanQuestion) string {
 	line := q.Text + ": " + q.Reply()
-	if q.Kind == plans.QuestionIntent && len(q.Change) > 0 {
+	if q.AsksIntent() {
 		line += ". The change: " + strings.Join(q.Change, "; ") + "."
 	}
 	return line
@@ -144,7 +174,8 @@ func stageDelta(prev, next []plans.Stage, why map[string]string) []string {
 }
 
 // IntentInput is the state the intent check reads: the human's words, the
-// spec as the revision holds it, and what the revision changed.
+// spec as the revision holds it, and what the revision changed, which the
+// check judges.
 type IntentInput struct {
 	Intent  []string   `json:"intent"`
 	SpecNow IntentSpec `json:"spec_now"`
@@ -190,18 +221,26 @@ func intentInput(intent []plans.IntentEntry, p plans.Plan, change []string) Inte
 	return in
 }
 
-// intentChoices are the intent check's labels with what each means.
-var intentChoices = []gateway.Choice{
-	{Name: policy.IntentInside, Means: "the plan does what the human asked, no less and no more"},
-	{Name: policy.IntentNarrows, Means: "the plan leaves out something the human asked for"},
-	{Name: policy.IntentWidens, Means: "the plan adds work the human did not ask for"},
-	{Name: policy.IntentContradicts, Means: "the plan goes against what the human asked"},
-}
+// intentChoices are the intent check's labels with what each means of
+// the change, read from the description of the answer's label, which the
+// review model reads below the bound: one source for both models.
+var intentChoices = func() []gateway.Choice {
+	f, _ := reflect.TypeFor[answers.IntentAnswer]().FieldByName("Label")
+	var out []gateway.Choice
+	for part := range strings.SplitSeq(f.Tag.Get("desc"), "; ") {
+		name, means, _ := strings.Cut(part, ": ")
+		out = append(out, gateway.Choice{Name: name, Means: means})
+	}
+	return out
+}()
 
 // IntentChecked is a revision's intent check: its label, who answered and
-// the line that says so, or why no label came.
+// the line that says so, or why no label came; the change it judged, and
+// Base, the revision the change is against (intentBase), 0 for none.
 type IntentChecked struct {
 	Label, By, Grounds, Failed string
+	Change                     []string
+	Base                       int
 }
 
 // IntentLabel is the intent check of plan t on in, on the plan card's
@@ -250,37 +289,40 @@ func (r *planning) intentChecked(ctx context.Context, id string, revision int) (
 
 // checkIntent is the intent check of revision n of plan t, p, when it
 // changes the spec of the revision before it that the check let stand
-// (intentBase), or is the first: due tells whether it is, and change are
-// its lines. It runs once a revision, when the revision is first
-// requested: its row read back on any later call, and a revision whose
-// questions were stored before it ran has none. The human's words the
-// plan holds join the intent first (gatherIntent); a plan with none has
-// nothing to compare and is not checked.
-func (r *planning) checkIntent(ctx context.Context, t kernel.Task, n int, p plans.Plan) (c IntentChecked, change []string, due bool, err error) {
-	prev, err := r.intentBase(ctx, t.ID, n)
+// (intentBase), or is the first: due tells whether it is, and c holds the
+// change's lines and its base. It runs once a revision, when the revision
+// is first requested: its row read back on any later call, and a revision
+// whose questions were stored before it ran has none. The human's words
+// the plan holds join the intent first (gatherIntent); a plan with none
+// has nothing to compare and is not checked.
+func (r *planning) checkIntent(ctx context.Context, t kernel.Task, n int, p plans.Plan) (c IntentChecked, due bool, err error) {
+	prev, base, err := r.intentBase(ctx, t.ID, n)
 	if err != nil {
-		return IntentChecked{}, nil, false, err
+		return IntentChecked{}, false, err
 	}
 	why, err := r.dropReasons(ctx, t.ID)
 	if err != nil {
-		return IntentChecked{}, nil, false, err
+		return IntentChecked{}, false, err
 	}
-	if change = specDelta(prev, p, why); len(change) == 0 {
-		return IntentChecked{}, nil, false, nil
+	change := specDelta(prev, p, why)
+	if len(change) == 0 {
+		return IntentChecked{}, false, nil
 	}
 	if c, ok, err := r.intentChecked(ctx, t.ID, n); err != nil || ok {
-		return c, change, ok, err
+		c.Change, c.Base = change, base
+		return c, ok, err
 	}
 	if asked, err := r.store.PlanQuestions(ctx, t.ID, n); err != nil || len(asked) > 0 {
-		return IntentChecked{}, nil, false, err
+		return IntentChecked{}, false, err
 	}
 	intent, err := r.gatherIntent(ctx, t)
 	if err != nil || len(intent) == 0 {
-		return IntentChecked{}, nil, false, err
+		return IntentChecked{}, false, err
 	}
 	if c, err = r.IntentLabel(ctx, t, intentInput(intent, p, change)); err != nil {
-		return IntentChecked{}, nil, false, err
+		return IntentChecked{}, false, err
 	}
+	c.Change, c.Base = change, base
 	detail := map[string]any{"revision": n}
 	if c.Failed != "" {
 		detail["failed"] = c.Failed
@@ -289,30 +331,48 @@ func (r *planning) checkIntent(ctx context.Context, t kernel.Task, n int, p plan
 	}
 	err = r.timeline.RecordFactRow(ctx, kernel.Event{Repository: t.Repository, TaskID: t.ID, IssueNumber: t.IssueNumber, Kind: kernel.EventIntentChecked,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail, IdentityKey: kernel.IdentityKey(kernel.EventIntentChecked, t.ID, strconv.Itoa(n))})
-	return c, change, true, err
+	return c, true, err
 }
 
 // intentBase is the newest revision of plan id before n that the intent
-// check let stand: one with no intent question, or whose intent question
-// a human answered Keep the change. A revision whose change a human undid,
-// answered in words or left open is passed over, so the next revision is
-// compared with the spec before that change. An empty plan when none is.
-func (r *planning) intentBase(ctx context.Context, id string, n int) (plans.Plan, error) {
+// check let stand, and its number: one with no question that asks to keep
+// its change (AsksIntent), or whose question a human answered so as to
+// keep it (Keep the change, Confirm the plan). A revision whose change a
+// human undid, answered in words, asked changes to or left open is passed
+// over, so the next revision is compared with the spec before that
+// change. An empty plan and 0 when none is.
+func (r *planning) intentBase(ctx context.Context, id string, n int) (plans.Plan, int, error) {
 	for m := n - 1; m >= 1; m-- {
 		qs, err := r.store.PlanQuestions(ctx, id, m)
 		if err != nil {
-			return plans.Plan{}, err
+			return plans.Plan{}, 0, err
 		}
-		if i := slices.IndexFunc(qs, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionIntent }); i >= 0 && !qs[i].AsFiled() {
+		if i := slices.IndexFunc(qs, plans.PlanQuestion.AsksIntent); i >= 0 && !qs[i].AsFiled() {
 			continue
 		}
 		p, _, err := r.planAt(ctx, id, m)
 		if err != nil || p == nil {
-			return plans.Plan{}, err
+			return plans.Plan{}, 0, err
 		}
-		return *p, nil
+		return *p, m, nil
 	}
-	return plans.Plan{}, nil
+	return plans.Plan{}, 0, nil
+}
+
+// undoneTo is the revision plan id's draft goes back to, and its plan,
+// when a human undid the change of n, its newest revision: the revision
+// intentBase names. 0 when no human undid it, or no revision stands
+// before it.
+func (r *planning) undoneTo(ctx context.Context, id string, n int) (int, *plans.Plan, error) {
+	qs, err := r.store.PlanQuestions(ctx, id, n)
+	if err != nil || !slices.ContainsFunc(qs, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionIntent && q.Answer == plans.IntentUndo }) {
+		return 0, nil, err
+	}
+	p, m, err := r.intentBase(ctx, id, n)
+	if err != nil || m == 0 {
+		return 0, nil, err
+	}
+	return m, &p, nil
 }
 
 // dropReasons are the reasons of plan id's newest drops of a stage or a
@@ -347,32 +407,43 @@ func (r *planning) gatherIntent(ctx context.Context, t kernel.Task) ([]plans.Int
 }
 
 // intentQuestion is the intent question of plan t on check c: whether the
-// plan keeps a change the check did not find inside what was asked.
-func intentQuestion(t kernel.Task, c IntentChecked, change []string) plans.PlanQuestion {
+// plan keeps a change the check did not find inside what was asked. Undo
+// is offered where a revision stands before the change to go back to.
+func intentQuestion(t kernel.Task, c IntentChecked) plans.PlanQuestion {
 	plan := "this plan"
 	if name := planName(t); name != "" {
 		plan = "plan \u201c" + name + "\u201d"
 	}
-	text := textutil.Capitalize(plan) + " " + c.Label + " what was asked. Keep the change?"
+	text := "The change to " + plan + " " + c.Label + " what was asked. Keep the change?"
 	grounds := c.Grounds
 	if c.Failed != "" {
-		text = "The check of " + plan + " against what was asked gave no answer. Keep the change?"
+		text = "The check of the change to " + plan + " against what was asked gave no answer. Keep the change?"
 		grounds = c.Failed
 	}
-	return plans.PlanQuestion{Text: text, Kind: plans.QuestionIntent, Intent: c.Label, Change: change, Grounds: grounds,
-		Choices: []string{plans.IntentKeep, plans.IntentUndo}, Recommended: plans.IntentKeep,
-		Changes: []string{"The change stays.", "The change is undone."}}
+	q := plans.PlanQuestion{Text: text, Kind: plans.QuestionIntent, Intent: c.Label, Change: c.Change, Grounds: grounds,
+		Choices: []string{plans.IntentKeep}, Recommended: plans.IntentKeep, Changes: []string{"The change stays."}}
+	if c.Base > 0 {
+		q.Choices = append(q.Choices, plans.IntentUndo)
+		q.Changes = append(q.Changes, fmt.Sprintf("The draft goes back to revision %d.", c.Base))
+	}
+	return q
 }
 
 // askIntent appends the intent question to revision n of plan t when check
-// c did not find it inside what was asked, with its question_asked row,
-// which carries the intent and the change for its face. A retry finds the
-// question stored and writes the row its identity keeps single.
-func (r *planning) askIntent(ctx context.Context, t kernel.Task, n int, c IntentChecked, change []string) error {
+// c did not find it inside what was asked and the revision asks no
+// confirmation, which carries the change in its place (AskConfirmation),
+// with its question_asked row, which carries the intent and the change for
+// its face. A retry finds the question stored and writes the row its
+// identity keeps single.
+func (r *planning) askIntent(ctx context.Context, t kernel.Task, n int, c IntentChecked) error {
 	if c.Label == policy.IntentInside {
 		return nil
 	}
-	q := intentQuestion(t, c, change)
+	asked, err := r.store.PlanQuestions(ctx, t.ID, n)
+	if err != nil || slices.ContainsFunc(asked, func(q plans.PlanQuestion) bool { return q.Kind == plans.QuestionConfirmation }) {
+		return err
+	}
+	q := intentQuestion(t, c)
 	q.Text = r.untrusted(t, q.Text)
 	idx, inserted, err := r.store.AppendPlanQuestion(ctx, t.ID, n, q)
 	if err != nil {
@@ -402,6 +473,25 @@ func (r *planning) askIntent(ctx context.Context, t kernel.Task, n int, c Intent
 // insideLine is the line a revision's comment and its confirmation's face
 // carry when the intent check found it inside what was asked.
 const insideLine = "Inside what was asked."
+
+// intentLine is the line a confirmation's face carries of its revision's
+// intent check of label on change: insideLine, or the change it asks to
+// keep, cut at a word to fit a story's line; "" for a revision the check
+// did not judge.
+func intentLine(label string, change []string) string {
+	const keep = " Confirm the plan keeps it."
+	switch {
+	case label == policy.IntentInside:
+		return insideLine
+	case len(change) == 0:
+		return ""
+	}
+	head := "The change " + label + " what was asked: "
+	if label == "" {
+		head = "The check of the change against what was asked gave no answer: "
+	}
+	return textutil.WordCut(head+strings.Join(change, "; ")+".", cardfaces.StoryMax-len(keep)) + keep
+}
 
 // inside tells whether the intent check found revision of plan id inside
 // what was asked.

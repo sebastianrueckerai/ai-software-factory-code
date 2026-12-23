@@ -836,7 +836,7 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	case closed:
 		return "", plans.ErrNoReplan(plan + " is closed: its criteria are met. File a new card or plan for the change.")
 	case !replannable && p.Status == "failed":
-		return "", plans.ErrNoReplan(plan + " failed before it filed its cards, so there is no plan to plan again: file it again as a new plan.")
+		return "", plans.ErrNoReplan(plan + " failed before it filed its cards, so there is nothing to replan. Retry on the plan's card starts its last step again; Close ends the plan.")
 	case !replannable:
 		return "", plans.ErrNoReplan(plan + " is " + p.Status + ": it has not filed its cards yet. Comment on its issue to change the plan.")
 	}

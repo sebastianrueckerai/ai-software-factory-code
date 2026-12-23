@@ -490,7 +490,7 @@ func ProverUnprovedReason(u activityio.Unproved) cases.Stop {
 	if u.Asked != nil {
 		return cases.Stop{Reason: u.Why + "\n\n" + proofs, Kind: casekinds.CaseAgentEscalate}
 	}
-	return cases.Stop{Reason: proofs + "\nOnce the prover ends, the criteria gate holds each criterion without a stored proof unmet.\nHow the run ended: " + u.Why, Kind: casekinds.CaseOther}
+	return cases.Stop{Reason: proofs + "\nOnce the prover ends, the criteria gate holds each criterion without a stored proof unmet.\nHow the run ended: " + cases.EndSentence(u.Why) + " Answer to run the prover again.", Kind: casekinds.CaseOther}
 }
 
 // ProverEndReason is the end of a prover whose wait on its
@@ -506,16 +506,18 @@ func ProverEndReason(u activityio.Unproved, why string) string {
 // PodNeverStartedReason is the ask of a card whose pod never started in n
 // sessions in a row, the last wait why.
 func PodNeverStartedReason(n int, why string) cases.Stop {
-	return cases.Stop{Reason: fmt.Sprintf(podNeverStarted+"%d sessions in a row waited for it, and no agent ran. Free what it waits on (a node's cpu, "+
-		"memory or ephemeral storage, or the registry of its image), then answer to start the next session. The last wait: %s", n, why), Kind: casekinds.CasePodNeverStarted,
+	return cases.Stop{Reason: fmt.Sprintf(podNeverStarted+"%d sessions in a row waited for it, and no agent ran. Rung 0 starts the next session once a session of any card starts. "+
+		"No agent can free a node or a registry, so a rung hands this to a human, who frees what it waits on (a node's cpu, "+
+		"memory or ephemeral storage, or the registry of its image) and answers to start the next session. The last wait: %s", n, why), Kind: casekinds.CasePodNeverStarted,
 		Facts: map[string]any{cases.FactInARow: n}}
 }
 
 // FiledNotRunReason is the ask of a prover whose filing's run at main ran
 // no test n times in a row, the last why.
 func FiledNotRunReason(n int, why string) cases.Stop {
-	return cases.Stop{Reason: fmt.Sprintf("The run of the prover's filed tests at main ran no test %d times in a row. Free what its runner pod waits on (a node's cpu, "+
-		"memory or ephemeral storage, or the registry of its image), then answer to run the tests again. The last try: %s", n, why), Kind: casekinds.CasePodNeverStarted,
+	return cases.Stop{Reason: fmt.Sprintf("The run of the prover's filed tests at main ran no test %d times in a row. Rung 0 runs the tests again once a session of any card starts. "+
+		"No agent can free a node or a registry, so a rung hands this to a human, who frees what its runner pod waits on (a node's cpu, "+
+		"memory or ephemeral storage, or the registry of its image) and answers to run the tests again. The last try: %s", n, why), Kind: casekinds.CasePodNeverStarted,
 		Facts: map[string]any{cases.FactInARow: n}}
 }
 

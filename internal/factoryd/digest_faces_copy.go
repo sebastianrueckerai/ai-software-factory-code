@@ -63,7 +63,7 @@ var effectFills = map[string]func(cases.Facts) string{
 	cases.AnswerConfirmPlan: func(f cases.Facts) string {
 		switch p, _ := cardfaces.PlanOn(f); {
 		case p.Asks > 0:
-			return "Answers other than the recommended choices go to the next planner round."
+			return "Answers other than the recommended choices go to the planner's next run."
 		case len(p.OffMain) > 0:
 			return "Reverts " + textutil.AndList(p.OffMain) + " from main, then the plan's cards start."
 		}
@@ -652,9 +652,7 @@ var planConfirmFace = cardfaces.FaceSpec{
 		case len(p.OffMainWhys) > 0:
 			s.View = cmp.Or(cardfaces.Line("The planner's view: "+strings.Join(p.OffMainWhys, " ")), "The planner's view: each card it takes off main has its reason in the full brief.")
 		}
-		if p.Inside {
-			s.Reason = insideLine
-		}
+		s.Reason = intentLine(p.Intent, p.Change)
 		return s
 	},
 	Answers: func(f cases.Facts) []string {
@@ -1007,7 +1005,7 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 			Why: "The card stopped again where it stopped before, and its other question asks how to go on."},
 		"budget_moved_no_event": {Fact: cardfaces.BudgetMoved, Why: "Every change of a card's budget should leave a record."},
 		"checkin_cut":           {Notice: true, Fact: cases.Fixed("This card's last session went unjudged because its check ended early."), Why: unjudged},
-		"checkin_refused":       {Notice: true, Fact: cases.Fixed("This card's last session went unjudged because its check was refused."), Why: unjudged},
+		"checkin_refused":       {Notice: true, Fact: cases.Fixed("This card's last session went unjudged because its check gave no answer."), Why: unjudged},
 		"criterion_unproven": {Fact: cases.Fixed("A promise of the plan has no test result yet."), Why: "A plan closes only once each promise has a test result.",
 			Fitting: cases.ActRunCriteria, Question: "Run the plan's tests now?"},
 		"dependency_failed": {Fact: cases.Fixed("A card this one waits for failed."), Why: "This card cannot start while a card it waits for stays failed.",

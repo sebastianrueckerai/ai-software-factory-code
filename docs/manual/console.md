@@ -239,13 +239,13 @@ resources page, a period that recurs and no instant.
   answer goes to the planner, and its next revision with no open question
   files the cards. Each answer's effect line says so from code, after the
   planner's line of what a choice changes: the recommended choice "The
-  plan stays as filed: no planner round.", any other choice, the free
-  answer and “Ask for changes” that the plan goes back to the planner for
-  another round, with the sessions, minutes and money of the round that
-  wrote the revision (the plan's sessions started since the revision
-  before, each up to its last ledger row, and the plan's ledger in that
-  span). Rung 2's statement of the question lists the same line for each
-  answer. The cards file `queued` on the direct track, and the
+  plan stays as filed.", any other choice "The plan goes back to the
+  planner.". The free answer and “Ask for changes” add the sessions,
+  minutes and money of the planner run that wrote the revision (the
+  plan's sessions started since the revision before, each up to its last
+  ledger row, and the plan's ledger in that span), so the cost stands
+  once. Rung 2's statement of the question lists the same line for each
+  answer and states the cost once after them. The cards file `queued` on the direct track, and the
   plan card ends done. A stale revision shows `the plan changed to
   revision <m>; reload` on the card. Each question's page and the
   confirmation's page offer “Ask for changes”, which posts a comment as the human, which the
@@ -269,18 +269,25 @@ resources page, a period that recurs and no instant.
   plan's account (`PlanAccount`), a row per stage to the cent and the
   total, their sum, and the
   plan read holds the same as lines: the EUR, the sessions that made a
-  call, the cards filed and done, and of the EUR the part the steps of
-  their cases cost (`case_steps.cost_eur`, which the project's chat pays).
+  call, the cards filed and done, and of the EUR the parts the project's
+  chat pays: the steps of their cases (`case_steps.cost_eur`) and their
+  check-ins outside a case.
   It sums the ledger rows of the plan card, of each card it filed with its
-  successors, of its prover and of the helper tasks under them. A card's
+  successors, of its prover and of the helper tasks under them, and the
+  `checkin/<class>` rows on the project's chat task whose `card` names one
+  of them and whose `case_id` is 0. A card's
   rows count in the stage its key is stamped with in the newest revision,
   every other row in the stage window it fell in: the first stage from the
   plan's start, each later one from its `stage_started` row, a row of a
-  stage the revision no longer holds opening none. Check-ins and
-  chat turns outside a case are booked on the project's chat task, and no
-  column names their card, so the account cannot count them; a check-in
-  that is a step of a case counts through that step's cost.
-  No guard reads it. The card's forms keep the project filter; a
+  stage the revision no longer holds opening none. Chat turns outside a
+  case name no card, so the account cannot count them, and the card
+  editor's briefs, which name it, count in the card's read alone; a
+  check-in that is a step of a case counts through that step's cost
+  alone.
+  No guard reads it. A card's read and its session read list the
+  check-ins booked for it on the chat as cost lines of their own, `cost:
+  checkin/big, booked on t-chat-<project>-<month>, ...`; the runs of its
+  Time section count its own account alone. The card's forms keep the project filter; a
   browser's form is answered with a redirect to the board, htmx with the
   board itself.
 - `/tasks/{id}/timeline`: a gates table above the raw steps, one row per
@@ -1425,9 +1432,10 @@ newest event (a provisioner's refusal), else on the scheduler's refusal or
 a waiting container, named with the pod's newest event; a job whose runner
 pods failed their pull three times is a cause of its own, and so is a job
 that waited 10 minutes with no node having room for it, unless a runner
-pod or a session pod runs (the job then waits in a queue behind the
-factory's own work, and its 10 minutes count again once none runs) or no
-node could hold it even empty. Each cause fires
+pod or a session pod runs, or a card that began to wait for room before
+the job would lose room to its pod (the job then waits in a queue behind
+the factory's own work, and its 10 minutes count again once none runs) or
+no node could hold it even empty. Each cause fires
 `CI runner pods do not start: <cause>` and files a human card: the
 factory's project runs agents, but the cause lies in the cluster. A cause
 the spawner no longer sees resolves once a runner pod runs or no job

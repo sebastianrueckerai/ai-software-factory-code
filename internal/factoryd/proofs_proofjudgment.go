@@ -309,8 +309,18 @@ const MaxJudgedAccount = 8 << 10
 // of a proposal does, so the criteria gate neither runs its test nor
 // waits for it, and the plan keeps its other promises. A row dropped
 // already is left as it is, so a second press changes nothing, and so is
-// one a criteria gate found met, which the result names.
+// one a criteria gate found met, which the result names by its claim.
 func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFacts, in ActInput) ([]cases.CaseAction, error) {
+	rows, err := r.store.PlanProofs(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	claims := map[int]string{}
+	for _, pp := range rows {
+		if pp.Origin == gateresults.ProofOriginHoldout {
+			claims[pp.Idx] = fmt.Sprintf("%q", textutil.Truncate(pp.Claim, maxHoldoutClaimEcho))
+		}
+	}
 	var dropped, met []string
 	for _, idx := range f.Holdouts {
 		did, err := r.store.DropPlanProof(ctx, t.ID, idx, judgmentDropReason)
@@ -318,7 +328,7 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 		case errors.Is(err, ErrNoHoldout):
 			return nil, ErrActRefused(fmt.Sprintf("plan %s holds no extra promise %s any more: settle the ask", cases.ShownName(t), holdoutEntry(idx)))
 		case errors.Is(err, ErrHoldoutMet):
-			met = append(met, holdoutEntry(idx))
+			met = append(met, claims[idx])
 			continue
 		}
 		if err != nil {
@@ -331,9 +341,11 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 		r.timeline.RecordEvent(ctx, t.ID, kernel.EventHoldoutDecided,
 			map[string]any{"index": idx, "verb": "drop", "by": in.By, "reason": judgmentDropReason})
 	}
+	one := map[bool]string{true: "it", false: "them"}
 	stays := ""
 	if len(met) > 0 {
-		stays = fmt.Sprintf(" A criteria gate found %s met already, so the plan keeps %s.", textutil.AndList(met), map[bool]string{true: "it", false: "them"}[len(met) == 1])
+		stays = fmt.Sprintf(" A criteria gate found %s %s met already, so the plan keeps %s.", map[bool]string{true: "the extra promise", false: "the extra promises"}[len(met) == 1],
+			textutil.AndList(met), one[len(met) == 1])
 	}
 	switch {
 	case len(dropped) == 0 && len(met) == 0:
@@ -342,8 +354,8 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 		return []cases.CaseAction{{Action: cases.ActDropPromise, Result: strings.TrimSpace(stays)}}, nil
 	}
 	return []cases.CaseAction{{Action: cases.ActDropPromise, Args: map[string]any{"holdouts": dropped},
-		Result: fmt.Sprintf("Took %s off plan %s: no test of them runs at the gate.%s",
-			textutil.Plural(len(dropped), "extra promise", "extra promises"), cases.ShownName(t), stays)}}, nil
+		Result: fmt.Sprintf("Took %s off plan %s: no test of %s runs at the gate.%s",
+			textutil.Plural(len(dropped), "extra promise", "extra promises"), cases.ShownName(t), one[len(dropped) == 1], stays)}}, nil
 }
 
 // judgmentDropReason is the reason a drop of the judgment's ask records.

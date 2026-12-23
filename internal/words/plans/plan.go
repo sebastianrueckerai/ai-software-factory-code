@@ -204,8 +204,9 @@ type PlanQuestion struct {
 	Kind   string `json:"kind,omitempty"`
 	Origin string `json:"origin,omitempty"`
 	// Intent is the intent check's label of the revision on its intent
-	// question, and inside on a confirmation whose revision it found
-	// inside; Change are the intent question's change lines.
+	// question and on its confirmation, "" for a check that gave none;
+	// Change are the change lines of a question that asks to keep the
+	// change (AsksIntent).
 	Intent string   `json:"intent,omitempty"`
 	Change []string `json:"change,omitempty"`
 	// Decision is the confirmation's closed answer: confirm files the
@@ -235,6 +236,13 @@ func (q PlanQuestion) AsFiled() bool {
 		return q.Decision == DecisionConfirm
 	}
 	return q.Recommended != "" && q.Answer == q.Recommended
+}
+
+// AsksIntent is whether q asks a human to keep a change the intent check
+// did not find inside what was asked: the intent question, or a
+// confirmation that carries the change in its place.
+func (q PlanQuestion) AsksIntent() bool {
+	return q.Kind == QuestionIntent || q.Kind == QuestionConfirmation && len(q.Change) > 0
 }
 
 // Reply is q's answer on one line, as the issue comment, the card and the
@@ -321,6 +329,9 @@ type PlanResult struct {
 	Revision int
 	SHA256   string
 	Findings []string
+	// Gated: Findings refused a filing before its part was read, each
+	// with its own way on.
+	Gated bool `json:"-"`
 	// Gate: the stored revision's cards wait on the human's
 	// confirmation of the spec and the criteria; storing files none.
 	Gate     bool `json:",omitempty"`

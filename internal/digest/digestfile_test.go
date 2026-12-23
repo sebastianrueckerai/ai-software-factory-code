@@ -125,7 +125,7 @@ func TestADigestOfAFileNoLongerThanItsAnswerIsTheFileWhole(t *testing.T) {
 	e.files["docs/over.md"] = strings.Repeat("x\n", 16384) + "y"
 	m := e.model(100_000, "an x a line, then a y.")
 	code, body := e.digest(m, e.in(cardID, "docs/plan.md", "which cards?"))
-	if want := `{"calls":0,"text":"docs/plan.md is 41 bytes, no longer than a digest's answer may be (32768 bytes), so here it is whole:\nPlan\nStore card first, page card second.\n"}`; code != http.StatusOK || body != want {
+	if want := `{"calls":0,"text":"docs/plan.md is 41 bytes, short enough to read whole, so here it is in place of a digest of your ask:\nPlan\nStore card first, page card second.\n"}`; code != http.StatusOK || body != want {
 		t.Fatalf("digest = %d %s\nwant %s", code, body, want)
 	}
 	if code, body := e.digest(m, e.in(cardID, "docs/edge.md", "")); code != http.StatusOK || !strings.HasPrefix(body, `{"calls":0,"text":"docs/edge.md is 32768 bytes,`) {

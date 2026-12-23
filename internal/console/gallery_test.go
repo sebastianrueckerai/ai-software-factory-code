@@ -118,11 +118,11 @@ func inboxEntries(all []facefixtures.Fixture) []galleryEntry {
 		kernel.EventCaseClimbed: note(kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: "+ref+".\n"+ref+":\n"+statement,
 			messenger.ChatMessage{Role: "assistant", ToolCalls: []messenger.ChatToolCall{{Name: "escalate", Arguments: `{"ask":"Raise the session cap?"}`, Result: "Filed the escalation as #2190 in Needs you."}}},
 			said("The review repeats its findings, so I asked the human on a card.")),
-		factoryd.WakeCard: note(factoryd.WakeCard, "The watched card "+ref+" moved: read the card and act on where it stands.",
+		factoryd.WakeCard: note(factoryd.WakeCard, "The watched card "+ref+" ended: read it, act on how it ended, and end the turn with `read_reply`.",
 			said("It moved to Needs you at its session cap. Nothing to do until a human answers.")),
 		factoryd.WakeTimer: note(factoryd.WakeTimer, "Timer: check "+ref+"'s checks. Run the check it stood for, then set a new timer if the thing still needs watching.",
 			said("The checks of "+ref+" are green now.")),
-		factoryd.WakeRefill: note(factoryd.WakeRefill, "The queue of code is below 3: read docs/roadmap.md of the project's doc repository, file every item whose Priority is filled and whose number no card cites, then end.",
+		factoryd.WakeRefill: note(factoryd.WakeRefill, "The queue of code is below 3: read docs/roadmap.md of the project's doc repository, file every item whose Priority is filled and whose number no card cites, then end the turn with `read_reply`.",
 			said("No roadmap item is ripe.")),
 	}
 	var out []galleryEntry

@@ -112,7 +112,9 @@ check-in's interval),
 one check-in conversation, the last without tools), `checkin_time` (90 s
 for each of the `checkin_calls` when absent, so 30m at 20 calls, at most
 30m: how long one check-in conversation may run before it fails (the
-factory's own failure, a checkin_failed case), and never past the session's own end, 1m to 30m when set), `supervisor_timeout` (6m per supervisor or review call, at most
+factory's own failure: at a session's start the session runs unjudged, a
+scheduled check-in continues, any other opens a checkin_failed case), and
+never past the session's own end, 1m to 30m when set), `supervisor_timeout` (6m per supervisor or review call, at most
 15m), `review_diff_kib` (48, also when absent, at most 1024: the size of
 one part of the diff a model review reads, one call each; the audit reads
 parts of 48 KiB),
@@ -195,8 +197,8 @@ tool-cap and envelope matrices one row per block.
 | limits.nudges | how many nudge messages one repetition gets, at least 1. The next run of the same call trips the supervisor | 0 and absent read DefaultNudges 1 | after its nudges the same call trips: "%s: the same call %d times in a row after %s" |
 | limits.same_call | how many identical tool calls in one session, in a row or not, trip the same_call detector, at least 2 and above nudge_after | 0 and absent read DefaultSameCall 4 | in a row: "%s: the same call %d times in a row after %s". Across the session: "tool %s called %d times with the same arguments %s after %s" |
 | limits.review_diff_kib | the most diff, in KiB, one model review call reads, and the part size when a bigger diff reads in parts | 0 and absent read DefaultReviewDiffKiB 48 | no line the agent reads: the review reads a bigger diff in parts of this size, as many as it needs |
-| limits.checkin_calls | how many model calls one check-in conversation gets. Every call carries the same tools, so the provider's cache keeps the prefix; the last one forces the answer tool, and an evidence tool it asks for instead runs nothing and gets one more call | 0 and absent read DefaultCheckinCalls 20 | "check-in call cap reached after %d calls", a failed check-in, the factory's own failure, opened as a checkin_failed case under the reason kind checkin_call_cap |
-| limits.checkin_time | how long one check-in conversation may run before it fails, which is the factory's own failure and opens a checkin_failed case | 0 and absent read the per-call fallback: CheckinCallTime 90s for each of the call cap's calls, at most MaxCheckinTime 30m | "check-in time cap reached after %s" with the cap as a duration string, under the reason kind checkin_time_cap |
+| limits.checkin_calls | how many model calls one check-in conversation gets. Every call carries the same tools, so the provider's cache keeps the prefix; the last one forces the answer tool, and an evidence tool it asks for instead runs nothing and gets one more call | 0 and absent read DefaultCheckinCalls 20 | "check-in call cap reached after %d calls", a failed check-in, the factory's own failure, under the reason kind checkin_call_cap: at a session's start the session runs unjudged, a scheduled check-in continues, any other opens a checkin_failed case |
+| limits.checkin_time | how long one check-in conversation may run before it fails, which is the factory's own failure: at a session's start the session runs unjudged, a scheduled check-in continues, any other opens a checkin_failed case | 0 and absent read the per-call fallback: CheckinCallTime 90s for each of the call cap's calls, at most MaxCheckinTime 30m | "check-in time cap reached after %s" with the cap as a duration string, under the reason kind checkin_time_cap |
 | limits.checkin_tail_kib | the parent session record's tail cut into the check-in's statement | 0 and absent read DefaultCheckinTailKiB 24 | no trip: it shapes the statement the check-in reads |
 | limits.checkin_handover_chars | the cap of a note that starts a session, a check-in's handover or a rung's or a human's answer (code-written parts after the note stay whole), matching the session's last-message cut | 0 and absent read DefaultCheckinHandoverChars 2000 | no trip: the handover note is cut at the cap |
 | limits.checkin_sessions | how many fresh sessions one confirmed finding gets before the human is asked for it | 0 and absent read DefaultCheckinSessions 1 | past the sessions the ask goes to the human on the finding's card |
@@ -229,7 +231,7 @@ A project file (`projects/<project>.yaml`) bounds the live sandboxes with two ke
 
 | key | what it stops | 0 and absent read as | what it says when it trips |
 | --- | --- | --- | --- |
-| work_in_progress | in a project's file: how many of the project's cards hold a work slot at once (running, closing, in review in any gate but the approval's, queued and admitted). A never-started card starts only under it, and only while the nodes hold a session place for it (see the work bound in tasks.md) | 0 and absent read DefaultWorkInProgress 5. A negative one is refused: "project %s: work_in_progress %d: a count of cards" | the card waits queued and its face reads "waits for a slot, %d ahead (%d live)"; the reason is "work bound %d of %d", with ", %d resumed first" while a resumed card is ahead of it and ", #%d first" while an older card of the project waits for a slot |
+| work_in_progress | in a project's file: how many of the project's cards hold a work slot at once (running, closing, in review in any gate but the approval's, queued and admitted). A never-started card starts only under it, and only while the nodes hold a session place for it (see the work bound in tasks.md) | 0 and absent read DefaultWorkInProgress 5. A negative one is refused: "project %s: work_in_progress %d: a count of cards" | the card waits queued and its face reads "waits for a slot, %d ahead (%d live)"; the reason is "work bound %d of %d", with ", %d resumed first" while a resumed card is ahead of it, ", #%d first" while an older card of the project waits for a slot, and ", %d CI jobs first" while CI jobs that began to wait for room before it keep it, whose face then reads "waits for %d CI jobs to start first (%d running)" |
 | ci | in a project's file: `ci: {jobs: {<job name>: {memory: <quantity>, cpu: <quantity>}}}`, what the CI runner pod of each named job requests, by the job's name as Forgejo lists it in `actions/runners/jobs`, the name the `factory.ci.job.queue` metric carries. Each runner is bound to its job, so its pod requests that job's size, and its pod carries the label `factory.ai/job` | absent, or a job or field it leaves out, reads 1Gi and 1 CPU. A value that is no Kubernetes quantity, is 0, or is above the runner pod's limit of 5Gi and 4 CPUs is refused: "project %s: ci job %s: memory %q: a Kubernetes quantity above 0 and at most the runner pod's limit 5Gi, or leave it out for 1Gi" | a job sized too small is killed at its node's pressure; one sized too large waits for room it does not use |
 | cache_gib | in a project's file: the cap of each of its two caches, its CI cache and its agents' cache, in GiB. The cache's claim requests it, infra's local-path setup prunes the directory to it, and every node keeps that much room for each cache before it places a CI pod | absent reads DefaultCacheGiB 10. Outside 1 to 10 it is refused: "project %s: cache_gib %d: set 1 to 10 GiB, or leave it out for 10" | a cache above its cap loses its oldest files at the next claim or sweep |
 
@@ -406,14 +408,23 @@ header, so a case step's cost (a check-in's at rung 1, the project
 agent's turn at rung 2) is the ledger's. A rung 1 check-in's calls name
 their case (`X-Factory-Case`, read behind factoryd's token alone), and
 their ledger rows carry it in `case_id`, 0 on every other row; its step
-keeps what it spent also when the case ended under its conversation. A turn's cost goes on the rung 2
+keeps what it spent also when the case ended under its conversation. A
+call factoryd makes for a card on another task's account, a check-in's on
+the project's chat task, names the card (`X-Factory-For`, read behind
+factoryd's token alone); its ledger row carries it in `card`, '' on
+every other row, and the chat's budget still pays it. A turn's cost goes on the rung 2
 steps of the cases it served, its own wake's and those of the wake rows it
 read, shared evenly; a wake queued behind it books its own turn's. A call with no cost whose caller left, or whose upstream answer
 ended before its end (a stream before its `[DONE]` line, a JSON answer
 short of its body), is priced from LiteLLM's spend log by the hold id the
 gateway tags it with: the rows' sum, nothing when the log shows none
 within 45 s, the hold when the log cannot be read. It is audited
-`client_canceled` or `upstream_stream_cut`. So the factory's own stops
+`client_canceled` or `upstream_stream_cut`. LiteLLM runs an unstreamed
+call on past its caller and logs it only at its end, often after the
+45 s, so a cut unstreamed call can book 0 though the provider bills it
+whole; a stream ends at its caller's cut and is logged at once. The
+check-in's calls stream for this, as the project agent's and the
+sessions' do. So the factory's own stops
 cut no call: a rung 1 check-in whose case ended while it ran, and a
 case's wake whose every case was withdrawn or answered by a human, let
 the call in flight end and make no call after it. A cut answer reaches its

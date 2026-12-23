@@ -314,7 +314,9 @@ func (r Request) planFacts() cardfaces.PlanFacts {
 		if q.Kind != plans.QuestionConfirmation && !q.AsFiled() {
 			p.Asks++
 		}
-		p.Inside = p.Inside || q.Kind == plans.QuestionConfirmation && q.Intent == policy.IntentInside
+		if q.Kind == plans.QuestionConfirmation {
+			p.Intent, p.Change = q.Intent, q.Change
+		}
 	}
 	return p
 }

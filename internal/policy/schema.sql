@@ -125,6 +125,23 @@ DO $$ BEGIN
     END IF;
 END $$;
 
+-- the card a factoryd call on another task's account runs for (a
+-- check-in's, booked on the project's chat task), which its hold books
+-- onto its ledger row; '' on every other row
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'holds' AND column_name = 'card' AND table_schema = current_schema()) THEN
+        ALTER TABLE holds ADD COLUMN IF NOT EXISTS card text NOT NULL DEFAULT '';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'ledger' AND column_name = 'card' AND table_schema = current_schema()) THEN
+        ALTER TABLE ledger ADD COLUMN IF NOT EXISTS card text NOT NULL DEFAULT '';
+    END IF;
+END $$;
+-- the calls booked elsewhere for a card, which its record and its plan's
+-- account read
+CREATE INDEX IF NOT EXISTS ledger_card ON ledger (card) WHERE card <> '';
+
 CREATE INDEX IF NOT EXISTS holds_task ON holds (task_id);
 
 CREATE OR REPLACE FUNCTION policy_refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$

@@ -146,11 +146,30 @@ and the oldest queued card of its project starts (the pull, in filing
 order); the heal pass re-derives the same admission every minute. A
 never-started card waits while an older card of its project waits for a
 slot that the nodes could give it now. An older card the nodes cannot take
-yet (a coding step's 4Gi) is passed by a newer one they can (a planner
-step's 1Gi) during its first five minutes of waiting, and keeps its place;
-after five minutes it holds its place against every later card, so the room
-it waits for is not taken again. A card whose session pod no untainted node could hold even
-empty waits for nothing: it is admitted, takes no room as a holder, and
+now (a coding step's 4Gi) is passed by a newer one they can (a planner
+step's 1Gi) only where the newer one takes none of the room the older one
+waits for. The newer card's pod goes, beside the cards holding a slot
+without a pod, to the node with the most memory free among those where it
+takes none of that room, and the pod is pinned there: a node that could
+not hold the older card's pod even with no work pod on it, or one that
+leaves the older card's pod some node once the work pods it waits for have
+ended, the CI runners' pods and the session pods no smaller than it. Every other pod stays where it is, the smaller session pods too, and
+so do the pods not on a node yet and those promised. When every node with room for
+the newer card would take some, it waits behind the older one, its reason naming it, and the older one keeps
+its own reason, the room it waits for. So no stream of small cards keeps a
+large one out: they run where it would not, and the first room that fits
+it is its own. CI jobs and cards that wait for room stand in one line by
+when each began to wait: a card by its `queue_since`, a job by the first
+poll that saw it waiting. A runner pod takes room ahead of the cards that
+wait for room since before its job only by the same rule, and else waits
+in a queue; a card passes the jobs that the spawner's last poll found no
+room for and that waited longer only so too, else it waits with
+"N CI jobs first" in its reason, and its face reads "waits for N CI jobs
+to start first", counting no card ahead of it. A CI runner pod that ends wakes the cards
+that wait for room at once, as a card's end does (`PullRoom`), not at the
+next heal pass. A newer card that fits no node now waits for room, behind no such
+card. A card whose session pod no untainted node could hold even empty
+waits for nothing: it is admitted, takes no room as a holder, and
 its pod goes Pending, so after three sessions in a row that never started
 it asks a human (`pod_never_started`, naming what the pod waits on).
 
@@ -160,8 +179,8 @@ room given after a cap) passes the same bound at its session start
 `work_in_progress` and the room on the nodes, with none beyond it, else it
 waits queued, holding no slot. The queue admits the resumed cards, oldest
 resumption first (by when the wait ended) across all projects, before any
-never-started card; a resumed card the nodes cannot take yet is passed the
-same way, for its first five minutes. The planner's sessions pass the same step.
+never-started card; a resumed card the nodes cannot take now is passed the
+same way. The planner's sessions pass the same step.
 
 One check answers, for every pod factoryd starts and for a card's
 admission, whether a pod fits some node now (`Placer`). A node's room is
@@ -170,14 +189,19 @@ every pod on it, of every kind, as the scheduler counts them, and less the
 cap of each cache the factory runs (each project's CI cache and agent
 cache) in storage, since a cache's directory stays on a node up to 14 days
 after its last pod. A pod pinned to a node counts there before the
-scheduler binds it. The pods no node holds yet, and the room this
-factoryd has promised to a pod it has not created yet, then take their
-room as a new pod would, on the node with the most memory free. A node
-with a NoSchedule or NoExecute taint holds no work pod. A promise lasts
-until a read holds its pod, so every pod counts exactly once, and three
-minutes at most, so a promise whose pod never comes frees its room by
-itself. A pod has one promise: taking room again for it replaces the
-first.
+scheduler binds it. The room this factoryd has promised to a pod it has
+not created yet counts on the node it was promised on, to which the pod is
+pinned: a CI runner's pod, a session's pod and a prover's runner pod at main alike. The pods no node
+holds yet then take their room as a new pod would, on the node with the
+most memory free. A node with a NoSchedule or NoExecute taint holds no
+work pod. A promise lasts until a read holds its pod, so every pod counts
+exactly once, and three minutes at most, so a promise whose pod never
+comes frees its room by itself. A pod has one promise: taking room again
+for it replaces the first. An admission promises the card the room it
+found for the card's session pods, so no CI job takes that room before
+the card's first session pod does: that pod's room is taken over from the
+admission's promise, ahead of every other waiter, as the admission
+already decided their order.
 
 Every work pod requests what its kind was measured to use, and its limits
 and the size limits of its scratch folders stay the hard stop. A session
@@ -190,8 +214,11 @@ ephemeral storage.
 
 A session waits for room before its pod is created, in a workflow step of its
 own, `AwaitRoom`, that runs before the session's activity: the cards of one
-factoryd queue, a resumed card's first, then the oldest, and only the first
-in line takes room, for the largest pod its track runs. The step holds that
+factoryd queue, a resumed card's first, then the oldest, and a session takes
+room, for the largest pod its track runs, ahead of those before it in line
+only by the same rule, and ahead of the CI jobs that waited longer the
+same way: none of them fits a node now, and it takes none of the room any
+of them waits for. The step holds that
 room for two minutes, and the session's activity claims it. An activity that
 finds the room gone takes room again at once, and when no node has it the
 workflow waits in the step again. While it waits the card is queued, not in progress: it gives up its work

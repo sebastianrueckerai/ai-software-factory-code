@@ -3912,6 +3912,9 @@ type CIQueue struct {
 type waitingJob struct {
 	label, name string
 	since       time.Time
+	// room is what the job's runner pod requests while the spawner's last
+	// poll found no room for it, nil else
+	room *kube.PodNeed
 }
 
 type queued struct {
@@ -3976,6 +3979,45 @@ func (q *CIQueue) Observe(ctx context.Context, label string, jobs []forge.CIJob)
 			delete(q.byTask, id)
 		}
 	}
+}
+
+// Since is when the first poll saw waiting job id waiting, now for a job
+// none saw.
+func (q *CIQueue) Since(id int64) time.Time {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if w, ok := q.waiting[id]; ok {
+		return w.since
+	}
+	return q.now()
+}
+
+// SetRoomless takes the needs of the waiting jobs the spawner's poll found
+// no room for, by job id; every other job waits for room no longer.
+func (q *CIQueue) SetRoomless(needs map[int64]kube.PodNeed) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for id, w := range q.waiting {
+		w.room = nil
+		if need, ok := needs[id]; ok {
+			w.room = &need
+		}
+		q.waiting[id] = w
+	}
+}
+
+// RoomWaits are the waiting jobs the spawner's last poll found no room
+// for, each with its runner pod's need and since when it waits (Since).
+func (q *CIQueue) RoomWaits() []RoomWait {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var out []RoomWait
+	for _, w := range q.waiting {
+		if w.room != nil {
+			out = append(out, RoomWait{Need: *w.room, Since: w.since})
+		}
+	}
+	return out
 }
 
 // Waiting lists the jobs Waiting for a runner now, longest Waiting first.
@@ -5746,7 +5788,7 @@ type PlanDraft struct {
 type HandedIn struct{ Revision int }
 
 func (e *HandedIn) Error() string {
-	return fmt.Sprintf("the plan's revision %d is stored and its draft handed in", e.Revision)
+	return fmt.Sprintf("the plan's revision %d is stored and its draft filed", e.Revision)
 }
 
 // DraftItem is one item of a plan draft: its kind (the spec, a criterion

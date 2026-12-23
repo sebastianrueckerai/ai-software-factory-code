@@ -55,11 +55,12 @@ func stageCards(p plans.Plan) []plans.PlanCard {
 
 // The states of a stage of a plan, from its place against the stage the
 // plan cuts: the stages before are done, it runs, and the stages after
-// are ahead.
+// are ahead; in a first plan's draft the stage it cuts comes next.
 const (
 	stageDone    = "done"
 	stageRunning = "running"
 	stageAhead   = "ahead"
+	stageNext    = "next"
 )
 
 // stageState is the state of stage id in plan p.

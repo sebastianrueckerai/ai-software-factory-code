@@ -315,8 +315,8 @@ func (r *ladder) WaitOnProvider(ctx context.Context, cases []int64, detail strin
 // claim, its inputs and what it expects: how the agent keeps or drops
 // them where HoldoutRefusal lets it (HoldoutOffer), else that they wait
 // for the human (HoldoutsWait). A question lists what each of its
-// choices does, a confirmation what a revise does, with the cost of the
-// round that wrote the revision.
+// choices does, then once the cost of the planner run that wrote the
+// revision; a confirmation says what a revise does, with that cost.
 func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresults.PlanProof, round cardfaces.PlanRound) string {
 	revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 	index, _ := sessionfacts.ToInt(c.Facts["index"])
@@ -328,7 +328,11 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 	case len(open) > 0:
 		settle = HoldoutsWait(revision, open) + "\n"
 	}
-	revise := " A revise: " + cardfaces.AnotherRound(round, " with your words")
+	cost := cardfaces.RoundCost(round)
+	revise := " Requesting changes sends the plan back to the planner with your words."
+	if cost != "" {
+		revise = " Requesting changes sends the plan back to the planner with your words; " + cost + "."
+	}
 	if c.Kind == casekinds.CasePlanQuestion {
 		choices, changes := cardfaces.FactStrings(c, "choices"), cardfaces.FactStrings(c, "changes")
 		recommended, _ := c.Facts["recommended"].(string)
@@ -338,16 +342,19 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 			if i < len(changes) {
 				change = changes[i]
 			}
-			effects += fmt.Sprintf("- %s: %s\n", ch, cardfaces.ChoiceEffect(change, ch == recommended, round))
+			effects += fmt.Sprintf("- %s: %s\n", ch, cardfaces.ChoiceEffect(change, ch == recommended))
 		}
-		effects += "- your own words: " + cardfaces.AnotherRound(round, " with your words") + "\n"
+		effects += "- your own words: " + cardfaces.BackEffect(" with your words") + "\n"
+		if cost != "" {
+			effects += textutil.Capitalize(cost) + ".\n"
+		}
 		if why := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.IntentCase(c)); why != "" {
 			return settle + effects + why
 		}
 		return settle + effects + fmt.Sprintf("You may answer this question with the answer tool (%s).", at)
 	}
-	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain, false)
-	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false, false)
+	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain, cardfaces.IntentCase(c))
+	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.IntentCase(c))
 	switch {
 	case confirmWhy == "" && settle != "":
 		return settle + fmt.Sprintf("Once each is kept or dropped, you may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise

@@ -884,7 +884,7 @@ func TestPutCardHandsOverTheGivenFieldsAndAnswersFactorydsText(t *testing.T) {
 	}
 	e.answers.res = gateway.AnswerFiled{Findings: []string{`put_card: key "Links": lowercase letters, digits and dashes, 2 to 32. Choose another key`}}
 	text, isErr = e.call(t, policy.ToolPutCard, map[string]any{"key": "Links"})
-	if want := "put_card refused:\n- put_card: key \"Links\": lowercase letters, digits and dashes, 2 to 32. Choose another key"; !isErr || text != want {
+	if want := "put_card refused:\n- key \"Links\": lowercase letters, digits and dashes, 2 to 32. Choose another key"; !isErr || text != want {
 		t.Fatalf("refused = %q, %v, want %q", text, isErr, want)
 	}
 }
@@ -909,13 +909,23 @@ func TestFileReplanHandsOverTheGivenFieldsAlone(t *testing.T) {
 			t.Fatalf("%v: %q, %v, factoryd got %q; want the schema's refusal", args, text, isErr, e.answers.in)
 		}
 	}
+	e.answers.res = gateway.AnswerFiled{Findings: []string{"file_replan: a card summary is empty"}}
+	if text, _ := e.call(t, policy.ToolFileReplan, map[string]any{"not_done": ""}); text != "file_replan refused:\n- a card summary is empty\nFix each finding and call file_replan again." {
+		t.Fatalf("a refused hand-in: %q, want the call again", text)
+	}
+	e.answers.res = gateway.AnswerFiled{Findings: []string{"file_replan: the plan is filed as revision 2, this session's answer: a change to it is a replan. End the session"}, Gated: true}
+	if text, _ := e.call(t, policy.ToolFileReplan, map[string]any{"not_done": ""}); text != "file_replan refused:\n- the plan is filed as revision 2, this session's answer: a change to it is a replan. End the session" {
+		t.Fatalf("a gated hand-in: %q, want its own way on alone", text)
+	}
 }
 
 // put_spec's schema requires no field, put_stage's and put_criterion's the
 // id alone, and each hands factoryd the fields the model gave: a field
 // left out keeps the stored one. A criterion off its kinds, a glossary
-// that is no list and a stage id out of pattern are refused in the
-// gateway, and factoryd gets none.
+// that is no list, a stage position that is no number and an of off
+// plan_list's or plan_read's enum are refused in the gateway, and
+// factoryd gets none. An id out of its pattern reaches factoryd, whose
+// refusal names the rule.
 func TestThePutsHandOverTheGivenFieldsAlone(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	list, err := e.session.ListTools(context.Background(), nil)
@@ -959,11 +969,35 @@ func TestThePutsHandOverTheGivenFieldsAlone(t *testing.T) {
 	for tool, args := range map[string]map[string]any{
 		policy.ToolPutSpec:      {"glossary": "slug: the short key"},
 		policy.ToolPutCriterion: {"id": "all_green", "kind": "metric"},
-		policy.ToolPutStage:     {"id": "Stats"},
+		policy.ToolPutStage:     {"id": "stats", "position": "2"},
 	} {
 		text, isErr := e.call(t, tool, args)
 		if !isErr || !strings.HasPrefix(text, tool+" refused:\n- the arguments break "+tool+"'s schema: ") || len(e.answers.in) != 3 {
 			t.Fatalf("%s %v: %q, %v; want the schema's refusal", tool, args, text, isErr)
+		}
+	}
+	for name, args := range map[string]map[string]any{
+		"a long title":   {"id": "stats", "title": strings.Repeat("a", answers.MaxStageTitle+1)},
+		"a long summary": {"id": "stats", "summary": strings.Repeat("a", answers.MaxStageSummary+1)},
+	} {
+		if text, isErr := e.call(t, policy.ToolPutStage, args); !isErr || !strings.HasPrefix(text, "put_stage refused:\n- the arguments break put_stage's schema: ") || len(e.answers.in) != 3 {
+			t.Fatalf("%s: %q, %v, factoryd got %d calls; want the schema's refusal before factoryd", name, text, isErr, len(e.answers.in))
+		}
+	}
+	for tool, args := range map[string]map[string]any{
+		policy.ToolPlanList: {"of": "outline"},
+		policy.ToolPlanRead: {"of": "outline"},
+	} {
+		if text, isErr := e.call(t, tool, args); !isErr || len(e.answers.in) != 3 {
+			t.Fatalf("%s %v: %q, %v, factoryd got %d calls; want the enum's refusal before factoryd", tool, args, text, isErr, len(e.answers.in))
+		}
+	}
+	for tool, args := range map[string]map[string]any{
+		policy.ToolPutStage:     {"id": "Stats"},
+		policy.ToolPutCriterion: {"id": "All-green"},
+	} {
+		if _, isErr := e.call(t, tool, args); isErr || e.answers.in[len(e.answers.in)-1] != fmt.Sprintf(`{"id":%q}`, args["id"]) {
+			t.Fatalf("%s %v: %v, factoryd got %q; want the id handed to factoryd, whose refusal names the id's rule", tool, args, isErr, e.answers.in)
 		}
 	}
 }
@@ -1042,8 +1076,13 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 	}
 	e.proofs.res = gateway.ProofsFiled{Filing: 2, Findings: []string{"file_proofs: no proof for c3"}}
 	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA"}}})
-	if want := "the filing was refused:\n- file_proofs: no proof for c3\nFix each finding and call `file_proofs` again."; !isErr || text != want {
+	if want := "file_proofs refused:\n- no proof for c3\nFix each finding and call file_proofs again."; !isErr || text != want {
 		t.Fatalf("a refused filing: %q, %v; want %q", text, isErr, want)
+	}
+	e.proofs.res = gateway.ProofsFiled{Findings: []string{"file_proofs: the task is done, not running: end the session"}, Gated: true}
+	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA"}}})
+	if want := "file_proofs refused:\n- the task is done, not running: end the session"; !isErr || text != want {
+		t.Fatalf("a gated filing: %q, %v; want %q, which asks for no call again", text, isErr, want)
 	}
 }
 

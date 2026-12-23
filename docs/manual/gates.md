@@ -623,8 +623,9 @@ tick or the worker's checkpoint never trips it, silence is the stall's.
 No detector measures a card's size while it runs. The card's line bound,
 the direct track's `tracks.direct.line_bound` plus the lines of its
 opened proofs, is a planning figure: the track step and the planner cut
-by it, and the session's brief states it in its facts line: "This card
-plans at most N changed lines, the direct track's line bound." The size
+by it, and the session's brief states it in its facts line: "This card's
+line bound: at most N changed lines, added plus deleted, tests
+included." The size
 of a card's change is decided once, at the merge gate, on the final
 diff: over `risk.large_lines` it is class large and goes to the merge
 approval. The merge gate's `gate_head` reading records the final lines
@@ -650,7 +651,11 @@ failure it names: answer continue, or name the failure in `failure` and
 the lines of this session's record that show it in `steps`", and a line
 the record lacks. A scheduled check-in that gives no answer, at its call
 or time cap or after an unreadable repair, continues: its record names
-the cap or the unreadable answer, and no case opens. The check-in's
+the cap or the unreadable answer, and no case opens. A check-in at a
+session's start that gives no answer hands over with no note and no
+verdicts, as a refused one does: the session runs on the findings as the
+gates raised them, its record names the cap or the unreadable answer, and
+no case opens. The check-in's
 record keeps a stop's failure and steps. The wall
 clock, the cheap cap, a loop (three nudges) and the agent's own asks
 decide in code. Every other trip asks the check-in, the class's
@@ -673,7 +678,8 @@ touches a path of a risk class the policy reserves for a human, and code
 checks it at the call: the card's change, read from the clone against
 main, must touch such a path, else the kind is refused and the other
 kinds are named. A refused or unreadable answer gets one repair round,
-then a human, except at a scheduled check-in, which continues. On the card whose pull request is the plan's criteria-gate
+then a human, except at a scheduled check-in, which continues, and at a
+session's start, where the session runs unjudged. On the card whose pull request is the plan's criteria-gate
 trigger, code puts that fact before a replan's reason, so the planner
 reads it from code: "The card's pull request #N is the plan's
 criteria-gate trigger: its merge press runs the plan's criteria gate on
@@ -694,8 +700,8 @@ result at the head by its name (`check`), as a failed check's finding
 quotes it. Evidence that code cannot read refuses the answer, naming the
 finding, the fault and the kinds of evidence, without steering the
 check-in to `confirmed`. A refused answer gets one repair round, and an
-answer that still fails ends the check-in as unreadable, a
-checkin_failed case. A `remark` is a note on a finding that still
+answer that still fails ends the check-in as unreadable: the session
+runs on the findings unjudged. A `remark` is a note on a finding that still
 stands: it needs its `why` and no evidence, the finding stays the next
 session's work, and it unblocks nothing. A `confirmed` verdict carries
 neither. Rung 1's verdicts take the same evidence, read in its checkout
@@ -721,9 +727,19 @@ figure left goes below 0. A report or plan
 session's statement carries no pace line. A conversation gets
 `limits.checkin_calls` (20) calls, the last without tools, and
 `limits.checkin_time` (90 s a call when absent, 30m at 20 calls, at most
-30m, and never past the session's end); past either, the check-in has
+30m, and never past the session's end). An evidence call is cut where
+the answer would keep less than twice a third of the time left when the
+call starts, or twice the longest call so far when that is longer, held
+between 90 s and half the time cap, and the answer is asked next. Each call streams at the project agent's output limit of
+16384 tokens (`factoryd.OperatorTokens`), at the model's own reasoning
+depth; an evidence call that spends it fails nothing: the answer is asked
+next, the model told it used its whole output limit. The calls book on
+the project's chat task, each ledger row naming the card in `card`, so
+the card's read and its plan's account count them. Past either cap, the check-in has
 failed, which is the factory's own failure, not the card's work: a
-scheduled check-in continues, any other opens
+scheduled check-in continues, one at a session's start lets the session
+run unjudged, and the card's notice says so as it does of a refused one,
+any other opens
 a checkin_failed case, which a reply answers with a new attempt while a
 session fits the card; with a budget that no longer funds a session, at
 its session cap, or with less agent time left than a session needs, the
@@ -759,7 +775,8 @@ gate judged it. A card with no branch past its base gets the head the
 gates judged last. It
 has no `run`. Code builds its statement from the card's
 digest, facts, plan and earlier steps; it gets `limits.checkin_calls` calls
-and `limits.checkin_time`, its calls book on the project's chat task, and it
+and `limits.checkin_time`, its calls book on the project's chat task under
+the case and the card, and it
 answers through one forced tool call: one of the actions the action table
 offers rung 1, with a verdict and its evidence on every finding, or `hand_up`
 with the action it recommends. While the checks on the head of the card's
@@ -1125,8 +1142,8 @@ an agent builds files on the direct track; a card whose directories all
 lie under a workflow directory files as a human's card. The cards and the
 replan sessions' facts line states the direct track's line bound: "The
 direct track's line bound: at most N changed lines, added plus deleted,
-tests included. Every card of the plan that an agent builds is a direct
-card." Each planner session, a replan's and a later round's too, clones
+tests included. Each card you file is held to this bound." Each planner
+session, a replan's and a later round's too, clones
 the repository at main's head, the merged cards of its plan included; the
 plan's base commit stays the one it was filed at. Each planner session
 (the repo map, the spec, the criteria, the cards) gets the plan track's own time,
@@ -1351,48 +1368,65 @@ written (`plan_intent`, a row `intent_added` each). Its request is the
 issue's title and body when a human wrote the issue, stored before the
 plan's first intent check. A plan the chat filed holds the project
 agent's writing, so its request is the human's own rows of the chat
-thread up to the line the filing turn ran on, which the filing's
+thread since the card an earlier turn filed there last, up to the line
+the filing turn ran on, which the filing's
 `card_filed` row keeps (`asked`) and the card's marking stores; a
 filing in a turn the human did not start has none, and a plan the
 factory filed has no request. Then every word a human addresses to the
 plan at the console's doors, each with its kind: an answer to one of its
-questions, as the question and the reply, or the note of an answer on an
-ask of the plan's card (`answer`); a change request or a replan's note
+questions, as the question and the reply, a change the human kept or
+undid as the change's lines (`Kept the change of revision 2: stage export
+added; csv_export added.`, without the planner's reasons of a drop, and
+the human's words beside a confirm that keeps it), or
+the note of an answer on an ask of the plan's card (`answer`); a change request or a replan's note
 (`comment`); a message to its running planner session (`message`). Words
 that come through the chat are the project agent's writing, in a turn
 the human started too, and never join; nor does a comment typed on the
 plan's issue in Forgejo, which the console's posts as the human cannot
 be told apart from. A model's words never join it, and nothing changes
 or removes an entry.
-`RequestPlan` compares a revision with the intent in one label step,
-`intent-check`, when the revision is first requested and changes the
-spec of the newest revision before it that the check let stand (one
-with no intent question, or whose intent question a human answered
-`Keep the change`), or is the first: a revision whose change a human
-undid is passed over, so refiling it asks again. A plan whose intent
-holds no words is not checked, and a revision whose questions were
-asked before the check existed is not checked either. The label
+`RequestPlan` checks the change of a revision against the intent in
+one label step, `intent-check`, when the revision is first requested and
+changes the spec of the newest revision before it that the check let
+stand (one with no question that asks to keep its change, or whose
+question a human answered so as to keep it), or is the first: a
+revision whose change a human undid, answered in words, asked changes
+to or left open is passed over, so refiling it asks again, and a change
+a human kept is no part of the next revision's change. A plan whose
+intent holds no words is not checked, and a revision whose questions
+were asked before the check existed is not checked either. The label
 model's label stands at its bound (`labels.intent-check`), and the
 class's review model answers below it, or alone while the policy names
-no bound. The step reads the intent, the spec as the revision holds it
-and the change lines (the outcome, the glossary, the structure rules
-switched off, each stage added, dropped with the planner's reason or
-changed and their order, and each criterion added, replaced, removed
-with its reason or changed under its id), and answers `inside`,
-`narrows`, `widens` or `contradicts`. Its row `intent_checked` keeps the
-label, so the check runs once a revision. `inside` asks no one: the
-revision's comment and its confirmation's face say `Inside what was
-asked.` Any other label, and a check that gave no label, appends the
-intent question after the confirmation (kind `intent`): `Plan “X”
-narrows what was asked. Keep the change?`, its face showing what was
-asked and what changed. `Keep the change` keeps the revision as filed;
-`Undo the change` and an answer in the human's words send the planner
-back with the answer and the change lines. Only a human answers it, at
-full auto too: the agent and the check-in are refused with `Whether the
-plan keeps a change past what was asked is the human's decision, made
-on the plan's card with Keep the change or Undo the change.` A revision
-whose question is open files no cards. The answer joins the intent, and
-the drawer's plan block lists the intent whole.
+no bound; both read the same meaning of each label, the review model in
+the description of its answer's label. The step reads the intent, the
+spec after the change and the change lines (the outcome, the glossary,
+the structure rules switched off, each stage added, dropped with the
+planner's reason or changed and their order, and each criterion added,
+replaced, removed with its reason or changed under its id), judges the
+change and answers `inside`, `narrows`, `widens` or `contradicts`. Its
+row `intent_checked` keeps the label, so the check runs once a revision.
+`inside` asks no one: the revision's comment and its confirmation's face
+say `Inside what was asked.` On a revision that asks its confirmation,
+any other label, and a check that gave no label, rides the confirmation
+(its `intent` and `change`), which a human answers even on a revision
+that reads as one confirmed before, and whose face says `The change narrows what was
+asked: <lines>. Confirm the plan keeps it.`: Confirm the plan keeps the
+change, and Ask for changes sends the planner back with the human's
+words. Any other revision gets the intent question (kind `intent`): `The
+change to plan “X” narrows what was asked. Keep the change?`, its face
+showing what was asked and what changed. `Keep the change` keeps the
+revision as filed; an answer in the human's words sends the planner back
+with the answer and the change lines; `Undo the change`, offered where a
+revision stands before the change, sends the planner back on a draft the
+factory put back to that revision (`copyDraft` copies it in place of the
+undone one: its spec, stages, criteria and cards, a started card with the
+entry it runs on), and the draft's list opens `The plan draft. The
+factory put the draft back to revision 1: a human undid the change of
+revision 2.` Only a human answers either question, at full auto too: the
+agent and the check-in are refused with `Whether the plan keeps a change
+past what was asked is the human's decision, made on the plan's card.` A
+revision whose question is open files no cards. The answer joins the
+intent, and the drawer's plan block lists the intent whole.
 
 The criteria sweep opens one prover for an open plan that owes proofs,
 once the foundation card of the stage it cuts is done, or at once for a
@@ -1430,9 +1464,11 @@ minutes. No pod of the session holds room beside it. A run that runs no
 test (the cluster refuses the pod, it waits past its 10 minutes for a
 node or its image, its fetch fails, or the platform ends it before it
 reports every test) counts nothing: the workflow runs it again at once,
-and after 3 such runs in a row, with no run between that ran, asks a human on a case
-of kind `pod_never_started` ("Free what its runner pod waits on ...,
-then answer to run the tests again"), whose answer runs it again. Each
+and after 3 such runs in a row, with no run between that ran, asks on a case
+of kind `pod_never_started` ("Rung 0 runs the tests again once a session
+of any card starts. No agent can free a node or a registry, so a rung
+hands this to a human, who frees what its runner pod waits on ... and
+answers to run the tests again"), whose answer runs it again. Each
 test's result decides on it:
 
 - A test of kind test that fails, and a judgement's or a human's test

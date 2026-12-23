@@ -253,7 +253,6 @@ func newWorldStore(t *testing.T, o worldOpts) *world {
 	// wait for room replaces it with a smaller one
 	runner.Placer = &factoryd.Placer{Kube: kubeFrom(t, kc), Repos: chain.CIReposOf(fjClient, pg),
 		Need: runner.TrackNeed, Namespace: runner.SessionNamespace}
-	runner.Places = runner.Placer.Read
 	kc.Put("/api/v1/nodes/sf-1", nodeJSON())
 	return &world{t: t, pg: pg, runner: runner, kube: kc, fj: fj, worker: worker, flows: flows,
 		gw: gw, sup: gw.sup, s3: s3, store: store}

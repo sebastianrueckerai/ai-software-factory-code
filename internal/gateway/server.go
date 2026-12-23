@@ -148,6 +148,10 @@ const (
 	// check-in's, whose ledger row then carries it: read behind factoryd's
 	// token alone.
 	HeaderFactoryCase = "X-Factory-Case"
+	// HeaderFactoryFor names the card a factoryd call on another task's
+	// account runs for, a check-in's on the project's chat task: its
+	// ledger row carries it, read behind factoryd's token alone.
+	HeaderFactoryFor = "X-Factory-For"
 	// RefusedBrief is the HeaderDecision of factoryd's answer to an
 	// agent's filing its door refused: the gateway audits it as such and
 	// hands the lines to the agent to correct.
@@ -173,7 +177,7 @@ const (
 // retries (roadmap 239).
 const RefusedContext = "refused_context"
 
-// maxThread bounds the thread a call names.
+// maxThread bounds the thread and the card a call names.
 const maxThread = 200
 
 // factorydSA stands for the service account uid of factoryd's key slot.
@@ -492,7 +496,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	// factoryd's calls run in review too: the hold admits a running or
 	// in-review task
 	if purpose == "" && task.Status != "running" {
-		s.refuse(w, pid, id.TaskID, purpose, "refused_task_status", "task status is "+task.Status+", not running: the gateway answers a session's model calls only while its card runs, so this session cannot go on. Nothing the session does changes the card's status, and the refusal is no fault of its work",
+		s.refuse(w, pid, id.TaskID, purpose, "refused_task_status", "task status is "+task.Status+", not running: the card ended or paused, so the session ends. The session's work did not cause it",
 			chatReq.Model, http.StatusConflict, "invalid_request_error")
 		return
 	}
@@ -573,6 +577,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	if purpose != "" && purpose != auditFactoryd {
 		// read only behind factoryd's token: a sandbox names no case
 		req.CaseID, _ = strconv.ParseInt(r.Header.Get(HeaderFactoryCase), 10, 64)
+		if card := r.Header.Get(HeaderFactoryFor); card != task.ID && len(card) <= maxThread {
+			req.Card = card
+		}
 	}
 	if id.Session != "" {
 		// a session's call holds the card's gate reserve out of its

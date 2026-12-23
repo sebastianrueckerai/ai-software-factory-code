@@ -1459,11 +1459,12 @@ func (t *turn) criteriaWordRefusal(in toolInput) string {
 	return strings.ToUpper(why[:1]) + why[1:] + "."
 }
 
-// askedWords are the human's own rows of this turn's thread, oldest
-// first, among the rows a turn reads, a row still queued behind the turn
-// left out: the words a plan the turn files keeps as its request, for the
-// card is the agent's writing. A wake's turn, which no human started, has
-// none.
+// askedWords are the human's own rows of this turn's thread since the
+// card an earlier turn filed last, oldest first, among the rows a turn
+// reads, a row still queued behind the turn left out: the words a plan
+// the turn files keeps as its request, for the card is the agent's
+// writing, and the rows before that filing asked for that card. A wake's
+// turn, which no human started, has none.
 func (t *turn) askedWords() (string, error) {
 	if t.a.wake {
 		return "", nil
@@ -1474,12 +1475,19 @@ func (t *turn) askedWords() (string, error) {
 		return "", refuse(http.StatusServiceUnavailable, "The thread could not be read, so nothing was filed. Try again.")
 	}
 	var said []string
+	from, filed := 0, -1
 	for _, m := range rows {
-		if m.Role == "user" && m.Kind == "" && !m.Queued && strings.TrimSpace(m.Content) != "" {
+		switch {
+		case m.Role == "assistant" && slices.ContainsFunc(m.ToolCalls, func(c messenger.ChatToolCall) bool { return c.Name == "new_card" && c.Status == 0 && c.Proposal == "" }):
+			filed = len(said)
+		case m.Role == "user" && m.Kind == "" && !m.Queued && strings.TrimSpace(m.Content) != "":
+			if filed >= 0 {
+				from, filed = filed, -1
+			}
 			said = append(said, strings.TrimSpace(m.Content))
 		}
 	}
-	return strings.Join(said, "\n\n"), nil
+	return strings.Join(said[from:], "\n\n"), nil
 }
 
 // planActor is the actor of a plan answer this turn gives: the turn's own,
@@ -2169,7 +2177,7 @@ func init() {
 				return note, nil, err
 			}},
 		{name: "retry", title: "Retry a card", write: true, check: (*turn).checkRetry, params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "File a failed work card again as its replacement, once, starting when a work slot is free.",
+			about: "Start a failed card again once a work slot is free: a work card files once as its replacement, and a failed plan runs its last step again.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doRetry(t.r.Context(), t.a, in.TaskID)
 				return note, nil, err
@@ -2208,7 +2216,7 @@ func init() {
 				"criterion": str("criterion a waive, met or not_met names"),
 				"reason":    str("a waive's or not_met's reason, a met's words, or a confirm's line that main meets the promises")},
 			required: []string{"task_id", "action"},
-			about:    "Decide a plan's criteria on the human's press: the plan's ask, or its integration card's merge.",
+			about:    "Decide a plan's criteria: the plan's ask, or its integration card's merge.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				switch in.Action {
 				case "waive":
@@ -2305,14 +2313,14 @@ func init() {
 				"release_card": str("card whose merge or done releases it, any plan"),
 				"reason":       str("why the card waits, one line the board shows")},
 			required: []string{"task_id", "reason"},
-			about:    "Hold a queued or running card on the human's press: a running one stops and keeps its work.",
+			about:    "Hold a queued or running card: a running one stops and keeps its work.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doHoldCard(t.r.Context(), t.a, in.TaskID, in.ReleaseCard, in.Reason)
 				return note, nil, err
 			}},
 		{name: "release_hold", title: "Release a hold", write: true, memberOnly: true, check: (*turn).checkRelease,
 			params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "End a card's hold on the human's press: it queues for a work slot again.",
+			about: "End a card's hold: it queues for a work slot again.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doReleaseHold(t.r.Context(), t.a, in.TaskID)
 				return note, nil, err
@@ -2748,7 +2756,6 @@ var toolNotes = `  diff, pr, file and ci read Forgejo; alerts, resources, settin
   A card's sessions are numbered from 1, the first; n names one, the newest by default.
   new_card's tracks: the track decides the card's budget, its agent time and its line bound, and no later step decides it again. direct builds the change at once, within the direct track's line bound; the merge gate measures its final diff once, and over the large class's lines a merge approval decides it. plan plans first and files the plan's cards as direct cards. human is a person's. A direct or plan card needs 1 to 10 acceptance tests, one line each, in acceptance. Its rung: cheap for routine, well-specified work, frontier for hard work, a plan or factoryd's own package; none is cheap. roadmap_item names the docs/roadmap.md item the card builds: the pull's own filings carry it, one card per item: a card that cites it holds it, open or done, unless it is closed or failed and refile_of names its issue, which takes the item over; a closed intake refuses it.
   github_export's mode mirror pushes every branch and tag; pull_requests opens a GitHub pull request per merged card.
-  tell_card routes by the card's state: to its running session as a message, at its pending merge request as changes requested (deny_merge), to the question it waits on as the answer (answer).
   answer takes a plan's open questions with the plan's revision, every one at once in answers; any other question takes text, one of its choices word for word or free.
   answer's action takes its args: handover a model, and retry and replan none.
   give_room gives a card sessions' worth of time and money, each raise worked out from the card's own sessions: at a cap it answers the stop, on a live card it gives room ahead of time, and at a question it is refused. On your own decision the month's escalation pool bounds it and counts it; once the human confirmed it, the pool does not. Its money never passes the project's money left this month.

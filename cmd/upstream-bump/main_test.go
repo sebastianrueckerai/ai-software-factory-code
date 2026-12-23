@@ -38,6 +38,7 @@ func repo(t *testing.T) string {
 			"ADD --checksum=sha256:588310a336fa3b9df36b3f0225b26f679d453efaad0cf3d66c3651ef3ec1647a https://git.aisoftwarefactory.world/api/packages/upstream/generic/opencode/${OPENCODE_VERSION}/opencode-linux-x64.tar.gz /opencode.tar.gz\n",
 		"go.mod":                            "module m\n\ngo 1.26.0\n",
 		"go.sum":                            "",
+		".forgejo/layers/go.mod":            "module layers\n\ngo 1.26.0\n",
 		"opencode-plugin/package.json":      `{"dependencies": {"@opencode-ai/plugin": "1.19.5"}}` + "\n",
 		"opencode-plugin/package-lock.json": "{\"packages\":{}}\n",
 	}

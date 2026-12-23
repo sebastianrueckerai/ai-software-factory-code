@@ -224,9 +224,6 @@ type flow struct {
 	// for information and the minute pass ask it once between them (one
 	// factoryd replica)
 	requestLocks sync.Map
-	// Places reads the room the nodes have left (Placer.Read), set after
-	// NewRunner; nil bounds no resumed card but by its project.
-	Places func(ctx context.Context) (*nodeRoom, error)
 }
 
 type gates struct {
@@ -1079,8 +1076,7 @@ func NoAnswerType(p prompts.Prompt) error {
 const thinkingLow = "low"
 
 // completion is an unstreamed answer of the gateway's chat door: its
-// first choice and why it stopped, the call's cost, and the output limit
-// the gateway gave the call (gateway.HeaderOutputLimit), 0 when unnamed.
+// first choice and why it stopped, and the call's cost.
 type completion struct {
 	Choices []struct {
 		Message struct {
@@ -1097,16 +1093,11 @@ type completion struct {
 	} `json:"choices"`
 	// cost is the gateway's booked cost (gateway.HeaderCost), 0 when it
 	// names none
-	cost        float64
-	outputLimit int
+	cost float64
 }
 
 // cut says the answer stopped at its output limit (finish_reason length).
 func (c completion) cut() bool { return c.Choices[0].FinishReason == "length" }
-
-// limit is the output limit the call got, asked when the gateway named
-// none.
-func (c completion) limit(asked int) int { return cmp.Or(c.outputLimit, asked) }
 
 // postChat posts payload to the chat door of the gateway at url as token,
 // on task taskID's account under purpose, and reads its one unstreamed
@@ -1121,7 +1112,6 @@ func postChat(ctx context.Context, client *http.Client, url, token, taskID, purp
 	if err := json.Unmarshal(body, &c); err != nil || len(c.Choices) == 0 {
 		return completion{}, "", fmt.Errorf("unreadable completion: %s", textutil.Truncate(string(body), 300))
 	}
-	c.outputLimit, _ = strconv.Atoi(header.Get(gateway.HeaderOutputLimit))
 	c.cost, _ = strconv.ParseFloat(header.Get(gateway.HeaderCost), 64)
 	return c, header.Get(gateway.HeaderDeployment), nil
 }
@@ -1194,6 +1184,9 @@ func cardHeader(ctx context.Context) string {
 func setCard(ctx context.Context, req *http.Request) {
 	if h := cardHeader(ctx); h != "" {
 		req.Header.Set(gateway.HeaderFactoryCard, h)
+	}
+	if t, ok := ctx.Value(forCardKey{}).(kernel.Task); ok {
+		req.Header.Set(gateway.HeaderFactoryFor, t.ID)
 	}
 	if id, _ := ctx.Value(forCaseKey{}).(int64); id > 0 {
 		req.Header.Set(gateway.HeaderFactoryCase, strconv.FormatInt(id, 10))

@@ -1,6 +1,7 @@
 package policy_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -137,5 +138,72 @@ func TestAHoldBooksItsCaseOnTheLedger(t *testing.T) {
 	}
 	if want := []string{"checkin/big 13310", "operator/big 0", "checkin/big 13313"}; !slices.Equal(got, want) {
 		t.Fatalf("the ledger rows = %q, want %q", got, want)
+	}
+}
+
+// A check-in's call on the chat's account books its ledger row under the
+// card it judges, through a release and through the sweep;
+// the card's model calls then hold its own row and the two booked on the
+// chat for it, and another card's hold none of them.
+func TestAHoldBooksItsCardOnTheLedger(t *testing.T) {
+	db := testDB(t)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status) VALUES ('chat', 10, 0, 'running'), ('t-card', 10, 0, 'running')`); err != nil {
+		t.Fatal(err)
+	}
+	own := policy.HoldRequest{TaskID: "t-card", Kind: policy.KindModel, Ref: "big", Session: "s-1",
+		Bytes: 1000, Price: testPrice, DayEUR: 20, MonthEUR: 50, ProjectEUR: inf}
+	checkin := own
+	checkin.TaskID, checkin.Ref, checkin.Session, checkin.Card = "chat", "checkin/big", "", "t-card"
+	for _, c := range []struct {
+		req policy.HoldRequest
+		eur float64
+	}{{own, 0.20}, {checkin, 0.04}} {
+		h, err := policy.TakeHold(ctx, db, c.req, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := policy.ReleaseHold(ctx, db, h, &c.eur, policy.Usage{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := policy.TakeHold(ctx, db, checkin, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE holds SET expires_at = now() - interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := policy.SweepHolds(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.QueryContext(ctx, `SELECT task_id, card FROM ledger ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var task, card string
+		if err := rows.Scan(&task, &card); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, task+" "+card)
+	}
+	if want := []string{"t-card ", "chat t-card", "chat t-card"}; !slices.Equal(got, want) {
+		t.Fatalf("the ledger rows = %q, want %q", got, want)
+	}
+	calls, err := policy.ModelCalls(ctx, db, "t-card")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var booked []string
+	for _, c := range calls {
+		booked = append(booked, c.Ref+" on "+cmp.Or(c.BookedOn, "its own"))
+	}
+	if want := []string{"big on its own", "checkin/big on chat", "checkin/big on chat"}; !slices.Equal(booked, want) {
+		t.Errorf("the card's model calls = %q, want %q", booked, want)
+	}
+	if calls, err := policy.ModelCalls(ctx, db, "t-other"); err != nil || len(calls) != 0 {
+		t.Errorf("another card's model calls = %v, %v, want none", calls, err)
 	}
 }

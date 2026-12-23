@@ -173,7 +173,7 @@ func TestADraftGoesBackToTheFiledRevisionByIDsAlone(t *testing.T) {
 	wantRefused(t, "export_png retyped wrong", w.draft(policy.ToolPutCriterion, map[string]any{"id": "export_png", "kind": "test", "expected": "a PNG"}),
 		`put_criterion: an id never changes its meaning: revision 1 holds export_png with another definition. Put it under a new id with "replaces": "export_png", or put the id alone to put it back as revision 1 holds it`)
 	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: "export_png"}).Text; !strings.HasPrefix(got,
-		"criterion export_png leaves the plan's criteria with the hand-in: replaced by export_png_2x. put_criterion with its id alone puts it back as revision 1 holds it:\n```json\n{\n  \"id\": \"export_png\",") ||
+		"criterion export_png leaves the plan's criteria with the filing: replaced by export_png_2x. put_criterion with its id alone puts it back as revision 1 holds it:\n```json\n{\n  \"id\": \"export_png\",") ||
 		!strings.Contains(got, `"expected": "a PNG of 800 by 600",`) {
 		t.Fatalf("the read of export_png:\n%s", got)
 	}
@@ -190,7 +190,7 @@ func TestADraftGoesBackToTheFiledRevisionByIDsAlone(t *testing.T) {
 	wantText(t, "the drop of the changed card", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "sync", Reason: "The change is withdrawn."}),
 		"dropped card sync. No card's depends_on names it. put_card with key sync alone puts it back as revision 1 files it.")
 	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "sync"}).Text; !strings.HasPrefix(got,
-		"card sync leaves the plan with the hand-in. put_card with its key alone puts it back with its brief, as revision 1 files it:\n```json\n{\n  \"key\": \"sync\",") {
+		"card sync leaves the plan with the filing. put_card with its key alone puts it back with its brief, as revision 1 files it:\n```json\n{\n  \"key\": \"sync\",") {
 		t.Fatalf("the read of the dropped card:\n%s", got)
 	}
 	if got := w.draft(policy.ToolPutCard, map[string]any{"key": "sync"}).Text; !strings.HasPrefix(got, "stored card sync (back as revision 1 holds it). No findings on this card.\n") {

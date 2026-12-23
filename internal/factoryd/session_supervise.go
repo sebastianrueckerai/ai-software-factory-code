@@ -97,7 +97,7 @@ func (e stepEnd) cut() string {
 	if e.finish != "length" {
 		return ""
 	}
-	return fmt.Sprintf("its last model step to end was cut at its output limit (finish reason length) after %d output tokens, %d of them reasoning; then ", e.output, e.reasoning)
+	return fmt.Sprintf("its last finished model step was cut at its output limit after %d output tokens (%d of them reasoning); then ", e.output, e.reasoning)
 }
 
 // openCall is a tool call the harness reported running: since when, by

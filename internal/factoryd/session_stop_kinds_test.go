@@ -7,14 +7,17 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -262,8 +265,8 @@ func measuredWork(t *testing.T, n, toolMs, toolBytes, perRead int, finish string
 // The two criteria sessions of 2026-12-22 that filed nothing: each last model step was cut at
 // 65536 output tokens, then the supervisor stopped the session, and their reads took 304 ms and
 // 202 ms of 33 and 29 minutes and 55031 and 43638 bytes. The finding names the cut with its
-// numbers, the stop with its kind and the way on from the cut, and lists the reads as a fact with
-// no advice to read less.
+// numbers, the stop with its kind and the way on from the cut, and no reads: light reads change
+// nothing the next session does.
 func TestAPlannerSessionThatFiledNothingIsToldItsMeasuredCause(t *testing.T) {
 	tools := []string{policy.ToolFileCriteria, policy.ToolManual, policy.ToolDigest}
 	for _, c := range []struct {
@@ -271,24 +274,23 @@ func TestAPlannerSessionThatFiledNothingIsToldItsMeasuredCause(t *testing.T) {
 		reads, toolMs, toolBytes, perRead int
 		output, reasoning                 float64
 		ran                               time.Duration
-		trip, wantTokens, wantTool        string
+		trip, wantTokens                  string
 	}{
 		{"s-ef37a435acdc", 41, 304, 55031, 1342, 4391, 61145, 1969125 * time.Millisecond,
-			"no harness events for 23m9s, a model call open for 23m9s", "65536 output tokens, 61145 of them reasoning", "55031 bytes in 304ms"},
+			"no harness events for 23m9s, a model call open for 23m9s", "65536 output tokens (61145 of them reasoning)"},
 		{"s-05b0725bcf05", 27, 202, 43638, 1600, 4008, 61528, 1748378 * time.Millisecond,
-			"no harness events for 23m13s, a model call open for 23m13s", "65536 output tokens, 61528 of them reasoning", "43638 bytes in 202ms"},
+			"no harness events for 23m13s, a model call open for 23m13s", "65536 output tokens (61528 of them reasoning)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			work, paths := measuredWork(t, c.reads, c.toolMs, c.toolBytes, c.perRead, "length", c.output, c.reasoning, c.ran)
+			work, _ := measuredWork(t, c.reads, c.toolMs, c.toolBytes, c.perRead, "length", c.output, c.reasoning, c.ran)
 			out := sessionOutcome{trip: &sessionfacts.Trip{Kind: sessionfacts.TripNoProgress, Detail: c.trip},
 				result: &harness.Result{Summary: "opencode serve: context canceled"}, work: work}
-			got := noPlanFindings(stepPlanCriteria, policy.StepChange{}, "", out.endWhy(4*time.Hour), work, tools)
+			got := noPlanFindings(stepPlanCriteria, policy.StepChange{}, "", out.endWhy(4*time.Hour, tools), work, tools)
 			want := []string{
 				"plan: the session ended without filing through the file_criteria tool",
-				"plan: the session ended without a last message: its last model step to end was cut at its output limit (finish reason length) after " +
+				"plan: the session ended without a last message: its last finished model step was cut at its output limit after " +
 					c.wantTokens + "; then the supervisor stopped the session on no_progress: " + c.trip,
 				"plan: a model step cut at its output limit loses the answer it was writing: file earlier and smaller",
-				fmt.Sprintf("the planner session read %d files before it ended, %s of tool calls: %s. Their text ended with it", c.reads, c.wantTool, strings.Join(paths, ", ")),
 			}
 			if !slices.Equal(got, want) {
 				t.Fatalf("findings =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -314,11 +316,14 @@ func TestTheWayOnFollowsTheMeasuredCause(t *testing.T) {
 		t.Fatalf("reads finding = %q, want %q", got[3], want)
 	}
 	wall := sessionOutcome{trip: &sessionfacts.Trip{Kind: sessionfacts.TripWallClock}, work: work}
-	if got, want := wall.endWhy(4*time.Hour), "its last model step to end was cut at its output limit (finish reason length) after 64000 output tokens, 62000 of them reasoning; then the session's 4h of agent time ran out before it reported: report early, and a large report in parts"; got != want {
+	if got, want := wall.endWhy(4*time.Hour, []string{policy.ToolPutCard, policy.ToolWriteBrief, policy.ToolEditBrief, policy.ToolFileCards}), "its last finished model step was cut at its output limit after 64000 output tokens (62000 of them reasoning); then the session's 4h of agent time ran out before it reported: store one item per call with put_card, write_brief and edit_brief"; got != want {
 		t.Fatalf("why = %q, want %q", got, want)
 	}
+	if got, want := wall.endWhy(4*time.Hour, []string{policy.ToolManual}), "its last finished model step was cut at its output limit after 64000 output tokens (62000 of them reasoning); then the session's 4h of agent time ran out before it reported: report early, and a large report in parts"; got != want {
+		t.Fatalf("why of a step with no item writer = %q, want %q", got, want)
+	}
 	idle := sessionOutcome{result: &harness.Result{Summary: "the agent's last model step finished on \"length\""}, work: work}
-	if got := idle.endWhy(4 * time.Hour); got != idle.result.Summary {
+	if got := idle.endWhy(4*time.Hour, nil); got != idle.result.Summary {
 		t.Fatalf("why = %q, want the worker's words", got)
 	}
 }
@@ -374,5 +379,158 @@ func TestACheckinsStopEndsItBeforeItsNextCall(t *testing.T) {
 	out := (&session{runnerBase: &runnerBase{}}).RunCheckin(ctx, "t1", "big", ask, record, chat, &runnerTools{parent: record}, 3, 5, 1, 2000, 10*time.Minute)
 	if len(chat.inputs) != 1 || out.Decision != cases.RungHandUp || out.Reason != "the session took the replan ask during the check-in" {
 		t.Fatalf("%d calls, outcome %s %q; want one call, then the hand-up with the stop's words", len(chat.inputs), out.Decision, out.Reason)
+	}
+}
+
+// The line bound reads in one wording for each reader: the planner's facts
+// name the direct track's and hold each filed card to it, a coding
+// session's name its card's, which adds the card's opened proofs' lines,
+// and the track step's facts state the bound alone, as its paragraph asks
+// the question.
+func TestTheLineBoundReadsInOneWording(t *testing.T) {
+	planner := SessionFacts{BudgetEUR: 2, TimeLeft: 30 * time.Minute, LineBound: 600}.Line()
+	if want := " The direct track's line bound: at most 600 changed lines, added plus deleted, tests included. Each card you file is held to this bound."; !strings.HasSuffix(planner, want) {
+		t.Errorf("the planner's facts %q, want them to end %q", planner, want)
+	}
+	coding := SessionFacts{BudgetEUR: 2, TimeLeft: 30 * time.Minute, Attempt: 1, Sessions: 3, LineBound: 640}.Line()
+	if want := "; session 1 of the 3 the policy allows before a human is asked. This card's line bound: at most 640 changed lines, added plus deleted, tests included."; !strings.HasSuffix(coding, want) {
+		t.Errorf("the coding session's facts %q, want them to end %q", coding, want)
+	}
+	if got, _ := trackFacts(600); got != "The direct track's line bound: at most 600 changed lines, added plus deleted, tests included." {
+		t.Errorf("the track step's facts %q", got)
+	}
+}
+
+// Each follow-up finding names the put that fixes it: the card put again
+// with another card of its stage, with the words, or without the line.
+func TestAFollowUpFindingNamesThePutThatFixesIt(t *testing.T) {
+	card := plans.PlanCard{Key: "links", FollowUps: []answers.FollowUp{{What: "docs"}, {What: "docs", Card: "links"}, {What: "docs", Card: "ghost"}, {Card: "stats"}}}
+	got := followUpFindings([]plans.PlanCard{card, {Key: "stats"}})
+	want := []string{
+		"plan: card links names follow-up work for no card: put_card it with the other card of this stage that does it, or without the line",
+		"plan: card links names follow-up work for itself: put_card it with the other card of this stage that does it, or without the line",
+		"plan: card links names follow-up work for card ghost, which this stage lacks: put_card that card, or put_card links without the line",
+		"plan: card links names follow-up work for card stats in no words: put_card it with what that card does, or without the line",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("findings =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// An evidence call is cut where the answer keeps twice a third of the time
+// left, or twice the longest call so far, held between 90 s and half the
+// cap: of a 10-minute check-in at 40 s with 20 s the longest, the call made
+// then ends at 5m0s, half the cap (the 397 s call of 2026-12-23 ran to
+// 7m18s and left the answer 2m42s). Late in the conversation the reserve
+// shrinks with the time left, down to the 90 s floor.
+func TestAnEvidenceCallLeavesTheAnswerTwiceItsOwnTime(t *testing.T) {
+	for _, tc := range []struct {
+		elapsed, longest, want time.Duration
+	}{
+		{40 * time.Second, 20 * time.Second, 5 * time.Minute},
+		{7 * time.Minute, 20 * time.Second, 8 * time.Minute},
+		{8 * time.Minute, 20 * time.Second, 8*time.Minute + 30*time.Second},
+		{7 * time.Minute, 3 * time.Minute, 5 * time.Minute},
+	} {
+		if got := evidenceDue(10*time.Minute, tc.elapsed, tc.longest); got != tc.want {
+			t.Errorf("evidenceDue(10m, %s, %s) = %s, want %s", tc.elapsed, tc.longest, got, tc.want)
+		}
+	}
+}
+
+// stallChat answers nothing: each call runs until its context ends.
+type stallChat struct{ calls int }
+
+func (c *stallChat) Call(ctx context.Context, _, _ string, _ CheckinRequest) (CheckinResponse, error) {
+	c.calls++
+	<-ctx.Done()
+	return CheckinResponse{}, ctx.Err()
+}
+
+// A check-in at a session's start that gives no answer, at its time cap or
+// after an unreadable repair, judged nothing: the session runs on the
+// findings as the gates raised them, with no note, and the record keeps the
+// failure's kind. A detector's check-in hands up as before. An evidence call
+// that runs into the answer's reserve is cut and the answer is asked next.
+func TestACheckinAtTheStartThatGivesNoAnswerLetsTheSessionRun(t *testing.T) {
+	gate := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1",
+		Findings: []sessionfacts.CheckFinding{{Text: "this card changes .forgejo/layers/go.mod"}}}
+	dead := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInDead, ParentSession: "s1", Stop: "no push"}
+	trip := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: "s1",
+		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripRepetition, Detail: "the detail"}}
+	unreadable := []map[string]any{{"decision": "bogus"}, {"decision": "bogus"}}
+	run := func(ask *gateresults.CheckInAsk, chat checkinChat, timeCap time.Duration) gateresults.CheckInOutcome {
+		return (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask, nil, chat,
+			&runnerTools{}, 20, 5, 1, 2000, timeCap)
+	}
+	stall := &stallChat{}
+	out := run(gate, stall, 300*time.Millisecond)
+	if out.Decision != sessionfacts.CheckHandover || out.Handover != "" || len(out.Verdicts) != 0 ||
+		out.ReasonKind != sessionfacts.CheckTimeCap || out.Reason != "check-in time cap reached after 300ms" || out.Record.Decision != sessionfacts.CheckHandover {
+		t.Fatalf("gate at the time cap: %+v, record %+v; want a handover with no note under checkin_time_cap", out, out.Record)
+	}
+	if stall.calls != 2 {
+		t.Fatalf("gate at the time cap: %d calls, want the evidence call cut and the answer call", stall.calls)
+	}
+	for name, ask := range map[string]*gateresults.CheckInAsk{"gate": gate, "dead": dead} {
+		out := run(ask, &scriptedChat{answers: unreadable}, 10*time.Minute)
+		if out.Decision != sessionfacts.CheckHandover || out.Handover != "" || out.ReasonKind != sessionfacts.CheckUnreadable {
+			t.Fatalf("%s unreadable: %+v; want a handover with no note under checkin_unreadable", name, out)
+		}
+	}
+	if out := run(trip, &scriptedChat{answers: unreadable}, 10*time.Minute); out.Decision != cases.RungHandUp || out.ReasonKind != sessionfacts.CheckUnreadable {
+		t.Fatalf("detector unreadable: %+v; want the hand-up under checkin_unreadable", out)
+	}
+}
+
+// A check-in's first evidence call, of a 10-minute check-in with no call
+// before it, is cut at 5m0s: as if it ran a third of the 10 minutes, the
+// answer keeps twice that, held to half the cap. The answer's due with no
+// call measured, 8m30s, would leave the answer 90 s.
+func TestTheFirstEvidenceCallIsCutWhereTheAnswerKeepsHalfTheCap(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1",
+			Findings: []sessionfacts.CheckFinding{{Text: "this card changes .forgejo/layers/go.mod"}}}
+		out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", gate, nil, &stallChat{},
+			&runnerTools{}, 20, 5, 1, 2000, 10*time.Minute)
+		if calls := out.Record.Calls; len(calls) != 2 || calls[0].Duration != 5*time.Minute || calls[1].Duration != 5*time.Minute {
+			t.Fatalf("calls %+v; want the evidence call cut at 5m0s and the answer given the 5 minutes left", calls)
+		}
+	})
+}
+
+// cutChat cuts its first answer at the output limit, then answers.
+type cutChat struct {
+	answer map[string]any
+	reqs   []CheckinRequest
+}
+
+func (c *cutChat) Call(_ context.Context, _, _ string, in CheckinRequest) (CheckinResponse, error) {
+	c.reqs = append(c.reqs, in)
+	if len(c.reqs) == 1 {
+		return CheckinResponse{UsageEUR: 0.07, Cut: OperatorTokens}, nil
+	}
+	return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: c.answer}, nil
+}
+
+// An evidence call that spends its output limit fails nothing: the next
+// call is the answer call, forced and told why, and the check-in keeps the
+// answer it gives, the cut call's cost in its record.
+func TestACheckinCallCutAtItsOutputLimitAsksTheAnswerNext(t *testing.T) {
+	ask := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: "s1",
+		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripRepetition, Detail: "the detail"}}
+	chat := &cutChat{answer: map[string]any{"decision": "handover", "handover": "start again from the issue"}}
+	out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask, nil, chat,
+		&runnerTools{}, 20, 5, 1, 2000, 10*time.Minute)
+	if len(chat.reqs) != 2 || chat.reqs[0].ToolChoice != nil || chat.reqs[1].ToolChoice == nil {
+		t.Fatalf("%d calls; want the cut evidence call, then the forced answer call", len(chat.reqs))
+	}
+	for _, line := range []string{"Your last call used its whole output limit of 16384 tokens before it called a tool.", "This is your last call: answer now through the answer tool."} {
+		if !strings.Contains(chat.reqs[1].Input, line) {
+			t.Errorf("the answer call's input lacks %q", line)
+		}
+	}
+	if out.Decision != sessionfacts.CheckHandover || out.Handover != "start again from the issue" || out.Record.CostEUR != 0.07 {
+		t.Fatalf("outcome %s %q at %v EUR; want the handover answered after the cut, the cut call's 0.07 EUR kept", out.Decision, out.Handover, out.Record.CostEUR)
 	}
 }

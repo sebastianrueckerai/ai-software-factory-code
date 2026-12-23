@@ -102,3 +102,25 @@ func TestMainWiresTheRegistrarsTasks(t *testing.T) {
 		t.Errorf("main.go does not wire registrar.Tasks, so a Sync from GitHub files no card")
 	}
 }
+
+// main.go hands the placer the two sides of the one line, the cards and
+// the CI jobs that wait for room, hands the bounded workflows the placer,
+// and has a runner pod that ended wake the cards that wait for room.
+// Without them the line holds one kind alone, an admission promises no
+// room, and a card freed room waits for the next heal pass.
+func TestMainWiresTheLineOfCardsAndJobs(t *testing.T) {
+	mainGo, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, re := range map[string]string{
+		"the cards that wait for room": `(?s)&factoryd\.Placer\{[^}]*\bCards:\s+store\.RoomWaiters\b`,
+		"the jobs that wait for room":  `(?s)&factoryd\.Placer\{[^}]*\bJobs:\s+ciQueue\.RoomWaits\b`,
+		"the placer of the admissions": `\bworkflows\.Placer\s*=\s*placer\b`,
+		"the pull of a runner's end":   `(?s)chain\.CIConfig\{.*?\bFreed:\s+func\(ctx context\.Context\) \{ factoryd\.PullRoom\(ctx, store, workflows, store\.RoomWaiters\) \}`,
+	} {
+		if !regexp.MustCompile(re).Match(mainGo) {
+			t.Errorf("main.go does not wire %s", name)
+		}
+	}
+}

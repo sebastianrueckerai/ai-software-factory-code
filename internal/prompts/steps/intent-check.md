@@ -1,1 +1,1 @@
-A human asked for work in their own words: the intent. A planner wrote a plan for it, and the change lists what the plan's newest revision changed. Read the plan as it is now against the intent. Which label fits?
+A human asked for work in their own words, listed in `intent`. A planner's newest revision changed the plan: `change` lists what it changed, and `spec_now` is the plan after it. Does the change keep the plan inside what the human asked? Which label fits?

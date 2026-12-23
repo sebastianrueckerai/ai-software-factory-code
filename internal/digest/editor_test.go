@@ -116,7 +116,7 @@ func TestTheFieldRepairOfASumReadsTheStopsMoney(t *testing.T) {
 	if len(calls) != 2 {
 		t.Fatalf("calls %+v, want the edit and one field repair", calls)
 	}
-	want := `{"field":"summary","text":"` + summary + `","faults":["` + "`summary`" + ` names the sum \"5.00 EUR\": the card shows the money next to your text. Write a count of sessions, or a session's worth, not a sum"],` +
+	want := `{"field":"summary","text":"` + summary + `","faults":["` + "`summary`" + ` names the sum \"5.00 EUR\": the card shows the money next to your text. Name sessions or a session's worth in place of the sum"],` +
 		`"facts":{"money":{"budget_eur":5,"kind":"task","spent_eur":5}}}`
 	if calls[1].user != want {
 		t.Errorf("repair input %s, want %s", calls[1].user, want)

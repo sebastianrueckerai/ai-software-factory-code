@@ -68,6 +68,9 @@ type FiledProof struct {
 type ProofsFiled struct {
 	Filing   int      `json:"filing"`
 	Findings []string `json:"findings"`
+	// Gated: the findings refused the filing before its proofs were
+	// read, each with its own way on.
+	Gated bool `json:"gated,omitempty"`
 }
 
 // proofDue is a proof the prover owes: a criterion of kind test, judgement
@@ -155,8 +158,8 @@ func checkProofs(due []proofDue, proofs []FiledProof) []proofFinding {
 	for _, e := range proofs {
 		d, ok := owed[e.Criterion]
 		if !ok {
-			out = append(out, proofFinding{fmt.Sprintf("file_proofs: %s is no criterion or hold-out of this plan", textutil.Truncate(e.Criterion, 64)),
-				"file_proofs: an entry names no criterion or hold-out of this plan"})
+			out = append(out, proofFinding{fmt.Sprintf("file_proofs: %s is no criterion or extra promise of this plan", textutil.Truncate(e.Criterion, 64)),
+				"file_proofs: an entry names no criterion or extra promise of this plan"})
 			continue
 		}
 		if filed[d.id] {
@@ -259,13 +262,13 @@ func (r *proofs) FileProofs(ctx context.Context, taskID string, proofs []FiledPr
 	}
 	switch {
 	case t.Source != kernel.SourceProver:
-		return ProofsFiled{Findings: []string{"file_proofs: the task is no plan's prover"}}, nil
+		return ProofsFiled{Findings: []string{"file_proofs: the task is no plan's prover"}, Gated: true}, nil
 	case t.Status != "running":
-		return ProofsFiled{Findings: []string{"file_proofs: the task is " + t.Status + ", not running"}}, nil
+		return ProofsFiled{Findings: []string{"file_proofs: the task is " + t.Status + ", not running: end the session"}, Gated: true}, nil
 	}
 	if ended, err := r.planEnded(ctx, t.Parent); err != nil || ended != "" {
 		if ended != "" {
-			return ProofsFiled{Findings: []string{"file_proofs: " + ended + ", so no proof of it is filed: end the session"}}, err
+			return ProofsFiled{Findings: []string{"file_proofs: " + ended + ", so no proof of it is filed: end the session"}, Gated: true}, err
 		}
 		return ProofsFiled{}, err
 	}
@@ -454,8 +457,8 @@ func proofOutput(o proofOutcome, output string) string {
 }
 
 // runAtMain runs filed, a filing's rows in due order, in one runner pod of
-// prover t's own sandbox after its session, on the room a node holds for
-// it (roomFor), as the gate runs a card's proofs (runAt): the pod fetches main's head and checks out t.SHA, the
+// prover t's own sandbox after its session, pinned to the node that holds
+// its room (roomFor), as the gate runs a card's proofs (runAt): the pod fetches main's head and checks out t.SHA, the
 // commit the session read, and its worker runs within proofsBudget. It
 // answers each row's run in filed's order, or notRun, why no test ran: the
 // sandbox or the runner pod did not start, or the platform ended the pod
@@ -469,8 +472,10 @@ func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	for i, pp := range filed {
 		entries[i] = storedProof(pp)
 	}
+	var node string
 	if r.Placer != nil {
-		release, err := r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+runnerPodPrefix+"room-"+t.ID, PodNeedOf(r.runnerPodSpec(t, repo, "", head, t.SHA, nil)),
+		var release func()
+		node, release, err = r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+runnerPodPrefix+"room-"+t.ID, PodNeedOf(r.runnerPodSpec(t, repo, "", head, t.SHA, nil)),
 			"the filing's run at main", activity.GetWorkerStopChannel(ctx))
 		if err != nil {
 			return nil, "", err
@@ -483,7 +488,7 @@ func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	)
 	done, err := r.reproSandbox(ctx, &t, repo)
 	if err == nil {
-		runs, outcomes, err = r.runProofs(ctx, t, repo, "", head, t.SHA, entries, proofsBudget)
+		runs, outcomes, err = r.runProofs(ctx, t, repo, "", head, t.SHA, node, entries, proofsBudget)
 		done()
 	}
 	var (
@@ -705,7 +710,7 @@ func dueFiling(due []proofDue, rows []gateresults.PlanProof) bool {
 
 // proverLastMessage is why a prover's run ended whose session ended on a
 // last message of its own.
-const proverLastMessage = "the session ended on its last message"
+const proverLastMessage = "the session ended with its last message and filed no tests"
 
 // proverOwes is how prover t's run ended short, why the reason its session
 // ended: nil while a filing of it is the run's to run at main or to store
@@ -842,7 +847,7 @@ func ProverGuide(p plans.Plan, holdouts []gateresults.PlanProof, foundation *pla
 	if spec := specBlock(p); spec != "" {
 		b.WriteString(spec + "\n\n")
 	}
-	b.WriteString("The criteria and hold-outs to prove:\n")
+	b.WriteString("The criteria and extra promises to prove:\n")
 	for _, c := range p.Criteria {
 		switch c.Kind {
 		case plans.CriterionTest:
@@ -854,7 +859,7 @@ func ProverGuide(p plans.Plan, holdouts []gateresults.PlanProof, foundation *pla
 		}
 	}
 	for _, h := range holdouts {
-		fmt.Fprintf(&b, "- %s (hold-out, kind test): %s Inputs: %s Expected: %s\n", briefID(p, h), textutil.Sentence(h.Claim), textutil.Sentence(h.Inputs), textutil.Sentence(h.Expected))
+		fmt.Fprintf(&b, "- %s (extra promise, kind test): %s Inputs: %s Expected: %s\n", briefID(p, h), textutil.Sentence(h.Claim), textutil.Sentence(h.Inputs), textutil.Sentence(h.Expected))
 	}
 	if foundation != nil {
 		fmt.Fprintf(&b, "\nThe foundation card %s is on main. Its brief named the contracts every card builds on; read them there:\n%s\n",
@@ -903,7 +908,7 @@ func (r *proofs) proverBrief(ctx context.Context, plan, prover kernel.Task) (gui
 		return "", nil, err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Run %d of %d of your filing at main %s did not fit:\n", runs, maxRuns, at)
+	fmt.Fprintf(&b, "Run %d of %d of your filing at main %s gave results their kinds do not allow:\n", runs, maxRuns, at)
 	for _, f := range found {
 		b.WriteString("- " + f.text + "\n")
 	}
@@ -914,7 +919,7 @@ func (r *proofs) proverBrief(ctx context.Context, plan, prover kernel.Task) (gui
 	}
 	fmt.Fprintf(&b, "Your filed tests are back in your clone at their paths: %s. Correct each test a finding names, then file the whole set again.", textutil.AndList(paths))
 	if runs+1 >= maxRuns {
-		b.WriteString(" The next run is the last: it stores every test with its result, flagged where it does not fit.")
+		b.WriteString(" The next run is the last: it stores every test with its result, and flags each whose result its kind does not allow.")
 	}
 	return b.String() + "\n\n" + guide, files, nil
 }

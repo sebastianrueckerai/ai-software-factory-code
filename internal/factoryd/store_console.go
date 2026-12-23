@@ -654,7 +654,12 @@ func setSlotWaits(tasks []cardfaces.BoardTask) {
 		return cmp.Or(x.CreatedAt.Compare(y.CreatedAt), cmp.Compare(x.IssueNumber, y.IssueNumber), strings.Compare(x.ID, y.ID))
 	})
 	for n, i := range slices.Concat(resumed, fresh) {
-		tasks[i].SlotWait = fmt.Sprintf("%s, %d ahead (%d running)", cardfaces.SlotWaitWords(tasks[i].QueueReason), n, live)
+		words := cardfaces.SlotWaitWords(tasks[i].QueueReason)
+		if !strings.Contains(tasks[i].QueueReason, kernel.CIJobsFirst) {
+			// the jobs that keep it are what it waits for, not the cards ahead
+			words += fmt.Sprintf(", %d ahead", n)
+		}
+		tasks[i].SlotWait = fmt.Sprintf("%s (%d running)", words, live)
 	}
 }
 

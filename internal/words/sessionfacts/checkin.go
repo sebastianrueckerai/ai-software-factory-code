@@ -133,3 +133,9 @@ func CheckinTimeCapStop(timeCap time.Duration) string {
 // CheckinRefusedReason opens the reason of a check-in whose every call the
 // provider refused.
 const CheckinRefusedReason = "check-in calls refused: "
+
+// CheckinFailedKind says kind is a check-in that failed: its time cap, its
+// call cap, or an answer unreadable twice.
+func CheckinFailedKind(kind string) bool {
+	return kind == CheckTimeCap || kind == CheckCallCap || kind == CheckUnreadable
+}

@@ -104,16 +104,16 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 	}
 	w.WriteHeader(http.StatusOK)
+	message := map[string]any{"content": g.content}
+	if name := req.ToolChoice.Function.Name; name != "" {
+		message = map[string]any{"content": nil, "tool_calls": []any{map[string]any{"index": 0, "id": "call_1", "type": "function",
+			"function": map[string]any{"name": name, "arguments": g.content}}}}
+	}
 	if stream {
-		chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": g.content}}}})
+		chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": message}}})
 		fmt.Fprintf(w, "data: %s\n\n", chunk)
 		fmt.Fprint(w, "data: [DONE]\n\n")
 		return
-	}
-	message := map[string]any{"content": g.content}
-	if name := req.ToolChoice.Function.Name; name != "" {
-		message = map[string]any{"content": nil, "tool_calls": []any{map[string]any{"id": "call_1", "type": "function",
-			"function": map[string]any{"name": name, "arguments": g.content}}}}
 	}
 	answer, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": message}}})
 	w.Write(answer) // #nosec G104 -- a handler whose write fails has no reader to tell
