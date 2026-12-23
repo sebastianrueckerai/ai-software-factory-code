@@ -247,3 +247,21 @@ func TestRiskHumanPaths(t *testing.T) {
 		t.Fatalf("HumanPaths of a change no human class holds = %v, want none", got)
 	}
 }
+
+// Every lock file whose lines no change's size counts is class high by its
+// path in the infra block, at the root and below it, so a change of a lock
+// file alone still waits for a human, as it did when its lines counted.
+func TestInfraRiskClassesEveryLockFileHigh(t *testing.T) {
+	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
+	d, err := Parse([]byte(base + infraRisk + rest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range policy.LockFiles {
+		for _, p := range []string{name, "web/app/" + name} {
+			if c := d.Risk.Classify([]string{p}, 0); c.Class.Name != "high" || !policy.LockFile(p) {
+				t.Errorf("Classify(%s) = class %s, LockFile %v; want high and a lock file", p, c.Class.Name, policy.LockFile(p))
+			}
+		}
+	}
+}
