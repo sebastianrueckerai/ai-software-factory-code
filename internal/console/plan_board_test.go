@@ -304,7 +304,7 @@ func TestThePlanCardShowsItsAccountByStage(t *testing.T) {
 	if !strings.Contains(body, `<tbody>`+want+`</tbody>`) {
 		t.Errorf("the plan card's account lacks\n%s\nin\n%s", want, body)
 	}
-	if note := `<p class="meta">EUR includes the cost of cases and of check-ins. Not counted: chat turns outside a case, as their calls name no card.</p>`; !strings.Contains(body, note) {
+	if note := `<p class="meta">EUR includes the cost of cases and of check-ins. Not counted: the card editor's briefs and chat turns outside a case.</p>`; !strings.Contains(body, note) {
 		t.Errorf("the plan card's account lacks its note %s", note)
 	}
 }

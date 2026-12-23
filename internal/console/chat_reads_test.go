@@ -271,7 +271,7 @@ func TestThePlanReadHoldsItsAccountByStage(t *testing.T) {
 	r, g := newReadsRig(t)
 	stagedPlan(t, r)
 	got := reads(t, r, g, "plan", `{"task_id":"t-sp"}`)[0]
-	const want = "\naccount (EUR includes the cost of cases and of check-ins; chat turns outside a case are not counted):" +
+	const want = "\naccount (EUR includes the cost of cases and of check-ins; the card editor's briefs and chat turns outside a case are not counted):" +
 		"\n- core: 3.29 EUR, 7 sessions, 2 of 3 cards done, 0.09 EUR of it on cases, 0.00 EUR on check-ins." +
 		"\n- polish: 1.23 EUR, 3 sessions, 0 of 2 cards done, 0.06 EUR of it on cases, 0.00 EUR on check-ins." +
 		"\n- sharing: 0.00 EUR, 0 sessions, 0 of 0 cards done, 0.00 EUR of it on cases, 0.00 EUR on check-ins." +

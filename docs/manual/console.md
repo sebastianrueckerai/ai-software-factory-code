@@ -280,8 +280,10 @@ resources page, a period that recurs and no instant.
   every other row in the stage window it fell in: the first stage from the
   plan's start, each later one from its `stage_started` row, a row of a
   stage the revision no longer holds opening none. Chat turns outside a
-  case name no card, so the account cannot count them; a check-in that is
-  a step of a case counts through that step's cost alone.
+  case name no card, so the account cannot count them, and the card
+  editor's briefs, which name it, count in the card's read alone; a
+  check-in that is a step of a case counts through that step's cost
+  alone.
   No guard reads it. A card's read and its session read list the
   check-ins booked for it on the chat as cost lines of their own, `cost:
   checkin/big, booked on t-chat-<project>-<month>, ...`; the runs of its
