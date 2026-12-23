@@ -734,7 +734,7 @@ func (s *Server) toolServer() *mcp.Server {
 		panic(err)
 	}
 	srv.AddTool(&mcp.Tool{Name: policy.ToolFileProofs, Description: "Name each test by criterion, path, suite and name; the sandbox sends each file as it is on disk. " +
-		"A refusal names each finding: fix them and file again. A stored filing is your answer and ends the session; the factory then runs each test at main.", InputSchema: proofsAsked},
+		"A stored filing is your answer and ends the session; the factory then runs each test at main.", InputSchema: proofsAsked},
 		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			var in ProofsIn
 			if err := schemaRefusal(proofs, req.Params.Arguments); err != nil {
@@ -745,7 +745,7 @@ func (s *Server) toolServer() *mcp.Server {
 			}
 			return s.fileProofs(ctx, callerOf(ctx), in), nil
 		})
-	mcp.AddTool(srv, filingTool[answers.ScreeningAnswer](policy.ToolFileScreening, "File your verdict on the issue. A refusal names what to fix: file again. A stored verdict is your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.ScreeningAnswer](policy.ToolFileScreening, "File your verdict on the issue. A stored verdict is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ScreeningAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileScreening, in), nil, nil
 		})
@@ -754,15 +754,15 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.ReproAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileRepro, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "Hand in the stored spec, its stages and your questions. A refusal names what to fix and how: fix it and hand in again. A stored spec is your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.SpecAnswer](policy.ToolFileSpec, "Hand in the stored spec, its stages and your questions. A stored spec is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.SpecAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileSpec, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.CriteriaAnswer](policy.ToolFileCriteria, "Hand in the stored criteria. A refusal names what to fix and how: fix it and hand in again. Stored criteria are your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.CriteriaAnswer](policy.ToolFileCriteria, "Hand in the stored criteria. Stored criteria are your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CriteriaAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCriteria, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "Hand in the stored cards and your questions. A refusal names cards by key: fix each with put_card, write_brief or edit_brief and hand in again. A stored plan is your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.CardsAnswer](policy.ToolFileCards, "Hand in the stored cards and your questions. A stored plan is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.CardsAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileCards, in), nil, nil
 		})
@@ -775,7 +775,7 @@ func (s *Server) toolServer() *mcp.Server {
 		{putSchema[answers.StagePut](policy.ToolPutStage, "Store one stage of the plan, new or changed: a block of work with its own cards and gate. Give the id and the fields to set; the rest stay. The id alone puts back a stage of the newest revision that the draft no longer holds. Answers with the stage's findings. Free.", "id"), "the stage's"},
 		{putSchema[answers.Criterion](policy.ToolPutCriterion, "Store one criterion, new or changed. Give the id and the fields to set; the rest stay. The id alone puts back a criterion of the newest revision that the draft no longer holds. Answers with that criterion's findings. Free.", "id"), "the criterion's"},
 		{putSchema[answers.Card](policy.ToolPutCard, "Store one card's row, new or changed: every field but its brief, which write_brief stores. Give the key and the fields to set; the rest stay. The key alone puts back a card of the newest revision that the draft no longer holds, with its brief. Answers with the row's findings. Free.", "key"), "the card's"},
-		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "Hand in the replan: the draft's spec, stages, criteria and cards in place of the plan's, and your questions. A refusal names what to fix: fix it and hand in again. A stored plan is your answer: end the session. Free."), "the replan's"},
+		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "Hand in the replan: the draft's spec, stages, criteria and cards in place of the plan's, and your questions. A stored plan is your answer: end the session. Free."), "the replan's"},
 	} {
 		name := raw.tool.Name
 		args, err := raw.tool.InputSchema.(*jsonschema.Schema).Resolve(nil)
@@ -809,7 +809,7 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.PlanDrop) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolPlanDrop, in), nil, nil
 		})
-	mcp.AddTool(srv, filingTool[answers.RevertAnswer](policy.ToolFileRevert, "File the merged cards whose work comes off main. A refusal names what to fix: file again. A stored list is your answer: end the session. Free."),
+	mcp.AddTool(srv, filingTool[answers.RevertAnswer](policy.ToolFileRevert, "File the merged cards whose work comes off main. A stored list is your answer: end the session. Free."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, in answers.RevertAnswer) (*mcp.CallToolResult, any, error) {
 			return s.fileAnswer(ctx, callerOf(ctx), policy.ToolFileRevert, in), nil, nil
 		})
@@ -1873,7 +1873,7 @@ func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mc
 	}
 	if len(res.Findings) > 0 {
 		s.auditTool(c, tool, "proofs_refused", fmt.Sprintf("filing %d, %d findings", res.Filing, len(res.Findings)), &c.task.SpentEUR, nil)
-		return toolError("the filing was refused:\n- " + strings.Join(res.Findings, "\n- ") + "\nFix each finding and call `file_proofs` again.")
+		return toolError(refusedFindings(tool, res.Findings))
 	}
 	s.auditTool(c, tool, "proofs_filed", fmt.Sprintf("filing %d, %d proofs", res.Filing, len(in.Proofs)), &c.task.SpentEUR, nil)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{
@@ -1916,6 +1916,20 @@ func schemaRefusal(schema *jsonschema.Resolved, raw json.RawMessage) error {
 	return schema.Validate(v)
 }
 
+// refusedFindings is tool's refusal of findings, each without the
+// "<tool>: " it starts with; a filing, a file_ tool, ends with the way on.
+func refusedFindings(tool string, findings []string) string {
+	var b strings.Builder
+	b.WriteString(tool + " refused:")
+	for _, f := range findings {
+		b.WriteString("\n- " + strings.TrimPrefix(f, tool+": "))
+	}
+	if strings.HasPrefix(tool, "file_") {
+		b.WriteString("\nFix each finding and call " + tool + " again.")
+	}
+	return b.String()
+}
+
 // fileAnswer hands a session's answer to factoryd, which checks it against
 // the task it answers for: a refusal carries every finding back into the
 // session, a stored answer is the session's answer, a stored
@@ -1940,11 +1954,11 @@ func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, ans
 	res, err := s.opts.AnswerFiler.FileAnswer(ctx, c.task.ID, tool, raw)
 	if err != nil {
 		s.auditTool(c, tool, "error_answer", textutil.Truncate(err.Error(), 500), &c.task.SpentEUR, nil)
-		return toolError("the answer did not reach factoryd: " + err.Error())
+		return toolError("the answer did not reach factoryd: " + err.Error() + ". Call " + tool + " again with the same arguments.")
 	}
 	if len(res.Findings) > 0 {
 		s.auditTool(c, tool, "answer_refused", fmt.Sprintf("%d findings", len(res.Findings)), &c.task.SpentEUR, nil)
-		return toolError(tool + " refused:\n- " + strings.Join(res.Findings, "\n- "))
+		return toolError(refusedFindings(tool, res.Findings))
 	}
 	s.auditTool(c, tool, "answer_stored", "", &c.task.SpentEUR, nil)
 	stored := "stored as this session's answer: the session ends here."

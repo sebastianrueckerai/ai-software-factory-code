@@ -884,7 +884,7 @@ func TestPutCardHandsOverTheGivenFieldsAndAnswersFactorydsText(t *testing.T) {
 	}
 	e.answers.res = gateway.AnswerFiled{Findings: []string{`put_card: key "Links": lowercase letters, digits and dashes, 2 to 32. Choose another key`}}
 	text, isErr = e.call(t, policy.ToolPutCard, map[string]any{"key": "Links"})
-	if want := "put_card refused:\n- put_card: key \"Links\": lowercase letters, digits and dashes, 2 to 32. Choose another key"; !isErr || text != want {
+	if want := "put_card refused:\n- key \"Links\": lowercase letters, digits and dashes, 2 to 32. Choose another key"; !isErr || text != want {
 		t.Fatalf("refused = %q, %v, want %q", text, isErr, want)
 	}
 }
@@ -1042,7 +1042,7 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 	}
 	e.proofs.res = gateway.ProofsFiled{Filing: 2, Findings: []string{"file_proofs: no proof for c3"}}
 	text, isErr = e.call(t, policy.ToolFileProofs, map[string]any{"proofs": []map[string]any{{"criterion": "c1", "path": "a_test.go", "suite": "./x", "name": "TestA"}}})
-	if want := "the filing was refused:\n- file_proofs: no proof for c3\nFix each finding and call `file_proofs` again."; !isErr || text != want {
+	if want := "file_proofs refused:\n- no proof for c3\nFix each finding and call file_proofs again."; !isErr || text != want {
 		t.Fatalf("a refused filing: %q, %v; want %q", text, isErr, want)
 	}
 }
