@@ -817,7 +817,7 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 		// the press adds nothing to the pending replan: it is refused. A
 		// reopen of a done plan that stalled is healed first, so the
 		// revision the refusal names comes; a failed plan's last step is
-		// its case's to start again (failedPlan)
+		// its Retry's to start again (retryPlan)
 		if p.Status == "done" {
 			if _, err := r.completeReplan(ctx, p, step); err != nil {
 				var no plans.ErrNoReplan
@@ -991,14 +991,15 @@ func (r *planning) awaitOffMain(ctx context.Context, p kernel.Task, step plans.R
 // beingReplanned refuses a press on plan p, whose replan step is pending:
 // who asked for it, when, and its note's first line, and what the presser
 // does instead: message the planner's session or wait for the revision,
-// or, for a failed plan, answer the plan's case.
+// or, for a failed plan, which has a case only while cards wait on it,
+// Retry or Close on the plan's card.
 func beingReplanned(p kernel.Task, step plans.ReplanStep) plans.ErrNoReplan {
 	asked := fmt.Sprintf("a replan asked by %s at %s UTC", cmp.Or(step.By, "the factory"), step.Time.UTC().Format(kernel.LayoutStamp))
 	if note := textutil.FirstLine(cmp.Or(step.Comment, step.Work)); note != "" {
 		asked += fmt.Sprintf(" (%q)", textutil.Truncate(note, 200))
 	}
 	if p.Status == "failed" {
-		return plans.ErrNoReplan(fmt.Sprintf("Plan #%d failed with %s still pending, so this press adds nothing to it. Its case in Needs you starts the plan's last step again (Retry) or ends the plan (Close).",
+		return plans.ErrNoReplan(fmt.Sprintf("Plan #%d failed with %s still pending, so this press adds nothing to it. Retry on the plan's card starts its last step again; Close ends the plan.",
 			p.IssueNumber, asked))
 	}
 	return plans.ErrNoReplan(fmt.Sprintf("Plan #%d is being replanned for %s, so this press adds nothing to it. To change what the planner does, message its session (tell_card), or wait for its revision and replan then.",

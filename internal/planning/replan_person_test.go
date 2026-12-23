@@ -20,7 +20,7 @@ const replanWhy = "stopped for the replan of plan #1"
 func TestAPressOnAPendingReplanIsRefusedWithItsState(t *testing.T) {
 	const asked = `a replan asked by sebastian at 2026-12-22 22:20 UTC ("One change only, and the rest stays.")`
 	for _, tc := range []struct{ status, want string }{
-		{"failed", "Plan #1 failed with " + asked + " still pending, so this press adds nothing to it. Its case in Needs you starts the plan's last step again (Retry) or ends the plan (Close)."},
+		{"failed", "Plan #1 failed with " + asked + " still pending, so this press adds nothing to it. Retry on the plan's card starts its last step again; Close ends the plan."},
 		{"running", "Plan #1 is being replanned for " + asked + ", so this press adds nothing to it. To change what the planner does, message its session (tell_card), or wait for its revision and replan then."},
 	} {
 		t.Run(tc.status, func(t *testing.T) {
