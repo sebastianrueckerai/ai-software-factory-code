@@ -255,6 +255,8 @@ func LandRevert(ctx context.Context, f, merger *forge.Forgejo, projects interfac
 		pr = &created
 	}
 	opened(pr.Number)
+	// a pull request found before the push names the head it had then
+	pr.HeadSHA = head
 	if why := approveRevert(ctx, f, projects, repo, *pr, title); why != "" {
 		return *pr, why, nil
 	}

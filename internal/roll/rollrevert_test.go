@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -105,5 +106,29 @@ func TestKeepRollClosesTheRevert(t *testing.T) {
 	want := "pull request #" + strconv.FormatInt(merged, 10) + " merged meanwhile, so main pins the previous images again: Merge the revert waits for them to run"
 	if err := rtActivity(t, w.rtRunnerOf("", nil, nil), stepnames.ActivityKeepRoll, &why, "t-roll", merged); err != nil || why != want {
 		t.Fatalf("KeepRoll of a merged revert = %q, %v; want %q", why, err, want)
+	}
+}
+
+// A revert whose first landing could not be approved is approved, at its
+// second, on the head that landing pushed: main dismisses an approval of
+// an older head, so the revert merges.
+func TestASecondLandingOfARevertApprovesTheHeadItPushed(t *testing.T) {
+	w := newRtWorld(t)
+	w.rtTask("t-roll", kernel.SourceRoll, "running")
+	pr := w.rtMergedPull("roll one", map[string]string{"rolled.txt": "x\n"})
+	w.rtProtectMain()
+	gate := w.fj.Seeded[policy.SecretGate]
+	delete(w.fj.Seeded, policy.SecretGate)
+	first, err := rtRevert(t, w, pr, "the gateway did not answer")
+	if err != nil || first.PR == 0 || first.Why == "" {
+		t.Fatalf("the first landing = %+v, %v; want its pull request open with no gate token", first, err)
+	}
+	w.fj.Seeded[policy.SecretGate] = gate
+	// git stamps a commit to the second: the second landing's revert is a
+	// new commit
+	time.Sleep(1100 * time.Millisecond)
+	again, err := rtRevert(t, w, pr, "the gateway did not answer")
+	if err != nil || again.PR != first.PR || again.Why != "" {
+		t.Fatalf("the second landing = %+v, %v; want pull request %d merged", again, err, first.PR)
 	}
 }
