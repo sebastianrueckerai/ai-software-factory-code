@@ -2419,10 +2419,9 @@ var stopsTheRestart = []string{cases.ActReverify, cases.ActRouteApproval, cases.
 // stageMemory rebuilds what the stages remembered from the task's
 // timeline: the stage_findings steps (returns to the agent, the history),
 // a dependencies_started step (the card started despite a dependency),
-// the model_review steps (the reviews), the last round, the checkin steps
-// (the verdicts a check-in left on the reviews' findings and the priors
-// its guards read, plan D), and the finding_adjudicated steps (the
-// overrules an approval recorded on the reviews' findings).
+// the model_review steps (the reviews), the last round, and the
+// finding_adjudicated steps (the overrules an approval recorded on the
+// reviews' findings).
 func (r *flow) stageMemory(ctx context.Context, taskID string, st *activityio.RunState) error {
 	b, err := r.objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {

@@ -82,7 +82,7 @@ func TestTheReviewRulesOnARefutationByTheFindingsID(t *testing.T) {
 			if len(calls) != 1 {
 				t.Fatalf("%d calls, want one", len(calls))
 			}
-			for _, want := range []string{`"id":"` + id + `"`, `"answer":"refuted"`, "model_alias_target: scripted", "no canned answer proofs.json", "Judge each by its id in last_findings"} {
+			for _, want := range []string{`"id":"` + id + `"`, `"answer":"refuted"`, "model_alias_target: scripted", "no canned answer proofs.json", "Rule on each by its id in last_findings"} {
 				if !strings.Contains(calls[0].user+calls[0].system, want) {
 					t.Errorf("the round's call lacks %q", want)
 				}

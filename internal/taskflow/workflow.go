@@ -1785,11 +1785,10 @@ func (t *taskRun) lifecycle() (string, error) {
 			buy()
 			continue
 		case activityio.OutcomeCheckinDropped:
-			// every finding dropped with evidence: the head verifies again
-			// below on the drop record, and only the re-review's own approve
-			// merges; a finding it re-raises comes back as checkin_human
-			// through the runner's re-raise guard. The check-in's pod pushed
-			// nothing: the head it judged is startRef.
+			// a history from before the check-in gave no verdicts: its
+			// check-in dropped every finding, and the head verifies again
+			// below. The check-in's pod pushed nothing: the head it judged
+			// is startRef.
 			res.Commit = startRef
 		case activityio.OutcomeNoPush, activityio.OutcomeRedirect, activityio.OutcomeProviderRefused, activityio.OutcomeDayCap, activityio.OutcomeNotStarted:
 			if t.sessionReturn(res, attempt, last) {

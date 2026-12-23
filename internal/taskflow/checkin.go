@@ -230,13 +230,24 @@ func DisputeStop(disputed []gateresults.DisputedFinding) cases.Stop {
 	ids := make([]string, 0, len(disputed))
 	for _, d := range disputed {
 		ids = append(ids, d.ID)
-		fmt.Fprintf(&b, "\n- finding %s: %s\n  refuted by %s: %s", d.ID, d.Text, activityio.Answerer(d.By), d.Refuted)
+		fmt.Fprintf(&b, "\n- finding %s: %s\n  refuted by %s: %s", d.ID, d.Text, refuter(d.By), d.Refuted)
 		for _, e := range d.Evidence {
 			fmt.Fprintf(&b, "\n  evidence: %s", e)
 		}
 		fmt.Fprintf(&b, "\n  the review kept it: %s", d.Kept)
 	}
 	return cases.Stop{Reason: b.String(), Kind: casekinds.CaseFindingsRepeated, Facts: map[string]any{cases.FactDisputed: ids}}
+}
+
+// refuter names who refuted a finding to the human the dispute asks.
+func refuter(by string) string {
+	switch by {
+	case gateresults.ByAgent:
+		return "the card's agent"
+	case kernel.CheckinDecider:
+		return "the factory's check-in"
+	}
+	return activityio.Answerer(by)
 }
 
 // stopFamily is the kind the repeat guard compares: a stop recorded before

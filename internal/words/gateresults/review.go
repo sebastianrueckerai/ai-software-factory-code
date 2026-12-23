@@ -62,6 +62,11 @@ type Review struct {
 	Disputed []DisputedFinding `json:"disputed,omitempty"`
 }
 
+// ByAgent is the answerer of a review finding that is the card's coding
+// session, its answer_finding; the check-in and rung 1 answer as
+// kernel.CheckinDecider, a human by login.
+const ByAgent = "agent"
+
 // DisputedFinding is a finding the review kept against a refutation code
 // read the evidence of: the finding, the refutation with who gave it, its
 // why and its evidence as code read it, and the review's why it stands.

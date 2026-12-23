@@ -212,7 +212,7 @@ func TestACommentOlderThanTheEscalationReachesTheNextSession(t *testing.T) {
 func disputed3108(commit string) gateresults.Review {
 	const finding = "cmd/fake-provider/main.go: the change adds fake answers and nothing for the card's fault."
 	return gateresults.Review{Verdict: "concerns", Commit: commit, Findings: []string{finding},
-		Disputed: []gateresults.DisputedFinding{{ID: "5138a4cefdf2", Text: finding, By: "agent",
+		Disputed: []gateresults.DisputedFinding{{ID: "5138a4cefdf2", Text: finding, By: gateresults.ByAgent,
 			Refuted:  "The load test project's models go to the scripted provider, whose missing answer made the 500s.",
 			Evidence: []string{"record 41: model_alias_target: scripted", "record 87: no canned answer proofs.json"},
 			Kept:     "no trace ties the 500s to the fake provider"}}}
@@ -239,7 +239,7 @@ func TestAKeptRefutedFindingAsksAHumanOnceAndTheOverruleChecksAgain(t *testing.T
 	if len(h.tripInputs) != 1 || h.tripInputs[0].Kind != casekinds.CaseFindingsRepeated {
 		t.Fatalf("trips %+v; want the one findings-repeated ask", h.tripInputs)
 	}
-	for _, want := range []string{"finding 5138a4cefdf2: cmd/fake-provider/main.go", "refuted by agent: The load test project's models go to the scripted provider",
+	for _, want := range []string{"finding 5138a4cefdf2: cmd/fake-provider/main.go", "refuted by the card's agent: The load test project's models go to the scripted provider",
 		"evidence: record 87: no canned answer proofs.json", "the review kept it: no trace ties the 500s to the fake provider"} {
 		if !strings.Contains(h.asks[0], want) {
 			t.Errorf("the ask lacks %q:\n%s", want, h.asks[0])

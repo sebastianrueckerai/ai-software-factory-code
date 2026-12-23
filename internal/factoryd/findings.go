@@ -192,7 +192,7 @@ func ReadFindingAnswer(ctx context.Context, tools podTools, scrub func(string) s
 			}
 		})
 		if len(ids) == 0 {
-			return FindingAnswerStep{}, []string{tool + ": this card has no open review finding to answer."}
+			return FindingAnswerStep{}, []string{tool + ": this card has no open review finding to answer. Carry on with the card."}
 		}
 		return FindingAnswerStep{}, []string{fmt.Sprintf("%s: %q is the id of no open review finding of this card. The open ones are %s, each in brackets before its finding in %s.", tool, a.Finding, textutil.AndList(ids), where)}
 	}
@@ -259,6 +259,6 @@ func (r *session) fileFindingAnswer(ctx context.Context, t kernel.Task, raw json
 	if len(refused) > 0 {
 		return refused, nil
 	}
-	step.By, step.Session = "agent", ls.worker.session
+	step.By, step.Session = gateresults.ByAgent, ls.worker.session
 	return nil, r.timeline.Append(ctx, t.ID, StepFindingAnswer, step.detail())
 }

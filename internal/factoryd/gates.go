@@ -1229,7 +1229,7 @@ const ReviewDiffMax = policy.DefaultReviewDiffKiB << 10
 // whose findings went back to the agent: the review is the one place that
 // decides whether each of them still stands, by its id, on the answers
 // it got.
-const reviewRepeat = `When last_review is present, it holds your last review of an earlier head of this task, and its findings, each by its id with the answers it got since: the agent's fixed or refuted, and a refutation's evidence as code read it. Judge each by its id in last_findings: withdrawn when the new head addresses it or its refutation holds, kept when it still stands, with why, and for a refuted one why the evidence does not hold. A kept finding stands in its own words: list in findings only faults that are new. overruled holds findings a human ended: raise none of them again.`
+const reviewRepeat = `When last_review is present, it holds your last review of an earlier head of this task and its findings, each by its id with the answers it got since: fixed or refuted, and a refutation's evidence as code read it. Rule on each by its id in last_findings: withdrawn when the new head addresses it or its refutation holds, kept when it still stands, with why, and for a refuted one why the evidence does not hold. A kept finding stands in its own words, so list in findings only new faults. overruled holds the findings a human ended.`
 
 // reviewCore is the review prompt's text that holds for every call on the
 // first part; reviewNotes add what only some inputs need.
@@ -1273,7 +1273,7 @@ const reviewPartPrompt = `part names the part you read, and files lists every fi
 
 // reviewPartRepeat is reviewRepeat for the part's call, which sees the
 // earlier review's findings on its files, not the review.
-const reviewPartRepeat = `When last_findings is present, it holds your last review's findings on this part's files, each by its id with the answers it got since, a refutation's evidence as code read it. Rule on each by its id in last_findings: withdrawn when the head addresses it or its refutation holds, kept with why when it stands, for a refuted one why the evidence does not hold. List in findings only new faults.`
+const reviewPartRepeat = `When last_findings is present, it holds your last review's findings on this part's files, each by id with the answers it got since, a refutation's evidence as code read it. Rule on each by id in your answer's last_findings: withdrawn when the head addresses it or its refutation holds, kept with why when it stands, for a refuted one why the evidence does not hold. List in findings only new faults.`
 
 // ReviewFacts are what the review's call on a part of the diff is told:
 // the gates' run, the first part's input (which notes it needs), whether

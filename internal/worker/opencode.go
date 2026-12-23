@@ -1039,7 +1039,7 @@ func BriefText(brief harness.TaskBrief, tag string) string {
 // which stands below the findings: a request for changes dated after an
 // answer replaces it, and a newer answer replaces an older one to the same
 // question.
-const answersHeading = "Answers to this task's escalations and comments on its card (newest first, each with who wrote it, its date and the question it answered, or \"on the card\" for a comment that answered none): " +
+const answersHeading = "Answers to this task's escalations, the newest question first, then the comments on its card that answered none, marked \"on the card\"; each names who wrote it and its date: " +
 	"a person's login, or the project agent " + kernel.ChatUser + ", which answers when no person does. " +
 	"They settle those questions: act on them, do not escalate them again. " +
 	"A request for changes above, dated after an answer, replaces it, " +
