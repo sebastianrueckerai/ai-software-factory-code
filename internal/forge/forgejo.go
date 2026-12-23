@@ -2332,7 +2332,7 @@ func (f *Forgejo) ApprovePullRequest(ctx context.Context, token, owner, repo str
 var ErrUpdateConflict = errors.New("the branch conflicts with its base")
 
 // UpdatePullRequest merges the base into pull request number's head
-// branch as the bot, which owns the fork the branch is on (Forgejo's
+// branch as f's user, who must own the fork the branch is on (Forgejo's
 // repoUpdatePullRequest, style merge); a conflict answers 409, which do
 // takes for transient.
 func (f *Forgejo) UpdatePullRequest(ctx context.Context, owner, repo string, number int64) error {

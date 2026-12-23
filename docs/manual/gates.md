@@ -537,7 +537,9 @@ through the approval wait and the merge. Behind others, its status stays
 `in-review`, its gate is `merge-queue` since it entered (the card reads
 `merge queue, 2 ahead, for 6 min`), and the workflow waits for
 `queue_turn` or 5 minutes, then asks again. At its turn `SyncWithMain`
-merges main into the head branch as the bot, which owns the fork
+merges main into the head branch as the owner of the head's fork (the
+bot, or factory-projects for a template update; any other fork is
+refused)
 (`POST /repos/{owner}/{repo}/pulls/{index}/update?style=merge`, proven on
 Forgejo 15.0.9 by `TestUpdateBranchAsBotOnFork`), unless the pull
 request's merge base is main's head; Forgejo recomputes the merge base in
