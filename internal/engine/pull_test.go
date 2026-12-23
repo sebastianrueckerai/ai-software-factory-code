@@ -85,6 +85,23 @@ func TestAnEndHandsTheFreedSlotToTheOldestQueuedCard(t *testing.T) {
 			t.Fatalf("line %v, want %v", ids, want)
 		}
 	})
+	t.Run("a card waits for a slot from when its dependency cleared, not from its filing", func(t *testing.T) {
+		w := newWorld(t, 1, nil)
+		w.task(card("t-dep", 2, base))                   // filed first, on its dependency from base
+		w.task(card("t-slot", 3, base.Add(time.Minute))) // filed after it, waits for a slot from base+1h
+		for _, r := range []struct {
+			id, why string
+			at      time.Duration
+		}{{"t-dep", "waits on #9", 0}, {"t-slot", "work bound 1 of 1", time.Hour}, {"t-dep", "work bound 1 of 1", 2 * time.Hour}} {
+			if err := w.pg.SetQueueReason(ctx, r.id, r.why, base.Add(r.at)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		listed, err := w.pg.QueuedLine(ctx)
+		if err != nil || len(listed) != 2 || listed[0].ID != "t-slot" || !listed[1].QueueSince.Equal(base.Add(2*time.Hour).Truncate(time.Microsecond)) {
+			t.Fatalf("line %v (%v), want t-slot first and t-dep waiting since its dependency cleared at base+2h", listed, err)
+		}
+	})
 	t.Run("the pull stops at the bound", func(t *testing.T) {
 		w := newWorld(t, 1, nil)
 		w.task(kernel.Task{ID: "t-done", Kind: "agent", Track: "direct", Repository: repo,
