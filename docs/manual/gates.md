@@ -1260,11 +1260,12 @@ card's author as author) and a bot issue labelled `agent` and
 that marker on a retry), `card_created` per card; the edges as Forgejo
 issue dependencies and `task_deps`; then starts each card under the work
 bound, where it waits for its dependencies; the issues in the plan's
-comment, the revision's record for a human (sanitised: the summary up to
-2 KiB, what changed against the revision before by card key and criterion
-id, the stages of a plan of more than one, a table of the cards with their
-rungs and issues, and the criteria by their promises; each brief and the
-spec are on the card's issue, about 7 kB for a plan of ten cards), which
+comment, the revision's record for a human (sanitised: the spec's
+outcome, the summary up to 2 KiB, what changed against the revision before by
+card key and criterion id, the stages of a plan of more than one, a table
+of the cards with their rungs and issues, and the criteria by their
+promises; each brief is on its card's issue, about 8 kB for a plan of
+ten cards), which
 factoryd edits by the comment id the plan's timeline records
 (`plan_comment`, by revision and kind, the questions' comment too) and
 never finds by listing the issue's comments; the plan

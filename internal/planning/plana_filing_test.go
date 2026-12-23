@@ -11,7 +11,8 @@ import (
 )
 
 // A revision's comment on the plan's issue is a record a human reads: the
-// cards with their rungs and issues and the criteria, never a card's brief.
+// spec's outcome, the cards with their rungs and issues and the criteria,
+// never a card's brief.
 // A run again edits it by the id the revision stored, and no step lists the
 // issue's comments to find it.
 func TestThePlanCommentListsTheCardsAndIsEditedByItsID(t *testing.T) {
@@ -30,7 +31,8 @@ func TestThePlanCommentListsTheCardsAndIsEditedByItsID(t *testing.T) {
 	}
 	body := comments[0].Body
 	for _, want := range []string{
-		"Plan revision 1, written by the planner. It asks no question, so its cards are filed: the table names their issues.\n\nThe foundation first, then links and redirects, then the acceptance tests.\n\n",
+		"Plan revision 1, written by the planner. It asks no question, so its cards are filed: the table names their issues.\n\n" +
+			"Outcome: A link shortener: links with slugs that redirect and count clicks.\n\nThe foundation first, then links and redirects, then the acceptance tests.\n\n",
 		"| # | key | role | title | depends on | rung | issue |\n|---|---|---|---|---|---|---|\n| 1 | foundation | foundation | Foundation of layout, contract and schema |  | frontier | #2 |\n",
 		"| 3 | all_green | invariant | The existing tests stay green. | foundation |\n",
 		"\nEach card's brief is on its issue.",

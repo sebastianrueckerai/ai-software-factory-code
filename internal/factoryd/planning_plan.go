@@ -906,13 +906,13 @@ const shownSummary = 2 << 10
 
 // PlanComment is revision's comment on its plan task's issue, the
 // revision's record for a human, which asks for no answer (its face does,
-// planFaceComment): the summary up to shownSummary, what changed against
-// prev, the revision before (nil: none), the stages of a plan of more than
-// one, one row per card in filing order, with its rung, its issue once
-// filed (issues by key), its stage in a plan of more than one and, when
-// p's spec deploys, the deploy owner's mark; then the keys it takes off
-// main, the criteria by their promises and the questions. A card's brief
-// and the spec are on the card's issue, not here.
+// planFaceComment): the spec's outcome, the summary up to shownSummary,
+// what changed against prev, the revision before (nil: none), the stages
+// of a plan of more than one, one row per card in filing order, with its
+// rung, its issue once filed (issues by key), its stage in a plan of more
+// than one and, when p's spec deploys, the deploy owner's mark; then the
+// keys it takes off main, the criteria by their promises and the
+// questions. A card's brief is on the card's issue, not here.
 func PlanComment(revision int, p plans.Plan, prev *plans.Plan, issues map[string]int64) string {
 	edges := plans.PlanEdges(p)
 	needed, owner := p.Spec != nil && p.Spec.Deploy, deployOwner(p)
@@ -921,7 +921,11 @@ func PlanComment(revision int, p plans.Plan, prev *plans.Plan, issues map[string
 	if issues != nil {
 		b.WriteString(" It asks no question, so its cards are filed: the table names their issues.")
 	}
-	fmt.Fprintf(&b, "\n\n%s\n\n", textutil.Truncate(strings.TrimSpace(p.Summary), shownSummary))
+	b.WriteString("\n\n")
+	if p.Spec != nil && strings.TrimSpace(p.Spec.Outcome) != "" {
+		fmt.Fprintf(&b, "Outcome: %s\n\n", strings.TrimSpace(p.Spec.Outcome))
+	}
+	fmt.Fprintf(&b, "%s\n\n", textutil.Truncate(strings.TrimSpace(p.Summary), shownSummary))
 	if prev != nil {
 		b.WriteString(revisionChanges(revision-1, *prev, p) + "\n\n")
 	}
