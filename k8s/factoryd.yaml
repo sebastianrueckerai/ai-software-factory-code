@@ -689,7 +689,7 @@ spec:
       containers:
       - name: factoryd
         # same image as the gateway; the deployment picks the other binary
-        image: git.aisoftwarefactory.world/sf/factory-gateway@sha256:b8e1c4595a7538ca4c5f9771dfeb459448fc5a543c4f26504bd8d40ad4e57720
+        image: git.aisoftwarefactory.world/sf/factory-gateway@sha256:d59b3f73fa972b3a8d995542b1f18ae03b2a1f249c528849464b289819ba42b2
         command: [factoryd]
         ports: [{name: http, containerPort: 8080}, {name: console, containerPort: 8090}]
         env:
@@ -832,9 +832,9 @@ spec:
         # the commit factoryd's image comes from, which a roll writes with
         # its digest: the schema copier orders main's copies by it
         - name: FACTORY_COMMIT
-          value: "d4c7abb20b4a19595b5cc5ee13878258bb7350d1"
+          value: "deeba9141646095ce7f8feaa0fe05d91fa8b43f9"
         - name: WORKER_IMAGE
-          value: git.aisoftwarefactory.world/sf/opencode-worker@sha256:962374db547b3bea34733702206b7430b18bedc66705fb6b5e2b717fde330263
+          value: git.aisoftwarefactory.world/sf/opencode-worker@sha256:0dfbf5685c5ecb115f261208515a843300541d96cb89df5710d17d9dd59d514b
         - name: SANDBOX_BASE_IMAGE
           value: git.aisoftwarefactory.world/sf/sandbox-base@sha256:0cb7e17f355fd51af063d5487669de8812e69be874220bea5f7b448e9d9f650b
         - name: GATE_IMAGE
