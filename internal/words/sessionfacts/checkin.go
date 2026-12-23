@@ -79,6 +79,12 @@ const (
 	CheckAccess       = "access_factory_lacks"
 )
 
+// CheckOutside is the reason kind of a red check whose cause lies outside
+// the repository, such as the runner, the cluster or a service the job
+// reaches: the factory runs the head's red checks again once, and a human
+// decides once they fail again.
+const CheckOutside = "outside_repository"
+
 // checkinTimeCapStop is the reason a check-in gave no answer within its
 // time (limits.checkin_time): the card stops as at the call cap.
 const checkinTimeCapStop = "check-in time cap reached"
