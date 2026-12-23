@@ -300,7 +300,8 @@ type session struct {
 	lookFlight singleflight.Group
 	liveMu     sync.Mutex
 	live       map[string]*liveSession // by task: its running session
-	sandbox    map[string][2]string    // by task: namespace and name of its running sandbox pod
+	ledger     checkinLedger
+	sandbox    map[string][2]string // by task: namespace and name of its running sandbox pod
 	// starting is when the task's session began its start check-in, by
 	// task, until the check-in ends
 	starting map[string]time.Time
@@ -395,10 +396,15 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	if cfg.Timeline == nil {
 		cfg.Timeline = &Timeline{Objects: objects, Metrics: cfg.Metrics, Events: store, Store: store}
 	}
+	ledger, ok := store.(checkinLedger)
+	if !ok {
+		return nil, fmt.Errorf("runner: the store %T reads no check-in ledger (CheckinSpent)", store)
+	}
 	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New(),
 		Checkin:   &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
 		Architect: &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token, Purpose: policy.PurposeArchitect}})
+	runner.session.ledger = ledger
 	return runner, nil
 }
 

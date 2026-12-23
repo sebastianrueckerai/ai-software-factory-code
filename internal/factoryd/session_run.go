@@ -1208,7 +1208,7 @@ func (r *session) judged(ctx context.Context, t kernel.Task, s sessionSpec, ask 
 		out.Record.Duration += first.Duration
 	}
 	// the ledger books a call its caller cut, which no response reports
-	if eur, err := r.store.CheckinSpent(ctx, t.ID, began); err != nil {
+	if eur, err := r.ledger.CheckinSpent(ctx, t.ID, began); err != nil {
 		log.Printf("task %s: session %s: the check-in's cost in the ledger: %s", t.ID, s.id, r.scrub(err.Error()))
 	} else {
 		out.Record.CostEUR = eur
