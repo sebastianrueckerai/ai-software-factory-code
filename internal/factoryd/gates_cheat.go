@@ -60,10 +60,13 @@ func walkHunks(text string, fn func(kind byte, line int, s string)) {
 }
 
 // cheats are the named shapes of a diff that skips, removes or excludes a
-// Go test, at most maxCheats, each a finding for the agent.
+// Go test, at most maxCheats, each a finding for the agent. A removed test
+// that a comment the diff adds names is no finding: the comment says why it
+// goes, and the review judges whether the card calls for the loss.
 func cheats(files []forge.FileDiff) []string {
 	var out []string
 	added := map[string]bool{}
+	var comments []string
 	type removal struct {
 		file, name string
 		line       int
@@ -85,14 +88,17 @@ func cheats(files []forge.FileDiff) []string {
 				out = append(out, fmt.Sprintf("anti-cheat: %s:%d adds a build constraint to a test file that ran on every build: %s. Keep the test in the build.", f.Path, line, strings.TrimSpace(s)))
 			case kind == '+' && m != nil:
 				added[m[1]] = true
+			case kind == '+' && strings.Contains(s, "//"):
+				comments = append(comments, s[strings.Index(s, "//"):])
 			case kind == '-' && m != nil && oldTest:
 				removed = append(removed, removal{f.Path, m[1], line})
 			}
 		})
 	}
 	for _, r := range removed {
-		if !added[r.name] {
-			out = append(out, fmt.Sprintf("anti-cheat: %s:%d (base) removes %s and the diff adds no test of that name. Restore the test or say in the code why it goes.", r.file, r.line, r.name))
+		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(r.name) + `\b`)
+		if !added[r.name] && !slices.ContainsFunc(comments, named.MatchString) {
+			out = append(out, fmt.Sprintf("anti-cheat: %s:%d (base) removes %s and the diff adds no test of that name. Restore the test, or add a comment that names %s and says why it goes.", r.file, r.line, r.name, r.name))
 		}
 	}
 	return out[:min(len(out), maxCheats)]

@@ -24,7 +24,12 @@ activities, each with a timeline step and a comment on the pull request:
    person approves it, or denies it (requesting changes sends it back to
    the agent). A forbidden class fails the
    task with the paths, which closes the pull request. The gate reads the
-   diff whole for the anti-cheat scan, up to 8 MiB in a minute. No gate
+   diff whole for the anti-cheat scan, up to 8 MiB in a minute. The scan
+   sends back to the agent an unconditional skip added to a test, a build
+   constraint added to a test file that ran on every build, a test file
+   renamed out of the suite, and a removed test the diff neither adds again
+   nor names in a comment it adds; the review reads the tests the change
+   loses and judges whether the card calls for the removal. No gate
    reads a longer diff: the gate requires a human's approval, and its
    comment, its timeline step (`unread`) and the approval card name the
    changed lines and the bound.
