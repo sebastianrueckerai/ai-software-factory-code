@@ -1,10 +1,12 @@
 package digest_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -65,5 +67,24 @@ func TestADigestReadsEveryStepKind(t *testing.T) {
 	}
 	if len(d.Flags) != 0 {
 		t.Errorf("flags %v, want none", d.Flags)
+	}
+}
+
+// Each answer a review finding got is a step of the card, by its answerer,
+// so every reader of the card sees that the session refuted a finding or a
+// human overruled it before the next review rules.
+func TestADigestShowsTheAnswersOfAReviewFinding(t *testing.T) {
+	g := newDigest(t, 10, func(c *kernel.Task) { c.Status, c.PRNumber = "running", 12 })
+	const finding = "cmd/fake-provider/main.go: nothing addresses the card."
+	id := carddigest.FindingID(finding)
+	g.line(1, "model_review", map[string]any{"verdict": "concerns", "findings": []string{finding}, "round": 1})
+	g.line(2, factoryd.StepFindingAnswer, map[string]any{"finding": id, "text": finding, "answer": factoryd.FindingRefuted, "by": gateresults.ByAgent,
+		"why": "The load test's models go to the scripted provider.", "read": []string{"record 3: the tool read, its result: model_alias_target: scripted"}})
+	g.line(3, factoryd.StepFindingAnswer, map[string]any{"finding": id, "text": finding, "answer": factoryd.FindingOverruled, "by": "sebastian", "why": "The premise is wrong."})
+	text := g.digest().Render()
+	for _, want := range []string{"finding_answer by agent → refuted " + id, "finding_answer by sebastian → overruled " + id} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the digest lacks %q:\n%s", want, text)
+		}
 	}
 }
