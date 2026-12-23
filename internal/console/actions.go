@@ -3490,7 +3490,11 @@ func (c *Console) doSteer(ctx context.Context, a actor, id, text string) (string
 	}
 	text, github, chat := scrubTokens(strings.TrimSpace(text))
 	if text == "" || len(text) > steerMax {
-		return "", refuse(http.StatusBadRequest, "a message of up to 32 KiB is required")
+		size := "empty"
+		if text != "" {
+			size = fmt.Sprintf("%d KiB", (len(text)+1023)>>10)
+		}
+		return "", refuse(http.StatusBadRequest, fmt.Sprintf("The message is %s, and a message holds 1 byte to %d KiB.", size, steerMax>>10))
 	}
 	t, err := c.cardIn(ctx, a, id)
 	if err != nil {

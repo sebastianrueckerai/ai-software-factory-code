@@ -152,5 +152,5 @@ func TestTellCardBetweenSessions(t *testing.T) {
 	got = toldRun(t, r, toolInput{TaskID: "t-r", Text: "Rebase first."})
 	equal(t, "a card with no session yet", got, "Refused: Card #11 has run no session yet, so no session reads a message: its first one starts from its brief, so change the brief instead.")
 	got = toldRun(t, r, toolInput{TaskID: "t-r", Text: strings.Repeat("x", 32<<10+1)})
-	equal(t, "past the bound", got, "Refused: a message of up to 32 KiB is required")
+	equal(t, "past the bound", got, "Refused: The message is 33 KiB, and a message holds 1 byte to 32 KiB.")
 }
