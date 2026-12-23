@@ -11,6 +11,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -107,6 +109,50 @@ func TestThePassOpensTheProverOnceTheFoundationIsDone(t *testing.T) {
 	}
 	if !slices.Equal(wf.starts(), []string{got.ID}) {
 		t.Fatalf("started = %v, want the prover once", wf.starts())
+	}
+}
+
+// A prover that ended done while its plan owes every proof, its first
+// run's summary kept, at the plan's own revision and with no case of it
+// open, as a run that crossed a roll left it, runs again on the pass:
+// nothing else would run it or ask. Ended again with a case open, it waits
+// for that case's answer.
+func TestAnEndedProverWithProofsOwedAndNoCaseRunsAgain(t *testing.T) {
+	r, _ := newProverRig(t)
+	ctx := context.Background()
+	r.seedPlan(filingPlan(), "done")
+	r.cardOf("c-base-"+r.task, "base", "done")
+	r.cardOf("c-integ-"+r.task, "integ", "queued")
+	r.runner.CriteriaPass(ctx)
+	prover := func() kernel.Task {
+		got, ok, err := r.pg.ReportOf(ctx, r.plan(), kernel.SourceProver)
+		if err != nil || !ok {
+			t.Fatalf("the prover: %v, %v", ok, err)
+		}
+		return got
+	}
+	first := prover()
+	end := func() {
+		if err := r.pg.TransitionTask(ctx, first.ID, []string{"queued"}, "done"); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.pg.SetAgentSummary(ctx, first.ID, "the prover filed no proofs"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end()
+	r.runner.CriteriaPass(ctx)
+	if got := prover(); got.Status != "queued" || got.AgentSummary != "" || got.PlanRevision != first.PlanRevision {
+		t.Fatalf("the ended prover: %s, summary %q, revision %d; want it queued again, its summary gone, at revision %d",
+			got.Status, got.AgentSummary, got.PlanRevision, first.PlanRevision)
+	}
+	end()
+	if _, _, err := r.pg.OpenCase(ctx, cases.Case{TaskID: first.ID, Repository: repoFull, Kind: casekinds.CaseOther, StateKey: "unproved", Problem: "The prover stored no proof."}); err != nil {
+		t.Fatal(err)
+	}
+	r.runner.CriteriaPass(ctx)
+	if got := prover(); got.Status != "done" {
+		t.Fatalf("the prover with an open case: %s; want it done, waiting for the answer", got.Status)
 	}
 }
 

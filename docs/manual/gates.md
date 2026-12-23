@@ -1526,7 +1526,12 @@ refusal or to a refused answer runs again within a minute. A replan that
 adds a criterion re-opens the plan's ended prover once for each revision
 (`prover_again`), and that round files every proof of the plan again,
 which drops each row's judgment, so the review model judges them against
-the plan's new cards.
+the plan's new cards. While a plan owes proofs its prover runs or asks:
+the pass re-opens a prover that ended done or failed with no case of it
+open (`prover_again`, its kept summary cleared), and the run's opening
+asks through the prover's case once its money cannot pay a session. A
+prover with an open case waits for its answer, and a human's close
+stands.
 
 Each proof adds at most 16 KiB of code and 4 KiB of output, about 5,000
 input tokens, beside the plan's cards, and about 250 output tokens. A

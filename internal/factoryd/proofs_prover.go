@@ -1045,7 +1045,8 @@ func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Tas
 // opens the plan's prover for the proofs the plan still owes: the first
 // time once its foundation card is done, or at once for a plan without
 // one, and again after a replan that left a criterion without a proof,
-// once for each revision (proverAgain). A plan the policy cannot serve,
+// once for each revision (proverAgain), or once its prover ended with
+// proofs still owed and no case open (proverOwedSilent). A plan the policy cannot serve,
 // with no prover class of session report, waits, on a log line of its own
 // that says why.
 func (r *proofs) proverPass(ctx context.Context) {
@@ -1079,7 +1080,17 @@ func (r *proofs) proverPass(ctx context.Context) {
 		case open && !kernel.Final(prover.Status):
 			continue // its prover runs
 		case open && !proverAgain(prover, s):
-			continue
+			// while the plan owes proofs its prover runs or asks: an ended
+			// one with no open case runs again, and its run's own opening
+			// asks once its money cannot pay a session
+			asks, err := r.store.OpenCasesOf(ctx, prover.ID)
+			if err != nil {
+				log.Printf("prover pass: plan %s: the cases of its prover: %v", id, err)
+				continue
+			}
+			if !proverOwedSilent(prover, s, len(asks) > 0) {
+				continue
+			}
 		}
 		if ready, err := r.proverDue(ctx, plan); err != nil || !ready {
 			if err != nil {
@@ -1125,6 +1136,14 @@ func unjudgedProof(pp gateresults.PlanProof) bool {
 // and nothing else opens a second run.
 func proverAgain(prover kernel.Task, s proofState) bool {
 	return s.stored < s.wanted && prover.PlanRevision < s.revision
+}
+
+// proverOwedSilent says ended prover task prover of plan state s is due
+// again though no replan asks for it: it ended done or failed (a human's
+// close stands) while the plan owes proofs, and no case of it is open
+// (asked), whose answer it waits for instead.
+func proverOwedSilent(prover kernel.Task, s proofState, asked bool) bool {
+	return (prover.Status == "done" || prover.Status == "failed") && s.stored < s.wanted && !asked
 }
 
 // proveAgain runs plan's prover task again for revision at main's head:
