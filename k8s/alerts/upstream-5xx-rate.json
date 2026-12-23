@@ -1,12 +1,12 @@
 {
   "alert": "Model and tool providers fail above 5 % of the gateway's requests",
   "alertType": "TRACES_BASED_ALERT",
-  "description": "More than 5 % of the gateway's requests failed because the model or tool provider answered 5xx or did not answer (the server span's upstream.failed), on average over the last 5 minutes. A provider's failure is no fault of the factory's own code, so the severity is warning: it files a card and fails no roll and no follow move. At least three requests must have failed in the window.",
+  "description": "More than 5 % of the gateway's requests failed because the model or tool provider answered 5xx or did not answer (the server span's upstream.failed), on average over the last 5 minutes. A provider's failure is no fault of the factory's own code, so the rule carries the label provider: its alert files a card and fails no roll and no follow move. At least three requests must have failed in the window.",
   "ruleType": "threshold_rule",
   "schemaVersion": "v2alpha1",
   "version": "v5",
   "disabled": false,
-  "labels": {"severity": "warning", "service": "factory-gateway"},
+  "labels": {"severity": "warning", "service": "factory-gateway", "provider": "true"},
   "annotations": {"summary": "share of the gateway's requests whose provider failed, in %"},
   "condition": {
     "compositeQuery": {

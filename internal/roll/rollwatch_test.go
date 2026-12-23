@@ -92,13 +92,14 @@ func rtAlert(ns string, raised, start time.Time, summary, verdict string) alerts
 // it at once. One raised before the rollout does not, though a repeat
 // firing moved its start after it (the rollout at 11:35 and the row raised
 // at 11:10 whose start a firing at 11:44 overwrote), nor one in another
-// namespace, one judged noise, one raised after the window, or a warning
-// (the gateway's provider failures).
+// namespace, one judged noise, one raised after the window, or a
+// provider's (the gateway's provider failures). A warning that is no
+// provider's, a Job that failed, counts as any alert does.
 func TestWatchRollCountsTheAlertsRaisedInItsWindow(t *testing.T) {
 	w := newRtWorld(t)
 	from := time.Now()
 	warning := rtAlert("factory", from, from, "the providers failed", "")
-	warning.Source, warning.Detail["labels"] = "Model and tool providers fail above 5 % of the gateway's requests", map[string]any{"severity": alerts.SeverityWarning}
+	warning.Source, warning.Detail["labels"] = "Model and tool providers fail above 5 % of the gateway's requests", map[string]any{"severity": "warning", alerts.ProviderLabel: "true"}
 	quiet := &rtAlerts{rows: []alerts.Alert{
 		rtAlert("factory", from.Add(-25*time.Minute), from.Add(9*time.Minute), "raised before the rollout", ""),
 		rtAlert("elsewhere", from, from, "other namespace", ""),
@@ -113,6 +114,12 @@ func TestWatchRollCountsTheAlertsRaisedInItsWindow(t *testing.T) {
 	want := "the alert “5xx rate above 5 %” of namespace factory fired after the rollout: 5xx at 7 %"
 	if got := rtWatchFor(t, w.rtRunnerOf("", nil, loud), from, alerts.RolloutSettle); got.Why != want {
 		t.Fatalf("watch found %q, want %q", got.Why, want)
+	}
+	job := rtAlert("factory", from.Add(5*time.Minute), from.Add(5*time.Minute), "the migration Job failed", "")
+	job.Source, job.Detail["labels"] = "Job failed", map[string]any{"severity": "warning", "event": "true"}
+	want = "the alert “Job failed” of namespace factory fired after the rollout: the migration Job failed"
+	if got := rtWatchFor(t, w.rtRunnerOf("", nil, &rtAlerts{rows: []alerts.Alert{job}}), from, alerts.RolloutSettle); got.Why != want {
+		t.Fatalf("watch of a failed Job found %q, want %q", got.Why, want)
 	}
 }
 

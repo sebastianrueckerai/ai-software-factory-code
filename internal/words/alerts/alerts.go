@@ -89,16 +89,16 @@ func (a Alert) Held() bool {
 	return a.Verdict == "" && (a.Detail["roll_window"] != nil || a.Detail["job_hold"] != nil) && a.Detail["issue"] == nil
 }
 
-// SeverityWarning is the severity of a rule that tells and judges no
-// change, such as a model provider's failures: its alert never counts
-// against a roll or a follow move.
-const SeverityWarning = "warning"
+// ProviderLabel is the label of a rule that measures a model or tool
+// provider's failures, outside the factory's own code: its alert tells and
+// judges no change, so it never counts against a roll or a follow move.
+const ProviderLabel = "provider"
 
-// Severity is a's severity label, as the firing carried it.
-func (a Alert) Severity() string {
+// OfProvider reports whether a fired from a rule that measures a
+// provider's failures (ProviderLabel), as the firing carried its labels.
+func (a Alert) OfProvider() bool {
 	l, _ := a.Detail["labels"].(map[string]any)
-	s, _ := l["severity"].(string)
-	return s
+	return l[ProviderLabel] == "true"
 }
 
 // TripVerdict is a supervisor decision as an alert verdict: a continue or

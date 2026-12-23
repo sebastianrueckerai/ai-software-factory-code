@@ -183,7 +183,7 @@ type AlertRowReader interface {
 
 // PlatformAlertsSince are the alerts of namespaces first raised from since
 // until before until that no one judged noise, firing now or resolved
-// since, but a warning (alerts.SeverityWarning): an alert raised before
+// since, but a provider's (alerts.ProviderLabel): an alert raised before
 // since fired before the change judged, and a later firing of it never
 // counts against it.
 func PlatformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []string, since, until time.Time) ([]alerts.Alert, error) {
@@ -194,7 +194,7 @@ func PlatformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []
 	var out []alerts.Alert
 	for _, a := range all {
 		ns, _ := a.Detail["namespace"].(string)
-		if slices.Contains(namespaces, ns) && !a.RaisedAt.Before(since) && a.RaisedAt.Before(until) && a.Verdict != alerts.VerdictNoise && a.Severity() != alerts.SeverityWarning {
+		if slices.Contains(namespaces, ns) && !a.RaisedAt.Before(since) && a.RaisedAt.Before(until) && a.Verdict != alerts.VerdictNoise && !a.OfProvider() {
 			out = append(out, a)
 		}
 	}

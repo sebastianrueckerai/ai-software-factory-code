@@ -1334,7 +1334,7 @@ request and a `follow_step` event.
    probes (object storage, provider API, Forgejo, Postgres, Temporal and OpenBao unsealed) and one
    call of the `small` class through the gateway must answer. Then no alert of the project's
    namespaces may be first raised in the 10 minutes after the merge: one open before it does not
-   count, however often it fires again, and neither does one of severity `warning`. A firing that a rollout window holds counts once the
+   count, however often it fires again, and neither does one whose rule carries the label `provider: "true"`. A firing that a rollout window holds counts once the
    alert intake files it and never once it judges it noise, and the judgment waits for that, as a
    roll's watch does (32 minutes after the firing at the latest).
 4. A good move ends the run as `done` and starts the routine's next run at once, so the

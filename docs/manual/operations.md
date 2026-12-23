@@ -1445,9 +1445,10 @@ watches the 10 minutes of `rolloutSettle`: the gateway's `/healthz`
 through its Service and the dependency probes, read every 15 seconds (two
 failed reads in a row count), and the alerts of the factory namespace
 first raised in those 10 minutes (the alert row's `raised_at`) whose
-severity is not `warning`: an alert already open before the rollout never
-counts, however often it fires again, and a warning, such as a model
-provider's failures, tells without judging the roll. A firing the alert intake holds for a rollout's window counts once
+rule carries no label `provider: "true"`: an alert already open before
+the rollout never counts, however often it fires again, and a provider's,
+such as a model provider's failures, tells without judging the roll. A
+warning of any other rule, such as a Job that failed, counts. A firing the alert intake holds for a rollout's window counts once
 the intake files it and never once it judges it the rollout's noise, and
 the watch waits past its 10 minutes for that judgment, until 32 minutes
 after the firing at the latest (the 30 minutes of `RolloutCap`, the
