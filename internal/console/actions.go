@@ -810,7 +810,7 @@ func (c *Console) doRetry(ctx context.Context, a actor, id string) (string, erro
 }
 
 // buttonNames is what a human reads on the button of a tool of the chat.
-var buttonNames = map[string]string{"request_changes": "Ask for changes", "replan": "Replan"}
+var buttonNames = map[string]string{"request_changes": cases.LabelOf(cases.AnswerRevisePlan), "replan": cases.LabelOf(cases.ActReplan)}
 
 // retryCheck is the check of a retry of card t its row decides
 // (factoryd.RetryRefusal); the retry itself reads the rest under its lock.

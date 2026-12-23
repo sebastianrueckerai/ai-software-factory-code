@@ -273,5 +273,5 @@ func TestRetryRefusalNamesActionsForItsReader(t *testing.T) {
 	_, got := refusalOf(retryCheck(plan, actor{via: kernel.ViaChat}))
 	equal(t, "agent", got, "Plan #12 did not fail: it is done. Ask for changes to it (`request_changes`), or replan it (`replan`).")
 	_, got = refusalOf(retryCheck(plan, actor{via: kernel.ViaButton}))
-	equal(t, "human", got, "Plan #12 did not fail: it is done. Ask for changes to it (“Ask for changes”), or replan it (“Replan”).")
+	equal(t, "human", got, "Plan #12 did not fail: it is done. Ask for changes to it (“Ask for changes”), or replan it (“Send back to the planner”).")
 }
