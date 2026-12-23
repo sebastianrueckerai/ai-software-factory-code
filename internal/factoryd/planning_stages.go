@@ -411,12 +411,17 @@ func CloseCounts(ctx context.Context, store interface {
 
 // personClosedIssue reads plan t's issue: closed says it is closed, counts
 // that a close that counts (CloseCounts) closed it, as a webhook would
-// have told, closer who.
+// have told, closer who. An issue Forgejo no longer has stands closed, by
+// no one.
 func (r *planning) personClosedIssue(ctx context.Context, t kernel.Task, repo kernel.Repo) (counts bool, closer string, closed bool, err error) {
 	if t.IssueNumber == 0 {
 		return false, "", false, nil
 	}
 	closer, _, err = r.forgejo.IssueClosedBy(ctx, repo.Owner, repo.Name, t.IssueNumber)
+	if ForgejoTerminal(err) {
+		log.Printf("plan %s: issue #%d: %v: the plan ends with it", t.ID, t.IssueNumber, err)
+		return true, "", true, nil
+	}
 	closed = closer != "" || errors.Is(err, forge.ErrNoCloser)
 	switch {
 	case errors.Is(err, forge.ErrNoCloser):
@@ -474,7 +479,8 @@ func (h PlanHolder) EndDonePlan(ctx context.Context, t kernel.Task, closer strin
 	if err != nil {
 		return err
 	}
-	if !closed {
+	// a close by no one is an issue Forgejo no longer has: nothing to hold
+	if !closed && closer != "" {
 		p, _, err := planOfStore(ctx, h.Store, t.ID, "")
 		if err != nil {
 			return err

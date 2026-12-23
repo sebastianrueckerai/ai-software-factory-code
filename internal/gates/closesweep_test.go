@@ -2,11 +2,15 @@ package gates_test
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // g7backdate puts t-plan's plan_closed row a lifetime ago, so the sweep may finish it now.
@@ -77,5 +81,28 @@ func TestAnApproversCloseWaivesOpenPromisesAndTheSweepEndsThePlanOnItsIssue(t *t
 	comments := r.fj.Issue(repoFull, issue).Comments
 	if len(comments) != 1 || !strings.Contains(comments[0].Body, "closed by sebastian: moved on") {
 		t.Fatalf("comments %v, want the closing words once", comments)
+	}
+}
+
+// A done plan whose issue Forgejo no longer has ends closed at once, and
+// the case of its wait on a failed card ends with it, so no retry of the
+// check and no open case outlives the plan.
+func TestAPlanWhoseIssueIsGoneEndsClosedWithItsCases(t *testing.T) {
+	r := g3Setup(t, "done")
+	issue := g3PlanIssue(r)
+	c, _, err := r.pg.OpenCase(t.Context(), cases.Case{TaskID: g3Plan, Repository: repoFull, Kind: casekinds.CaseDependencyFailed, StateKey: "card-foundation", Problem: "A card of this plan failed."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.fj.Fail(fmt.Sprintf("GET /api/v1/repos/%s/issues/%d", repoFull, issue), http.StatusNotFound, "")
+	r.runner.CriteriaPass(t.Context())
+	if got := g7status(t, r, g3Plan).Status; got != "closed" {
+		t.Fatalf("the plan is %q, want closed", got)
+	}
+	if _, err := r.pg.ReconcileCases(t.Context(), repoFull); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.pg.CaseByID(t.Context(), c.ID); err != nil || got.Status != cases.CaseWithdrawn {
+		t.Fatalf("the case is %q (%v), want withdrawn", got.Status, err)
 	}
 }
