@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -184,19 +185,25 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 		room.sessions = append(room.sessions, sessions)
 		room.whole = append(room.whole, kube.PodNeed{Storage: n.Allocatable - reserve, CPU: n.AllocatableCPU, Memory: n.AllocatableMemory})
 	}
+	// withPod are the namespaces with a session pod this read holds
+	withPod := maps.Clone(room.running)
 	for _, u := range unplaced {
 		held[u.Pod] = true
+		if ns, name, _ := strings.Cut(u.Pod, "/"); strings.HasPrefix(name, gateway.SessionPod) {
+			withPod[ns] = true
+		}
 	}
 	now := r.now()
 	for pod, p := range r.promised {
-		if held[pod] || now.Sub(p.at) >= promiseBound {
+		ns, _, _ := strings.Cut(pod, "/")
+		if held[pod] || now.Sub(p.at) >= promiseBound || pod == admittedPod(ns) && withPod[ns] {
 			delete(r.promised, pod)
 			continue
 		}
 		if i := slices.Index(room.names, p.node); i >= 0 {
 			room.free[i] = minus(room.free[i], p.need)
 		}
-		if ns, _, _ := strings.Cut(pod, "/"); strings.HasPrefix(pod, ns+"/"+gateway.SessionPod) {
+		if strings.HasPrefix(pod, admittedPod(ns)) {
 			room.running[ns] = true
 		}
 	}
@@ -223,7 +230,9 @@ func (r *Placer) Read(ctx context.Context) (*nodeRoom, error) {
 // a Take for a pod already promised replaces its promise. When no node
 // has the room, why says what none has, and queued says whether a session
 // pod runs on a node while some node could hold need empty: the pod waits
-// in a queue behind the factory's own work. The pod began to wait for room
+// in a queue behind the factory's own work. A pod whose promise still
+// counts, the room an admission or an earlier Take found for it, takes it
+// again ahead of no one. Else the pod began to wait for room
 // at since; ahead are the needs of the pods that wait in line before it,
 // and the placer adds the other kind's that began to wait before since: for
 // a CI runner's pod the cards that wait for room (Cards), for a session's
@@ -232,7 +241,7 @@ func (r *Placer) Read(ctx context.Context) (*nodeRoom, error) {
 // pod takes none of the room it waits for (takes); why counts those that
 // keep it, and the pod waits in a queue.
 func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since time.Time, ahead ...kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
-	_, name, _ := strings.Cut(pod, "/")
+	ns, name, _ := strings.Cut(pod, "/")
 	var cards []kernel.Task
 	if name == CIRunnerPod && r.Cards != nil {
 		var rerr error
@@ -242,6 +251,12 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	old := r.promised[pod]
+	if strings.HasPrefix(name, gateway.SessionPod) {
+		old = cmp.Or(old, r.promised[admittedPod(ns)])
+		delete(r.promised, admittedPod(ns))
+	}
+	granted := old != nil && r.now().Sub(old.at) < promiseBound
 	delete(r.promised, pod)
 	room, err := r.look(ctx)
 	if err != nil {
@@ -251,30 +266,28 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 	if i < 0 {
 		return "", nil, room.shortfall(need), len(room.running) > 0 && !room.never(need), nil
 	}
-	for _, c := range cards {
-		if c.QueueSince.Before(since) && !room.running[room.namespace(c.ID)] {
-			ahead = append(ahead, room.need(c.Track))
+	if !granted {
+		for _, c := range cards {
+			if c.QueueSince.Before(since) && !room.running[room.namespace(c.ID)] {
+				ahead = append(ahead, room.need(c.Track))
+			}
+		}
+		for _, j := range room.jobs {
+			if name != CIRunnerPod && j.Since.Before(since) {
+				ahead = append(ahead, j.Need)
+			}
+		}
+		kept := 0
+		for _, a := range ahead {
+			if room.fit(a) >= 0 || !room.never(a) && room.takes(i, need, a) {
+				kept++
+			}
+		}
+		if kept > 0 {
+			return "", nil, fmt.Sprintf("%d ahead in line for a node", kept), true, nil
 		}
 	}
-	for _, j := range room.jobs {
-		if name != CIRunnerPod && j.Since.Before(since) {
-			ahead = append(ahead, j.Need)
-		}
-	}
-	kept := 0
-	for _, a := range ahead {
-		if room.fit(a) >= 0 || !room.never(a) && room.takes(i, need, a) {
-			kept++
-		}
-	}
-	if kept > 0 {
-		return "", nil, fmt.Sprintf("%d ahead in line for a node", kept), true, nil
-	}
-	if r.promised == nil {
-		r.promised = map[string]*promise{}
-	}
-	p := &promise{room.names[i], need, r.now()}
-	r.promised[pod] = p
+	p := r.promise(pod, room.names[i], need)
 	return room.names[i], func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -282,6 +295,40 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 			delete(r.promised, pod)
 		}
 	}, "", false, nil
+}
+
+// promise promises need on node to pod; the caller holds r.mu.
+func (r *Placer) promise(pod, node string, need kube.PodNeed) *promise {
+	if r.promised == nil {
+		r.promised = map[string]*promise{}
+	}
+	p := &promise{node, need, r.now()}
+	r.promised[pod] = p
+	return p
+}
+
+// admittedPod is the key of the promise of an admission in namespace ns:
+// the room of the card's next session pod, whatever its name.
+func admittedPod(ns string) string { return ns + "/" + gateway.SessionPod }
+
+// promiseAdmitted promises card t, just admitted to a slot, the room its
+// track's session pods need, on the node fit chooses, so that no pod
+// takes the room the admission found before the card's first session pod
+// does: the first Take of a session pod in t's namespace takes the
+// promise over, and a read that holds a session pod there ends it, as
+// promiseBound does. A card whose session pod or promise holds room
+// already gets none.
+func (r *Placer) promiseAdmitted(ctx context.Context, t kernel.Task) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	room, err := r.look(ctx)
+	if err != nil || room.running[r.Namespace(t.ID)] {
+		return
+	}
+	need := r.Need(t.Track)
+	if i := room.fit(need); i >= 0 {
+		r.promise(admittedPod(r.Namespace(t.ID)), room.names[i], need)
+	}
 }
 
 // Never reports whether no untainted node could hold need even with no
@@ -435,14 +482,14 @@ func byteText(b int64) string {
 	return fmt.Sprintf("%dMi", b>>20)
 }
 
-// readPlaces reads the nodes' room for an admission; nil when places is
+// readPlaces reads the nodes' room for an admission; nil when placer is
 // nil (no node bound). A failed read leaves read false: nothing new starts
 // until the nodes can be read.
-func readPlaces(ctx context.Context, places func(context.Context) (*nodeRoom, error)) *nodeRoom {
-	if places == nil {
+func readPlaces(ctx context.Context, placer *Placer) *nodeRoom {
+	if placer == nil {
 		return nil
 	}
-	room, err := places(ctx)
+	room, err := placer.Read(ctx)
 	if err != nil {
 		return &nodeRoom{}
 	}

@@ -254,9 +254,7 @@ func bounded(s *factoryd.PGStore, places *factoryd.Placer) (factoryd.BoundedWork
 		Policy: func() policy.Tree {
 			return policy.Tree{Projects: map[string]policy.ProjectConfig{"app": {Repository: "o/app", WorkInProgress: 100}}}
 		}}
-	if places != nil {
-		w.Places = places.Read
-	}
+	w.Placer = places
 	return w, rec
 }
 
@@ -625,6 +623,43 @@ func TestARunnerPodsFreedRoomGoesToWhoeverWaitedFirst(t *testing.T) {
 		if _, r, why, _, err := p.Take(ctx, "factory-agents-ci-2/ci-runner", bigJobNeed, jobSince); r == nil {
 			t.Fatalf("the job that waited first waits: %s %v", why, err)
 		}
+	}
+}
+
+// The room an admission found for a card stays the card's until its
+// session's pod takes it. Node a holds a runner pod of 4Gi; a direct card
+// waits for room since t0 and a 4Gi job since a minute later. When the
+// runner pod ends the card is admitted; the job, polled before the card's
+// workflow reaches its wait for room, finds a promised to the card, and
+// the card's wait then takes a, though the job waited before that wait
+// began.
+func TestAnAdmittedCardKeepsItsRoomUntilItsPodTakesIt(t *testing.T) {
+	ctx := context.Background()
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "4Gi", "[]")
+	putPod(api, "factory-agents-ci-1", "ci-runner", "a", "6Gi", "1", "4Gi")
+	s := factorydtest.Store(t, "workflow")
+	p := placer(t, api)
+	jobSince := t0.Add(time.Minute)
+	p.Cards = s.RoomWaiters
+	p.Jobs = func() []factoryd.RoomWait { return []factoryd.RoomWait{{Need: bigJobNeed, Since: jobSince}} }
+	w, rec := bounded(s, p)
+	if admit(t, s, w, "direct", "c") != 0 {
+		t.Fatal("the card was admitted beside the runner pod")
+	}
+	waitsSince(t, s, "c", t0)
+	api.Delete("/api/v1/namespaces/factory-agents-ci-1/pods/ci-runner")
+	rec.ids = nil
+	if err := w.Start(ctx, "c"); err != nil || fmt.Sprint(rec.ids) != "[c]" {
+		t.Fatalf("the card that waited first: started %v, %v; want [c]", rec.ids, err)
+	}
+	if _, r, why, _, _ := p.Take(ctx, "factory-agents-ci-2/ci-runner", bigJobNeed, jobSince); r != nil {
+		t.Fatal("the job took the room of the admitted card")
+	} else if want := "no node has 4Gi of memory free"; why != want {
+		t.Errorf("the job waits because %q, want %q", why, want)
+	}
+	if node, r, why, _, err := p.Take(ctx, "ns-c/worker-room-c", codingNeed, t0.Add(2*time.Minute)); r == nil || node != "a" {
+		t.Fatalf("the admitted card's wait for room: node %q, %s %v; want a", node, why, err)
 	}
 }
 

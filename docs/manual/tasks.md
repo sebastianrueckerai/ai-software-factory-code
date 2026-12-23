@@ -188,14 +188,19 @@ every pod on it, of every kind, as the scheduler counts them, and less the
 cap of each cache the factory runs (each project's CI cache and agent
 cache) in storage, since a cache's directory stays on a node up to 14 days
 after its last pod. A pod pinned to a node counts there before the
-scheduler binds it. The pods no node holds yet, and the room this
-factoryd has promised to a pod it has not created yet, then take their
-room as a new pod would, on the node with the most memory free. A node
-with a NoSchedule or NoExecute taint holds no work pod. A promise lasts
-until a read holds its pod, so every pod counts exactly once, and three
-minutes at most, so a promise whose pod never comes frees its room by
-itself. A pod has one promise: taking room again for it replaces the
-first.
+scheduler binds it. The room this factoryd has promised to a pod it has
+not created yet counts on the node it was promised on, to which the pod is
+pinned: a CI runner's pod and a session's pod alike. The pods no node
+holds yet then take their room as a new pod would, on the node with the
+most memory free. A node with a NoSchedule or NoExecute taint holds no
+work pod. A promise lasts until a read holds its pod, so every pod counts
+exactly once, and three minutes at most, so a promise whose pod never
+comes frees its room by itself. A pod has one promise: taking room again
+for it replaces the first. An admission promises the card the room it
+found for the card's session pods, so no CI job takes that room before
+the card's first session pod does: that pod's room is taken over from the
+admission's promise, ahead of every other waiter, as the admission
+already decided their order.
 
 Every work pod requests what its kind was measured to use, and its limits
 and the size limits of its scratch folders stay the hard stop. A session

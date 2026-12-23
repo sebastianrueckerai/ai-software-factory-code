@@ -56,10 +56,11 @@ type BoundedWorkflows struct {
 	Policy func() policy.Tree
 	// Now is the clock of the month the budget counts; nil is time.Now.
 	Now func() time.Time
-	// Places reads the room the nodes have left (Placer.Read): the
-	// cards holding a slot, over every project, keep the session pods their
-	// tracks need on the nodes. Nil bounds nothing but the projects (tests).
-	Places func(ctx context.Context) (*nodeRoom, error)
+	// Placer reads the room the nodes have left: the cards holding a
+	// slot, over every project, keep the session pods their tracks need on
+	// the nodes, and an admitted card's room is promised to it
+	// (promiseAdmitted). Nil bounds nothing but the projects (tests).
+	Placer *Placer
 }
 
 // The refusals admit records on a queued card beside the work bound's
@@ -134,7 +135,7 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 	}
 	var room *nodeRoom
 	if !IsSlotFree(t) {
-		room = readPlaces(ctx, w.Places)
+		room = readPlaces(ctx, w.Placer)
 	}
 	admitMu.Lock()
 	defer admitMu.Unlock()
@@ -153,6 +154,9 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 		}
 		return false, err
 	}
+	if room != nil {
+		w.Placer.promiseAdmitted(ctx, t)
+	}
 	return true, nil
 }
 
@@ -168,7 +172,7 @@ func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, er
 	if err != nil || n >= w.Policy().WorkInProgressOf(t.Repository) {
 		return false, err
 	}
-	room := readPlaces(ctx, w.Places)
+	room := readPlaces(ctx, w.Placer)
 	if room == nil {
 		return true, nil
 	}

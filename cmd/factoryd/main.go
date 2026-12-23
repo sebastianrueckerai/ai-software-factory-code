@@ -349,7 +349,7 @@ func main() {
 	placer := &factoryd.Placer{Kube: kubeClient, Repos: chain.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace,
 		Cards: store.RoomWaiters, Jobs: ciQueue.RoomWaits}
 	runner.Placer = placer
-	workflows.Places, runner.Places = placer.Read, placer.Read
+	workflows.Placer = placer
 	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
 		FactoryNamespace: kubeClient.Namespace(),
 		Repos:            chain.CIReposOf(forgejo, store),
