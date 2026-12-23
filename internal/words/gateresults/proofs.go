@@ -9,7 +9,7 @@ import "github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil
 // added it. Path, Suite, Name and Code are the test, Artifact the file a
 // judgement or human proof writes under CHECK_ARTIFACTS. Result is its run
 // at main when the prover filed it, a proof* outcome, ProofNoArtifact,
-// ProofTimedOut or ProofNotRun, Output what that run showed (proofOutput),
+// or ProofTimedOut, Output what that run showed (proofOutput),
 // Flag ProofFlagUnrunnable when the result does not fit the proof's kind.
 // Judgment, Blocker, JudgmentReason and Recommendation are the review
 // model's judgment of the filing (ProofJudgment), "" for none.
@@ -59,8 +59,6 @@ func (pp PlanProof) AtMain() string {
 		return "It ran at main but wrote no artifact."
 	case ProofTimedOut:
 		return "Its run at main ran out of time."
-	case ProofNotRun:
-		return "It did not run at main: the factory could not start its run."
 	}
 	return ""
 }
