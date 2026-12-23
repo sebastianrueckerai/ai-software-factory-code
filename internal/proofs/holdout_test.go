@@ -212,3 +212,102 @@ func TestAHumanDropsAKeptExtraPromiseUntilAGateMetIt(t *testing.T) {
 		t.Fatalf("after the prover's late filing: %+v, want the drop to stand", row)
 	}
 }
+
+// A revision proposes extra promises only for what it changes against the
+// newest confirmed revision: the criterion it adds and the card it adds,
+// not the criterion it moves to another package under a new id with the
+// same claim. The proposer reads the plan's standing extra promises, a
+// drop with its reason, and a proposal that repeats one's id or, in other
+// case and punctuation, one's claim is refused. A revision that then only
+// moves that criterion again and rewords the glossary asks no model.
+func TestARevisionProposesExtraPromisesOnlyForWhatItChanges(t *testing.T) {
+	r := newRig(t, false)
+	ctx := context.Background()
+	p1 := holdoutCriteriaPlan()
+	p1.Criteria[0].Suite, p1.Criteria[0].Name = "./proofs/green_login", "TestGreenLogin"
+	p1.Cards = []plans.PlanCard{{Key: "door", Title: "The door and its lock"}}
+	r.seedPlan(p1, "running",
+		gateresults.PlanProof{Idx: 1, Round: 1, ID: "door_state", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofOkayed, Claim: doorClaim, Inputs: "i", Expected: "e"},
+		gateresults.PlanProof{Idx: 2, Round: 1, ID: "slug_gone", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofOkayed, Claim: "A gone slug answers 404", Inputs: "i", Expected: "e"})
+	if err := factoryd.DecideHoldout(ctx, r.pg, r.plan(), 1, 2, "drop", "the issue names no replacement", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.pg.AppendPlanQuestion(ctx, r.plan(), 1, plans.PlanQuestion{Text: "Confirmation of revision 1", Kind: plans.QuestionConfirmation}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.AnswerPlanQuestions(ctx, r.plan(), 1, []factoryd.PlanAnswer{{Idx: 1, Decision: plans.DecisionConfirm}}, "sebastian"); err != nil {
+		t.Fatal(err)
+	}
+	p2 := p1
+	moved := p1.Criteria[0]
+	moved.ID, moved.Suite, moved.Replaces = "green_login_routes", "./internal/login", "green_login"
+	jam := plans.PlanCriterion{ID: "lock_jam", Kind: plans.CriterionTest, Claim: "a jammed lock answers 423", Inputs: "POST /doors/1/open on a jammed lock", Expected: "423",
+		Suite: "./internal/lock", Name: "TestLockJam"}
+	p2.Criteria = []plans.PlanCriterion{moved, jam}
+	p2.Cards = []plans.PlanCard{p1.Cards[0], {Key: "jam", Title: "The jammed lock", Summary: "A jammed lock refuses to open."}}
+	if _, err := r.pg.AddPlanRevision(ctx, r.plan(), mustMarshal(p2), "sha2"); err != nil {
+		t.Fatal(err)
+	}
+	r.gateway.answer(
+		holdouts(holdoutJSON("door_state", "A door opens twice", "i", "e"), holdoutJSON("door_again", "the door STAYS shut, until a key that fits turns the lock!", "i", "e")),
+		holdouts(holdoutJSON("jam_alarm", "A jammed lock raises an alarm", "POST /doors/1/open on a jammed lock", "one alarm row")))
+	if _, err := r.activity(ctx, plans.ActivityRequestPlan, r.plan(), 2, int64(0)); err != nil {
+		t.Fatal(err)
+	}
+	asked := r.gateway.asked()
+	if len(asked) != 2 {
+		t.Fatalf("%d model calls, want the refused repeats' repair to make two", len(asked))
+	}
+	var in struct {
+		ProposeFor struct {
+			Criteria []string `json:"criteria"`
+			Cards    []struct {
+				Key, Title, Summary string
+			} `json:"cards"`
+		} `json:"propose_for"`
+		Standing []struct {
+			ID, State, Claim string
+			DropReason       string `json:"drop_reason"`
+		} `json:"standing_extra_promises"`
+	}
+	if err := json.Unmarshal([]byte(asked[0]), &in); err != nil {
+		t.Fatalf("the proposal call's input %s: %v", asked[0], err)
+	}
+	if !slices.Equal(in.ProposeFor.Criteria, []string{"lock_jam"}) || len(in.ProposeFor.Cards) != 1 || in.ProposeFor.Cards[0].Key != "jam" ||
+		in.ProposeFor.Cards[0].Summary != "A jammed lock refuses to open." {
+		t.Fatalf("propose_for %+v, want lock_jam and the card jam", in.ProposeFor)
+	}
+	if len(in.Standing) != 2 || in.Standing[0].ID != "door_state" || in.Standing[0].State != "kept" || in.Standing[0].Claim != doorClaim ||
+		in.Standing[1].ID != "slug_gone" || in.Standing[1].State != "dropped" || in.Standing[1].DropReason != "the issue names no replacement" {
+		t.Fatalf("standing %+v, want door_state kept and slug_gone dropped with its reason", in.Standing)
+	}
+	for _, want := range []string{"holdouts[0].id: door_state is taken", "holdouts[1].claim: repeats extra promise door_state, kept"} {
+		if !strings.Contains(r.gateway.lasts[len(r.gateway.lasts)-1], want) {
+			t.Fatalf("the repair call lacks %q: %s", want, r.gateway.lasts[len(r.gateway.lasts)-1])
+		}
+	}
+	rows := r.proofRows()
+	if len(rows) != 3 || rows[2].ID != "jam_alarm" || rows[2].Round != 2 || rows[2].Idx != 3 || rows[2].State != gateresults.ProofProposed {
+		t.Fatalf("rows %+v, want jam_alarm proposed in round 2", rows)
+	}
+	if err := r.pg.AnswerPlanQuestions(ctx, r.plan(), 2, []factoryd.PlanAnswer{{Idx: 1, Decision: plans.DecisionConfirm}}, "sebastian"); err != nil {
+		t.Fatal(err)
+	}
+	p3 := p2
+	again := moved
+	again.ID, again.Suite, again.Replaces = "green_login_pkg", "./internal/auth", "green_login_routes"
+	p3.Criteria = []plans.PlanCriterion{again, jam}
+	p3.Spec = &plans.Spec{Outcome: p2.Spec.Outcome, Glossary: []string{"the lock: what a key turns"}}
+	if _, err := r.pg.AddPlanRevision(ctx, r.plan(), mustMarshal(p3), "sha3"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.activity(ctx, plans.ActivityRequestPlan, r.plan(), 3, int64(0)); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(r.gateway.asked()); n != 2 {
+		t.Fatalf("%d model calls after revision 3, want none more", n)
+	}
+	if rows := r.proofRows(); len(rows) != 3 {
+		t.Fatalf("rows %+v, want no proposal of revision 3", rows)
+	}
+}
