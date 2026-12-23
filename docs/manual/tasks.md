@@ -149,13 +149,13 @@ slot that the nodes could give it now. An older card the nodes cannot take
 now (a coding step's 4Gi) is passed by a newer one they can (a planner
 step's 1Gi) only where the newer one takes none of the room the older one
 waits for. The newer card's pod goes, beside the cards holding a slot
-without a pod, to the node with the most memory free. It passes when that
-node could not hold the older card's pod even with no work pod on it, or
-when the older card's pod still fits some node once the work pods it waits
-for have ended: the CI runners' pods and the session pods no smaller than
-it. Every other pod stays where it is, the smaller session pods too, and
-so do the pods not on a node yet and those promised. Else the newer card
-waits behind the older one, its reason naming it, and the older one keeps
+without a pod, to the node with the most memory free among those where it
+takes none of that room, and the pod is pinned there: a node that could
+not hold the older card's pod even with no work pod on it, or one that
+leaves the older card's pod some node once the work pods it waits for have
+ended, the CI runners' pods and the session pods no smaller than it. Every other pod stays where it is, the smaller session pods too, and
+so do the pods not on a node yet and those promised. When every node with room for
+the newer card would take some, it waits behind the older one, its reason naming it, and the older one keeps
 its own reason, the room it waits for. So no stream of small cards keeps a
 large one out: they run where it would not, and the first room that fits
 it is its own. CI jobs and cards that wait for room stand in one line by

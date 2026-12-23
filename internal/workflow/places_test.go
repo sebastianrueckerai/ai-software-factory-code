@@ -322,12 +322,12 @@ func TestAHolderWithoutAPodReservesItsNeed(t *testing.T) {
 }
 
 // twoNodes are node a, 5Gi of memory with a CI runner's pod on it that
-// requests 2Gi, and node b, 1536Mi: 3Gi and 1536Mi free now, 5Gi and
-// 1536Mi once the factory's work pods have ended.
+// requests 2Gi, and node b, 512Mi, which holds no work pod: 3Gi and 512Mi
+// free now, 5Gi and 512Mi once the factory's work pods have ended.
 func twoNodes(t *testing.T) *kubetest.Server {
 	api := kubetest.New(t)
 	putNode(api, "a", "89671164575", "7950m", "5Gi", "[]")
-	putNode(api, "b", "89671164575", "7950m", "1536Mi", "[]")
+	putNode(api, "b", "89671164575", "7950m", "512Mi", "[]")
 	putPod(api, "factory-agents-ci-1", "ci-runner", "a", "6Gi", "1", "2Gi")
 	return api
 }
@@ -356,13 +356,13 @@ func reason(t *testing.T, s *factoryd.PGStore, id string) string {
 // only in room that card does not need. On twoNodes the direct card's 4Gi
 // fits no node. The first plan card's 1Gi goes to a, the node with the
 // most memory free, and leaves a 4Gi once the CI pod has ended (5Gi less
-// 1Gi), so it starts. The second goes to a too (2Gi free against b's
-// 1536Mi) and would leave 3Gi, so it waits behind the direct card, its
-// reason naming it, while the direct card's reason still says it waits for
-// room. A resumed direct card is passed the same way, and the second plan
-// card's reason counts it. Once the CI pod has ended the direct card fits
-// and is started first: a's 5Gi hold its 4Gi and the running plan card's
-// 1Gi, b the second plan card's.
+// 1Gi), so it starts. The second fits only a too (2Gi free) and would
+// leave 3Gi, so it waits behind the direct card, its reason naming it,
+// while the direct card's reason still says it waits for room. A resumed
+// direct card is passed the same way, and the second plan card's reason
+// counts it. Once the CI pod has ended the direct card fits and is started
+// first: a's 5Gi hold its 4Gi and the running plan card's 1Gi, and no node
+// is left for the second plan card.
 func TestASmallCardPassesAWaitingOneOnlyInRoomItDoesNotNeed(t *testing.T) {
 	ctx := context.Background()
 	for _, resumed := range []bool{false, true} {
@@ -401,7 +401,7 @@ func TestASmallCardPassesAWaitingOneOnlyInRoomItDoesNotNeed(t *testing.T) {
 		api.Delete("/api/v1/namespaces/factory-agents-ci-1/pods/ci-runner")
 		rec.ids = nil
 		factoryd.PullQueued(ctx, s, w, "o/app")
-		want := "[old p2]"
+		want := "[old]"
 		if resumed {
 			want = "[slot_free old]"
 		}
@@ -494,19 +494,19 @@ func TestNoStreamOfSmallCardsKeepsAWaitingCardOutOfItsRoom(t *testing.T) {
 }
 
 // Small sessions that run on the node a waiting card needs stay in its
-// way: no new small card refills the room they leave. Node a has 6Gi and
-// three planner sessions on it, 3Gi free; node b 3584Mi, which no 4Gi pod
-// fits. The direct card waits for room. The first plan card goes to b, the
-// node with the most memory free, and takes none of the direct card's
-// room. The next goes to a (3Gi free against b's 2560Mi), where with the
-// three sessions staying it would leave 2Gi, so it waits behind the direct
-// card. Once one of the three has ended, a's 4Gi go to the direct card
-// first, and s2 then fits b's 2560Mi.
+// way: no new small card refills the room they leave, while one goes to a
+// node the waiting card could never take. Node a has 6Gi and three planner
+// sessions on it, 3Gi free; node b 2Gi, which no 4Gi pod fits. The direct
+// card waits for room. On a, with the three sessions staying, a plan card
+// would leave 2Gi, so the first two go to b, though a has more memory
+// free. The third finds b full and waits behind the direct card. Once one
+// of the three has ended, a's 4Gi go to the direct card, and none is left
+// for the third.
 func TestSmallSessionsOnTheNodeAWaitingCardNeedsStayInItsWay(t *testing.T) {
 	ctx := context.Background()
 	api := kubetest.New(t)
 	putNode(api, "a", "89671164575", "7950m", "6Gi", "[]")
-	putNode(api, "b", "89671164575", "7950m", "3584Mi", "[]")
+	putNode(api, "b", "89671164575", "7950m", "2Gi", "[]")
 	s := factorydtest.Store(t, "workflow")
 	w, rec := bounded(s, placer(t, api))
 	run, end := sessions(t, api, s)
@@ -519,22 +519,24 @@ func TestSmallSessionsOnTheNodeAWaitingCardNeedsStayInItsWay(t *testing.T) {
 	if admit(t, s, w, "direct", "big") != 0 {
 		t.Fatal("the direct card was admitted with 3Gi free on a")
 	}
-	if admit(t, s, w, "plan", "s1") != 1 {
-		t.Fatalf("s1 waits though it goes to b: %q", reason(t, s, "s1"))
+	for _, id := range []string{"s1", "s2"} {
+		if admit(t, s, w, "plan", id) != 1 {
+			t.Fatalf("%s waits though b has room for it: %q", id, reason(t, s, id))
+		}
+		run(id, "b", smallNeed)
 	}
-	run("s1", "b", smallNeed)
-	if admit(t, s, w, "plan", "s2") != 0 {
-		t.Fatal("s2 took room on a that the direct card waits for")
+	if admit(t, s, w, "plan", "s3") != 0 {
+		t.Fatal("s3 took room on a that the direct card waits for")
 	}
 	big, _, _ := s.Task(ctx, "big")
-	if got, want := reason(t, s, "s2"), fmt.Sprintf("work bound 4 of 100, #%d first", big.IssueNumber); got != want {
-		t.Fatalf("s2's reason = %q, want %q", got, want)
+	if got, want := reason(t, s, "s3"), fmt.Sprintf("work bound 5 of 100, #%d first", big.IssueNumber); got != want {
+		t.Fatalf("s3's reason = %q, want %q", got, want)
 	}
 	end("r1")
 	rec.ids = nil
 	factoryd.PullQueued(ctx, s, w, "o/app")
-	if fmt.Sprint(rec.ids) != "[big s2]" {
-		t.Fatalf("with 4Gi free on a the pull started %v, want [big s2]", rec.ids)
+	if fmt.Sprint(rec.ids) != "[big]" {
+		t.Fatalf("with 4Gi free on a the pull started %v, want [big]", rec.ids)
 	}
 }
 
@@ -559,6 +561,54 @@ func TestASessionTakesRoomAheadOfOneInLineOnlyWhereThatOneDoesNotNeedIt(t *testi
 	}
 	if _, r, why, _, err := p.Take(ctx, "ns-p2/worker-s-p2", smallNeed, time.Time{}); r == nil {
 		t.Fatalf("alone in line the second planner session waits: %s %v", why, err)
+	}
+}
+
+// An earlier pod that fits a node now keeps the room for its own start.
+// Nodes a, b and c have 6Gi, 2Gi and 1Gi free and hold nothing; a coding
+// session that waits first fits a, so a planner session behind it waits
+// its turn. The coding session then takes a, and the planner session goes
+// to a too, its 2Gi left the most memory free beside b's 2Gi, as the node
+// listed first.
+func TestAPodBehindOneThatFitsNowWaitsForItsStart(t *testing.T) {
+	ctx := context.Background()
+	api := kubetest.New(t)
+	for name, mem := range map[string]string{"a": "6Gi", "b": "2Gi", "c": "1Gi"} {
+		putNode(api, name, "89671164575", "7950m", mem, "[]")
+	}
+	p := placer(t, api)
+	if _, r, why, _, _ := p.Take(ctx, "ns-p/worker-room-p", smallNeed, time.Time{}, codingNeed); r != nil || why != "1 ahead in line for a node" {
+		t.Fatalf("the planner session behind a coding one that fits: placed %v, why %q", r != nil, why)
+	}
+	if node, r, why, _, err := p.Take(ctx, "ns-w/worker-room-w", codingNeed, time.Time{}); r == nil || node != "a" {
+		t.Fatalf("the coding session: node %q, %s %v; want a", node, why, err)
+	}
+	if node, r, why, _, err := p.Take(ctx, "ns-p/worker-room-p", smallNeed, time.Time{}); r == nil || node != "a" {
+		t.Fatalf("the planner session: node %q, %s %v; want a", node, why, err)
+	}
+}
+
+// The line weighs every resource, not memory alone. Node a has 4 CPUs, 3
+// of them a runner pod's, and 16Gi; node b 1500m and 8Gi. A pod waiting
+// for 3500m fits neither now, and a once the runner pod has ended. A pod
+// of 1000m fits both: on a, the node with the most memory free, it would
+// leave the waiting pod 3000m there, so it goes to b, which could never
+// hold the waiting pod. A second finds b with 500m and would take a's CPU:
+// it waits.
+func TestAPodPassesAWaitingOneOnlyWhereItTakesNoneOfItsCPU(t *testing.T) {
+	ctx := context.Background()
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "4", "16Gi", "[]")
+	putNode(api, "b", "89671164575", "1500m", "8Gi", "[]")
+	putPod(api, "factory-agents-ci-1", "ci-runner", "a", "1Gi", "3", "1Gi")
+	p := placer(t, api)
+	waiting := kube.PodNeed{Storage: gib, CPU: 3500, Memory: gib}
+	small := kube.PodNeed{Storage: gib, CPU: 1000, Memory: gib}
+	if node, r, why, _, err := p.Take(ctx, "ns-p1/worker-room-p1", small, time.Time{}, waiting); r == nil || node != "b" {
+		t.Fatalf("the first pod: node %q, %s %v; want b", node, why, err)
+	}
+	if _, r, why, _, _ := p.Take(ctx, "ns-p2/worker-room-p2", small, time.Time{}, waiting); r != nil || why != "1 ahead in line for a node" {
+		t.Fatalf("the second pod: placed %v, why %q; want it waits", r != nil, why)
 	}
 }
 
