@@ -97,9 +97,9 @@ type Opencode struct {
 	// StepChange is the project's change to the session's step, from
 	// STEP_CHANGE
 	StepChange policy.StepChange
-	// HandIn is asked once, when the session first goes idle, for the
-	// refusal of its hand-in: a text the session gets as its next message
-	// and runs on with; "" lets it end
+	// HandIn is asked at each idle of the session for the refusal of its
+	// hand-in: a text the session gets as its next message and runs on
+	// with; "", or the refusal the last idle got, lets it end
 	HandIn func(ctx context.Context) string
 
 	mu        sync.Mutex
@@ -423,9 +423,9 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 	var replyErr error
 	// said: a message of the worker's is out, and no model step started
 	// since; cutSaid: the cut's message is out, and no work stored since
-	// (a step with no way on: no tool call since); handedIn: the hand-in
-	// was asked
-	said, cutSaid, handedIn := false, false, false
+	// (a step with no way on: no tool call since); refused: the hand-in's
+	// last refusal
+	said, cutSaid, refused := false, false, ""
 	lines := &lineWriter{
 		line: func(b []byte) {
 			data, ok := bytes.CutPrefix(b, []byte("data:"))
@@ -457,9 +457,9 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 				}
 			}
 			m.idle = m.idle && !said
-			if m.idle && !handedIn && o.HandIn != nil {
-				handedIn = true
-				if refusal := o.HandIn(ctx); refusal != "" {
+			if m.idle && o.HandIn != nil {
+				if refusal := o.HandIn(ctx); refusal != "" && refusal != refused {
+					refused = refusal
 					if err := o.say(ctx, refusal); err != nil {
 						log.Printf("opencode: the hand-in's refusal: %v", err)
 					} else {
@@ -1147,17 +1147,37 @@ func (o *Opencode) served(ctx context.Context, alias string) (servedModel, error
 // /worker/brief: its CardBrief.AgentText, which the session's own parts
 // stand around.
 func (o *Opencode) CardText(ctx context.Context) (string, error) {
-	body, err := o.gatewayCall(ctx, http.MethodGet, "/worker/brief", "")
+	text, err := o.gatewayText(ctx, "/worker/brief")
 	if err != nil {
 		return "", fmt.Errorf("the card's brief: %w", err)
 	}
-	var brief struct {
+	return text, nil
+}
+
+// FactoryHandIn is factoryd's refusal of the session's hand-in, the
+// gateway's GET /worker/hand-in: "" when it has none.
+func (o *Opencode) FactoryHandIn(ctx context.Context) (string, error) {
+	text, err := o.gatewayText(ctx, "/worker/hand-in")
+	if err != nil {
+		return "", fmt.Errorf("the hand-in: %w", err)
+	}
+	return text, nil
+}
+
+// gatewayText is the text of the gateway's {"text"} answer to a GET of
+// path.
+func (o *Opencode) gatewayText(ctx context.Context, path string) (string, error) {
+	body, err := o.gatewayCall(ctx, http.MethodGet, path, "")
+	if err != nil {
+		return "", err
+	}
+	var answer struct {
 		Text string `json:"text"`
 	}
-	if err := json.Unmarshal(body, &brief); err != nil {
-		return "", fmt.Errorf("the card's brief: %w", err)
+	if err := json.Unmarshal(body, &answer); err != nil {
+		return "", err
 	}
-	return brief.Text, nil
+	return answer.Text, nil
 }
 
 // StoreText stores text, the session's first message (Text), as the
@@ -1713,11 +1733,11 @@ type SessionBrief struct {
 	Tag   string
 }
 
-// FindingsTail closes a rework brief's findings block: each review finding,
-// named by its id, is answered with answer_finding, which the next review
-// reads. The rework brief and the agentdoc loop's span share it, so the
-// span never drifts from the wire.
-const FindingsTail = "Check each finding against the code before you change anything: a finding can be wrong. Look for the same fault in other places. Answer each finding with an id in brackets with answer_finding: fixed, once your change addresses it, or refuted, with the evidence that shows it wrong. The next review reads those answers, not your last message."
+// FindingsTail closes a rework brief's findings block. The hand-in
+// refuses while a finding named by its id has no answer_finding answer
+// (factoryd's unansweredRefusal). The rework brief and the agentdoc
+// loop's span share it, so the span never drifts from the wire.
+const FindingsTail = "Check each finding against the code before you change anything: a finding can be wrong. Look for the same fault in other places. The next review reads the answer_finding answers to the findings with an id in brackets, not your last message."
 
 // ArgsHash is the sha256 of the canonical JSON of a tool's arguments
 // (encoding/json sorts map keys).

@@ -1065,7 +1065,10 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   evidence there are; it refuses an id that names no open review finding,
   naming the open ones. A stored answer is a `finding_answer` step on the
   card's timeline with the evidence as code read it; the session goes on,
-  and the next review judges the newest answer of each finding.
+  and the next review judges the newest answer of each finding. The
+  session's hand-in refuses while an open review finding has no answer,
+  naming its id (`unansweredRefusal`, see binaries.md on the worker's
+  hand-in); a refutation by a check-in or a rung counts as an answer.
 
 The fal and Replicate outputs are usually file URLs (`v3.fal.media`,
 `replicate.delivery`), which the sandbox's egress cannot fetch: the

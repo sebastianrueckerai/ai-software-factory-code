@@ -888,12 +888,13 @@ func (r *session) ScreenAnswer(ctx context.Context, taskID, text, question strin
 }
 
 // routes are the gateway's hand-overs of a session's answer object, the
-// text its first model call got, an agent's escalate and its analyze_image,
-// which op looks at.
+// text its first model call got, the read of its hand-in's refusal, an
+// agent's escalate and its analyze_image, which op looks at.
 func (r *session) routes(store *PGStore, op *OperatorModel) []Route {
 	return []Route{
 		{"POST /internal/answers", BearerGateway, AnswerFileHandler(&Runner{runnerBase: r.runnerBase})},
 		{"POST /internal/session-brief", BearerGateway, SessionBriefHandler(store)},
+		{"POST /internal/hand-in", BearerGateway, HandInHandler(r.objects)},
 		{"POST /internal/escalations", BearerGateway, EscalationHandler(r.store, r)},
 		{"POST /internal/image-look", BearerGateway, r.ImageLookHandler(op)},
 	}

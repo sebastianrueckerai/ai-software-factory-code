@@ -152,12 +152,15 @@ type CodeStater interface {
 	Stats(ctx context.Context, repository, path string, detail bool, now time.Time) (string, error)
 }
 
-// Briefer reads a session's card brief at factoryd (GET /worker/brief)
-// and stores there the text session session's first model call got (POST
-// /worker/session-brief). Implemented by Factoryd; tests substitute a fake.
+// Briefer reads a session's card brief at factoryd (GET /worker/brief),
+// stores there the text session session's first model call got (POST
+// /worker/session-brief) and reads factoryd's refusal of the session's
+// hand-in (GET /worker/hand-in). Implemented by Factoryd; tests substitute
+// a fake.
 type Briefer interface {
 	Brief(ctx context.Context, taskID string) (string, error)
 	StoreSessionBrief(ctx context.Context, taskID, session, text string) error
+	HandIn(ctx context.Context, taskID string) (string, error)
 }
 
 // Escalation is what an agent asks: a human (escalate: the
@@ -362,6 +365,17 @@ func (f *Factoryd) Digest(ctx context.Context, taskID string, in DigestIn) (stri
 // session's worker reads.
 func (f *Factoryd) Brief(ctx context.Context, taskID string) (string, error) {
 	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/brief",
+		http.Header{"Authorization": {"Bearer " + f.Token}},
+		struct {
+			TaskID string `json:"task_id"`
+		}{taskID})
+	return factorydText(b, err)
+}
+
+// HandIn reads factoryd's refusal of the hand-in of task taskID's
+// session, "" for none.
+func (f *Factoryd) HandIn(ctx context.Context, taskID string) (string, error) {
+	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/hand-in",
 		http.Header{"Authorization": {"Bearer " + f.Token}},
 		struct {
 			TaskID string `json:"task_id"`

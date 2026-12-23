@@ -321,7 +321,7 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	if s.env.report {
 		s.end = &endGate{}
 	} else {
-		s.oc.HandIn = wip.handIn
+		s.oc.HandIn = handIn(s.oc.FactoryHandIn, wip.handIn, log)
 	}
 	stop, err := serveMessages(s.env.messageHash, s.gate, func(ctx context.Context, p prompts.Prompt, model string) error {
 		if model != "" {
@@ -356,6 +356,26 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	}
 	return s, nil
 }
+
+// handIn is the session's hand-in: factoryd's refusal, which names the
+// review findings the session has not answered, beside the worker's own
+// refusal of the work. A factoryd that does not answer within
+// handInWait refuses nothing.
+func handIn(factory func(context.Context) (string, error), work func(context.Context) string, log func(string, ...any)) func(context.Context) string {
+	return func(ctx context.Context) string {
+		askCtx, cancel := context.WithTimeout(ctx, handInWait)
+		f, err := factory(askCtx)
+		cancel()
+		if err != nil {
+			log("hand-in: %v", err)
+		}
+		return strings.Join(slices.DeleteFunc([]string{f, work(ctx)}, func(s string) bool { return s == "" }), "\n\n")
+	}
+}
+
+// handInWait bounds factoryd's part of the hand-in, which holds the
+// session's event stream.
+const handInWait = 30 * time.Second
 
 // briefWait bounds the read of the card's brief and the store of the
 // session's text, each: past the 150 s the gateway's call to factoryd may

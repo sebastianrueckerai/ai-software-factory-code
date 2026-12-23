@@ -513,21 +513,31 @@ func TestACutCodingStepIsSentOnUntilTwoCutsInARow(t *testing.T) {
 	}
 }
 
-// A session's first idle asks its hand-in: a refusal is the session's next
-// message and it runs on to its next idle, which ends it; no refusal ends
-// it at the first.
+// Each idle of a session asks its hand-in: a refusal is the session's
+// next message and it runs on to its next idle; no refusal, or the
+// refusal the idle before got, ends it.
 func TestAHandInRefusalIsTheSessionsNextMessage(t *testing.T) {
-	const refusal = "Your work does not merge into main."
-	for _, c := range []struct {
-		refusal string
+	const conflict, finding = "Your work does not merge into main.", "The review findings below have no answer."
+	for name, c := range map[string]struct {
+		answers []string // the hand-in's answer at each idle, the last one repeated
 		want    []string
-	}{{refusal, []string{refusal}}, {"", nil}} {
-		t.Run("refusal "+strconv.Quote(c.refusal), func(t *testing.T) {
+		asked   int
+	}{
+		"no refusal":           {[]string{""}, nil, 1},
+		"one refusal kept":     {[]string{conflict}, []string{conflict}, 2},
+		"answered":             {[]string{finding, ""}, []string{finding}, 2},
+		"a refusal that moves": {[]string{finding + " [a] [b]", finding + " [b]", ""}, []string{finding + " [a] [b]", finding + " [b]"}, 3},
+		"a moved one kept":     {[]string{finding + " [a] [b]", finding + " [b]"}, []string{finding + " [a] [b]", finding + " [b]"}, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "cuts")
 			t.Setenv("FAKE_SERVE_STEPS", "end,end,end")
 			oc.Budget = worker.LoopBudget
 			asked := 0
-			oc.HandIn = func(context.Context) string { asked++; return c.refusal }
+			oc.HandIn = func(context.Context) string {
+				asked++
+				return c.answers[min(asked, len(c.answers))-1]
+			}
 			p, err := oc.Text(harness.TaskBrief{Step: "coding", Objective: "x"})
 			if err != nil {
 				t.Fatal(err)
@@ -538,8 +548,8 @@ func TestAHandInRefusalIsTheSessionsNextMessage(t *testing.T) {
 					notes = append(notes, ev.Detail["hand_in"])
 				}
 			})
-			if !res.Success || asked != 1 {
-				t.Fatalf("Run = %+v after %d hand-ins, want success after one", res, asked)
+			if !res.Success || asked != c.asked {
+				t.Fatalf("Run = %+v after %d hand-ins, want success after %d", res, asked, c.asked)
 			}
 			if said := prompted(t, dir)[1:]; !slices.Equal(said, c.want) || len(notes) != len(c.want) {
 				t.Fatalf("messages after the brief %q, notes %v; want %q", said, notes, c.want)

@@ -10,6 +10,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -248,5 +250,36 @@ func TestTheHandInRefusesWorkThatConflictsWithMain(t *testing.T) {
 	commit(dir, "merge main")
 	if got := wip.handIn(ctx); got != "" {
 		t.Errorf("main merged in: hand-in %q, want none", got)
+	}
+}
+
+// The hand-in's refusal is factoryd's beside the work's own, either alone
+// when the other has none; a factoryd that fails refuses nothing, and the
+// work's refusal stands.
+func TestTheHandInJoinsFactorydsRefusalAndTheWorks(t *testing.T) {
+	const findings, conflict = "The review findings below have no answer.", "Your work does not merge into main."
+	for name, c := range map[string]struct {
+		factory, work string
+		err           error
+		want          string
+	}{
+		"both":           {findings, conflict, nil, findings + "\n\n" + conflict},
+		"findings alone": {findings, "", nil, findings},
+		"work alone":     {"", conflict, nil, conflict},
+		"none":           {"", "", nil, ""},
+		"factoryd fails": {"", conflict, errors.New("status 502"), conflict},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logged []string
+			h := handIn(func(context.Context) (string, error) { return c.factory, c.err },
+				func(context.Context) string { return c.work },
+				func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) })
+			if got := h(context.Background()); got != c.want {
+				t.Errorf("hand-in %q, want %q", got, c.want)
+			}
+			if (c.err != nil) != (len(logged) == 1) {
+				t.Errorf("logged %q for the error %v", logged, c.err)
+			}
+		})
 	}
 }

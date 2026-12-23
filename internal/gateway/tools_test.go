@@ -625,6 +625,11 @@ func (f *fakeBriefer) Brief(_ context.Context, taskID string) (string, error) {
 	return "the brief of " + taskID, f.err
 }
 
+func (f *fakeBriefer) HandIn(_ context.Context, taskID string) (string, error) {
+	f.read = append(f.read, "hand-in "+taskID)
+	return "the hand-in of " + taskID, f.err
+}
+
 func (f *fakeBriefer) StoreSessionBrief(_ context.Context, taskID, session, text string) error {
 	f.stored = append(f.stored, taskID+"/"+session+": "+text)
 	return f.err
@@ -711,6 +716,22 @@ func TestWorkerBriefIsTheSessionsOwn(t *testing.T) {
 				t.Fatalf("read the briefs of %q, want %q", briefs.read, tc.read)
 			}
 		})
+	}
+}
+
+// A session's worker reads factoryd's refusal of its hand-in for the task its
+// ServiceAccount token names, never the one a header names.
+func TestWorkerHandInIsTheSessionsOwn(t *testing.T) {
+	briefs := &fakeBriefer{}
+	s := gateway.NewServer(gateway.ServerOptions{Auth: bearerAuth{"jwt-t1": {TaskID: "t1"}}, Store: newMemStore(), Minter: &fakeMinter{}, LiteLLMURL: "http://127.0.0.1:1",
+		Briefs: briefs, FactorydToken: testFactorydToken})
+	r := httptest.NewRequest(http.MethodGet, "/worker/hand-in", nil)
+	r.Header.Set("Authorization", "Bearer jwt-t1")
+	r.Header.Set(gateway.HeaderFactoryTask, "t2")
+	rr := httptest.NewRecorder()
+	s.Routes("test").ServeHTTP(rr, r)
+	if rr.Code != 200 || strings.TrimSpace(rr.Body.String()) != `{"text":"the hand-in of t1"}` || !slices.Equal(briefs.read, []string{"hand-in t1"}) {
+		t.Fatalf("status %d body %q read %q, want t1's hand-in", rr.Code, rr.Body.String(), briefs.read)
 	}
 }
 
