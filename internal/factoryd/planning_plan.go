@@ -2538,7 +2538,7 @@ func specChanged(prev, next plans.Plan) bool {
 // read.
 func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Confirmation of the spec and the criteria of plan revision %d: Confirm the plan fixes the spec and the criteria; Ask for changes sends your words to the next planner round. The criteria are fixed only when this is confirmed.",
+	fmt.Fprintf(&b, "Confirmation of the spec and the criteria of plan revision %d: Confirm accepts them as this revision states them, and Ask for changes sends your words to the planner. A later revision that changes them asks again.",
 		revision)
 	if p.Spec != nil {
 		if o := strings.TrimSpace(p.Spec.Outcome); o != "" {
