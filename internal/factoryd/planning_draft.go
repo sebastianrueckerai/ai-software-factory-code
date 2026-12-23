@@ -608,7 +608,7 @@ func (r *planning) putStage(ctx context.Context, f planFiling, step string, raw 
 	case !cardKey.MatchString(a.ID):
 		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: id %q: lowercase letters, digits and dashes, 2 to 32. Choose another id", tool, a.ID)}}, nil
 	case !f.shape.Integration:
-		return AnswerFiled{Findings: []string{tool + ": this process's plans have no integration card, so a plan is one block of work and has no stages"}}, nil
+		return AnswerFiled{Findings: []string{tool + ": this process's plans have no integration card, so a plan is one block of work and has no stages. Store none"}}, nil
 	case a.Position < 0:
 		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: position %d: give 1 or more, or leave it out", tool, a.Position)}}, nil
 	}

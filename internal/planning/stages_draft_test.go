@@ -25,8 +25,14 @@ import (
 // put_stage takes it, and a drop takes one out. The hand-in refuses a
 // stage that builds on a later one and a plan of two without order_why.
 // The first revision cuts the first stage and stamps it on the plan, its
-// cards and its criteria; the second stage stays ahead.
+// cards and its criteria; the second stage stays ahead. A process without
+// an integration card stores none, and its refusal says so.
 func TestAStageIsPutMovedReadListedAndDropped(t *testing.T) {
+	one := stagesStart(t, nil)
+	one.shape(policy.PlanShape{MinCards: 1, MaxCards: 3})
+	wantRefused(t, "a stage of a process without an integration card", one.draft(policy.ToolPutStage, answers.StagePut{ID: "links", Title: "Links", Summary: "Short links."}),
+		"put_stage: this process's plans have no integration card, so a plan is one block of work and has no stages. Store none")
+
 	w := stagesStart(t, nil)
 	w.draft(policy.ToolPutSpec, map[string]any{"outcome": shortOutcome, "summary": shortSummary, "rules_off": []string{}})
 	wantText(t, "the first stage", w.draft(policy.ToolPutStage, answers.StagePut{ID: "links", Title: "Links and redirects", Summary: "Short links that redirect."}),
