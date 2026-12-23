@@ -100,19 +100,19 @@ func TestAPromiseHoldsItsRoomUntilItsPodIsRead(t *testing.T) {
 		putNode(api, n, "89671164575", "7950m", "13240272Ki", `[{"key":"k","value":"v","effect":"NoSchedule"}]`)
 	}
 	p := placer(t, api, codeCaches)
-	node, release, _, err := p.Take(context.Background(), "factory-agents-ci-1/ci-runner", heavyCINeed)
+	node, release, _, _, err := p.Take(context.Background(), "factory-agents-ci-1/ci-runner", heavyCINeed)
 	if err != nil || node != "sf-2" {
 		t.Fatalf("first heavy CI job placed on %q, %v; want sf-2", node, err)
 	}
 	const why = "no node has 4500Mi of memory free"
-	if _, second, got, err := p.Take(context.Background(), "factory-agents-ci-2/ci-runner", heavyCINeed); err != nil || second != nil || got != why {
+	if _, second, got, _, err := p.Take(context.Background(), "factory-agents-ci-2/ci-runner", heavyCINeed); err != nil || second != nil || got != why {
 		t.Fatalf("beside a promised one: placed %v, why %q, err %v; want %q", second != nil, got, err, why)
 	}
 	putPod(api, "factory-agents-ci-1", "ci-runner", "sf-2", "6Gi", "2", "4500Mi")
-	if _, second, got, err := p.Take(context.Background(), "factory-agents-ci-2/ci-runner", heavyCINeed); err != nil || second != nil || got != why {
+	if _, second, got, _, err := p.Take(context.Background(), "factory-agents-ci-2/ci-runner", heavyCINeed); err != nil || second != nil || got != why {
 		t.Fatalf("beside a running one: placed %v, why %q, err %v; want %q", second != nil, got, err, why)
 	}
-	if _, small, _, _ := p.Take(context.Background(), "factory-agents-t1/worker-s-1", smallNeed); small == nil {
+	if _, small, _, _, _ := p.Take(context.Background(), "factory-agents-t1/worker-s-1", smallNeed); small == nil {
 		t.Fatal("a small session was refused beside the heavy CI job: 3411.95Mi left")
 	}
 	release()
@@ -120,14 +120,14 @@ func TestAPromiseHoldsItsRoomUntilItsPodIsRead(t *testing.T) {
 	p = placer(t, prodNodes(t))
 	var releases []func()
 	for i := range 3 {
-		_, r, _, _ := p.Take(context.Background(), fmt.Sprintf("ns-%d/coding", i), codingNeed)
+		_, r, _, _, _ := p.Take(context.Background(), fmt.Sprintf("ns-%d/coding", i), codingNeed)
 		releases = append(releases, r)
 	}
-	if _, r, _, _ := p.Take(context.Background(), "ns-3/coding", codingNeed); r != nil {
+	if _, r, _, _, _ := p.Take(context.Background(), "ns-3/coding", codingNeed); r != nil {
 		t.Fatal("a fourth coding session placed")
 	}
 	releases[0]()
-	if _, r, _, _ := p.Take(context.Background(), "ns-3/coding", codingNeed); r == nil {
+	if _, r, _, _, _ := p.Take(context.Background(), "ns-3/coding", codingNeed); r == nil {
 		t.Fatal("a released promise left its room taken")
 	}
 }
@@ -151,24 +151,24 @@ func clockedNode(t *testing.T) (*factoryd.Placer, *time.Time) {
 func TestAPodHasOnePromiseThatEndsAtItsBound(t *testing.T) {
 	p, now := clockedNode(t)
 	ctx := context.Background()
-	_, first, _, _ := p.Take(ctx, "ns-x/worker-s-room-x", codingNeed)
-	if _, again, why, err := p.Take(ctx, "ns-x/worker-s-room-x", codingNeed); again == nil {
+	_, first, _, _, _ := p.Take(ctx, "ns-x/worker-s-room-x", codingNeed)
+	if _, again, why, _, err := p.Take(ctx, "ns-x/worker-s-room-x", codingNeed); again == nil {
 		t.Fatalf("a retried Take of one pod refused beside its own promise: %s %v", why, err)
 	}
 	const why = "no node has 4Gi of memory free"
-	if _, r, got, _ := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed); r != nil || got != why {
+	if _, r, got, _, _ := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed); r != nil || got != why {
 		t.Fatalf("a second pod beside the promise: placed %v, why %q; want %q", r != nil, got, why)
 	}
 	first()
-	if _, r, _, _ := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed); r != nil {
+	if _, r, _, _, _ := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed); r != nil {
 		t.Fatal("the replaced promise's release ended the promise that replaced it")
 	}
 	*now = now.Add(2*time.Minute + 59*time.Second)
-	if _, r, _, _ := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed); r != nil {
+	if _, r, _, _, _ := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed); r != nil {
 		t.Fatal("a promise 2m59s old no longer counted")
 	}
 	*now = now.Add(time.Second)
-	if _, r, why, err := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed); r == nil {
+	if _, r, why, _, err := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed); r == nil {
 		t.Fatalf("a promise whose pod never appeared still took its room at 3m: %s %v", why, err)
 	}
 }
@@ -178,7 +178,7 @@ func TestAPodHasOnePromiseThatEndsAtItsBound(t *testing.T) {
 // which has none, is refused in the 2Gi left.
 func TestACardsOwnPromiseIsItsRoom(t *testing.T) {
 	p, _ := clockedNode(t)
-	if _, r, why, err := p.Take(context.Background(), "ns-c/worker-s-room-c", codingNeed); r == nil {
+	if _, r, why, _, err := p.Take(context.Background(), "ns-c/worker-s-room-c", codingNeed); r == nil {
 		t.Fatalf("c's room refused: %s %v", why, err)
 	}
 	s := factorydtest.Store(t, "workflow")
@@ -291,7 +291,7 @@ func TestAHolderWithoutAPodReservesItsNeed(t *testing.T) {
 			t.Fatalf("%s: holders admitted = %d", c.description, got)
 		}
 		if c.promiseOfH2 {
-			if _, release, why, err := p.Take(context.Background(), "ns-h2/worker-s-h2", codingNeed); release == nil {
+			if _, release, why, _, err := p.Take(context.Background(), "ns-h2/worker-s-h2", codingNeed); release == nil {
 				t.Fatalf("h2's session pod refused: %s %v", why, err)
 			}
 		}

@@ -1423,7 +1423,11 @@ pod still Pending 10 minutes after its scheduling was decided waits on a
 volume claim of its namespace that is not bound, named with the claim's
 newest event (a provisioner's refusal), else on the scheduler's refusal or
 a waiting container, named with the pod's newest event; a job whose runner
-pods failed their pull three times is a cause of its own. Each cause fires
+pods failed their pull three times is a cause of its own, and so is a job
+that waited 10 minutes with no node having room for it, unless a runner
+pod or a session pod runs (the job then waits in a queue behind the
+factory's own work, and its 10 minutes count again once none runs) or no
+node could hold it even empty. Each cause fires
 `CI runner pods do not start: <cause>` and files a human card: the
 factory's project runs agents, but the cause lies in the cluster. A cause
 the spawner no longer sees resolves once a runner pod runs or no job
