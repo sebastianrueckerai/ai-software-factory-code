@@ -246,7 +246,11 @@ the scripted provider answers; a file without it sends nothing on the wire.
 The scripted provider writes the card editor's text of each card from that
 card's own facts: the stop's problem as the headline, the card's why as
 the summary, and for each choice the effect line code wrote for it, else
-"The card goes on with this choice.".
+"The card goes on with this choice.". It proposes one extra promise for
+each plan's confirmation round (`load_file_no_empty_line`, from
+`holdouts.json`), which a human keeps or drops before the confirmation,
+and once it is kept the scripted prover writes and files its test beside
+the criterion's (`proof_files_holdout.json`, `file_proofs_holdout.json`).
 
 The gateway checks a model call in this order: the caller (a sandbox's
 JWT, or factoryd's `gateway-factoryd` token with its `X-Factory-*`
