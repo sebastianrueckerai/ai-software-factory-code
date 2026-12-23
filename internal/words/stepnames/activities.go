@@ -77,6 +77,7 @@ const (
 	ActivityAgentDraw                   = "AgentDraw"
 	ActivityWatchRoll                   = "WatchRoll"
 	ActivityRevertRoll                  = "RevertRoll"
+	ActivityKeepRoll                    = "KeepRoll"
 	ActivityOpenTrip                    = "OpenTrip"
 )
 

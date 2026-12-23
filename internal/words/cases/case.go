@@ -180,7 +180,7 @@ func CaseKinds() []casekinds.CaseKind {
 		casekinds.CaseAgentRequestInfo, casekinds.CasePlanQuestion, casekinds.CasePlanConfirmation, casekinds.CaseMergeApproval, casekinds.CaseHumanCard,
 		casekinds.CaseOther, casekinds.CaseMonitorFlag, casekinds.CaseJudgmentBudget, casekinds.CasePolicyClass, casekinds.CaseRedMain, casekinds.CaseRollHeld,
 		casekinds.CaseConfigRefused, casekinds.CasePlanCriteria, casekinds.CasePlanHeld, casekinds.CaseProviderFreeze, casekinds.CasePlatformFault, casekinds.CasePlatformDeaths,
-		casekinds.CaseProviderOutage, casekinds.CaseWakeReply, casekinds.CaseArchitecture,
+		casekinds.CaseProviderOutage, casekinds.CaseWakeReply, casekinds.CaseArchitecture, casekinds.CaseRollRevert,
 	}
 }
 

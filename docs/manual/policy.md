@@ -1333,7 +1333,8 @@ request and a `follow_step` event.
    that is still waiting is waited for, for at most 30 minutes. Then one pass of the dependency
    probes (object storage, provider API, Forgejo, Postgres, Temporal and OpenBao unsealed) and one
    call of the `small` class through the gateway must answer. Then no alert of the project's
-   namespaces may start in the 10 minutes after the merge. A firing that a rollout window holds counts.
+   namespaces may be first raised in the 10 minutes after the merge: one open before it does not
+   count, however often it fires again. A firing that a rollout window holds counts.
 4. A good move ends the run as `done` and starts the routine's next run at once, so the
    chain goes on while a part is behind. A failed move starts none, so a cluster that fails
    every judgment does not fail every part in turn: the next run is the schedule's. Every

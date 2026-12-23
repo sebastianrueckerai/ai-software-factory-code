@@ -138,7 +138,7 @@ func (r *Jobs) FollowReturn(ctx context.Context, in factoryd.FollowMoveInput, la
 	}
 	title := "Return the follow routine's move of part " + in.Part
 	body := fmt.Sprintf("The judgment of the follow routine's move of part %s (pull request #%d) failed, so this pull request reverts its merge %s.", in.Part, in.PR, textutil.ShortSHA(landed.Commit))
-	state, why, err := factoryd.LandRevert(ctx, r.Forgejo, r.Store, repo, landed.Commit, "factory/follow-return-"+textutil.ShortSHA(landed.Commit), title, body, "follow", func(number int64) {
+	state, why, err := factoryd.LandRevert(ctx, r.Forgejo, r.Forgejo, r.Store, repo, landed.Commit, "factory/follow-return-"+textutil.ShortSHA(landed.Commit), title, body, "follow", func(number int64) {
 		r.followStep(ctx, repo, in, fmt.Sprintf("the judgment failed: pull request #%d reverts the merge.", number))
 	})
 	if err != nil {

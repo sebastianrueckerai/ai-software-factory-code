@@ -333,7 +333,7 @@ func (r *Jobs) FollowJudge(ctx context.Context, in factoryd.FollowMoveInput, lan
 	if why := r.followAnswers(ctx, in, landed.Down); why != "" {
 		return FollowVerdict{Why: "after the " + alerts.RolloutSettle.String() + " of settling, " + why}, nil
 	}
-	fired, err := factoryd.PlatformAlertsSince(ctx, r.Follow.Rollout.Alerts, r.followNamespaces(ctx, in), landed.At)
+	fired, err := factoryd.PlatformAlertsSince(ctx, r.Follow.Rollout.Alerts, r.followNamespaces(ctx, in), landed.At, time.Now())
 	if err != nil {
 		return FollowVerdict{}, err
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"go.temporal.io/sdk/activity"
 )
 
@@ -30,34 +31,57 @@ type RolloutChecks struct {
 // before the watch counts it: the factory's own pods restart in a roll.
 const rollWatchStrikes = 2
 
+// rollHeldSweep is how long after a held firing's window ends the alert
+// intake takes to file it or judge it noise: two of its minute's sweeps.
+const rollHeldSweep = 2 * time.Minute
+
 // WatchRoll is the watch time that follows a confirmed rollout: from the
 // time it was confirmed until window passed, the smoke checks and the
-// alerts of the factory's namespace. It answers at once what it finds.
+// alerts of the factory's namespace first raised in that time. It answers
+// at once what it finds. A firing a rollout's window holds is the alert
+// intake's to judge (alerts.Alert.Held): it counts once filed and never
+// once judged noise, and the watch waits past its window for that
+// judgment, until a window can hold no more (RolloutCap after from) and
+// the intake's sweeps had their time.
 func (r *roll) WatchRoll(ctx context.Context, taskID string, from time.Time, window time.Duration) (cases.RollWatched, error) {
-	until, strikes := from.Add(window), 0
+	until, last, strikes, over := from.Add(window), from.Add(alerts.RolloutCap+rollHeldSweep), 0, false
 	for {
-		if why := r.rollSmoke(ctx); why != "" {
-			if strikes++; strikes >= rollWatchStrikes {
-				return cases.RollWatched{Why: why}, nil
+		if !over {
+			if why := r.rollSmoke(ctx); why != "" {
+				if strikes++; strikes >= rollWatchStrikes {
+					return cases.RollWatched{Why: why}, nil
+				}
+			} else {
+				strikes = 0
 			}
-		} else {
-			strikes = 0
 		}
+		var held []alerts.Alert
 		if r.Rollout != nil && r.Rollout.Alerts != nil {
-			fired, err := PlatformAlertsSince(ctx, r.Rollout.Alerts, []string{r.cfg.FactoryNamespace}, from)
+			fired, err := PlatformAlertsSince(ctx, r.Rollout.Alerts, []string{r.cfg.FactoryNamespace}, from, until)
 			if err != nil {
 				log.Printf("roll %s: watch: %v", taskID, err)
-			} else if len(fired) > 0 {
-				a := fired[0]
-				return cases.RollWatched{Why: fmt.Sprintf("the alert “%s” of namespace %s fired after the rollout: %s", a.Source, a.Detail["namespace"], a.Detail["summary"])}, nil
+			}
+			for _, a := range fired {
+				if !a.Held() {
+					return cases.RollWatched{Why: fmt.Sprintf("the alert “%s” of namespace %s fired after the rollout: %s", a.Source, a.Detail["namespace"], a.Detail["summary"])}, nil
+				}
+				held = append(held, a)
 			}
 		}
 		now := time.Now()
-		if !now.Before(until) {
+		next := RollPoll
+		switch over = !now.Before(until); {
+		case !over:
+			next = min(next, until.Sub(now))
+		case len(held) == 0:
 			return cases.RollWatched{}, nil
+		case !now.Before(last):
+			a := held[0]
+			return cases.RollWatched{Why: fmt.Sprintf("the alert “%s” of namespace %s, raised at %s in the rollout's window, is still held at %s: the alert intake neither filed it nor judged it noise",
+				a.Source, a.Detail["namespace"], alerts.Stamp(a.RaisedAt), alerts.Stamp(now))}, nil
 		}
 		activity.RecordHeartbeat(ctx)
-		if err := Pause(ctx, min(RollPoll, until.Sub(now))); err != nil {
+		if err := Pause(ctx, next); err != nil {
 			return cases.RollWatched{}, err
 		}
 	}
@@ -104,8 +128,9 @@ func (r *roll) gatewayHealthy(ctx context.Context) string {
 }
 
 // RevertRoll takes the merged pull request pr of the roll task back: the
-// revert goes to a pull request of the bot, which is checked and merged.
-// why, the roll's failure, is its text.
+// revert goes to a pull request of the bot, which is checked and merged as
+// factory-merge, which merged the roll. why, the roll's failure, is its
+// text.
 func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why string) (cases.RollReverted, error) {
 	_, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -118,13 +143,47 @@ func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why stri
 	if !rolled.Merged || rolled.MergeCommit == "" {
 		return cases.RollReverted{Why: fmt.Sprintf("pull request #%d is not merged, so there is no merge to revert", pr)}, nil
 	}
+	p, ok, err := r.store.ProjectByRepository(ctx, repo.String())
+	if err != nil {
+		return cases.RollReverted{}, err
+	}
+	token := r.forgejo.Access(p).Merge
+	if !ok || token == "" {
+		return cases.RollReverted{Why: "the factory holds no merge token for " + repo.String() + ": its project file names none, or its registration has not run"}, nil
+	}
 	title := fmt.Sprintf("Revert the roll of pull request #%d", pr)
 	body := fmt.Sprintf("The roll's merge %s did not hold: %s. This pull request reverts it, so main pins the previous images again.", textutil.ShortSHA(rolled.MergeCommit), why)
-	state, stuck, err := LandRevert(ctx, r.forgejo, r.store, repo, rolled.MergeCommit, "factory/roll-revert-"+textutil.ShortSHA(rolled.MergeCommit), title, body, "roll", func(int64) {})
+	state, stuck, err := LandRevert(ctx, r.forgejo, r.forgejo.As(gateresults.MergeUser, token), r.store, repo, rolled.MergeCommit, "factory/roll-revert-"+textutil.ShortSHA(rolled.MergeCommit), title, body, "roll", func(int64) {})
 	if err != nil {
 		return cases.RollReverted{}, err
 	}
 	return cases.RollReverted{PR: state.Number, Why: stuck}, nil
+}
+
+// KeepRoll closes pull request pr, the revert of the roll task's merge, as
+// a human chose to keep the roll; pr 0 has none. Why says what stands in
+// the way, "" once the roll is kept.
+func (r *roll) KeepRoll(ctx context.Context, taskID string, pr int64) (string, error) {
+	if pr == 0 {
+		return "", nil
+	}
+	_, repo, err := r.Task(ctx, taskID)
+	if err != nil {
+		return "", err
+	}
+	state, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
+	switch {
+	case err != nil:
+		return "", err
+	case state.Merged:
+		return fmt.Sprintf("pull request #%d merged meanwhile, so main pins the previous images again: Merge the revert waits for them to run", pr), nil
+	case state.State != "open":
+		return "", nil
+	}
+	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, pr, "A human kept the roll, so this revert closes without a merge."); err != nil {
+		return "", err
+	}
+	return "", r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, pr)
 }
 
 // AlertRowReader reads the newest alerts row of kind of each fingerprint
@@ -133,10 +192,11 @@ type AlertRowReader interface {
 	NewestAlertRows(ctx context.Context, kind, namespace string) ([]alerts.Alert, error)
 }
 
-// PlatformAlertsSince are the alerts of namespaces that began at or after
-// since and no one judged noise, firing now or resolved since: a firing a
-// rollout's window held is a row without a card, and counts.
-func PlatformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []string, since time.Time) ([]alerts.Alert, error) {
+// PlatformAlertsSince are the alerts of namespaces first raised from since
+// until before until that no one judged noise, firing now or resolved
+// since: an alert raised before since fired before the change judged, and
+// a later firing of it never counts against it.
+func PlatformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []string, since, until time.Time) ([]alerts.Alert, error) {
 	all, err := rows.NewestAlertRows(ctx, alerts.AlertSigNoz, "")
 	if err != nil {
 		return nil, fmt.Errorf("alerts: %w", err)
@@ -144,9 +204,7 @@ func PlatformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []
 	var out []alerts.Alert
 	for _, a := range all {
 		ns, _ := a.Detail["namespace"].(string)
-		at, _ := a.Detail["starts_at"].(string)
-		start, err := time.Parse(time.RFC3339, at)
-		if err == nil && slices.Contains(namespaces, ns) && !start.Before(since) && a.Verdict != alerts.VerdictNoise {
+		if slices.Contains(namespaces, ns) && !a.RaisedAt.Before(since) && a.RaisedAt.Before(until) && a.Verdict != alerts.VerdictNoise {
 			out = append(out, a)
 		}
 	}
@@ -154,11 +212,12 @@ func PlatformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []
 }
 
 // LandRevert takes the merge commit of repo's main back by a pull request of
-// the bot on f from branch, merges it as role and answers the merged pull
-// request; projects finds the project whose approvals main asks for.
+// the bot on f from branch, merges it on merger, the account that merged
+// the commit, as role and answers the merged pull request; projects finds
+// the project whose approvals main asks for.
 // A revert already on a pull request of that branch is not made again. Why
 // says what stands in the way when the pull request did not merge.
-func LandRevert(ctx context.Context, f *forge.Forgejo, projects interface {
+func LandRevert(ctx context.Context, f, merger *forge.Forgejo, projects interface {
 	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
 }, repo kernel.Repo, commit, branch, title, body, role string, opened func(number int64)) (forge.PullRequestRef, string, error) {
 	fork := f.Fork(repo)
@@ -199,7 +258,7 @@ func LandRevert(ctx context.Context, f *forge.Forgejo, projects interface {
 	if why := approveRevert(ctx, f, projects, repo, *pr, title); why != "" {
 		return *pr, why, nil
 	}
-	why := f.LandPullRequest(ctx, repo, pr.Number, forge.Attribution{Role: role}, title, HeadVet(head))
+	why := merger.LandPullRequest(ctx, repo, pr.Number, forge.Attribution{Role: role}, title, HeadVet(head))
 	state, err := f.PullRequestState(ctx, repo.Owner, repo.Name, pr.Number)
 	if err != nil {
 		return forge.PullRequestRef{}, "", err

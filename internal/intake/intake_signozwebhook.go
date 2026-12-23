@@ -353,14 +353,14 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		if !seen || row.Detail["resolved_at"] == at {
 			return nil
 		}
-		if !filed && held(row) && row.Detail["job_hold"] != nil {
+		if !filed && row.Held() && row.Detail["job_hold"] != nil {
 			// it ended before the CronJob's next run decided it: judged now
 			if err := in.judgeHeldJob(ctx, row, p, ns, a.EndsAt, false); err != nil {
 				return err
 			}
 			return in.Store.MergeAlertDetail(ctx, row.ID, map[string]any{"resolved_at": at})
 		}
-		if !filed && held(row) {
+		if !filed && row.Held() {
 			// it ended before a window let it file: the rollout's own
 			return in.Store.ResolveAlert(ctx, row.ID, alerts.AlertSigNoz, alerts.VerdictNoise, "factoryd", map[string]any{"resolved_at": at})
 		}
@@ -402,7 +402,7 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 			// again rather than trusted on the strength of the row's verdict
 			// or filed under the task its failed filing never made. A held
 			// row's firing ended unfiled: the rollout's own.
-			if held(row) {
+			if row.Held() {
 				if err := in.Store.ResolveAlert(ctx, row.ID, alerts.AlertSigNoz, alerts.VerdictNoise, "factoryd", map[string]any{}); err != nil {
 					return err
 				}
@@ -414,7 +414,7 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		case row.Detail["job_hold"] != nil:
 			// held for the CronJob's next run: filed once it does not complete
 			return in.judgeHeldJob(ctx, row, p, ns, now, true)
-		case held(row):
+		case row.Held():
 			// held for a rollout: filed once no rollout's window holds now
 			if _, open, err := in.rolloutAt(ctx, now, name, ns); err != nil || open {
 				return err
@@ -560,7 +560,7 @@ func (in *AlertIntake) SweepSigNoz(ctx context.Context, now time.Time) error {
 			ns, _ := row.Detail["namespace"].(string)
 			a = SigNozAlert{Status: "resolved", EndsAt: now, Fingerprint: row.Fingerprint,
 				Labels: map[string]string{"alertname": row.Source, "namespace": ns}, swept: true}
-		case row.Detail["issue"] == nil && (held(row) || row.Detail["starts_at"] == alerts.Stamp(f.StartsAt)):
+		case row.Detail["issue"] == nil && (row.Held() || row.Detail["starts_at"] == alerts.Stamp(f.StartsAt)):
 			// held for a rollout, or a filing that failed after its row was
 			// written: taken as its redelivery would, which files it
 			a = SigNozAlert{Status: "firing", Labels: f.Labels, Annotations: f.Annotations, StartsAt: f.StartsAt,
@@ -1156,12 +1156,6 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []chain.RunnerHold,
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// held reports whether row is a firing a rollout's window or a CronJob's
-// next run held (judgeJobFailure), not filed and not judged yet.
-func held(row alerts.Alert) bool {
-	return row.Verdict == "" && (row.Detail["roll_window"] != nil || row.Detail["job_hold"] != nil)
 }
 
 // fileUnlessHeld files a as a fresh issue and task, unless a rollout's

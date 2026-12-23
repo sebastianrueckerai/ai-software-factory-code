@@ -321,6 +321,12 @@ func init() {
 				}
 				return keys
 			}}),
+		casekinds.CaseRollRevert: {Ask: cases.Fixed("The roll did not hold, and its revert did not merge. Merge the revert, or keep the roll?"),
+			Why: cases.Fixed("Main still pins the images the watch after the rollout judged bad, and only a human decides whether they stay."),
+			Story: func(f cases.Facts) cardfaces.Story {
+				return cardfaces.Story{Reason: cardfaces.ReasonLine("The watch", cardfaces.ReasonText(f), false)}
+			},
+			Answers: cardfaces.Keys(cases.ActMergeRevert, cases.ActKeepRoll, cases.ActNote)},
 		casekinds.CaseMonitorFlag: {Ask: cases.Fixed("The factory flagged something odd on this card. Is that fine?"),
 			Why: cases.Fixed("The factory watches every card for signs that its work is stuck."), Answers: cardfaces.Keys(cases.ActSettle, cases.ActNote)},
 	}
