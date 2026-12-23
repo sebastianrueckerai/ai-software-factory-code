@@ -398,12 +398,16 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 
 // rungTwoOffers are the actions case c offers rung 2 on facts f, in the
 // action table's order, as its statement lists them: none for a case its
-// ask's choices answer.
+// ask's choices answer, nor for one rung 2 may take no action on
+// (rungRefusal).
 func rungTwoOffers(c cases.Case, f cases.CaseFacts) []string {
 	if answersByChoices(c) {
 		return nil
 	}
 	f.AtCase(c)
+	if rungRefusal(c, f, 2) != "" {
+		return nil
+	}
 	var out []string
 	for _, a := range Offered(f.ForRung(2), 2) {
 		out = append(out, a.Name)

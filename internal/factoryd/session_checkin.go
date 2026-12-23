@@ -272,18 +272,20 @@ func askDecisions(ask *gateresults.CheckInAsk) []string {
 // checkReasonKinds are the moments' closed reason-kind vocabulary: the
 // shapes of a stop only a human can act on. A hand_up names one of them,
 // and any other decision answers "", which the enum holds.
-var checkReasonKinds = []string{"", sessionfacts.CheckGoalConflict, sessionfacts.CheckSpend, sessionfacts.CheckPolicyClass, sessionfacts.CheckAccess}
+var checkReasonKinds = []string{"", sessionfacts.CheckGoalConflict, sessionfacts.CheckSpend, sessionfacts.CheckPolicyClass, sessionfacts.CheckAccess, sessionfacts.CheckOutside}
 
 // reasonKindMeanings say what each reason kind holds, as the code that
 // reads it acts on it: a goal conflict and missing access go to a human
 // with no rung's decision (humanOnlyReasons), a spend's answer buys the
-// next session (checkinSpendKind), and a change of a guarded class opens
-// the policy-class case (CaseKindOf).
+// next session (checkinSpendKind), a change of a guarded class opens
+// the policy-class case (CaseKindOf), and a red check outside the
+// repository runs again once (rung 0's rerun_outside).
 var reasonKindMeanings = map[string]string{
 	sessionfacts.CheckGoalConflict: "the goal contradicts the plan.",
 	sessionfacts.CheckSpend:        "the next session costs more than the card may spend.",
 	sessionfacts.CheckPolicyClass:  "the change touches a human-only path.",
 	sessionfacts.CheckAccess:       "the factory lacks needed access.",
+	sessionfacts.CheckOutside:      "a red check failed for a cause outside the repository (the runner, the cluster or a service the job reaches), not for the change: the factory runs the head's red checks again once, and a human decides if they fail again.",
 }
 
 // enumCheck refuses value unless the closed enum of holds it, naming the
@@ -353,7 +355,7 @@ func momentAnswerSchema(ask *gateresults.CheckInAsk) map[string]any {
 var decisionMeanings = map[string]string{
 	cases.ActContinue:          "the session runs on, and the agent takes your guidance as its next instruction.",
 	sessionfacts.CheckHandover: "the session stops and the next one starts from your note.",
-	cases.RungHandUp:           "only a human can act.",
+	cases.RungHandUp:           "no session can fix the cause: only a human can act, or a red check failed for a cause outside the repository.",
 }
 
 // MomentAnswerTool is the answer tool the check-in's calls post.

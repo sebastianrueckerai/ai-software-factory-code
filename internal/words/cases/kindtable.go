@@ -73,7 +73,7 @@ var KindTable = []CaseKindRow{
 	{Kind: casekinds.CaseFactoryMonthCap, ReplyAlone: true, Words: "factory's month cap", NoRung1: noRungRunsCap, Rung2: Rung2Nothing, Rung2Why: noRungRunsCap,
 		Choices: true, Exception: noRungRunsCap, Retires: "the month turned, a commit raised the cap or a human reset its count: the month alarm's pass closes the card"},
 	{Kind: casekinds.CaseProjectCap, ReplyAlone: true, SpendCap: true, Words: "project cap", Rung0: []string{"cap_wait"}, NoRung1: projectCapLift, Rung2: Rung2Analyses, Rung2Why: projectCapLift, Retires: capRetires},
-	{Kind: casekinds.CaseCheckinHuman, Words: "check-in with a human", Rung0: []string{"wait_on_ask"}, NoRung1: CheckinJudged, Rung2: rung2Decides,
+	{Kind: casekinds.CaseCheckinHuman, Words: "check-in with a human", Rung0: []string{"rerun_outside", "wait_on_ask"}, NoRung1: CheckinJudged, Rung2: rung2Decides,
 		Decision: "the check-in found a matter that is a human's to judge"},
 	{Kind: casekinds.CaseCheckinShare, Extend: true, CardMoney: true, AdaptStop: true, Head: true, Words: "check-in spend", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
 	{Kind: casekinds.CaseCheckinFailed, CardMoney: true, AdaptStop: true, Head: true, Words: "failed check-in", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires,

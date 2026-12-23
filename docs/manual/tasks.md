@@ -523,6 +523,10 @@ combined status, which Forgejo records on the base repository
 (bound `waits.checks`, default 50m). The wait follows the pull request: a
 head no check reported on within 5 minutes (Forgejo started no run) gets
 one empty commit (`RerunChecks`), and the stage goes on with that head;
+`RerunChecks` on a head with red jobs runs those jobs again on the head
+itself (Forgejo's job re-run, once per job: a job past its first attempt
+is not run a third time, and its finding says it failed again at its
+re-run), and makes the empty commit only when no red job can run again;
 a second head with no run ends the card failed. A head that moved during
 the wait (anyone's push) is judged as a moved head: the stage goes on with
 it when its change set equals the one judged, else every gate runs again.

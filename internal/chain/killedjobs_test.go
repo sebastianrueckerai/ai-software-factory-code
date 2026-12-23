@@ -122,9 +122,9 @@ func TestARerunThatEndsRedGetsNoSecond(t *testing.T) {
 }
 
 // A red job whose log ends with the runner's closing line or a FAIL line
-// failed for itself: no re-run. So is a job already past its first attempt
-// (a human's re-run), a job a human cancelled, a test whose own indented
-// output prints a kill marker, and a job whose log cannot be read.
+// failed for itself: no re-run. So is a job a human cancelled, a test
+// whose own indented output prints a kill marker, and a job whose log
+// cannot be read.
 func TestAJobThatEndedItselfIsNotRerun(t *testing.T) {
 	for name, tc := range map[string]struct {
 		status  string
@@ -134,7 +134,6 @@ func TestAJobThatEndedItselfIsNotRerun(t *testing.T) {
 		"a test failure":      {"failure", 1, "--- FAIL: TestX\nFAIL\tpkg/x\t600.244s\nFAIL\n2026-11-11T09:00:02.0000000Z \U0001F3C1  Job failed\nJob 'test' failed\n"},
 		"a lint failure":      {"failure", 1, "x.go:3: unused\n2026-11-11T09:00:02.0000000Z \U0001F3C1  Job failed\n"},
 		"a bare FAIL":         {"failure", 1, "ok  \tpkg/a\t1s\nFAIL\tpkg/b\t2s\n"},
-		"attempt two":         {"failure", 2, killed},
 		"cancelled":           {"cancelled", 1, killed},
 		"a test printing one": {"failure", 1, "--- FAIL: TestExec\n    exec_test.go:9: signal: killed\n    exec_test.go:10: exit status 137\nFAIL\n"},
 		"an unreadable log":   {"failure", 1, ""},
@@ -151,6 +150,17 @@ func TestAJobThatEndedItselfIsNotRerun(t *testing.T) {
 			plainRed(t, r, r.waitChecks())
 		})
 	}
+}
+
+// A red job past its first attempt, whoever asked for its re-run, is run
+// no third time, and the finding names its second try.
+func TestAJobRedAgainAtItsReRunIsNamedAndNotRerun(t *testing.T) {
+	r := newGateRig(t, false)
+	r.status("failure", check, jobPath)
+	j := red(11, "check", "failure", "")
+	j.Attempt, j.Logs["2"] = 2, killed
+	r.run(7, j)
+	redWith(t, r, r.waitChecks(), 0, `job "check" of CI run 7 failed again at attempt 2, its re-run`)
 }
 
 // Text built from a Forgejo error reaches the gate's findings scrubbed.

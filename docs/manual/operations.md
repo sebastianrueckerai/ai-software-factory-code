@@ -354,7 +354,7 @@ decide which unit lands, and no model works on the update:
   takes no replan and no hold. CI has its own bound. Its run takes the pull
   request's head through the checks and gates as a pull request the
   factory opened itself (`RunState.Bump`). A red check runs once more at
-  once (the empty commit of `RerunChecks`), so a CI pod that its node
+  once (`RerunChecks`: its red jobs again on the same head), so a CI pod that its node
   killed does not count. Each head gets this one re-run, also a head that
   the merge queue's sync made. A check still red after it closes the card:
   factoryd records the red checks on the card (`bump_red`), and the card's
