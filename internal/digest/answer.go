@@ -87,7 +87,7 @@ func (a CardEditAnswer) Faults(input any) []prompts.Fault {
 			if len(in.Stop.Money) > 0 && string(in.Stop.Money) != "null" {
 				facts["money"] = in.Stop.Money
 			}
-			faults = append(faults, prompts.Fault{Line: fmt.Sprintf("`%s` names the sum %q: the card shows the money next to your text. Write a count of sessions, or a session's worth, not a sum", field, m),
+			faults = append(faults, prompts.Fault{Line: fmt.Sprintf("`%s` names the sum %q: the card shows the money next to your text. Name sessions or a session's worth in place of the sum", field, m),
 				Field: field, Facts: facts})
 		}
 	}
