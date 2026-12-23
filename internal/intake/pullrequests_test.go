@@ -82,6 +82,40 @@ func TestASynchronizeWithdrawsTheMergeApproval(t *testing.T) {
 	}
 }
 
+// The merge queue's sync pushes main into the branch and asks on the head
+// it made before its push reaches the webhook: the synchronize to that
+// head leaves the request standing, and its row carries no note. A push
+// past it supersedes the request with the note naming the pushed head.
+func TestASynchronizeToTheHeadTheRequestNamesLeavesItStanding(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review"})
+	synced, pushed := "393a639d6fb3065d224c43ea00aa06e973bf0173", "993ef32c419eba3647ae6c82866516d9f61fdb01"
+	if _, err := r.pg.OpenApproval(ctx, kernel.ApprovalRequest{TaskID: "t1", Kind: kernel.ApprovalMerge, Status: "pending", Project: codeRepo, PRNumber: 5,
+		Reason: "merge", Spec: []byte(`{"head_sha":"` + synced + `","checked_head":"7aeb9ffe93f01baed76180f7a7adba30c615e588"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	sync := func(head string) map[string]any {
+		return map[string]any{"action": "synchronized",
+			"pull_request": map[string]any{"number": 5, "head": map[string]any{"ref": "factory/t1", "sha": head, "repo": map[string]string{"full_name": eventsFork}}},
+			"repository":   map[string]any{"full_name": codeRepo}, "sender": map[string]string{"login": r.fj.BotUser}}
+	}
+	eventsDeliver(t, r, "pull_request_sync", sync(synced))
+	if a, _, err := r.pg.NewestApproval(ctx, "t1", kernel.ApprovalMerge); err != nil || a.Status != "pending" || a.DecisionNote != "" {
+		t.Fatalf("merge approval %+v (%v), want pending: it names the synced head", a, err)
+	}
+	eventsDeliver(t, r, "pull_request_sync", sync(pushed))
+	if a, _, err := r.pg.NewestApproval(ctx, "t1", kernel.ApprovalMerge); err != nil || a.Status != kernel.RequestSuperseded ||
+		a.DecisionNote != "withdrawn: superseded by head 993ef32c; the checks run on 993ef32c, and a green head gets a new request" {
+		t.Fatalf("merge approval %+v (%v), want superseded by the pushed head", a, err)
+	}
+	rows := eventsRows(t, r, "t1", "merge_moved_head")
+	if len(rows) != 2 || rows[0].Detail["head"] != synced || rows[0].Detail["note"] != nil ||
+		rows[1].Detail["head"] != pushed || rows[1].Detail["note"] != "withdrawn: superseded by head 993ef32c; the checks run on 993ef32c, and a green head gets a new request" {
+		t.Fatalf("rows %+v, want the synced head with no note, then the pushed head with the withdrawal", rows)
+	}
+}
+
 // Only a head on the bot's fork is the card's pull request: the same
 // branch on the repository itself or on a stranger's fork is not, and the
 // bot's own close is no signal. A human's merge records the merge commit

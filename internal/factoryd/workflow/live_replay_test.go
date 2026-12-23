@@ -16,6 +16,7 @@ import (
 	commonpb "go.temporal.io/api/common/v1"
 	enumspb "go.temporal.io/api/enums/v1"
 	historypb "go.temporal.io/api/history/v1"
+	taskqueuepb "go.temporal.io/api/taskqueue/v1"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/converter"
@@ -305,5 +306,77 @@ func TestAProverQueuedAtTheRollRunsItsFilingAfterTheSessionOnRoom(t *testing.T) 
 	room.GetActivityTaskScheduledEventAttributes().ActivityType.Name = stepnames.ActivityRunFiledProofs
 	if err := replayLive(hist); err == nil {
 		t.Fatal("a run at once replays, want the wait for room first")
+	}
+}
+
+// The live card whose merge request the synchronize to its own head withdrew stood in its
+// approval wait, through a human's comment, until a human merged it. Cut before that merge, the
+// heal pass's ask_again reaches the new worker: the run reads the ask-again marker and reads the
+// branch's head, the first step of its new request.
+func TestALiveApprovalWaitWithItsRequestWithdrawnTakesTheAskAgain(t *testing.T) {
+	hist := liveHistory(t, "testdata/live/task-t-0163915d7191.json")
+	i := slices.IndexFunc(hist.Events, func(e *historypb.HistoryEvent) bool {
+		return e.GetWorkflowExecutionSignaledEventAttributes().GetSignalName() == stepnames.SignalPRMerged
+	})
+	if i < 4 || hist.Events[i-1].GetWorkflowTaskCompletedEventAttributes() == nil {
+		t.Fatal("the card's history holds no merge after a quiet workflow task")
+	}
+	dc := converter.GetDefaultDataConverter()
+	payloads := func(v any) *commonpb.Payloads {
+		p, err := dc.ToPayloads(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	events := slices.Clone(hist.Events[:i])
+	at := events[i-1].EventTime
+	next := func(e *historypb.HistoryEvent) *historypb.HistoryEvent {
+		e.EventId, e.EventTime = int64(len(events)+1), at
+		events = append(events, e)
+		return e
+	}
+	next(&historypb.HistoryEvent{EventType: enumspb.EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED,
+		Attributes: &historypb.HistoryEvent_WorkflowExecutionSignaledEventAttributes{WorkflowExecutionSignaledEventAttributes: &historypb.WorkflowExecutionSignaledEventAttributes{
+			SignalName: stepnames.SignalAskAgain, Input: payloads(activityio.TaskSignal{Author: "factoryd"})}}})
+	scheduled := next(proto.Clone(events[i-3]).(*historypb.HistoryEvent))
+	started := next(proto.Clone(events[i-2]).(*historypb.HistoryEvent))
+	started.GetWorkflowTaskStartedEventAttributes().ScheduledEventId = scheduled.EventId
+	completed := next(proto.Clone(events[i-1]).(*historypb.HistoryEvent))
+	completed.GetWorkflowTaskCompletedEventAttributes().ScheduledEventId = scheduled.EventId
+	completed.GetWorkflowTaskCompletedEventAttributes().StartedEventId = started.EventId
+	next(&historypb.HistoryEvent{EventType: enumspb.EVENT_TYPE_MARKER_RECORDED,
+		Attributes: &historypb.HistoryEvent_MarkerRecordedEventAttributes{MarkerRecordedEventAttributes: &historypb.MarkerRecordedEventAttributes{
+			MarkerName: "Version", WorkflowTaskCompletedEventId: completed.EventId,
+			Details: map[string]*commonpb.Payloads{"change-id": payloads("ask-again"), "version": payloads(1)}}}})
+	var sa *commonpb.SearchAttributes
+	var queue *taskqueuepb.TaskQueue
+	for _, e := range events {
+		if u := e.GetUpsertWorkflowSearchAttributesEventAttributes(); u != nil {
+			sa = proto.Clone(u.GetSearchAttributes()).(*commonpb.SearchAttributes)
+		}
+		if a := e.GetActivityTaskScheduledEventAttributes(); a != nil {
+			queue = a.GetTaskQueue()
+		}
+	}
+	var versions []string
+	if err := json.Unmarshal(sa.GetIndexedFields()["TemporalChangeVersion"].GetData(), &versions); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(append(versions, "ask-again-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sa.IndexedFields["TemporalChangeVersion"].Data = data
+	next(&historypb.HistoryEvent{EventType: enumspb.EVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES,
+		Attributes: &historypb.HistoryEvent_UpsertWorkflowSearchAttributesEventAttributes{UpsertWorkflowSearchAttributesEventAttributes: &historypb.UpsertWorkflowSearchAttributesEventAttributes{
+			WorkflowTaskCompletedEventId: completed.EventId, SearchAttributes: sa}}})
+	next(&historypb.HistoryEvent{EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED,
+		Attributes: &historypb.HistoryEvent_ActivityTaskScheduledEventAttributes{ActivityTaskScheduledEventAttributes: &historypb.ActivityTaskScheduledEventAttributes{
+			ActivityId: strconv.Itoa(len(events) + 1), ActivityType: &commonpb.ActivityType{Name: stepnames.ActivityBranchHead},
+			TaskQueue: queue, WorkflowTaskCompletedEventId: completed.EventId}}})
+	hist.Events = events
+	if err := replayLive(hist); err != nil {
+		t.Fatal(err)
 	}
 }

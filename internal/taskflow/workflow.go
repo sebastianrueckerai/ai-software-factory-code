@@ -92,7 +92,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 func drainSignals(ctx workflow.Context) {
 	for _, name := range []string{stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalChangesRequested, stepnames.SignalIssueClosed, stepnames.SignalHumanComment, stepnames.SignalApproved, gateresults.SignalGateBound, stepnames.SignalPosterComment, stepnames.SignalRollFolded, plans.SignalDepEnded, stepnames.SignalQueueTurn,
 		stepnames.SignalSlotFree, plans.SignalPlanAnswered, stepnames.SignalAnswerWhole, stepnames.SignalImageReady, stepnames.SignalToPlan, stepnames.SignalCompanionLanded, stepnames.SignalPolicyLoaded, stepnames.SignalCaseResolved, stepnames.SignalCaseFaced,
-		stepnames.SignalHeld, stepnames.SignalProviderRetry, stepnames.SignalStaleNudge} {
+		stepnames.SignalHeld, stepnames.SignalProviderRetry, stepnames.SignalStaleNudge, stepnames.SignalAskAgain} {
 		for workflow.GetSignalChannel(ctx, name).ReceiveAsync(nil) {
 		}
 	}
@@ -600,6 +600,11 @@ const (
 	// its ask; it waits as an answer for the session the room starts. A run
 	// from before takes the comment as the wait's end and asks again.
 	versionRoomWait workflow.Version = 1
+	// versionAskAgain (change id "ask-again", read where the approval wait
+	// takes SignalAskAgain): a wait whose request was withdrawn asks again,
+	// on the branch's head when it moved past the wait's. A run from before
+	// leaves the signal unread.
+	versionAskAgain workflow.Version = 1
 )
 
 type taskRun struct {

@@ -56,6 +56,7 @@ the replan is the planning part's.
 | queue | one card of a project holds the merge queue's turn; the turn ends at the merge, and a card that waits for a human leaves the queue and takes its turn again before it merges | 1,3 | the factory (two cards merging against main at once, or a card queued forever) | queue_test.go |
 | queue | after the cheap turn the approval asks on the synced head and names the gated head whose checks hold, which the merge reads too | 3,6 | the project agent (an ask it cannot answer until the synced head's own checks run) | queue_test.go |
 | queue | a push after the cheap turn is refused at the merge as a moved head, and the approval asks again on the pushed head with no checked head | 1 | a human (a change merged on checks that never ran on it) | queue_test.go |
+| queue | an `ask_again` in the approval wait takes a pushed head through its own checks to a request of its own, and asks again on the request's own head when the branch did not move | 3 | a human (a card at its approval with no request to answer) | queue_test.go |
 
 ## The work bound and the parks
 
@@ -90,7 +91,7 @@ the replan is the planning part's.
 
 | Entry point | Behaviour | Damage | Who notices | Test |
 |---|---|---|---|---|
-| the replay | a recorded live history replays command for command, a history from before the cases change is refused, and a renamed activity fails the replay | 5,4 | the factory (a deploy that strands every running card) | the live replay test of `internal/factoryd/workflow` over its recorded live histories, unchanged; `names_test.go` (`TestChangeIDsUnique`), a test of `internal/taskflow` |
+| the replay | a recorded live history replays command for command, a history from before the cases change is refused, and a renamed activity fails the replay | 5,4 | the factory (a deploy that strands every running card) | the live replay test of `internal/factoryd/workflow` over its recorded live histories, unchanged, and a live approval wait whose request was withdrawn taking `ask_again`; `names_test.go` (`TestChangeIDsUnique`), a test of `internal/taskflow` |
 | the end of a card at closing | a run restarted at closing finishes with the end stored with its move there (the refusal of a session's start is the session part's) | 2 | the factory (a restart that re-runs a card already ended) | closing_test.go |
 | Stop | every stop names its kind and its facts, so the case's face offers what answers it | 6 | the human on the ask (a face whose offers answer nothing) | `workflow_stop_kinds_test.go` of `internal/taskflow` (`TestEveryStopNamesItsKindAndFacts`, `TestAGateStopNamesTheRefusedReview`, behind the unexported stop composers) |
 | Stop (a session's) | the stop a session's check-in composes names its kind and its facts, as the state machine's stops do | 6 | the human on the ask (a face whose offers answer nothing) | `session_stop_kinds_test.go` (`TestASessionStopNamesItsKindAndFacts`) in `internal/factoryd`, behind the unexported composer |

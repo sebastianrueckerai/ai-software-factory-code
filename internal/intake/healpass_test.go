@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // eventsAt is a time of the fake's timelines.
@@ -256,5 +258,77 @@ func TestTheHealPassRecordsAnUntrustedCloseOnce(t *testing.T) {
 	}
 	if want := []string{"untrusted_close trusted=false signalled=false", "untrusted_close trusted=false signalled=false"}; !slices.Equal(kinds, want) {
 		t.Fatalf("intake events %q, want %q", kinds, want)
+	}
+}
+
+// eventsHeal runs the heal pass over the rig's cards.
+func eventsHeal(r *rig) {
+	intake.HealPass(context.Background(), r.pg, r.wf, r.in, nil, func(context.Context, string) (bool, error) { return false, nil }, nil)
+}
+
+// A card in review at its approval whose merge request a push to another head superseded, with
+// none after it, gets ask_again from every heal pass until a request stands; one whose request
+// stands, and one whose run is at its checks, get none.
+func TestTheHealPassAsksAgainACardWhoseMergeRequestWasWithdrawn(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	for _, c := range []struct{ id, gate, withdrawnBy string }{{"t1", "approval", "pushed"}, {"t2", "approval", ""}, {"t3", "checks", "pushed"}} {
+		eventsCard(t, r, kernel.Task{ID: c.id, Status: "in-review"})
+		if err := r.pg.SetGate(ctx, c.id, c.gate, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.pg.OpenApproval(ctx, kernel.ApprovalRequest{TaskID: c.id, Kind: kernel.ApprovalMerge, Status: "pending", Project: codeRepo,
+			Reason: "merge", Spec: []byte(`{"head_sha":"synced"}`)}); err != nil {
+			t.Fatal(err)
+		}
+		if c.withdrawnBy == "" {
+			continue
+		}
+		if err := r.pg.ResolveApprovals(ctx, c.id, kernel.ApprovalMerge, kernel.RequestSuperseded, kernel.FactoryDecider, "withdrawn: superseded by head "+c.withdrawnBy); err != nil {
+			t.Fatalf("withdraw %s: %v", c.id, err)
+		}
+	}
+	asks := func() []string {
+		var out []string
+		for _, s := range r.wf.Signals() {
+			if s.Name == stepnames.SignalAskAgain {
+				out = append(out, s.Task+" "+s.Sig.Author)
+			}
+		}
+		return out
+	}
+	eventsHeal(r)
+	if got := asks(); !slices.Equal(got, []string{"t1 factoryd"}) {
+		t.Fatalf("ask_again %q, want t1's alone", got)
+	}
+	eventsHeal(r)
+	if got := asks(); !slices.Equal(got, []string{"t1 factoryd", "t1 factoryd"}) {
+		t.Fatalf("ask_again %q, want t1's again on the next pass", got)
+	}
+	if _, err := r.pg.OpenApproval(ctx, kernel.ApprovalRequest{TaskID: "t1", Kind: kernel.ApprovalMerge, Status: "pending", Project: codeRepo,
+		Reason: "merge", Spec: []byte(`{"head_sha":"pushed"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	eventsHeal(r)
+	if got := asks(); len(got) != 2 {
+		t.Fatalf("ask_again %q, want none once t1's new request stands", got)
+	}
+}
+
+// A heal pass whose read of the pull request fails, as while Forgejo is down, signals nothing,
+// and the next pass reads it again: the merge the webhook lost reaches the run.
+func TestTheHealPassReadsAFailedResyncAgainOnTheNextPass(t *testing.T) {
+	r := newRig(t)
+	pr := eventsPull(t, r, "factory/t1")
+	eventsMerged(r, pr, writer)
+	eventsCard(t, r, kernel.Task{ID: "t1", Status: "in-review", PRNumber: pr})
+	r.fj.FailTimes(fmt.Sprintf("GET /api/v1/repos/sf/ai-software-factory-code/pulls/%d", pr), 1, http.StatusBadGateway, `{"message":"down"}`)
+	eventsHeal(r)
+	if got := eventsSignalsOf(r, "t1"); len(got) != 0 {
+		t.Fatalf("signals %q after the failed read, want none", got)
+	}
+	eventsHeal(r)
+	if got, want := eventsSignalsOf(r, "t1"), []string{fmt.Sprintf("t1 pr_merged factoryd heal pass #%d: ", pr)}; !slices.Equal(got, want) {
+		t.Fatalf("signals %q, want %q", got, want)
 	}
 }

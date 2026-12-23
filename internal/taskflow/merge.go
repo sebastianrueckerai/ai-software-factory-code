@@ -69,6 +69,7 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 		for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
 			t.recordIgnored(stepnames.SignalApproved, sig, "sent before this approval request")
 		}
+		dropAskAgain(t.ctx)
 		in := gateresults.ApprovalInput{PR: t.pr, Commit: commit, CheckedHead: t.checkedHead, Gates: g,
 			Review: review, EarlierReviews: earlier, WhyHuman: whyHuman, RedChecks: red, Factory: t.factoryActions()}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRequestApproval, t.taskID, in).Get(t.ctx, nil); err != nil {
@@ -305,7 +306,8 @@ func criteriaUnmet(rv gateresults.Review) string {
 // card runs the criteria gate again for its own criteria and holds for a
 // human's (regate), the gate's stand kept in g, whose AutoMerge met rides
 // the merge. An answer "Check the work again" runs the gates again
-// (versionApprovalReverify).
+// (versionApprovalReverify), and the heal pass's ask_again after a
+// withdrawn request asks again (askedAgain).
 func (t *taskRun) awaitApproval(commit string, g gateresults.GateResults, covered []string) verdict {
 	reverify := workflow.GetVersion(t.ctx, "approval-reverify", workflow.DefaultVersion, versionApprovalReverify) >= versionApprovalReverify
 	approver := ""
@@ -328,6 +330,7 @@ func (t *taskRun) awaitApproval(commit string, g gateresults.GateResults, covere
 			sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalToPlan), func(workflow.ReceiveChannel, bool) {})
 		}
 		sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalCompanionLanded), func(workflow.ReceiveChannel, bool) {})
+		sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalAskAgain), func(workflow.ReceiveChannel, bool) {})
 		if reverify {
 			sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalCaseResolved), func(workflow.ReceiveChannel, bool) {})
 		}
@@ -352,6 +355,9 @@ func (t *taskRun) awaitApproval(commit string, g gateresults.GateResults, covere
 		}
 		if reverify && t.drainReverify() {
 			return verdict{recheck: true, reason: "a human asked to check the work again"}
+		}
+		if v, ok := t.askedAgain(commit); ok {
+			return v
 		}
 		if t.replans() {
 			if sw, step, ok := t.takeToPlan(); ok {
@@ -524,6 +530,7 @@ func (t *taskRun) askAgain(commit string, g gateresults.GateResults, lines []str
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
 		t.recordIgnored(stepnames.SignalApproved, sig, "sent before this approval request")
 	}
+	dropAskAgain(t.ctx)
 	card := slices.Clone(lines)
 	for _, l := range t.askedCard {
 		card = activityio.AppendNew(card, l)
@@ -539,6 +546,36 @@ func (t *taskRun) askAgain(commit string, g gateresults.GateResults, lines []str
 	}
 	t.asked, t.askedCard = in, card
 	return nil
+}
+
+// askedAgain answers the heal pass's SignalAskAgain in the approval wait
+// on commit (versionAskAgain): the request was withdrawn with none after
+// it, so the branch's head, read now, asks again: moved when it is past
+// commit, through its checks first, else commit's request again. A failed
+// read keeps the wait, which the next pass wakes again.
+func (t *taskRun) askedAgain(commit string) (verdict, bool) {
+	if !dropAskAgain(t.ctx) || workflow.GetVersion(t.ctx, "ask-again", workflow.DefaultVersion, versionAskAgain) < versionAskAgain {
+		return verdict{}, false
+	}
+	var branch string
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityBranchHead, t.taskID).Get(t.ctx, &branch); err != nil {
+		workflow.GetLogger(t.ctx).Warn("branch head", "task", t.taskID, "error", err)
+		return verdict{}, false
+	}
+	if branch != "" && branch != commit {
+		return verdict{moved: true, reason: "the pull request's head moved to " + branch + " past its approval request"}, true
+	}
+	return verdict{reask: true, reason: "the approval request was withdrawn on its own head"}, true
+}
+
+// dropAskAgain takes every pending SignalAskAgain: true when there was one.
+// A request made after it answers it.
+func dropAskAgain(ctx workflow.Context) bool {
+	got := false
+	for workflow.GetSignalChannel(ctx, stepnames.SignalAskAgain).ReceiveAsync(nil) {
+		got = true
+	}
+	return got
 }
 
 // newestReview is the run's newest model review, none before the first.

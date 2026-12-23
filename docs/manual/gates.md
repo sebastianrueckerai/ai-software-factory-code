@@ -369,7 +369,17 @@ activities, each with a timeline step and a comment on the pull request:
    has one pending merge request; a new attempt, a moved head or a
    newer request marks it `superseded` (not `denied`: nobody refused it),
    and the task's end denies its pending requests of both kinds (a
-   resource request survives a new attempt). The request's case opens at
+   resource request survives a new attempt). The pull request's
+   synchronize webhook supersedes the request only when the new head is
+   not the request's `head_sha`: the merge queue's sync asks on the head
+   it made before its push reaches the webhook, and that request stands
+   (the `merge_moved_head` row then carries no `note`). A card in review
+   at its approval whose newest merge request is superseded, with none
+   after it, gets `ask_again` from every heal pass, once a minute: its
+   approval wait reads the branch's head, takes a head past the
+   request's through its checks (and through every gate when its change
+   set differs) and asks on it once they are green, and asks again on
+   the same head otherwise, with no human act. The request's case opens at
    rung 0 and climbs as a stop's does, rung 1 skipped: on the merge rule
    `auto` rung 2 approves or denies the merge, but approves one head once
    and no class the policy keeps a human on (a migration, the runner
