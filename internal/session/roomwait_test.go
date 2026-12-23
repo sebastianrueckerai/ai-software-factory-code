@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +19,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -274,4 +277,57 @@ func TestARefusedPodOfAWaitedSessionLosesItsRoomAndHoldsTheNodeShort(t *testing.
 	if big || whyBig != "no node has 4Gi of memory free" || !small {
 		t.Fatalf("after the refusal a pod of 4Gi placed %v (%q), one of 1Gi %v; want none for 4Gi, as no node has 4Gi of memory free, and room for 1Gi", big, whyBig, small)
 	}
+}
+
+// A card whose run waits on a case at a rung has no pod and holds no work
+// slot: of the project's 5 slots (the default work_in_progress), the one
+// it held goes to the next card. When the case ends, the card takes its
+// slot again through the bound, in the line of resumed cards: refused
+// while the 5 slots are held, granted once the next card is done.
+func TestACardThatWaitsOnACaseHoldsNoSlot(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	w.kube.Put("/api/v1/nodes/sf-1", nodeOfMemory("16Gi"))
+	w.task(kernel.Task{ID: "t1", Kind: "agent", Status: "running", Objective: "add a README line", Repository: repo, Track: "direct", IssueNumber: 1})
+	for i := range 4 {
+		w.task(kernel.Task{ID: fmt.Sprintf("t-run%d", i), Kind: "agent", Status: "running", Objective: "run", Repository: repo, Track: "direct", IssueNumber: int64(3 + i)})
+	}
+	w.task(kernel.Task{ID: "t2", Kind: "agent", Status: "queued", Objective: "add a second line", Repository: repo, Track: "direct", IssueNumber: 2})
+	count := func(step string, want int) {
+		t.Helper()
+		if n, err := w.pg.CountAdmitted(ctx, repo); err != nil || n != want {
+			t.Fatalf("%s: %d cards hold a slot (%v), want %d", step, n, err, want)
+		}
+	}
+	count("the running cards", 5)
+	c, _, err := w.pg.OpenCase(ctx, cases.Case{TaskID: "t1", Repository: repo, Kind: casekinds.CaseSessionCap, StateKey: "sessions", Status: cases.CaseOpen, Problem: "The card used its sessions"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count("a case at rung 0", 5)
+	if _, _, err := w.pg.StartCardRung(ctx, "t1", 0, cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress}); err != nil {
+		t.Fatal(err)
+	}
+	count("the case at rung 2", 4)
+	b := factoryd.BoundedWorkflows{Workflows: w.flows, Store: w.pg, Policy: func() policy.Tree { return policyVersion().Tree }, Placer: w.runner.Placer}
+	if err := b.Start(ctx, "t2"); err != nil || !slices.Equal(w.flows.starts, []string{"t2"}) {
+		t.Fatalf("starts %v, %v; want the next card started in the freed slot", w.flows.starts, err)
+	}
+	if err := w.pg.ResolveCase(ctx, c.ID, cases.CaseResolution{By: kernel.ChatUser, Rung: 2, Action: cases.ActExtend}, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	count("the answered card before its turn", 5)
+	if slot, err := w.runner.AdmitResume(ctx, "t1", time.Now()); err != nil || slot.Granted {
+		t.Fatalf("the answered card's slot = %+v, %v; want refused while the 5 slots are held", slot, err)
+	}
+	if row, _, err := w.pg.Task(ctx, "t1"); err != nil || row.Status != "queued" || row.QueueReason != "resumed: work bound 5 of 5 live, 0 ahead" {
+		t.Fatalf("the answered card is %s, %q (%v); want queued behind the bound", row.Status, row.QueueReason, err)
+	}
+	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET status = 'done', finished_at = now() WHERE id = 't2'`); err != nil {
+		t.Fatal(err)
+	}
+	if slot, err := w.runner.AdmitResume(ctx, "t1", time.Now()); err != nil || !slot.Granted {
+		t.Fatalf("the answered card's slot = %+v, %v; want granted once the next card is done", slot, err)
+	}
+	count("the card back in its slot", 5)
 }

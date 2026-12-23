@@ -382,7 +382,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 		cfg.Metrics = telemetry.Noop()
 	}
 	if cfg.CIQueue == nil {
-		cfg.CIQueue = NewCIQueue(cfg.Metrics)
+		cfg.CIQueue = NewCIQueue(cfg.Metrics, nil)
 	}
 	if cfg.StartPoll <= 0 {
 		cfg.StartPoll = 2 * time.Second

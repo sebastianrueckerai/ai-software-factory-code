@@ -92,7 +92,7 @@ func (c *CIConfig) setDefaults() {
 		c.RegistryHost = "git.aisoftwarefactory.world"
 	}
 	if c.Queue == nil {
-		c.Queue = factoryd.NewCIQueue(telemetry.Noop())
+		c.Queue = factoryd.NewCIQueue(telemetry.Noop(), nil)
 	}
 	if c.PollInterval <= 0 {
 		c.PollInterval = 10 * time.Second

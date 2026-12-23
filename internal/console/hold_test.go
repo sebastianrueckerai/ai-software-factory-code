@@ -110,3 +110,29 @@ func holdAsk() cardfaces.BoardTask {
 	return cardfaces.BoardTask{Task: kernel.Task{ID: "t-ask", Kind: "human", Status: "waiting-human", Source: kernel.SourceProductionHeld,
 		Repository: "sf/code", IssueNumber: 77, Objective: "needs you: production is held"}, Escalation: q.Ask, Question: q}
 }
+
+// A held card queued back from a wait offers the release of a started card
+// only once a session of it ran: a card that waited on a case before its
+// first session has no saved work to go on from.
+func TestTheReleaseOfAHeldCardSaysStartedOnlyAfterASession(t *testing.T) {
+	waited := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	held := &kernel.CardHold{Reason: "out of the way"}
+	for _, tc := range []struct {
+		name     string
+		attempts int
+		want     string
+	}{
+		{"never ran a session", 0, cases.AnswerRelease},
+		{"ran one session", 1, cases.AnswerRelease + "/" + cases.VariantStarted},
+	} {
+		task := kernel.Task{ID: "t-q", Kind: "agent", Status: "queued", Track: policy.TrackDirect, ResumedAt: &waited, Hold: held}
+		task.Usage.Attempts = tc.attempts
+		var keys []string
+		for _, m := range factoryd.MoreOf(task, cases.Facts{}) {
+			keys = append(keys, m.Key())
+		}
+		if len(keys) == 0 || keys[0] != tc.want {
+			t.Errorf("%s: the actions = %v, want %s first", tc.name, keys, tc.want)
+		}
+	}
+}

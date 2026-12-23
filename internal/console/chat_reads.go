@@ -171,7 +171,7 @@ func (t *turn) cardText(in toolInput) (string, error) {
 				}
 			}
 			if len(spec.WhyHuman) > 0 {
-				b.WriteString("; a human decides because " + strings.Join(spec.WhyHuman, ", "))
+				b.WriteString("; an approval is asked because " + strings.Join(spec.WhyHuman, ", "))
 			}
 			if spec.Recommendation != "" {
 				b.WriteString("; recommendation: " + spec.Recommendation)

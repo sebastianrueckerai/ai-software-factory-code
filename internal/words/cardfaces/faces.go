@@ -439,10 +439,16 @@ var MergeFace = FaceSpec{
 		if w := WhyOf(cases.FactString(f.Case, "review_not_run")); w != "" {
 			return w
 		}
-		if words, ok := classWords[cases.FactString(f.Case, "class")]; ok {
-			return words + ", and the factory's rules let only a human merge it."
+		switch {
+		case f.KeepsHuman():
+			if words, ok := classWords[f.RiskClass]; ok {
+				return words + ", and the factory's rules let only a human merge it."
+			}
+			return "The factory's rules let only a human merge this change."
+		case f.Autonomy != "" && f.Autonomy != policy.AutonomyFullAuto:
+			return "The project's autonomy is " + f.Autonomy + ", and below full auto only a human merges a change."
 		}
-		return "The factory's rules let only a human merge this change."
+		return cmp.Or(f.HandedUp, "It waits for an approval before it merges.")
 	},
 	Story: func(f cases.Facts) Story {
 		if p, ok := PromiseOnFacts(f); ok {

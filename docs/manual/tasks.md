@@ -152,8 +152,10 @@ whatever its project: the room on the nodes goes to the card that waited
 longest. A card of a project whose slots are all held is ahead of no one,
 and waits for its own count, its reason naming no other project's card.
 The reason names the card ahead, "#N" of its own project and
-"owner/repo#N" of another, and the face of a card behind another
-project's card reads "waits for owner/repo#N to start first". An older card the nodes cannot take
+"owner/repo#N" of another, and the face of a card behind it reads
+"waits for #N to start first" or "waits for owner/repo#N to start first".
+The face counts no cards ahead: its place in the line is not how many
+start before it. An older card the nodes cannot take
 now (a coding step's 4Gi) is passed by a newer one they can (a planner
 step's 1Gi) only where the newer one takes none of the room the older one
 waits for. The newer card's pod goes to the node with the most memory free among those where it
@@ -167,7 +169,8 @@ its own reason, the room it waits for. So no stream of small cards keeps a
 large one out: they run where it would not, and the first room that fits
 it is its own. CI jobs and cards that wait for room stand in one line by
 when each began to wait: a card by its `queue_since`, a job by the first
-poll that saw it waiting. A runner pod takes room ahead of the cards that
+poll that saw it waiting, a time the store keeps (`ci_job_waits`) while the
+job is listed waiting, so a restart of factoryd keeps its place. A runner pod takes room ahead of the cards that
 wait for room since before its job only by the same rule, and else waits
 in a queue; a card passes the jobs that the spawner's last poll found no
 room for and that waited longer only so too, else it waits with
@@ -180,9 +183,20 @@ waits for nothing: it is admitted, takes no room as a holder, and
 its pod goes Pending, so after three sessions in a row that never started
 it asks a human (`pod_never_started`, naming what the pod waits on).
 
+A card whose run waits on a case that a rung holds (the check-in, the
+architect or the factory agent; not a case beside its run: a monitor
+flag, a merge approval, a plan's criteria or question) holds no slot
+while it waits, as a card at the human does: it has no pod, and the
+project's count leaves it out, so the heal pass's next sweep gives the
+slot to the next card in the line. When the case ends, its card is back
+from a wait (`resumed_at`, the case's end) and holds no slot until the
+bound grants it one again.
+
 A card back from a wait (a human's answer, an approval, a dependency, a
-room given after a cap) passes the same bound at its session start
-(`AdmitResume`): it starts while the project's live count is under
+room given after a cap, a case a rung answered) passes the same bound at
+its session start (`AdmitResume`), and before an answer takes its head
+through the gates again with no session (`reverify`, `rerun_checks`,
+`route_approval`, `confirm_audit`): it starts while the project's live count is under
 `work_in_progress` and the room on the nodes, with none beyond it, else it
 waits queued, holding no slot. The queue admits the resumed cards, oldest
 resumption first (by when the wait ended) across all projects, before any
@@ -200,7 +214,14 @@ cache) in storage, since a cache's directory stays on a node up to 14 days
 after its last pod. A pod pinned to a node counts there before the
 scheduler binds it. The room this factoryd has promised to a pod it has
 not created yet counts on the node it was promised on, to which the pod is
-pinned: a CI runner's pod, a session's pod and a prover's runner pod at main alike. The pods no node
+pinned: a CI runner's pod, a session's pod, a prover's runner pod at main
+and a gate's runner pod (the reproduction, the claims' tests, the
+criteria's and the proofs' runs) alike. A gate's runner pod waits for its
+room in the line as a CI job does, behind the cards and the CI jobs that
+began to wait before it. Its place in the line is the time its gate's
+activity was first scheduled, so a retry of the gate keeps it, and the 10
+minutes its start may take count from the room taken: a wait in line is
+no failed start. The wait counts in the gate activity's own bound. The pods no node
 holds yet then take their room as a new pod would, on the node with the
 most memory free. A node with a NoSchedule or NoExecute taint holds no
 work pod. A promise lasts until a read holds its pod, so every pod counts
@@ -257,9 +278,9 @@ planner steps, and a card on no track needs the default
 size. A card may start only if some node has room for its own need beside
 the pods on the nodes and the promises. Room is held by a pod and by a
 promise alone: a card that holds a work slot with neither, one that
-stands on a case, waits for an answer or sits at a gate, holds none,
-though it keeps its slot in its project's count, and its next session
-waits for room as every session does. A card whose own room is promised,
+sits at a gate, holds none, though it keeps its slot in its project's
+count, and its next session waits for room as every session does. A card
+that waits on a case keeps neither (above). A card whose own room is promised,
 the room its wait took, needs none beside it. A card the room
 leaves out waits queued with the reason "work bound N of N on the nodes",
 N the session pods that run or are promised; when the nodes cannot be read nothing new

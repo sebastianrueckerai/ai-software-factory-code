@@ -455,7 +455,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 		agent.Parent, agent.PlanKey = t.Parent, t.PlanKey
 		into = handOver{r.store, t, plan.Process}
 	}
-	claim, err := r.store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: taskID, Kind: IntakeHandover, Author: by, Body: "handed to the factory"})
+	claim, err := r.store.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: taskID, Kind: IntakeHandover, Author: by, Body: agent.ID})
 	if err != nil {
 		return 0, err
 	}
@@ -536,5 +536,7 @@ func (r *planning) ContinueBranch(ctx context.Context, from, to kernel.Task) (st
 }
 
 // IntakeHandover claims a card's hand-over to the factory (the go
-// action): one per card, so of two racing hands only the first files.
+// action): one per card, so of two racing hands only the first files. Its
+// body is the id of the agent card the hand-over files, the link from that
+// card to the human card whose work it carries.
 const IntakeHandover = "handover"

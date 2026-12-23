@@ -114,8 +114,8 @@ var (
 // Every column of the schema is decided for factory_reader: the role reads
 // it, the deny list names it, or its table is console_sessions, which gets
 // no grant at all. A credential column nobody decided and a column the role
-// should read but cannot each fail the test. A table the test adds fails
-// it too, which proves the guard bites.
+// should read but cannot each fail the test. A table the test adds, as a
+// later migration would, fails it too, which proves the guard bites.
 func TestEveryCredentialColumnIsDecided(t *testing.T) {
 	db := readerDB(t)
 	defer db.Close() // #nosec G104 -- the schema is read and one scratch table made
@@ -165,17 +165,18 @@ func TestEveryCredentialColumnIsDecided(t *testing.T) {
 	if gone != "" {
 		t.Errorf("the deny list names columns that are gone: %s", gone)
 	}
-	if _, err := db.Exec(`CREATE TABLE t (id int, api_key text)`); err != nil {
+	// a table a later migration adds is the role's to read at once, as the
+	// migrating role's default grants it, so its credential column is
+	// exposed
+	if _, err := db.Exec(`CREATE TABLE t (id int, api_token text)`); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		if _, err := db.Exec(`DROP TABLE t`); err != nil {
-			t.Error(err)
-		}
-	}()
-	credential, unreadable, _ := undecided()
-	if !slices.Equal(credential, []string{"t.api_key"}) || !slices.Equal(unreadable, []string{"t.id"}) {
-		t.Errorf("after a table with an api_key column: undecided credential %v, want [t.api_key]; other unreadable %v, want [t.id]", credential, unreadable)
+	credential, unreadable, exposed := undecided()
+	if len(credential) > 0 || len(unreadable) > 0 || !slices.Equal(exposed, []string{"t.api_token"}) {
+		t.Errorf("after a table with an api_token column: undecided credential %v and other unreadable %v, want none; exposed %v, want [t.api_token]", credential, unreadable, exposed)
+	}
+	if _, err := db.Exec(`DROP TABLE t`); err != nil {
+		t.Fatal(err)
 	}
 	// a table-wide grant covers a column added later, so a readable column
 	// named like a credential is what a later migration adds unnoticed
