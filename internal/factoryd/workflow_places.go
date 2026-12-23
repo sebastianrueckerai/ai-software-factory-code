@@ -277,19 +277,8 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 				ahead = append(ahead, j.Need)
 			}
 		}
-		kept := 0
-		var waiting []kube.PodNeed
-		for _, a := range ahead {
-			if room.fit(a) >= 0 {
-				kept++
-			} else {
-				waiting = append(waiting, a)
-			}
-		}
-		if kept == 0 {
-			i, kept = room.pick(need, waiting)
-		}
-		if kept > 0 {
+		var kept int
+		if i, kept = room.line(need, ahead); kept > 0 {
 			return "", nil, fmt.Sprintf("%d ahead in line for a node", kept), true, nil
 		}
 	} else if j := slices.Index(room.names, old.node); j >= 0 && need.FitsIn(room.free[j]) {
@@ -357,7 +346,7 @@ func (r *Placer) promiseAdmitted(ctx context.Context, t kernel.Task) {
 		}
 	}
 	need := r.Need(t.Track)
-	i, _ := room.pick(need, slices.DeleteFunc(waiting, func(w kube.PodNeed) bool { return room.fit(w) >= 0 }))
+	i, _ := room.line(need, waiting)
 	if i < 0 {
 		i = room.fit(need)
 	}
@@ -478,6 +467,28 @@ func (r *nodeRoom) takes(i int, need, w kube.PodNeed) bool {
 		}
 	}
 	return true
+}
+
+// line is the node for a pod of need behind ahead, the needs of the pods
+// that began to wait for room before it, and how many of them keep it from
+// every node: each that fits a node now, which starts on its own pass, or,
+// when none does, each whose room it takes on the node fit chooses where
+// every node with room for it takes some (pick). A pod no node could ever
+// hold keeps no one.
+func (r *nodeRoom) line(need kube.PodNeed, ahead []kube.PodNeed) (int, int) {
+	kept := 0
+	var waiting []kube.PodNeed
+	for _, a := range ahead {
+		if r.fit(a) >= 0 {
+			kept++
+		} else {
+			waiting = append(waiting, a)
+		}
+	}
+	if kept > 0 {
+		return -1, kept
+	}
+	return r.pick(need, waiting)
 }
 
 // pick is the node for a pod of need beside waiting, the needs of pods

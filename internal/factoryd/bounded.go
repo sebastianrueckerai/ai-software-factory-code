@@ -274,36 +274,31 @@ func (l queueLine) keeps(w, t kernel.Task) bool {
 	if !ok || l.room.running[l.room.namespace(t.ID)] {
 		return false
 	}
-	_, kept := room.pick(l.room.need(t.Track), []kube.PodNeed{l.room.need(w.Track)})
+	_, kept := room.line(l.room.need(t.Track), []kube.PodNeed{l.room.need(w.Track)})
 	return kept > 0
 }
 
 // jobsFirst is how many CI jobs that began to wait for room before card t
 // (its QueueSince; every one when t waits in no queue yet) keep t from
-// starting, as a waiting card does (keeps): each fits a node now, or, when
-// every node with room for t's pod would take room some of them wait for,
-// t's pod would take room it waits for on the node fit chooses (pick).
+// starting beside the holders' needs (nodeRoom.line). A card t whose own
+// pod or promise holds its room, or that the holders leave no room, is
+// kept by none.
 func (l queueLine) jobsFirst(t kernel.Task) int {
 	if l.room == nil || !l.room.read || len(l.room.jobs) == 0 {
 		return 0
 	}
-	room, ok := l.room.beside(l.holders, t)
-	n := 0
-	var waiting []kube.PodNeed
+	var ahead []kube.PodNeed
 	for _, j := range l.room.jobs {
-		switch {
-		case t.QueueSince != nil && !j.Since.Before(*t.QueueSince) || l.room.never(j.Need):
-		case room.fit(j.Need) >= 0:
-			n++
-		default:
-			waiting = append(waiting, j.Need)
+		if t.QueueSince == nil || j.Since.Before(*t.QueueSince) {
+			ahead = append(ahead, j.Need)
 		}
 	}
-	if ok && !l.room.running[l.room.namespace(t.ID)] {
-		_, kept := room.pick(l.room.need(t.Track), waiting)
-		n += kept
+	room, ok := l.room.beside(l.holders, t)
+	if !ok || l.room.running[l.room.namespace(t.ID)] {
+		return 0
 	}
-	return n
+	_, kept := room.line(l.room.need(t.Track), ahead)
+	return kept
 }
 
 // resumedAhead is how many resumed cards, over every project, come before
