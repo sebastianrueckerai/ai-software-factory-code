@@ -207,6 +207,22 @@ func TestAFilingRunThatRanResetsTheRunsThatRanNoTest(t *testing.T) {
 	}
 }
 
+// A report session whose pod never started counts toward the three in a
+// row only while no session between started.
+func TestAReportSessionThatStartedResetsTheSessionsThatDidNot(t *testing.T) {
+	var runs [][]string
+	ran := 0
+	never := activityio.ReportResult{NotStarted: "the pod waited 10m0s to start and did not start"}
+	h := proverRig(t, &runs, never, never, activityio.ReportResult{Filed: true}, never, activityio.ReportResult{Filed: true})
+	h.filedRuns(&ran, activityio.FiledRun{Again: true}, activityio.FiledRun{})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q, want done", final)
+	}
+	if len(h.asks) != 0 || len(runs) != 5 || ran != 2 {
+		t.Fatalf("asks %q, sessions %d, filing runs %d; want none, 5 and 2", h.asks, len(runs), ran)
+	}
+}
+
 // A filing's run that ran no test runs again at once, no session between,
 // and the third in a row asks a human, whose answer runs it again.
 func TestAFilingsRunThatRanNoTestRunsAgainAndAsksAtTheThird(t *testing.T) {

@@ -439,6 +439,11 @@ const (
 	// and a run whose tests did not fit runs the prover's next session. A
 	// run from before finishes done.
 	versionProverAfterSession workflow.Version = 1
+	// versionReportPodsInARow (change id "report-pods-in-a-row", read when
+	// a report session started after one whose pod never did): a session
+	// that started ends the row of sessions whose pod never started. A run
+	// from before counts every such session of the run.
+	versionReportPodsInARow workflow.Version = 1
 	// versionAutoMovedHead (change id "auto-moved-head"): a head that moved
 	// past its gates, whoever moved it (the merge gate's update, the merge
 	// queue's sync, a push), merges after its checks alone only when its
@@ -1850,6 +1855,10 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 	}
 	t.dropRetryPresses()
 	v, decided, err := t.runSession(t.sessionOptions(t.cfg.WallClockCap), &res, stepnames.ActivityRunReport, args...)
+	if !decided && err == nil && res.NotStarted == "" && t.pendingPods > 0 &&
+		workflow.GetVersion(t.ctx, "report-pods-in-a-row", workflow.DefaultVersion, versionReportPodsInARow) >= versionReportPodsInARow {
+		t.pendingPods = 0
+	}
 	switch {
 	case decided && v.escalate.Reason != "" &&
 		workflow.GetVersion(t.ctx, "report-escalate", workflow.DefaultVersion, versionReportEscalate) < versionReportEscalate:
