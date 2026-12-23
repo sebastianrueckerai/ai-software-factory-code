@@ -1409,14 +1409,17 @@ factoryd ends the session at once (`endFiled`), and no session runs while
 a filing waits for its run.
 
 Once the session has ended, the prover's workflow runs the filing at
-main (`RunFiledProofs`, change id `prover-after-session`): one runner pod
-in the prover's own sandbox, as the gate runs a card's proofs, fetches
-main's head, checks out the commit the session read and runs every test
-within the gate's 35 minutes. No pod of the session holds room beside
-it. A run that runs no test (the cluster refuses the pod, it waits past
-its 10 minutes for a node or its image, its fetch fails, or the platform
-ends it before it reports every test) counts nothing: the workflow runs
-it again at once, and after 3 such runs in a row asks a human on a case
+main (`RunFiledProofs`, change id `prover-after-session`). First it waits
+in the line the sessions wait in until a node has room for the runner
+pod (`AwaitRoom`), as a session waits for its pod's, so a full cluster is
+a wait on the card, never a run. Then one runner pod in the prover's own
+sandbox, as the gate runs a card's proofs, fetches main's head, checks
+out the commit the session read and runs every test within the gate's 35
+minutes. No pod of the session holds room beside it. A run that runs no
+test (the cluster refuses the pod, it waits past its 10 minutes for a
+node or its image, its fetch fails, or the platform ends it before it
+reports every test) counts nothing: the workflow runs it again at once,
+and after 3 such runs in a row, with no run between that ran, asks a human on a case
 of kind `pod_never_started` ("Free what its runner pod waits on ...,
 then answer to run the tests again"), whose answer runs it again. Each
 test's result decides on it:

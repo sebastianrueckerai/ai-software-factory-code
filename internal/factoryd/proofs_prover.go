@@ -298,8 +298,9 @@ func (r *proofs) FileProofs(ctx context.Context, taskID string, proofs []FiledPr
 
 // RunFiledProofs runs prover taskID's filing at main once its session has
 // ended: the plan's rows filed for every proof it owes (filedSet), in one
-// runner pod of the prover's own sandbox (runAtMain). A run that ran no
-// test counts nothing and answers NotStarted. Else each test's run decides
+// runner pod of the prover's own sandbox (runAtMain), on the room the
+// workflow's wait step held (roomWaited), as a session's pod takes it
+// (roomFor). A run that ran no test counts nothing and answers NotStarted. Else each test's run decides
 // on it (judgeAtMain), the rows keep their results, and the run counts, a
 // proofs_filed event with its number. A filing whose results fit, and the
 // last run's (maxRuns), which flags each misfit, is stored and judged by
@@ -307,7 +308,10 @@ func (r *proofs) FileProofs(ctx context.Context, taskID string, proofs []FiledPr
 // Again, so the prover's next session reads the findings (proverBrief). A
 // retry reads the results the rows hold. A plan that ended, or one with no
 // filing, runs nothing.
-func (r *proofs) RunFiledProofs(ctx context.Context, taskID string) (activityio.FiledRun, error) {
+func (r *proofs) RunFiledProofs(ctx context.Context, taskID string, roomWaited bool) (activityio.FiledRun, error) {
+	if roomWaited {
+		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
+	}
 	defer beatUntilDone(ctx, "the prover's filing at main")()
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -450,8 +454,8 @@ func proofOutput(o proofOutcome, output string) string {
 }
 
 // runAtMain runs filed, a filing's rows in due order, in one runner pod of
-// prover t's own sandbox after its session, as the gate runs a card's
-// proofs (runAt): the pod fetches main's head and checks out t.SHA, the
+// prover t's own sandbox after its session, on the room a node holds for
+// it (roomFor), as the gate runs a card's proofs (runAt): the pod fetches main's head and checks out t.SHA, the
 // commit the session read, and its worker runs within proofsBudget. It
 // answers each row's run in filed's order, or notRun, why no test ran: the
 // sandbox or the runner pod did not start, or the platform ended the pod
@@ -464,6 +468,14 @@ func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	entries := make([]harness.Proof, len(filed))
 	for i, pp := range filed {
 		entries[i] = storedProof(pp)
+	}
+	if r.Placer != nil {
+		release, err := r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+runnerPodPrefix+"room-"+t.ID, PodNeedOf(r.runnerPodSpec(t, repo, "", head, t.SHA, nil)),
+			"the filing's run at main", activity.GetWorkerStopChannel(ctx))
+		if err != nil {
+			return nil, "", err
+		}
+		defer release()
 	}
 	var (
 		runs     map[string]harness.ProofRun

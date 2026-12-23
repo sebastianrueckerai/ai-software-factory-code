@@ -351,7 +351,7 @@ func (h *rig) stubs() map[string]any {
 		stepnames.ActivityProofsAtMain: func(context.Context, string) (gateresults.ProofsAtMain, error) {
 			return gateresults.ProofsAtMain{}, nil
 		},
-		stepnames.ActivityRunFiledProofs: func(context.Context, string) (activityio.FiledRun, error) { return activityio.FiledRun{}, nil },
+		stepnames.ActivityRunFiledProofs: func(context.Context, string, bool) (activityio.FiledRun, error) { return activityio.FiledRun{}, nil },
 	}
 }
 

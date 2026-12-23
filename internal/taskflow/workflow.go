@@ -1917,13 +1917,24 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 	return t.finish("done", "report kept on the task, no issue comment")
 }
 
-// runFiled runs a prover's filing at main after its session. A run that
-// ran no test runs again, and the podWaits-th in a row asks a human; a run
+// runFiled runs a prover's filing at main after its session, once a node
+// has room for its runner pod (runSession's wait step). A run that ran no
+// test runs again, and the podWaits-th in a row asks a human; a run
 // whose tests did not fit their kind runs the prover's next session, which
 // reads the findings.
 func (t *taskRun) runFiled(stronger bool, refusals int) (string, error) {
 	var res activityio.FiledRun
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, reproOptions()), stepnames.ActivityRunFiledProofs, t.taskID).Get(t.ctx, &res); err != nil {
+	v, decided, err := t.runSession(reproOptions(), &res, stepnames.ActivityRunFiledProofs, t.taskID, t.roomStep >= versionRoomStep)
+	switch {
+	case decided && v.escalate.Reason != "":
+		t.askFacts = v.escalate.Asked
+		if final, why, _ := t.awaitHuman(v.escalate, nil); final != "" {
+			return t.finish(final, why)
+		}
+		return t.runFiled(stronger, refusals)
+	case decided:
+		return t.finish(v.final, v.reason)
+	case err != nil:
 		return t.finish("failed", "the run of the prover's filing at main: "+activityio.ErrMessage(err))
 	}
 	if res.NotStarted == "" {

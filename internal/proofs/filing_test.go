@@ -3,6 +3,7 @@ package proofs_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strconv"
@@ -11,14 +12,17 @@ import (
 	"time"
 
 	"go.temporal.io/sdk/converter"
+	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -164,7 +168,7 @@ func (r *rig) file(proofs []factoryd.FiledProof) factoryd.ProofsFiled {
 // once the session has ended.
 func (r *rig) runFiled() activityio.FiledRun {
 	r.t.Helper()
-	val, err := r.activity(context.Background(), stepnames.ActivityRunFiledProofs, r.prover())
+	val, err := r.activity(context.Background(), stepnames.ActivityRunFiledProofs, r.prover(), true)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -432,6 +436,39 @@ type shapeCase struct {
 
 func refuse(change func([]factoryd.FiledProof) []factoryd.FiledProof, want ...string) shapeCase {
 	return shapeCase{change, want}
+}
+
+// nodes is a cluster of one node with memory GiB free of its 16.
+type nodes struct{ memory int64 }
+
+func (n nodes) NodeStorage(context.Context) ([]kube.NodeStorage, []kube.UnplacedPod, error) {
+	return []kube.NodeStorage{{Name: "n1", Allocatable: 100 << 30, AllocatableCPU: 8000, AllocatableMemory: 16 << 30, RequestedMemory: (16 - n.memory) << 30}}, nil, nil
+}
+
+// A filing's run takes its runner pod's room as a session's pod does:
+// with no node room for it the run creates no pod and fails as room lost,
+// so the workflow waits for room again and counts no run; with room it
+// runs.
+func TestAFilingsRunWithNoRoomCreatesNoPodAndLosesItsRoom(t *testing.T) {
+	r := newRig(t, false)
+	r.filingSeed()
+	r.file(filingValid())
+	r.runner.Placer = &factoryd.Placer{Kube: nodes{memory: 2}, Repos: func(context.Context) ([]factoryd.CIRepo, error) { return nil, nil },
+		Need: r.runner.TrackNeed, Namespace: r.runner.SessionNamespace}
+	_, err := r.activity(context.Background(), stepnames.ActivityRunFiledProofs, r.prover(), true)
+	var app *temporal.ApplicationError
+	if !errors.As(err, &app) || app.Type() != sessionfacts.ErrRoomLost || !strings.Contains(app.Message(), "no node has 4Gi of memory free") {
+		t.Fatalf("the run with no room = %v, want the room lost on 4Gi of memory", err)
+	}
+	if n := len(r.cluster.created()); n != 0 || len(r.ranAtMain()) != 0 {
+		t.Fatalf("pods %d, runs at main %d; want none", n, len(r.ranAtMain()))
+	}
+	r.runner.Placer.Kube = nodes{memory: 8}
+	r.cluster.script(runs(proofLines(filingRed(t, "size_bound", "TestSizeBound"), filingRed(t, "door", "TestDoor"),
+		filingArtifact(t, "reads_calm", "TestReadsCalm", "reads_calm.html"), filingArtifact(t, "pages_ok", "TestPagesOk", "pages_ok"), filingRed(t, "holdout-4", "TestKeyLog"))))
+	if got := r.runFiled(); got != (activityio.FiledRun{}) || len(r.cluster.created()) != 1 {
+		t.Fatalf("the run with room = %+v with %d pods, want it to store on one pod", got, len(r.cluster.created()))
+	}
 }
 
 // A filing is refused for its shape, and one of the right shape is stored

@@ -8,12 +8,14 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/mock"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -169,7 +171,7 @@ func TestAProverThatAskedWithItsProofsStoredSaysSo(t *testing.T) {
 // filedRuns answers RunFiledProofs with results in order, the last
 // repeating, and counts its runs.
 func (h *rig) filedRuns(n *int, results ...activityio.FiledRun) {
-	h.env.OnActivity(stepnames.ActivityRunFiledProofs, mock.Anything, "t1").Return(func(context.Context, string) (activityio.FiledRun, error) {
+	h.env.OnActivity(stepnames.ActivityRunFiledProofs, mock.Anything, "t1", true).Return(func(context.Context, string, bool) (activityio.FiledRun, error) {
 		*n++
 		return results[min(*n, len(results))-1], nil
 	})
@@ -188,6 +190,29 @@ func TestAProversFilingRunsAfterItsSessionAndAMisfitRunsTheNextSession(t *testin
 	}
 	if len(runs) != 2 || ran != 2 || len(h.asks) != 0 {
 		t.Fatalf("sessions %d, filing runs %d, asks %q; want 2, 2, none", len(runs), ran, h.asks)
+	}
+	if h.rooms != 4 {
+		t.Fatalf("waits for room = %d, want 4: one before each session and each filing run", h.rooms)
+	}
+}
+
+// A filing run whose room was gone when it started waits for room again
+// and runs, and the lost room counts no run that ran no test.
+func TestAFilingRunThatLostItsRoomWaitsForRoomAgain(t *testing.T) {
+	var runs [][]string
+	lost := 0
+	h := proverRig(t, &runs, activityio.ReportResult{Filed: true})
+	h.env.OnActivity(stepnames.ActivityRunFiledProofs, mock.Anything, "t1", true).Return(func(context.Context, string, bool) (activityio.FiledRun, error) {
+		if lost++; lost == 1 {
+			return activityio.FiledRun{}, temporal.NewNonRetryableApplicationError("waits for a node: no node has 4Gi of memory free", sessionfacts.ErrRoomLost, nil)
+		}
+		return activityio.FiledRun{}, nil
+	})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q, want done", final)
+	}
+	if lost != 2 || h.rooms != 3 || len(runs) != 1 || len(h.asks) != 0 {
+		t.Fatalf("filing runs %d, waits for room %d, sessions %d, asks %q; want 2, 3, 1 and none", lost, h.rooms, len(runs), h.asks)
 	}
 }
 
