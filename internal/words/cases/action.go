@@ -277,7 +277,7 @@ func (a Action) Refusal(f CaseFacts, rung int, r Resolution) string {
 		return fmt.Sprintf("the classes that keep a human on a merge could not be read (%s), so the factory agent cannot tell whether class %s keeps one: hand it up (`hand_up`) with `approve_merge` as the recommendation",
 			strings.TrimPrefix(f.Partial[i], PartialHumanClasses+": "), f.RiskClass)
 	}
-	if rung == 2 && a.Name == ActApproveMerge && slices.Contains(f.HumanClasses, f.RiskClass) {
+	if rung == 2 && a.Name == ActApproveMerge && f.KeepsHuman() {
 		return fmt.Sprintf("risk class %s keeps a human on its merge, whatever the autonomy: `approve_merge` is the human's alone, so hand it up (`hand_up`) with `approve_merge` as the recommendation", f.RiskClass)
 	}
 	if rung == 2 && a.Name == ActApproveMerge && len(f.UnreadGates) > 0 {

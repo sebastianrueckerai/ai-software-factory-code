@@ -125,6 +125,11 @@ type CaseFacts struct {
 	// whose merge the policy keeps with a human (policy.Risk.HumanClasses).
 	RiskClass    string   `json:"risk_class,omitempty"`
 	HumanClasses []string `json:"human_classes,omitempty"`
+	// HandedUp, on a merge approval alone, is how the factory agent's
+	// newest step left it to the human, in the factory's words: it handed
+	// it up, did not answer in time, or could not judge it; "" before such
+	// a step.
+	HandedUp string `json:"handed_up,omitempty"`
 	// ApprovedOn, on a merge approval alone, is the earlier case of its
 	// pull request and head that rung 2's approve_merge resolved, whose
 	// merge did not land; 0 for none.
@@ -444,6 +449,10 @@ var CapWaitKinds = map[string]casekinds.CaseKind{policy.RefusedDayCap: casekinds
 
 // Seconds is s seconds to the nanosecond.
 func Seconds(s float64) time.Duration { return time.Duration(math.Round(s * float64(time.Second))) }
+
+// KeepsHuman says the policy keeps a human on the merge of f's change,
+// whatever the autonomy: its risk class is one of HumanClasses.
+func (f CaseFacts) KeepsHuman() bool { return slices.Contains(f.HumanClasses, f.RiskClass) }
 
 // PartialHumanClasses names the read of the classes that keep a human on a
 // merge, in CaseFacts.Partial, when the policy version the class came from

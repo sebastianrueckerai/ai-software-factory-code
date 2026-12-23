@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -234,5 +235,48 @@ func TestFlappingChecksWakeACaseOncePerAction(t *testing.T) {
 	flip()
 	if climbs := climbsOf(w, c.ID); len(climbs) != after {
 		t.Fatalf("the climbs after a second round = %v, want the %d of the first", climbs, after)
+	}
+}
+
+// A merge ask that reaches the human says why it is there: "only a human"
+// only for a class the policy keeps a human on, the autonomy below full
+// auto, and else that the factory agent handed it up, its own words being
+// its view on the face.
+func TestAMergeAskAtTheHumanSaysWhyItIsThere(t *testing.T) {
+	for _, tc := range []struct{ name, class, level, why string }{
+		{"handed up at full auto", "high", policy.AutonomyFullAuto, "The factory agent handed it to a human."},
+		{"no answer in time", "high", policy.AutonomyFullAuto, "The factory agent did not answer within 9m."},
+		{"a class that keeps a human", "migration", policy.AutonomyFullAuto, "The change alters the database, and the factory's rules let only a human merge it."},
+		{"below full auto", "high", policy.AutonomyAssisted, "The project's autonomy is assisted, and below full auto only a human merges a change."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			ctx := t.Context()
+			c, _, _ := mergeAsk(t, w, func(h1 string) string { return h1 })
+			atLevel(w, tc.level)
+			w.exec(`UPDATE cases SET facts = jsonb_set(facts, '{class}', to_jsonb($2::text)) WHERE id = $1`, c.ID, tc.class)
+			if err := w.monitor().WakeCases(ctx); err != nil {
+				t.Fatal(err)
+			}
+			found := "The diff adds a column; I want a human to read it."
+			if tc.name == "no answer in time" {
+				w.exec(`UPDATE case_steps SET due_at = now() - interval '1 minute', started_at = now() - interval '10 minutes' WHERE case_id = $1 AND rung = 2`, c.ID)
+				if err := w.monitor().WakeCases(ctx); err != nil {
+					t.Fatal(err)
+				}
+				found = "did not answer"
+			} else if _, err := w.r.HandUpRung2(ctx, "t-merge", c.ID, found, factoryd.RungTwoRecommendation{Action: cases.ActApproveMerge, Grounds: "The checks are green."}, nil); err != nil {
+				t.Fatal(err)
+			}
+			var asked map[string]any
+			for _, d := range w.eventRows(kernel.EventQuestionAsked) {
+				if d["case_id"] == float64(c.ID) {
+					asked = d
+				}
+			}
+			if asked == nil || asked["why"] != tc.why || !strings.Contains(fmt.Sprint(asked["info"]), found) {
+				t.Fatalf("the ask = why %q, info %q; want why %q and the agent's words in its view", asked["why"], asked["info"], tc.why)
+			}
+		})
 	}
 }

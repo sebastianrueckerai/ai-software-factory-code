@@ -389,7 +389,15 @@ activities, each with a timeline step and a comment on the pull request:
    drawer and the inbox, whose row offers “Merge it”, or “Run the failed checks again” on
    a factory pull request's red checks; until then the chat's merge tools
    refuse, naming the case and its rung. The face posts no comment and
-   keeps the card in review.
+   keeps the card in review. Its why line says why the ask is at the
+   human, from the case's state: "…, and the factory's rules let only a
+   human merge it" only for a class the policy keeps a human on; "The
+   project's autonomy is <level>, and below full auto only a human merges
+   a change" below full auto; else how rung 2's newest step left it:
+   "The factory agent handed it to a human.", "The factory agent did not
+   answer within <bound>." or "The factory agent did not judge it: the
+   model provider refused."; with no such step "It waits for an approval
+   before it merges." The agent's own words stand in its view below.
 
 The workflow then waits, without a timer, for `approved`, a change
 request, `pr_merged`, `pr_closed` or `issue_closed`. The answer
