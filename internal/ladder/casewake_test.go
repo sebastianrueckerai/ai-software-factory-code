@@ -208,3 +208,31 @@ func TestApproveMergeOfferedOnOneHeadIsOfferedAgainOnTheNext(t *testing.T) {
 		t.Fatalf("the next case's climbs = %v, want one offering approve_merge", climbs)
 	}
 }
+
+// Checks that flap wake a case once per action of the step: green offers approve_merge, red
+// offers what red offers, and a second round of green and red finds every action offered
+// already, so it writes no row.
+func TestFlappingChecksWakeACaseOncePerAction(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	m := w.monitor()
+	c, _, h2 := mergeAsk(t, w, func(string) string { return "" })
+	if err := m.WakeCases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	flip := func() {
+		t.Helper()
+		for _, state := range []string{"success", "failure"} {
+			w.fj.AddStatus(demoRepo, h2, "ci/check", state)
+			if err := m.Retake(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	flip()
+	after := len(climbsOf(w, c.ID))
+	flip()
+	if climbs := climbsOf(w, c.ID); len(climbs) != after {
+		t.Fatalf("the climbs after a second round = %v, want the %d of the first", climbs, after)
+	}
+}
