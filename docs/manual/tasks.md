@@ -216,12 +216,15 @@ already decided their order.
 The scheduler carries the placer's answer out and takes no other node for
 a pinned pod. A pinned pod the scheduler refuses room on its node
 (`Unschedulable` for want of memory, CPU or storage) for 30 seconds is
-deleted by its owner, which takes room again through the placer: the CI
-spawner tears the runner's namespace down and its job takes room at once,
-counted as no failed start and raising no cause; a session's pod, and a
-prover's runner pod at main, ends its session not started, and the next
-one waits for room in `AwaitRoom` again, so three such pods in a row ask a
-human as any pods that never started do.
+deleted by its owner, and the placer takes the refusal as a read of that
+node: for 10 minutes the node has less free of each resource the
+scheduler names than the pod requested, whatever its pods' requests say,
+so the owner takes room again on another node or waits for room as any
+pod does. The CI spawner tears the runner's namespace down and its job
+takes room at once, counted as no failed start and raising no cause; a
+session's pod, and a prover's runner pod at main, ends its activity with
+its room lost, and the workflow waits for room in `AwaitRoom` again,
+counting no pod that never started.
 
 Every work pod requests what its kind was measured to use, and its limits
 and the size limits of its scratch folders stay the hard stop. A session

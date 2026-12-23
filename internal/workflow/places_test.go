@@ -1029,3 +1029,36 @@ func TestAnAdmittedCardWithNoPodHoldsNoRoom(t *testing.T) {
 		t.Fatalf("work slots held = %d, %v; want 3: a card with no pod keeps its slot", n, err)
 	}
 }
+
+// The scheduler's refusal of a pod pinned to a node, for want of memory,
+// is a read of that node: for 10 minutes it has less memory free than the
+// refused pod requests, whatever its pods' requests say. a has 9Gi and b
+// 5Gi: a coding pod (4Gi) goes to a, where the scheduler refuses it. The
+// next coding pod goes to b, and a small session (1Gi) still goes to a,
+// which keeps 4Gi less a byte to b's 1Gi. 10 minutes on, the promises
+// long ended, a coding pod goes to a again.
+func TestTheSchedulersRefusalHoldsItsNodeShortOfThePodsRoom(t *testing.T) {
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "9Gi", "[]")
+	putNode(api, "b", "89671164575", "7950m", "5Gi", "[]")
+	p := placer(t, api)
+	now := time.Date(2026, 12, 23, 11, 0, 0, 0, time.UTC)
+	p.Now = func() time.Time { return now }
+	ctx := context.Background()
+	node, release, _, _, _ := p.Take(ctx, "ns-1/worker-s-1", codingNeed, time.Time{})
+	if node != "a" {
+		t.Fatalf("the first coding pod went to %q, want a", node)
+	}
+	release()
+	p.Refused("a", codingNeed, "Unschedulable: 0/2 nodes are available: 1 Insufficient memory, 1 node(s) didn't satisfy plugin(s) [NodeAffinity].")
+	if node, _, why, _, _ := p.Take(ctx, "ns-2/worker-s-2", codingNeed, time.Time{}); node != "b" {
+		t.Fatalf("the coding pod after the refusal went to %q (%s), want b", node, why)
+	}
+	if node, _, why, _, _ := p.Take(ctx, "ns-3/worker-s-3", smallNeed, time.Time{}); node != "a" {
+		t.Fatalf("a small session went to %q (%s), want a", node, why)
+	}
+	now = now.Add(10 * time.Minute)
+	if node, _, why, _, _ := p.Take(ctx, "ns-4/worker-s-4", codingNeed, time.Time{}); node != "a" {
+		t.Fatalf("a coding pod 10 minutes after the refusal went to %q (%s), want a", node, why)
+	}
+}

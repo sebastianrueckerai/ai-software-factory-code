@@ -159,9 +159,10 @@ type CISpawner struct {
 	// that first found none and the shortfall last logged: a restart
 	// starts the wait anew.
 	roomless map[int64]roomWait
-	// placed holds, by namespace, the release of the room promised to its
-	// runner pod: a pod torn down before a read held it gives its room back
-	placed map[string]func()
+	// placed holds, by namespace, the room its runner pod was placed in:
+	// a pod torn down before a read held it gives its room back, and the
+	// scheduler's refusal of it is the placer's to know
+	placed map[string]placedRunner
 	// vmTries counts the build VMs each live build job got: a job whose
 	// first VM never answered gets one more, its last try.
 	vmTries map[int64]int
@@ -293,6 +294,13 @@ func (s *CISpawner) hold(ctx context.Context, ns string, st *runnerStarts) (refu
 	return ""
 }
 
+// placedRunner is the room a runner pod took: need on node, until release.
+type placedRunner struct {
+	node    string
+	need    kube.PodNeed
+	release func()
+}
+
 // roomWait is a waiting job no node has room for: since the poll that
 // first found none, why the shortfall the log last named.
 type roomWait struct {
@@ -340,7 +348,7 @@ func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *
 	if cfg.Placer == nil {
 		return nil, fmt.Errorf("ci spawner: the placer is required")
 	}
-	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: factoryd.DeathReader{Kube: kube, Cluster: cfg.Cluster, Kernel: cfg.Kernel, Margin: ciDeathMargin, Scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, placed: map[string]func(){}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
+	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: factoryd.DeathReader{Kube: kube, Cluster: cfg.Cluster, Kernel: cfg.Kernel, Margin: ciDeathMargin, Scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, placed: map[string]placedRunner{}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
 }
 
 // Run polls until ctx ends. A poll failure logs and waits for the next
@@ -567,7 +575,7 @@ func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID
 		return false
 	}
 	delete(s.roomless, jobID)
-	s.placed[s.namespaceFor(jobID)] = release
+	s.placed[s.namespaceFor(jobID)] = placedRunner{node, need, release}
 	return true
 }
 
@@ -944,7 +952,11 @@ func (s *CISpawner) reconcile(ctx context.Context, repos []factoryd.CIRepo, st *
 					}
 				} else if refused != "" {
 					// no runner ran and its VM served nothing: the job takes
-					// room again at once, its next pod no further try
+					// room again at once, its next pod no further try, and
+					// the placer knows the node short of the pod's room
+					if p, ok := s.placed[ns.Name]; ok {
+						s.cfg.Placer.Refused(p.node, p.need, refused)
+					}
 					delete(s.vmTries, id)
 					log.Printf("ci spawner: %s: the scheduler refuses the runner pod of job %d room on its node (%s): torn down, and the job takes room again", ns.Name, id, refused)
 				} else if _, ready, _ := s.kube.PodInitFinished(ctx, ns.Name, ciPodName); phase == "Failed" && !ready && s.vmTries[id] == 1 {
@@ -1154,8 +1166,8 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []factoryd.CI
 			log.Printf("ci spawner: release build vm of %s: %v", ns, err)
 		}
 	}
-	if release := s.placed[ns]; release != nil {
-		release()
+	if p, ok := s.placed[ns]; ok {
+		p.release()
 		delete(s.placed, ns)
 	}
 	if err := s.kube.DeleteNamespace(ctx, ns); err != nil && !errors.Is(err, kernel.ErrNotFound) {

@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 
+	"go.temporal.io/sdk/temporal"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -1607,10 +1609,10 @@ func (r *session) abandon(recorder *SessionRecorder, trip *sessionfacts.Trip) *s
 // same container has waited with it for configErrorGrace, since the kubelet's
 // view of a secret written just before the pod can lag. factoryd stopping
 // ends it with errWorkerStop (the retry creates the pod anew); a timeout is
-// a *podPending, which says what the pod waits on, and so is a pinned pod
-// the scheduler refuses room on its node (RoomRefused), at once: the room
-// is taken again for the next pod, as for any pod that never started.
-func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout time.Duration, pinned bool, workerStop <-chan struct{}) (kube.PodDiagnosis, error) {
+// a *podPending, which says what the pod waits on. A pod pinned to node,
+// where its room need was taken, that the scheduler refuses room there
+// (RoomRefused) ends at once with roomRefused's error.
+func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout time.Duration, node string, need kube.PodNeed, workerStop <-chan struct{}) (kube.PodDiagnosis, error) {
 	start := time.Now()
 	deadline := start.Add(timeout)
 	// configSince is when each container's configuration error began
@@ -1627,8 +1629,8 @@ func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout
 		if err == nil {
 			last = d
 		}
-		if pinned && RoomRefused(d, now) {
-			return kube.PodDiagnosis{}, &podPending{pod: podName, after: now.Sub(start).Round(time.Second), on: WaitsOn(d)}
+		if node != "" && RoomRefused(d, now) {
+			return kube.PodDiagnosis{}, r.roomRefused(ctx, podName, node, need, WaitsOn(d), now.Sub(start))
 		}
 		for _, c := range d.Containers {
 			step := startStep(c)
@@ -1656,6 +1658,23 @@ func (r *session) awaitPodStart(ctx context.Context, ns, podName string, timeout
 		}
 	}
 	return kube.PodDiagnosis{}, &podPending{pod: podName, after: timeout, on: WaitsOn(last)}
+}
+
+// roomRefused is the end of the start of pod, which requests need, pinned
+// to node, where the scheduler refuses it room (on, its words) after it
+// waited after: the placer takes the refusal as a read of node
+// (Placer.Refused), and an activity the workflow scheduled after its wait
+// step fails with sessionfacts.ErrRoomLost, so the workflow waits for room
+// again and counts no pod that never started. A run from before the wait
+// step ends its session not started, a *podPending.
+func (r *session) roomRefused(ctx context.Context, pod, node string, need kube.PodNeed, on string, after time.Duration) error {
+	if r.Placer != nil {
+		r.Placer.Refused(node, need, on)
+	}
+	if ctx.Value(roomWaitedKey{}) == nil {
+		return &podPending{pod: pod, after: after.Round(time.Second), on: on}
+	}
+	return temporal.NewNonRetryableApplicationError(sessionfacts.NodeWaitReason+"the scheduler refused pod "+pod+" room on node "+node+": "+on, sessionfacts.ErrRoomLost, nil)
 }
 
 // podPending is a session whose pod never ran: still Pending when its

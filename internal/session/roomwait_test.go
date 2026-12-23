@@ -3,12 +3,15 @@ package session_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -225,5 +228,50 @@ func TestASessionsPodRefusedRoomOnItsNodeEndsNotStarted(t *testing.T) {
 	}
 	if _, ok := w.kube.Object(pod); ok {
 		t.Fatalf("the refused pod %s is left", pod)
+	}
+}
+
+// In an activity the workflow scheduled after its wait step, a session's
+// pod the scheduler refuses room on its node fails the activity room lost,
+// so the workflow waits for room again and counts no pod that never
+// started. The pod is deleted, and sf-1, the rig's one node of 64Gi, counts
+// as short of the pod's 4Gi of memory: a pod of 4Gi finds no room, one of
+// 1Gi still does.
+func TestARefusedPodOfAWaitedSessionLosesItsRoomAndHoldsTheNodeShort(t *testing.T) {
+	w := newWorld(t)
+	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
+		Repository: repo, SHA: seed, Track: "direct"})
+	w.pods = []string{""}
+	var pod, whyBig string
+	var big, small bool
+	_, err := w.runWith(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small", RoomWaited: true}, nil, nil, func(done <-chan struct{}) {
+		if !pollFor(done, func() bool { return len(w.podsOf("factory-agents-t1")) == 1 }) {
+			return
+		}
+		pod = w.podsOf("factory-agents-t1")[0]
+		o, _ := w.kube.Object(pod)
+		o["status"] = map[string]any{"phase": "Pending", "conditions": []any{map[string]any{"type": "PodScheduled", "status": "False", "reason": "Unschedulable",
+			"message": "0/3 nodes are available: 1 Insufficient memory, 2 node(s) didn't satisfy plugin(s) [NodeAffinity].", "lastTransitionTime": time.Now().UTC().Format(time.RFC3339)}}}
+		b, _ := json.Marshal(o)
+		w.kube.Put(pod, string(b))
+		<-done
+		// the placer's clock is the bubble's: its reads come before the
+		// refusal's hold ends
+		ctx := context.Background()
+		_, release, why, _, _ := w.runner.Placer.Take(ctx, "x/worker-s-x", kube.PodNeed{Memory: 4 << 30}, time.Time{})
+		big, whyBig = release != nil, why
+		_, release, _, _, _ = w.runner.Placer.Take(ctx, "y/worker-s-y", kube.PodNeed{Memory: 1 << 30}, time.Time{})
+		small = release != nil
+	})
+	var app *temporal.ApplicationError
+	if !errors.As(err, &app) || app.Type() != sessionfacts.ErrRoomLost || !strings.Contains(err.Error(), "the scheduler refused pod worker-") {
+		t.Fatalf("RunSession: %v, want room lost on the refusal", err)
+	}
+	if _, ok := w.kube.Object(pod); ok {
+		t.Fatalf("the refused pod %s is left", pod)
+	}
+	if big || whyBig != "no node has 4Gi of memory free" || !small {
+		t.Fatalf("after the refusal a pod of 4Gi placed %v (%q), one of 1Gi %v; want none for 4Gi, as no node has 4Gi of memory free, and room for 1Gi", big, whyBig, small)
 	}
 }

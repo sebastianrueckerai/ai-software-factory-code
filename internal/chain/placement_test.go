@@ -381,3 +381,27 @@ func TestAPinnedPodTheSchedulerRefusesRoomIsPlacedAgain(t *testing.T) {
 		}
 	})
 }
+
+// A refusal the read cannot explain: the scheduler refuses job 1's pod on
+// n1 for memory though no pod there takes it, as a request the read does
+// not count would. Read alone, n1 keeps 9Gi to n2's 8Gi, so the job would
+// go back to n1 and be refused again; the refusal holds n1 short of the
+// pod's 4500Mi, and the job goes to n2.
+func TestARunnerPodRefusedOnANodeTheReadGaveRoomGoesElsewhere(t *testing.T) {
+	r := newCIRig(t)
+	r.node("n1", "80Gi", "8", "9Gi", "[]")
+	r.node("n2", "80Gi", "8", "8Gi", "[]")
+	r.setRepos(codeCIRepo(0, codeSizes))
+	r.job(1, "test", "pr-untrusted")
+	r.run(func() {
+		if got := r.pinned(1); got != "n1" {
+			t.Fatalf("job 1 pinned to %q, want n1", got)
+		}
+		r.setPod(1, `{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable",`+
+			`"message":"0/2 nodes are available: 1 Insufficient memory, 1 node(s) didn't satisfy plugin(s) [NodeAffinity].","lastTransitionTime":"2000-01-01T00:00:30Z"}]}`)
+		r.poll()
+		if got := r.pinned(1); got != "n2" {
+			t.Fatalf("job 1 pinned to %q after the refusal, want n2:\n%s", got, r.logs)
+		}
+	})
+}

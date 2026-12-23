@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -174,11 +175,14 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		}
 	}()
 
-	pod, err := r.awaitPodStart(ctx, ns, podName, wait, s.node != "", workerStop)
+	pod, err := r.awaitPodStart(ctx, ns, podName, wait, s.node, s.need, workerStop)
 	if s.placed != nil {
 		s.placed()
 	}
 	if err != nil {
+		if app := (*temporal.ApplicationError)(nil); errors.As(err, &app) && app.Type() == sessionfacts.ErrRoomLost {
+			return out, err
+		}
 		if errors.Is(err, errWorkerStop) {
 			detached = true
 			return out, err

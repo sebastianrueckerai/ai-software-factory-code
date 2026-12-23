@@ -312,7 +312,8 @@ func (r *session) takeRoom(ctx context.Context, t kernel.Task, s *sessionSpec, w
 	if r.Placer == nil {
 		return func() {}, nil
 	}
-	s.node, release, err = r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, PodNeedOf(r.workerPodSpec(t, *s)), "session "+s.id, workerStop)
+	s.need = PodNeedOf(r.workerPodSpec(t, *s))
+	s.node, release, err = r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, s.need, "session "+s.id, workerStop)
 	return release, err
 }
 
