@@ -995,9 +995,10 @@ stored or stored with findings, the plan's extra promises (hold-outs)
 with their states and claims, and what the hand-in would refuse, its
 checks run on the draft without storing anything. The extra promises
 are the human's and read-only: `plan_list` of `extra_promises` lists
-them and `plan_read` of `extra_promise` shows one with its claim, its
-inputs, what it expects and a drop's reason; no draft tool changes one,
-and their tests stay blind. A card whose row is
+them, each as `holdout-<idx>` and never by its own id, which may name
+its test, and `plan_read` of `extra_promise` shows one with its claim,
+its inputs, what it expects and a drop's reason; no draft tool changes
+one, and their tests stay blind. A card whose row is
 stored and whose brief is not is a draft the hand-in refuses by key.
 `put_criterion` refuses, storing nothing, an id a stored revision holds
 with another definition (a changed criterion goes under a new id that
