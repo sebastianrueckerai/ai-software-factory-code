@@ -374,7 +374,7 @@ var PlanQuestionFace = FaceSpec{
 				Happened: Line(textutil.WordCut("What changed: "+strings.Join(FactStrings(f.Case, "change"), "; ")+".", StoryMax))}
 		}
 		if p, ok := PlanOn(f); ok {
-			return Story{Planned: Line(cases.FirstSentence(p.Outcome))}
+			return Story{Planned: Line(textutil.FirstSentence(p.Outcome))}
 		}
 		return Story{}
 	},
@@ -459,7 +459,7 @@ var MergeFace = FaceSpec{
 			return s
 		}
 		// what the card built: its summary's first sentence, else its title
-		s := Story{Planned: cmp.Or(Line(cases.FirstSentence(strings.TrimSpace(f.Card.Summary))), PlannedLine(f)), Left: checksLine(f)}
+		s := Story{Planned: cmp.Or(Line(textutil.FirstSentence(strings.TrimSpace(f.Card.Summary))), PlannedLine(f)), Left: checksLine(f)}
 		if !mergeSuggested(f) {
 			s.Happened = reviewLine(f)
 		}

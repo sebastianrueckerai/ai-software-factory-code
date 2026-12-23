@@ -4,7 +4,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -162,13 +161,5 @@ const (
 // FactString is fact key of case c as a string.
 func FactString(c Case, key string) string {
 	s, _ := c.Facts[key].(string)
-	return s
-}
-
-// FirstSentence is s up to the end of its first sentence.
-func FirstSentence(s string) string {
-	if b := brief.SentenceBreaks(s); len(b) > 0 {
-		return s[:b[0][2]+1]
-	}
 	return s
 }

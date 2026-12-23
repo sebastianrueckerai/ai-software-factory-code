@@ -6,8 +6,8 @@ import (
 
 	"regexp"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -166,7 +166,7 @@ func (a HoldoutAnswer) Faults(input any) []prompts.Fault {
 			out = append(out, prompts.Fault{Line: fmt.Sprintf("holdouts[%d].id: %s is taken: name it apart", i, id)})
 		}
 		seen[holdoutIDOf(h.ID)] = true
-		if claim := SingleSpaced(h.Claim); strings.ContainsRune(claim, '?') || len(brief.SentenceBreaks(claim)) > 0 {
+		if claim := SingleSpaced(h.Claim); strings.ContainsRune(claim, '?') || len(textutil.SentenceBreaks(claim)) > 0 {
 			out = append(out, prompts.Fault{Line: fmt.Sprintf("holdouts[%d].claim: one statement, no question and no second sentence", i)})
 		}
 		folded := foldedClaim(h.Claim)

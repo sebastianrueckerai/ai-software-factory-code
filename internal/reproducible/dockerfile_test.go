@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -781,4 +782,34 @@ func TestTheRunnerImageInstallsTheUnzipOfTheDatabaseCopy(t *testing.T) {
 		}
 	}
 	t.Error("Dockerfile.runner's final stage installs no unzip, which the database copy's program calls")
+}
+
+// The fake provider's image copies only the packages its inputs list, and
+// its build reaches no module proxy. So every package of this module that
+// cmd/fake-provider imports lies under one of those paths: an import from
+// outside them fails the image's build on main, which no pull request's
+// check runs.
+func TestTheFakeProvidersImageHoldsEveryPackageItImports(t *testing.T) {
+	list := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}} {{.Dir}}{{end}}", "./cmd/fake-provider")
+	list.Dir = filepath.Join("..", "..")
+	out, err := list.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.Abs(list.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := imageInputs(t, "fake-provider")
+	for line := range strings.Lines(string(out)) {
+		pkg, dir, _ := strings.Cut(strings.TrimSpace(line), " ")
+		rel, err := filepath.Rel(root, dir)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			t.Errorf("cmd/fake-provider imports %s from outside this module: its image's build reaches no module proxy", pkg)
+			continue
+		}
+		if !slices.ContainsFunc(inputs, func(in string) bool { return rel == in || strings.HasPrefix(rel, in+"/") }) {
+			t.Errorf("cmd/fake-provider imports %s, which image-inputs.txt's fake-provider line and its Dockerfile do not copy", pkg)
+		}
+	}
 }

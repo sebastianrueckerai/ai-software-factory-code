@@ -22,8 +22,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/digest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/fakemodel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 // sleep is the shell command that keeps a session's sandbox busy for half a minute.
@@ -414,9 +414,9 @@ func cardEdit(req *request) map[string]any {
 		}
 		effects := []effect{}
 		for _, c := range facts.Choices {
-			effects = append(effects, effect{c.Label, cmp.Or(digest.FirstSentence(c.Effect), "The card goes on with this choice.")})
+			effects = append(effects, effect{c.Label, cmp.Or(textutil.FirstSentence(textutil.OneLine(c.Effect)), "The card goes on with this choice.")})
 		}
-		answer["headline"], answer["summary"], answer["effects"] = cut(digest.FirstSentence(facts.Stop.Problem), editHeadlineMax), cut(facts.Card.Why, editSummaryMax), effects
+		answer["headline"], answer["summary"], answer["effects"] = cut(textutil.FirstSentence(textutil.OneLine(facts.Stop.Problem)), editHeadlineMax), cut(facts.Card.Why, editSummaryMax), effects
 	}
 	return answer
 }

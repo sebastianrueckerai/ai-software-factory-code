@@ -21,6 +21,7 @@ COPY go.mod go.sum ./
 RUN mkdir -p "$HOME/.config/go/telemetry" && printf off > "$HOME/.config/go/telemetry/mode"
 COPY cmd/fake-provider/ cmd/fake-provider/
 COPY internal/fakemodel/ internal/fakemodel/
+COPY internal/textutil/ internal/textutil/
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/fake-provider ./cmd/fake-provider
 FROM scratch
 LABEL org.opencontainers.image.source=https://git.aisoftwarefactory.world/sf/ai-software-factory-code
