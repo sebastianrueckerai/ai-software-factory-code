@@ -2022,42 +2022,45 @@ func (r *planning) planRevisions(ctx context.Context, id string, n int, read map
 // catch per criterion the revision adds, removes or revises under a new
 // id, the churn join's old id, new id and time (piece 10).
 func (r *planning) recordCriteria(ctx context.Context, taskID string, revision int, old, next plans.Plan) {
-	details := criteriaDelta(old, next)
-	if len(details) == 0 {
+	delta := criteriaDelta(old, next)
+	if len(delta) == 0 {
 		return
 	}
+	details := intentLines(delta)
 	if _, err := r.store.PutPlanCatches(ctx, taskID, revision, CatchCriterion, plans.FinderPlanner, details); err != nil {
 		log.Printf("plan %s revision %d: its criteria records: %v", taskID, revision, err)
 	}
 }
 
-// criteriaDelta is what next does to old's criteria, sorted: "<id>
-// added", "<id> replaces <old>" for an id old holds, and "<id> removed".
-func criteriaDelta(old, next plans.Plan) []string {
-	prev := map[string]bool{}
+// criteriaDelta is what next does to old's criteria, sorted by line: "<id>
+// added", "<id> replaces <old>" for an id old holds, and "<id> removed",
+// each with the promise before and after.
+func criteriaDelta(old, next plans.Plan) []IntentChange {
+	prev := map[string]plans.PlanCriterion{}
 	for _, c := range old.Criteria {
-		prev[c.ID] = true
+		prev[c.ID] = c
 	}
 	held := map[string]bool{}
 	for _, c := range next.Criteria {
 		held[c.ID] = true
 	}
-	var details []string
+	var details []IntentChange
 	for _, c := range next.Criteria {
-		switch {
-		case prev[c.ID]:
-		case c.Replaces != "" && prev[c.Replaces]:
-			details = append(details, c.ID+" replaces "+c.Replaces)
+		was, replaced := prev[c.Replaces]
+		switch _, same := prev[c.ID]; {
+		case same:
+		case replaced:
+			details = append(details, IntentChange{What: c.ID + " replaces " + c.Replaces, Before: PromiseOf(was), After: PromiseOf(c)})
 		default:
-			details = append(details, c.ID+" added")
+			details = append(details, IntentChange{What: c.ID + " added", After: PromiseOf(c)})
 		}
 	}
-	for id := range prev {
+	for id, c := range prev {
 		if !held[id] && replacesNothing(next, id) {
-			details = append(details, id+" removed")
+			details = append(details, IntentChange{What: id + " removed", Before: PromiseOf(c)})
 		}
 	}
-	slices.Sort(details)
+	slices.SortFunc(details, func(a, b IntentChange) int { return cmp.Compare(a.What, b.What) })
 	return details
 }
 

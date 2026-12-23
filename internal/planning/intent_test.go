@@ -222,7 +222,7 @@ func TestAKeptChangeIsPartOfWhatWasAsked(t *testing.T) {
 	w.mustRequest("t-plan", add(inside, "r3"))
 	inputs, _, _ := w.intent.seen()
 	last := inputs[len(inputs)-1]
-	if !slices.Equal(last.Intent, []string{intentRequest.Text, kept}) || !slices.Equal(last.Change, []string{"links_crud changed"}) {
+	if !slices.Equal(last.Intent, []string{intentRequest.Text, kept}) || !reflect.DeepEqual(last.Change, []factoryd.IntentChange{{What: "links_crud changed", Before: "A link made through the API is kept.", After: "A link made through the API is kept for good."}}) {
 		t.Fatalf("revision 3's check read intent %q and change %q; want the request and the kept entry, and revision 3's change alone", last.Intent, last.Change)
 	}
 	if got := intentChecks(t, w); !slices.Equal(got, []string{`[1,"inside","label","p 0.99"]`, `[2,"widens","label","p 0.95"]`, `[3,"inside","label","p 0.99"]`}) {
@@ -363,6 +363,7 @@ func TestOnlyARevisionThatChangesTheSpecIsChecked(t *testing.T) {
 	spec.Criteria = slices.Clone(cards.Criteria[:2])
 	spec.Criteria[0].Promise = "A link made through the API is kept for a year."
 	spec.Criteria[1].ID, spec.Criteria[1].Replaces = "redirect_301", "redirect_302"
+	spec.Criteria[1].Promise = "A short link sends its visitor on with a 301."
 	spec.Stages = []plans.Stage{{ID: "core", Title: "The links"}, {ID: "polish", Title: "The redirects"}, {ID: "sharing", Title: "Share a link"}}
 	drop := func(kind, id, reason string) {
 		if _, err := w.pg.Record(ctx, kernel.Event{Repository: "linkshort/linkshort", TaskID: "t-plan", Kind: kernel.EventPlanItem, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
@@ -392,6 +393,31 @@ func TestOnlyARevisionThatChangesTheSpecIsChecked(t *testing.T) {
 	}
 	if got := change(4); !slices.Equal(got, []string{"stage polish changed", "stage ux added", "stage sharing dropped: Sharing waits for the accounts.", "stages reordered: polish, core"}) {
 		t.Fatalf("revision 4 changes %q of revision 3", got)
+	}
+	inputs, _, _ := w.intent.seen()
+	if len(inputs) != 3 {
+		t.Fatalf("%d label calls, want revisions 1, 3 and 4", len(inputs))
+	}
+	want3 := []factoryd.IntentChange{
+		{What: "the outcome changed", Before: "A link shortener: links with slugs that redirect and count clicks.", After: "A link shortener that redirects."},
+		{What: "stage core added", After: "The links"}, {What: "stage polish added", After: "The redirects"}, {What: "stage sharing added", After: "Share a link"},
+		{What: "all_green removed: The gate runs every test itself.", Before: "The existing tests stay green."},
+		{What: "links_crud changed", Before: "A link made through the API is kept.", After: "A link made through the API is kept for a year."},
+		{What: "redirect_301 replaces redirect_302", Before: "A short link sends its visitor on.", After: "A short link sends its visitor on with a 301."}}
+	if !reflect.DeepEqual(inputs[1].Change, want3) {
+		t.Fatalf("revision 3's check read %+v, want %+v", inputs[1].Change, want3)
+	}
+	want4 := []factoryd.IntentChange{
+		{What: "stage polish changed", Before: "The redirects", After: "The redirects, faster"},
+		{What: "stage ux added", After: "The page"},
+		{What: "stage sharing dropped: Sharing waits for the accounts.", Before: "Share a link"},
+		{What: "stages reordered: polish, core", Before: "core, polish", After: "polish, core"}}
+	if !reflect.DeepEqual(inputs[2].Change, want4) {
+		t.Fatalf("revision 4's check read %+v, want %+v", inputs[2].Change, want4)
+	}
+	if got := inputs[2].SpecNow; !reflect.DeepEqual(got, factoryd.IntentSpec{Outcome: "A link shortener that redirects.",
+		Stages: []factoryd.IntentStage{{ID: "polish", Title: "The redirects, faster"}, {ID: "core", Title: "The links"}, {ID: "ux", Title: "The page"}}}) {
+		t.Fatalf("revision 4's spec now %+v, want the outcome and the stage titles alone", got)
 	}
 }
 

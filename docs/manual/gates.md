@@ -1572,10 +1572,13 @@ model's label stands at its bound (`labels.intent-check`), and the
 class's review model answers below it, or alone while the policy names
 no bound; both read the same meaning of each label, the review model in
 the description of its answer's label. The step reads the intent, the
-spec after the change and the change lines (the outcome, the glossary,
+outcome and the stages' titles after the change, and the change (the outcome, the glossary,
 the structure rules switched off, each stage added, dropped with the
 planner's reason or changed and their order, and each criterion added,
-replaced, removed with its reason or changed under its id), judges the
+replaced, removed with its reason or changed under its id), each with its text
+before and after (a criterion's promise, a stage's title and summary, the glossary
+entries removed and added); the criteria the change leaves alone are not
+in it. It judges the
 change and answers `inside`, `narrows`, `widens` or `contradicts`. Its
 row `intent_checked` keeps the label, so the check runs once a revision.
 `inside` asks no one: the revision's comment and its confirmation's face
