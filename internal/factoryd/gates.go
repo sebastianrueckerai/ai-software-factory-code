@@ -799,9 +799,6 @@ func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	}
 	bearer := rand.Text()
 	spec := r.proofsPodSpec(t, repo, ref, commit, at, bearer, budget)
-	if node != "" {
-		spec["spec"].(map[string]any)["affinity"] = kube.PinnedTo(node)
-	}
 	var read []harness.ProofRun
 	err = r.runnerPod(ctx, t, spec, node, func(ns, podName string) error {
 		if err := r.postWorkerUntil(ctx, nil, ns, podName, bearer, "/proofs", json.RawMessage(list), checkinBriefWait); err != nil {
@@ -956,8 +953,11 @@ type podRefused struct{ error }
 func (e *podRefused) Unwrap() error { return e.error }
 
 // runnerPod creates the runner pod of spec in the task's namespace, pinned
-// to node when it names one, awaits its start (podStartWait) and hands it
-// to read. A pod the cluster does
+// to node, awaits its start (podStartWait) and hands it to read. With no
+// node, a caller that took no room, and nodes bound (Placer), the pod first
+// takes room as a session's pod does, in the one line by when each began
+// to wait (waitRoom), promised and pinned to the node the placer picks;
+// the wait for room counts in podStartWait. A pod the cluster does
 // not create is a *podRefused. A pod whose log ended before its report has
 // its death read and stored; a platform death wraps read's error in a
 // *platformEnd. A pod that did not start, or that ctx ends, is deleted, so
@@ -965,6 +965,27 @@ func (e *podRefused) Unwrap() error { return e.error }
 func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]any, node string, read func(ns, podName string) error) error {
 	ns, podName := r.agentNamespace(t.ID), runnerPodPrefix+strings.TrimPrefix(kernel.NewID("s-"), "s-")
 	created := time.Now()
+	need := PodNeedOf(spec)
+	if node == "" && r.Placer != nil {
+		var stop <-chan struct{}
+		if activity.IsActivity(ctx) {
+			stop = activity.GetWorkerStopChannel(ctx)
+		}
+		room, cancel := context.WithTimeout(ctx, podStartWait)
+		at, release, err := r.waitRoom(room, t, ns+"/"+podName, need, "runner pod "+podName, stop, false)
+		cancel()
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			return &podPending{pod: podName, after: podStartWait, on: "room on a node"}
+		}
+		if err != nil {
+			return err
+		}
+		defer release()
+		node = at
+	}
+	if node != "" {
+		spec["spec"].(map[string]any)["affinity"] = kube.PinnedTo(node)
+	}
 	if err := r.kube.CreatePod(ctx, ns, podName, spec); err != nil {
 		return &podRefused{fmt.Errorf("create pod: %w", err)}
 	}
@@ -978,11 +999,7 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 			log.Printf("task %s: delete runner pod %s: %v", t.ID, podName, err)
 		}
 	}()
-	var need kube.PodNeed
-	if node != "" {
-		need = PodNeedOf(spec)
-	}
-	pod, err := r.awaitPodStart(ctx, ns, podName, podStartWait, node, need, nil)
+	pod, err := r.awaitPodStart(ctx, ns, podName, podStartWait-time.Since(created), node, need, nil)
 	if err != nil {
 		return err
 	}

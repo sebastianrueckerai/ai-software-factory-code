@@ -680,6 +680,40 @@ func TestARunnerPodsFreedRoomGoesToWhoeverWaitedFirst(t *testing.T) {
 	}
 }
 
+// A gate's runner pod stands in the same line as a CI job: node a's 4Gi
+// are free once its runner pod ended, a direct card waits for room since
+// t0, and a reproduction pod that began to wait a minute later waits
+// behind it; one that began before the card takes a. A CI job that began
+// to wait before it is ahead of it too.
+func TestAGateRunnerPodWaitsBehindWhoeverWaitedFirst(t *testing.T) {
+	ctx := context.Background()
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "4Gi", "[]")
+	putPod(api, "factory-agents-ci-1", "ci-runner", "a", "6Gi", "1", "4Gi")
+	s := factorydtest.Store(t, "workflow")
+	p := placer(t, api)
+	p.Cards = s.RoomWaiters
+	w, _ := bounded(s, p)
+	if admit(t, s, w, "direct", "c") != 0 {
+		t.Fatal("the card was admitted beside the runner pod")
+	}
+	waitsSince(t, s, "c", t0)
+	api.Delete("/api/v1/namespaces/factory-agents-ci-1/pods/ci-runner")
+	if _, r, why, _, err := p.Take(ctx, "ns-g/repro-1", bigJobNeed, t0.Add(time.Minute)); r != nil || why != "1 ahead in line for a node" || err != nil {
+		t.Fatalf("the later reproduction pod: placed %v, why %q, %v; want it waits behind the card", r != nil, why, err)
+	}
+	p.Jobs = func() []factoryd.RoomWait {
+		return []factoryd.RoomWait{{Need: bigJobNeed, Since: t0.Add(-2 * time.Minute)}}
+	}
+	if _, r, why, _, err := p.Take(ctx, "ns-g/repro-1", bigJobNeed, t0.Add(-time.Minute)); r != nil || why != "1 ahead in line for a node" || err != nil {
+		t.Fatalf("the reproduction pod behind a job: placed %v, why %q, %v; want it waits behind the job", r != nil, why, err)
+	}
+	p.Jobs = nil
+	if _, r, why, _, err := p.Take(ctx, "ns-g/repro-1", bigJobNeed, t0.Add(-time.Minute)); r == nil {
+		t.Fatalf("the reproduction pod that waited first waits: %s %v", why, err)
+	}
+}
+
 // The room an admission found for a card stays the card's until its
 // session's pod takes it. Node a holds a runner pod of 4Gi; a direct card
 // waits for room since t0 and a 4Gi job since a minute later. When the

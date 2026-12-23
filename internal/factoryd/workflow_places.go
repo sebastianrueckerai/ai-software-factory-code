@@ -266,14 +266,15 @@ func (r *Placer) Read(ctx context.Context) (*nodeRoom, error) {
 // at since; ahead are the needs of the pods that wait in line before it,
 // and the placer adds the other kind's that began to wait before since: for
 // a CI runner's pod the cards that wait for room (Cards), for a session's
-// pod the CI jobs (Jobs). Each that fits a node now keeps the room, as
+// pod the CI jobs (Jobs), and for a gate's runner pod, a check of a card
+// in review as a CI job is, both. Each that fits a node now keeps the room, as
 // does each that fits none now unless no node could ever hold it or this
 // pod goes to a node where it takes none of the room it waits for (pick);
 // why counts those that keep it, and the pod waits in a queue.
 func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since time.Time, ahead ...kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
 	ns, name, _ := strings.Cut(pod, "/")
 	var cards []kernel.Task
-	if name == CIRunnerPod && r.Cards != nil {
+	if (name == CIRunnerPod || strings.HasPrefix(name, runnerPodPrefix)) && r.Cards != nil {
 		var rerr error
 		if cards, rerr = r.Cards(ctx); rerr != nil {
 			log.Printf("room: the cards that wait for room cannot be read, so a CI job does not wait for them: %s", MaskedErr(rerr))
