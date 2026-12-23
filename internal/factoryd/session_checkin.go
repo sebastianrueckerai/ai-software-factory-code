@@ -738,9 +738,11 @@ func priorIDs(priors []sessionfacts.PriorFinding) string {
 // The last call comes at the call cap or once an evidence call as long as
 // the longest so far would not end before the answer is due, whichever is
 // first, and an evidence call is cut where the answer would keep less than
-// twice its time (evidenceDue). An answer call the cap cuts fails it at its time cap
-// (checkin_time_cap). A scheduled check-in that fails this way continues,
-// its reason kind kept. Every call lands in the record.
+// twice its time (evidenceDue). An answer call the cap cuts fails it at
+// its time cap (checkin_time_cap). A scheduled check-in that fails this
+// way continues, and one at a session's start hands over with no note and
+// no verdicts, as a refused one does; each keeps its reason kind. Every
+// call lands in the record.
 func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gateresults.CheckInAsk, parent []byte, chat checkinChat, tools podTools, callsLeft int, eurLeft float64, sessions, handoverCap int, timeCap time.Duration) gateresults.CheckInOutcome {
 	start := time.Now()
 	rec := &sessionfacts.CheckInRecord{Model: alias, ParentSession: ask.ParentSession, Moment: ask.Moment, TailBytes: len(parent)}
@@ -748,10 +750,15 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 	var parsed checkinAnswer
 	stop := func(kind, reason string) gateresults.CheckInOutcome {
 		decision := cases.RungHandUp
-		if scheduled(ask) {
+		switch {
+		case scheduled(ask):
 			// a scheduled check-in that gave no answer named no failure:
 			// the session runs on
 			decision = cases.ActContinue
+		case ask.Moment != sessionfacts.CheckInSession:
+			// a start check-in that gave no answer judged nothing: the
+			// session runs on the findings as the gates raised them
+			decision = sessionfacts.CheckHandover
 		}
 		rec.Decision, rec.ReasonKind, rec.Reason = decision, kind, reason
 		return gateresults.CheckInOutcome{Decision: decision, ReasonKind: kind, Reason: reason, Record: rec}

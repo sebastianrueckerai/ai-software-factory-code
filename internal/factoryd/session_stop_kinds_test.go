@@ -396,3 +396,48 @@ func TestAnEvidenceCallLeavesTheAnswerTwiceItsOwnTime(t *testing.T) {
 		}
 	}
 }
+
+// stallChat answers nothing: each call runs until its context ends.
+type stallChat struct{ calls int }
+
+func (c *stallChat) Call(ctx context.Context, _, _ string, _ CheckinRequest) (CheckinResponse, error) {
+	c.calls++
+	<-ctx.Done()
+	return CheckinResponse{}, ctx.Err()
+}
+
+// A check-in at a session's start that gives no answer, at its time cap or
+// after an unreadable repair, judged nothing: the session runs on the
+// findings as the gates raised them, with no note, and the record keeps the
+// failure's kind. A detector's check-in hands up as before. An evidence call
+// that runs into the answer's reserve is cut and the answer is asked next.
+func TestACheckinAtTheStartThatGivesNoAnswerLetsTheSessionRun(t *testing.T) {
+	gate := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1",
+		Findings: []sessionfacts.CheckFinding{{Text: "this card changes .forgejo/layers/go.mod"}}}
+	dead := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInDead, ParentSession: "s1", Stop: "no push"}
+	trip := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: "s1",
+		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripRepetition, Detail: "the detail"}}
+	unreadable := []map[string]any{{"decision": "bogus"}, {"decision": "bogus"}}
+	run := func(ask *gateresults.CheckInAsk, chat checkinChat, timeCap time.Duration) gateresults.CheckInOutcome {
+		return (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask, nil, chat,
+			&runnerTools{}, 20, 5, 1, 2000, timeCap)
+	}
+	stall := &stallChat{}
+	out := run(gate, stall, 300*time.Millisecond)
+	if out.Decision != sessionfacts.CheckHandover || out.Handover != "" || len(out.Verdicts) != 0 ||
+		out.ReasonKind != sessionfacts.CheckTimeCap || out.Reason != "check-in time cap reached after 300ms" || out.Record.Decision != sessionfacts.CheckHandover {
+		t.Fatalf("gate at the time cap: %+v, record %+v; want a handover with no note under checkin_time_cap", out, out.Record)
+	}
+	if stall.calls != 2 {
+		t.Fatalf("gate at the time cap: %d calls, want the evidence call cut and the answer call", stall.calls)
+	}
+	for name, ask := range map[string]*gateresults.CheckInAsk{"gate": gate, "dead": dead} {
+		out := run(ask, &scriptedChat{answers: unreadable}, 10*time.Minute)
+		if out.Decision != sessionfacts.CheckHandover || out.Handover != "" || out.ReasonKind != sessionfacts.CheckUnreadable {
+			t.Fatalf("%s unreadable: %+v; want a handover with no note under checkin_unreadable", name, out)
+		}
+	}
+	if out := run(trip, &scriptedChat{answers: unreadable}, 10*time.Minute); out.Decision != cases.RungHandUp || out.ReasonKind != sessionfacts.CheckUnreadable {
+		t.Fatalf("detector unreadable: %+v; want the hand-up under checkin_unreadable", out)
+	}
+}

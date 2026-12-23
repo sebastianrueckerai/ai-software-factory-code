@@ -650,7 +650,11 @@ failure it names: answer continue, or name the failure in `failure` and
 the lines of this session's record that show it in `steps`", and a line
 the record lacks. A scheduled check-in that gives no answer, at its call
 or time cap or after an unreadable repair, continues: its record names
-the cap or the unreadable answer, and no case opens. The check-in's
+the cap or the unreadable answer, and no case opens. A check-in at a
+session's start that gives no answer hands over with no note and no
+verdicts, as a refused one does: the session runs on the findings as the
+gates raised them, its record names the cap or the unreadable answer, and
+no case opens. The check-in's
 record keeps a stop's failure and steps. The wall
 clock, the cheap cap, a loop (three nudges) and the agent's own asks
 decide in code. Every other trip asks the check-in, the class's
@@ -673,7 +677,8 @@ touches a path of a risk class the policy reserves for a human, and code
 checks it at the call: the card's change, read from the clone against
 main, must touch such a path, else the kind is refused and the other
 kinds are named. A refused or unreadable answer gets one repair round,
-then a human, except at a scheduled check-in, which continues. On the card whose pull request is the plan's criteria-gate
+then a human, except at a scheduled check-in, which continues, and at a
+session's start, where the session runs unjudged. On the card whose pull request is the plan's criteria-gate
 trigger, code puts that fact before a replan's reason, so the planner
 reads it from code: "The card's pull request #N is the plan's
 criteria-gate trigger: its merge press runs the plan's criteria gate on
@@ -694,8 +699,8 @@ result at the head by its name (`check`), as a failed check's finding
 quotes it. Evidence that code cannot read refuses the answer, naming the
 finding, the fault and the kinds of evidence, without steering the
 check-in to `confirmed`. A refused answer gets one repair round, and an
-answer that still fails ends the check-in as unreadable, a
-checkin_failed case. A `remark` is a note on a finding that still
+answer that still fails ends the check-in as unreadable: the session
+runs on the findings unjudged. A `remark` is a note on a finding that still
 stands: it needs its `why` and no evidence, the finding stays the next
 session's work, and it unblocks nothing. A `confirmed` verdict carries
 neither. Rung 1's verdicts take the same evidence, read in its checkout
@@ -725,7 +730,8 @@ session's statement carries no pace line. A conversation gets
 the answer would keep less than twice the call's own time, and the answer
 is asked next. Past either cap, the check-in has
 failed, which is the factory's own failure, not the card's work: a
-scheduled check-in continues, any other opens
+scheduled check-in continues, one at a session's start lets the session
+run unjudged, any other opens
 a checkin_failed case, which a reply answers with a new attempt while a
 session fits the card; with a budget that no longer funds a session, at
 its session cap, or with less agent time left than a session needs, the
