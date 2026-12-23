@@ -911,7 +911,12 @@ func (r *ladder) rung1Run(ctx context.Context, caseID, stepID int64) {
 	var refused ErrActRefused
 	var ended ErrCaseEnded
 	switch {
-	case err == nil, errors.As(err, &ended), errors.Is(err, kernel.ErrNotFound):
+	case errors.As(err, &ended):
+		// the case ended under the answer: its step keeps what the rung spent
+		if err := r.store.EndCaseStep(ctx, cases.CaseStep{ID: stepID, Outcome: cases.StepWithdrawn, CostEUR: out.CostEUR}); err != nil && !errors.Is(err, kernel.ErrNotFound) {
+			log.Printf("case %d: rung 1's cost on its ended step: %v", c.ID, r.scrub(err.Error()))
+		}
+	case err == nil, errors.Is(err, kernel.ErrNotFound):
 		return
 	case errors.As(err, &refused):
 		r.rungUp(ctx, t, c, f, stepID, out, a.Recommendation.Action, r.scrub(a.Recommendation.Grounds),
@@ -973,7 +978,7 @@ func (r *ladder) Rung1Converse(ctx context.Context, chat checkinChat, chatID str
 	if err != nil {
 		return RungOutcome{End: RungUnreadable, HandedUp: true, Found: "rung 1's prompt: " + err.Error()}
 	}
-	return r.runRung(ForCard(ctx, t), chat, chatID, r.callModel(t, policy.PurposeCheckin), f, 1, system,
+	return r.runRung(ForCase(ForCard(ctx, t), c.ID), chat, chatID, r.callModel(t, policy.PurposeCheckin), f, 1, system,
 		r.RungStatement(c, f, digest, steps, 1), CaseEvidence(), tools, limits.CheckinCallCap(), limits.CheckinTimeCap())
 }
 

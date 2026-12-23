@@ -2,6 +2,7 @@ package ladder_test
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -239,5 +240,33 @@ func TestARungTwoNoteHoldsNoOtherCaseOfItsCard(t *testing.T) {
 	}
 	if id, atLimit, err := w.pg.StartCardRung(ctx, "t-note", 6, cases.CaseStep{CaseID: other.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: cases.StepInProgress, DueAt: &due}); err != nil || atLimit || id == 0 {
 		t.Fatalf("rung 1 on case %d beside the note of case %d = %d, %v, %v; want it written", other.ID, noted.ID, id, atLimit, err)
+	}
+}
+
+// Rung 1's step whose case was withdrawn under its conversation keeps what the conversation
+// spent: the end of the step refuses as the step ended, and its cost stands on it.
+func TestARung1StepEndedUnderItsConversationKeepsItsCost(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	w.task("t-w1", "running")
+	c := w.openCase(casekinds.CaseSessionCap, "t-w1", "at the session cap")
+	due := time.Now().Add(time.Hour)
+	id, _, err := w.pg.StartCardRung(ctx, "t-w1", 3, cases.CaseStep{CaseID: c.ID, Rung: 1, Actor: kernel.CheckinDecider, Outcome: cases.StepInProgress, DueAt: &due})
+	if err != nil || id == 0 {
+		t.Fatalf("the step = %d, %v", id, err)
+	}
+	if err := w.pg.WithdrawCase(ctx, c.ID, "a writer's comment moved the plan on"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pg.EndCaseStep(ctx, cases.CaseStep{ID: id, Outcome: cases.StepHandedUp, CostEUR: 0.36}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Fatalf("the end of the withdrawn case's step = %v, want ErrNotFound", err)
+	}
+	steps, err := w.pg.CaseSteps(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(steps, func(s cases.CaseStep) bool { return s.ID == id })
+	if i < 0 || steps[i].Outcome != cases.StepWithdrawn || steps[i].CostEUR != 0.36 {
+		t.Fatalf("the step = %+v, want it withdrawn at 0.36 EUR", steps)
 	}
 }
