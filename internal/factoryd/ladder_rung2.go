@@ -385,11 +385,11 @@ func rungTwoOffers(c cases.Case, f cases.CaseFacts) []string {
 // 2's wake once more when rung 2 has an action on offer that no wake of
 // the step offered: the checks of its head settled, a hold ended. A wake
 // that could not decide the case so is not its last before the step's
-// due; each action wakes it once. Facts read in part, and a case its
-// ask's choices answer, wake nothing. The retake pass runs it once a
-// minute.
+// due; each action wakes it once. Facts read in part, a case at the
+// human, and a case its ask's choices answer, wake nothing. The retake
+// pass runs it once a minute.
 func (r *ladder) WakeAgain(ctx context.Context, c cases.Case) error {
-	if answersByChoices(c) {
+	if c.Status != cases.CaseOpen || answersByChoices(c) {
 		return nil
 	}
 	unlock, ok := r.TryLockCase(c.ID)

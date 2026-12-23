@@ -144,6 +144,26 @@ func TestAMergeCaseItsWakeCouldNotDecideWakesAgainWhenItsChecksTurnGreen(t *test
 	}
 }
 
+// A case that went to a human while its rung 2 step was in progress is the human's: once its
+// checks turn green, the retake pass hands it to rung 2's wake no more.
+func TestAMergeCaseAtTheHumanWakesRung2NoMore(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	m := w.monitor()
+	c, _, h2 := mergeAsk(t, w, func(string) string { return "" })
+	if err := m.WakeCases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	w.exec(`UPDATE cases SET status = 'at_human', owner_rung = 3, next_wake_at = NULL WHERE id = $1`, c.ID)
+	w.fj.AddStatus(demoRepo, h2, "ci/check", "success")
+	if err := m.Retake(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if climbs := climbsOf(w, c.ID); len(climbs) != 1 {
+		t.Fatalf("the climbs = %v, want the first one alone", climbs)
+	}
+}
+
 // approve_merge offered in one case's wake silences no later head: the merge request asked
 // again on a new head opens a case of its own, whose climb offers approve_merge again.
 func TestApproveMergeOfferedOnOneHeadIsOfferedAgainOnTheNext(t *testing.T) {
