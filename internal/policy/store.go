@@ -434,11 +434,15 @@ func TaskLines(ctx context.Context, db *sql.DB, taskID string) ([]CostLine, erro
 }
 
 // ModelCall is one model call's ledger row: its ref (the alias, or a
-// factoryd purpose and its alias), when it was booked, its EUR and usage.
+// factoryd purpose and its alias), when it was booked, its EUR and usage,
+// and BookedOn, the task whose account a call made for the card was
+// booked on, the project's chat task for a check-in ("" for the card's
+// own).
 type ModelCall struct {
-	Ref string
-	At  time.Time
-	EUR float64
+	Ref      string
+	At       time.Time
+	EUR      float64
+	BookedOn string
 	Usage
 }
 
@@ -451,11 +455,12 @@ type CallTotals struct {
 	ModeledEUR             float64
 }
 
-// ModelCalls are task taskID's model calls in the ledger, oldest first.
+// ModelCalls are task taskID's model calls in the ledger, oldest first:
+// its own, and those booked on another task's account for it (card).
 func ModelCalls(ctx context.Context, db *sql.DB, taskID string) ([]ModelCall, error) {
 	rows, err := db.QueryContext(ctx,
-		`SELECT ref, created_at, eur::float8, prompt_tokens, cached_tokens, output_tokens, body_bytes FROM ledger
-		 WHERE task_id = $1 AND kind = 'model' ORDER BY id`, taskID)
+		`SELECT ref, created_at, eur::float8, CASE WHEN task_id = $1 THEN '' ELSE task_id END, prompt_tokens, cached_tokens, output_tokens, body_bytes FROM ledger
+		 WHERE (task_id = $1 OR card = $1) AND kind = 'model' ORDER BY id`, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -463,7 +468,7 @@ func ModelCalls(ctx context.Context, db *sql.DB, taskID string) ([]ModelCall, er
 	var calls []ModelCall
 	for rows.Next() {
 		var c ModelCall
-		if err := rows.Scan(&c.Ref, &c.At, &c.EUR, &c.PromptTokens, &c.CachedTokens, &c.OutputTokens, &c.BodyBytes); err != nil {
+		if err := rows.Scan(&c.Ref, &c.At, &c.EUR, &c.BookedOn, &c.PromptTokens, &c.CachedTokens, &c.OutputTokens, &c.BodyBytes); err != nil {
 			return nil, err
 		}
 		calls = append(calls, c)

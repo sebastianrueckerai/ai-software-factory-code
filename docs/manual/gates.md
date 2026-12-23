@@ -730,7 +730,12 @@ session's statement carries no pace line. A conversation gets
 30m, and never past the session's end). An evidence call is cut where
 the answer would keep less than twice a third of the time left when the
 call starts, or twice the longest call so far when that is longer, held
-between 90 s and half the time cap, and the answer is asked next. Past either cap, the check-in has
+between 90 s and half the time cap, and the answer is asked next. Each call streams at the project agent's output limit of
+16384 tokens (`factoryd.OperatorTokens`), at the model's own reasoning
+depth; an evidence call that spends it fails nothing: the answer is asked
+next, the model told it used its whole output limit. The calls book on
+the project's chat task, each ledger row naming the card in `card`, so
+the card's read and its plan's account count them. Past either cap, the check-in has
 failed, which is the factory's own failure, not the card's work: a
 scheduled check-in continues, one at a session's start lets the session
 run unjudged, and the card's notice says so as it does of a refused one,
@@ -770,7 +775,8 @@ gate judged it. A card with no branch past its base gets the head the
 gates judged last. It
 has no `run`. Code builds its statement from the card's
 digest, facts, plan and earlier steps; it gets `limits.checkin_calls` calls
-and `limits.checkin_time`, its calls book on the project's chat task, and it
+and `limits.checkin_time`, its calls book on the project's chat task under
+the case and the card, and it
 answers through one forced tool call: one of the actions the action table
 offers rung 1, with a verdict and its evidence on every finding, or `hand_up`
 with the action it recommends. While the checks on the head of the card's

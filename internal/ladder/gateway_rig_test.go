@@ -56,6 +56,7 @@ func newGatewayFake(t *testing.T) *gatewayFake {
 		b, _ := io.ReadAll(r.Body)
 		var body struct {
 			Model      string          `json:"model"`
+			Stream     bool            `json:"stream"`
 			ToolChoice json.RawMessage `json:"tool_choice"`
 			Messages   []struct {
 				Role    string `json:"role"`
@@ -117,7 +118,7 @@ func newGatewayFake(t *testing.T) *gatewayFake {
 		if err := json.Unmarshal([]byte(rp.args), &m); err == nil {
 			args = m
 		}
-		fakemodel.Answer(w, false, n, rp.tool, args, rp.text)
+		fakemodel.Answer(w, body.Stream, n, rp.tool, args, rp.text)
 	}))
 	t.Cleanup(srv.Close)
 	g.URL = srv.URL

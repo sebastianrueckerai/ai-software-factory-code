@@ -38,8 +38,9 @@ type OperatorModel struct {
 // OperatorTimeout bounds one call, its stream included.
 var OperatorTimeout = worker.AnswerTime(OperatorTokens)
 
-// OperatorTokens is the answer's max_tokens, which the gateway may clamp
-// further to the task's headroom.
+// OperatorTokens is the answer's max_tokens of the project agent's calls
+// and of the check-in's, which the gateway may clamp further to the task's
+// headroom.
 const (
 	OperatorTokens = 16384
 	// windowTimeout bounds the window ask alone: a metadata GET, not a
@@ -56,8 +57,11 @@ type OperatorMessage struct {
 	ToolCalls  []OperatorCall `json:"tool_calls,omitempty"`
 	ToolCallID string         `json:"tool_call_id,omitempty"`
 	// Cut says an answer stopped at its max_tokens (finish_reason
-	// length); a request never carries it.
-	Cut bool `json:"-"`
+	// length), and Limit is the output limit the gateway gave the call
+	// (gateway.HeaderOutputLimit, 0 when unnamed); a request never
+	// carries them.
+	Cut   bool `json:"-"`
+	Limit int  `json:"-"`
 	// CostEUR is the call's own cost, the usage.cost of the stream's final
 	// chunk, 0 when the stream carried none; a request never carries it.
 	CostEUR float64 `json:"-"`
@@ -292,6 +296,7 @@ func (m *OperatorModel) callRaw(ctx context.Context, purpose, taskID, thread str
 	if thread != "" {
 		req.Header.Set(gateway.HeaderFactoryThread, thread)
 	}
+	setCard(ctx, req)
 	client := m.HTTP
 	if client == nil {
 		client = http.DefaultClient
@@ -309,6 +314,7 @@ func (m *OperatorModel) callRaw(ctx context.Context, purpose, taskID, thread str
 		return OperatorMessage{}, &StatusError{Code: res.StatusCode, Body: textutil.Truncate(string(bytes.TrimSpace(body)), 300)}
 	}
 	answer := OperatorMessage{Role: "assistant"}
+	answer.Limit, _ = strconv.Atoi(res.Header.Get(gateway.HeaderOutputLimit))
 	calls := map[int]*OperatorCall{}
 	sc := bufio.NewScanner(res.Body)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)

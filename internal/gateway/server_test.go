@@ -1850,9 +1850,10 @@ func TestProviderLimitHoldLocalRefusal(t *testing.T) {
 	}
 }
 
-// A factoryd call that names a case holds under it, so its ledger row carries the case; a
-// sandbox's call that names one holds under none.
-func TestAFactorydCallHoldsUnderTheCaseItNames(t *testing.T) {
+// A factoryd call that names a case and a card holds under them, so its
+// ledger row carries them; a sandbox's call that names them holds under
+// none, and a card the call's own task is no other card.
+func TestAFactorydCallHoldsUnderTheCaseAndTheCardItNames(t *testing.T) {
 	stub := newStubUpstream(t)
 	stub.setResp(stubResp{status: 200, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.01"}})
 	store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", Repository: "sf/code", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
@@ -1863,26 +1864,28 @@ func TestAFactorydCallHoldsUnderTheCaseItNames(t *testing.T) {
 		Prices: fakePrices{"small": testPrice, "big": testPrice},
 	})
 	h := s.Routes("test")
-	call := func(token, purpose, model string) {
+	call := func(token, purpose, model, card string) {
 		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody(model)))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer "+token)
 		r.Header.Set(gateway.HeaderFactoryTask, "42")
 		r.Header.Set(gateway.HeaderFactoryPurpose, purpose)
 		r.Header.Set(gateway.HeaderFactoryCase, "13310")
+		r.Header.Set(gateway.HeaderFactoryFor, card)
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, r)
 		if rr.Code != http.StatusOK {
 			t.Fatalf("the %s call = %d: %s", cmp.Or(purpose, "sandbox's"), rr.Code, rr.Body)
 		}
 	}
-	call(testFactorydToken, policy.PurposeCheckin, "big")
-	call("the-agents-jwt", "", "small")
-	var cases []int64
+	call(testFactorydToken, policy.PurposeCheckin, "big", "t-card")
+	call("the-agents-jwt", "", "small", "t-card")
+	call(testFactorydToken, policy.PurposeCheckin, "big", "42")
+	var got []string
 	for _, r := range store.reqs {
-		cases = append(cases, r.CaseID)
+		got = append(got, fmt.Sprintf("%d %q", r.CaseID, r.Card))
 	}
-	if !slices.Equal(cases, []int64{13310, 0}) {
-		t.Fatalf("the holds' cases = %v, want 13310 for factoryd's check-in and none for the sandbox's", cases)
+	if want := []string{`13310 "t-card"`, `0 ""`, `13310 ""`}; !slices.Equal(got, want) {
+		t.Fatalf("the holds = %q, want %q: the check-in's case and card, none of the sandbox's, no card of the call's own task", got, want)
 	}
 }

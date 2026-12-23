@@ -20,8 +20,8 @@ import (
 )
 
 // run is one run of a stage in a card's life (C10): when it started, how
-// long it took, what its model calls cost on a building or planning run,
-// and the notes that ended or marked it.
+// long it took, what its model calls on the card's own account cost on a
+// building or planning run, and the notes that ended or marked it.
 type run struct {
 	Kind    string // queued, planning, building, verifying, waiting on you
 	Class   string // the stage's hue class
@@ -240,7 +240,7 @@ func runsOf(t kernel.Task, events []kernel.Event, steps []map[string]any, calls 
 		runs[i].Minutes = int(math.Round(next.Sub(runs[i].Start).Minutes()))
 		if runs[i].Costs() {
 			for _, c := range calls {
-				if !c.At.Before(runs[i].Start) && c.At.Before(next) {
+				if c.BookedOn == "" && !c.At.Before(runs[i].Start) && c.At.Before(next) {
 					runs[i].EUR += c.EUR
 				}
 			}

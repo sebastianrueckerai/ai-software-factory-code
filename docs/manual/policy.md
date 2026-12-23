@@ -408,14 +408,23 @@ header, so a case step's cost (a check-in's at rung 1, the project
 agent's turn at rung 2) is the ledger's. A rung 1 check-in's calls name
 their case (`X-Factory-Case`, read behind factoryd's token alone), and
 their ledger rows carry it in `case_id`, 0 on every other row; its step
-keeps what it spent also when the case ended under its conversation. A turn's cost goes on the rung 2
+keeps what it spent also when the case ended under its conversation. A
+call factoryd makes for a card on another task's account, a check-in's on
+the project's chat task, names the card (`X-Factory-For`, read behind
+factoryd's token alone); its ledger row carries it in `card`, '' on
+every other row, and the chat's budget still pays it. A turn's cost goes on the rung 2
 steps of the cases it served, its own wake's and those of the wake rows it
 read, shared evenly; a wake queued behind it books its own turn's. A call with no cost whose caller left, or whose upstream answer
 ended before its end (a stream before its `[DONE]` line, a JSON answer
 short of its body), is priced from LiteLLM's spend log by the hold id the
 gateway tags it with: the rows' sum, nothing when the log shows none
 within 45 s, the hold when the log cannot be read. It is audited
-`client_canceled` or `upstream_stream_cut`. So the factory's own stops
+`client_canceled` or `upstream_stream_cut`. LiteLLM runs an unstreamed
+call on past its caller and logs it only at its end, often after the
+45 s, so a cut unstreamed call can book 0 though the provider bills it
+whole; a stream ends at its caller's cut and is logged at once. The
+check-in's calls stream for this, as the project agent's and the
+sessions' do. So the factory's own stops
 cut no call: a rung 1 check-in whose case ended while it ran, and a
 case's wake whose every case was withdrawn or answered by a human, let
 the call in flight end and make no call after it. A cut answer reaches its
