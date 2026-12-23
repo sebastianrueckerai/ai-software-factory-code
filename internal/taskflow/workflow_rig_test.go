@@ -93,14 +93,17 @@ type rig struct {
 	fundingCalls int
 
 	// stub answers a test sets
-	sessionResults    []activityio.SessionResult // RunSession's answers, the last repeating
-	funding           []activityio.Funding       // Funding's answers, the last repeating
-	rolloutResults    []cases.RolloutResult      // AwaitRollout's answers, the last repeating
-	admitResults      []activityio.ResumeSlot    // AdmitResume's answers, the last repeating
-	screenResults     []activityio.ScreenResult  // Screen's answers, the last repeating
-	policyErr         func() error               // GatePolicy's error, asked once per call
-	sessionUnanswered bool                       // SessionAnswered's read, false (answered) by default
-	checksResults     []activityio.ChecksResult  // WaitChecks's answers, the last repeating
+	sessionResults    []activityio.SessionResult   // RunSession's answers, the last repeating
+	funding           []activityio.Funding         // Funding's answers, the last repeating
+	rolloutResults    []cases.RolloutResult        // AwaitRollout's answers, the last repeating
+	admitResults      []activityio.ResumeSlot      // AdmitResume's answers, the last repeating
+	criteriaResults   []gateresults.CriteriaResult // GateCriteria's answers, the last repeating
+	carriedDue        []string                     // CarriedDue's answer
+	criteriaRuns      int
+	screenResults     []activityio.ScreenResult // Screen's answers, the last repeating
+	policyErr         func() error              // GatePolicy's error, asked once per call
+	sessionUnanswered bool                      // SessionAnswered's read, false (answered) by default
+	checksResults     []activityio.ChecksResult // WaitChecks's answers, the last repeating
 	branchHead        string
 }
 
@@ -194,8 +197,13 @@ func (h *rig) stubs() map[string]any {
 			return gateresults.ReproResult{}, nil
 		},
 		stepnames.ActivityGateCriteria: func(context.Context, string, int64, string, string) (gateresults.CriteriaResult, error) {
-			return gateresults.CriteriaResult{}, nil
+			h.criteriaRuns++
+			if len(h.criteriaResults) == 0 {
+				return gateresults.CriteriaResult{}, nil
+			}
+			return h.criteriaResults[min(h.criteriaRuns, len(h.criteriaResults))-1], nil
 		},
+		stepnames.ActivityCarriedDue: func(context.Context, string) ([]string, error) { return h.carriedDue, nil },
 		stepnames.ActivityHoldoutSettlement: func(context.Context, string, int64, int64, string, []gateresults.HoldoutGateResult) (gateresults.HoldoutSettlement, error) {
 			return gateresults.HoldoutSettlement{Settled: true}, nil
 		},

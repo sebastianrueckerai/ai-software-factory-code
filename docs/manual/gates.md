@@ -227,7 +227,13 @@ activities, each with a timeline step and a comment on the pull request:
    the card writes, the criterion's claim, inputs and expected numbers,
    and the run's output. That run writes no row, opens nothing and
    leaves no comment; a card with no test due skips the gate, named why
-   on the timeline. The integration card's gate judges every criterion
+   on the timeline. Two carriers can each pass their gates while the
+   other still has to merge, so the merge's turn, where a project merges
+   one pull request at a time, reads the tests due again (`CarriedDue`):
+   a test that came due since the card's gate ran, because another
+   carrier merged in between, runs in the turn on the head that holds
+   main, and a finding goes back to the agent instead of the merge (at
+   its cap it rides a new merge ask). The integration card's gate judges every criterion
    again on the assembled feature, where later cards' work may break a
    test. It runs once, before the approval
    request opens, on the head the request will name, and again when a

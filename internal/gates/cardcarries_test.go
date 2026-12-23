@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // This file runs over the criteria gate's rig (gateRigBase and its cluster).
@@ -153,5 +154,37 @@ func TestTheIntegrationCardsGateJudgesEveryCriterion(t *testing.T) {
 	rows := r.verdicts("t1")
 	if len(rows) != 2 || rows[0].Criterion != "boards_crud_routes" || rows[0].Verdict != "met" || rows[1].Criterion != "revision_conflict_routes" || rows[1].Verdict != "unmet" || rows[1].Evidence != line {
 		t.Fatalf("rows = %+v, want boards_crud_routes met and revision_conflict_routes unmet on %q", rows, line)
+	}
+}
+
+// The tests a card carries that are due are what the merge turn reads: in
+// a turn, merges are one at a time, so of two carriers that passed their
+// gates while each saw the other still to merge, the second to merge
+// finds the first merged and the shared criterion due. images carries
+// revision_conflict_routes: none is due while routes has still to merge,
+// and it is once routes merged. The gate's run names what it ran; the
+// integration card carries nothing it reads there.
+func TestTheMergeTurnReadsTheCarriedTestsDueNow(t *testing.T) {
+	due := func(r *gateRig) []string {
+		t.Helper()
+		ids, err := run[[]string](t, r.rig, stepnames.ActivityCarriedDue, r.task)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	if got := due(boardsRig(t, "images", "routes", "in-review", "")); len(got) != 0 {
+		t.Fatalf("due while routes still has to merge = %v, want none", got)
+	}
+	r := boardsRig(t, "images", "routes", "done", "m-routes")
+	if got := due(r); !reflect.DeepEqual(got, []string{"revision_conflict_routes"}) {
+		t.Fatalf("due once routes merged = %v, want [revision_conflict_routes]", got)
+	}
+	r.cluster.script(podRuns(proofLog(passCriterion(t, "revision_conflict_routes", "TestRevisionConflict"))))
+	if res, err := r.gate(); err != nil || len(res.Findings) != 0 || !reflect.DeepEqual(res.Carried, []string{"revision_conflict_routes"}) {
+		t.Fatalf("the gate = %+v, %v; want no finding and revision_conflict_routes carried", res, err)
+	}
+	if got := due(boardsRig(t, "integ", "routes", "done", "m-routes")); len(got) != 0 {
+		t.Fatalf("due on the integration card = %v, want none", got)
 	}
 }
