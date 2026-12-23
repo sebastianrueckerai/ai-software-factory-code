@@ -174,7 +174,7 @@ func (s *policyStore) PlanAccount(ctx context.Context, plan string, p plans.Plan
 			UNION ALL SELECT t.key, COALESCE(t.filed, st.started_at), st.cost_eur, st.cost_eur, 0, '', 0, 0
 				FROM case_steps st JOIN cases c ON c.id = st.case_id JOIN tree t ON t.id = c.task_id
 			UNION ALL SELECT t.key, COALESCE(t.filed, l.created_at), l.eur, 0, l.eur, '', 0, 0
-				FROM ledger l JOIN tree t ON t.id = l.card WHERE l.case_id = 0 AND split_part(l.ref, '/', 1) = $7
+				FROM ledger l JOIN tree t ON t.id = l.card WHERE l.card <> '' AND l.case_id = 0 AND split_part(l.ref, '/', 1) = $7
 			UNION ALL SELECT plan_key, min(created_at), 0, 0, 0, '', 1, CASE WHEN bool_or(status = 'done') THEN 1 ELSE 0 END
 				FROM tasks WHERE parent_task = $1 AND plan_key IS NOT NULL GROUP BY plan_key)
 		SELECT COALESCE(m.stage, w.stage) AS stage, GROUPING(COALESCE(m.stage, w.stage)) = 1,
