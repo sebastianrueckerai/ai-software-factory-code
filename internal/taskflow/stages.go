@@ -571,6 +571,7 @@ func (t *taskRun) approval(commit string, g gateresults.GateResults, review gate
 	if decided {
 		return v
 	}
+	t.carried = res.Carried
 	g.Criteria = res.Stand
 	if len(res.Findings) > 0 {
 		if v, stop := t.onFindings(criteriaStage, g, res.Findings, &capped, &card); stop {

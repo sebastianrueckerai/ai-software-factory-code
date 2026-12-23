@@ -404,6 +404,28 @@ func (t *taskRun) awaitApproval(commit string, g gateresults.GateResults, covere
 				continue
 			}
 		}
+		if signalled {
+			head, findings, v, stop := t.carriedAtTurn(commit)
+			if stop {
+				return v
+			}
+			commit = head
+			if len(findings) > 0 {
+				var capped, card []string
+				if v, stop := t.onFindings(criteriaStage, g, findings, &capped, &card); stop {
+					return v
+				}
+				if err := t.askAgain(commit, g, slices.Concat(capped, t.history, card)); err != nil {
+					return verdict{final: "failed", reason: "request approval: " + activityio.ErrMessage(err)}
+				}
+				approver = ""
+				t.approvalRequested = workflow.Now(t.ctx)
+				if t.waitsOutOfQueue() {
+					t.leaveForHuman(approvalWaitLeft)
+				}
+				continue
+			}
+		}
 		if t.humanWaitQueue < versionHumanWaitQueue {
 			// a run from before takes a turn at each approval
 			t.turnLost = signalled && t.waitsOutOfQueue()
@@ -606,6 +628,17 @@ func (t *taskRun) autoMerge(commit string, g gateresults.GateResults, rv gateres
 	if stop {
 		return v, true, ""
 	}
+	commit, findings, v, stop := t.carriedAtTurn(commit)
+	if stop {
+		return v, true, ""
+	}
+	if len(findings) > 0 {
+		var capped, card []string
+		if v, stop := t.onFindings(criteriaStage, g, findings, &capped, &card); stop {
+			return v, true, ""
+		}
+		return verdict{}, false, "the tests the card carries have findings at its merge: " + strings.Join(slices.Concat(capped, card), "; ")
+	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityAutoMergeNote, t.taskID, t.pr.Number, commit, g, rv).Get(t.ctx, nil); err != nil {
 		return verdict{}, false, "the auto merge's note failed: " + activityio.ErrMessage(err)
 	}
@@ -632,6 +665,40 @@ func (t *taskRun) autoMerge(commit string, g gateresults.GateResults, rv gateres
 		return verdict{}, false, "Forgejo refused the auto merge: " + res.Refusal
 	}
 	return verdict{}, false, "the auto merge failed: " + res.Failed
+}
+
+// carriedAtTurn takes the merge's turn for plan card's head commit
+// (holdTurn) and runs the criteria gate on the head the turn holds when a
+// test the card carries came due since its last gate ran (CarriedDue,
+// carried): another carrier of the criterion merged in between. In the
+// turn merges are one at a time, so of two carriers that each saw the
+// other still to merge at their gates, the second to merge runs the test
+// on a head that holds the first's work (versionCarriedAtTurn). head is
+// the head to merge; findings are the gate's; stop ends the wait with v.
+func (t *taskRun) carriedAtTurn(commit string) (head string, findings []string, v verdict, stop bool) {
+	if !t.keysCard() || workflow.GetVersion(t.ctx, "carried-at-turn", workflow.DefaultVersion, versionCarriedAtTurn) < versionCarriedAtTurn {
+		return commit, nil, verdict{}, false
+	}
+	if head, v, stop = t.holdTurn(commit); stop {
+		return commit, nil, v, true
+	}
+	var due []string
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityCarriedDue, t.taskID).Get(t.ctx, &due); err != nil {
+		return head, nil, verdict{final: "failed", reason: "read the tests the card carries: " + activityio.ErrMessage(err)}, true
+	}
+	if !slices.ContainsFunc(due, func(id string) bool { return !slices.Contains(t.carried, id) }) {
+		return head, nil, verdict{}, false
+	}
+	var res gateresults.CriteriaResult
+	v, decided, err := t.criteria(&res, head)
+	if err != nil {
+		return head, nil, verdict{final: "failed", reason: "criteria gate: " + activityio.ErrMessage(err)}, true
+	}
+	if decided {
+		return head, nil, v, true
+	}
+	t.carried = res.Carried
+	return head, res.Findings, verdict{}, false
 }
 
 // mergeArgs are Merge's arguments: the checked head, and met, the

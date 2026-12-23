@@ -362,7 +362,10 @@ func TestARefusedFieldOfTheReplanDoesNotStick(t *testing.T) {
 // A cut of a card whose branch holds work needs the card that lands it:
 // the hand-in without one is refused, the list says so, and a put of
 // that card with the cut card in from, carrying the tests the ended cards
-// carried, files.
+// carried, files. links_crud, which no card of the draft but the
+// integration card cites, is the integration card's to carry; stats
+// cites redirect_302 and lists no directory holding its suite, so no
+// card carries it.
 func TestACutsReplanNeedsTheCardThatLandsItsWork(t *testing.T) {
 	w := replanRecordWorld(t)
 	w.f.AddRepo(botUser+"/linkshort", map[string]string{"main.go": "package main\n"})
@@ -372,8 +375,7 @@ func TestACutsReplanNeedsTheCardThatLandsItsWork(t *testing.T) {
 		map[string]any{"origin": kernel.ReplanCut, "card": "t-links-api", "work": "the half", "revision": 1, "stops": []string{"t-links-api"}}); err != nil {
 		t.Fatal(err)
 	}
-	// links-api and redirects carried the two tests, and both ended
-	want := []string{criterionNotCarried("links_crud", "TestCreateLink", "internal/links"), criterionNotCarried("redirect_302", "TestRedirect", "internal/links"),
+	want := []string{criterionNotCarried("redirect_302", "TestRedirect", "internal/links"),
 		`the cut card #11 holds work on its branch: put the card that lands it with "from": "links-api"`}
 	res, err := w.stagesFile(stagesStepReplan, map[string]any{})
 	if err != nil || !slices.Equal(res.Findings, want) {
@@ -481,7 +483,7 @@ func TestAReplanJudgesWhatItLeavesUntouched(t *testing.T) {
 	if res := w.draft(policy.ToolPutCard, map[string]any{"key": "export", "summary": exportSummary}); len(res.Findings) > 0 {
 		t.Fatalf("the put: %q", res.Findings)
 	}
-	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies under proofs/, where the prover writes the extra promises' tests, which no card may list: ` +
+	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies in a proofs directory, where the prover writes the extra promises' tests, which no card may list: ` +
 		"name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there"
 	res, err := w.stagesFile(stagesStepReplan, map[string]any{})
 	if err != nil || !slices.Contains(res.Findings, found) || res.Revision != 0 {

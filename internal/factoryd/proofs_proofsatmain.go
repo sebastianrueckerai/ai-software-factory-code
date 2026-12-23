@@ -142,7 +142,7 @@ func (r *proofs) workAhead(ctx context.Context, t kernel.Task) (head string, err
 
 // runAt runs entries at head of ref in a sandbox of t's, torn down when
 // they end. An empty ref fetches head itself.
-func (r *proofs) runAt(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, head string, entries []harness.Proof) (map[string]harness.ProofRun, map[string]proofOutcome, error) {
+func (r *gates) runAt(ctx context.Context, t kernel.Task, repo kernel.Repo, ref, head string, entries []harness.Proof) (map[string]harness.ProofRun, map[string]proofOutcome, error) {
 	done, err := r.reproSandbox(ctx, &t, repo)
 	if err != nil {
 		return nil, nil, err

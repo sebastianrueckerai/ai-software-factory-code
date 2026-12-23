@@ -21,7 +21,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-// The criteria gate (the spec-intake concept, piece 4): on the plan's
+// The criteria gate (the spec-intake concept, piece 4): on any other plan
+// card, at the approval, it runs the tests of the criteria the card
+// carries as their last carrier and holds the merge on each that does not
+// pass (carriedGate). On the plan's
 // integration card and on a delta card, at the approval, it runs the
 // plan's invariant criteria, its test criteria's proofs and its hold-outs
 // against the head, writes each criterion's gate verdict row on the
@@ -534,7 +537,7 @@ func (r *gates) proofAtHead(ctx context.Context, repo kernel.Repo, commit, path 
 // once; success meets the criterion, failure or a timeout leaves it unmet
 // with the checks as findings, and pending leaves it no row and a card
 // line. A plan card that is neither the integration card
-// nor a delta card: not run, the timeline says why. A read of the proof
+// nor a delta card runs the tests it carries (carriedGate). A read of the proof
 // rows, or of an opened proof's file, that fails is the activity's error,
 // so it runs again. A plan that names no criteria names no proof: that is
 // a card line, for the human. While proofsPending asks, the gate runs
@@ -562,9 +565,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		return gateresults.CriteriaResult{}, err
 	}
 	if !CriteriaCard(p, t.PlanKey) {
-		const skipped = "not the plan's integration card or a delta card"
-		r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "skipped": skipped}))
-		return gateresults.CriteriaResult{Skipped: skipped}, nil
+		return r.carriedGate(ctx, t, repo, p, pr, commit)
 	}
 	home, err := IntegrationCard(ctx, r.store, t.Parent, p)
 	if err != nil {
@@ -639,12 +640,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		// a sandbox that cannot start is the start escalation, as a
 		// reproduction's is
 		cannotStart := func(err error) (gateresults.CriteriaResult, error) {
-			var f *sessionfacts.StartFailure
-			if !errors.As(err, &f) {
-				return gateresults.CriteriaResult{}, err
-			}
-			r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "start_failed": f.Text}))
-			return gateresults.CriteriaResult{Escalate: f.Escalation(sessionfacts.ThenCriteria)}, nil
+			return r.criteriaStartFailed(ctx, t, pr, commit, err)
 		}
 		done, err := r.reproSandbox(ctx, &t, repo)
 		if err != nil {
@@ -729,6 +725,129 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		r.timeline.RecordRow(ctx, t.ID, kernel.EventCriteriaJudged, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"pr": pr, "head": judged})
 	}
 	return gateresults.CriteriaResult{Findings: rep.findings, Card: rep.card, Stand: stand, Pending: rep.pending}, nil
+}
+
+// criteriaStartFailed is the gate's answer to err from its sandbox: a
+// sandbox that cannot start is the start escalation, as a reproduction's
+// is; any other error is the gate's.
+func (r *gates) criteriaStartFailed(ctx context.Context, t kernel.Task, pr int64, commit string, err error) (gateresults.CriteriaResult, error) {
+	var f *sessionfacts.StartFailure
+	if !errors.As(err, &f) {
+		return gateresults.CriteriaResult{}, err
+	}
+	r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "start_failed": f.Text}))
+	return gateresults.CriteriaResult{Escalate: f.Escalation(sessionfacts.ThenCriteria)}, nil
+}
+
+// carriedGate is the criteria gate on plan card t that is not its stage's
+// integration card: at commit it runs from the tree the test of each
+// criterion of p that t carries and no other carrier still has to merge
+// (dueTests), and each test that does not pass is a finding for the
+// card's session, with its claim and its run's output. It writes no
+// verdict row: the integration card's gate judges every criterion on the
+// assembled feature.
+func (r *gates) carriedGate(ctx context.Context, t kernel.Task, repo kernel.Repo, p plans.Plan, pr int64, commit string) (gateresults.CriteriaResult, error) {
+	runs, err := r.carriedRuns(ctx, t, p)
+	if err != nil {
+		return gateresults.CriteriaResult{}, err
+	}
+	if len(runs) == 0 {
+		const skipped = "the card carries no criterion's test that waits for it"
+		r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "skipped": skipped}))
+		return gateresults.CriteriaResult{Skipped: skipped}, nil
+	}
+	entries := make([]harness.Proof, 0, len(runs))
+	for _, c := range runs {
+		entries = append(entries, c.proof())
+	}
+	ref := ""
+	if pr != 0 {
+		ref = pullRef(pr)
+	}
+	ran, outcomes, err := r.runAt(ctx, t, repo, ref, commit, entries)
+	if err != nil {
+		return r.criteriaStartFailed(ctx, t, pr, commit, err)
+	}
+	var lines, findings, carried []string
+	for _, c := range runs {
+		carried = append(carried, c.id)
+		run := ran[c.id]
+		res := gateResult{outcome: outcomes[c.id], suite: run.Suite, declared: run.Declared}
+		line := criterionLine(c, res)
+		lines = append(lines, line)
+		if res.outcome.Outcome == gateresults.ProofPassed {
+			continue
+		}
+		finding := fmt.Sprintf("%s. This card carries the criterion: write its test %s in %s to the criterion's inputs and expected numbers and make it pass, "+
+			"or raise the question on the card when the criterion cannot hold.\n%s", line, c.name, c.suite, claimText(p, c))
+		if out := proofOutput(res.outcome, run.Output); out != "" {
+			finding += "\nIts output:\n" + gateresults.Fenced(out)
+		}
+		findings = append(findings, finding)
+	}
+	r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "carried": lines, "findings": findings}))
+	return gateresults.CriteriaResult{Findings: findings, Carried: carried}, nil
+}
+
+// carriedRuns are the runs of the tests plan card t of p carries that are
+// due now (dueTests), less those a stored proof or a held line answers.
+func (r *gates) carriedRuns(ctx context.Context, t kernel.Task, p plans.Plan) ([]criterionRun, error) {
+	cards, err := r.store.PlanCards(ctx, t.Parent)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.store.PlanProofs(ctx, t.Parent)
+	if err != nil {
+		return nil, err
+	}
+	due := dueTests(p, t.PlanKey, cards)
+	return slices.DeleteFunc(gateRuns(p, rows), func(c criterionRun) bool { return c.stored != nil || c.held != "" || !slices.Contains(due, c.id) }), nil
+}
+
+// CarriedDue are the ids of the criteria whose tests plan card taskID
+// carries and that are due now (carriedRuns), none for an integration or
+// a delta card or a card of no plan. The workflow reads it in the card's
+// merge turn, where merges are one at a time: a test that came due since
+// the card's criteria gate ran, as another carrier merged, runs before
+// the merge.
+func (r *gates) CarriedDue(ctx context.Context, taskID string) ([]string, error) {
+	t, _, err := r.Task(ctx, taskID)
+	if err != nil || !kernel.IsPlanCard(t) {
+		return nil, err
+	}
+	p, _, err := planOfStore(ctx, r.store, t.Parent, t.ID)
+	if err != nil || CriteriaCard(p, t.PlanKey) {
+		return nil, err
+	}
+	runs, err := r.carriedRuns(ctx, t, p)
+	var ids []string
+	for _, c := range runs {
+		ids = append(ids, c.id)
+	}
+	return ids, err
+}
+
+// dueTests are the ids of the kind test criteria of p that card key
+// carries and that no other carrier still has to merge, in plan order: a
+// carrier whose card, among the plan's cards, merged, or whose every card
+// ended. One not filed yet still has to.
+func dueTests(p plans.Plan, key string, cards []kernel.Task) []string {
+	i := slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == key })
+	if i < 0 {
+		return nil
+	}
+	pending := func(other string) bool {
+		mine := slices.DeleteFunc(slices.Clone(cards), func(k kernel.Task) bool { return k.PlanKey != other })
+		return other != key && !slices.ContainsFunc(mine, func(k kernel.Task) bool { return k.MergeCommit != "" }) &&
+			(len(mine) == 0 || slices.ContainsFunc(mine, func(k kernel.Task) bool { return !kernel.Final(k.Status) }))
+	}
+	var ids []string
+	for _, k := range p.Criteria {
+		if carries(p, p.Cards[i], k) && !slices.ContainsFunc(carriers(p, k), pending) {
+			ids = append(ids, k.ID)
+		}
+	}
+	return ids
 }
 
 // criteriaStand is how plan p's criteria stand on the rows of home, its

@@ -36,7 +36,7 @@ var stageWords = map[string]string{
 // flow whose gate it does not word.
 var gateWords = map[string]string{
 	"check-in": "the check-in gate closes a session's turn: its supervisor judges the session's own report over the card's facts",
-	"criteria": "the criteria gate runs the prover's tests on the integration card, blind, and its verdict alone opens or keeps them",
+	"criteria": "the criteria gate runs the tests a card carries on its head, and on the integration card every criterion's test and the prover's tests, blind, and its verdict alone opens or keeps them",
 }
 
 // findingWords words the stage findings' outcomes.
