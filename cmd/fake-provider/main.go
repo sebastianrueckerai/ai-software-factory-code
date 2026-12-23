@@ -209,6 +209,8 @@ func (s *server) decide(req *request, turn int, text string) (tool string, args 
 				return forced, cardEdit(req), "", nil
 			case proofJudgmentTool:
 				return forced, proofJudgment(req), "", nil
+			case fieldRepairTool:
+				return forced, fieldRepair(req), "", nil
 			}
 		}
 		args, err := s.canned(file)
@@ -325,6 +327,47 @@ func proofJudgment(req *request) map[string]any {
 		proofs = append(proofs, map[string]string{"proof": id, "judgment": "can_pass", "reason": scriptedJudgment})
 	}
 	return map[string]any{"proofs": proofs}
+}
+
+// fieldRepairTool is the field repair's one property, whose answer the fake
+// writes from the input's ask rather than from a canned file: a canned file
+// cannot carry the input's text or the cap its faults name.
+const fieldRepairTool = "text"
+
+// fieldRepairCap is a fault of form's characters line (prompts' checker,
+// the only fault a field of form carries) with the cap the text must come
+// under.
+var fieldRepairCap = regexp.MustCompile(`characters, at most (\d+)`)
+
+// fieldRepair is the field repair's answer to req, written from the input's
+// ask (factoryd's FieldRepairAsk, the user message): the field's text cut
+// at the smallest cap its faults name, so the check of its field's place
+// passes. The ask stays the first user message through the repair's rounds;
+// a fault no line names keeps the text, and the repair fails after its
+// tries as a model's would.
+func fieldRepair(req *request) map[string]any {
+	text, limit := "", 0
+	for _, m := range req.Messages {
+		var ask struct {
+			Text   string   `json:"text"`
+			Faults []string `json:"faults"`
+		}
+		if json.Unmarshal([]byte(m.text()), &ask) != nil || ask.Text == "" {
+			continue
+		}
+		text = ask.Text
+		for _, f := range ask.Faults {
+			if c := fieldRepairCap.FindStringSubmatch(f); c != nil {
+				if n, err := strconv.Atoi(c[1]); err == nil && (limit == 0 || n < limit) {
+					limit = n
+				}
+			}
+		}
+	}
+	if limit > 0 {
+		text = cut(text, limit)
+	}
+	return map[string]any{"text": text}
 }
 
 // cardEdit is the card editor's answer to req, written from the facts its
