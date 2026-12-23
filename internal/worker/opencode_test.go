@@ -417,7 +417,7 @@ func prompted(t *testing.T, dir string) []string {
 // its way on. A run whose last model step was cut is no success.
 func TestACutGetsTheMessageAgainOnlyAfterStoredWork(t *testing.T) {
 	const cards = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
-	const prover = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Write the next test file now, and call file_proofs once each test is written."
+	const prover = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Write the next test file now, and once every test file is written, call file_proofs."
 	for _, c := range []struct {
 		step, steps string
 		want        []string

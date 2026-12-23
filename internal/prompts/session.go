@@ -115,7 +115,7 @@ func CutWay(tools []string) string {
 	case len(writers) > 0:
 		return "store one item per call with " + textutil.AndList(writers)
 	case slices.Contains(tools, policy.ToolFileProofs):
-		return "write the next test file now, and call " + policy.ToolFileProofs + " once each test is written"
+		return "write the next test file now, and once every test file is written, call " + policy.ToolFileProofs
 	}
 	return ""
 }
