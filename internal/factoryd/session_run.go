@@ -236,6 +236,8 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			out.checkIn, stop, err = r.checkinBlock(ctx, t, s, ns, podName, workerStop, deadline, parentRecord)
 			done()
 			if err != nil {
+				// the session ran nothing before its brief: no agent time
+				running = time.Now()
 				return out, err
 			}
 			took := checkinTook(out.checkIn, s.checkinExtra)
