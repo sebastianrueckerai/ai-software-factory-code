@@ -39,7 +39,9 @@ const DeliveryRetention = 30 * 24 * time.Hour
 // the case signals no send delivered (ResendCaseSignals) and reconciles
 // every project's cases (ReconcileCases). A card of a running kind that
 // waits on a human with no live ask older than the repository's at_human
-// bound gets its ask back (HealParkedAsk) through runner. An open report
+// bound gets its ask back (HealParkedAsk) through runner, and one in review
+// at its approval whose merge request was withdrawn with none after it is
+// asked again (HealWithdrawnAsk). An open report
 // task whose card is gone is ended (endOrphanReport).
 func HealPass(ctx context.Context, store factoryd.Store, wf factoryd.Workflows, in *Intake, completion *factoryd.Completion, completed func(ctx context.Context, taskID string) (bool, error), runner *factoryd.Runner) {
 	// first, so an answer's own signal reaches its run before the comments
@@ -125,6 +127,9 @@ func HealPass(ctx context.Context, store factoryd.Store, wf factoryd.Workflows, 
 				if err := in.Resync(ctx, t); err != nil {
 					log.Printf("heal pass: resync task %s: %s", t.ID, factoryd.MaskedErr(err))
 				}
+			}
+			if status == "in-review" {
+				factoryd.HealWithdrawnAsk(ctx, store, wf, t)
 			}
 			if status == "waiting-human" {
 				factoryd.HealParkedAsk(ctx, store, runner, in.Policy, t)

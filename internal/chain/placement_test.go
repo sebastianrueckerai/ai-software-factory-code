@@ -264,3 +264,144 @@ func TestTheOldestWaitingJobGetsTheRoom(t *testing.T) {
 		}
 	})
 }
+
+// putPod stores pod path, Running on nodeName, with spec's containers.
+func (r *ciRig) putPod(path, nodeName, containers string) {
+	r.api.Put(path, `{"spec":{"nodeName":"`+nodeName+`",`+containers+`},"status":{"phase":"Running"}}`)
+}
+
+func memory(q string) string { return `{"resources":{"requests":{"memory":"` + q + `"}}}` }
+
+func sidecarMemory(q string) string {
+	return `{"restartPolicy":"Always","resources":{"requests":{"memory":"` + q + `"}}}`
+}
+
+// The double booking measured on the live factory. sf-1 and sf-2 hold
+// 18770320Ki of memory, 18330.39Mi. On sf-1 the Forgejo runner's pod (64Mi
+// beside its sidecars of 7Gi and 384Mi), the database's (768Mi beside its
+// sidecar of 64Mi) and the other platform pods request 7616Mi, 832Mi and
+// 4954Mi as the scheduler counts them, which leaves 4928.39Mi; sf-2's
+// platform pods request 13402Mi and a batch pod 1Gi, which leaves
+// 3904.39Mi. Job 1, a check of 4400Mi, goes to sf-1, and 528.39Mi stay.
+// The batch pod ends, so at the next poll job 2, another check, goes to
+// sf-2, the only node with 4400Mi, and 528.39Mi stay there too: job 3, a
+// job-env-audit of 1Gi, fits no node and stays queued. Counted without the
+// sidecars, sf-1 kept 1040.39Mi, and job 3's pod went there to stay Pending.
+func TestAPollPlacesNoJobOnANodeItsSidecarsFill(t *testing.T) {
+	r := newCIRig(t)
+	r.api.Delete("/api/v1/nodes/n1")
+	for _, n := range []string{"sf-1", "sf-2"} {
+		r.node(n, "136962439280", "7950m", "18770320Ki", "[]")
+	}
+	r.putPod("/api/v1/namespaces/forgejo/pods/forgejo-runner", "sf-1",
+		`"initContainers":[`+memory("64Mi")+`,`+sidecarMemory("7Gi")+`,`+sidecarMemory("384Mi")+`],"containers":[`+memory("64Mi")+`]`)
+	r.putPod("/api/v1/namespaces/platform/pods/sf-cluster-3", "sf-1",
+		`"initContainers":[`+memory("768Mi")+`,`+sidecarMemory("64Mi")+`],"containers":[`+memory("768Mi")+`]`)
+	r.putPod("/api/v1/namespaces/platform/pods/rest-1", "sf-1", `"containers":[`+memory("4954Mi")+`]`)
+	r.putPod("/api/v1/namespaces/platform/pods/rest-2", "sf-2", `"containers":[`+memory("13402Mi")+`]`)
+	r.putPod("/api/v1/namespaces/platform/pods/batch", "sf-2", `"containers":[`+memory("1Gi")+`]`)
+	r.setRepos(codeCIRepo(0, &policy.CIConfig{Jobs: map[string]policy.CIJob{"check": {Memory: "4400Mi", CPU: "2"}}}))
+	r.job(1, "check", "pr-untrusted")
+	r.run(func() {
+		if got := r.pinned(1); got != "sf-1" {
+			t.Fatalf("job 1 pinned to %q, want sf-1", got)
+		}
+		r.api.Delete("/api/v1/namespaces/platform/pods/batch")
+		r.job(2, "check", "pr-untrusted")
+		r.job(3, "job-env-audit", "pr-untrusted")
+		r.poll()
+		if got := r.pinned(2); got != "sf-2" {
+			t.Fatalf("job 2 pinned to %q, want sf-2", got)
+		}
+		if r.namespace(3) != nil {
+			t.Fatalf("job 3 pinned to %q, where 528.39Mi are free", r.pinned(3))
+		}
+		if !strings.Contains(r.logs.String(), "ci spawner: job 3 (pr-untrusted, job-env-audit) stays queued: no node has 1Gi of memory free") {
+			t.Fatalf("no shortfall logged for job 3:\n%s", r.logs)
+		}
+	})
+}
+
+// A pod the next poll's read does not hold yet keeps the room promised to
+// it: n1 and n2 have room for one heavy job each, job 1 goes to n1, and
+// when the next poll's read of the pods lists no pod, job 2 goes to n2.
+func TestAPromiseOutlastsThePollUntilAReadHoldsItsPod(t *testing.T) {
+	r := newCIRig(t)
+	r.node("n1", "80Gi", "8", "8Gi", "[]")
+	r.node("n2", "80Gi", "8", "8Gi", "[]")
+	r.setRepos(codeCIRepo(0, codeSizes))
+	r.job(1, "test", "pr-untrusted")
+	r.run(func() {
+		if got := r.pinned(1); got != "n1" {
+			t.Fatalf("job 1 pinned to %q, want n1", got)
+		}
+		r.kubeOut.add("GET", "/api/v1/pods", 200, `{"items":[]}`, 1)
+		r.job(2, "test", "pr-untrusted")
+		r.poll()
+		if got := r.pinned(2); got != "n2" {
+			t.Fatalf("job 2 pinned to %q, want n2", got)
+		}
+	})
+}
+
+// A pinned pod the scheduler refuses room on its node is placed again. Job
+// 1 goes to n1, which has 9Gi to n2's 8Gi, and a pod of 4Gi the spawner
+// did not see takes n1's room before the runner's pod is bound: the pod
+// stays Pending, Unschedulable for want of memory, from 00:00:30. The poll
+// at 00:01:00 finds it refused for 30 seconds, tears its namespace down and
+// takes room again: n1 has 5Gi beside the new pod, n2 8Gi, so the job goes
+// to n2. Its first pod counts as no failed start and raises no cause.
+func TestAPinnedPodTheSchedulerRefusesRoomIsPlacedAgain(t *testing.T) {
+	r := newCIRig(t)
+	var x raises
+	x.hook(r)
+	r.node("n1", "80Gi", "8", "9Gi", "[]")
+	r.node("n2", "80Gi", "8", "8Gi", "[]")
+	r.setRepos(codeCIRepo(0, codeSizes))
+	r.job(1, "test", "pr-untrusted")
+	r.run(func() {
+		if got := r.pinned(1); got != "n1" {
+			t.Fatalf("job 1 pinned to %q, want n1", got)
+		}
+		r.putPod("/api/v1/namespaces/other/pods/db", "n1", `"containers":[`+memory("4Gi")+`]`)
+		r.setPod(1, `{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable",`+
+			`"message":"0/2 nodes are available: 1 Insufficient memory, 1 node(s) didn't satisfy plugin(s) [NodeAffinity].","lastTransitionTime":"2000-01-01T00:00:30Z"}]}`)
+		r.poll()
+		if got := r.pinned(1); got != "n2" {
+			t.Fatalf("job 1 pinned to %q after the refusal, want n2:\n%s", got, r.logs)
+		}
+		if got := r.registered(); len(got) != 2 {
+			t.Fatalf("runners registered %v, want job 1's twice", got)
+		}
+		if !strings.Contains(r.logs.String(), "ci spawner: factory-agents-ci-1: the scheduler refuses the runner pod of job 1 room on its node (Unschedulable: 0/2 nodes are available: 1 Insufficient memory") {
+			t.Fatalf("the refusal is not logged:\n%s", r.logs)
+		}
+		if h := x.last().holds; len(h) != 0 {
+			t.Fatalf("causes raised: %+v", h)
+		}
+	})
+}
+
+// A refusal the read cannot explain: the scheduler refuses job 1's pod on
+// n1 for memory though no pod there takes it, as a request the read does
+// not count would. Read alone, n1 keeps 9Gi to n2's 8Gi, so the job would
+// go back to n1 and be refused again; the refusal holds n1 short of the
+// pod's 4500Mi, and the job goes to n2.
+func TestARunnerPodRefusedOnANodeTheReadGaveRoomGoesElsewhere(t *testing.T) {
+	r := newCIRig(t)
+	r.node("n1", "80Gi", "8", "9Gi", "[]")
+	r.node("n2", "80Gi", "8", "8Gi", "[]")
+	r.setRepos(codeCIRepo(0, codeSizes))
+	r.job(1, "test", "pr-untrusted")
+	r.run(func() {
+		if got := r.pinned(1); got != "n1" {
+			t.Fatalf("job 1 pinned to %q, want n1", got)
+		}
+		r.setPod(1, `{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable",`+
+			`"message":"0/2 nodes are available: 1 Insufficient memory, 1 node(s) didn't satisfy plugin(s) [NodeAffinity].","lastTransitionTime":"2000-01-01T00:00:30Z"}]}`)
+		r.poll()
+		if got := r.pinned(1); got != "n2" {
+			t.Fatalf("job 1 pinned to %q after the refusal, want n2:\n%s", got, r.logs)
+		}
+	})
+}

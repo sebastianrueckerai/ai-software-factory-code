@@ -369,7 +369,17 @@ activities, each with a timeline step and a comment on the pull request:
    has one pending merge request; a new attempt, a moved head or a
    newer request marks it `superseded` (not `denied`: nobody refused it),
    and the task's end denies its pending requests of both kinds (a
-   resource request survives a new attempt). The request's case opens at
+   resource request survives a new attempt). The pull request's
+   synchronize webhook supersedes the request only when the new head is
+   not the request's `head_sha`: the merge queue's sync asks on the head
+   it made before its push reaches the webhook, and that request stands
+   (the `merge_moved_head` row then carries no `note`). A card in review
+   at its approval whose newest merge request is superseded, with none
+   after it, gets `ask_again` from every heal pass, once a minute: its
+   approval wait reads the branch's head, takes a head past the
+   request's through its checks (and through every gate when its change
+   set differs) and asks on it once they are green, and asks again on
+   the same head otherwise, with no human act. The request's case opens at
    rung 0 and climbs as a stop's does, rung 1 skipped: on the merge rule
    `auto` rung 2 approves or denies the merge, but approves one head once
    and no class the policy keeps a human on (a migration, the runner
@@ -635,9 +645,11 @@ the direct track's `tracks.direct.line_bound` plus the lines of its
 opened proofs, is a planning figure: the track step and the planner cut
 by it, and the session's brief states it in its facts line: "This card's
 line bound: at most N changed lines, added plus deleted, tests
-included." The size
+included, lock files left out." The size
 of a card's change is decided once, at the merge gate, on the final
-diff: over `risk.large_lines` it is class large and goes to the merge
+diff, its lock files left out (`policy.LockFile`: `go.sum`,
+`package-lock.json`, `pnpm-lock.yaml` and the other package managers'
+lock files, whose paths still count for the risk class): over `risk.large_lines` it is class large and goes to the merge
 approval. The merge gate's `gate_head` reading records the final lines
 against the bound.
 The check-in trips at every `check_in` of the task's agent
@@ -667,8 +679,10 @@ verdicts, as a refused one does: the session runs on the findings as the
 gates raised them, its record names the cap or the unreadable answer, and
 no case opens. The check-in's
 record keeps a stop's failure and steps. The wall
-clock, the cheap cap, a loop (three nudges) and the agent's own asks
-decide in code. Every other trip asks the check-in, the class's
+clock, the cheap cap (a start-rung session's first attempt climbs in
+place when it has not pushed after 8 minutes, the time its commands of
+the project's check classes ran, ended or still running, left out), a
+loop (three nudges) and the agent's own asks decide in code. Every other trip asks the check-in, the class's
 `checkin_model` (purpose `checkin`) with read tools on the live
 workspace. It reads the trip, the guidance already delivered, the gates
 and the transcript's tail, and answers `continue` (the detector resets;
@@ -1160,7 +1174,7 @@ an agent builds files on the direct track; a card whose directories all
 lie under a workflow directory files as a human's card. The cards and the
 replan sessions' facts line states the direct track's line bound: "The
 direct track's line bound: at most N changed lines, added plus deleted,
-tests included. Each card you file is held to this bound." Each planner
+tests included, lock files left out. Each card you file is held to this bound." Each planner
 session, a replan's and a later round's too, clones
 the repository at main's head, the merged cards of its plan included; the
 plan's base commit stays the one it was filed at. Each planner session

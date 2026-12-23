@@ -46,10 +46,9 @@ func TestASessionPushesItsWorkInItsOwnSandbox(t *testing.T) {
 	if env["REPO_SHA"] != "abc123" || env["MODEL"] != "factory/small" {
 		t.Fatalf("pod env = %v, want the base SHA and the cheap model", env)
 	}
-	// the coder class lists small, but the coding profile names no
-	// compaction class: the session compacts on its own model
-	if env["COMPACTION_MODEL"] != "" {
-		t.Fatalf("COMPACTION_MODEL %q, want none for a coding session", env["COMPACTION_MODEL"])
+	// the coding profile names small and the coder class lists it
+	if env["COMPACTION_MODEL"] != "factory/small" {
+		t.Fatalf("COMPACTION_MODEL %q, want factory/small", env["COMPACTION_MODEL"])
 	}
 	if env["PUSH_URL"] != gitBase+"/"+fork+".git" {
 		t.Fatalf("pod env = %v, want the push to the fork", env)

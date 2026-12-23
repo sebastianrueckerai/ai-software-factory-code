@@ -291,17 +291,10 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string) error {
 
 type roomWaitedKey struct{}
 
-// PodNeedOf is what the first container of pod requests.
+// PodNeedOf is what pod requests, as the node read counts it
+// (kube.SpecNeed); a quantity that does not parse counts as none.
 func PodNeedOf(pod map[string]any) kube.PodNeed {
-	c := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
-	requests := c["resources"].(map[string]any)["requests"].(map[string]any)
-	storage, _ := requests["ephemeral-storage"].(string)
-	cpu, _ := requests["cpu"].(string)
-	mem, _ := requests["memory"].(string)
-	var need kube.PodNeed
-	need.Storage, _ = kube.ParseBytes(storage)
-	need.CPU, _ = kube.ParseMilli(cpu)
-	need.Memory, _ = kube.ParseBytes(mem)
+	need, _ := kube.SpecNeed(pod["spec"].(map[string]any))
 	return need
 }
 
@@ -312,7 +305,8 @@ func (r *session) takeRoom(ctx context.Context, t kernel.Task, s *sessionSpec, w
 	if r.Placer == nil {
 		return func() {}, nil
 	}
-	s.node, release, err = r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, PodNeedOf(r.workerPodSpec(t, *s)), "session "+s.id, workerStop)
+	s.need = PodNeedOf(r.workerPodSpec(t, *s))
+	s.node, release, err = r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, s.need, "session "+s.id, workerStop)
 	return release, err
 }
 

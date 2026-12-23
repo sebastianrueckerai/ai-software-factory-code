@@ -124,3 +124,65 @@ func TestAPushAfterTheCheapTurnAsksAgainOnThePushedHeadsOwnChecks(t *testing.T) 
 		t.Fatalf("merges = %v, want %v", merged, want)
 	}
 }
+
+// askAgainRig is the cheap turn of TestTheCheapTurnsApprovalNamesTheHeadWhoseChecksHold with the
+// branch at head: the approval requests and the merges it records, each merge merged.
+func askAgainRig(t *testing.T, head string) (h *rig, asked *[]gateresults.ApprovalInput, merged *[]string) {
+	asked, merged = &[]gateresults.ApprovalInput{}, &[]string{}
+	h = newRig(t, func(h *rig) { h.taskCfg = queueConfig(); h.branchHead = head })
+	h.env.OnActivity(stepnames.ActivityChangeSet, mock.Anything, "t1", mock.Anything).Return("the card's change", nil)
+	h.env.OnActivity(stepnames.ActivitySyncWithMain, mock.Anything, "t1", mock.Anything, mock.Anything).Return(func(_ context.Context, _ string, _ int64, from string) (activityio.SyncResult, error) {
+		if from == "c1" {
+			return activityio.SyncResult{To: "synced"}, nil
+		}
+		return activityio.SyncResult{To: from}, nil
+	})
+	h.env.OnActivity(stepnames.ActivityRequestApproval, mock.Anything, "t1", mock.Anything).Return(func(_ context.Context, _ string, in gateresults.ApprovalInput) error {
+		*asked = append(*asked, in)
+		return nil
+	})
+	h.env.OnActivity(stepnames.ActivityMerge, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+		func(_ context.Context, _ string, _ int64, commit, _, checked string, _ []string) (gateresults.MergeResult, error) {
+			*merged = append(*merged, commit+" on the checks of "+checked)
+			return gateresults.MergeResult{Merged: true}, nil
+		})
+	return h, asked, merged
+}
+
+// A push past the synced head withdrew the request on synced: the heal pass's ask_again takes
+// the pushed head through its own checks to a request of its own, with no human act between,
+// and the approval of that request merges the pushed head.
+func TestAnAskAgainAfterAPushAsksOnThePushedHeadOnceItsChecksAreGreen(t *testing.T) {
+	h, asked, merged := askAgainRig(t, "pushed")
+	h.signalAfter(2*time.Hour, stepnames.SignalAskAgain, activityio.TaskSignal{Author: "factoryd"})
+	h.signalAfter(4*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done", final)
+	}
+	if len(*asked) != 2 || (*asked)[0].Commit != "synced" || (*asked)[0].CheckedHead != "c1" || (*asked)[1].Commit != "pushed" || (*asked)[1].CheckedHead != "" {
+		t.Fatalf("the approval requests = %+v, want synced naming c1, then pushed naming none", *asked)
+	}
+	if !slices.Contains(h.checksRead, "pushed") {
+		t.Fatalf("checks read on %v, want the pushed head's own", h.checksRead)
+	}
+	if want := []string{"pushed on the checks of "}; !slices.Equal(*merged, want) {
+		t.Fatalf("merges = %v, want %v", *merged, want)
+	}
+}
+
+// A request withdrawn on the head it names, with the branch still there, is asked again on that
+// head and on the checks that hold for it.
+func TestAnAskAgainOnTheRequestsOwnHeadAsksAgainOnIt(t *testing.T) {
+	h, asked, merged := askAgainRig(t, "synced")
+	h.signalAfter(2*time.Hour, stepnames.SignalAskAgain, activityio.TaskSignal{Author: "factoryd"})
+	h.signalAfter(4*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done", final)
+	}
+	if len(*asked) != 2 || (*asked)[0].Commit != "synced" || (*asked)[0].CheckedHead != "c1" || (*asked)[1].Commit != "synced" || (*asked)[1].CheckedHead != "c1" {
+		t.Fatalf("the approval requests = %+v, want synced naming c1 twice", *asked)
+	}
+	if want := []string{"synced on the checks of c1"}; !slices.Equal(*merged, want) {
+		t.Fatalf("merges = %v, want %v", *merged, want)
+	}
+}

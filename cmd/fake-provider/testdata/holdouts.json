@@ -1,0 +1,10 @@
+{
+  "holdouts": [
+    {
+      "id": "load_file_no_empty_line",
+      "claim": "The load file holds no empty line.",
+      "inputs": "load.txt at the repository's root once the plan's cards merged",
+      "expected": "0 empty lines"
+    }
+  ]
+}

@@ -20,6 +20,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -101,21 +102,16 @@ func (w *wipServe) serve(mux *http.ServeMux, authorized func(http.ResponseWriter
 			rw.WriteHeader(http.StatusNoContent)
 			return
 		}
-		fi, err := os.Stat(bundle)
+		defer bundle.Close() // #nosec G307 -- the body is done with; a read file's close failure is not worth an answer
+		fi, err := bundle.Stat()
 		if err != nil || fi.Size() > wipBundleCap {
 			http.Error(rw, "the work tree's bundle is over the answer's bound", http.StatusInternalServerError)
 			return
 		}
-		f, err := os.Open(bundle) // #nosec G304 -- a path this file built itself, inside the staging repo it made
-		if err != nil {
-			http.Error(rw, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		defer f.Close() // #nosec G307 -- the body is done with; a read file's close failure is not worth an answer
 		rw.Header().Set(wipCommitHeader, commit)
 		rw.Header().Set("Content-Type", "application/x-git-bundle")
 		rw.Header().Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
-		_, _ = io.Copy(rw, f)
+		_, _ = io.Copy(rw, bundle)
 	})
 }
 
@@ -128,10 +124,10 @@ var errHeldBack = errors.New("the agent's HEAD is no commit past the start on it
 // its look and then removes the repo — must not run before the answer's
 // body is written. commit is empty, with no bundle, when the tree is the
 // start's. onCommit holds back a HEAD that is no commit to keep.
-func (w *wipServe) stage(onCommit bool) (commit, bundle string, done func(), err error) {
+func (w *wipServe) stage(onCommit bool) (commit string, bundle *os.File, done func(), err error) {
 	own, err := os.MkdirTemp(filepath.Dir(w.repoDir), ".wip-")
 	if err != nil {
-		return "", "", nil, err
+		return "", nil, nil, err
 	}
 	done = func() {
 		if w.probe != nil {
@@ -139,68 +135,120 @@ func (w *wipServe) stage(onCommit bool) (commit, bundle string, done func(), err
 		}
 		os.RemoveAll(own) // #nosec G104 -- the staging repo is done with; a removal that fails leaves a temp dir
 	}
-	git := func(env []string, args ...string) (string, error) {
+	if commit, err = w.commit(own, onCommit); err != nil || commit == "" {
+		return "", nil, done, err
+	}
+	git := w.git(own)
+	// the staged tree is not reachable from the agent's HEAD, so the
+	// bundle's tip is the WIP commit itself: the objects the answer ships
+	// are the base's lack, not the agent's history
+	if _, err := git(nil, "update-ref", "refs/heads/wip", commit); err != nil {
+		return "", nil, done, err
+	}
+	path := filepath.Join(own, "wip.bundle")
+	if _, err := git(nil, "bundle", "create", "-q", path, w.base+"..refs/heads/wip"); err != nil {
+		return "", nil, done, err
+	}
+	if bundle, err = os.Open(path); err != nil { // #nosec G304 -- a path this file built itself, inside the staging repo it made
+		return "", nil, done, err
+	}
+	return commit, bundle, done, nil
+}
+
+// handIn is the refusal of the agent's hand-in, "" when there is none or
+// the work could not be staged: the sync with main refuses the work, or
+// the work, committed as an interim push commits it, does not merge into
+// main at the session's start, which the merge queue would send back.
+func (w *wipServe) handIn(ctx context.Context) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	own, err := os.MkdirTemp(filepath.Dir(w.repoDir), ".wip-")
+	if err != nil {
+		w.log("hand-in: %v", err)
+		return ""
+	}
+	defer os.RemoveAll(own) // #nosec G104 -- the staging repo is done with; a removal that fails leaves a temp dir
+	commit, err := w.commit(own, false)
+	switch {
+	case errors.Is(err, worker.ErrPushRefused):
+		return "The end push will refuse your work: " + err.Error()
+	case err != nil:
+		w.log("hand-in: %v", err)
+		return ""
+	case commit == "":
+		return ""
+	}
+	out, _, err := w.e.runGitCapped(ctx, own, nil, maxGitOutput, "merge-tree", "--write-tree", "--name-only", "--no-messages", "refs/heads/main", commit)
+	if exit := (*exec.ExitError)(nil); !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		if err != nil {
+			w.log("hand-in: %v", err)
+		}
+		return ""
+	}
+	_, files, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	return "Your work does not merge into main: it conflicts with main in " + strings.Join(strings.Split(files, "\n"), ", ") +
+		", and the merge queue would send it back. " + worker.MergeMainAction
+}
+
+// git runs the worker's git in the staging repo own.
+func (w *wipServe) git(own string) func(env []string, args ...string) (string, error) {
+	return func(env []string, args ...string) (string, error) {
 		if w.probeEnv != nil {
 			w.probeEnv(strings.Join(append(gitEnv(w.e.gitTrace), env...), "\n"))
 		}
 		return w.e.runGit(own, env, args...)
 	}
+}
+
+// commit stages the agent's work as one WIP commit of the worker's own in
+// the empty staging directory own, whose repo also holds main at the
+// session's start as refs/heads/main. commit is empty when the tree is the
+// start's. onCommit holds back a HEAD that is no commit to keep.
+func (w *wipServe) commit(own string, onCommit bool) (string, error) {
+	git := w.git(own)
 	if _, err := git(nil, "init", "-q"); err != nil {
-		return "", "", done, err
+		return "", err
 	}
 	// the adapter writes brief.json into the work tree; it must never be committed
 	if err := os.WriteFile(filepath.Join(own, ".git", "info", "exclude"), []byte("/brief.json\n"), 0o600); err != nil {
-		return "", "", done, err
+		return "", err
 	}
 	if _, err := git(nil, "fetch", "-q", "--no-tags", uploadPack, w.repoDir,
 		"+HEAD:refs/heads/agent", "+"+w.base+":refs/heads/start", "+"+w.mainHead+":refs/heads/main"); err != nil {
-		return "", "", done, err
+		return "", err
 	}
 	agent, err := git(nil, "rev-parse", "refs/heads/agent")
 	if err != nil {
-		return "", "", done, err
+		return "", err
 	}
 	// a held-back ask pays for no staging
 	if onCommit && !keptHead(func(args ...string) (string, error) { return git(nil, args...) }, w.repoDir, w.e.branch, w.base, agent) {
-		return "", "", done, errHeldBack
+		return "", errHeldBack
 	}
 	env := []string{"GIT_DIR=" + filepath.Join(own, ".git"), "GIT_WORK_TREE=" + w.repoDir}
 	for _, args := range [][]string{{"read-tree", "refs/heads/agent"}, {"add", "-A"}} {
 		if _, err := git(env, args...); err != nil {
-			return "", "", done, err
+			return "", err
 		}
 	}
 	if err := dropScratchReproTests(own, env, w.e); err != nil {
-		return "", "", done, err
+		return "", err
 	}
 	tree, err := git(env, "write-tree")
 	if err != nil {
-		return "", "", done, err
+		return "", err
 	}
 	bases := worker.ReadMainBases(pushRulesGit{context.Background(), w.e}, own, w.base, w.mainHead, agent)
 	if tree, err = worker.SyncOnMain(pushRulesGit{context.Background(), w.e}, own, bases, w.base, agent, tree); err != nil {
-		return "", "", done, err
+		return "", err
 	}
 	startTree, err := git(nil, "rev-parse", w.base+"^{tree}")
 	if err != nil {
-		return "", "", done, err
+		return "", err
 	}
 	if tree == startTree {
-		return "", "", done, nil
+		return "", nil
 	}
 	parents, _ := sessionParents(w.e, own, w.base, bases)
-	if commit, err = git(botIdentity, append(append([]string{"commit-tree", tree}, parents...), "-m", commitMessage(w.e))...); err != nil {
-		return "", "", done, err
-	}
-	// the staged tree is not reachable from the agent's HEAD, so the
-	// bundle's tip is the WIP commit itself: the objects the answer ships
-	// are the base's lack, not the agent's history
-	if _, err := git(nil, "update-ref", "refs/heads/wip", commit); err != nil {
-		return "", "", done, err
-	}
-	bundle = filepath.Join(own, "wip.bundle")
-	if _, err := git(nil, "bundle", "create", "-q", bundle, w.base+"..refs/heads/wip"); err != nil {
-		return "", "", done, err
-	}
-	return commit, bundle, done, nil
+	return git(botIdentity, append(append([]string{"commit-tree", tree}, parents...), "-m", commitMessage(w.e))...)
 }

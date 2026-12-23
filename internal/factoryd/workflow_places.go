@@ -79,7 +79,19 @@ type Placer struct {
 
 	mu       sync.Mutex
 	promised map[string]*promise // by pod, namespace/name
+	refused  map[string]refusal  // by node (Refused)
 }
+
+// refusal is the room the scheduler refused on a node at at: the node had
+// less of each resource short names free than short holds.
+type refusal struct {
+	short kube.PodNeed
+	at    time.Time
+}
+
+// refusedHold is how long a refusal of the scheduler stands as a read of
+// its node, as long as a pod may wait to start.
+const refusedHold = podStartWait
 
 // RoomWait is a pod that waits for room since Since and requests Need.
 type RoomWait struct {
@@ -207,6 +219,24 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 			room.running[ns] = true
 		}
 	}
+	for node, f := range r.refused {
+		i := slices.Index(room.names, node)
+		switch {
+		case now.Sub(f.at) >= refusedHold:
+			delete(r.refused, node)
+		case i >= 0:
+			free := &room.free[i]
+			if f.short.Storage > 0 {
+				free.Storage = min(free.Storage, f.short.Storage-1)
+			}
+			if f.short.CPU > 0 {
+				free.CPU = min(free.CPU, f.short.CPU-1)
+			}
+			if f.short.Memory > 0 {
+				free.Memory = min(free.Memory, f.short.Memory-1)
+			}
+		}
+	}
 	// a pod that fits no node takes no room: it is Pending
 	needs := make([]kube.PodNeed, len(unplaced))
 	for i, u := range unplaced {
@@ -292,6 +322,36 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 			delete(r.promised, pod)
 		}
 	}, "", false, nil
+}
+
+// Refused takes the scheduler's refusal of a pod that requests need,
+// pinned to node, for want of room there (RoomRefused; why is the
+// scheduler's message) as a read of node: for refusedHold the node has
+// less free than need of each resource the message names short (memory,
+// cpu, ephemeral-storage), whatever its pods' requests say, so the pod's
+// owner takes room again on another node or waits for room. A message
+// that names none of them holds the node short of all three.
+func (r *Placer) Refused(node string, need kube.PodNeed, why string) {
+	short := need
+	if named := []bool{strings.Contains(why, "Insufficient ephemeral-storage"), strings.Contains(why, "Insufficient cpu"), strings.Contains(why, "Insufficient memory")}; slices.Contains(named, true) {
+		short = kube.PodNeed{}
+		if named[0] {
+			short.Storage = need.Storage
+		}
+		if named[1] {
+			short.CPU = need.CPU
+		}
+		if named[2] {
+			short.Memory = need.Memory
+		}
+	}
+	log.Printf("room: the scheduler refuses node %s a pod the read gave room there (%s): the node counts as short of it for %s", node, why, refusedHold)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.refused == nil {
+		r.refused = map[string]refusal{}
+	}
+	r.refused[node] = refusal{short, r.now()}
 }
 
 // promise promises need on node to pod; the caller holds r.mu.

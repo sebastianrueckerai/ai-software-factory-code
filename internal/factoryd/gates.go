@@ -187,17 +187,18 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	for _, f := range files {
 		add(f.Filename, f.PreviousFilename)
 	}
+	// a lock file's lines are its package manager's, not the change's
 	if unread {
-		nfiles = len(files)
 		for _, f := range files {
-			insertions += f.Additions
-			deletions += f.Deletions
+			if !policy.LockFile(f.Filename) {
+				nfiles, insertions, deletions = nfiles+1, insertions+f.Additions, deletions+f.Deletions
+			}
 		}
 	} else {
-		nfiles = len(diffFiles)
 		for _, f := range diffFiles {
-			insertions += f.Added
-			deletions += f.Removed
+			if !policy.LockFile(f.Path) {
+				nfiles, insertions, deletions = nfiles+1, insertions+f.Added, deletions+f.Removed
+			}
 		}
 	}
 	lines := insertions + deletions
@@ -760,7 +761,7 @@ func (r *gates) runArgv(ctx context.Context, t kernel.Task, repo kernel.Repo, re
 // ended before it says so, naming the platform when it ended the pod.
 func (r *gates) reproPod(ctx context.Context, t kernel.Task, spec map[string]any) (harness.Repro, error) {
 	var rep harness.Repro
-	err := r.runnerPod(ctx, t, spec, func(ns, podName string) error {
+	err := r.runnerPod(ctx, t, spec, "", func(ns, podName string) error {
 		var err error
 		rep, err = r.readRepro(ctx, ns, podName, t.ID)
 		return err
@@ -802,7 +803,7 @@ func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 		spec["spec"].(map[string]any)["affinity"] = kube.PinnedTo(node)
 	}
 	var read []harness.ProofRun
-	err = r.runnerPod(ctx, t, spec, func(ns, podName string) error {
+	err = r.runnerPod(ctx, t, spec, node, func(ns, podName string) error {
 		if err := r.postWorkerUntil(ctx, nil, ns, podName, bearer, "/proofs", json.RawMessage(list), checkinBriefWait); err != nil {
 			return fmt.Errorf("hand the proofs pod its list: %w", err)
 		}
@@ -954,13 +955,14 @@ type podRefused struct{ error }
 
 func (e *podRefused) Unwrap() error { return e.error }
 
-// runnerPod creates the runner pod of spec in the task's namespace, awaits
-// its start (podStartWait) and hands it to read. A pod the cluster does
+// runnerPod creates the runner pod of spec in the task's namespace, pinned
+// to node when it names one, awaits its start (podStartWait) and hands it
+// to read. A pod the cluster does
 // not create is a *podRefused. A pod whose log ended before its report has
 // its death read and stored; a platform death wraps read's error in a
 // *platformEnd. A pod that did not start, or that ctx ends, is deleted, so
 // it holds no share of the namespace's quota.
-func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]any, read func(ns, podName string) error) error {
+func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]any, node string, read func(ns, podName string) error) error {
 	ns, podName := r.agentNamespace(t.ID), runnerPodPrefix+strings.TrimPrefix(kernel.NewID("s-"), "s-")
 	created := time.Now()
 	if err := r.kube.CreatePod(ctx, ns, podName, spec); err != nil {
@@ -976,7 +978,11 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 			log.Printf("task %s: delete runner pod %s: %v", t.ID, podName, err)
 		}
 	}()
-	pod, err := r.awaitPodStart(ctx, ns, podName, podStartWait, nil)
+	var need kube.PodNeed
+	if node != "" {
+		need = PodNeedOf(spec)
+	}
+	pod, err := r.awaitPodStart(ctx, ns, podName, podStartWait, node, need, nil)
 	if err != nil {
 		return err
 	}

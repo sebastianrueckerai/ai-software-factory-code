@@ -15,7 +15,7 @@ func TestADigestReadsAWorkspaceFileFromThePodAndAsksTheSmallModelOnce(t *testing
 	e := newU4Env(t)
 	m := e.model(100_000, "The store card, then the page card.")
 	code, body := e.digest(m, e.in(cardID, "docs/long.md", "which cards, in which order?"))
-	if code != http.StatusOK || body != `{"calls":1,"text":"docs/long.md: The store card, then the page card."}` {
+	if code != http.StatusOK || body != `{"calls":1,"text":"A small model's answer to the ask about docs/long.md, not its text: The store card, then the page card."}` {
 		t.Fatalf("digest = %d %s", code, body)
 	}
 	wantWorker := []string{`/size Bearer msg-tok {"path":"docs/long.md"}`, `/file Bearer msg-tok {"path":"docs/long.md"}`}
@@ -47,7 +47,7 @@ func TestADigestReadsALongFileInPartsAndKeepsTheFactsOfAllOfThem(t *testing.T) {
 	m.reply = stepFacts
 	ask := strings.Repeat("a", 299) + "?"
 	code, body := e.digest(m, e.in(cardID, "docs/long.md", ask))
-	if code != http.StatusOK || body != `{"calls":6,"text":"docs/long.md: facts: FACT-first FACT-last"}` {
+	if code != http.StatusOK || body != `{"calls":6,"text":"A small model's answer to the ask about docs/long.md, not its text: facts: FACT-first FACT-last"}` {
 		t.Fatalf("digest = %d %s", code, body)
 	}
 	lines := strings.SplitAfter(stepLong(), "\n")
@@ -134,7 +134,7 @@ func TestADigestOfAFileNoLongerThanItsAnswerIsTheFileWhole(t *testing.T) {
 	if len(m.calls) != 0 {
 		t.Fatalf("model calls = %q, want none", m.calls)
 	}
-	if code, body := e.digest(m, e.in(cardID, "docs/over.md", "")); code != http.StatusOK || body != `{"calls":1,"text":"docs/over.md: an x a line, then a y."}` {
+	if code, body := e.digest(m, e.in(cardID, "docs/over.md", "")); code != http.StatusOK || body != `{"calls":1,"text":"A small model's answer to the ask about docs/over.md, not its text: an x a line, then a y."}` {
 		t.Fatalf("digest = %d %s", code, body)
 	}
 	line, _ := e.store.Object("sessions/" + cardID + "/timeline.jsonl")

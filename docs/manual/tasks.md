@@ -192,7 +192,9 @@ same way. The planner's sessions pass the same step.
 One check answers, for every pod factoryd starts and for a card's
 admission, whether a pod fits some node now (`Placer`). A node's room is
 its allocatable memory, CPU and ephemeral storage, less the requests of
-every pod on it, of every kind, as the scheduler counts them, and less the
+every pod on it, of every kind, as the scheduler counts them (a sidecar, an
+init container that restarts always, adds its request to its pod's
+containers' and to the init containers' after it), and less the
 cap of each cache the factory runs (each project's CI cache and agent
 cache) in storage, since a cache's directory stays on a node up to 14 days
 after its last pod. A pod pinned to a node counts there before the
@@ -203,12 +205,26 @@ holds yet then take their room as a new pod would, on the node with the
 most memory free. A node with a NoSchedule or NoExecute taint holds no
 work pod. A promise lasts until a read holds its pod, so every pod counts
 exactly once, and three minutes at most, so a promise whose pod never
-comes frees its room by itself. A pod has one promise: taking room again
-for it replaces the first. An admission promises the card the room it
+comes frees its room by itself. A CI runner's promise outlasts the poll
+that created its pod, and the teardown of its namespace ends it. A pod has
+one promise: taking room again for it replaces the first. An admission promises the card the room it
 found for the card's session pods, so no CI job takes that room before
 the card's first session pod does: that pod's room is taken over from the
 admission's promise, ahead of every other waiter, as the admission
 already decided their order.
+
+The scheduler carries the placer's answer out and takes no other node for
+a pinned pod. A pinned pod the scheduler refuses room on its node
+(`Unschedulable` for want of memory, CPU or storage) for 30 seconds is
+deleted by its owner, and the placer takes the refusal as a read of that
+node: for 10 minutes the node has less free of each resource the
+scheduler names than the pod requested, whatever its pods' requests say,
+so the owner takes room again on another node or waits for room as any
+pod does. The CI spawner tears the runner's namespace down and its job
+takes room at once, counted as no failed start and raising no cause; a
+session's pod, and a prover's runner pod at main, ends its activity with
+its room lost, and the workflow waits for room in `AwaitRoom` again,
+counting no pod that never started.
 
 Every work pod requests what its kind was measured to use, and its limits
 and the size limits of its scratch folders stay the hard stop. A session

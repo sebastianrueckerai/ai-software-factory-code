@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -2051,10 +2052,20 @@ type TrackValues struct {
 // DirectTrack is the direct track's values.
 type DirectTrack struct {
 	// LineBound is the changed lines, added plus deleted, tests included,
-	// a direct card plans at most: the track step and the planner size
-	// cards by it, and the merge gate records the final diff against it.
+	// lock files left out (LockFile), a direct card plans at most: the
+	// track step and the planner size cards by it, and the merge gate
+	// records the final diff against it.
 	LineBound int `yaml:"line_bound" json:"line_bound"`
 }
+
+// LockFiles are the base names of the files package managers write from
+// a change's own manifests: their lines measure nothing a review reads.
+var LockFiles = []string{"go.sum", "go.work.sum", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb",
+	"Cargo.lock", "poetry.lock", "uv.lock", "Pipfile.lock", "Gemfile.lock", "gradle.lockfile", "packages.lock.json", "composer.lock"}
+
+// LockFile reports whether p is a package manager's lock file, whose
+// lines no change's line count holds.
+func LockFile(p string) bool { return slices.Contains(LockFiles, path.Base(p)) }
 
 // PlanTrack is the plan track's values.
 type PlanTrack struct {
