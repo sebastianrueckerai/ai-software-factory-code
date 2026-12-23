@@ -489,6 +489,10 @@ func (w *world) filePart(id, step string, part json.RawMessage) (plans.PlanResul
 				_ = json.Unmarshal(row["brief"], &brief)
 				delete(row, "brief")
 				delete(row, "brief_unchecked")
+				// a planner names every card's rung
+				if _, named := row["rung"]; !named {
+					row["rung"] = json.RawMessage(`"cheap"`)
+				}
 				it, _ = json.Marshal(row)
 			}
 			if found := call(list.tool, it); len(found) > 0 {

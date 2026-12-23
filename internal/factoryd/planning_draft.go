@@ -911,6 +911,9 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 			return false, nil
 		}
 		p.found = cardFindings(c, f.v.Document.Limits, pins)
+		if c.Rung == "" {
+			p.found = append(p.found, noRung(c.Key))
+		}
 		c.Image = cardImage(c.Image)
 		p.found = append(p.found, r.passDoor(&c, brief.AdmitRow, true, refs, cardBriefKey(f.t.ID, c.Key))...)
 		if filed != nil {

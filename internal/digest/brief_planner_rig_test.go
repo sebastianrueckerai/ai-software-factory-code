@@ -101,6 +101,9 @@ func briefPart(t *testing.T, step string, p plans.Plan) json.RawMessage {
 func (p *briefPlanner) filePlanCard(b brief.Text) (string, kernel.Task) {
 	p.t.Helper()
 	plan := briefPlan()
+	for i := range plan.Cards {
+		plan.Cards[i].Rung = "cheap" // a planner names every card's rung
+	}
 	c := &plan.Cards[1]
 	c.Title, c.Why, c.Summary = b.Title, b.Why, b.Summary
 	var res plans.PlanResult

@@ -71,7 +71,7 @@ func TestTheCardsSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.specAndCriteria(t)
-	w.putCard(t, `{"key":"links-api","role":"feature","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one.",`+
+	w.putCard(t, `{"key":"links-api","rung":"cheap","role":"feature","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one.",`+
 		`"acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`, "Build the links API.")
 	if res, err := w.runner.FilePart(ctx, "t-plan", "planner-cards", json.RawMessage(`{}`)); err != nil || len(res.Findings) == 0 {
 		t.Fatalf("file_cards: %+v, %v; want the missing integration card refused", res, err)
@@ -129,7 +129,7 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.specAndCriteria(t)
-	w.putCard(t, `{"key":"links-api","role":"integration","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one."}`,
+	w.putCard(t, `{"key":"links-api","rung":"cheap","role":"integration","title":"Links API","why":"So a human can make short links.","summary":"It serves the links. A test makes one."}`,
 		"Build the links API.")
 	if res, err := w.runner.FilePart(ctx, "t-plan", "planner-cards", json.RawMessage(`{}`)); err != nil || res.Revision != 1 {
 		t.Fatalf("file_cards: %+v, %v; want revision 1", res, err)
@@ -141,7 +141,7 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 	if err := w.runner.StartPlanDraft(ctx, "t-plan"); err != nil {
 		t.Fatal(err)
 	}
-	w.putCard(t, `{"key":"links-ui","role":"feature","title":"Links page","why":"So a human sees the links.","summary":"It lists the links. A test renders it.",`+
+	w.putCard(t, `{"key":"links-ui","rung":"cheap","role":"feature","title":"Links page","why":"So a human sees the links.","summary":"It lists the links. A test renders it.",`+
 		`"acceptance":[{"criterion":"all_green","text":"go test ./... passes"}]}`, "")
 	if res, err := w.runner.FilePart(ctx, "t-plan", "planner-replan", json.RawMessage(`{"summary":"Links, then their page."}`)); err != nil || len(res.Findings) == 0 {
 		t.Fatalf("file_replan: %+v, %v; want the missing brief refused", res, err)

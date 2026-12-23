@@ -12,7 +12,9 @@
       {
         "text": "load.txt is at the root of the repository and holds one timestamp line."
       }
-    ]
+    ],
+    "rung": "cheap",
+    "rung_reason": "one line of a text file"
   },
   {
     "key": "load-second-line",
@@ -31,7 +33,9 @@
         "criterion": "load_file_lines",
         "text": "load.txt holds two timestamp lines once this card and the first have merged."
       }
-    ]
+    ],
+    "rung": "cheap",
+    "rung_reason": "one line of a text file"
   },
   {
     "key": "load-check",
@@ -41,6 +45,8 @@
     "summary": "Runs the plan's one criterion on load.txt as it is on main after the two cards merged. It builds nothing. The criterion's reading on the merged file is the check.",
     "directories": [
       "."
-    ]
+    ],
+    "rung": "cheap",
+    "rung_reason": "one line of a text file"
   }
 ]

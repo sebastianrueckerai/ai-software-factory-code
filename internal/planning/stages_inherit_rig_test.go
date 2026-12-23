@@ -63,12 +63,12 @@ func (w *world) stagesContinueFromUi(t *testing.T, dirs []string) kernel.Task {
 	wantText(t, "the integration card's drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "integration", Reason: "A new integration card checks the whole feature again."}),
 		"dropped card integration. No card's depends_on names it. put_card with key integration alone puts it back as revision 1 files it.")
 	for _, c := range []draftCard{{Card: answers.Card{
-		Key: "ui2", Role: "feature", Title: "UI again", Why: "So the ui gets finished.",
+		Key: "ui2", Role: "feature", Rung: "cheap", Title: "UI again", Why: "So the ui gets finished.",
 		Summary: "It finishes the ui. A test renders the page.", Directories: dirs,
 		Acceptance: []answers.Item{{Criterion: "links_crud", Text: "TestCreateLink in internal/links: POST /api/links: 201"}},
 		From:       "ui",
 	}, Brief: "Finish the ui."}, {Card: answers.Card{
-		Key: "checks-again", Role: "integration", Title: "Checks again", Why: "So the plan's criteria hold end to end.",
+		Key: "checks-again", Role: "integration", Rung: "cheap", Title: "Checks again", Why: "So the plan's criteria hold end to end.",
 		Summary:     "It turns the criteria into tests.",
 		Directories: []string{"acceptance/", "internal/links"},
 	}, Brief: "Turn the criteria into tests."}} {

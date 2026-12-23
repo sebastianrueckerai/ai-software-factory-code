@@ -989,7 +989,9 @@ the findings of the checks that read it alone: the spec's outcome and
 the rules it switches off, a criterion's fields of its kind, its suite,
 its test's name and its promise, a stage's title (at most 70
 characters) and summary (at most 600), a row's own fields with its
-title, why line, summary and section, and a brief's text. `plan_read`
+title, why line, summary and section (a row with no `rung` is a finding
+that names both: `cheap` starts the card on small, `frontier` on big),
+and a brief's text. `plan_read`
 gives the spec with its summary, one stage or criterion or every one, or
 one card's row and its brief; `plan_drop` (with a one-line reason) takes
 one stage, criterion or card out, a card with its brief, of the kinds

@@ -698,6 +698,13 @@ func cardFindings(c plans.PlanCard, limits policy.Limits, pins map[string]policy
 	return out
 }
 
+// noRung is the finding on card key put with no rung: the planner names
+// the rung each card starts on, and the hand-in carries the finding until
+// it does.
+func noRung(key string) string {
+	return fmt.Sprintf("plan: card %s: no rung. Name it with put_card: cheap starts the card on small, for routine, well-specified work; frontier starts it on big, for hard work. Give rung_reason, one line on why", key)
+}
+
 // planBriefs passes cards, a plan's new cards, through the filing door
 // on the planner's try (cardBrief): err is a read of refs that failed a
 // try before the last.
