@@ -283,12 +283,12 @@ func admit(t *testing.T, s *factoryd.PGStore, w factoryd.BoundedWorkflows, track
 	return n
 }
 
-// A holder whose session pod runs, or is promised, is counted by its pod
-// alone; a holder without one reserves its track's need. On one node with
-// 7809.95Mi left beside h1's running session, a heavy card is refused
-// beside h2 (3713.95Mi left) and admitted without it, and a plan card is
-// admitted beside it.
-func TestAHolderWithoutAPodReservesItsNeed(t *testing.T) {
+// A holder is counted by its session pod or its promise alone. On one node
+// with 7809.95Mi left beside h1's running session, h2's admission promises
+// it 4Gi: a heavy card is refused beside that promise (3713.95Mi left), as
+// it is once h2's session pod took the promise over, and admitted beside
+// h1 alone, and a plan card is admitted beside both.
+func TestAHolderIsCountedByItsPodOrPromise(t *testing.T) {
 	api := kubetest.New(t)
 	putNode(api, "a", "89671164575", "7950m", "13240272Ki", "[]")
 	putPod(api, "ns-h1", "worker-s-h1", "a", "7Gi", "500m", "5120Mi")
@@ -299,10 +299,10 @@ func TestAHolderWithoutAPodReservesItsNeed(t *testing.T) {
 		promiseOfH2 bool
 		description string
 	}{
-		{[]string{"h1", "h2"}, "direct", false, false, "a heavy card beside a running session and a holder without a pod"},
+		{[]string{"h1", "h2"}, "direct", false, false, "a heavy card beside a running session and an admission's promise"},
 		{[]string{"h1", "h2"}, "plan", true, false, "a plan card with 3713.95Mi left"},
 		{[]string{"h1"}, "direct", true, false, "a heavy card beside one running session"},
-		{[]string{"h1", "h2"}, "direct", false, true, "a heavy card beside a running session and a promised one"},
+		{[]string{"h1", "h2"}, "direct", false, true, "a heavy card beside a running session and a session pod's promise"},
 	} {
 		s := factorydtest.Store(t, "workflow")
 		p := placer(t, api)
@@ -1000,5 +1000,32 @@ func TestACardAtItsProjectsBoundNamesNoOtherProjectsCard(t *testing.T) {
 	}
 	if got := reason(t, s, "a16"); got != "work bound 1 of 1" {
 		t.Errorf("a16's reason = %q, want its project's bound alone", got)
+	}
+}
+
+// A card holds room on the nodes only while its session pod runs or is
+// promised: an admitted card that stands on a case, its admission's
+// promise ended and no pod of its own on a node, holds none, though it
+// keeps its work slot. Node a holds one 4Gi pod. h1 is admitted at t0 and
+// its promise ends at promiseBound, 3 minutes; h2, admitted 4 minutes
+// later, takes the room, and so does c 4 minutes after that, while both
+// stand queued and admitted with no pod.
+func TestAnAdmittedCardWithNoPodHoldsNoRoom(t *testing.T) {
+	ctx := context.Background()
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "4Gi", "[]")
+	s := factorydtest.Store(t, "workflow")
+	p := placer(t, api)
+	clock := t0
+	p.Now = func() time.Time { return clock }
+	w, _ := bounded(s, p)
+	for _, id := range []string{"h1", "h2", "c"} {
+		if admit(t, s, w, "direct", id) != 1 {
+			t.Fatalf("%s waits beside admitted cards with no pod: %q", id, reason(t, s, id))
+		}
+		clock = clock.Add(4 * time.Minute)
+	}
+	if n, err := s.CountAdmitted(ctx, "o/app"); err != nil || n != 3 {
+		t.Fatalf("work slots held = %d, %v; want 3: a card with no pod keeps its slot", n, err)
 	}
 }

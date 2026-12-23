@@ -152,8 +152,6 @@ type Store interface {
 	// image that resumes it starts a session only under the bounds
 	// (AdmitResume). A card waiting queued to resume holds none.
 	CountAdmitted(ctx context.Context, repository string) (int, error)
-	// SlotHolders lists the cards CountAdmitted counts, over every project.
-	SlotHolders(ctx context.Context) ([]kernel.Task, error)
 	// CountQueue counts repository's queued cards not yet admitted
 	// (roadmap 239's queue cap).
 	CountQueue(ctx context.Context, repository string) (int, error)
@@ -2352,10 +2350,6 @@ func (s *storeBase) CountAdmitted(ctx context.Context, repository string) (int, 
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL, repository, gateresults.GateApproval).Scan(&n) // #nosec G202 -- holdsSlotSQL is built from constants
 	return n, err
-}
-
-func (s *storeBase) SlotHolders(ctx context.Context) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE ($1 = '' OR repository = $1) AND `+holdsSlotSQL+` ORDER BY created_at, id`, "", gateresults.GateApproval) // #nosec G202 -- the columns and holdsSlotSQL are built from constants
 }
 
 // holdsSlotSQL is HoldsSlot as a condition, with the approval gate as $2.

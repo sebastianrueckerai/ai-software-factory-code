@@ -58,10 +58,10 @@ type BoundedWorkflows struct {
 	Policy func() policy.Tree
 	// Now is the clock of the month the budget counts; nil is time.Now.
 	Now func() time.Time
-	// Placer reads the room the nodes have left: the cards holding a
-	// slot, over every project, keep the session pods their tracks need on
-	// the nodes, and an admitted card's room is promised to it
-	// (promiseAdmitted). Nil bounds nothing but the projects (tests).
+	// Placer reads the room the nodes have left beside every pod on them
+	// and every promise: an admitted card's room is promised to it
+	// (promiseAdmitted) until its session pod takes it. Nil bounds nothing
+	// but the projects (tests).
 	Placer *Placer
 }
 
@@ -175,18 +175,14 @@ func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, er
 		return false, err
 	}
 	room := readPlaces(ctx, w.Placer)
-	if room == nil {
-		return true, nil
-	}
-	holders, err := w.Store.SlotHolders(ctx)
-	return err == nil && room.admits(holders, t), err
+	return room == nil || room.admits(t), nil
 }
 
 // slotWait is why card t, holding no slot, may not take one now, as the
 // reason its row carries, "" when it may, and how many resumed cards are
 // ahead of it. A card waits while its project holds work_in_progress
 // slots, while the nodes have no room left for its session pod beside the
-// pods the slot holders of every project need (room nil: no node bound),
+// pods on them and the promises (room nil: no node bound),
 // while a resumed card ahead of it keeps it from starting, and, never
 // started, while a card ahead of it in the line, of any project, that
 // waits for a slot does (queueLine.keeps, olderWaiter), and while a CI job that began to wait for
@@ -198,13 +194,7 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 	if err != nil {
 		return "", 0, err
 	}
-	var holders []kernel.Task
-	if room != nil && room.read {
-		if holders, err = store.SlotHolders(ctx); err != nil {
-			return "", 0, err
-		}
-	}
-	line := queueLine{room: room, holders: holders, held: map[string]int{}}
+	line := queueLine{room: room, held: map[string]int{}}
 	if ahead, err = resumedAhead(ctx, store, tree, t, line); err != nil {
 		return "", 0, err
 	}
@@ -241,20 +231,19 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 		if !room.read {
 			return reason("nodes unreadable"), ahead, nil
 		}
-		if !room.admits(holders, t) {
-			return reason(fmt.Sprintf("%d of %d", len(holders), len(holders)) + kernel.NodesFull), ahead, nil
+		if !room.admits(t) {
+			return reason(fmt.Sprintf("%d of %d", len(room.running), len(room.running)) + kernel.NodesFull), ahead, nil
 		}
 	}
 	return "", ahead, nil
 }
 
-// queueLine is the nodes' state an admission reads once: the room and the
-// cards holding a slot (nil while the room is unread or unbound), and the
-// slots each project's cards hold, as open reads them.
+// queueLine is the nodes' state an admission reads once, the room (nil
+// while unbound), and the slots each project's cards hold, as open reads
+// them.
 type queueLine struct {
-	room    *nodeRoom
-	holders []kernel.Task
-	held    map[string]int
+	room *nodeRoom
+	held map[string]int
 }
 
 // open reports whether waiting card w, ahead of card t, may take a work
@@ -279,8 +268,7 @@ func (l queueLine) open(ctx context.Context, store Store, tree policy.Tree, w, t
 // keeps reports whether waiting card w, ahead of card t in the queue,
 // keeps t from starting: w's session pod fits a node now, so it starts on
 // its own pass, or the nodes are unbound or unread, or t's pod, on every
-// node with room for it beside the holders' needs, would take room w
-// waits for (nodeRoom.pick). A card t that fits no node now, or whose own pod
+// node with room for it, would take room w waits for (nodeRoom.pick). A card t that fits no node now, or whose own pod
 // or promise holds its room, is kept by no card the nodes cannot take,
 // and a card w no node could ever hold keeps no one.
 func (l queueLine) keeps(w, t kernel.Task) bool {
@@ -289,22 +277,19 @@ func (l queueLine) keeps(w, t kernel.Task) bool {
 		return true
 	case l.room.never(l.room.need(w.Track)):
 		return false
-	case l.room.admits(l.holders, w):
+	case l.room.admits(w):
 		return true
-	}
-	room, ok := l.room.beside(l.holders, t)
-	if !ok || l.room.running[l.room.namespace(t.ID)] {
+	case l.room.running[l.room.namespace(t.ID)]:
 		return false
 	}
-	_, kept := room.line(l.room.need(t.Track), []kube.PodNeed{l.room.need(w.Track)})
+	_, kept := l.room.line(l.room.need(t.Track), []kube.PodNeed{l.room.need(w.Track)})
 	return kept > 0
 }
 
 // jobsFirst is how many CI jobs that began to wait for room before card t
 // (its QueueSince; every one when t waits in no queue yet) keep t from
-// starting beside the holders' needs (nodeRoom.line). A card t whose own
-// pod or promise holds its room, or that the holders leave no room, is
-// kept by none.
+// starting (nodeRoom.line). A card t whose own pod or promise holds its
+// room is kept by none.
 func (l queueLine) jobsFirst(t kernel.Task) int {
 	if l.room == nil || !l.room.read || len(l.room.jobs) == 0 {
 		return 0
@@ -315,11 +300,10 @@ func (l queueLine) jobsFirst(t kernel.Task) int {
 			ahead = append(ahead, j.Need)
 		}
 	}
-	room, ok := l.room.beside(l.holders, t)
-	if !ok || l.room.running[l.room.namespace(t.ID)] {
+	if l.room.running[l.room.namespace(t.ID)] {
 		return 0
 	}
-	_, kept := room.line(l.room.need(t.Track), ahead)
+	_, kept := l.room.line(l.room.need(t.Track), ahead)
 	return kept
 }
 
