@@ -1080,7 +1080,7 @@ criteria gate judges the criteria the revision holds. A card that is
 not done cites the criterion it works on: the hand-in names the item
 and the id to cite, and for an in-work card, whose entry stays, the drop
 that stops it. The integration card is none of these: factoryd writes
-its items. Its
+its items. The replan's
 hand-in refuses what reads the cards together: two cards that start
 from one old card, a merged integration card beside added cards, a card
 taken off main whose met criteria the revision still cites, and a cut
