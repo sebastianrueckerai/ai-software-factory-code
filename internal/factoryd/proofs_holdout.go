@@ -40,7 +40,7 @@ const MaxHoldouts = 5
 func pullRef(pr int64) string { return fmt.Sprintf("refs/pull/%d/head", pr) }
 
 // holdoutEntry is a hold-out's id in the runner's list: a criterion id
-// (answers.Criterion's pattern) admits no hyphen, so it never meets one.
+// (criterionID) admits no hyphen, so it never meets one.
 func holdoutEntry(idx int) string { return fmt.Sprintf("holdout-%d", idx) }
 
 // holdoutProposal is the review model's proposal of one hold-out, as its

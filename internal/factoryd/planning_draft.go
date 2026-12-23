@@ -334,12 +334,8 @@ func (r *planning) FileDraft(ctx context.Context, taskID, tool string, raw json.
 	if found := draftArgs(tool, raw, &a); found != nil {
 		return AnswerFiled{Findings: found}, nil
 	}
-	switch a.Of {
-	case "", "stages", "criteria", "cards":
-	case draftHoldouts:
+	if a.Of == draftHoldouts {
 		return AnswerFiled{Text: holdoutRows(holdouts)}, nil
-	default:
-		return AnswerFiled{Findings: []string{tool + `: of names one list of the draft, stages, criteria or cards, the plan's extra_promises, or none for the whole draft`}}, nil
 	}
 	text := draftRows(f, p, d, step, a.Of)
 	if a.Of == "" && len(holdouts) > 0 {
@@ -1246,6 +1242,7 @@ func revertKeys(d PlanDraft) []string {
 // them with their states, a criterion or every one as put_criterion
 // takes them, or a card as put_card takes it with its state, each with
 // its findings; or one of the plan's hold-outs or every one, read-only.
+// The schema's enum admits no other of.
 func readItem(f planFiling, d PlanDraft, p plans.Plan, holdouts []gateresults.PlanProof, raw json.RawMessage) AnswerFiled {
 	st := f.st
 	const tool = policy.ToolPlanRead
@@ -1265,9 +1262,6 @@ func readItem(f planFiling, d PlanDraft, p plans.Plan, holdouts []gateresults.Pl
 		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: %s is an extra promise of the plan, no criterion: %s of %s shows it", tool, a.ID, tool, draftHoldout)}}
 	case draftHoldout:
 		return readHoldouts(holdouts, a.ID)
-	case draftCard:
-	default:
-		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: of %q: give of spec, of stage, of criterion or of extra_promise with its id or none, or of card with a card's key", tool, a.Of)}}
 	}
 	i := itemIndex(d, draftCard, a.ID)
 	filed, filedBrief, _ := filedItem(st, draftCard, a.ID)

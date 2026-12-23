@@ -914,8 +914,10 @@ func TestFileReplanHandsOverTheGivenFieldsAlone(t *testing.T) {
 // put_spec's schema requires no field, put_stage's and put_criterion's the
 // id alone, and each hands factoryd the fields the model gave: a field
 // left out keeps the stored one. A criterion off its kinds, a glossary
-// that is no list and a stage id out of pattern are refused in the
-// gateway, and factoryd gets none.
+// that is no list, a stage position that is no number and an of off
+// plan_list's or plan_read's enum are refused in the gateway, and
+// factoryd gets none. An id out of its pattern reaches factoryd, whose
+// refusal names the rule.
 func TestThePutsHandOverTheGivenFieldsAlone(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
 	list, err := e.session.ListTools(context.Background(), nil)
@@ -959,11 +961,27 @@ func TestThePutsHandOverTheGivenFieldsAlone(t *testing.T) {
 	for tool, args := range map[string]map[string]any{
 		policy.ToolPutSpec:      {"glossary": "slug: the short key"},
 		policy.ToolPutCriterion: {"id": "all_green", "kind": "metric"},
-		policy.ToolPutStage:     {"id": "Stats"},
+		policy.ToolPutStage:     {"id": "stats", "position": "2"},
 	} {
 		text, isErr := e.call(t, tool, args)
 		if !isErr || !strings.HasPrefix(text, tool+" refused:\n- the arguments break "+tool+"'s schema: ") || len(e.answers.in) != 3 {
 			t.Fatalf("%s %v: %q, %v; want the schema's refusal", tool, args, text, isErr)
+		}
+	}
+	for tool, args := range map[string]map[string]any{
+		policy.ToolPlanList: {"of": "outline"},
+		policy.ToolPlanRead: {"of": "outline"},
+	} {
+		if text, isErr := e.call(t, tool, args); !isErr || len(e.answers.in) != 3 {
+			t.Fatalf("%s %v: %q, %v, factoryd got %d calls; want the enum's refusal before factoryd", tool, args, text, isErr, len(e.answers.in))
+		}
+	}
+	for tool, args := range map[string]map[string]any{
+		policy.ToolPutStage:     {"id": "Stats"},
+		policy.ToolPutCriterion: {"id": "All-green"},
+	} {
+		if _, isErr := e.call(t, tool, args); isErr || e.answers.in[len(e.answers.in)-1] != fmt.Sprintf(`{"id":%q}`, args["id"]) {
+			t.Fatalf("%s %v: %v, factoryd got %q; want the id handed to factoryd, whose refusal names the id's rule", tool, args, isErr, e.answers.in)
 		}
 	}
 }

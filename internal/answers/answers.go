@@ -96,7 +96,7 @@ type SpecPut struct {
 // StagePut is put_stage's ask: one stage of the plan, a block of work
 // with its own cards and gate, and its place among the stages ahead.
 type StagePut struct {
-	ID       string   `json:"id" pattern:"^[a-z][a-z0-9-]{1,31}$" desc:"lowercase letters, digits and dashes, 2 to 32; never reused for other work"`
+	ID       string   `json:"id" desc:"lowercase letters, digits and dashes, 2 to 32; never reused for other work"`
 	Title    string   `json:"title,omitempty" desc:"what the stage builds, at most 70 characters"`
 	Summary  string   `json:"summary,omitempty" desc:"a few sentences: what the stage builds"`
 	After    []string `json:"after,omitempty" max:"maxStageAfter" desc:"the ids of the earlier stages it builds on"`
@@ -120,7 +120,7 @@ type CriteriaAnswer struct{}
 // Criterion is one criterion of the spec. The kind names the fields it uses,
 // and the rest stay empty.
 type Criterion struct {
-	ID       string `json:"id" pattern:"^[a-z][a-z0-9_]{1,31}$" desc:"snake_case, unique in the plan"`
+	ID       string `json:"id" desc:"snake_case, unique in the plan"`
 	Kind     string `json:"kind" enum:"test,invariant,judgement,human" desc:"test: names claim, inputs, expected, suite and name; a card whose directories hold the suite writes it. invariant: names suite alone, a package path whose tests stay green. judgement: names claim, inputs (what the artifact a test writes must show) and prompt. human: names claim and evidence"`
 	Promise  string `json:"promise" desc:"the claim in plain words, for a human who reads the board, not the plan"`
 	Claim    string `json:"claim,omitempty"`
