@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -157,11 +156,14 @@ func TestACheckinStopsAtItsCallCap(t *testing.T) {
 	}
 }
 
-// TestAnUnreadableAnswerAsksTheHumanWithItsCause repairs an unreadable
-// answer once and asks the human with the cause of the second: the answer
-// that is no JSON object, an unknown finding, a finding the ask named that
-// got no verdict, an unknown decision and a hand_up with no reason.
-func TestAnUnreadableAnswerAsksTheHumanWithItsCause(t *testing.T) {
+// TestAnUnreadableAnswerAtTheStartLetsTheSessionRunWithItsCause repairs
+// an unreadable answer once, and a check-in at a session's start whose
+// second answer is unreadable too judged nothing: the session runs on the
+// findings as the gates raised them, and the record keeps the cause of the
+// second: the answer that is no JSON object, an unknown finding, a finding
+// the ask named that got no verdict, an unknown decision and a hand_up
+// with no reason.
+func TestAnUnreadableAnswerAtTheStartLetsTheSessionRunWithItsCause(t *testing.T) {
 	for _, tc := range []struct {
 		name, first, cause string
 	}{
@@ -185,18 +187,15 @@ func TestAnUnreadableAnswerAsksTheHumanWithItsCause(t *testing.T) {
 				t.Fatalf("RunSession: %v", err)
 			}
 			ck := res.CheckIn
-			if res.Outcome != activityio.OutcomeCheckinHuman || ck.Decision != cases.RungHandUp ||
+			if res.Outcome == activityio.OutcomeCheckinHuman || ck.Decision != sessionfacts.CheckHandover || ck.Handover != "" || len(ck.Verdicts) != 0 ||
 				ck.ReasonKind != sessionfacts.CheckUnreadable || !strings.HasPrefix(ck.Reason, "check-in answer unreadable: ") {
-				t.Fatalf("outcome %q, check-in %+v; want the human over the unreadable answer", res.Outcome, ck)
+				t.Fatalf("outcome %q, check-in %+v; want the session run on a handover with no note over the unreadable answer", res.Outcome, ck)
 			}
 			if !strings.Contains(ck.Reason, tc.cause) {
 				t.Fatalf("reason %q lacks %q", ck.Reason, tc.cause)
 			}
-			if script.taken() != 2 {
-				t.Fatalf("calls = %d, want the one repair round", script.taken())
-			}
-			if ck.Record == nil || ck.Record.Reason != ck.Reason {
-				t.Fatalf("record = %+v, want the reason recorded", ck.Record)
+			if ck.Record == nil || ck.Record.Reason != ck.Reason || len(ck.Record.Calls) != 2 {
+				t.Fatalf("record = %+v, want the reason recorded and the check-in's two calls, the one repair round", ck.Record)
 			}
 		})
 	}
