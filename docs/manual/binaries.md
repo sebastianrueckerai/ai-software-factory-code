@@ -131,7 +131,13 @@
   any other cut ends the turn as opencode ends it; after opencode
   compacted the context of a step with item writers, the session's
   next message says the draft keeps every stored item and `plan_list`
-  shows it; `buildOpencodeConfig`, its golden file and
+  shows it; at a session's first idle the worker stages its work as an
+  interim push would and, when the sync with main refuses it or
+  `git merge-tree --write-tree` finds it in conflict with main at the
+  session's start, sends the refusal, the conflicting files and the
+  merge queue's way on (`worker.MergeMainAction`) as the session's next
+  message, once, so the session merges main while its context holds the
+  work; `buildOpencodeConfig`, its golden file and
   the fixture `TestRecordOpencodeFixture` records from the pinned binary
   with `OPENCODE_RECORD_BIN` set, on every version bump), kills
   and reaps every other process when the agent is done, then fetches

@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // approve is the approval stage: the merge rule auto when no stage left
@@ -630,10 +631,7 @@ func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, appr
 // merge brings in, so main's changes, .forgejo/ among them, stay main's.
 func conflictVerdict(refusal string) verdict {
 	return verdict{reason: "the pull request no longer merges into main", conflict: true, findings: []string{
-		"the pull request no longer merges into main: main moved under it (Forgejo: " + refusal + "). " +
-			"Merge main into the branch with `git merge origin/main` (the clone's origin/main is main at this session's start), " +
-			"resolve every conflict keeping both main's changes and this task's, run the tests of the packages you touched, and end the session. " +
-			"Do not rebase, and leave .forgejo/ as the merge brings it from main."}}
+		"the pull request no longer merges into main: main moved under it (Forgejo: " + refusal + "). " + worker.MergeMainAction}}
 }
 
 // mergeOptions: a merge is retried a few times; its last attempt reports

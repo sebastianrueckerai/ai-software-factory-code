@@ -97,6 +97,10 @@ type Opencode struct {
 	// StepChange is the project's change to the session's step, from
 	// STEP_CHANGE
 	StepChange policy.StepChange
+	// HandIn is asked once, when the session first goes idle, for the
+	// refusal of its hand-in: a text the session gets as its next message
+	// and runs on with; "" lets it end
+	HandIn func(ctx context.Context) string
 
 	mu        sync.Mutex
 	base      string    // the running server's URL
@@ -410,8 +414,9 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 	m := &serveMapper{session: created.ID}
 	var replyErr error
 	// said: a message of the worker's is out, and no model step started
-	// since; cutSaid: the cut's message is out, and no work stored since
-	said, cutSaid := false, false
+	// since; cutSaid: the cut's message is out, and no work stored since;
+	// handedIn: the hand-in was asked
+	said, cutSaid, handedIn := false, false, false
 	lines := &lineWriter{
 		line: func(b []byte) {
 			data, ok := bytes.CutPrefix(b, []byte("data:"))
@@ -442,6 +447,17 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 				}
 			}
 			m.idle = m.idle && !said
+			if m.idle && !handedIn && o.HandIn != nil {
+				handedIn = true
+				if refusal := o.HandIn(ctx); refusal != "" {
+					if err := o.say(ctx, refusal); err != nil {
+						log.Printf("opencode: the hand-in's refusal: %v", err)
+					} else {
+						said, m.idle = true, false
+						emit(harness.Event{Time: time.Now(), Kind: harness.EventNote, Detail: map[string]any{"hand_in": refusal}})
+					}
+				}
+			}
 			if out.permission != "" {
 				if err := serveCall(ctx, base+"/permission/"+url.PathEscape(out.permission)+"/reply", map[string]string{"reply": "once"}, nil); err != nil {
 					replyErr = fmt.Errorf("answer permission %s: %w", out.permission, err)

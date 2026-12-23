@@ -177,3 +177,68 @@ func TestInterimPushReplacesTip(t *testing.T) {
 		t.Fatalf("the end push's diff = %+v, want b.txt's 3 lines", d)
 	}
 }
+
+// The hand-in refuses work that does not merge into main at the session's
+// start, naming the files and the merge queue's way on, and lets the same
+// work end once main is merged in. A session that changed nothing hands in.
+func TestTheHandInRefusesWorkThatConflictsWithMain(t *testing.T) {
+	if out, _ := exec.Command("git", "merge-tree", "-h").CombinedOutput(); !strings.Contains(string(out), "--write-tree") {
+		t.Skip("this git has no merge-tree --write-tree (git 2.38), which the sandbox image's has")
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	run := func(args ...string) string { return gitRun(t, args...) }
+	write := func(dir, name, text string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(dir, msg string) string {
+		run("-C", dir, "add", "-A")
+		run("-C", dir, "-c", "user.name=Human", "-c", "user.email=h@h", "commit", "-q", "-m", msg)
+		return run("-C", dir, "rev-parse", "HEAD")
+	}
+	seed := t.TempDir()
+	run("init", "-q", "-b", "main", seed)
+	write(seed, "a.txt", "a\n")
+	m0 := commit(seed, "m0")
+	run("-C", seed, "checkout", "-q", "-b", "factory/t")
+	write(seed, "a.txt", "task\n")
+	branch := commit(seed, "the task")
+	run("-C", seed, "checkout", "-q", "main")
+	write(seed, "a.txt", "main\n")
+	commit(seed, "m1")
+	remote, pushURL := filepath.Join(t.TempDir(), "remote.git"), filepath.Join(t.TempDir(), "push.git")
+	run("init", "-q", "--bare", pushURL)
+	run("-C", seed, "push", "-q", pushURL, branch+":refs/heads/factory/t")
+	run("-C", seed, "branch", "-q", "-D", "factory/t")
+	run("clone", "-q", "--bare", seed, remote)
+	e := workerEnv{taskID: "t1", sessionID: "s-1", author: "sebastian", title: "o", repoSHA: branch, branch: "factory/t", repoURL: remote, pushURL: pushURL}
+	dir := filepath.Join(t.TempDir(), "repo")
+	if err := cloneBase(e, dir); err != nil {
+		t.Fatal(err)
+	}
+	base, mainHead, err := prepareRepo(dir, e)
+	if err != nil || base != branch || mainHead == m0 {
+		t.Fatalf("prepareRepo = %s, %s, %v; want the branch %s on main past %s", base, mainHead, err, branch, m0)
+	}
+	wip := newWipServe(e, dir, base, mainHead, nolog)
+	ctx := context.Background()
+	if got := wip.handIn(ctx); got != "" {
+		t.Errorf("no work: hand-in %q, want none", got)
+	}
+	write(dir, "b.txt", "more\n")
+	want := "Your work does not merge into main: it conflicts with main in a.txt, and the merge queue would send it back. " +
+		"Merge main into the branch with `git merge origin/main` (the clone's origin/main is main at this session's start), " +
+		"resolve every conflict keeping both main's changes and this task's, run the tests of the packages you touched, and end the session. " +
+		"Do not rebase, and leave .forgejo/ as the merge brings it from main."
+	if got := wip.handIn(ctx); got != want {
+		t.Errorf("work on a branch that conflicts with main: hand-in\n %q\nwant %q", got, want)
+	}
+	_ = exec.Command("git", "-C", dir, "merge", "-q", "origin/main").Run()
+	write(dir, "a.txt", "task\nmain\n")
+	commit(dir, "merge main")
+	if got := wip.handIn(ctx); got != "" {
+		t.Errorf("main merged in: hand-in %q, want none", got)
+	}
+}

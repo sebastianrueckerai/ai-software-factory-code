@@ -475,3 +475,38 @@ func TestACompactionTellsAPlannerStepWhereItsDraftIs(t *testing.T) {
 		})
 	}
 }
+
+// A session's first idle asks its hand-in: a refusal is the session's next
+// message and it runs on to its next idle, which ends it; no refusal ends
+// it at the first.
+func TestAHandInRefusalIsTheSessionsNextMessage(t *testing.T) {
+	const refusal = "Your work does not merge into main."
+	for _, c := range []struct {
+		refusal string
+		want    []string
+	}{{refusal, []string{refusal}}, {"", nil}} {
+		t.Run("refusal "+strconv.Quote(c.refusal), func(t *testing.T) {
+			oc, dir := fakeOpencode(t, "cuts")
+			t.Setenv("FAKE_SERVE_STEPS", "end,end,end")
+			oc.Budget = worker.LoopBudget
+			asked := 0
+			oc.HandIn = func(context.Context) string { asked++; return c.refusal }
+			p, err := oc.Text(harness.TaskBrief{Step: "coding", Objective: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var notes []any
+			res := oc.Run(context.Background(), p, func(ev harness.Event) {
+				if ev.Kind == harness.EventNote {
+					notes = append(notes, ev.Detail["hand_in"])
+				}
+			})
+			if !res.Success || asked != 1 {
+				t.Fatalf("Run = %+v after %d hand-ins, want success after one", res, asked)
+			}
+			if said := prompted(t, dir)[1:]; !slices.Equal(said, c.want) || len(notes) != len(c.want) {
+				t.Fatalf("messages after the brief %q, notes %v; want %q", said, notes, c.want)
+			}
+		})
+	}
+}
