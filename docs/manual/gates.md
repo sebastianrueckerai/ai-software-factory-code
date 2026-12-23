@@ -796,7 +796,7 @@ so a cut conversation writes nothing beside the one the next factoryd runs. A wa
 rung 2 that a stop cut wakes again at the next factoryd's first pass,
 since the wake's mark and cursor land only when its turn ends. Each
 `case_climbed` row names the actions rung 2 has on offer then
-(`offers`). While rung 2's step stays in progress, the retake pass reads
+(`offers`). While rung 2's step stays in progress on an open case, the retake pass reads
 the case's facts once a minute, and when an action is on offer that no
 row of the step offered (the checks of the head settled, a hold ended),
 it writes another row, which wakes rung 2 on the case again: a wake that
