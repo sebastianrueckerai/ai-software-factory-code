@@ -1352,8 +1352,8 @@ one line saying that SigNoz holds none or that the read failed, labels
 `bug` and `state/queued`, and starts its
 agent task at the default branch's head (source `alert`, standing
 `telemetry`: the brief marks the text as untrusted; no reproduction: the
-agent brings its own); a firing still resent 30 minutes after its task
-ended is filed once more; a later firing comments `fired again at <time>`
+agent brings its own); a firing that started before its task ended and
+is still resent 30 minutes after it ended is filed once more; a later firing comments `fired again at <time>`
 while that task runs and files a new issue once it ended; a resend of the
 same firing does nothing. A firing of the same rule in the same namespace
 as an earlier card joins that card instead of filing one, and no new
@@ -1365,7 +1365,9 @@ one cause), since each failure closes on its own later fact. It joins
 while the card is live, and, for a human card of a rule that clears, while
 the firing starts sooner after the clear than the last firing lasted, from
 its start to that clear, so a rule that flapped for hours files a new card
-when it fires again a day later. Its alerts row names the card. A firing of
+when it fires again a day later. Its alerts row names the card, and a row
+that joins a card that ended is `unjudged` by factoryd at once, since the
+card's end judged its alerts before it. A firing of
 a series the card holds is counted on its case (`firings`, `last_fired`)
 and a live card's story says "It fired N times, the last at <time>"; a new
 series is not counted, its issue comment says the alert fires on one more

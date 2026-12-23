@@ -414,9 +414,11 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 	}
 	if row.Detail["starts_at"] == at {
 		// the same firing again (Alertmanager resends a group's every
-		// alert): nothing, unless the task's fix merged a while ago and it
-		// still fires, filed once more; a human's close is their answer
-		if t.Status == "done" && t.FinishedAt != nil && now.Sub(*t.FinishedAt) > refileAfter && row.Detail["refiled"] != true {
+		// alert): nothing, unless the task's fix merged while it fired a
+		// while ago and it still fires, filed once more; a human's close is
+		// their answer, and a firing that started after the task ended
+		// joined it (standing)
+		if t.Status == "done" && t.FinishedAt != nil && a.StartsAt.Before(*t.FinishedAt) && now.Sub(*t.FinishedAt) > refileAfter && row.Detail["refiled"] != true {
 			return in.file(ctx, a, p, ns, at, true)
 		}
 		return nil
@@ -1129,7 +1131,8 @@ func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns str
 // files, then files that task; refiled when the same firing outlived the
 // task of the last one. A firing of a rule that has its card already
 // (standing) joins that card instead, as a new series or a repeat of one:
-// its row names the card, and no new card, so no new judgment, follows. A
+// its row names the card, and no new card, so no new judgment, follows;
+// a row that joins a card that ended is unjudged at once. A
 // delivery that fails after the row is written is accepted (ServeHTTP) and
 // finished by the sweep, or a redelivery, under the same task id (take).
 func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at string, refiled bool) error {
@@ -1148,6 +1151,10 @@ func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p kernel.Project
 			joins := !slices.ContainsFunc(series, func(s alerts.Alert) bool { return maps.Equal(cause(name, rowLabels(s)), cause(name, a.Labels)) })
 			row.TaskID = t.ID
 			row.Detail["issue"] = t.IssueNumber
+			if kernel.Final(t.Status) {
+				// the card's end judged its alerts, and nothing judges this one later
+				row.Verdict, row.ResolvedBy = alerts.VerdictUnjudged, kernel.FactoryDecider
+			}
 			if _, err := in.Store.InsertAlert(ctx, row); err != nil {
 				return err
 			}

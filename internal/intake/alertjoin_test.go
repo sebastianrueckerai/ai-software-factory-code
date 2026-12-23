@@ -303,3 +303,28 @@ func TestASeriesThatFiresAgainFiresOnItsCardsStory(t *testing.T) {
 		t.Fatalf("the cleared series fired again: the story %q, want both series firing", got)
 	}
 }
+
+// A firing that joins a card that ended stays that card's: it fires from
+// 04:10:55, its card is done at 04:14:28, it clears at 04:33:45, and a
+// firing at 04:43:45, ten minutes after the clear, joins the card. Its
+// redelivery, hours after the card ended, files no second card, since it
+// started after the card ended, and its row is unjudged at once, since the
+// card's end judged the card's alerts before it joined.
+func TestAFiringThatJoinsAnEndedCardIsNotFiledAgainAndIsUnjudged(t *testing.T) {
+	r := newAlertRig(t)
+	alertsHumanDemo(r)
+	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-23T04:10:55Z", alertsNeverEnds))
+	card := alertsTasks(r)[0]
+	alertsEnd(r, card.ID, "done", alertsAt("2026-12-23T04:14:28Z"))
+	alertsDeliver(r, sigAlert("resolved", "fp-room", "demo-staging", "2026-12-23T04:10:55Z", "2026-12-23T04:33:45Z"))
+	again := sigAlert("firing", "fp-room", "demo-staging", "2026-12-23T04:43:45Z", alertsNeverEnds)
+	alertsDeliver(r, again)
+	alertsDeliver(r, again)
+	if tasks := alertsTasks(r); len(tasks) != 1 {
+		t.Fatalf("%d cards %+v, want the one", len(tasks), tasks)
+	}
+	rows := alertsRows(r)
+	if len(rows) != 2 || rows[1].TaskID != card.ID || rows[1].Verdict != alerts.VerdictUnjudged || rows[1].ResolvedBy != kernel.FactoryDecider {
+		t.Fatalf("rows %+v, want the joined firing on %s unjudged by factoryd", rows, card.ID)
+	}
+}
