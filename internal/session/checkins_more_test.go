@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -198,5 +199,30 @@ func TestAnUnreadableAnswerAtTheStartLetsTheSessionRunWithItsCause(t *testing.T)
 				t.Fatalf("record = %+v, want the reason recorded and the check-in's two calls, the one repair round", ck.Record)
 			}
 		})
+	}
+}
+
+// TestAnUnreadableAnswerOfADetectorsCheckinAsksTheHumanWithItsCause: a
+// check-in a detector started inside a running session judged nothing
+// either, and it hands the session up to a human with the cause of its
+// second unreadable answer.
+func TestAnUnreadableAnswerOfADetectorsCheckinAsksTheHumanWithItsCause(t *testing.T) {
+	w := newWorld(t)
+	checkinTask(t, w)
+	const first = "the finding is false, take my word"
+	script := &checkScript{answers: []checkinAnswer{answerText(first), answerText(first)}}
+	script.start(w)
+	res, err := w.drive(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small", AgentTime: 3 * time.Hour},
+		tripRepetition(w, script, "", ""), tripCommands(24))
+	if err != nil {
+		t.Fatalf("RunSession: %v", err)
+	}
+	ck := res.CheckIn
+	if res.Outcome != activityio.OutcomeCheckinHuman || ck == nil || ck.Decision != cases.RungHandUp || ck.ReasonKind != sessionfacts.CheckUnreadable ||
+		!strings.HasPrefix(ck.Reason, "check-in answer unreadable: not one JSON object") {
+		t.Fatalf("outcome %q, check-in %+v; want the human over the unreadable answer, with its cause", res.Outcome, ck)
+	}
+	if ck.Record == nil || len(ck.Record.Calls) != 2 {
+		t.Fatalf("record = %+v, want the check-in's two calls, the one repair round", ck.Record)
 	}
 }
