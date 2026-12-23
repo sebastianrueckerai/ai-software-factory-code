@@ -1137,11 +1137,18 @@ const MaxCardAcceptance = 10
 // big.
 const MaxProofCode = 16 << 10
 
+// ToolCallLimit is how long the harness waits for one tool call's answer:
+// opencode's runtime ends a request that reads no byte for 5 minutes, at
+// a check that runs once a minute, so a call may end from 300 s on (one
+// measured at 339 s). Every tool's wait ends before it.
+const ToolCallLimit = 300 * time.Second
+
 // DigestBudget is the time one digest call has for all its parts, inside
-// the 600 s an MCP call gets (factoryd's mcpTimeoutMS), and DigestPartTime
-// the time one part is planned at: no more parts than fit the budget.
+// ToolCallLimit with the file's read and the hand-over (the gateway's
+// digestTimeout), and DigestPartTime the time one part is planned at: no
+// more parts than fit the budget.
 const (
-	DigestBudget   = 570 * time.Second
+	DigestBudget   = ToolCallLimit - 40*time.Second
 	DigestPartTime = 30 * time.Second
 )
 

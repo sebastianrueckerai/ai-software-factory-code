@@ -1412,8 +1412,13 @@ const imageLookTimeout = 145 * time.Second
 
 // digestTimeout bounds a digest at factoryd: its parts' budget
 // (policy.DigestBudget), which factoryd keeps itself, and the file's read
-// and the hand-over, inside opencode's 600 s on an MCP call.
+// and the hand-over.
 const digestTimeout = policy.DigestBudget + 20*time.Second
+
+// FactorydTimeout bounds every hand-over to factoryd (the gateway's
+// Factoryd client), so each answer reaches the harness inside
+// policy.ToolCallLimit; the longest is a digest (digestTimeout).
+const FactorydTimeout = policy.ToolCallLimit - 10*time.Second
 
 // admitTool refuses a tool the task may not call, with why (refusal).
 func (s *Server) admitTool(c *toolCaller, tool string) *mcp.CallToolResult {

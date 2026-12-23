@@ -1045,3 +1045,16 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 		t.Fatalf("a refused filing: %q, %v; want %q", text, isErr, want)
 	}
 }
+
+// Every tool's wait ends before the gateway's client gives up on factoryd,
+// and that client before the harness gives up on the tool's answer.
+func TestEveryToolsWaitEndsBeforeTheHarnessGivesUp(t *testing.T) {
+	for name, wait := range gateway.ToolWaits {
+		if wait >= gateway.FactorydTimeout {
+			t.Errorf("%s waits up to %s, not under the %s a hand-over to factoryd has", name, wait, gateway.FactorydTimeout)
+		}
+	}
+	if gateway.FactorydTimeout >= policy.ToolCallLimit {
+		t.Errorf("a hand-over to factoryd has %s, not under the harness's %s", gateway.FactorydTimeout, policy.ToolCallLimit)
+	}
+}
