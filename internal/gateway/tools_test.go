@@ -1225,3 +1225,21 @@ func TestStoreImagesReadsOnlyTheTasksOwnProject(t *testing.T) {
 		t.Errorf("a project without a template = %v\n%s\nwant\n%s", isErr, text, want)
 	}
 }
+
+// Until a class lists store_images, a session of it neither sees the tool nor calls it: the
+// gateway that holds the tool changes nothing for a policy that does not name it.
+func TestStoreImagesIsOfferedToNoClassThatDoesNotListIt(t *testing.T) {
+	pv := storePolicy()
+	delete(pv.Document.Classes["coder"].Tools, policy.ToolStoreImages)
+	e := newToolEnv(t, running("coder"), pv)
+	list, err := e.session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == policy.ToolStoreImages }) {
+		t.Fatal("tools/list offers store_images to a class that does not list it")
+	}
+	if text, isErr := e.call(t, policy.ToolStoreImages, map[string]any{"name": "golang"}); !isErr || !strings.Contains(text, "refused_capability") {
+		t.Fatalf("a call = %q, %v, want refused_capability", text, isErr)
+	}
+}
