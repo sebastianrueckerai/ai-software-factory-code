@@ -1817,8 +1817,10 @@ const podListPage = 200
 // pod not yet ended, in every namespace, summed by the node it runs on, or
 // is pinned to before the scheduler binds it, as the scheduler sums them.
 // A pod's request is the larger of its containers' sum and its largest
-// init container's, plus its overhead; a pod whose request cannot be read
-// counts as filling its node.
+// init container's, plus its overhead; a sidecar (an init container that
+// restarts always) runs beside the containers and the init containers
+// after it, so its request adds to theirs. A pod whose request cannot be
+// read counts as filling its node.
 func (k *InClusterKube) NodeStorage(ctx context.Context) ([]NodeStorage, []PodRequest, error) {
 	var nodeList struct {
 		Items []struct {
@@ -1912,7 +1914,8 @@ func PinnedTo(node string) map[string]any {
 // does not parse, which is logged.
 func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, nodeName string, req PodNeed, readable bool)) error {
 	type container struct {
-		Resources struct {
+		RestartPolicy string `json:"restartPolicy"`
+		Resources     struct {
 			Requests map[string]string `json:"requests"`
 		} `json:"resources"`
 	}
@@ -1956,7 +1959,7 @@ func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, no
 			return err
 		}
 		for _, p := range list.Items {
-			var sum, most PodNeed
+			var sum, most, sidecars PodNeed
 			var bad error
 			read := func(requests map[string]string) PodNeed {
 				s, err1 := ParseBytes(requests["ephemeral-storage"])
@@ -1965,12 +1968,18 @@ func (k *InClusterKube) eachPod(ctx context.Context, fn func(namespace, name, no
 				bad = cmp.Or(bad, err1, err2, err3)
 				return PodNeed{s, cpu, mem}
 			}
+			plus := func(a, b PodNeed) PodNeed { return PodNeed{a.Storage + b.Storage, a.CPU + b.CPU, a.Memory + b.Memory} }
 			for _, c := range p.Spec.Containers {
-				r := read(c.Resources.Requests)
-				sum = PodNeed{sum.Storage + r.Storage, sum.CPU + r.CPU, sum.Memory + r.Memory}
+				sum = plus(sum, read(c.Resources.Requests))
 			}
 			for _, c := range p.Spec.InitContainers {
 				r := read(c.Resources.Requests)
+				if c.RestartPolicy == "Always" {
+					sum, sidecars = plus(sum, r), plus(sidecars, r)
+					r = sidecars
+				} else {
+					r = plus(r, sidecars)
+				}
 				most = PodNeed{max(most.Storage, r.Storage), max(most.CPU, r.CPU), max(most.Memory, r.Memory)}
 			}
 			over := read(p.Spec.Overhead)

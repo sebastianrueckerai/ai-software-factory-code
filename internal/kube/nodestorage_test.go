@@ -75,6 +75,35 @@ func TestNodeStorageSumsThePodsOnEachSchedulableNode(t *testing.T) {
 	}
 }
 
+// A sidecar, an init container that restarts always, runs beside the
+// containers and beside every init container after it, so the scheduler
+// adds its request to theirs. The Forgejo runner's pod on the production
+// node sf-1: make-config-writeable (64Mi, 100m), then the sidecars dind
+// (7Gi, 500m, 50Gi of storage) and docker-prune (384Mi, 100m), and the
+// runner (64Mi, 100m), requests 64+7168+384 = 7616Mi, 100+500+100 = 700m
+// and 50Gi, not dind's 7Gi alone. A pod whose sidecar of 512Mi starts
+// before an init container of 1Gi requests 1024+512 = 1536Mi, more than its
+// container of 256Mi beside the sidecar.
+func TestNodeStorageCountsSidecarsAsTheSchedulerDoes(t *testing.T) {
+	s := kubetest.New(t)
+	s.Put("/api/v1/nodes/sf-1", node("100Gi", "8", "16Gi", true, ""))
+	sidecar := func(r string) string { return `{"restartPolicy":"Always",` + r[1:] }
+	s.Put("/api/v1/namespaces/forgejo/pods/forgejo-runner", pod(`"nodeName":"sf-1","initContainers":[`+requests("", "100m", "64Mi")+`,`+
+		sidecar(requests("50Gi", "500m", "7Gi"))+`,`+sidecar(requests("", "100m", "384Mi"))+`],"containers":[`+requests("", "100m", "64Mi")+`]`))
+	s.Put("/api/v1/namespaces/ns/pods/late-init", pod(`"nodeName":"sf-1","initContainers":[`+sidecar(requests("", "", "512Mi"))+`,`+
+		requests("", "", "1Gi")+`],"containers":[`+requests("", "", "256Mi")+`]`))
+	nodes, _, err := client(t, s).NodeStorage(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []kube.PodRequest{
+		{Pod: "forgejo/forgejo-runner", Need: kube.PodNeed{Storage: 50 * gi, CPU: 700, Memory: 7616 * mi}},
+		{Pod: "ns/late-init", Need: kube.PodNeed{Memory: 1536 * mi}}}
+	if len(nodes) != 1 || !reflect.DeepEqual(nodes[0].Pods, want) || nodes[0].RequestedMemory != (7616+1536)*mi {
+		t.Fatalf("nodes = %+v\nwant the pods %+v", nodes, want)
+	}
+}
+
 // The pods come in pages of 200, each asked with the last one's continue
 // token, so no answer outgrows the client's read bound.
 func TestNodeStorageReadsThePodsInPages(t *testing.T) {
