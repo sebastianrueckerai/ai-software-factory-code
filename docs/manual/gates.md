@@ -1491,9 +1491,10 @@ more cards carries a criterion only when no other card of its stage cites
 it, for a test only the assembled feature passes. A card's citation of a
 replaced criterion is history: a merged card wrote no test of the
 replacement, so the hand-in refuses a criterion that no card carries and
-says which card may carry it. A suite under the repository's top
-`proofs/` is a finding on the criterion, so no card lists the directory
-the hold-outs' tests land in. The prover's session
+says which card may carry it. A suite in a `proofs` directory at any
+depth, `proofs/` or `web/src/proofs/` alike, is a finding on the
+criterion, so no card lists a directory the hold-outs' tests land in.
+The prover's session
 files the set through `file_proofs`. The call names each test by its path; the
 sandbox's identity proxy reads each file there and adds its code to the
 call before it leaves the pod. A path outside the workspace, through a

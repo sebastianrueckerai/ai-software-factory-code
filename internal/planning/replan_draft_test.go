@@ -483,7 +483,7 @@ func TestAReplanJudgesWhatItLeavesUntouched(t *testing.T) {
 	if res := w.draft(policy.ToolPutCard, map[string]any{"key": "export", "summary": exportSummary}); len(res.Findings) > 0 {
 		t.Fatalf("the put: %q", res.Findings)
 	}
-	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies under proofs/, where the prover writes the extra promises' tests, which no card may list: ` +
+	const found = `plan: criterion board_crud: suite "./proofs/board_crud" lies in a proofs directory, where the prover writes the extra promises' tests, which no card may list: ` +
 		"name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there"
 	res, err := w.stagesFile(stagesStepReplan, map[string]any{})
 	if err != nil || !slices.Contains(res.Findings, found) || res.Revision != 0 {
