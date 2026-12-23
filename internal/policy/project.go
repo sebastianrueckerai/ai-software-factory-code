@@ -502,11 +502,12 @@ var CheckClasses = []string{"check", "check_changed"}
 
 // The default classes match a command only when the whole command is a run
 // of the check script: an optional `cd dir &&` and environment assignments
-// before it, its arguments, and `2>&1` and a tail or head after it. Any
-// other command that rides along (`sleep 600; bash check`) is no check.
+// before it, its arguments on its own line, and `2>&1` and a tail or head
+// after it. Any other command that rides along (`sleep 600; bash check`,
+// a second line) is no check.
 const (
 	checkLead = "^\\s*(cd\\s+[^\\s;&|()`$<>]+\\s*&&\\s*)?([A-Za-z_][A-Za-z0-9_]*=[^\\s;&|()`<>]*\\s+)*(bash\\s+(\\./)?check|\\./check)"
-	checkArgs = "(\\s+[^;&|()`$<>\\n]*)?"
+	checkArgs = "([ \\t]+[^;&|()`$<>\\n]*)?"
 	checkEnd  = `(\s+2>&1)?(\s*\|\s*(tail|head)(\s+-n?\s*\d+)?)?\s*$`
 )
 
