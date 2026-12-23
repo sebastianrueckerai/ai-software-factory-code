@@ -342,8 +342,8 @@ func PromiseOf(c plans.PlanCriterion) string {
 func PromiseLine(c plans.PlanCriterion) string { return textutil.WordCut(PromiseOf(c), promiseShown) }
 
 // acceptanceFindings are a card's acceptance criteria's findings, the
-// plan card's and the ready check's alike, on the item lines as cardFacts
-// writes them and the body carries them back.
+// plan card's and the ready check's alike, on the item lines as
+// cardAcceptance writes them and the body carries them back.
 func acceptanceFindings(acceptance []string) []string {
 	var out []string
 	if n := len(acceptance); n < 1 || n > MaxCardAcceptance {
@@ -357,7 +357,7 @@ func acceptanceFindings(acceptance []string) []string {
 	return out
 }
 
-// itemText is acceptance item it as cardFacts writes its line and the
+// itemText is acceptance item it as cardAcceptance writes its line and the
 // ready check reads it back: the text alone, the criterion's id behind it
 // in brackets when the item cites one.
 func itemText(it plans.PlanItem) string {
@@ -858,8 +858,7 @@ type PlanRow struct {
 // card by its key and title.
 type PlanFollowUp struct{ What, Key, Title string }
 
-// Line is f as the plan's comment and the console list it under the card
-// that leaves it.
+// Line is f as the console lists it under the card that leaves it.
 func (f PlanFollowUp) Line() string {
 	return fmt.Sprintf("Leaves %s to %s (%s).", strings.TrimSpace(f.What), f.Title, f.Key)
 }
