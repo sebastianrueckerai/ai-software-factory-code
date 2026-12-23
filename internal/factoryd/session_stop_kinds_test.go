@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -440,4 +441,20 @@ func TestACheckinAtTheStartThatGivesNoAnswerLetsTheSessionRun(t *testing.T) {
 	if out := run(trip, &scriptedChat{answers: unreadable}, 10*time.Minute); out.Decision != cases.RungHandUp || out.ReasonKind != sessionfacts.CheckUnreadable {
 		t.Fatalf("detector unreadable: %+v; want the hand-up under checkin_unreadable", out)
 	}
+}
+
+// A check-in's first evidence call, of a 10-minute check-in with no call
+// before it, is cut at 5m0s: as if it ran a third of the 10 minutes, the
+// answer keeps twice that, held to half the cap. The answer's due with no
+// call measured, 8m30s, would leave the answer 90 s.
+func TestTheFirstEvidenceCallIsCutWhereTheAnswerKeepsHalfTheCap(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInGate, ParentSession: "s1",
+			Findings: []sessionfacts.CheckFinding{{Text: "this card changes .forgejo/layers/go.mod"}}}
+		out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", gate, nil, &stallChat{},
+			&runnerTools{}, 20, 5, 1, 2000, 10*time.Minute)
+		if calls := out.Record.Calls; len(calls) != 2 || calls[0].Duration != 5*time.Minute || calls[1].Duration != 5*time.Minute {
+			t.Fatalf("calls %+v; want the evidence call cut at 5m0s and the answer given the 5 minutes left", calls)
+		}
+	})
 }
