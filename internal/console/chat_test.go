@@ -608,7 +608,7 @@ func chatRows(t *testing.T, ev rigEvents, before int, login string, wants ...ker
 		t.Fatalf("%d event rows, want %d: %+v", len(rows), len(wants), rows)
 	}
 	for i, w := range wants {
-		w.ID, w.At, w.Actor, w.Via = rows[i].ID, rows[i].At, login, kernel.ViaChat
+		w.ID, w.At, w.Actor, w.Via = rows[i].ID, rows[i].At, cmp.Or(w.Actor, login), kernel.ViaChat
 		if fmt.Sprintf("%+v", rows[i]) != fmt.Sprintf("%+v", w) {
 			t.Errorf("row %d = %+v\nwant     %+v", i, rows[i], w)
 		}
@@ -1395,5 +1395,94 @@ func TestEveryConsolePageIsAChatTool(t *testing.T) {
 				t.Errorf("%s answers %s %d %q, and %s %v", rt.pattern, m.user, rec.Code, page, rt.tool, err)
 			}
 		}
+	}
+}
+
+// A reply that names a card whose case a human answered after the turn began, and after the
+// turn's last read of that card, is refused once with who answered and when. A reply after a
+// read of the card since passes, and so does the reply after the refusal.
+func TestAReplyOnAnAskAnsweredMeanwhileIsRefused(t *testing.T) {
+	r, _, _ := newChatRig(t)
+	ctx := t.Context()
+	c, _, err := r.pg.OpenCase(ctx, cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseSessionCap, StateKey: "cap", Problem: "#5 is at its session cap."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trn := checkTurn(t, r, "agent", true)
+	trn.began = time.Now().Add(-time.Minute)
+	if err := r.pg.ResolveCase(ctx, c.ID, cases.CaseResolution{By: "sebastian", Rung: 3, Action: cases.ActExtend}, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	k, err := r.pg.CaseByID(ctx, c.ID)
+	if err != nil || k.ResolvedAt == nil {
+		t.Fatalf("the case after its answer: %+v, %v", k, err)
+	}
+	reply := factoryd.OperatorMessage{Role: "assistant", Content: "#5 needs you: press Give more room."}
+	equal(t, "the reply on the answered ask", trn.staleAsk(reply), fmt.Sprintf("Refused: case %d of #5 was answered by sebastian at %s UTC, after this turn began, so this reply speaks of an ask that stands no more. Read #5 again, then reply on what holds now.",
+		c.ID, k.ResolvedAt.UTC().Format("15:04:05")))
+	equal(t, "the reply after the refusal", trn.staleAsk(reply), "")
+
+	read := checkTurn(t, r, "agent", true)
+	read.began = time.Now().Add(-time.Minute)
+	read.cardReads = map[string]time.Time{"t-m": time.Now()}
+	equal(t, "a reply after a read of the card since", read.staleAsk(reply), "")
+}
+
+// A read called again with the same arguments while nothing it reads moved answers one line
+// that names since when and the tools that wake the thread, in any spelling of its arguments.
+// Five rounds in a row that read nothing new stop the turn on a row that says so, as refused
+// rounds do.
+func TestAReadThatAnswersTheSameAgainAnswersOneLine(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	g.replies = [][]string{{call(1, "history", `{"n":5}`)}, {call(2, "history", `{ "n": 5 }`)}, {call(3, "history", `{"n":5}`)},
+		{call(4, "history", `{"n":5}`)}, {call(5, "history", `{"n":5}`)}, {call(6, "history", `{"n":5}`)}, {say("never read")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"watch #5"}})
+	if n := len(g.calls()); n != 6 {
+		t.Fatalf("%d model calls, want 6: one read, five that read nothing new", n)
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []string
+	var codes []int
+	for _, m := range rows {
+		for _, c := range m.ToolCalls {
+			results, codes = append(results, c.Result), append(codes, c.Status)
+		}
+	}
+	if len(results) != 6 || strings.HasPrefix(results[0], "Nothing moved") {
+		t.Fatalf("results %q, want the first read whole", results)
+	}
+	// the line names the second of the first read, which ended within its call's second or the next
+	line := results[1]
+	if first := rows[1].ToolCalls[0].At; line != unmoved(first) && line != unmoved(first.Add(time.Second)) {
+		t.Fatalf("the read again = %q, want the line naming %v", line, first)
+	}
+	equal(t, "the reads again", results[1:], []string{line, line, line, line, line})
+	equal(t, "their codes", codes, []int{0, http.StatusNotModified, http.StatusNotModified, http.StatusNotModified, http.StatusNotModified, http.StatusNotModified})
+	equal(t, "the stop row", rows[len(rows)-1].Content, "The turn stopped: in its last 5 rounds every action was refused or read what it had read before. Send a message to go on.")
+}
+
+// A call that moves the thread's wakes or the human's view is no read: called again with the
+// same arguments it runs and answers whole, never the line of a read that answers the same.
+func TestAWatchCalledAgainIsNoReadAgain(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	g.replies = [][]string{{call(1, "watch_card", `{"task_id":"t-m"}`)}, {call(2, "watch_card", `{"task_id":"t-m"}`)}, {say("Watching.")}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"watch #5"}})
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []string
+	for _, m := range rows {
+		for _, c := range m.ToolCalls {
+			results = append(results, c.Result)
+		}
+	}
+	if len(results) != 2 || results[1] != results[0] || strings.HasPrefix(results[1], "Nothing moved") {
+		t.Fatalf("the watches answer %q, want the second whole as the first", results)
 	}
 }

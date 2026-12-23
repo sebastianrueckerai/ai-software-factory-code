@@ -811,6 +811,9 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 		return gateresults.CheckInOutcome{Decision: sessionfacts.CheckHandover, Record: rec}
 	case convUnreadable:
 		return stop(sessionfacts.CheckUnreadable, "check-in answer unreadable: "+end.Detail)
+	case convStopped:
+		rec.Decision, rec.Reason = cases.RungHandUp, end.Detail
+		return gateresults.CheckInOutcome{Decision: cases.RungHandUp, Reason: end.Detail, Record: rec}
 	}
 	return checkinOutcome(rec, ask, parsed, handoverCap, sessions)
 }
@@ -849,7 +852,29 @@ const (
 	convCallCap
 	convRefused
 	convUnreadable
+	// convStopped: the stop ctx carries (WithCallStop) ended it before a
+	// call, its Detail the stop's words
+	convStopped
 )
+
+// callStopKey carries a conversation's stop in its context.
+type callStopKey struct{}
+
+// WithCallStop is ctx with stop, which a conversation asks before each
+// call: words, and it ends there with them, "" and it calls. Its call in
+// flight runs to its end, as a cancel would cut it and the provider bills
+// a cut call whole.
+func WithCallStop(ctx context.Context, stop func() string) context.Context {
+	return context.WithValue(ctx, callStopKey{}, stop)
+}
+
+// callStopped is the words of ctx's stop, "" for none.
+func callStopped(ctx context.Context) string {
+	if stop, ok := ctx.Value(callStopKey{}).(func() string); ok {
+		return stop()
+	}
+	return ""
+}
 
 // convEnd is how a conversation ended. Detail is the scrubbed text of the
 // last refusal or parse error, Refusals every parse error in order, and
@@ -911,6 +936,9 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 	for {
 		if time.Since(start) >= c.TimeCap {
 			return finish(convTimeCap, "")
+		}
+		if why := callStopped(ctx); why != "" {
+			return finish(convStopped, why)
 		}
 		last := calls >= c.CallCap-1 || time.Until(due()) < longest
 		if last && !told {

@@ -840,7 +840,7 @@ func newRig(t *testing.T) *rig {
 		SessionBriefs: func(_ context.Context, taskID string) ([]factoryd.SessionBrief, error) {
 			return r.briefs[taskID], nil
 		},
-		OpenCasesOf: r.pg.OpenCasesOf, CaseByID: r.pg.CaseByID, CaseDesk: r.pg.CaseDesk, NewestAskCase: r.pg.NewestAskCase,
+		OpenCasesOf: r.pg.OpenCasesOf, CasesOf: r.pg.CasesOf, CaseByID: r.pg.CaseByID, CaseDesk: r.pg.CaseDesk, NewestAskCase: r.pg.NewestAskCase,
 		Act: func(ctx context.Context, in factoryd.ActInput) (factoryd.ActResult, error) {
 			r.acted = append(r.acted, in)
 			out := factoryd.ActResult{Text: fmt.Sprintf("Case %d took %s.", in.CaseID, in.Res.Action)}

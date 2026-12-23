@@ -32,6 +32,9 @@ const (
 	RungCallCap    RungEnd = "call_cap"
 	RungRefused    RungEnd = "calls_refused"
 	RungUnreadable RungEnd = "answers_refused"
+	// RungStopped: the case ended while the rung ran, so its next call
+	// never came.
+	RungStopped RungEnd = "stopped"
 )
 
 // RungOutcome is how a rung's step ended: an Answer to run, or handed up.
@@ -98,6 +101,8 @@ func (r *session) runRung(ctx context.Context, chat checkinChat, taskID, alias s
 		out.End, out.Found = RungRefused, markProviderRefused+": "+end.Detail
 	case convUnreadable:
 		out.End, out.Found = RungUnreadable, "the rung's answers were refused twice: "+strings.Join(end.Refusals, "; ")
+	case convStopped:
+		out.End, out.Found = RungStopped, end.Detail
 	}
 	out.HandedUp = true
 	return out

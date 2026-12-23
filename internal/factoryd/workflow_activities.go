@@ -494,7 +494,7 @@ func (r *flow) RecordUsage(ctx context.Context, taskID string, u kernel.TaskUsag
 
 // personAnswered is whether task id's newest answer, the one a grant of
 // agent time follows, is a person's decision: not the project agent's,
-// posted on its own account or decided by it in a person's turn, nor the
+// whose rows name it as their actor in a person's turn too, nor the
 // factory's own. A card with no answer row, or whose rows cannot be read,
 // has none.
 func (r *flow) personAnswered(ctx context.Context, id string) bool {
@@ -506,17 +506,7 @@ func (r *flow) personAnswered(ctx context.Context, id string) bool {
 	i := slices.IndexFunc(events, func(e kernel.Event) bool {
 		return e.Kind == kernel.EventQuestionAnswered || e.Kind == kernel.EventSessionGranted
 	})
-	return i >= 0 && gateresults.IsPerson(eventActor(events[i]))
-}
-
-// eventActor is who acted in row e: the console writes the project
-// agent's own decision in a human's turn or a wake under that human's
-// login with decider agent, and that row's actor is the chat user.
-func eventActor(e kernel.Event) string {
-	if e.Detail["decider"] == "agent" {
-		return kernel.ChatUser
-	}
-	return e.Actor
+	return i >= 0 && gateresults.IsPerson(events[i].Actor)
 }
 
 // capRefusals open the card of a task whose attempt the day's, the

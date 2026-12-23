@@ -159,9 +159,9 @@ func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, even
 		reason := ""
 		switch e.Kind {
 		case kernel.EventQuestionAnswered, kernel.EventPlanQuestionAnswered:
-			reason = "the human's answer (" + e.Actor + ")"
+			reason = "the answer of " + e.Actor
 		case kernel.EventSessionGranted:
-			reason = "a granted session (" + e.Actor + ")"
+			reason = "a session granted by " + e.Actor
 		case kernel.EventMergeDenied, kernel.EventPlanChangesRequested:
 			reason = "a change request"
 		case kernel.EventPlanRefused:

@@ -216,7 +216,7 @@ func (t *turn) inboxViews(ctx context.Context, msgs []messenger.ChatMessage) {
 // renders as its own whatever its role.
 func factoryRow(m messenger.ChatMessage) bool {
 	switch m.Kind {
-	case messenger.MessagePoke, messenger.MessageEscalation, messenger.MessageBudget, messenger.MessageStop:
+	case messenger.MessagePoke, messenger.MessageEscalation, messenger.MessageBudget, messenger.MessageStop, messenger.MessageRefusal:
 		return true
 	}
 	return false

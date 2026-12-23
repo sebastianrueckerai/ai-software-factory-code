@@ -112,6 +112,19 @@ DO $$ BEGIN
     END IF;
 END $$;
 
+-- the case a factoryd call judges (rung 1's check-in), which its hold
+-- books onto its ledger row; 0 on every other row
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'holds' AND column_name = 'case_id' AND table_schema = current_schema()) THEN
+        ALTER TABLE holds ADD COLUMN IF NOT EXISTS case_id bigint NOT NULL DEFAULT 0;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'ledger' AND column_name = 'case_id' AND table_schema = current_schema()) THEN
+        ALTER TABLE ledger ADD COLUMN IF NOT EXISTS case_id bigint NOT NULL DEFAULT 0;
+    END IF;
+END $$;
+
 CREATE INDEX IF NOT EXISTS holds_task ON holds (task_id);
 
 CREATE OR REPLACE FUNCTION policy_refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$

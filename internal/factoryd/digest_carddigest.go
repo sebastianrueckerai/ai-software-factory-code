@@ -246,7 +246,7 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, of
 		word := func(k string) string { s, _ := e.Detail[k].(string); return s }
 		number := func(k string) int { n, _ := sessionfacts.ToInt(e.Detail[k]); return n }
 		amount, _ := e.Detail["amount_eur"].(float64)
-		s := carddigest.DigestStep{At: e.At, Actor: eventActor(e), Ref: carddigest.DigestRef{Event: strconv.FormatInt(e.ID, 10)}}
+		s := carddigest.DigestStep{At: e.At, Actor: e.Actor, Ref: carddigest.DigestRef{Event: strconv.FormatInt(e.ID, 10)}}
 		comment := number("comment")
 		if comment > 0 {
 			s.Ref.Comment = strconv.Itoa(comment)

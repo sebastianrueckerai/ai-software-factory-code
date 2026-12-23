@@ -432,6 +432,10 @@ type Config struct {
 	// (factoryd's Runner.MessageSession); nil offers the project agent no
 	// steer.
 	Steer func(ctx context.Context, taskID, user, text string) error
+	// KeepMessage keeps a writer's message for the next session of a task
+	// none of whose sessions runs (factoryd's Runner.KeepMessage); a
+	// console with Steer has it.
+	KeepMessage func(ctx context.Context, taskID, user, text string) error
 	// SessionBriefs are the texts each session of a card got (the task
 	// store's SessionBriefs); nil shows none.
 	SessionBriefs func(ctx context.Context, taskID string) ([]factoryd.SessionBrief, error)
@@ -449,6 +453,10 @@ type Config struct {
 	// refuses a Config without either.
 	OpenCasesOf func(ctx context.Context, taskID string) ([]cases.Case, error)
 	CaseSteps   func(ctx context.Context, caseID int64) ([]cases.CaseStep, error)
+	// CasesOf are every case of a card, oldest first (factoryd's PGStore):
+	// a reply that names a card is refused once when a human answered one
+	// of its cases after the turn last read it. Nil checks none.
+	CasesOf func(ctx context.Context, taskID string) ([]cases.Case, error)
 	// CaseDesk is a repository's live cases with their steps, newest asks
 	// and last answers (factoryd's PGStore): Needs you shows each card
 	// that holds a case at the human as one row. New refuses a Config

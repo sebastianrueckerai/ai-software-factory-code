@@ -1,6 +1,7 @@
 package gateway_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -1847,5 +1848,42 @@ func TestProviderLimitHoldLocalRefusal(t *testing.T) {
 		if w, _ := e.Detail["words"].(string); !strings.Contains(w, "reset at") {
 			t.Fatalf("event %d detail = %+v, want the provider's words", i, e.Detail)
 		}
+	}
+}
+
+// A factoryd call that names a case holds under it, so its ledger row carries the case; a
+// sandbox's call that names one holds under none.
+func TestAFactorydCallHoldsUnderTheCaseItNames(t *testing.T) {
+	stub := newStubUpstream(t)
+	stub.setResp(stubResp{status: 200, body: `{}`, headers: map[string]string{"x-litellm-response-cost": "0.01"}})
+	store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", Repository: "sf/code", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+	store.setPolicy(factoryPolicy())
+	s := gateway.NewServer(gateway.ServerOptions{
+		Auth:  fakeAuth{id: gateway.Identity{Subject: "system:serviceaccount:factory:task-42", Namespace: "factory", TaskID: "42", SAUID: "sa-uid-1"}},
+		Store: store, Minter: &fakeMinter{}, LiteLLMURL: stub.URL, FactorydToken: testFactorydToken,
+		Prices: fakePrices{"small": testPrice, "big": testPrice},
+	})
+	h := s.Routes("test")
+	call := func(token, purpose, model string) {
+		r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(chatBody(model)))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set(gateway.HeaderFactoryTask, "42")
+		r.Header.Set(gateway.HeaderFactoryPurpose, purpose)
+		r.Header.Set(gateway.HeaderFactoryCase, "13310")
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, r)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("the %s call = %d: %s", cmp.Or(purpose, "sandbox's"), rr.Code, rr.Body)
+		}
+	}
+	call(testFactorydToken, policy.PurposeCheckin, "big")
+	call("the-agents-jwt", "", "small")
+	var cases []int64
+	for _, r := range store.reqs {
+		cases = append(cases, r.CaseID)
+	}
+	if !slices.Equal(cases, []int64{13310, 0}) {
+		t.Fatalf("the holds' cases = %v, want 13310 for factoryd's check-in and none for the sandbox's", cases)
 	}
 }

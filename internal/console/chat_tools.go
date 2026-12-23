@@ -227,7 +227,8 @@ type inverse struct {
 }
 
 // chatTool is one of the project agent's tools: a read, or a console
-// action (write) it runs through the action's own function as the human.
+// action (write) it runs through the action's own function, as the agent
+// at its call and as the human at their press.
 // Its about is one short sentence, what it reads or does; the manual's
 // factory topic carries the depth.
 type chatTool struct {
@@ -235,12 +236,16 @@ type chatTool struct {
 	params             map[string]any // the arguments' JSON Schema properties
 	required           []string
 	write              bool
-	priced             bool // one model call over the conversation's own attachment: its result stays in replay, re-running re-spends
-	internal           bool // an undo's inverse only: the agent is not offered it
+	// moves the human's view or the thread's wakes and writes no factory
+	// row: no write's check or confirm, and no read either
+	moves    bool
+	priced   bool // one model call over the conversation's own attachment: its result stays in replay, re-running re-spends
+	internal bool // an undo's inverse only: the agent is not offered it
 	// memberOnly is a write the human alone decides: the turn proposes
 	// it whatever the chat's confirm list says — even at full auto, even
 	// when a custom list leaves it out — and only their Do it runs it.
-	// The pool's money is never an agent's decision.
+	// The pool's money, a hold and a plan's promises are never an agent's
+	// decision.
 	memberOnly bool
 	// check is a write's one check of the factory's state and the call
 	// (checkWrite): the offer runs it, a proposal's and an ask's bound
@@ -345,8 +350,11 @@ func (c *Console) chatTool(name string) (chatTool, bool) {
 // as it was at the call.
 func isRead(name string) bool {
 	i := slices.IndexFunc(tools, func(t chatTool) bool { return t.name == name })
-	return i >= 0 && !tools[i].write
+	return i >= 0 && tools[i].reads()
 }
+
+// reads says the tool reads the factory and changes nothing.
+func (tool chatTool) reads() bool { return !tool.write && !tool.moves }
 
 // isPriced is true for the name of a tool whose every call spends a
 // model look over the conversation's own attachment: its answer never
@@ -748,7 +756,12 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 		{"summary", in.Summary}, {"accent", in.Accent}, {"text", in.Text}, {"note", in.Note}, {"remote", in.Remote}, {"login", in.Login}, {"mode", in.Mode},
 		{"verdict", in.Verdict}, {"autonomy", in.Autonomy}, {"path", in.Path}, {"old", in.Old}, {"new", in.New}, {"content", in.Content},
 		{"release_card", in.ReleaseCard}, {"reason", in.Reason}} {
-		if f.v != "" {
+		switch {
+		case f.v == "":
+		case tool.name == "answer_criteria":
+			// the press decides a plan's promises on these words as the human's
+			parts = append(parts, f.key+" "+f.v)
+		default:
 			parts = append(parts, f.key+" "+textutil.Truncate(f.v, 120))
 		}
 	}
@@ -966,10 +979,7 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 	case len(in.Answers) > 0 && !open:
 		return "", wrongState(k, t.c.capFactsOf(ctx, k), "an open plan question")
 	case len(in.Answers) > 0 || open:
-		a, err := t.planActor()
-		if err != nil {
-			return "", err
-		}
+		a := t.planActor()
 		if in.Revision == 0 {
 			return "", refuse(http.StatusBadRequest, "A plan's question is answered with its revision (revision), from the plan tool.")
 		}
@@ -992,10 +1002,7 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 // revision in.Revision through the door a human's press uses, in.Text the
 // reason the event records.
 func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (string, error) {
-	a, err := t.planActor()
-	if err != nil {
-		return "", err
-	}
+	a := t.planActor()
 	verb := map[string]string{factoryd.DecisionKeep: "okay", factoryd.DecisionDrop: "drop"}[in.Decision]
 	switch {
 	case in.Revision == 0:
@@ -1363,22 +1370,52 @@ func (t *turn) mergeOnRungs(k kernel.Task, q kernel.ApprovalRequest) error {
 		return refuse(http.StatusServiceUnavailable, "The card's cases could not be read, so nothing was decided. Try again.")
 	case !climbs:
 		return nil
-	case t.a.caseWake():
-		return refuse(http.StatusConflict, fmt.Sprintf("The merge request of #%d is case %d, open at rung %d: end it with `answer` and `case_id` %d, or with `attach_analysis`, `case_id` %d and the recommended action.",
-			k.IssueNumber, c.ID, c.OwnerRung, c.ID, c.ID))
+	case t.ownCase(c.ID):
+		return refuse(http.StatusConflict, fmt.Sprintf("The merge request of #%d is case %d: decide it with `answer` and `case_id` %d, or hand it up with `attach_analysis`, `case_id` %d and the recommended action.",
+			k.IssueNumber, c.ID, c.ID, c.ID))
 	}
-	return refuse(http.StatusConflict, fmt.Sprintf("The merge request of #%d waits on its case %d, open at rung %d: rung 2 decides it or hands it up, and only then is it the human's, in Needs you.",
-		k.IssueNumber, c.ID, c.OwnerRung))
+	return caseHeld(k, c)
 }
 
-// planOnRungs refuses, outside rung 2's own turn on a case, an answer to
-// a question of plan k whose case climbs its rungs: the question reaches
-// a human only through the case's face, once a rung hands it up. The case
-// is the one of the answer's revision and question.
-func (t *turn) planOnRungs(k kernel.Task, in toolInput) error {
-	if t.a.caseWake() {
+// ownCase says this turn read the wake of case id, its own or one it
+// landed: the one turn that acts on it while it climbs, the ladder's one
+// judgment of its card, whose cost the case's step books.
+func (t *turn) ownCase(id int64) bool {
+	return slices.Contains(t.wakeCases, id)
+}
+
+// caseHeld refuses an act on card k's case c, which climbs its rungs, in a
+// turn that is not c's own wake: it decides c no more than it hands c up.
+func caseHeld(k kernel.Task, c cases.Case) error {
+	if c.OwnerRung < 2 {
+		return refuseAgent(http.StatusConflict, fmt.Sprintf("Case %d of #%d is with its check-in at rung %d: leave it, and it wakes you as rung 2 if the check-in hands it up.", c.ID, k.IssueNumber, c.OwnerRung))
+	}
+	door := fmt.Sprintf("`answer` or `attach_analysis` and `case_id` %d", c.ID)
+	if cardfaces.PlanCase(c) {
+		door = fmt.Sprintf("`answer`, `revision` %d and `question` %d, or with `attach_analysis` and `case_id` %d", cardfaces.FactInt(c, "revision"), cardfaces.FactInt(c, "index"), c.ID)
+	}
+	return refuseAgent(http.StatusConflict, fmt.Sprintf("Case %d of #%d is decided in its own wake, not in this turn: leave it, and decide it there with %s.", c.ID, k.IssueNumber, door))
+}
+
+// heldCase refuses in.CaseID, a case of card k that climbs its rungs, in
+// a turn that is not its own wake (caseHeld); nil for no case, the turn's
+// own, or one at the human or ended, which the act's own door judges.
+func (t *turn) heldCase(k kernel.Task, id int64) error {
+	if id == 0 || t.ownCase(id) {
 		return nil
 	}
+	c, err := t.c.cfg.CaseByID(t.r.Context(), id)
+	if err != nil || c.TaskID != k.ID || c.Status != cases.CaseOpen {
+		return nil
+	}
+	return caseHeld(k, c)
+}
+
+// planOnRungs refuses, outside the case's own wake, an answer to a
+// question of plan k whose case climbs its rungs (caseHeld): the question
+// reaches a human only through the case's face, once a rung hands it up.
+// The case is the one of the answer's revision and question.
+func (t *turn) planOnRungs(k kernel.Task, in toolInput) error {
 	open, err := t.c.cfg.OpenCasesOf(t.r.Context(), k.ID)
 	if err != nil {
 		log.Printf("console: the cases of %s: %v", k.ID, err)
@@ -1392,9 +1429,8 @@ func (t *turn) planOnRungs(k kernel.Task, in toolInput) error {
 		i := slices.IndexFunc(open, func(c cases.Case) bool {
 			return cardfaces.PlanCase(c) && c.Status == cases.CaseOpen && cardfaces.FactInt(c, "revision") == in.Revision && cardfaces.FactInt(c, "index") == q
 		})
-		if i >= 0 {
-			return refuse(http.StatusConflict, fmt.Sprintf("Question %d of revision %d of plan #%d waits on its case %d, open at rung %d: rung 2 answers it or hands it up, and only then is it the human's, in Needs you.",
-				q, in.Revision, k.IssueNumber, open[i].ID, open[i].OwnerRung))
+		if i >= 0 && !t.ownCase(open[i].ID) {
+			return caseHeld(k, open[i])
 		}
 	}
 	return nil
@@ -1423,26 +1459,6 @@ func (t *turn) criteriaWordRefusal(in toolInput) string {
 	return strings.ToUpper(why[:1]) + why[1:] + "."
 }
 
-// humanAnswerLine is the line this turn answers, when the human typed it
-// themselves: the turn's own row (line), read from the thread by its id, in
-// a turn no wake started and that landed no row a wake wrote. It is the
-// word an answer to a criteria request or a plan is decided on. A line of
-// theirs from an earlier turn is not this turn's word.
-func (t *turn) humanAnswerLine() (string, bool, error) {
-	if t.a.wake || t.absorbedWake || t.line == 0 {
-		return "", false, nil
-	}
-	rows, err := t.c.cfg.Chat.ChatMessagesAfter(t.r.Context(), t.p.Repository, t.owner, t.conv, t.line-1, 1)
-	if err != nil {
-		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
-		return "", false, refuse(http.StatusServiceUnavailable, "The thread could not be read, so nothing was decided. Try again.")
-	}
-	if len(rows) == 0 || rows[0].ID != t.line {
-		return "", false, nil
-	}
-	return rows[0].Content, true, nil
-}
-
 // askedWords are the human's own rows of this turn's thread, oldest
 // first, among the rows a turn reads, a row still queued behind the turn
 // left out: the words a plan the turn files keeps as its request, for the
@@ -1466,33 +1482,16 @@ func (t *turn) askedWords() (string, error) {
 	return strings.Join(said, "\n\n"), nil
 }
 
-// planActor is the actor of a plan answer this turn gives: the agent's,
-// unless the human typed the line this turn runs on (humanAnswerLine, the
-// word that decides criteria too) or pressed the proposal's Do it. A wake's
-// turn, and a human's turn that absorbed a wake's row, decide as the agent.
-func (t *turn) planActor() (actor, error) {
+// planActor is the actor of a plan answer this turn gives: the turn's own,
+// the agent's at its call and the human's at their press, so a call passes
+// the agent's rules for the project's level. The agent's names the
+// thread it acts in.
+func (t *turn) planActor() actor {
 	a := t.a
-	_, human, err := t.humanAnswerLine()
-	if human && a.decider == "agent" {
-		a.decider = "member"
-	}
 	if a.decider == "agent" {
 		a.thread = cmp.Or(a.thread, t.conv)
 	}
-	return a, err
-}
-
-// humanWord is planActor for a write on the human's word alone: a turn
-// on no line the human typed, a wake's among them, is refused, naming
-// what the tool would not do (refused) and how the human takes it: a
-// bound ask of tool, or button on the opened card.
-func (t *turn) humanWord(refused, tool, button string) (actor, error) {
-	a, err := t.planActor()
-	if err == nil && a.decider == "agent" {
-		err = refuse(http.StatusConflict, fmt.Sprintf("This turn runs on no line the human typed, so it %s. Give them the choice with ask, its press bound to %s, or let them press “%s” on the opened card.",
-			refused, tool, button))
-	}
-	return a, err
+	return a
 }
 
 func eventLines(events []kernel.Event) string {
@@ -2164,7 +2163,7 @@ func init() {
 			}},
 		{name: "tell_card", title: "Tell a card", write: true, check: (*turn).checkTell, params: map[string]any{"task_id": taskParam, "text": textParam},
 			required: []string{"task_id", "text"},
-			about:    "Tell a card one text, routed by its state to its session, merge request or question.",
+			about:    "Tell a card one text, routed by its state to its running or next session, merge request or question.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.runTellCard(in)
 				return note, nil, err
@@ -2179,11 +2178,7 @@ func init() {
 			required: []string{"task_id", "text"},
 			about:    "Ask the planner for changes to a plan.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
-				a, err := t.planActor()
-				if err != nil {
-					return "", nil, err
-				}
-				note, err := t.c.doRequestChanges(t.r.Context(), a, in.TaskID, in.Text)
+				note, err := t.c.doRequestChanges(t.r.Context(), t.planActor(), in.TaskID, in.Text)
 				return note, nil, err
 			}},
 		{name: "approve_merge", title: "Approve a merge", write: true, check: (*turn).checkMerge, params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
@@ -2207,25 +2202,20 @@ func init() {
 				note, err := t.c.doRerun(t.r.Context(), t.a, in.Request)
 				return note, nil, err
 			}},
-		{name: "answer_criteria", title: "Answer a plan's criteria", write: true, check: (*turn).checkCriteria,
+		{name: "answer_criteria", title: "Answer a plan's criteria", write: true, memberOnly: true, check: (*turn).checkCriteria,
 			params: map[string]any{"task_id": taskParam,
 				"action":    enum("met or not_met on a human row, waive any row, confirm", "waive", "confirm", "met", "not_met"),
 				"criterion": str("criterion a waive, met or not_met names"),
-				"reason":    str("a waive's or not_met's reason, or a met's words")},
+				"reason":    str("a waive's or not_met's reason, a met's words, or a confirm's line that main meets the promises")},
 			required: []string{"task_id", "action"},
-			about:    "Decide a plan's criteria on the human's word: the plan's ask, or its integration card's merge.",
+			about:    "Decide a plan's criteria on the human's press: the plan's ask, or its integration card's merge.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
-				line, _, err := t.humanAnswerLine()
-				if err != nil {
-					return "", nil, err
-				}
-				t.a.decider = "member"
 				switch in.Action {
 				case "waive":
 					note, err := t.c.doDecide(t.r.Context(), t.a, in.Request, in.Criterion, "waived", in.Reason)
 					return note, nil, err
 				case "confirm":
-					note, err := t.c.doConfirmCriteria(t.r.Context(), t.a, in.Request, line)
+					note, err := t.c.doConfirmCriteria(t.r.Context(), t.a, in.Request, in.Reason)
 					return note, nil, err
 				}
 				note, err := t.c.doDecide(t.r.Context(), t.a, in.Request, in.Criterion, in.Action, in.Reason)
@@ -2273,11 +2263,7 @@ func init() {
 				if err != nil {
 					return "", nil, err
 				}
-				a, err := t.closeDecider(k)
-				if err != nil {
-					return "", nil, err
-				}
-				note, err := t.c.doClose(t.r.Context(), a, in.TaskID, in.Note)
+				note, err := t.c.doClose(t.r.Context(), t.closeDecider(k), in.TaskID, in.Note)
 				return note, nil, err
 			}},
 		{name: "edit", title: "Edit a card", write: true, check: (*turn).checkEdit,
@@ -2314,29 +2300,21 @@ func init() {
 				note, err := t.c.doSetDependency(t.r.Context(), t.a, in.TaskID, in.DependsOn, in.Remove)
 				return note, &inverse{"set_dependency", toolInput{TaskID: in.TaskID, DependsOn: in.DependsOn, Remove: !in.Remove}}, err
 			}},
-		{name: "hold_card", title: "Hold a card", write: true, check: (*turn).checkHold,
+		{name: "hold_card", title: "Hold a card", write: true, memberOnly: true, check: (*turn).checkHold,
 			params: map[string]any{"task_id": taskParam,
 				"release_card": str("card whose merge or done releases it, any plan"),
 				"reason":       str("why the card waits, one line the board shows")},
 			required: []string{"task_id", "reason"},
-			about:    "Hold a queued or running card on the human's word: a running one stops and keeps its work.",
+			about:    "Hold a queued or running card on the human's press: a running one stops and keeps its work.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
-				a, err := t.holdDecider()
-				if err != nil {
-					return "", nil, err
-				}
-				note, err := t.c.doHoldCard(t.r.Context(), a, in.TaskID, in.ReleaseCard, in.Reason)
+				note, err := t.c.doHoldCard(t.r.Context(), t.a, in.TaskID, in.ReleaseCard, in.Reason)
 				return note, nil, err
 			}},
-		{name: "release_hold", title: "Release a hold", write: true, check: (*turn).checkRelease,
+		{name: "release_hold", title: "Release a hold", write: true, memberOnly: true, check: (*turn).checkRelease,
 			params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "End a card's hold on the human's word: it queues for a work slot again.",
+			about: "End a card's hold on the human's press: it queues for a work slot again.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
-				a, err := t.releaseDecider()
-				if err != nil {
-					return "", nil, err
-				}
-				note, err := t.c.doReleaseHold(t.r.Context(), a, in.TaskID)
+				note, err := t.c.doReleaseHold(t.r.Context(), t.a, in.TaskID)
 				return note, nil, err
 			}},
 		{name: "replan", title: "Replan a card", write: true, check: (*turn).checkReplan,
@@ -2344,11 +2322,7 @@ func init() {
 				"off_main": map[string]any{"type": "boolean", "description": "take the plan's merged cards off main first"}}, required: []string{"task_id", "note"},
 			about: "Send a card or its plan back to the planner, which plans on top of what was built.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
-				a, err := t.planActor()
-				if err != nil {
-					return "", nil, err
-				}
-				note, err := t.c.doReplan(t.r.Context(), a, in.TaskID, in.Note, in.OffMain)
+				note, err := t.c.doReplan(t.r.Context(), t.planActor(), in.TaskID, in.Note, in.OffMain)
 				return note, nil, err
 			}},
 		{name: "set_pool", title: "Set the pool", write: true, memberOnly: true, check: (*turn).checkPool,
@@ -2405,7 +2379,7 @@ func init() {
 				note, err := t.c.doWriteDoc(t.r.Context(), t.a, t.cfg.DocRepo, t.p.Repository, in.Path, docEdit{Old: in.Old, New: in.New, Content: in.Content, Base: in.BaseSHA256})
 				return note, nil, err
 			}},
-		{name: "show_doc", title: "Show a document",
+		{name: "show_doc", moves: true, title: "Show a document",
 			params:   map[string]any{"path": docPath, "heading": str("heading to open at")},
 			required: []string{"path"},
 			about:    "Open a document of the project's document repository in the human's document view.",
@@ -2551,26 +2525,26 @@ func init() {
 				"before": map[string]any{"type": "integer", "description": "a row id: older rows, the open asks left out", "minimum": 1}},
 			about: "The factory's thread: open asks first, then the newest rows, filtered by query, paged by before.",
 			run:   func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.inboxText(in); return s, nil, err }},
-		{name: "board_view", title: "Board view",
+		{name: "board_view", moves: true, title: "Board view",
 			about:  "Works the board's view controls as a click does: menus, find, routines, card, theme.",
 			params: boardViewParams(),
 			run:    func(t *turn, in toolInput) (string, *inverse, error) { return t.setView(in, false) },
 		},
-		{name: "board_view_reset", title: "Board view reset",
+		{name: "board_view_reset", moves: true, title: "Board view reset",
 			about: "Resets the board's view controls and closes the drawer.",
 			run:   func(t *turn, in toolInput) (string, *inverse, error) { return t.setView(toolInput{}, true) },
 		},
-		{name: "watch_card", title: "Watch a card",
+		{name: "watch_card", moves: true, title: "Watch a card",
 			params:   map[string]any{"task_id": taskParam},
 			required: []string{"task_id"},
 			about:    "Watch a card: its end wakes this thread.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.watchCard(in); return s, nil, err }},
-		{name: "unwatch_card", title: "End a watch",
+		{name: "unwatch_card", moves: true, title: "End a watch",
 			params:   map[string]any{"task_id": taskParam},
 			required: []string{"task_id"},
 			about:    "End this thread's watch on a card.",
 			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.unwatchCard(in); return s, nil, err }},
-		{name: "set_timer", title: "Set a timer",
+		{name: "set_timer", moves: true, title: "Set a timer",
 			params: map[string]any{"minutes": map[string]any{"type": "integer", "description": "minutes from now", "minimum": 1, "maximum": 1440},
 				"note":      map[string]any{"type": "string", "minLength": 1, "maxLength": timerNoteMax, "description": "note the wake carries"},
 				"waits_for": enum("human needs an open ask of this thread", messenger.TimerWaits...),

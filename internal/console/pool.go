@@ -229,7 +229,7 @@ func (c *Console) doSetPool(ctx context.Context, name string, ch poolChange, a a
 			"The pool change is merged as %s#%d, but the policy in force still holds the pool of %s at %s EUR: the loader picks the merge up on its next poll. The change is recorded, and the pool stays %s EUR until the policy holds %s EUR.",
 			c.cfg.InfraRepo, pr, name, textutil.EUR(held), textutil.EUR(held), textutil.EUR(res.to)))
 	}
-	log.Printf("console: %s %s the pool of %s to %s EUR via %s (%s#%d) in %.1fs", a.s.user, ch.action, name, textutil.EUR(res.to), a.via, c.cfg.InfraRepo, pr, time.Since(start).Seconds())
+	log.Printf("console: %s %s the pool of %s to %s EUR via %s (%s#%d) in %.1fs", a.who(), ch.action, name, textutil.EUR(res.to), a.via, c.cfg.InfraRepo, pr, time.Since(start).Seconds())
 	return res, nil
 }
 

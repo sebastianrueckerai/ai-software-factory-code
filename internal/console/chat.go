@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -142,12 +143,11 @@ type turn struct {
 	upto int64
 	// line is the id of the human's row the turn was started for, set once
 	// the row holds its place in the thread: a turn with no row of its own
-	// (a wake, a retry, a resume) has none. absorbedWake says the turn landed
-	// a row a wake wrote. wakeCases are the cases of the wakes whose rows the
-	// turn reads: its own wake's, and those of the rows it landed.
-	line         int64
-	absorbedWake bool
-	wakeCases    []int64
+	// (a wake, a retry, a resume) has none. wakeCases are the cases of the
+	// wakes whose rows the turn reads: its own wake's, and those of the rows
+	// it landed.
+	line      int64
+	wakeCases []int64
 	// the wake reply case the turn reads and its read; nextRead is the case
 	// whose next read starts once the turn is done; readEnded ends the turn
 	readCase  int64
@@ -160,6 +160,15 @@ type turn struct {
 	wakeRow         int64
 	wakeTextRefused bool
 	joined          bool
+	// began is when the turn started running; cardReads when it last read
+	// each card, by task id; staleRefused says staleAsk refused a reply
+	began        time.Time
+	cardReads    map[string]time.Time
+	staleRefused bool
+	// readSums are the turn's read results by call (readAgain), and
+	// toolCalls counts the turn's tool calls against turnToolCalls
+	readSums  map[string]readSum
+	toolCalls int
 	// wakeCards are the task ids of the cards the turn's wake is about, as
 	// the Waker passed them (StartWake).
 	wakeCards []string
@@ -175,9 +184,6 @@ type turn struct {
 	// ask is the ask row the tool's run left for the answer's own row,
 	// which the turn ends on; nil until an ask runs.
 	ask *messenger.ChatMessage
-	// asked: a tool that asks the human ran in this turn (asksHuman).
-	// choiceRefused: choiceText refused a reply of this turn.
-	asked, choiceRefused bool
 	// fetched are the rare tools the thread's schemas are fetched for, in
 	// ChatTools order, and attached says a row of the thread carries an
 	// attachment: both derive from the rows context reads.
@@ -1382,6 +1388,14 @@ func (t *turn) run(id, notice string) {
 			t.stopEnd("")
 			return
 		}
+		if gone := t.wakeCasesGone(); gone != "" {
+			// the case ended by another's hand: no call after it
+			if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Content: gone}); ok {
+				t.send("text", map[string]string{"text": gone})
+				t.send("done", struct{}{})
+			}
+			return
+		}
 		// the thread's rows and this turn's fetches decide the tool list
 		defs := t.offered()
 		// the reasoning rides the bus only (the session_said rule): the
@@ -1420,6 +1434,8 @@ func (t *turn) run(id, notice string) {
 					if done, cerr := t.compact(id, keepTurns/forced); cerr != nil {
 						log.Printf("console: compact %s on the provider's refusal: %v", t.threadRef(), cerr)
 					} else if done {
+						// the compacted context holds no earlier read whole
+						t.readSums = nil
 						if msgs, err = t.context(); err == nil {
 							continue
 						}
@@ -1497,9 +1513,14 @@ func (t *turn) run(id, notice string) {
 			t.stopEnd("")
 			return
 		}
-		refusal := t.choiceText(answer)
+		refusal := t.wakeText(answer)
 		if refusal == "" {
-			refusal = t.wakeText(answer)
+			refusal = t.staleAsk(answer)
+		}
+		if refusal != "" {
+			if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Kind: messenger.MessageRefusal, Content: refusal}); !ok {
+				return
+			}
 		}
 		ended := len(answer.ToolCalls) == 0 && refusal == "" || proposed || row.Kind == messenger.MessageAsk || t.readEnded
 		if ids := t.c.turns.heard(t.key(), ended); len(ids) > 0 {
@@ -1526,9 +1547,13 @@ func (t *turn) run(id, notice string) {
 			t.startRead()
 			return
 		}
-		if refused == refusedRounds {
+		t.toolCalls += len(answer.ToolCalls)
+		if refused == refusedRounds || t.toolCalls >= turnToolCalls {
 			t.handUpStopped()
-			stopped := fmt.Sprintf("The turn stopped: every action of its last %d rounds was refused. Send a message to go on.", refusedRounds)
+			stopped := fmt.Sprintf("The turn stopped: in its last %d rounds every action was refused or read what it had read before. Send a message to go on.", refusedRounds)
+			if refused != refusedRounds {
+				stopped = fmt.Sprintf("The turn stopped at its bound of %d tool calls. Send a message to go on.", turnToolCalls)
+			}
 			if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Content: stopped}); ok {
 				t.carryQuestion()
 				t.send("text", map[string]string{"text": stopped})
@@ -1543,81 +1568,123 @@ func (t *turn) run(id, notice string) {
 	}
 }
 
-// choiceRefusal answers a reply of a wake's turn that puts a choice to the
-// human as text.
-const choiceRefusal = "Refused: No human started this turn, and this reply puts a choice to the human as text. " +
-	"Text opens no inbox row, sends no notification, and Clear hides it. Put the choice through `ask`, or decide it yourself and say what you decided."
-
-// choiceText is the refusal of answer, a reply that ends the turn as text,
-// when the Waker started the turn (its birth), it puts a choice to the
-// human (putsChoice), the turn ran no tool that asks them and no row of
-// the thread asks them open (openAsk): "" lets the reply end the turn. A
-// turn a human's message or press started is theirs to read, so a plain
-// question is its right reply. It refuses once a turn, so the reply that
-// follows ends it whatever it says, and a thread it cannot read lets the
-// reply through.
-func (t *turn) choiceText(answer factoryd.OperatorMessage) string {
-	if t.a.birth == "" || len(answer.ToolCalls) > 0 || t.asked || t.choiceRefused || !putsChoice(answer.Content) {
-		return ""
-	}
-	ctx := context.WithoutCancel(t.r.Context())
-	rows, err := t.c.cfg.Chat.ChatMessages(ctx, t.p.Repository, t.owner, t.conv, chatSearchRead)
-	if err != nil {
-		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
-		return ""
-	}
-	t.settleRows(ctx, rows, t.owner, 0, chatStop{})
-	if slices.ContainsFunc(rows, openAsk) {
-		return ""
-	}
-	t.choiceRefused = true
-	return choiceRefusal
-}
-
-// asksHuman reports whether a run of tool name with in puts a question to
-// the human in a row they press, so the turn's text may refer to it.
-func asksHuman(name string, in toolInput) bool {
-	switch name {
-	case "ask", "escalate", "attach_analysis":
-		return true
-	case "new_card":
-		return in.Track == factoryd.LabelHuman
-	}
-	return false
-}
-
 // openAsk reports whether row m, settled by settleRows, asks the human and
 // stands open: the inbox lists it first, and Clear leaves it in view.
 func openAsk(m messenger.ChatMessage) bool {
 	return (messenger.AskFamily(m) != "" || choicePoke(m)) && !m.Settled
 }
 
-// choiceWords name a choice as the reader's, or one between options.
-var choiceWords = regexp.MustCompile(`(?i)\byour (?:choice|call|decision|pick)\b|\b(?:pick|choose|decide) (?:between|one)\b|\bup to you\b`)
-
-// questionEnd is a clause that ends a sentence in a question mark: not one
-// a quote closes, nor one inside a link's target.
-var questionEnd = regexp.MustCompile(`[^.!?:\n]*\?+(?:\s|\*|$)`)
-
-// addressed are the words that put a question to the reader or about the
-// writer: "Should I merge it?", not "It asks: use a replica?".
-var addressed = regexp.MustCompile(`(?i)\b(?:you|your|me|we|us|i)\b`)
-
-// putsChoice reports whether reply, outside its code, names a choice as
-// the reader's or asks them a question.
-func putsChoice(reply string) bool {
-	prose := brief.CodeSpan.ReplaceAllString(brief.FencedBlock.ReplaceAllString(reply, ""), " ")
-	if choiceWords.MatchString(prose) {
-		return true
+// wakeCasesGone is the stop of a case's wake whose every case ended by
+// another's hand since the wake: withdrawn, or answered by a human. ""
+// while one waits for the turn, or the turn answered it.
+func (t *turn) wakeCasesGone() string {
+	if !t.a.caseWake() || len(t.wakeCases) == 0 {
+		return ""
 	}
-	return slices.ContainsFunc(questionEnd.FindAllString(prose, -1), addressed.MatchString)
+	ctx := context.WithoutCancel(t.r.Context())
+	var gone []string
+	for _, id := range t.wakeCases {
+		k, err := t.c.cfg.CaseByID(ctx, id)
+		switch {
+		case err != nil:
+			return ""
+		case k.Status == cases.CaseWithdrawn:
+			gone = append(gone, fmt.Sprintf("case %d was withdrawn", id))
+		case k.Status == cases.CaseResolved && k.Resolution != nil && k.Resolution.Rung == 3:
+			gone = append(gone, fmt.Sprintf("case %d was answered by %s", id, k.Resolution.By))
+		default:
+			return ""
+		}
+	}
+	return "The turn stopped before its next call: " + textutil.AndList(gone) + ", so no case waits for it."
 }
 
+// cardMention is a card's issue number in a reply.
+var cardMention = regexp.MustCompile(`#(\d+)\b`)
+
+// staleAsk is the refusal of answer, a reply that ends the turn as text,
+// when it names a card whose case a human answered after the turn began
+// and after its last read of that card: the reply would speak of an ask
+// that stands no more. It refuses once a turn; "" lets the reply through.
+func (t *turn) staleAsk(answer factoryd.OperatorMessage) string {
+	if t.staleRefused || len(answer.ToolCalls) > 0 || t.c.cfg.CasesOf == nil {
+		return ""
+	}
+	ctx := context.WithoutCancel(t.r.Context())
+	prose := brief.CodeSpan.ReplaceAllString(brief.FencedBlock.ReplaceAllString(answer.Content, ""), " ")
+	seen := map[int64]bool{}
+	for _, m := range cardMention.FindAllStringSubmatch(prose, staleCards) {
+		n, err := strconv.ParseInt(m[1], 10, 64)
+		if err != nil || seen[n] {
+			continue
+		}
+		seen[n] = true
+		k, ok, err := t.c.cfg.Tasks.TaskByIssue(ctx, t.p.Repository, n)
+		if err != nil || !ok {
+			continue
+		}
+		all, err := t.c.cfg.CasesOf(ctx, k.ID)
+		if err != nil {
+			log.Printf("console: the cases of %s: %v", k.ID, err)
+			continue
+		}
+		since, after := t.began, "this turn began"
+		if at, ok := t.cardReads[k.ID]; ok {
+			since, after = at, fmt.Sprintf("this turn last read #%d", n)
+		}
+		for _, c := range slices.Backward(all) {
+			if c.Status == cases.CaseResolved && c.ResolvedAt != nil && c.ResolvedAt.After(since) && c.Resolution != nil && c.Resolution.Rung == 3 {
+				t.staleRefused = true
+				return fmt.Sprintf("Refused: case %d of #%d was answered by %s at %s, after %s, so this reply speaks of an ask that stands no more. Read #%d again, then reply on what holds now.",
+					c.ID, n, c.Resolution.By, kernel.Moment{At: *c.ResolvedAt, Layout: "15:04:05"}.Words(), after, n)
+			}
+		}
+	}
+	return ""
+}
+
+// staleCards bounds the card mentions staleAsk reads in one reply.
+const staleCards = 10
+
 // refusedRounds bounds a turn's rounds in a row whose every tool call was
-// refused: an agent that corrects nothing in that many ends its turn, and
-// not the chat's budget. The cases of its wakes go to the human
-// (handUpStopped).
+// refused or read nothing new (readAgain): an agent that corrects nothing,
+// or watches by reading, in that many ends its turn, and not the chat's
+// budget. The cases of its wakes go to the human (handUpStopped).
 const refusedRounds = 5
+
+// turnToolCalls bounds a turn's tool calls: past every turn of the
+// factory's first months, whose longest research read 489.
+const turnToolCalls = 500
+
+// readSum is a read's result as a turn last saw it, and when it first
+// answered so.
+type readSum struct {
+	sum [sha256.Size]byte
+	at  time.Time
+}
+
+// readAgain says a read of tool name with args answers result as it did
+// earlier in this turn, and since when: nothing it reads has moved.
+func (t *turn) readAgain(name, args, result string) (time.Time, bool) {
+	var v any
+	_ = json.Unmarshal([]byte(cmp.Or(args, "{}")), &v)
+	key, _ := json.Marshal([]any{name, v})
+	sum := sha256.Sum256([]byte(result))
+	if was, ok := t.readSums[string(key)]; ok && was.sum == sum {
+		return was.at, true
+	}
+	if t.readSums == nil {
+		t.readSums = map[string]readSum{}
+	}
+	t.readSums[string(key)] = readSum{sum, time.Now()}
+	return time.Time{}, false
+}
+
+// unmoved is the result of a read that answers what it answered at at.
+func unmoved(at time.Time) string {
+	return "Nothing moved since " + kernel.Moment{At: at, Layout: "15:04:05"}.Words() + ": this read answers what it answered then, which you have above. " +
+		"`watch_card` wakes this thread when a card ends, `set_timer` at a time you set: set one and end the turn instead of reading again."
+}
 
 // questionTurn settles the thread's open question at the turn's end: the
 // reply after a carried question clears it — unless the turn ends on an
@@ -1671,9 +1738,9 @@ func (t *turn) settleQuestion(answers bool) {
 }
 
 // land puts the messages that joined the turn, rows ids, after the rows
-// it stored so far, where the context reads them. A row another turn
-// already landed lands nowhere: its id comes back 0 and the turn did not
-// read it.
+// it stored so far, where the context reads them, and takes the cases of
+// the wakes among them (wakeCases). A row another turn already landed
+// lands nowhere: its id comes back 0 and the turn did not read it.
 func (t *turn) land(ids []int64) {
 	for _, id := range ids {
 		landed, err := t.c.cfg.Chat.StartQueued(context.WithoutCancel(t.r.Context()), t.p.Repository, t.owner, id)
@@ -1682,7 +1749,9 @@ func (t *turn) land(ids []int64) {
 			continue
 		}
 		if landed > 0 {
+			// a case wake's row it reads makes the case this turn's own
 			t.landed = append(t.landed, landed)
+			t.wakeCases = append(t.wakeCases, t.c.books.noted(t.key(), id)...)
 		}
 	}
 }
@@ -1700,8 +1769,6 @@ func (t *turn) landUnread() {
 	for _, m := range rows {
 		if m.Queued {
 			ids = append(ids, m.ID)
-			t.absorbedWake = t.absorbedWake || m.BirthKind != ""
-			t.wakeCases = append(t.wakeCases, t.c.books.noted(t.key(), m.ID)...)
 		}
 	}
 	t.land(ids)
@@ -1804,7 +1871,7 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 			raw, _ = json.Marshal(in)
 		}
 		if t.a.wake {
-			return t.pressAsk(tool.name, raw, desc)
+			return t.pressAsk(tool.name, raw)
 		}
 		p := t.keep("proposal", tool.name, raw, desc)
 		if p.Token == "" {
@@ -1825,16 +1892,16 @@ func (t *turn) call(call factoryd.OperatorCall) (result, proposal string, status
 // pressAsk is the answer to a call that needs a human's press in a turn no
 // human started: nobody reads a proposal there, so the call becomes an ask
 // whose Do it choice runs it, and the turn ends on it.
-func (t *turn) pressAsk(name string, raw json.RawMessage, desc string) (string, string, int) {
+func (t *turn) pressAsk(name string, raw json.RawMessage) (string, string, int) {
 	ask, ok := t.c.chatTool("ask")
 	if !ok {
 		return "There is no tool ask.", "", 0
 	}
 	if t.ask != nil {
-		return "Refused: this turn asks the human already, and one ask ends it. Decide `" + name + "` yourself or leave it for the human's answer.", "", http.StatusConflict
+		return "Refused: this turn's ask stands already, and one ask ends a turn: offer `" + name + "` once the human has answered it.", "", http.StatusConflict
 	}
 	const doIt = "Do it"
-	args, _ := json.Marshal(map[string]any{"ask": strings.TrimSuffix(desc, ".") + ". Run it?", "choices": []string{doIt, "Leave it"},
+	args, _ := json.Marshal(map[string]any{"ask": "This needs your press.", "choices": []string{doIt, "Leave it"},
 		"tool": name, "args": raw, "choice": doIt})
 	var in toolInput
 	_ = json.Unmarshal(args, &in)
@@ -1894,15 +1961,23 @@ func (t *turn) runTool(tool chatTool, args string, in toolInput) (string, int) {
 	out, inv, err := t.runWrite(tool, in)
 	err = keptRefusal(tool.name, in, err)
 	t.a.proposed = nil
-	t.asked = t.asked || err == nil && asksHuman(tool.name, in)
 	result := out
 	code := 0
 	if err != nil {
 		result, code = "Refused: "+t.sentence(err), refusalCode(err)
 	}
 	result = sanitize.Inbound(result)
-	if err == nil && !tool.write {
+	if err == nil && tool.reads() {
+		if at, same := t.readAgain(tool.name, args, result); same {
+			result, code = unmoved(at), http.StatusNotModified
+		}
 		t.noteRead(tool.name, args, len(result))
+		if in.TaskID != "" {
+			if t.cardReads == nil {
+				t.cardReads = map[string]time.Time{}
+			}
+			t.cardReads[in.TaskID] = time.Now()
+		}
 	}
 	t.block(tool.name, args, time.Since(start), result)
 	if t.viewEvent != nil {
@@ -2020,25 +2095,25 @@ func errSentence(a actor, err error) string {
 	case errors.As(err, &no):
 		return no.msg
 	case errors.Is(err, errLoggedOut):
-		log.Printf("console: %s via %s: %v", a.s.user, a.via, err)
+		log.Printf("console: %s via %s: %v", a.who(), a.via, err)
 		what := "do the step"
 		if errors.As(err, &fj) {
 			what = fj.what
 		}
 		return loginEnded(what)
 	case errors.As(err, &fj) && fj.say != "":
-		log.Printf("console: %s via %s: %v", a.s.user, a.via, err)
+		log.Printf("console: %s via %s: %v", a.who(), a.via, err)
 		return fmt.Sprintf(fj.say, forgejoCause(err))
 	case errors.As(err, &fj) && errors.As(fj.err, &api):
-		log.Printf("console: %s via %s: %v", a.s.user, a.via, err)
+		log.Printf("console: %s via %s: %v", a.who(), a.via, err)
 		return "Forgejo refused to " + fj.what + ": " + api.reason()
 	case errors.As(err, &fj):
-		log.Printf("console: %s via %s: %v", a.s.user, a.via, err)
+		log.Printf("console: %s via %s: %v", a.who(), a.via, err)
 		return "Forgejo refused to " + fj.what + ": " + errText(fj.err) + ". Try again in a moment."
 	case errors.As(err, &stale):
 		return stale.Error()
 	}
-	log.Printf("console: %s via %s: %v", a.s.user, a.via, err)
+	log.Printf("console: %s via %s: %v", a.who(), a.via, err)
 	return "The action failed: " + errText(err) + ". Try the call again, or read the board to see the factory's state."
 }
 
@@ -2490,7 +2565,8 @@ func withNow(msgs []factoryd.OperatorMessage, block string) []factoryd.OperatorM
 // so neither stands as the project now; a write's result, the record of
 // an action, stays whole. A budget row, the factory's stop, and a stop
 // row, a human's, are dropped: a resumed turn goes on from
-// the message, the cut answer or the tool results it stopped at.
+// the message, the cut answer or the tool results it stopped at. A
+// refusal row is the message the refused reply was answered with.
 func (t *turn) replay(rows []messenger.ChatMessage) []factoryd.OperatorMessage {
 	var msgs []factoryd.OperatorMessage
 	for _, m := range rows {
@@ -2499,7 +2575,10 @@ func (t *turn) replay(rows []messenger.ChatMessage) []factoryd.OperatorMessage {
 		}
 		earlier := m.ID <= t.upto
 		om := factoryd.OperatorMessage{Role: m.Role, Content: m.Content}
-		if earlier && m.Role == "assistant" && m.Content != "" {
+		if m.Kind == messenger.MessageRefusal {
+			om.Role = "user"
+		}
+		if earlier && om.Role == "assistant" && m.Content != "" {
 			om.Content = "[said at " + saidAt(m.At) + "] " + m.Content
 		}
 		var lines []string
@@ -2817,6 +2896,7 @@ func saidAt(at time.Time) string { return at.UTC().Format("2006-01-02 15:04 UTC"
 // thread's newest row.
 func (t *turn) begin() error {
 	t.freshRead = t.c.clock()
+	t.began = time.Now()
 	rows, err := t.c.cfg.Chat.ChatMessages(t.r.Context(), t.p.Repository, t.owner, t.conv, 1)
 	if err != nil {
 		return err

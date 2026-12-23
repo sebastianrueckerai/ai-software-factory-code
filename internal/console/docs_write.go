@@ -238,7 +238,7 @@ func (c *Console) doSaveDoc(ctx context.Context, a actor, docRepo, project, docP
 	// success; a docCommit that fails leaves the contents answer's own
 	// time in its place.
 	if _, at, err = c.docCommit(ctx, repo, docPath); err != nil {
-		log.Printf("console: %s saved %s on %s; its commit's facts do not read: %v", a.s.user, docPath, docRepo, err)
+		log.Printf("console: %s saved %s on %s; its commit's facts do not read: %v", a.who(), docPath, docRepo, err)
 		at = landed.Commit.Created
 	}
 	c.docWritten(ctx, a, project, docPath, factoryd.ContentHash(save.Text), landed.Commit.SHA)

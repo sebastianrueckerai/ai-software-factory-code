@@ -523,7 +523,7 @@ func (c *Console) chatDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	c.event(context.WithoutCancel(r.Context()), kernel.Event{Repository: t.p.Repository, Kind: kernel.EventChatThreadDeleted,
 		Actor: t.a.s.user, Via: kernel.ViaButton, Detail: map[string]any{"thread": t.conv, "messages": gone}})
-	log.Printf("console: %s deleted thread %d on %s (%d messages)", t.a.s.user, t.conv, t.p.Repository, gone)
+	log.Printf("console: %s deleted thread %d on %s (%d messages)", t.a.who(), t.conv, t.p.Repository, gone)
 	w.WriteHeader(http.StatusNoContent)
 }
 
