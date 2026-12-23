@@ -13,7 +13,9 @@
         "criterion": "load_file_lines",
         "text": "load.txt holds three timestamp lines once this card and the first stage's have merged."
       }
-    ]
+    ],
+    "rung": "cheap",
+    "rung_reason": "one line of a text file"
   },
   {
     "key": "load-check-more",
@@ -23,6 +25,8 @@
     "summary": "Runs the plan's criterion on load.txt as it is on main once the third line merged. It changes no code. The criterion's verdict is the check.",
     "directories": [
       "."
-    ]
+    ],
+    "rung": "cheap",
+    "rung_reason": "one line of a text file"
   }
 ]

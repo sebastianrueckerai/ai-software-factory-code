@@ -73,6 +73,12 @@ func filingValid() []factoryd.FiledProof {
 func (r *rig) filingSeed() {
 	r.t.Helper()
 	r.seedPlan(filingPlan(), "running", filingKeyLog())
+	r.proverTask()
+}
+
+// proverTask opens the rig's prover task under the seeded plan.
+func (r *rig) proverTask() {
+	r.t.Helper()
 	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: r.prover(), Kind: "agent", Track: policy.TrackDirect, Status: "running", Repository: r.repo,
 		Source: kernel.SourceProver, Parent: r.plan(), Process: "maintenance", Objective: "size the doors", SHA: proverSHA, RequiredCapabilities: []string{policy.ClassProver}, BudgetEUR: 2}); err != nil {
 		r.t.Fatal(err)
