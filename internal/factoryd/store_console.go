@@ -631,7 +631,8 @@ var liveHelper = `EXISTS (SELECT 1 FROM tasks h WHERE h.parent_task = tasks.id A
 	AND h.status NOT IN ('done', 'failed', 'closed'))`
 
 // setSlotWaits words the wait of every card in tasks, one project's live
-// cards, that queues for a work slot.
+// cards, that queues for a work slot, in the queue's line
+// (Store.QueuedLine).
 func setSlotWaits(tasks []cardfaces.BoardTask) {
 	live := 0
 	var resumed, fresh []int
@@ -651,16 +652,25 @@ func setSlotWaits(tasks []cardfaces.BoardTask) {
 	})
 	slices.SortFunc(fresh, func(a, b int) int {
 		x, y := tasks[a], tasks[b]
-		return cmp.Or(x.CreatedAt.Compare(y.CreatedAt), cmp.Compare(x.IssueNumber, y.IssueNumber), strings.Compare(x.ID, y.ID))
+		return cmp.Or(waitedSince(x).Compare(waitedSince(y)), x.CreatedAt.Compare(y.CreatedAt), cmp.Compare(x.IssueNumber, y.IssueNumber), strings.Compare(x.ID, y.ID))
 	})
 	for n, i := range slices.Concat(resumed, fresh) {
 		words := cardfaces.SlotWaitWords(tasks[i].QueueReason)
-		if !strings.Contains(tasks[i].QueueReason, kernel.CIJobsFirst) {
-			// the jobs that keep it are what it waits for, not the cards ahead
+		if !strings.Contains(tasks[i].QueueReason, kernel.CIJobsFirst) && cardfaces.OtherFirst(tasks[i].QueueReason) == "" {
+			// the jobs or the other project's card that keep it are what it
+			// waits for, not the cards ahead
 			words += fmt.Sprintf(", %d ahead", n)
 		}
 		tasks[i].SlotWait = fmt.Sprintf("%s (%d running)", words, live)
 	}
+}
+
+// waitedSince is when card b began to wait for a slot, zero for never.
+func waitedSince(b cardfaces.BoardTask) time.Time {
+	if b.QueueSince == nil {
+		return time.Time{}
+	}
+	return *b.QueueSince
 }
 
 // FinishedQuery asks for a page of one project's finished cards on the

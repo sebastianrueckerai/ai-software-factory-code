@@ -400,7 +400,7 @@ func TestASmallCardPassesAWaitingOneOnlyInRoomItDoesNotNeed(t *testing.T) {
 		}
 		api.Delete("/api/v1/namespaces/factory-agents-ci-1/pods/ci-runner")
 		rec.ids = nil
-		factoryd.PullQueued(ctx, s, w, "o/app")
+		factoryd.PullQueued(ctx, s, w)
 		want := "[old]"
 		if resumed {
 			want = "[slot_free old]"
@@ -468,7 +468,7 @@ func TestNoStreamOfSmallCardsKeepsAWaitingCardOutOfItsRoom(t *testing.T) {
 	}
 	end("s1")
 	rec.ids = nil
-	factoryd.PullQueued(ctx, s, w, "o/app")
+	factoryd.PullQueued(ctx, s, w)
 	if fmt.Sprint(rec.ids) != "[s3]" {
 		t.Fatalf("with 1Gi free on b the pull started %v, want [s3]", rec.ids)
 	}
@@ -482,7 +482,7 @@ func TestNoStreamOfSmallCardsKeepsAWaitingCardOutOfItsRoom(t *testing.T) {
 		t.Fatalf("s4's reason = %q, want %q", got, want)
 	}
 	rec.ids = nil
-	factoryd.PullQueued(ctx, s, w, "o/app")
+	factoryd.PullQueued(ctx, s, w)
 	if fmt.Sprint(rec.ids) != "[w1]" {
 		t.Fatalf("with a's 4Gi free the pull started %v, want [w1]", rec.ids)
 	}
@@ -534,7 +534,7 @@ func TestSmallSessionsOnTheNodeAWaitingCardNeedsStayInItsWay(t *testing.T) {
 	}
 	end("r1")
 	rec.ids = nil
-	factoryd.PullQueued(ctx, s, w, "o/app")
+	factoryd.PullQueued(ctx, s, w)
 	if fmt.Sprint(rec.ids) != "[big]" {
 		t.Fatalf("with 4Gi free on a the pull started %v, want [big]", rec.ids)
 	}
@@ -862,5 +862,143 @@ func TestACardNoNodeCouldHoldBlocksNoNewerCard(t *testing.T) {
 	}
 	if !p.Never(ctx, hugeNeed) || p.Never(ctx, codingNeed) {
 		t.Fatalf("Never(16 GiB) = %v, Never(4096Mi) = %v; want true and false", p.Never(ctx, hugeNeed), p.Never(ctx, codingNeed))
+	}
+}
+
+// twoProjects admits cards of o/app, whose work_in_progress is appBound,
+// and of o/web, which no test reaches, on the room places reads.
+func twoProjects(s *factoryd.PGStore, places *factoryd.Placer, appBound int) (factoryd.BoundedWorkflows, *starts) {
+	w, rec := bounded(s, places)
+	w.Policy = func() policy.Tree {
+		return policy.Tree{Projects: map[string]policy.ProjectConfig{
+			"app": {Repository: "o/app", WorkInProgress: appBound},
+			"web": {Repository: "o/web", WorkInProgress: 100}}}
+	}
+	return w, rec
+}
+
+// file files queued direct card id of repo with issue and starts it
+// through w, and answers whether it started.
+func file(t *testing.T, s *factoryd.PGStore, w factoryd.BoundedWorkflows, repo, id string, issue int64) bool {
+	t.Helper()
+	if err := s.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: "queued", Repository: repo, IssueNumber: issue, BudgetEUR: 5}); err != nil {
+		t.Fatal(err)
+	}
+	rec := w.Workflows.(*starts)
+	before := len(rec.ids)
+	if err := w.Start(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	return len(rec.ids) > before
+}
+
+// The cards of every project wait for the nodes' room in one line, by when
+// each began to wait. Node a holds one 4Gi pod, h's of o/app. Card a16 of
+// o/app and card w84 of o/web wait for room, one since t0 and the other
+// since 6h31m later. Once h ended, a start of the later card is refused
+// first, its reason naming the earlier card with its project and its face
+// waiting for that card, and the pull then starts the earlier card alone,
+// which leaves the later one waiting for room.
+func TestTheRoomGoesToTheCardThatWaitedLongestOfAnyProject(t *testing.T) {
+	ctx := context.Background()
+	for _, appFirst := range []bool{true, false} {
+		api := kubetest.New(t)
+		putNode(api, "a", "89671164575", "7950m", "4Gi", "[]")
+		s := factorydtest.Store(t, "workflow")
+		w, rec := twoProjects(s, placer(t, api), 100)
+		run, end := sessions(t, api, s)
+		if !file(t, s, w, "o/app", "h", 1) {
+			t.Fatal("h was refused on an empty node")
+		}
+		run("h", "a", codingNeed)
+		for _, id := range []string{"a16", "w84"} {
+			repo := map[string]string{"a16": "o/app", "w84": "o/web"}[id]
+			if file(t, s, w, repo, id, map[string]int64{"a16": 16, "w84": 84}[id]) {
+				t.Fatalf("%s was admitted beside h's 4Gi", id)
+			}
+			if got := reason(t, s, id); got != "work bound 1 of 1 on the nodes" {
+				t.Fatalf("%s's reason = %q, want it waits for room", id, got)
+			}
+		}
+		earlier, later, ref := "a16", "w84", "o/app#16"
+		if !appFirst {
+			earlier, later, ref = "w84", "a16", "o/web#84"
+		}
+		waitsSince(t, s, earlier, t0)
+		waitsSince(t, s, later, t0.Add(6*time.Hour+31*time.Minute))
+		end("h")
+		rec.ids = nil
+		if err := w.Start(ctx, later); err != nil || len(rec.ids) != 0 {
+			t.Fatalf("app first %v: the later card started %v, %v; want it waits for %s", appFirst, rec.ids, err, earlier)
+		}
+		if got, want := reason(t, s, later), "work bound 0 of 100, "+ref+" first"; got != want {
+			t.Errorf("app first %v: the later card's reason = %q, want %q", appFirst, got, want)
+		}
+		if got, want := cardfaces.SlotWaitWords(reason(t, s, later)), "waits for "+ref+" to start first"; got != want {
+			t.Errorf("app first %v: the later card %s, want %s", appFirst, got, want)
+		}
+		factoryd.PullQueued(ctx, s, w)
+		if fmt.Sprint(rec.ids) != "["+earlier+"]" {
+			t.Fatalf("app first %v: the pull started %v, want [%s]", appFirst, rec.ids, earlier)
+		}
+		if got := reason(t, s, later); got != "work bound 1 of 1 on the nodes" {
+			t.Errorf("app first %v: the later card's reason = %q, want it waits for room", appFirst, got)
+		}
+	}
+}
+
+// A card of a project at its work_in_progress keeps no card of another
+// project from the room. Node a holds two 4Gi pods, h's of o/app runs on
+// it, and o/app's bound is 1: a16 of o/app waits for its project's slot
+// since t0, and w84 of o/web, filed after it, starts in the 4Gi left.
+func TestACardAtItsProjectsBoundKeepsNoOtherProjectWaiting(t *testing.T) {
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "8Gi", "[]")
+	s := factorydtest.Store(t, "workflow")
+	w, rec := twoProjects(s, placer(t, api), 1)
+	run, _ := sessions(t, api, s)
+	if !file(t, s, w, "o/app", "h", 1) {
+		t.Fatal("h was refused on an empty node")
+	}
+	run("h", "a", codingNeed)
+	if file(t, s, w, "o/app", "a16", 16) {
+		t.Fatal("a16 was admitted over its project's bound of 1")
+	}
+	if got := reason(t, s, "a16"); got != "work bound 1 of 1" {
+		t.Fatalf("a16's reason = %q, want its project's bound", got)
+	}
+	waitsSince(t, s, "a16", t0)
+	rec.ids = nil
+	if !file(t, s, w, "o/web", "w84", 84) {
+		t.Fatalf("w84 waits behind a card at its project's bound: %q", reason(t, s, "w84"))
+	}
+}
+
+// A card at its project's work_in_progress waits for its count alone: its
+// reason names no card of another project, though one waits ahead of it in
+// the line and fits now. Node a holds h's 4Gi pod of o/app, whose bound is
+// 1, and w84 of o/web waits for room since t0; then a grows to 8Gi, which
+// holds w84 too before the pull starts it, and a16 of o/app, filed then,
+// waits for its project's slot.
+func TestACardAtItsProjectsBoundNamesNoOtherProjectsCard(t *testing.T) {
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "4Gi", "[]")
+	s := factorydtest.Store(t, "workflow")
+	w, _ := twoProjects(s, placer(t, api), 1)
+	run, _ := sessions(t, api, s)
+	if !file(t, s, w, "o/app", "h", 1) {
+		t.Fatal("h was refused on an empty node")
+	}
+	run("h", "a", codingNeed)
+	if file(t, s, w, "o/web", "w84", 84) {
+		t.Fatal("w84 was admitted beside h's 4Gi")
+	}
+	waitsSince(t, s, "w84", t0)
+	putNode(api, "a", "89671164575", "7950m", "8Gi", "[]")
+	if file(t, s, w, "o/app", "a16", 16) {
+		t.Fatal("a16 was admitted over its project's bound of 1")
+	}
+	if got := reason(t, s, "a16"); got != "work bound 1 of 1" {
+		t.Errorf("a16's reason = %q, want its project's bound alone", got)
 	}
 }

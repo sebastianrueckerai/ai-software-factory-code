@@ -157,12 +157,13 @@ type Store interface {
 	// CountQueue counts repository's queued cards not yet admitted
 	// (roadmap 239's queue cap).
 	CountQueue(ctx context.Context, repository string) (int, error)
-	// ListQueuedByRepository lists repository's queued cards with an
-	// issue, in filing
-	// order, the oldest first: the order a freed slot admits them in.
+	// QueuedLine lists every project's never-started queued cards with an
+	// issue in the queue's line, the order a freed slot and freed room
+	// admit them in: first the cards that wait for a work slot, the
+	// longest waiting first (queue_since), then the rest in filing order.
 	// created_at ties (Forgejo stamps whole seconds) break by issue
 	// number, the filing sequence, so a same-second burst keeps its order.
-	ListQueuedByRepository(ctx context.Context, repository string) ([]kernel.Task, error)
+	QueuedLine(ctx context.Context) ([]kernel.Task, error)
 	// BoardTasks lists repository's live cards, as the console's board
 	// reads them (console_store.go).
 	BoardTasks(ctx context.Context, repository string) ([]cardfaces.BoardTask, error)
@@ -2363,16 +2364,19 @@ var holdsSlotSQL = slotCards + `
 		OR (status = 'in-review' AND gate <> $2)
 		OR (status = 'queued' AND admitted_at IS NOT NULL AND resumed_at IS NULL))`
 
-// ListQueuedByRepository lists repository's bound queued cards in filing
-// order, the oldest first: created_at, then issue number (Forgejo stamps
-// whole seconds, the number keeps a same-second burst's order), then id.
-// A card with no issue, half filed by a plan (its row first, its issue
-// last), waits for its issue: it holds no slot. PullQueued, the bound's
+// QueuedLine lists every project's bound queued cards that never
+// resumed in the queue's line: the cards an unheld refusal of the work
+// bound keeps (cardfaces.SlotWaiter) by queue_since, then every other in
+// filing order, created_at, then issue number (Forgejo stamps whole
+// seconds, the number keeps a same-second burst's order), then id. A card
+// with no issue, half filed by a plan (its row first, its issue last),
+// waits for its issue: it holds no slot. PullQueued, the bound's
 // admission pass, and olderWaiter read it.
-func (s *storeBase) ListQueuedByRepository(ctx context.Context, repository string) ([]kernel.Task, error) {
+func (s *storeBase) QueuedLine(ctx context.Context) ([]kernel.Task, error) {
 	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+`
-		FROM tasks WHERE repository = $1 AND `+boundCards+` AND status = 'queued' AND issue_number > 0 AND resumed_at IS NULL
-		ORDER BY created_at, issue_number, id`, repository) // #nosec G202 -- boundCards is built from constants
+		FROM tasks WHERE `+boundCards+` AND status = 'queued' AND issue_number > 0 AND resumed_at IS NULL
+		ORDER BY CASE WHEN hold_at IS NULL AND starts_with(queue_reason, $1) THEN queue_since END NULLS LAST, created_at, issue_number, id`,
+		kernel.WorkBoundReason) // #nosec G202 -- boundCards is built from constants
 }
 
 // changeStatus updates the one task $1 names, SET set WHERE where, and records the

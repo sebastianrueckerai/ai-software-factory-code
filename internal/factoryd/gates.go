@@ -2001,7 +2001,7 @@ func (r *gates) RequestApproval(ctx context.Context, taskID string, in gateresul
 		return err
 	}
 	r.recordGateHead(ctx, t, in.Commit, "approval", in.Gates.Policy)
-	PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+	PullQueued(ctx, r.store, r.cfg.Workflows)
 	return nil
 }
 
@@ -2612,7 +2612,7 @@ func (r *gates) awaitApprovalAgain(ctx context.Context, t kernel.Task) {
 		log.Printf("task %s: back to the approval gate: %v", t.ID, err)
 		return
 	}
-	PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+	PullQueued(ctx, r.store, r.cfg.Workflows)
 }
 
 // comment posts on the pull request; a failure is logged, the comment is

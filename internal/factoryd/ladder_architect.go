@@ -952,7 +952,7 @@ func (r *ladder) architectSwitchOff(ctx context.Context, t kernel.Task, repo ker
 			return err
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-deps")
-		PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+		PullQueued(ctx, r.store, r.cfg.Workflows)
 	}
 	if t.IssueNumber > 0 && sw.IssueNumber > 0 {
 		if err := r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, sw.IssueNumber, false); err != nil {

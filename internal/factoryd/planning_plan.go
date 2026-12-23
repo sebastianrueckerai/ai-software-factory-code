@@ -2231,7 +2231,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 			return plans.PlanRef{}, activityio.TerminalError("task %s is %s, cannot wait for its answers: %v", taskID, t.Status, err)
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-human")
-		PullQueued(ctx, r.store, r.cfg.Workflows, t.Repository)
+		PullQueued(ctx, r.store, r.cfg.Workflows)
 	}
 	return ref, nil
 }

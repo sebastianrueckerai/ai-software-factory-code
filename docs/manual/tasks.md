@@ -141,11 +141,19 @@ failed dependency among them, go through. Act records a rung 2 answer as the pro
 (`factory-chat`), never as the human whose turn woke it. The chat sets
 and ends a hold only on the human's press.
 
-A card that ends or parks on a person or its image frees its slot,
-and the oldest queued card of its project starts (the pull, in filing
-order); the heal pass re-derives the same admission every minute. A
-never-started card waits while an older card of its project waits for a
-slot that the nodes could give it now. An older card the nodes cannot take
+A card that ends or parks on a person or its image frees its slot and
+its room, and the pull walks the queue's line over every project; the
+heal pass re-derives the same admission every minute. The line holds the
+never-started cards that wait for a work slot by when each began to wait
+(`queue_since`), then every other queued card in filing order. A
+never-started card waits while a card ahead of it in the line waits for a
+slot that its project's `work_in_progress` and the nodes could give it now,
+whatever its project: the room on the nodes goes to the card that waited
+longest. A card of a project whose slots are all held is ahead of no one,
+and waits for its own count, its reason naming no other project's card.
+The reason names the card ahead, "#N" of its own project and
+"owner/repo#N" of another, and the face of a card behind another
+project's card reads "waits for owner/repo#N to start first". An older card the nodes cannot take
 now (a coding step's 4Gi) is passed by a newer one they can (a planner
 step's 1Gi) only where the newer one takes none of the room the older one
 waits for. The newer card's pod goes, beside the cards holding a slot
