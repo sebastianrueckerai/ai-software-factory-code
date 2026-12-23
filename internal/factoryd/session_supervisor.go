@@ -238,11 +238,18 @@ func (r *session) switchModel(ctx context.Context, t kernel.Task, s *sessionSpec
 		return err
 	}
 	s.model = to
-	minutes := time.Since(sup.started).Minutes()
-	detail := map[string]any{"session": s.id, "from": policy.AliasOf(from), "to": policy.AliasOf(to), "trip": string(trip.Kind), "reason": d.Reason, "minutes": math.Round(minutes*10) / 10}
-	r.record(ctx, t.ID, "model_switched", detail)
-	r.timeline.RecordEvent(ctx, t.ID, kernel.EventModelSwitched, detail)
+	r.recordSwitch(ctx, t.ID, s.id, from, sup, trip, d)
 	return nil
+}
+
+// recordSwitch keeps, on the events table and the timeline, that the
+// session's trip moved the card from model from to the stronger model:
+// the session itself, or the next session when it ended.
+func (r *session) recordSwitch(ctx context.Context, taskID, session, from string, sup *Supervisor, trip *sessionfacts.Trip, d sessionfacts.Decision) {
+	detail := map[string]any{"session": session, "from": policy.AliasOf(from), "to": policy.AliasOf(r.cfg.Models.Stronger), "trip": string(trip.Kind), "reason": d.Reason,
+		"minutes": math.Round(time.Since(sup.started).Minutes()*10) / 10}
+	r.record(ctx, taskID, "model_switched", detail)
+	r.timeline.RecordEvent(ctx, taskID, kernel.EventModelSwitched, detail)
 }
 
 // pinned is policy version id, the one a task's workflow started under;

@@ -1,12 +1,17 @@
 package session_test
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
@@ -397,4 +402,60 @@ func TestTheScheduledCheckInWaitsForAStepInFlight(t *testing.T) {
 		wantQuiet(t, "46.9 minutes in, the step quiet for 4.9", s.Tick(supAt(46.9)))
 		wantTrip(t, "47 minutes in, the step quiet for 5", s.Tick(supAt(47)), sessionfacts.TripNoProgress)
 	})
+}
+
+// A coding session that ended with no tool call, its last model call cut
+// at its output limit, as the measured session's one call was after 1
+// output and 24575 reasoning tokens, and again after the worker sent it
+// on: on small the next session runs on big, a model_switched naming the
+// trip and what it measured; on big the card asks with that measurement.
+// A session that made a tool call before its cut is not tripped.
+func TestASessionCutBeforeAnyToolCallClimbsOrAsks(t *testing.T) {
+	const measured = "the model's answer was cut at its output limit of 24576 tokens before any tool call, twice"
+	cut := envLine(harness.Event{Kind: harness.EventModelCall, Detail: map[string]any{"reason": "length", "tokens": map[string]any{"output": 1, "reasoning": 24575}}}) + "\n"
+	sentOn := envLine(harness.Event{Kind: harness.EventNote, Detail: map[string]any{"cut_message": "Your answer was cut at its output limit of 24576 tokens before any tool call"}}) + "\n"
+	end := resultLine(false, `the agent's last model step finished on "length" after 1 output and 24575 reasoning tokens, not on "stop"`) + "\n"
+	for _, c := range []struct {
+		name, model, log string
+		outcome          activityio.SessionOutcome
+		trip, switched   string
+	}{
+		{"small, cut twice", "factory/small", cut + sentOn + cut + end, activityio.OutcomeRetryStronger, "cut_before_tool",
+			`{"from": "small", "reason": "` + measured + `", "session": "%s", "to": "big", "trip": "cut_before_tool"}`},
+		{"small, a tool call before the cut", "factory/small", commands(0, 1) + cut + end, activityio.OutcomeNoPush, "", ""},
+		{"big, cut twice", "factory/big", cut + sentOn + cut + end, activityio.OutcomeEscalate, "cut_before_tool", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.task(kernel.Task{ID: "t1", Status: "running", Objective: "write the board parser", Repository: repo, SHA: "abc123", BudgetEUR: 5, Track: "direct"})
+			res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: c.model}, c.log)
+			if err != nil {
+				t.Fatalf("RunSession: %v", err)
+			}
+			if res.Outcome != c.outcome || res.Trip != c.trip {
+				t.Fatalf("outcome %s after trip %q, want %s after %q: %+v", res.Outcome, res.Trip, c.outcome, c.trip, res)
+			}
+			if c.outcome == activityio.OutcomeEscalate {
+				if want := "The model's answer was cut at its output limit of 24576 tokens before any tool call, twice, so the session ended before it wrote a file."; !strings.HasPrefix(res.Reason, want) {
+					t.Fatalf("the ask's reason %q, want it to open on %q", res.Reason, want)
+				}
+			}
+			want := "{}"
+			if c.switched != "" {
+				want = fmt.Sprintf(c.switched, res.SessionID)
+			}
+			var switched string
+			var same bool
+			err = w.pg.DB().QueryRow(`SELECT detail::text, detail - 'minutes' = $1::jsonb FROM events WHERE task_id = 't1' AND kind = 'model_switched'`, want).Scan(&switched, &same)
+			if c.switched == "" {
+				if !errors.Is(err, sql.ErrNoRows) {
+					t.Fatalf("model_switched %s (%v), want none", switched, err)
+				}
+				return
+			}
+			if err != nil || !same {
+				t.Fatalf("model_switched %s (%v), want %s", switched, err, want)
+			}
+		})
+	}
 }

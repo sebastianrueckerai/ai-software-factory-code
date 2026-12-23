@@ -348,14 +348,17 @@ func TestAStepsProfileBoundsItsModelAndTheSessionCompactsOnSmall(t *testing.T) {
 
 // A planner step's response cut at its output limit tells the session
 // what was lost and the way on, as its next message, and the session
-// runs on past the idle the cut ended its turn on. A coding session ends
-// there, as opencode ends it.
+// runs on past the idle the cut ended its turn on. A coding session cut
+// before any tool call hears that and to make its first tool call. Each
+// names the limit the step was cut at: 384 output and 16000 reasoning
+// tokens.
 func TestACutResponseTellsAPlannerStepTheWayOn(t *testing.T) {
 	for _, c := range []struct {
-		step    string
-		prompts int
-		ends    bool
-	}{{"planner-cards", 2, true}, {"coding", 1, false}} {
+		step, want string
+	}{
+		{"planner-cards", "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."},
+		{"coding", "Your answer was cut at its output limit of 16384 tokens before any tool call, so nothing of it is kept. Make your first tool call now, and write the work in steps: one file or one edit per call."},
+	} {
 		t.Run(c.step, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "cut")
 			oc.Budget = worker.LoopBudget
@@ -369,19 +372,12 @@ func TestACutResponseTellsAPlannerStepTheWayOn(t *testing.T) {
 					notes = append(notes, ev.Detail["cut_message"])
 				}
 			})
-			if res.Success != c.ends {
-				t.Fatalf("Run = %+v, want success %v", res, c.ends)
+			if !res.Success {
+				t.Fatalf("Run = %+v, want the session run on to its end", res)
 			}
 			said := prompted(t, dir)
-			if len(said) != c.prompts {
-				t.Fatalf("%d prompts, want %d: %q", len(said), c.prompts, said)
-			}
-			if c.prompts == 1 {
-				return
-			}
-			const want = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
-			if said[1] != want || len(notes) != 1 || notes[0] != want {
-				t.Fatalf("the cut's message %q, notes %v; want %q once", said[1], notes, want)
+			if len(said) != 2 || said[1] != c.want || len(notes) != 1 || notes[0] != c.want {
+				t.Fatalf("prompts %q, notes %v; want the brief, then %q once", said, notes, c.want)
 			}
 		})
 	}
@@ -452,14 +448,14 @@ func TestACutGetsTheMessageAgainOnlyAfterStoredWork(t *testing.T) {
 
 // A planner step whose context opencode compacted is told, as its next
 // message, that its draft keeps what it stored and plan_list shows it; a
-// coding session is told nothing.
+// coding session is told nothing, nor of a cut after its tool call.
 func TestACompactionTellsAPlannerStepWhereItsDraftIs(t *testing.T) {
 	const compacted = "Your context was compacted into a summary. The draft keeps every item you stored: plan_list shows it and what the filing still lacks."
 	const cut = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
 	for _, c := range []struct {
 		step, steps string
 		want        []string
-	}{{"planner-cards", "compact,cut,cut", []string{compacted, cut}}, {"coding", "compact,cut", nil}} {
+	}{{"planner-cards", "compact,cut,cut", []string{compacted, cut}}, {"coding", "write,compact,cut", nil}} {
 		t.Run(c.step, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "cuts")
 			t.Setenv("FAKE_SERVE_STEPS", c.steps)
@@ -471,6 +467,45 @@ func TestACompactionTellsAPlannerStepWhereItsDraftIs(t *testing.T) {
 			oc.Run(context.Background(), p, func(harness.Event) {})
 			if said := prompted(t, dir)[1:]; !slices.Equal(said, c.want) {
 				t.Fatalf("messages after the brief %q, want %q", said, c.want)
+			}
+		})
+	}
+}
+
+// A coding session whose answer is cut at its output limit before any
+// tool call, as the measured session's one call was after 1 output and
+// 24575 reasoning tokens, is sent on once with what was measured and what
+// fits it; a second such cut ends it. A cut after a tool call, the first
+// cut's message or the session's own, ends the turn as opencode ends it.
+func TestACutBeforeAnyToolCallSendsACodingSessionOnOnce(t *testing.T) {
+	const on = "Your answer was cut at its output limit of 24576 tokens before any tool call, so nothing of it is kept. Make your first tool call now, and write the work in steps: one file or one edit per call."
+	for _, c := range []struct {
+		steps string
+		want  []string
+	}{
+		{"think,think", []string{on}},
+		{"think,write,think", []string{on}},
+		{"write,think", nil},
+	} {
+		t.Run(c.steps, func(t *testing.T) {
+			oc, dir := fakeOpencode(t, "cuts")
+			t.Setenv("FAKE_SERVE_STEPS", c.steps)
+			oc.Budget = worker.LoopBudget
+			p, err := oc.Text(harness.TaskBrief{Step: "coding", Objective: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var notes []any
+			res := oc.Run(context.Background(), p, func(ev harness.Event) {
+				if ev.Kind == harness.EventNote && ev.Detail["cut_message"] != nil {
+					notes = append(notes, ev.Detail["cut_message"])
+				}
+			})
+			if res.Success {
+				t.Errorf("Run = %+v, want no success: the last step was cut", res)
+			}
+			if said := prompted(t, dir)[1:]; !slices.Equal(said, c.want) || len(notes) != len(c.want) {
+				t.Fatalf("messages after the brief %q, notes %v; want %q", said, notes, c.want)
 			}
 		})
 	}

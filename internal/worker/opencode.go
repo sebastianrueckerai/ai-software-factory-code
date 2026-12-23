@@ -278,7 +278,7 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	var serveErr error
 	select {
 	case base := <-listening:
-		serveErr = o.serve(ctx, base, p, stepNotesOf(p.Step(), o.StepChange, outputLimit), parser, emit, exited)
+		serveErr = o.serve(ctx, base, p, stepNotesOf(p.Step(), o.StepChange), parser, emit, exited)
 	case <-exited:
 		serveErr = fmt.Errorf("exited before it listened: %v", waitErr)
 	case <-time.After(serveStartTimeout):
@@ -334,22 +334,33 @@ var runDenies = []map[string]string{
 }
 
 // stepNotes are what a session of step, with the project's change to it,
-// is told by the worker: cut when a model step ends at its output limit
-// of limit tokens, what was lost and the way on, for a step that has one
-// (prompts.CutWay); compacted when opencode compacted the context of a
-// step with item writers, where its stored draft is.
-type stepNotes struct{ cut, compacted string }
+// is told by the worker: way, the way on after a model step cut at its
+// output limit, for a step that has one (prompts.CutWay); compacted when
+// opencode compacted the context of a step with item writers, where its
+// stored draft is.
+type stepNotes struct{ way, compacted string }
 
-func stepNotesOf(step string, change policy.StepChange, limit int) stepNotes {
+func stepNotesOf(step string, change policy.StepChange) stepNotes {
 	p, _ := prompts.ProfileOf(step, change)
-	var n stepNotes
-	if way := prompts.CutWay(p.Tools.Gateway); way != "" {
-		n.cut = fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost. %s.", limit, textutil.Capitalize(way))
-	}
+	n := stepNotes{way: prompts.CutWay(p.Tools.Gateway)}
 	if slices.ContainsFunc(p.Tools.Gateway, prompts.ItemWriter) {
 		n.compacted = fmt.Sprintf("Your context was compacted into a summary. The draft keeps every item you stored: %s shows it and what the filing still lacks.", policy.ToolPlanList)
 	}
 	return n
+}
+
+// cutMessage is the session's next message after a model step cut at its
+// output limit, limit the tokens the step ended on: what was lost and the
+// way on for a step with one; for a step without, what fits a cut that no
+// tool call of the session came before (called false). "" for neither.
+func (n stepNotes) cutMessage(limit int, called bool) string {
+	switch {
+	case n.way != "":
+		return fmt.Sprintf("Your last response reached its output limit of %d tokens and was cut, so what it was writing is lost. %s.", limit, textutil.Capitalize(n.way))
+	case !called:
+		return fmt.Sprintf("Your answer was cut at its output limit of %d tokens before any tool call, so nothing of it is kept. Make your first tool call now, and write the work in steps: one file or one edit per call.", limit)
+	}
+	return ""
 }
 
 // storesWork tells whether a completed call of tool, as opencode names
@@ -365,12 +376,12 @@ func storesWork(tool string) bool {
 
 // serve runs one session on the server at base, prompted with p's facts,
 // until it goes idle, ctx ends or the server exits. A model step cut at
-// its output limit gets notes.cut, when it is not "", as the session's
-// next message, and a compaction notes.compacted: the session runs on
-// past the idle the cut may end its turn on, until a model step starts
-// after the message. A cut gets the message again only after the session
-// stored work since the last one (storesWork); any other cut ends the
-// turn as opencode ends it.
+// its output limit gets notes' cut message, when it has one, as the
+// session's next message, and a compaction notes.compacted: the session
+// runs on past the idle the cut may end its turn on, until a model step
+// starts after the message. A cut gets the message again only after the
+// session stored work since the last one (storesWork), and a step with no
+// way on gets it once; any other cut ends the turn as opencode ends it.
 func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt, notes stepNotes, p *opencodeParser, emit func(harness.Event), exited <-chan struct{}) error {
 	evCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -415,8 +426,8 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 	var replyErr error
 	// said: a message of the worker's is out, and no model step started
 	// since; cutSaid: the cut's message is out, and no work stored since;
-	// handedIn: the hand-in was asked
-	said, cutSaid, handedIn := false, false, false
+	// called: the session made a tool call; handedIn: the hand-in was asked
+	said, cutSaid, called, handedIn := false, false, false, false
 	lines := &lineWriter{
 		line: func(b []byte) {
 			data, ok := bytes.CutPrefix(b, []byte("data:"))
@@ -427,17 +438,22 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 			if out.line != nil {
 				p.line(out.line, emit)
 			}
+			called = called || out.tool
 			switch {
 			case out.step:
 				said = false
 			case out.stored:
 				cutSaid = false
-			case out.cut && notes.cut != "" && !cutSaid:
-				if err := o.say(ctx, notes.cut); err != nil {
+			case out.cut > 0 && !cutSaid:
+				text := notes.cutMessage(out.cut, called)
+				if text == "" {
+					break
+				}
+				if err := o.say(ctx, text); err != nil {
 					log.Printf("opencode: the cut's message: %v", err)
 				} else {
 					said, cutSaid = true, true
-					emit(harness.Event{Time: time.Now(), Kind: harness.EventNote, Detail: map[string]any{"cut_message": notes.cut}})
+					emit(harness.Event{Time: time.Now(), Kind: harness.EventNote, Detail: map[string]any{"cut_message": text}})
 				}
 			case out.compacted && notes.compacted != "":
 				if err := o.say(ctx, notes.compacted); err != nil {
@@ -587,10 +603,12 @@ type serveMapper struct {
 type served struct {
 	line       []byte
 	permission string
-	// step marks a model step's start, cut its finish at the output
-	// limit, stored a completed call that stored work (storesWork) and
-	// compacted the end of a compaction
-	step, cut, stored, compacted bool
+	// step marks a model step's start, tool a tool call's part, stored a
+	// completed call that stored work (storesWork) and compacted the end
+	// of a compaction; cut is the output and reasoning tokens of a step
+	// that finished at its output limit, 0 for any other part
+	step, tool, stored, compacted bool
+	cut                           int
 }
 
 func (m *serveMapper) event(data []byte, at time.Time) served {
@@ -626,7 +644,11 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 			Type      string `json:"type"`
 			Tool      string `json:"tool"`
 			Reason    string `json:"reason"`
-			State     struct {
+			Tokens    struct {
+				Output    int `json:"output"`
+				Reasoning int `json:"reasoning"`
+			} `json:"tokens"`
+			State struct {
 				Status string `json:"status"`
 			} `json:"state"`
 			Time struct {
@@ -642,23 +664,29 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 		switch {
 		case part.Type == "tool" && (part.State.Status == "completed" || part.State.Status == "error"):
 			out := runLine("tool_use", "part", pr.Part)
-			out.stored = part.State.Status == "completed" && storesWork(part.Tool)
+			out.tool, out.stored = true, part.State.Status == "completed" && storesWork(part.Tool)
 			return out
 		case part.Type == "tool" && part.State.Status == "pending":
-			return runLine("tool_input", "part", pr.Part)
+			out := runLine("tool_input", "part", pr.Part)
+			out.tool = true
+			return out
 		case part.Type == "tool" && part.State.Status == "running" && part.ID != "" && !m.started[part.ID]:
 			if m.started == nil {
 				m.started = map[string]bool{}
 			}
 			m.started[part.ID] = true
-			return runLine("tool_running", "part", pr.Part)
+			out := runLine("tool_running", "part", pr.Part)
+			out.tool = true
+			return out
 		case part.Type == "step-start":
 			out := runLine("step_start", "part", pr.Part)
 			out.step = true
 			return out
 		case part.Type == "step-finish":
 			out := runLine("step_finish", "part", pr.Part)
-			out.cut = part.Reason == "length"
+			if part.Reason == "length" {
+				out.cut = part.Tokens.Output + part.Tokens.Reasoning
+			}
 			return out
 		case part.Type == "text" && part.Time.End != 0:
 			return runLine("text", "part", pr.Part)

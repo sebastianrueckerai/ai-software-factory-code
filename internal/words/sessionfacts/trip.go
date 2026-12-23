@@ -55,6 +55,9 @@ const (
 	// TripCheapCap: the start rung's first attempt ran its cap without a
 	// push (roadmap 222, item 5)
 	TripCheapCap TripKind = "cheap_cap"
+	// TripCutBeforeTool: the session ended with no tool call, its last
+	// model call cut at its output limit
+	TripCutBeforeTool TripKind = "cut_before_tool"
 	// TripSpendNoPush: the session spent its policy share of what the card had left at its start and nothing is pushed
 	TripSpendNoPush TripKind = "spend_no_push"
 )
