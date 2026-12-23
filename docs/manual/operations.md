@@ -762,17 +762,19 @@ comes from its file alone.
   without its hash and sealed half. pgbouncer asks the client for no
   password and ignores the user it names, so the network policy is the
   access control: the inspection pods of the factory's projects (the pods
-  of the `inspect` tool, below) alone reach the port. The grants are one
-  migration
-  (`20261220190223_factory_reader.sql`), which grants only when the role
-  exists, since the seed creates the role outside the migrations, and a
-  migration applies once: the role must exist before the first boot that
-  applies the file. A base that gets the role later needs the file's row
-  deleted from `schema_migrations` and factoryd or the gateway restarted,
-  which applies it again. The test `TestEveryCredentialColumnIsDecided`
-  holds the set: a column must be readable by the role, on the test's deny
-  list, or `console_sessions`'s, so a new table, or a new column whose
-  name says credential, forces a grant or a place on the deny list.
+  of the `inspect` tool, below) alone reach the port. The grants are two
+  migrations (`20261220190223_factory_reader.sql`, and
+  `20261224150000_factory_reader_later_tables.sql`, by which the migrating
+  role grants the role SELECT on every table a later migration adds), which
+  grant only when the role exists, since the seed creates the role outside
+  the migrations, and a migration applies once: the role must exist before
+  the first boot that applies the files. A base that gets the role later
+  needs their rows deleted from `schema_migrations` and factoryd or the
+  gateway restarted, which applies them again. The test
+  `TestEveryCredentialColumnIsDecided` holds the set: a column must be
+  readable by the role, on the test's deny list, or `console_sessions`'s,
+  and a readable column whose name says credential fails it, so a new
+  table that holds a credential takes the grant back in its migration.
 - **SigNoz, the factory's gate alone.** caddy on port 8080 forwards to
   SigNoz's server with the header `SIGNOZ-API-KEY`, the key of the service
   account `factory-gate`, which holds SigNoz's viewer role, and without
