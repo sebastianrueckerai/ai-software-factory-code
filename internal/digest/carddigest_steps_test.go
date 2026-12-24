@@ -1,6 +1,7 @@
 package digest_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,6 +18,18 @@ func (g *digestWorld) criteria(source, by string, minute int, rows ...gateresult
 		g.t.Fatal(err)
 	}
 	exec(g.t, g.pg, `UPDATE criteria_verdicts SET created_at = $2 WHERE task_id = $1 AND source = $3`, cardID, g.at(minute), source)
+}
+
+// A replan pressed on the card carries its note, so its line says what
+// the planner was asked.
+func TestADigestReplanCarriesItsNote(t *testing.T) {
+	g := newDigest(t, 5, nil)
+	g.event(1, kernel.EventCardReplanned, "controller", map[string]any{"comment": "deploy/smoke.sh must not demand ADMIN_TOKEN:\nremove the check."})
+	steps := g.digest().Folded()
+	i := slices.IndexFunc(steps, func(s carddigest.DigestStep) bool { return s.Kind == "replanned" })
+	if i < 0 || steps[i].Message != "deploy/smoke.sh must not demand ADMIN_TOKEN: remove the check." {
+		t.Fatalf("steps %+v, want the replan's with its note on one line", steps)
+	}
 }
 
 func TestADigestReadsEveryStepKind(t *testing.T) {

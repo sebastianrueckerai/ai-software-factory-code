@@ -71,7 +71,11 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64, rounds interfac
 		if err != nil {
 			return "", err
 		}
-		text += r.scrub(planOffer(c, f.Autonomy, off, OpenHoldouts(proofs, revision), round)) + "\n"
+		asked, err := r.revisionAsk(ctx, t, revision)
+		if err != nil {
+			return "", err
+		}
+		text += r.scrub(asked+planOffer(c, f.Autonomy, off, OpenHoldouts(proofs, revision), round)) + "\n"
 		open, err := r.store.OpenCasesOf(ctx, t.ID)
 		if err != nil {
 			return "", err
@@ -79,6 +83,23 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64, rounds interfac
 		text += r.scrub(otherQuestions(c, open, f.Autonomy, off))
 	}
 	return text, nil
+}
+
+// revisionAsk is the line of rung 2's statement on a case of revision n
+// of plan p that names the request the revision answers: who asked, when,
+// and their words, as the replan's record names them (lastAsk); "" for a
+// revision no pending replan asked for, and for a cut's or a stage's.
+func (r *ladder) revisionAsk(ctx context.Context, p kernel.Task, n int) (string, error) {
+	step, pending, err := r.pendingReplan(ctx, p)
+	if err != nil || !pending || step.Origin != kernel.ReplanPerson || step.Revision >= n {
+		return "", err
+	}
+	by, said, at, err := r.lastAsk(ctx, p, step)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Revision %d answers %s's request of %s UTC: \u201c%s\u201d\n", n, cases.DeciderWords(by), at.UTC().Format(kernel.LayoutStamp),
+		textutil.WordCut(strings.Join(strings.Fields(said), " "), intentShown)), nil
 }
 
 // otherQuestions are the lines of rung 2's statement on plan case c for
