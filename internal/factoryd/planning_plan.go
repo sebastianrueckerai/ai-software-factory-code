@@ -1198,6 +1198,17 @@ func CardBody(c plans.PlanCard, p plans.Plan, of string, i, n int, author string
 	return alerts.CardText(body, planCardFields(c))
 }
 
+// PlanCardBrief is card key of plan p as its issue carries it, filed or
+// not: its brief, then its acceptance and the criteria its items cite;
+// false when p holds no card key.
+func PlanCardBrief(p plans.Plan, key string) (string, bool) {
+	i := slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == key })
+	if i < 0 {
+		return "", false
+	}
+	return strings.TrimSpace(p.Cards[i].Brief) + "\n\n" + strings.TrimSuffix(cardAcceptance(p.Cards[i], p), "\n"), true
+}
+
 // workLine is the start line of a card that starts from old card k's
 // work; goneLine its line when k's branch is gone.
 func workLine(k kernel.Task) string {

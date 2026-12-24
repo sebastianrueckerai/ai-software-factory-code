@@ -36,7 +36,8 @@ const readsTimeline = `{"step":"session_start","time":"2026-10-11T09:00:00Z","se
 `
 
 // newReadsRig is the chat rig with what the reads read. Plan card t-p #20
-// holds revision 1 of three cards, of which api is filed as #21 t-c1
+// holds revision 1 of three cards, accept not filed with its brief, of
+// which api is filed as #21 t-c1
 // (running, three sessions spent of its cap of four) and web as #22 t-c2
 // (waiting on #21, after #19 t-d, done); t-r #11 has spent 1.23 of
 // 5.00 EUR and one session, and its pull request #9 the timeline
@@ -46,7 +47,8 @@ func newReadsRig(t *testing.T) (*rig, *chatGateway) {
 	plan, err := json.Marshal(plans.Plan{Summary: "An API, then its web UI.", Cards: []plans.PlanCard{
 		{Key: "api", Role: "foundation", Title: "API layer"},
 		{Key: "web", Role: "feature", Title: "Web UI", DependsOn: []string{"api"}},
-		{Key: "accept", Role: "integration", Title: "Acceptance tests"}}})
+		{Key: "accept", Role: "integration", Title: "Acceptance tests", Brief: "# Prove the shortener\n\nTurn the spec's checks into tests under acceptance/.\n",
+			Acceptance: []plans.PlanItem{{Text: "go test ./acceptance passes against a fresh server"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,6 +269,18 @@ func TestInspectThroughTheFactorysGateNeedsAFactoryWriter(t *testing.T) {
 // The plan read holds the plan's account as lines, a line per stage and
 // the total, with stagedPlan's sums as TestThePlanCardShowsItsAccountByStage
 // derives them; it says what the account does not count.
+// The plan read with a card's key is that card's brief and acceptance as
+// the revision holds them, filed or not, and a key the revision lacks is
+// refused with the keys it holds.
+func TestThePlanReadWithAKeyIsThatCardsBrief(t *testing.T) {
+	r, g := newReadsRig(t)
+	got := reads(t, r, g, "plan", `{"task_id":"t-p","key":"accept"}`, "plan", `{"task_id":"#21","key":"apl"}`)
+	equal(t, "the unfiled card's brief", got[0], "card accept of plan #20, revision 1, not filed\n"+
+		"# Prove the shortener\n\nTurn the spec's checks into tests under acceptance/.\n\n"+
+		"Acceptance:\n- go test ./acceptance passes against a fresh server")
+	equal(t, "the refusal", got[1], "Refused: Revision 1 of plan #20 has no card apl: its cards are api, web, accept.")
+}
+
 func TestThePlanReadHoldsItsAccountByStage(t *testing.T) {
 	r, g := newReadsRig(t)
 	stagedPlan(t, r)

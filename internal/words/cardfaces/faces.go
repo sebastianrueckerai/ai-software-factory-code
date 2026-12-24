@@ -405,7 +405,7 @@ func IntentCase(c cases.Case) bool {
 
 // PlanConfirmWhy is why a plan's confirmation asks: on its row, which the
 // inbox's message says, and on its face while no extra promise waits.
-const PlanConfirmWhy = "The plan's cards and promises are fixed only once a human confirms them."
+const PlanConfirmWhy = "The plan's cards and promises are fixed only once the plan is confirmed."
 
 var MergeFace = FaceSpec{
 	Ask: func(f cases.Facts) string {

@@ -211,7 +211,13 @@ resources page, a period that recurs and no instant.
   of the revision's round, whose claim, inputs and expected result the
   wake's statement of each of the revision's cases lists, and confirms a
   revision that takes nothing off main once every one is decided; else
-  it hands the case up with its analysis and its recommended answer. It
+  it hands the case up with its analysis and its recommended answer. The
+  statement of a confirmation the agent may give opens with the facts
+  that make it the agent's: "Revision <n>'s confirmation is yours: the
+  project runs at full auto, and the revision takes nothing off main and
+  keeps no change past what was asked." The confirmation's ask row gives
+  as its why that the plan's cards and promises are fixed only once the
+  plan is confirmed, naming no decider. It
   keeps or drops one with `answer` (`revision`, `holdout`, `decision`
   keep or drop, its reason as `text`) through the door a human's Keep it
   or Drop it uses, which refuses it below full auto. The chat refuses a
@@ -582,7 +588,10 @@ resources page, a period that recurs and no instant.
   work slots, the open plans and the caps), `costs`, `diff`, `plan` (a
   plan's newest revision: its stages, its account, its rows with their
   issues and the filed cards' states, and for a revision without questions the earlier revision's
-  answers it was built from), `pr` (the newest checks' jobs, the model
+  answers it was built from; with a card's `key`, that card's brief, its
+  acceptance and the criteria its items cite as its issue carries them,
+  filed or not, and a key the revision lacks is refused with the keys it
+  holds), `pr` (the newest checks' jobs, the model
   reviews, the audit, the files' diff stat, the diff on request),
   `file` (a file at a ref, read raw through the human's token, cut at 64
   KiB, a binary one refused), `session`, `session_steps`, `session_step`,

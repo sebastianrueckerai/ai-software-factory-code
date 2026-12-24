@@ -919,10 +919,14 @@ func (r *ladder) startRung2(ctx context.Context, t kernel.Task, c cases.Case, f 
 }
 
 // recordClimb writes the case_climbed row that hands case c of card t to
-// rung 2's wake, naming the actions rung 2 has on offer on facts f.
+// rung 2's wake, naming the actions rung 2 has on offer on facts f; a
+// case its ask's choices answer names none, as no action decides it.
 func (r *ladder) recordClimb(ctx context.Context, t kernel.Task, c cases.Case, f cases.CaseFacts) {
-	r.timeline.RecordRow(ctx, t.ID, kernel.EventCaseClimbed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{
-		"case_id": c.ID, "rung": 2, "kind": string(c.Kind), "problem": textutil.Truncate(r.scrub(c.Problem), 300), "offers": kernel.NonNil(rungTwoOffers(c, f))})
+	row := map[string]any{"case_id": c.ID, "rung": 2, "kind": string(c.Kind), "problem": textutil.Truncate(r.scrub(c.Problem), 300)}
+	if !answersByChoices(c) {
+		row["offers"] = kernel.NonNil(rungTwoOffers(c, f))
+	}
+	r.timeline.RecordRow(ctx, t.ID, kernel.EventCaseClimbed, kernel.FactoryDecider, kernel.ViaFactoryd, row)
 }
 
 // rungTwoWorked says rung 2 worked the case of steps already: it holds a
