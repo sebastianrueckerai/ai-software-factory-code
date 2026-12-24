@@ -20,10 +20,11 @@ import (
 // The proof judgment: once the prover's filing is stored, the review model
 // judges in one call whether the plan's cards can turn each stored proof
 // green, from the spec, the cards, and each proof's claim, test and run at
-// main. A run at main alone cannot tell: a proof must fail there. The
-// judgment is typed on each row. A broken test is flagged, so it opens at
-// the gate without a blind try, and a flagged test that only waits for a
-// card's code loses its flag. A criterion the cards cannot meet goes back
+// main with what that run means (PlanProof.Means). A run at main alone
+// cannot tell: main lacks the stage's work, or holds what its foundation
+// built, and a test that passes there may assert nothing. The judgment is
+// typed on each row. A broken test opens at the gate without a blind try
+// (criterionRun.broken). A criterion the cards cannot meet goes back
 // to the planner, its writer, as a replan with the judgment as its
 // finding; a hold-out, the human's and no planner's to change, and a criterion whose
 // plan takes no replan climb the ladder as a monitor flag case on the plan.
@@ -93,8 +94,7 @@ type judgedCard struct {
 }
 
 // judgedProof is one stored proof: its claim, its test and its run at
-// main, with what its result means; flagged when the run's result did not
-// fit its kind.
+// main, with what its result means.
 type judgedProof struct {
 	ID          string `json:"id"`
 	Origin      string `json:"origin"`
@@ -107,7 +107,6 @@ type judgedProof struct {
 	Result      string `json:"result"`
 	ResultMeans string `json:"result_means"`
 	Output      string `json:"output"`
-	Flagged     bool   `json:"flagged,omitempty"`
 }
 
 // proofEntry is a proof's id in the judgment and on the timeline: a
@@ -125,7 +124,7 @@ func JudgmentInput(p plans.Plan, rows []gateresults.PlanProof) proofJudgmentInpu
 	}
 	for _, pp := range rows {
 		in.Proofs = append(in.Proofs, judgedProof{ID: proofEntry(pp), Origin: pp.Origin, Claim: pp.Claim, Inputs: pp.Inputs, Expected: pp.Expected,
-			Path: pp.Path, Name: pp.Name, Code: pp.Code, Result: pp.Result, ResultMeans: resultMeans[pp.Result], Output: pp.Output, Flagged: pp.Flag != ""})
+			Path: pp.Path, Name: pp.Name, Code: pp.Code, Result: pp.Result, ResultMeans: pp.Means(), Output: pp.Output})
 	}
 	return in
 }
@@ -240,21 +239,13 @@ func (r *proofs) AskJudgment(ctx context.Context, plan kernel.Task, p plans.Plan
 }
 
 // applyJudgment is rows with answer's judgment on each, its texts through
-// clean: can_pass clears the flag of a run that only waits for the plan's
-// code, all but a test that passed at main; a broken test is flagged, so
-// it opens at the gate without a blind try.
+// clean.
 func applyJudgment(rows []gateresults.PlanProof, answer ProofJudgmentAnswer, clean func(string) string) []gateresults.PlanProof {
 	out := slices.Clone(rows)
 	for i := range out {
 		pp := &out[i]
 		j := answer.Proofs[slices.IndexFunc(answer.Proofs, func(j proofJudged) bool { return j.Proof == proofEntry(*pp) })]
 		pp.Judgment, pp.Blocker, pp.JudgmentReason, pp.Recommendation = j.Judgment, j.Blocker, clean(j.Reason), clean(j.Recommendation)
-		switch {
-		case j.Judgment == gateresults.JudgmentCanPass && pp.Result != gateresults.ProofPassed:
-			pp.Flag = ""
-		case j.Blocker == gateresults.BlockerBrokenTest:
-			pp.Flag = ProofFlagUnrunnable
-		}
 	}
 	return out
 }

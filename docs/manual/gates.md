@@ -340,8 +340,11 @@ the card's findings-repeated cases). A plain
    is met, blind, and stays stored. Any other outcome opens it:
    `OpenPlanProof` turns its row opened, the event `proof_opened` lands
    on the card and the plan once per head, and a finding hands the
-   builder the criterion, the proof's code and the run's output. A proof
-   its run at main flagged opens without a blind try. The event also
+   builder the criterion, the proof's code and the run's output: a test
+   that does not build at the head, as one that calls code no card of the
+   stage added, opens as a red one does. A proof the proof judgment found
+   broken (`cannot_pass` with `broken_test`) opens without a blind try,
+   its reason as the event's message. The event also
    carries the proof's result and output at main when the prover filed
    it (`at_main`, `at_main_output`), and the card's drawer shows them
    beside the opened proof's code, with the review model's judgment of
@@ -1649,7 +1652,7 @@ once the foundation card of the stage it cuts is done, or at once for a
 stage without one: a
 report task of source `prover` and class `prover` at main's head. Its
 session writes one test per proof the plan owes, each in a file of its
-workspace, a hold-out's under `proofs/` as the prover's step asks: per
+workspace in a `proofs` directory, which the filing checks: per
 criterion of kind judgement and human, per kind test criterion that names
 no suite or no test, and per okayed hold-out, each that has no stored
 proof. A stored proof is done, so a plan's later stage owes the proofs of
@@ -1675,7 +1678,15 @@ call before it leaves the pod. A path outside the workspace, through a
 link out of it, or of no regular file arrives without code, which the
 call refuses by that path, and a file past 16 KiB arrives a byte past
 it, which the call refuses as too big. The call checks each entry on its
-own and answers in seconds: an entry of the right shape is its proof's
+own and answers in seconds, on what the prover can correct and the
+filing itself shows: a path inside the repository, outside the
+workflows, of a test file the project's tools run, in a `proofs`
+directory at any depth and no other proof's; a suite that holds the
+path, for a Go test its own directory; a test's name of letters, digits,
+`_` and a subtest's `/`; and for a Go test a file that parses and
+declares a function of the name's top-level test, read by Go's own
+parser, with no run. A test of another language keeps its name to the
+run. Then: an entry of the right shape is its proof's
 row in state `filed`, with its code and no result yet, and a refused
 entry changes no row and names its finding, which costs nothing but the
 call. An entry of a stored proof is refused by its name, and the stored
@@ -1702,34 +1713,27 @@ of kind `pod_never_started` ("Rung 0 runs the tests again once a session
 of any card starts. No agent can free a node or a registry, so a rung
 hands this to a human, who frees what its runner pod waits on ... and
 answers to run the tests again"), whose answer runs it again. Each
-test's result decides on it:
-
-- A test of kind test that fails, and a judgement's or a human's test
-  that runs to a verdict and writes its artifact, stand.
-- A test of kind test that passes proves nothing: the run names it.
-- A test whose time ran out (its own timeout, or the run's budget before
-  or during it) has the result `timed out`.
-- Any other result is unclear: the test did not build, the report names
-  no test of that name, the test was skipped, the run wrote no report, or
-  a judgement's or a human's test wrote no artifact. The run names the
-  result and the run's output.
+test's result is a fact on its row, never a reason to send the test
+back: main holds the foundation card's work and none of the stage's
+later cards, so a right test may fail there, pass there because the
+foundation built what it asserts, or not build because it calls code a
+later card adds. The result comes from the runner's typed report: the
+report's entry of the test's name failed, passed or skipped; the report
+holds no entry of that name (`missing`), as when the package does not
+build; the run wrote no report; its time ran out (`timed out`); or a
+judgement's or a human's test wrote no artifact (`no artifact`).
 
 Each row keeps its result (`result`) and the run's output (`output`, at
-most 4 KiB) in `plan_proofs`, and each run is a `proofs_filed` event
-with its number (`run`) for the plan's revision. Each test that stands
-is stored at once (`proofs_stored`), whatever the others' results, so a
-test that does not build, as one that names a function main lacks,
-refuses itself alone. While the plan still owes a proof, the run starts
-the prover's next session in the same workflow: its guide opens with the
-store, then each test the run sent back with its finding and its run's
-number, its clone gets those tests back at their paths, and it files
-them again with the proofs never filed. Three runs at most for each
-proof and revision of the plan: a proof's third run finds nothing, it
-stores the test with its result, flagged `unrunnable` when the result
-does not fit its kind, so it opens at the gate without a blind try. The
-loop ends by measure: each session that goes on filed a test, each run
-takes one of a proof's three, and each session spends the prover's
-budget. A run that ends with no filed test
+most 4 KiB) in `plan_proofs`, each run is a `proofs_filed` event with
+its number (`run`) for the plan's revision, and every test the run ran
+is stored at once (`proofs_stored`). At the stage's gate every stored
+test runs blind on the stage's head: green meets its promise, and any
+other result opens it to the card's builder. Whether a test that passed
+at main proves its claim or asserts nothing, code cannot tell: the proof
+judgment reads each result with what it means. While the plan still
+owes a proof no session filed, the run starts the prover's next session
+in the same workflow: its guide opens with the store and lists those
+proofs alone. A run that ends with no filed test
 waiting while the plan owes a proof it holds no stored row of (its last
 model step cut at its output limit, its time run out, its last message
 sent without a filing, or a retry of its activity with too little time
@@ -1785,13 +1789,20 @@ hold-out: the console tells it the drop is the human's, so it tells the
 human why the promise should go.
 
 A run at main cannot tell whether the plan's cards can ever make a test
-pass: a test must fail there. So once the plan owes no more proofs, the
+pass, nor whether a test that passes there asserts anything. So once the
+plan owes no more proofs, the
 review model judges the stored ones in one call (the step `proof-judgment`, the purpose
 `review` on the plan's class, `big` on the planner class, climbing to
 `premium` on a bad answer). Its input, built by factoryd, is the plan's
 spec, its stages up to the running one, its cards (each card's title,
 summary, brief and directories) and each stored proof's claim, test
 code, result at main, what that result means and the run's output. The
+meaning is factoryd's, one per result, the same words the drawer shows:
+a test that passed at main "passed at main: the code on main already
+does what the test asserts, or the test asserts nothing", one that did
+not build "did not build or ran no test of its name at main: main lacks
+code the test calls, as when a later card of its stage adds it, or the
+test is broken". The
 stages ahead stay out: every proof runs at the running stage's gate,
 whose head holds none of their work, so a test that needs it is
 `cannot_pass` with `outside_the_plan`. Its answer is typed for
@@ -1803,11 +1814,13 @@ each proof: `can_pass`, `cannot_pass` with a `blocker`
 the plan names each proof by its id alone and the plan revision it
 settles. What follows:
 
-- `can_pass`: the proof stands. A flagged proof whose test only waits
-  for a card's code loses its flag, so it gets its blind try.
-- `cannot_pass` with `broken_test`: the proof is flagged `unrunnable`,
-  so it opens at the gate without a blind try. The prover's session has
-  ended, so no prover corrects it.
+- `can_pass`: the proof stands and gets its blind try at the gate.
+- `cannot_pass` with `broken_test`, for a test that fails whatever the
+  cards build or asserts nothing: the row keeps the blocker, so the
+  proof opens at the gate without a blind try. The prover's session has
+  ended, so no prover corrects it. A row a run at main flagged before
+  its result became a fact reads the same way: by its judgment, its old
+  flag unread.
 - `cannot_pass` on a criterion: the finding goes back to its writer, the
   planner. factoryd replans the plan, asked by `factoryd`, with each
   criterion's id, blocker, reason and recommendation as the comment.

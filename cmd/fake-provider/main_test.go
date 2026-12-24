@@ -169,11 +169,11 @@ func TestTheCardEditorsAnswerDescribesTheCardOfTheRequest(t *testing.T) {
 func TestTheProofJudgmentAnswersEachProofOfTheInput(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
 	defer srv.Close()
-	const failAtMain = "the test fails at main, as a proof must"
+	const failAtMain = "failed at main: the code on main does not yet do what the test asserts"
 	const reason = scriptedJudgment
 	in := `{"spec":{"outcome":"load.txt gains its lines"},"proofs":[` +
-		`{"id":"load_file_lines","claim":"load.txt holds a line","path":"proofs/load_file_lines/prov_test.go","name":"TestLines","code":"package proofs","result":"fail","result_means":"` + failAtMain + `"},` +
-		`{"id":"load-check","claim":"the check runs","path":"proofs/load-check/prov_test.go","name":"TestCheck","code":"package proofs","result":"fail","result_means":"` + failAtMain + `"}]}`
+		`{"id":"load_file_lines","claim":"load.txt holds a line","path":"proofs/load_file_lines/prov_test.go","name":"TestLines","code":"package proofs","result":"failed","result_means":"` + failAtMain + `"},` +
+		`{"id":"load-check","claim":"the check runs","path":"proofs/load-check/prov_test.go","name":"TestCheck","code":"package proofs","result":"failed","result_means":"` + failAtMain + `"}]}`
 	body, err := json.Marshal(map[string]any{"model": "scripted", "messages": []map[string]string{{"role": "system", "content": "proof-judgment"}, {"role": "user", "content": in}},
 		"tool_choice": map[string]any{"type": "function", "function": map[string]string{"name": "answer"}}})
 	if err != nil {

@@ -313,15 +313,14 @@ const (
 	// task: detail {"prover", "filing", "proofs": [{"criterion", "path",
 	// "suite", "name", "outcome"}], "refusals"}, and for a run "run", its
 	// number for the plan revision "revision", the outcome each test's
-	// result there and the refusals its findings; a hold-out's entry is
+	// result there and no refusals; a hold-out's entry is
 	// {"criterion": "holdout-<idx>", "outcome"} alone, and a refusal names
 	// it so; an entry that names no criterion is empty. Never a test's code
 	// or its run's output.
 	EventProofsFiled = "proofs_filed"
-	// EventProofsStored records the store of a prover's filed tests whose
-	// run at main stands, on the plan task: detail {"prover", "commit",
-	// "stored": [ids], "flagged": [{"criterion", "flag"}]}, a hold-out by
-	// holdoutEntry.
+	// EventProofsStored records the store of a prover's filed tests after
+	// their run at main, on the plan task: detail {"prover", "commit",
+	// "stored": [ids]}, a hold-out by holdoutEntry.
 	EventProofsStored = "proofs_stored"
 	// EventProofsJudged records the review model's judgment of a plan's
 	// stored proofs (judgeProofs): detail "judged", each proof by its id
@@ -331,10 +330,10 @@ const (
 	EventProofsJudged = "proofs_judged"
 	// EventProofOpened records a stored proof the gate opened, on the gated
 	// card and on the plan task: its blind try did not pass, or wrote no
-	// artifact even where its test passed, or its run at main flagged it
-	// when it was filed and it had no try. Detail {"criterion", "head",
-	// "outcome" (a proof* word, "no artifact", or "flagged"), "message" (the
-	// output the builder got, or the flag), "path", "suite", "name", "code",
+	// artifact even where its test passed, or the proof judgment found its
+	// test broken and it had no try. Detail {"criterion", "head",
+	// "outcome" (a proof* word, "no artifact", or "broken"), "message" (the
+	// output the builder got, or the judgment's reason), "path", "suite", "name", "code",
 	// "at_main" and "at_main_output" (the proof's result and output at main
 	// when it was filed), and "holdout", the claim with its inputs and
 	// expected numbers, for a hold-out}. The test is public from here on.

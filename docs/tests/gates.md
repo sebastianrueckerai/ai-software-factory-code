@@ -54,7 +54,7 @@ a change could merge unjudged.
 | Entry point | Behaviour | Damage | Test |
 |---|---|---|---|
 | GateCriteria | only a pass meets its criterion, each run read by its report; a carried criterion is met by its stored proof row; an open proof runs from the tree at the head | 1 | reading_test.go, carriedtests_test.go, open_proofs_test.go |
-| GateCriteria | a criterion whose proof is not stored is held with the prover's late line and leaves no finding, and a proof or hold-out in another state runs no test; a blind proof opens to the builder only when its run ran and did not pass; an opened hold-out that passes is met on the line, never counted among the criteria | 4 | blindproofs_test.go |
+| GateCriteria | a criterion whose proof is not stored is held with the prover's late line and leaves no finding, and a proof or hold-out in another state runs no test; a blind proof opens to the builder only when its run ran and did not pass, a package that does not build at the head included; a proof judged broken opens with no try, and a row flagged before reads by its judgment; an opened hold-out that passes is met on the line, never counted among the criteria | 4 | blindproofs_test.go |
 | GateCriteria | writes no row for a card that ended undelivered; a judgement without a verdict leaves no row; an invariant is unmet on red checks | 2 | plan_test.go, judgement_test.go, invariant_test.go |
 | CriteriaGatePass | a gate that outlives the pass still writes its rows; a cut gate runs once more, then asks; the reserve it raises stays within the card's ceiling | 2,3 | gatepass_test.go |
 | every gate read | every gate error line masks the URL and the bearer | 4 | gatereads_test.go |

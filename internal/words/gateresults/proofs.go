@@ -9,9 +9,8 @@ import "github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil
 // added it. Path, Suite, Name and Code are the test, Artifact the file a
 // judgement or human proof writes under CHECK_ARTIFACTS. Result is its run
 // at main when the prover filed it, a proof* outcome, ProofNoArtifact,
-// or ProofTimedOut, Output what that run showed (proofOutput),
-// Flag ProofFlagUnrunnable when the result does not fit the proof's kind.
-// Judgment, Blocker, JudgmentReason and Recommendation are the review
+// or ProofTimedOut, a fact the row keeps whatever it is (Means), Output
+// what that run showed (proofOutput). Judgment, Blocker, JudgmentReason and Recommendation are the review
 // model's judgment of the filing (ProofJudgment), "" for none. DropReason
 // is why a dropped hold-out was dropped. Met: a criteria gate of the
 // plan's cards found the hold-out, not dropped, green; the store's read.
@@ -32,7 +31,6 @@ type PlanProof struct {
 	Artifact  string `json:"artifact"`
 	Result    string `json:"result"`
 	Output    string `json:"output"`
-	Flag      string `json:"flag"`
 
 	Judgment       string `json:"judgment"`
 	Blocker        string `json:"blocker"`
@@ -45,26 +43,32 @@ type PlanProof struct {
 // AtMain is pp's run at main when the prover filed it, as one sentence a
 // human reads; "" for a row with no run.
 func (pp PlanProof) AtMain() string {
-	switch pp.Result {
-	case ProofFailed:
-		return "It failed at main, as a proof must before the work."
-	case ProofPassed:
-		if pp.Flag != "" {
-			return "It passed at main before the work, so it proves nothing."
-		}
-		return "It ran at main and wrote its artifact, as it must before the work."
-	case ProofMissing:
-		return "At main its run found no test of its name, as when the test does not build."
-	case ProofSkipped:
-		return "It skipped itself at main."
-	case ProofNoReport:
-		return "Its run at main wrote no report."
-	case ProofNoArtifact:
-		return "It ran at main but wrote no artifact."
-	case ProofTimedOut:
-		return "Its run at main ran out of time."
+	if m := pp.Means(); m != "" {
+		return "It " + m + "."
 	}
 	return ""
+}
+
+// Means is what pp's result at main says, in the words the proof judgment
+// and a human read alike: a test that ran to a verdict there, and a
+// judgement's or a human's test that wrote its artifact; "" for a row
+// with no run.
+func (pp PlanProof) Means() string {
+	if pp.Artifact != "" && (pp.Result == ProofFailed || pp.Result == ProofPassed) {
+		return "ran to a verdict at main and wrote its artifact"
+	}
+	return atMainMeans[pp.Result]
+}
+
+// atMainMeans says what each result of a run at main means.
+var atMainMeans = map[string]string{
+	ProofFailed:     "failed at main: the code on main does not yet do what the test asserts",
+	ProofPassed:     "passed at main: the code on main already does what the test asserts, or the test asserts nothing",
+	ProofMissing:    "did not build or ran no test of its name at main: main lacks code the test calls, as when a later card of its stage adds it, or the test is broken",
+	ProofSkipped:    "skipped itself at main",
+	ProofNoReport:   "wrote no report at main",
+	ProofNoArtifact: "ran at main and wrote no artifact under CHECK_ARTIFACTS",
+	ProofTimedOut:   "ran out of time at main before it ended",
 }
 
 // JudgedLine is pp's judgment as a human reads it beside the proof: the

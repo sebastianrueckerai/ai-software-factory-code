@@ -2,14 +2,12 @@ package proofs_test
 
 import (
 	"context"
-	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -84,52 +82,11 @@ func TestTheProversFilingIsStoredInItsSessionAndRunsAtMainAfterIt(t *testing.T) 
 	}
 	var rows []string
 	for _, pp := range r.filedRows() {
-		rows = append(rows, pp.ID+" "+pp.State+" "+pp.Result+" "+pp.Flag)
+		rows = append(rows, pp.ID+" "+pp.State+" "+pp.Result)
 	}
 	slices.Sort(rows)
-	if want := []string{"door stored failed ", "key_log stored failed ", "pages_ok stored passed ", "reads_calm stored passed ", "size_bound stored failed "}; !slices.Equal(rows, want) {
+	if want := []string{"door stored failed", "key_log stored failed", "pages_ok stored passed", "reads_calm stored passed", "size_bound stored failed"}; !slices.Equal(rows, want) {
 		t.Fatalf("rows = %q, want %q", rows, want)
-	}
-}
-
-// A run at main that does not fit every test stores those that fit and
-// starts the prover's next session from the store: its guide opens with
-// what the store holds, then each test sent back with its finding and its
-// run's number, and lists only the proofs still owed; the clone gets each
-// test sent back at its path, and no stored one.
-func TestARunThatDoesNotFitStartsTheNextSessionWithItsFindingsAndItsTests(t *testing.T) {
-	r, _ := newProverRig(t)
-	r.filingSeed()
-	r.cardOf("c-base-"+r.task, "base", "done")
-	r.file(filingValid())
-	r.cluster.script(runs(brokenRuns(t)))
-	if got := r.runFiled(); got != (activityio.FiledRun{Again: true}) {
-		t.Fatalf("the run at main = %+v, want the next session", got)
-	}
-	s := r.filingSession()
-	defer s.end()
-	head := "The plan's store holds 2 of its 5 proofs: size_bound and pages_ok. It owes the 3 listed below.\n\n" +
-		"These filed tests ran at main abcdef0 with results their kinds do not allow:\n- Run 1 of 3. " + strings.Join(brokenFindings, "\n- Run 1 of 3. ") + "\n" +
-		"These tests are back in your clone at their paths: proofs/door/door_test.go, proofs/reads_calm/reads_calm_test.go and proofs/key_log/key_log_test.go. " +
-		"Correct each test a finding names, then file it again.\n\n"
-	guide := r.podEnv(s.pod)["REPORT_GUIDE"]
-	if !strings.HasPrefix(guide, head) || !strings.Contains(guide, "- door (test): ") || strings.Contains(guide, "- size_bound (test): ") || strings.Contains(guide, "- pages_ok (human): ") {
-		t.Fatalf("REPORT_GUIDE = %q, want it to open with\n%s\nand list door and no stored proof", guide, head)
-	}
-	if findings := r.step(r.prover(), "session_start")["findings"]; findings != nil {
-		t.Errorf("session_start findings = %v, want none: the timeline names no hold-out's test", findings)
-	}
-	await(t, "the session's brief", func() bool {
-		r.worker.mu.Lock()
-		defer r.worker.mu.Unlock()
-		return len(r.worker.briefs) > 0
-	})
-	var push harness.BriefPush
-	r.worker.mu.Lock()
-	err := json.Unmarshal([]byte(r.worker.briefs[0]), &push)
-	r.worker.mu.Unlock()
-	if err != nil || len(push.Proofs) != 3 || push.Proofs[0].Path != "proofs/door/door_test.go" || push.Proofs[2] != (harness.ProofFile{Path: "proofs/key_log/key_log_test.go", Content: "package key_log"}) {
-		t.Fatalf("the brief's proofs = %+v, %v, want the three tests sent back with their code", push.Proofs, err)
 	}
 }
 

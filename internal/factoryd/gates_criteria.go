@@ -33,9 +33,9 @@ import (
 // against the head, writes each criterion's gate verdict row on the
 // integration card and reports every one not met as a finding. A stored
 // proof's run is its one blind try: green meets its criterion and the
-// proof stays stored; any other outcome, or a flag from its run at main
-// when it was filed, opens it, and its finding hands the builder its code and its
-// output. An opened proof runs from the repository. A carried test
+// proof stays stored; any other outcome, a test that does not build at
+// the head included, or the proof judgment's broken test, opens it, and
+// its finding hands the builder its code and its output. An opened proof runs from the repository. A carried test
 // criterion (kind test naming its suite and its test's name) with no
 // proof row runs its named test from the tree as an opened proof does:
 // a suite that holds no test of its name is a builder finding naming
@@ -77,7 +77,7 @@ const (
 
 // The outcome words of an opening that are no proof* word.
 const (
-	proofFlagged = "flagged" // no run: a stored proof its run at main flagged
+	proofBroken = "broken" // no run: a stored proof whose test the proof judgment found broken
 )
 
 // criterionRun is one run of the gate: a criterion of the plan, or a
@@ -119,15 +119,17 @@ func (c criterionRun) holdout() bool {
 	return c.stored != nil && c.stored.Origin == gateresults.ProofOriginHoldout
 }
 
-// flagged: a stored proof its run at main flagged when it was filed,
-// which has no blind try.
-func (c criterionRun) flagged() bool { return c.state() == proofBlind && c.stored.Flag != "" }
+// broken: a stored proof whose test the proof judgment found broken
+// (cannot_pass with broken_test), which has no blind try.
+func (c criterionRun) broken() bool {
+	return c.state() == proofBlind && c.stored.Judgment == gateresults.JudgmentCannotPass && c.stored.Blocker == gateresults.BlockerBrokenTest
+}
 
 // gateRuns are the runs the gate makes for p's criteria on its proof
 // rows, in plan order, then the stored and opened hold-outs in idx order:
 // an invariant makes no pod run: its verdict is the head's required
 // checks, whose check job tests the packages the diff reaches; any other criterion and
-// a hold-out run their stored proof blind with its file (a flagged one
+// a hold-out run their stored proof blind with its file (a broken one
 // makes no run and opens), or their opened one by suite and name from the
 // tree. A carried test criterion (kind test naming its suite and its
 // test's name) with no stored or opened row runs from the tree as an
@@ -248,8 +250,8 @@ type gateResult struct {
 // openedProof is a proof this run opens.
 type openedProof struct {
 	run     criterionRun
-	outcome string // a proof* word, gateresults.ProofNoArtifact, or proofFlagged
-	output  string // the report's message for failed and skipped, else the check's output tail; "" when flagged; at most maxProofMessage
+	outcome string // a proof* word, gateresults.ProofNoArtifact, or proofBroken
+	output  string // the report's message for failed and skipped, else the check's output tail; "" when broken; at most maxProofMessage
 	text    string // "The criterion: ..." or "The extra promise: ...", the claim with its inputs and expected numbers
 }
 
@@ -280,7 +282,7 @@ type proofOutcome struct{ Outcome, Message string }
 // line alone, unmet and no finding: the builder cannot act on it; a late
 // one is a card line too, for the human. A stored proof that passed its
 // blind try meets its criterion; one whose try the runner never made is
-// its line; any other outcome, and a flag, opens it. A judgement or human
+// its line; any other outcome, and a test judged broken, opens it. A judgement or human
 // proof's run that wrote its artifact as text is an artifact for the
 // judgement or the human and keeps its output off every surface; one
 // that wrote no artifact opens, whatever its report says, and one whose
@@ -312,9 +314,9 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 			if c.late {
 				rep.card = append(rep.card, c.held)
 			}
-		case c.flagged():
-			g.Line = c.label() + ": its proof was flagged " + c.stored.Flag + " by its run at main, so it had no blind try"
-			open(proofFlagged, "")
+		case c.broken():
+			g.Line = c.label() + ": the review model judged its test broken, so it had no blind try"
+			open(proofBroken, "")
 		case c.checks:
 			at := res.checked[:min(8, len(res.checked))]
 			switch res.checks.State {
@@ -433,7 +435,7 @@ func openedFinding(o openedProof, head string) string {
 		gateresults.ProofSkipped:    "its blind proof skipped at " + at,
 		gateresults.ProofNoReport:   "its blind proof wrote no report at " + at,
 		gateresults.ProofNoArtifact: "its blind proof wrote no artifact " + o.run.stored.Artifact + " at " + at,
-		proofFlagged:                "its proof was flagged " + o.run.stored.Flag + " by its run at main, so it had no blind try",
+		proofBroken:                 "the review model judged its test broken, so it had no blind try",
 	}[o.outcome]
 	s := o.run.label() + ": " + why + ". It is open now. Commit the test below at " + o.run.stored.Path + " and make it pass: " +
 		"fix the implementation, or the test where it is wrong, or raise the question on the card when the criterion cannot hold.\n" +
@@ -549,7 +551,7 @@ func (r *gates) proofAtHead(ctx context.Context, repo kernel.Repo, commit, path 
 // GateCriteria runs the plan's criteria against the pull request head, or
 // main's head when pr is 0, in a fresh sandbox with no agent: one runner
 // pod runs every gate run that is
-// not held, flagged or absent at the head, the hold-outs last, through the
+// not held, broken or absent at the head, the hold-outs last, through the
 // tree's check test. An invariant criterion runs no pod: HeadChecks reads
 // the required checks of checked, or of commit when checked is empty,
 // once; success meets the criterion, failure or a timeout leaves it unmet
@@ -635,7 +637,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	var checks *gateResult
 	for _, c := range runs {
 		switch {
-		case c.held != "" || c.flagged():
+		case c.held != "" || c.broken():
 			continue
 		case c.checks:
 			if checks == nil {
@@ -908,8 +910,8 @@ func (r *gates) openProof(ctx context.Context, t kernel.Task, head string, o ope
 	id := cmp.Or(pp.Criterion, pp.ID)
 	detail := map[string]any{"criterion": id, "head": head, "outcome": o.outcome, "message": o.output,
 		"path": pp.Path, "suite": o.run.suite, "name": o.run.name, "code": pp.Code}
-	if o.outcome == proofFlagged {
-		detail["message"] = pp.Flag
+	if o.outcome == proofBroken {
+		detail["message"] = pp.JudgmentReason
 	}
 	if pp.Result != "" {
 		detail["at_main"], detail["at_main_output"] = pp.Result, pp.Output

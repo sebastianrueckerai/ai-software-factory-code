@@ -11,6 +11,6 @@ tools:
   gateway: [manual, file_proofs, escalate]
   chat: []
 agents_md: false
-budget_words: 478
+budget_words: 496
 output_tokens: 16384
 compaction: small

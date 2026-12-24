@@ -581,7 +581,7 @@ func agentDocProofJudgment(ctx context.Context, gwURL string, v policy.Version, 
 		State: gateresults.ProofStored, Path: "proofs/c1/c1_test.go", Suite: "./proofs/c1", Name: "TestC1", Code: "package c1",
 		Result: gateresults.ProofFailed, Output: "want 1, got 0"}, {Idx: 2, Round: 1, ID: "h1", Origin: gateresults.ProofOriginHoldout, Claim: "the log names each skipped row",
 		State: gateresults.ProofStored, Path: "proofs/h1/h1_test.go", Suite: "./proofs/h1", Name: "TestH1", Code: "package h1",
-		Result: gateresults.ProofMissing, Output: "undefined: keys.Log", Flag: factoryd.ProofFlagUnrunnable}}
+		Result: gateresults.ProofMissing, Output: "undefined: keys.Log"}}
 	p.Stage = "counter"
 	p.Stages = []plans.Stage{{ID: "counter", Title: "Count the skipped rows", Summary: "The counter counts every row the query returns, skipped ones included."},
 		{ID: "skip-log", Title: "Log the skipped rows", Summary: "The import writes one log line per skipped row.", After: []string{"counter"}}}

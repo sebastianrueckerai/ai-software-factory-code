@@ -16,7 +16,7 @@ import (
 
 func TestTheJudgmentStoresEachJudgment(t *testing.T) {
 	hold := holdout(1, "key_log", "Every key turn lands in the log")
-	hold.Result, hold.Output, hold.Flag = "missing", "undefined: keys.Log", factoryd.ProofFlagUnrunnable
+	hold.Result, hold.Output = "missing", "undefined: keys.Log"
 	r := judgedRig(t, "done", []gateresults.PlanProof{stored("size_bound", "failed", redMessage), stored("door", "failed", redMessage), stored("reads_calm", "passed", "ok")}, hold)
 	r.gateway.answer(`{"proofs":[` +
 		`{"proof":"size_bound","judgment":"can_pass","reason":"The sizes card adds the bound to POST /api/sizes."},` +
@@ -24,7 +24,7 @@ func TestTheJudgmentStoresEachJudgment(t *testing.T) {
 		`{"proof":"reads_calm","judgment":"unclear","reason":"No card names the sizes page."},` +
 		`{"proof":"holdout-1","judgment":"can_pass","reason":"The foundation card adds the keys package."}]}`)
 	r.pass()
-	want := []string{"key_log can_pass  ", "size_bound can_pass  ", "door cannot_pass broken_test unrunnable", "reads_calm unclear  "}
+	want := []string{"key_log can_pass ", "size_bound can_pass ", "door cannot_pass broken_test", "reads_calm unclear "}
 	if got := r.judgedOf(t); !slices.Equal(got, want) {
 		t.Fatalf("rows = %q, want %q", got, want)
 	}
@@ -33,7 +33,8 @@ func TestTheJudgmentStoresEachJudgment(t *testing.T) {
 		t.Fatalf("%d model calls, want one", len(asked))
 	}
 	for _, w := range []string{"Lay out internal/server.New", `"stages":[{"id":"doors","title":"Doors that open","summary":"A door opens for its key."}]`, `"code":"package door"`, `"output":"Failed\nwant 400, got 404"`,
-		`"result_means":"the test failed"`, `"id":"holdout-1"`, `"result_means":"the report holds no test of that name, as when the package does not build"`} {
+		`"result_means":"failed at main: the code on main does not yet do what the test asserts"`, `"id":"holdout-1"`,
+		`"result_means":"did not build or ran no test of its name at main: main lacks code the test calls, as when a later card of its stage adds it, or the test is broken"`} {
 		if !strings.Contains(asked[0], w) {
 			t.Errorf("the judgment's input lacks %s: %s", w, asked[0])
 		}
@@ -58,6 +59,30 @@ func TestTheJudgmentStoresEachJudgment(t *testing.T) {
 	}
 }
 
+// The judgment's input carries each proof's result at main with what it
+// means, the same for every result: a test that fails there, one that
+// passes there and one that does not build there.
+func TestTheJudgmentsInputSaysWhatEachResultAtMainMeans(t *testing.T) {
+	failed, passed, missing := stored("size_bound", "failed", redMessage), stored("door", "passed", ""), holdout(3, "key_log", "Every key turn lands in the log")
+	missing.Result, missing.Output = "missing", "undefined: keys.Log"
+	b, err := json.Marshal(factoryd.JudgmentInput(judgedPlan(), []gateresults.PlanProof{failed, passed, missing}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		`"id":"size_bound",`, `"result":"failed","result_means":"failed at main: the code on main does not yet do what the test asserts"`,
+		`"id":"door",`, `"result":"passed","result_means":"passed at main: the code on main already does what the test asserts, or the test asserts nothing"`,
+		`"id":"holdout-3",`, `"result":"missing","result_means":"did not build or ran no test of its name at main: main lacks code the test calls, as when a later card of its stage adds it, or the test is broken"`,
+	} {
+		if !strings.Contains(string(b), w) {
+			t.Errorf("the input lacks %s:\n%s", w, b)
+		}
+	}
+	if strings.Contains(string(b), "flagged") {
+		t.Errorf("the input names a flag: %s", b)
+	}
+}
+
 func TestTheJudgmentOpensOneCaseForEveryProofThePlanCannotMeet(t *testing.T) {
 	pin := holdout(1, "no_go_pin", "No Go file holds a Go version")
 	pin.Result, pin.Output = "failed", "8 files match: go.mod, Dockerfile, ..."
@@ -79,11 +104,11 @@ func TestTheJudgmentOpensOneCaseForEveryProofThePlanCannotMeet(t *testing.T) {
 		t.Fatalf("cases = %+v, want one case keyed by both proofs", cases)
 	}
 	wantLines := []string{
-		"The extra promise: \u201cNo Go file holds a Go version\u201d. \u201cNo Go file holds a Go version\u201d: It failed at main, as a proof must before the work. " +
+		"The extra promise: \u201cNo Go file holds a Go version\u201d. \u201cNo Go file holds a Go version\u201d: It failed at main: the code on main does not yet do what the test asserts. " +
 			"The review model judged that the plan's cards cannot make it pass: it needs a change in code that no card of the plan changes. " +
 			"The review model found: At main 8 files hold a Go version, and no card of the plan changes them. " +
 			"It recommends: Add a card that moves the 8 files to the pin.",
-		"The extra promise: \u201cEvery key turn lands in the log\u201d. \u201cEvery key turn lands in the log\u201d: At main its run found no test of its name, as when the test does not build. " +
+		"The extra promise: \u201cEvery key turn lands in the log\u201d. \u201cEvery key turn lands in the log\u201d: It did not build or ran no test of its name at main: main lacks code the test calls, as when a later card of its stage adds it, or the test is broken. " +
 			"The review model judged that the plan's cards cannot make it pass: a card of the plan makes its claim false. " +
 			"The review model found: The log card writes no row for a key turn. " +
 			"It recommends: Make the log card write a row for every key turn.",

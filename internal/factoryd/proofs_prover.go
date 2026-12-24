@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/scanner"
+	"go/token"
 	"log"
 	"maps"
 	"net/http"
@@ -35,16 +39,13 @@ import (
 // (proofsOwed) and files each through file_proofs, which checks each entry
 // on its own and files it: once the plan owes the session nothing more,
 // the session ends. Once the session has ended, the prover's run runs each
-// filed test at main in one runner pod (RunFiledProofs): a test of kind
-// test must fail there, and one that passes proves nothing. A test that
-// fits is stored on its own; one that does not goes back to the prover's
-// next session with its output, and its last run stores it flagged, so it
-// opens at the gate without a blind try. The code lives in plan_proofs,
-// the prover's sandbox and the runner's memory alone.
-
-// maxRuns bounds the runs at main of one proof for one plan revision: its
-// last stores the test with its result.
-const maxRuns = 3
+// filed test at main in one runner pod (RunFiledProofs) and stores it with
+// its result, whatever that is: main may lack the code a card of the
+// stage adds, or hold what the foundation card built, so a result there
+// is a fact for the proof judgment and the gate, never a reason to send
+// the test back. What the prover can correct, the filing measures on the
+// filed file. The code lives in plan_proofs, the prover's sandbox and the
+// runner's memory alone.
 
 // proofFile is a test file name the project's tools run.
 var proofFile = regexp.MustCompile(`(_test\.go|\.(test|spec)\.(ts|tsx|js|mjs))$`)
@@ -166,24 +167,11 @@ func filedOf(owed []proofDue, rows []gateresults.PlanProof) (dues []proofDue, fi
 	return dues, filed
 }
 
-// decided says filed row pp of proof d is the store's: its run at main
-// fits d's kind, or the run flagged it.
-func decided(d proofDue, pp gateresults.PlanProof) bool {
-	return pp.Result != "" && (pp.Flag != "" || atMain{pp.Result, pp.Output}.fits(d.kind))
-}
-
-// pending says filed row pp of proof d owes the prover nothing more: it
-// waits for its run at main, or its run decided it (decided).
-func pending(d proofDue, pp gateresults.PlanProof) bool {
-	return pp.Result == "" || decided(d, pp)
-}
-
-// stillOwed are the proofs of owed whose row is not pending: never filed,
-// or filed and sent back by its run at main.
+// stillOwed are the proofs of owed whose row holds no filed test.
 func stillOwed(owed []proofDue, rows []gateresults.PlanProof) []proofDue {
 	return slices.DeleteFunc(slices.Clone(owed), func(d proofDue) bool {
 		i := rowOf(rows, d)
-		return i >= 0 && rows[i].State == gateresults.ProofFiled && pending(d, rows[i])
+		return i >= 0 && rows[i].State == gateresults.ProofFiled
 	})
 }
 
@@ -286,6 +274,7 @@ func checkProofs(due, owed []proofDue, taken map[string]proofDue, proofs []Filed
 		p := path.Clean(e.Path)
 		first, _, _ := strings.Cut(p, "/")
 		_, workflows := kernel.WorkflowDir(first)
+		placed := false
 		switch other, taken := paths[p]; {
 		case path.IsAbs(p) || strings.HasPrefix(p, "../"):
 			refuse("path "+quote(e.Path)+": "+inside, "path: "+inside)
@@ -294,6 +283,8 @@ func checkProofs(due, owed []proofDue, taken map[string]proofDue, proofs []Filed
 		case !proofFile.MatchString(p):
 			const test = "a test file the project's tools run, its name ending in _test.go, .test.ts or .spec.ts"
 			refuse("path "+quote(e.Path)+": "+test, "path: "+test)
+		case !slices.Contains(strings.Split(path.Dir(p), "/"), proofsDir):
+			refuse("path "+quote(e.Path)+": a file in a "+proofsDir+" directory, such as "+proofsDir+"/"+d.id+"/"+path.Base(p), "path: a file in a "+proofsDir+" directory")
 		case taken && other.id != d.id:
 			f := proofFinding{text: fmt.Sprintf("file_proofs: %s: path %s is %s's too", d.id, quote(e.Path), other.id)}
 			f.logged = f.text
@@ -302,17 +293,23 @@ func checkProofs(due, owed []proofDue, taken map[string]proofDue, proofs []Filed
 			}
 			out = append(out, f)
 		default:
-			paths[p] = d
+			paths[p], placed = d, true
 		}
-		if !suitePath.MatchString(e.Suite) || slices.Contains(strings.Split(e.Suite, "/"), "..") {
+		switch {
+		case !suitePath.MatchString(e.Suite) || slices.Contains(strings.Split(e.Suite, "/"), ".."):
 			refuse("suite "+quote(e.Suite)+": a package path such as ./proofs/"+d.id, "suite: a package path inside the repository")
+		case placed && !holds(path.Clean(e.Suite), p):
+			refuse(fmt.Sprintf("suite %s does not hold path %s: name its directory, ./%s", quote(e.Suite), quote(e.Path), path.Dir(p)), "suite: does not hold its path")
 		}
+		named := false
 		switch {
 		case e.Name == "":
 			refuse("name is empty", "name is empty")
 		case !proofName.MatchString(e.Name):
 			const name = "a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over"
 			refuse("name "+quote(e.Name)+": "+name, "name: "+name)
+		default:
+			named = true
 		}
 		switch {
 		case strings.TrimSpace(e.Code) == "":
@@ -321,6 +318,10 @@ func checkProofs(due, owed []proofDue, taken map[string]proofDue, proofs []Filed
 		case len(e.Code) > policy.MaxProofCode:
 			size := fmt.Sprintf("the file is over %d bytes: split its test", policy.MaxProofCode)
 			refuse("path "+quote(e.Path)+": "+size, "path: "+size)
+		case placed && named && strings.HasSuffix(p, "_test.go"):
+			if why, public := goTestFault(p, e.Code, e.Name); why != "" {
+				refuse("path "+quote(e.Path)+" "+why, public)
+			}
 		}
 		switch {
 		case d.kind == plans.CriterionTest && e.Artifact != "":
@@ -334,6 +335,40 @@ func checkProofs(due, owed []proofDue, taken map[string]proofDue, proofs []Filed
 		}
 	}
 	return accepted, out
+}
+
+// holds tells whether suite, a cleaned package path, holds the test file
+// at p: a Go test file sits in the package's own directory, any other in
+// it or below it.
+func holds(suite, p string) bool {
+	dir := path.Dir(p)
+	if strings.HasSuffix(p, "_test.go") {
+		return dir == suite
+	}
+	return suite == "." || dir == suite || strings.HasPrefix(dir, suite+"/")
+}
+
+// goTestFault is why Go test file code at p cannot run test name, and the
+// same without the test's words; "" when it can: the file does not parse,
+// or declares no function of the name's top-level test, the part before a
+// subtest's /.
+func goTestFault(p, code, name string) (why, public string) {
+	f, err := parser.ParseFile(token.NewFileSet(), p, code, parser.SkipObjectResolution)
+	if err != nil {
+		why = "does not parse as Go: " + err.Error()
+		var list scanner.ErrorList
+		if errors.As(err, &list) && len(list) > 0 {
+			why = fmt.Sprintf("does not parse as Go: line %d: %s", list[0].Pos.Line, list[0].Msg)
+		}
+		return why, "path: the file does not parse as Go"
+	}
+	top, _, _ := strings.Cut(name, "/")
+	for _, decl := range f.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == top {
+			return "", ""
+		}
+	}
+	return "declares no func " + top + ": name a test the file declares, or declare it", "name: the file declares no test of that name"
 }
 
 // artifactOf tells whether name is criterion id's artifact: id, or id with
@@ -414,16 +449,14 @@ func (r *proofs) FileProofs(ctx context.Context, taskID string, proofs []FiledPr
 // has ended: the rows of owed proofs filed with no result yet, in one
 // runner pod of the prover's own sandbox (runAtMain), on the room the
 // workflow's wait step held (roomWaited), as a session's pod takes it
-// (roomFor). A run that ran no test counts nothing and answers NotStarted. Else each test's run decides
-// on it (judgeAtMain), the rows keep their results, and the run counts, a
-// proofs_filed event with its number. Each proof whose result fits, and
-// each at its own last run (maxRuns), flagged when it does not fit, is
-// stored on its own (storeProofs), whatever the others' results; once the
-// plan owes nothing more the review model judges the stored proofs. While
-// a proof is still owed the run clears the prover's summary and answers
-// Again, so the prover's next session reads the store and the findings
-// (proverBrief). A retry reads the results the rows hold. A plan that
-// ended runs nothing.
+// (roomFor). A run that ran no test counts nothing and answers NotStarted.
+// Else each row keeps its test's result and output, the run counts, a
+// proofs_filed event with its number, and every filed row is stored
+// (storeProofs); once the plan owes nothing more the review model judges
+// the stored proofs. While a proof is still owed, one no session filed,
+// the run clears the prover's summary and answers Again, so the prover's
+// next session reads the store (proverBrief). A retry reads the results
+// the rows hold. A plan that ended runs nothing.
 func (r *proofs) RunFiledProofs(ctx context.Context, taskID string, roomWaited bool) (activityio.FiledRun, error) {
 	if roomWaited {
 		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
@@ -472,12 +505,14 @@ func (r *proofs) RunFiledProofs(ctx context.Context, taskID string, roomWaited b
 			r.record(ctx, t.ID, "proofs_not_run", map[string]any{"commit": t.SHA, "why": notRun})
 			return activityio.FiledRun{NotStarted: notRun}, nil
 		}
-		found := judgeAtMain(runDues, toRun, ran, textutil.ShortSHA(t.SHA), func(i int) bool { return runs.of(runDues[i])+1 >= maxRuns })
+		for i := range toRun {
+			toRun[i].Result, toRun[i].Output = ran[i].result, ran[i].output
+		}
 		if err := r.store.FilePlanProofs(ctx, plan.ID, toRun); err != nil {
 			return activityio.FiledRun{}, err
 		}
-		detail := filingDetail(t.ID, filing, runDues, proofsOf(runDues, toRun), toRun, found)
-		detail["run"], detail["revision"] = runs.all+1, revision
+		detail := filingDetail(t.ID, filing, runDues, proofsOf(runDues, toRun), toRun, nil)
+		detail["run"], detail["revision"] = runs+1, revision
 		r.timeline.RecordEvent(ctx, plan.ID, kernel.EventProofsFiled, detail)
 	}
 	owes, err := r.storeProofs(ctx, t, plan)
@@ -488,19 +523,6 @@ func (r *proofs) RunFiledProofs(ctx context.Context, taskID string, roomWaited b
 		return activityio.FiledRun{Again: owes}, err
 	}
 	return activityio.FiledRun{}, r.judgeProofs(ctx, plan)
-}
-
-// sentBack are the rows of filed, of the proofs dues, that their run at
-// main sent back to the prover, a result that does not fit its kind and
-// no flag, with their proofs and their findings at commit at.
-func sentBack(dues []proofDue, filed []gateresults.PlanProof, at string) (ds []proofDue, back []gateresults.PlanProof, found []proofFinding) {
-	var ran []atMain
-	for i, pp := range filed {
-		if pp.Result != "" && !decided(dues[i], pp) {
-			ds, back, ran = append(ds, dues[i]), append(back, pp), append(ran, atMain{pp.Result, pp.Output})
-		}
-	}
-	return ds, back, judgeAtMain(ds, slices.Clone(back), ran, at, func(int) bool { return false })
 }
 
 // proofsOf are filed's rows, in due order, as the entries of a file_proofs
@@ -529,13 +551,6 @@ func readAtMain(kind string, o proofOutcome, run harness.ProofRun, artifact stri
 		o.Outcome = gateresults.ProofNoArtifact
 	}
 	return atMain{o.Outcome, proofOutput(o, run.Output)}
-}
-
-// fits tells whether a is the state a proof of kind shows at main before
-// the feature is built: a test of kind test fails, a judgement's or a
-// human's test runs to a verdict and writes its artifact.
-func (a atMain) fits(kind string) bool {
-	return a.result == gateresults.ProofFailed || kind != plans.CriterionTest && a.result == gateresults.ProofPassed
 }
 
 // proofOutput is what a proof's run shows of itself: the report's message
@@ -616,74 +631,17 @@ func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	return ran, "", nil
 }
 
-// resultMeans says what each result of a run at main means.
-var resultMeans = map[string]string{
-	gateresults.ProofFailed:     "the test failed",
-	gateresults.ProofPassed:     "the test passed",
-	gateresults.ProofMissing:    "the report holds no test of that name, as when the package does not build",
-	gateresults.ProofSkipped:    "the test skipped itself",
-	gateresults.ProofNoReport:   "the run wrote no report",
-	gateresults.ProofNoArtifact: "the test wrote no artifact under CHECK_ARTIFACTS",
-	gateresults.ProofTimedOut:   "the run ran out of time before the test ended",
-}
-
-// judgeAtMain sets each of filed's rows, in due order, to its run at main
-// ran at commit at and answers the findings. A proof's last run (last)
-// finds nothing: it flags the row when its run does not fit its kind
-// (atMain.fits). Before it, a test of kind test that passed proves
-// nothing, and any other run that does not fit is unclear: it goes back
-// to the prover with its output. A finding on the timeline names the proof
-// and its result alone, a hold-out by its entry id.
-func judgeAtMain(due []proofDue, filed []gateresults.PlanProof, ran []atMain, at string, last func(i int) bool) []proofFinding {
-	var out []proofFinding
-	for i, d := range due {
-		pp, a := &filed[i], ran[i]
-		pp.Result, pp.Output = a.result, a.output
-		switch {
-		case a.fits(d.kind):
-		case last(i):
-			pp.Flag = ProofFlagUnrunnable
-		case d.kind == plans.CriterionTest && a.result == gateresults.ProofPassed:
-			out = append(out, proofFinding{
-				text: fmt.Sprintf("%s: %s passed at main %s, so it proves nothing. A proof of kind test must fail at main, where the feature is not built yet. "+
-					"Change the test so that it fails until the feature is built.", d.id, pp.Name, at),
-				logged: fmt.Sprintf("%s: passed at main %s", d.logged(), at)})
-		default:
-			need := "A proof of kind test must fail at main."
-			if d.kind != plans.CriterionTest {
-				need = fmt.Sprintf("A proof of kind %s must run to a verdict at main and write its artifact %s.", d.kind, pp.Artifact)
-			}
-			out = append(out, proofFinding{
-				text: fmt.Sprintf("%s: the run of %s at main %s has the result %q: %s. %s Its output:\n%s\n"+
-					"If the test is wrong, correct it. If it is right, file it unchanged.", d.id, pp.Name, at, a.result, resultMeans[a.result], need, gateresults.Fenced(a.output)),
-				logged: fmt.Sprintf("%s: %s at main %s", d.logged(), a.result, at)})
-		}
-	}
-	return out
-}
-
 // proverEvents bounds the plan's events a filing count reads, newest
 // first: far more than a plan records.
 const proverEvents = 1000
 
-// proverRuns are a prover's runs at main for one plan revision: all of
-// them, and each proof's by its id on the timeline (proofDue.logged).
-type proverRuns struct {
-	all   int
-	proof map[string]int
-}
-
-// of is the runs at main of proof d.
-func (n proverRuns) of(d proofDue) int { return n.proof[d.logged()] }
-
 // filings reads prover t's proofs_filed events: calls, its file_proofs
-// calls, and its runs at main for plan revision.
-func (r *proofs) filings(ctx context.Context, t kernel.Task, revision int) (calls int, runs proverRuns, err error) {
+// calls, and runs, its runs at main for plan revision.
+func (r *proofs) filings(ctx context.Context, t kernel.Task, revision int) (calls, runs int, err error) {
 	events, err := r.store.TaskEvents(ctx, t.Parent, proverEvents)
 	if err != nil {
-		return 0, proverRuns{}, err
+		return 0, 0, err
 	}
-	runs.proof = map[string]int{}
 	for _, e := range events {
 		if e.Kind != kernel.EventProofsFiled || e.Detail["prover"] != t.ID {
 			continue
@@ -692,17 +650,8 @@ func (r *proofs) filings(ctx context.Context, t kernel.Task, revision int) (call
 			calls++
 			continue
 		}
-		if detailNumber(e.Detail["revision"]) != revision {
-			continue
-		}
-		runs.all++
-		entries, _ := e.Detail["proofs"].([]any)
-		for _, entry := range entries {
-			if m, ok := entry.(map[string]any); ok {
-				if id, ok := m["criterion"].(string); ok {
-					runs.proof[id]++
-				}
-			}
+		if detailNumber(e.Detail["revision"]) == revision {
+			runs++
 		}
 	}
 	return calls, runs, nil
@@ -751,13 +700,8 @@ func (r *proofs) proverSummary(ctx context.Context, t kernel.Task) (string, erro
 	if err != nil {
 		return "", err
 	}
-	dues, filed := filedOf(proofsOwed(s.plan, s.rows), s.rows)
-	n := 0
-	for i, pp := range filed {
-		if pending(dues[i], pp) {
-			n++
-		}
-	}
+	_, filed := filedOf(proofsOwed(s.plan, s.rows), s.rows)
+	n := len(filed)
 	stored := fmt.Sprintf("%d of the plan's %s stored", s.stored, textutil.Plural(s.wanted, "proof", "proofs"))
 	switch {
 	case n > 0:
@@ -798,8 +742,7 @@ func sessionDue(attempt int32, deadline time.Time) (due bool, why string) {
 }
 
 // filingDue says plan id holds a filed test of an owed proof that the
-// prover's run is to run at main or to store (RunFiledProofs): it has not
-// run yet, or its run decided it (pending).
+// prover's run is to run at main and store (RunFiledProofs).
 func (r *proofs) filingDue(ctx context.Context, id string) (bool, error) {
 	s, err := r.planProofState(ctx, id)
 	if err != nil {
@@ -810,13 +753,8 @@ func (r *proofs) filingDue(ctx context.Context, id string) (bool, error) {
 
 // dueFiling is filingDue on plan p's rows.
 func dueFiling(p plans.Plan, rows []gateresults.PlanProof) bool {
-	dues, filed := filedOf(proofsOwed(p, rows), rows)
-	for i, pp := range filed {
-		if pending(dues[i], pp) {
-			return true
-		}
-	}
-	return false
+	_, filed := filedOf(proofsOwed(p, rows), rows)
+	return len(filed) > 0
 }
 
 // proverLastMessage is why a prover's run ended whose session ended on a
@@ -1035,55 +973,26 @@ func storeState(due, owed []proofDue) string {
 }
 
 // proverBrief is plan's prover guide, read from the plan's store: it opens
-// with what the store holds (storeState), then, for each owed proof whose
-// run at main sent its test back (sentBack), the finding and the proof's
-// runs, and files are those tests, which the session's clone gets back at
-// their paths; then the guide of the proofs owed (ProverGuide) and the
-// plan's first foundation card.
-func (r *proofs) proverBrief(ctx context.Context, plan, prover kernel.Task) (guide string, files []harness.ProofFile, err error) {
-	p, revision, err := planOfStore(ctx, r.store, plan.ID, plan.ID)
+// with what the store holds (storeState), then the guide of the proofs
+// owed (ProverGuide) and the plan's first foundation card.
+func (r *proofs) proverBrief(ctx context.Context, plan kernel.Task) (string, error) {
+	p, _, err := planOfStore(ctx, r.store, plan.ID, plan.ID)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	rows, err := r.store.PlanProofs(ctx, plan.ID)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	var foundation *plans.PlanCard
 	if i := slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Role == kernel.RoleFoundation }); i >= 0 {
 		foundation = &p.Cards[i]
 	}
-	due := proofsDue(p, rows)
-	owed := proofsOwed(p, rows)
-	var b strings.Builder
-	b.WriteString(storeState(due, owed) + "\n\n")
-	at := textutil.ShortSHA(prover.SHA)
-	dues, filed := filedOf(owed, rows)
-	ds, back, found := sentBack(dues, filed, at)
-	if len(found) > 0 {
-		_, runs, err := r.filings(ctx, prover, revision)
-		if err != nil {
-			return "", nil, err
-		}
-		fmt.Fprintf(&b, "These filed tests ran at main %s with results their kinds do not allow:\n", at)
-		paths := make([]string, len(back))
-		for i, f := range found {
-			n := runs.of(ds[i])
-			last := ""
-			if n+1 >= maxRuns {
-				last = ", and its next run is the last: it stores the test with its result, flagged when its kind does not allow it"
-			}
-			fmt.Fprintf(&b, "- Run %d of %d%s. %s\n", n, maxRuns, last, f.text)
-			paths[i] = back[i].Path
-			files = append(files, harness.ProofFile{Path: back[i].Path, Content: back[i].Code})
-		}
-		fmt.Fprintf(&b, "These tests are back in your clone at their paths: %s. Correct each test a finding names, then file it again.\n\n", textutil.AndList(paths))
-	}
-	return b.String() + ProverGuide(p, rows, foundation), files, nil
+	return storeState(proofsDue(p, rows), proofsOwed(p, rows)) + "\n\n" + ProverGuide(p, rows, foundation), nil
 }
 
-// storeProofs stores each filed row of an owed proof of plan whose run at
-// main decided it (decided), whatever the other rows hold, and says
+// storeProofs stores each filed row of an owed proof of plan that holds
+// its run's result, whatever the other rows hold, and says
 // whether the plan still owes a proof (stillOwed). A plan closed meanwhile
 // stores nothing, its line on the prover's timeline saying so.
 func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Task) (owes bool, err error) {
@@ -1093,13 +1002,8 @@ func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Tas
 	}
 	owed := proofsOwed(s.plan, s.rows)
 	owes = len(stillOwed(owed, s.rows)) > 0
-	dues, filed := filedOf(owed, s.rows)
-	var store []gateresults.PlanProof
-	for i, pp := range filed {
-		if decided(dues[i], pp) {
-			store = append(store, pp)
-		}
-	}
+	_, filed := filedOf(owed, s.rows)
+	store := slices.DeleteFunc(filed, func(pp gateresults.PlanProof) bool { return pp.Result == "" })
 	if len(store) == 0 {
 		return owes, nil
 	}
@@ -1111,17 +1015,13 @@ func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Tas
 	}
 	idxs := make([]int, len(store))
 	ids := make([]string, len(store))
-	flagged := []map[string]any{}
 	for i, pp := range store {
 		idxs[i], ids[i] = pp.Idx, storedProof(pp).ID
-		if pp.Flag != "" {
-			flagged = append(flagged, map[string]any{"criterion": ids[i], "flag": pp.Flag})
-		}
 	}
 	if err := r.store.StorePlanProofs(ctx, plan.ID, idxs); err != nil {
 		return false, err
 	}
-	r.timeline.RecordEvent(ctx, plan.ID, kernel.EventProofsStored, map[string]any{"prover": t.ID, "commit": t.SHA, "stored": ids, "flagged": flagged})
+	r.timeline.RecordEvent(ctx, plan.ID, kernel.EventProofsStored, map[string]any{"prover": t.ID, "commit": t.SHA, "stored": ids})
 	return owes, nil
 }
 

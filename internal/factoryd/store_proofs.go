@@ -23,9 +23,9 @@ func (s *proofsStore) PutPlanProofs(ctx context.Context, id string, round int, p
 		return false, err
 	}
 	res, err := s.db.ExecContext(ctx, `INSERT INTO plan_proofs (task_id, idx, round, id, origin, criterion, claim, inputs, expected,
-			state, path, suite, name, code, artifact, flag)
+			state, path, suite, name, code, artifact)
 		SELECT $1, (h->>'idx')::int, $2, h->>'id', h->>'origin', h->>'criterion', h->>'claim', h->>'inputs', h->>'expected',
-			h->>'state', h->>'path', h->>'suite', h->>'name', h->>'code', h->>'artifact', h->>'flag'
+			h->>'state', h->>'path', h->>'suite', h->>'name', h->>'code', h->>'artifact'
 		FROM jsonb_array_elements($3::jsonb) h
 		WHERE NOT EXISTS (SELECT 1 FROM plan_proofs WHERE task_id = $1 AND round = $2 AND origin = 'hold-out')
 		ON CONFLICT DO NOTHING`, id, round, b)
@@ -40,7 +40,7 @@ func (s *proofsStore) PutPlanProofs(ctx context.Context, id string, round int, p
 // hold-out not dropped that a criteria gate found green Met.
 func (s *proofsStore) PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT idx, round, id, origin, criterion, claim, inputs, expected,
-		state, path, suite, name, code, artifact, result, output, flag, judgment, blocker, judgment_reason, recommendation, drop_reason,
+		state, path, suite, name, code, artifact, result, output, judgment, blocker, judgment_reason, recommendation, drop_reason,
 		origin = 'hold-out' AND state <> 'dropped' AND `+holdoutMet+` FROM plan_proofs
 		WHERE task_id = $1 ORDER BY idx`, id) // #nosec G202 -- holdoutMet is a constant
 	if err != nil {
@@ -51,7 +51,7 @@ func (s *proofsStore) PlanProofs(ctx context.Context, id string) ([]gateresults.
 	for rows.Next() {
 		var h gateresults.PlanProof
 		if err := rows.Scan(&h.Idx, &h.Round, &h.ID, &h.Origin, &h.Criterion, &h.Claim, &h.Inputs, &h.Expected,
-			&h.State, &h.Path, &h.Suite, &h.Name, &h.Code, &h.Artifact, &h.Result, &h.Output, &h.Flag,
+			&h.State, &h.Path, &h.Suite, &h.Name, &h.Code, &h.Artifact, &h.Result, &h.Output,
 			&h.Judgment, &h.Blocker, &h.JudgmentReason, &h.Recommendation, &h.DropReason, &h.Met); err != nil {
 			return nil, err
 		}
@@ -112,7 +112,7 @@ const sweptReason = "no decision came before a newer revision"
 // the filing's, or inserted with the next idx; a hold-out's, found by its
 // idx, takes the test's path, suite, name, code and artifact, unless a
 // human dropped it meanwhile, which stands. Each takes
-// its run's result, output and flag, and loses the judgment of an earlier
+// its run's result and output, and loses the judgment of an earlier
 // filing's run, which the new run at main is not.
 func (s *proofsStore) FilePlanProofs(ctx context.Context, id string, filed []gateresults.PlanProof) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -124,11 +124,11 @@ func (s *proofsStore) FilePlanProofs(ctx context.Context, id string, filed []gat
 		if pp.Origin == gateresults.ProofOriginHoldout {
 			var filed, dropped bool
 			if err := tx.QueryRowContext(ctx, `WITH done AS (UPDATE plan_proofs SET state = 'filed', path = $3, suite = $4, name = $5, code = $6, artifact = $7,
-					result = $8, output = $9, flag = $10, judgment = '', blocker = '', judgment_reason = '', recommendation = ''
+					result = $8, output = $9, judgment = '', blocker = '', judgment_reason = '', recommendation = ''
 				WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out' AND state <> 'dropped'
 				RETURNING 1)
 				SELECT EXISTS (SELECT 1 FROM done), EXISTS (SELECT 1 FROM plan_proofs WHERE task_id = $1 AND idx = $2 AND origin = 'hold-out' AND state = 'dropped')`,
-				id, pp.Idx, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact, pp.Result, pp.Output, pp.Flag).Scan(&filed, &dropped); err != nil {
+				id, pp.Idx, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact, pp.Result, pp.Output).Scan(&filed, &dropped); err != nil {
 				return err
 			}
 			if !filed && !dropped {
@@ -137,16 +137,16 @@ func (s *proofsStore) FilePlanProofs(ctx context.Context, id string, filed []gat
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO plan_proofs (task_id, idx, round, id, origin, criterion, claim, inputs, expected,
-				state, path, suite, name, code, artifact, result, output, flag)
+				state, path, suite, name, code, artifact, result, output)
 			VALUES ($1, (SELECT COALESCE(MAX(idx), 0) + 1 FROM plan_proofs WHERE task_id = $1), $2, $3, 'criterion', $3, $4, $5, $6,
-				'filed', $7, $8, $9, $10, $11, $12, $13, $14)
+				'filed', $7, $8, $9, $10, $11, $12, $13)
 			ON CONFLICT (task_id, criterion) WHERE criterion <> '' DO UPDATE SET state = 'filed', round = EXCLUDED.round,
 				claim = EXCLUDED.claim, inputs = EXCLUDED.inputs, expected = EXCLUDED.expected,
 				path = EXCLUDED.path, suite = EXCLUDED.suite, name = EXCLUDED.name, code = EXCLUDED.code, artifact = EXCLUDED.artifact,
-				result = EXCLUDED.result, output = EXCLUDED.output, flag = EXCLUDED.flag,
+				result = EXCLUDED.result, output = EXCLUDED.output,
 				judgment = '', blocker = '', judgment_reason = '', recommendation = ''`,
 			id, pp.Round, pp.Criterion, pp.Claim, pp.Inputs, pp.Expected, pp.Path, pp.Suite, pp.Name, pp.Code, pp.Artifact,
-			pp.Result, pp.Output, pp.Flag); err != nil {
+			pp.Result, pp.Output); err != nil {
 			return err
 		}
 	}
@@ -154,8 +154,7 @@ func (s *proofsStore) FilePlanProofs(ctx context.Context, id string, filed []gat
 }
 
 // JudgePlanProofs stores the review model's judgment on each row of
-// judged of plan id, found by its idx, with the row's flag as judged sets
-// it.
+// judged of plan id, found by its idx.
 func (s *proofsStore) JudgePlanProofs(ctx context.Context, id string, judged []gateresults.PlanProof) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -163,8 +162,8 @@ func (s *proofsStore) JudgePlanProofs(ctx context.Context, id string, judged []g
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
 	for _, pp := range judged {
-		res, err := tx.ExecContext(ctx, `UPDATE plan_proofs SET judgment = $3, blocker = $4, judgment_reason = $5, recommendation = $6, flag = $7
-			WHERE task_id = $1 AND idx = $2`, id, pp.Idx, pp.Judgment, pp.Blocker, pp.JudgmentReason, pp.Recommendation, pp.Flag)
+		res, err := tx.ExecContext(ctx, `UPDATE plan_proofs SET judgment = $3, blocker = $4, judgment_reason = $5, recommendation = $6
+			WHERE task_id = $1 AND idx = $2`, id, pp.Idx, pp.Judgment, pp.Blocker, pp.JudgmentReason, pp.Recommendation)
 		if err := OneRow(res, err, fmt.Sprintf("proof %d of %s", pp.Idx, id)); err != nil {
 			return err
 		}

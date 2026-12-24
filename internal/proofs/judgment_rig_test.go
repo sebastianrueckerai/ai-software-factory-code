@@ -96,7 +96,7 @@ func (r *rig) judgedOf(t *testing.T) []string {
 	}
 	var out []string
 	for _, pp := range rows {
-		out = append(out, strings.Join([]string{pp.ID, pp.Judgment, pp.Blocker, pp.Flag}, " "))
+		out = append(out, strings.Join([]string{pp.ID, pp.Judgment, pp.Blocker}, " "))
 	}
 	return out
 }
