@@ -23,6 +23,10 @@ const TriggerRunNow = "run-now"
 // a finding with a fixed version.
 const TriggerScan = "scan"
 
+// TriggerReady is the trigger of the one update run a project's
+// registration starts once its default image is pinned (ProjectReady).
+const TriggerReady = "ready"
+
 // RoutineState is a routine's row in the store. Project is the project
 // file's stem, "" for the factory's own routines of policy.yaml.
 type RoutineState struct {

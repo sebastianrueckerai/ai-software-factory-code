@@ -259,7 +259,8 @@ func withInfra(t *testing.T, r *rig) *infraFake {
 }
 
 // linkshortFile is section 5's file for the form linkshort, spec, ts-go,
-// human, filed by sebastian on day.
+// human, filed by sebastian on day, with the template's update routine,
+// which the daily scan starts.
 func linkshortFile(day string) string {
 	return "# yaml-language-server: $schema=../schema/project.schema.json\n" +
 		"# Filed from the console by sebastian on " + day + ".\n" +
@@ -272,7 +273,14 @@ func linkshortFile(day string) string {
 		"template: ts-go\n" +
 		"namespaces: [linkshort-staging]\n" +
 		"environments:\n" +
-		"  - {namespace: linkshort-staging, path: deploy/staging}\n"
+		"  - {namespace: linkshort-staging, path: deploy/staging}\n" +
+		"routines:\n" +
+		"  - name: update\n" +
+		"    title: Update the dependencies\n" +
+		"    why: A known vulnerability stays in main until an update moves it, so the daily scan starts the template's update for each fix a unit moves.\n" +
+		"    files: pull-request\n" +
+		"    pass: update\n" +
+		"    while_open: hold\n"
 }
 
 func linkshortForm(csrf string) url.Values {

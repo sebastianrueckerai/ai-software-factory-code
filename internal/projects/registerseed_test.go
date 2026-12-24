@@ -1,8 +1,14 @@
 package projects_test
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // registerSeeded is the fixture's file naming the template mini.
@@ -55,5 +61,58 @@ func TestSeedRendersTemplateOnlyIntoAnEmptyRepository(t *testing.T) {
 	r.register(t)
 	if got := r.forge.Branch(registerRepo, "main"); got != before {
 		t.Fatalf("main moved %s -> %s", before, got)
+	}
+}
+
+// routineStarts records the routine runs started, one for each workflow
+// ID, as Temporal refuses a second start of an ID.
+type routineStarts struct {
+	factoryd.Workflows
+	ids  map[string]bool
+	runs []activityio.RoutineRunInput
+}
+
+func (w *routineStarts) StartRoutineRun(_ context.Context, in activityio.RoutineRunInput) error {
+	if id := factoryd.RoutineRunID(in); !w.ids[id] {
+		w.ids[id] = true
+		w.runs = append(w.runs, in)
+	}
+	return nil
+}
+
+// A project whose registration completes with its default image pinned
+// gets one run of its update routine started, due at its ready time, so
+// the seed's lock files move before the first scan; a second reconcile
+// starts none.
+func TestARegisteredProjectStartsItsUpdateOnce(t *testing.T) {
+	r := newRegisterRig(t, registerSeeded()+`images:
+  default:
+    digest: sha256:b9442d3aac927cc7477374f34eb8fc7b8af122a4c10021a44250691ff47d2356
+    key: k-000000000000000000000001
+    tools: [go, node]
+routines:
+  - name: update
+    title: Update the dependencies
+    why: A known vulnerability stays in main until an update moves it.
+    files: pull-request
+    pass: update
+    while_open: hold
+`)
+	wf := &routineStarts{ids: map[string]bool{}}
+	routines := &upkeep.Routines{Store: &upkeep.Store{PGStore: r.store.PGStore}, Current: func() policy.Version { return policy.Version{Tree: r.tree} }, Workflows: wf}
+	r.reg.ReadyRoutines = routines.ProjectReady
+	p := r.register(t)
+	if p.ReadyAt.IsZero() {
+		t.Fatalf("registration left demo-app unready:\n%s", r.log)
+	}
+	want := activityio.RoutineRunInput{Project: "demo-app", Routine: "update", Trigger: upkeep.TriggerReady, Due: p.ReadyAt}
+	if len(wf.runs) != 1 || wf.runs[0].Project != want.Project || wf.runs[0].Routine != want.Routine || wf.runs[0].Trigger != want.Trigger || !wf.runs[0].Due.Equal(want.Due) {
+		t.Fatalf("registration started %+v, want %+v", wf.runs, want)
+	}
+	if err := r.reconcile(t); err != nil {
+		t.Fatal(err)
+	}
+	if len(wf.runs) != 1 {
+		t.Errorf("a second reconcile started %+v, want none", wf.runs[1:])
 	}
 }

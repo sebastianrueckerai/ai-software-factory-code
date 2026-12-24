@@ -1245,7 +1245,11 @@ link to the file. The console's New project (`/projects/new`, filed by
 approvers only) is the
 same path without a shell (stage11-design.md section 5). Its form (name,
 process, template, autonomy) writes the file with the autonomy dial's keys for the chosen position (the dial's own mapping) and one staging namespace
-deployed from `deploy/staging` and no hostname. factoryd judges the file with
+deployed from `deploy/staging` and no hostname. With a template it adds the
+routine `update` of `pass: update` with no schedule, which the registrar
+starts once when the project is ready and its `default` image pinned, and
+the daily vulnerability scan for each fix a unit of the template's
+`factory/update.yaml` moves. factoryd judges the file with
 `CheckProjectFile`, which runs the loader's `CheckTree` over infra's head
 with the file added. The filing starts only on a token of the human that
 lasts at least 5 more minutes, refreshed first when it does not (a

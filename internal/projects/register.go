@@ -135,6 +135,9 @@ type Registrar struct {
 	// PushRoutines starts a project's push-main routines at each push to
 	// its main (Routines.MainPushed), nil starts none.
 	PushRoutines func(ctx context.Context, project string) error
+	// ReadyRoutines starts a ready project's first update
+	// (Routines.ProjectReady) after each clean reconcile; nil starts none.
+	ReadyRoutines func(ctx context.Context, p kernel.Project) error
 	// githubAt is githubPass's last read of the GitHub pull requests'
 	// states.
 	githubAt time.Time
@@ -449,8 +452,11 @@ func (r *Registrar) reconcile(ctx context.Context, p kernel.Project, rotate bool
 			run.line(object, c)
 		}
 	}
-	if !run.unclean {
-		run.fail("ready_at", r.Store.SetProjectReady(ctx, p.Name))
+	if !run.unclean && !run.fail("ready_at", r.Store.SetProjectReady(ctx, p.Name)) && r.ReadyRoutines != nil {
+		row, _, err := r.Store.Project(ctx, p.Name)
+		if !run.fail("row", err) {
+			run.fail("first update", r.ReadyRoutines(ctx, row))
+		}
 	}
 	if err := errors.Join(run.errs...); err != nil {
 		r.reconcileErrs.Store(p.Name, err.Error())
