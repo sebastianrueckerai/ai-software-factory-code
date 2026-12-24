@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -16,6 +17,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -55,13 +58,15 @@ import (
 const maxProofMessage = 4 << 10
 
 // proofsNotStored is the gate's ask while the plan's prover may still
-// store a criterion's proof: prover is the open one, "" none opened yet.
-func proofsNotStored(prover string) string {
-	const again = " Answer once it has stored its proofs or ended."
+// store the owed of the plan's wanted proofs: prover is the open one, ""
+// none opened yet.
+func proofsNotStored(prover string, owed, wanted int) string {
+	const again = " Answer once it has stored them or ended."
+	of := fmt.Sprintf("%d of the plan's %s", owed, textutil.Plural(wanted, "proof", "proofs"))
 	if prover == "" {
-		return "The plan's prover has not started, so no proof is stored.\nIt starts once the plan's foundation card, if the plan names one, is done." + again
+		return "The plan's prover has not started, and the plan owes " + of + ".\nIt starts once the plan's foundation card, if the plan names one, is done." + again
 	}
-	return "The plan's prover " + prover + " has stored no proof yet.\nIt is queued, running or waiting for an answer on its own card." + again
+	return "The plan's prover " + prover + " owes " + of + ".\nIt is queued, running or waiting for an answer on its own card." + again
 }
 
 // The states of a gate run of a proof.
@@ -82,8 +87,8 @@ type criterionRun struct {
 	suite, name string                 // name "" runs the whole suite
 	file        *harness.ProofFile     // a stored proof's file, written into the tree first
 	held        string                 // the line of a criterion the gate cannot run: an unmet row
-	late        bool                   // held for want of a proof the store left out: a finding too
-	stored      *gateresults.PlanProof // the row the run proves; nil for an invariant and a held run
+	late        bool                   // held for want of a proof no prover will store: a card line too
+	stored      *gateresults.PlanProof // the row the run proves, a held hold-out's row; nil for an invariant and a held criterion
 	checks      bool                   // an invariant: no pod run, the head's required checks are its verdict; suite stays for the line
 }
 
@@ -126,10 +131,11 @@ func (c criterionRun) flagged() bool { return c.state() == proofBlind && c.store
 // makes no run and opens), or their opened one by suite and name from the
 // tree. A carried test criterion (kind test naming its suite and its
 // test's name) with no stored or opened row runs from the tree as an
-// opened proof does, and never a held row; a kind test criterion without
-// them (filed before a kind test criterion named them) and a judgement
-// one without a stored or opened row is held, late when the store
-// happened without it; a human one makes no run.
+// opened proof does, and never a held row; any other test criterion and
+// a judgement one without a standing proof (standing: stored or opened,
+// of the definition the plan holds now), and a kept hold-out with none,
+// is held; a human one makes no run. Why a held one holds no proof is the
+// gate's to say (proofsPending).
 func gateRuns(p plans.Plan, proofs []gateresults.PlanProof) []criterionRun {
 	runnable := func(pp gateresults.PlanProof) bool {
 		return pp.State == gateresults.ProofStored || pp.State == gateresults.ProofOpened
@@ -138,7 +144,6 @@ func gateRuns(p plans.Plan, proofs []gateresults.PlanProof) []criterionRun {
 		e := storedProof(pp)
 		return criterionRun{id: id, kind: kind, suite: e.Suite, name: e.Name, file: e.File, stored: &pp}
 	}
-	stored := slices.ContainsFunc(proofs, runnable)
 	var runs []criterionRun
 	for _, c := range p.Criteria {
 		if c.Kind == plans.CriterionInvariant {
@@ -146,7 +151,7 @@ func gateRuns(p plans.Plan, proofs []gateresults.PlanProof) []criterionRun {
 			continue
 		}
 		i := slices.IndexFunc(proofs, func(pp gateresults.PlanProof) bool {
-			return pp.Origin == gateresults.ProofOriginCriterion && pp.Criterion == c.ID && runnable(pp)
+			return pp.Origin == gateresults.ProofOriginCriterion && pp.Criterion == c.ID && standing(p, proofDue{id: c.ID, kind: c.Kind}, pp)
 		})
 		switch {
 		case i >= 0:
@@ -154,18 +159,31 @@ func gateRuns(p plans.Plan, proofs []gateresults.PlanProof) []criterionRun {
 		case c.Kind == plans.CriterionHuman:
 		case c.Kind == plans.CriterionTest && c.Suite != "" && c.Name != "":
 			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, suite: goPackage(c.Suite), name: c.Name})
-		case stored:
-			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, held: "Criterion " + c.ID + " has no stored proof: the prover filed before a later revision added it.", late: true})
 		default:
 			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, held: "criterion " + c.ID + ": no stored proof"})
 		}
 	}
 	for _, pp := range proofs {
-		if pp.Origin == gateresults.ProofOriginHoldout && runnable(pp) {
+		switch {
+		case pp.Origin != gateresults.ProofOriginHoldout:
+		case runnable(pp):
 			runs = append(runs, proofRun(holdoutEntry(pp.Idx), plans.CriterionTest, pp))
+		case pp.State == gateresults.ProofOkayed || pp.State == gateresults.ProofFiled:
+			held := pp
+			runs = append(runs, criterionRun{id: holdoutEntry(pp.Idx), kind: plans.CriterionTest, held: "extra promise " + holdoutEntry(pp.Idx) + ": no stored test", stored: &held})
 		}
 	}
 	return runs
+}
+
+// heldFor is held run c's line once no proof of it will come, for why
+// (proofsPending): a card line for the human beside its unmet row.
+func heldFor(c criterionRun, why string) criterionRun {
+	c.held, c.late = "Criterion "+c.id+" has no stored proof: "+why+".", true
+	if c.holdout() {
+		c.held = "Extra promise " + c.id + " has no stored test: " + why + "."
+	}
+	return c
 }
 
 // storedProof is a proof row as a runner entry: its criterion's id, or
@@ -579,7 +597,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	if pr != 0 {
 		writer = t.ID
 	}
-	waits, err := r.proofsPending(ctx, t, rows, p)
+	waits, none, err := r.proofsPending(ctx, t, rows, p)
 	if err != nil {
 		return gateresults.CriteriaResult{}, err
 	}
@@ -587,8 +605,15 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	// hold-out's file; a green one's verdict reaches the timeline line
 	// alone, by entry id
 	runs := gateRuns(p, rows)
+	if none != "" {
+		for i, c := range runs {
+			if c.held != "" {
+				runs[i] = heldFor(c, none)
+			}
+		}
+	}
 	if waits != "" {
-		// no proof is stored: the held rows stand, and the answer runs the whole gate
+		// a proof is owed: the held rows stand, and the answer runs the whole gate
 		var held []criterionRun
 		for _, c := range runs {
 			if c.held != "" {
@@ -901,31 +926,100 @@ func (r *gates) openProof(ctx context.Context, t kernel.Task, head string, o ope
 	return err
 }
 
-// proofsPending is the gate's ask (proofsNotStored) while card t's plan p
-// owes a criterion's proof (proofsDue) its prover may still store, "" when
-// it can store none: no store happened, and the prover is open and not
-// final, or not opened yet under a policy that can run one while the
-// plan's foundation card, when it names one, has not ended other than done
-// (proverDue opens none then).
-func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []gateresults.PlanProof, p plans.Plan) (string, error) {
-	if len(proofsDue(p, nil)) == 0 ||
-		slices.ContainsFunc(rows, func(pp gateresults.PlanProof) bool {
-			return pp.State == gateresults.ProofStored || pp.State == gateresults.ProofOpened
-		}) {
-		return "", nil
+// proofsPending is the one read of whether card t's plan p holds the
+// proofs its gate runs: while p owes a proof on rows (proofsOwed) that its
+// prover may still store, ask is the gate's ask (proofsNotStored), and the
+// gate waits. A prover may still store one while it is open and not
+// final, or ended and the prover pass opens it again (proverReopens), or
+// is not opened yet under a policy that can run one while the plan's
+// foundation card, when it names one, has not ended other than done
+// (proverDue opens none then). Once none can come, none says why, and the
+// gate holds each owed proof unmet (heldFor); both "" when p owes none.
+func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []gateresults.PlanProof, p plans.Plan) (ask, none string, err error) {
+	owed := len(proofsOwed(p, rows))
+	if owed == 0 {
+		return "", "", nil
 	}
+	if ended, err := r.planEnded(ctx, t.Parent); err != nil || ended != "" {
+		return "", ended + ", so no prover stores its proofs", err
+	}
+	wanted := len(proofsDue(p, rows))
 	prover, ok, err := r.store.ReportOf(ctx, t.Parent, kernel.SourceProver)
 	switch {
-	case err != nil || ok && kernel.Final(prover.Status):
-		return "", err
+	case err != nil:
+		return "", "", err
+	case ok && kernel.Final(prover.Status):
+		s, err := r.planProofState(ctx, t.Parent)
+		if err != nil {
+			return "", "", err
+		}
+		again, err := r.proverReopens(ctx, t.Parent, prover, s)
+		if err != nil || again {
+			return proofsNotStored(prover.ID, owed, wanted), "", err
+		}
+		return "", "the plan's prover " + prover.ID + " ended " + prover.Status + " without it", nil
 	case ok:
-		return proofsNotStored(prover.ID), nil
+		return proofsNotStored(prover.ID, owed, wanted), "", nil
 	}
 	card, named, err := r.foundationCard(ctx, t.Parent, p)
-	if err != nil || (named && kernel.Final(card.Status) && card.Status != "done") || proverUnfit(r.cfg.Policy()) != "" {
-		return "", err
+	switch unfit := proverUnfit(r.cfg.Policy()); {
+	case err != nil:
+		return "", "", err
+	case named && kernel.Final(card.Status) && card.Status != "done":
+		return "", "the plan's foundation card " + card.ID + " ended " + card.Status + ", so no prover runs", nil
+	case unfit != "":
+		return "", unfit + ", so no prover runs", nil
 	}
-	return proofsNotStored(""), nil
+	return proofsNotStored("", owed, wanted), "", nil
+}
+
+// waitOnProofs is rung 0's hold of the case of a criteria gate's wait for
+// its plan's proofs (proofsPending): the case of card t opened at the gate
+// criteria on the ask its last gate_criteria record names. While the
+// plan owes a proof its prover may still store, the case keeps a wake at
+// rung 0, and its fact FactWaitsFor says what it waits for; once none
+// will come, rung 0 takes the card's head through the gates again
+// (reverify), so the gate runs again and holds what is still owed. Any
+// other case is no hold of it.
+func (r *gates) waitOnProofs(ctx context.Context, c cases.Case) (bool, error) {
+	if stage, _ := c.Facts["stage"].(string); stage != gateresults.GateCriteria {
+		return false, nil
+	}
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+c.TaskID+"/timeline.jsonl")
+	if err != nil {
+		return false, err
+	}
+	asked, _ := alerts.LastStep(tl, "gate_criteria")["escalate"].(string)
+	if face, _ := c.Facts["face"].(string); asked == "" || face != asked {
+		return false, nil
+	}
+	t, _, err := r.Task(ctx, c.TaskID)
+	if err != nil {
+		return false, err
+	}
+	p, _, err := planOfStore(ctx, r.store, t.Parent, t.ID)
+	if err != nil {
+		return false, err
+	}
+	rows, err := r.store.PlanProofs(ctx, t.Parent)
+	if err != nil {
+		return false, err
+	}
+	ask, _, err := r.proofsPending(ctx, t, rows, p)
+	if err != nil {
+		return false, err
+	}
+	if ask != "" {
+		waits := fmt.Sprintf("waits for the prover's %d of the plan's %s", len(proofsOwed(p, rows)), textutil.Plural(len(proofsDue(p, rows)), "proof", "proofs"))
+		if err := r.store.SetCaseFact(ctx, c.ID, cases.FactWaitsFor, waits); err != nil {
+			return false, err
+		}
+		until := time.Now().Add(askRecheck)
+		return true, r.store.SetCaseWake(ctx, c.ID, 0, c.WakeOn, &until)
+	}
+	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Rung: 0,
+		Res: cases.Resolution{Action: cases.ActReverify, Note: "the plan's prover can store no more of its proofs, so the gate runs again"}})
+	return true, err
 }
 
 // criteriaComment is the gate's comment on the pull request: the head, how

@@ -31,7 +31,7 @@ func proofJudgeRig(t *testing.T, judged ...plans.PlanCriterion) *gateRig {
 	rows := []gateresults.PlanProof{storedCriterion(1, "size_bound")}
 	for i, c := range judged {
 		row := storedCriterion(2+i, c.ID)
-		row.Artifact = c.ID + ".html"
+		row.Artifact, row.Claim, row.Inputs, row.Expected = c.ID+".html", c.Claim, c.Inputs, c.Expected
 		rows = append(rows, row)
 	}
 	return newGateRig(t, gateRigCriteria(crit...), rows...)

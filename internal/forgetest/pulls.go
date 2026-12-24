@@ -238,6 +238,38 @@ func (f *Forgejo) routePulls() {
 	// The merge: the head must be the one the caller judged, the pull
 	// request mergeable, and a protected base's approvals, status checks
 	// and merge whitelist met.
+	// the update merges the base into the head branch, which the caller
+	// must write: Forgejo answers 403 to a user with no write right on the
+	// head's repository
+	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/pulls/{n}/update", func(w http.ResponseWriter, r *http.Request) {
+		repo, is := f.pullOf(w, r, "write")
+		if is == nil {
+			return
+		}
+		p := is.Pull
+		if perm := f.permission(f.caller(r), f.repos[p.HeadRepo]); perm == "none" || perm == "read" {
+			apiError(w, http.StatusForbidden, "")
+			return
+		}
+		f.refreshPull(repo, is)
+		sha, conflict, err := f.git.merge(repo.Full(), p.HeadSHA, f.git.branch(repo.Full(), p.Base), "Merge branch '"+p.Base+"' into "+p.Head)
+		if err == nil && !conflict {
+			if err = f.git.fetch(p.HeadRepo, repo.Full(), sha, "refs/forgetest/updated"); err == nil {
+				if err = f.git.setRef(p.HeadRepo, "refs/heads/"+p.Head, sha); err == nil {
+					err = f.git.deleteRef(p.HeadRepo, "refs/forgetest/updated")
+				}
+			}
+		}
+		switch {
+		case err != nil:
+			apiError(w, http.StatusInternalServerError, err.Error())
+		case conflict:
+			apiError(w, http.StatusConflict, "Merge conflict")
+		default:
+			f.refreshPulls()
+			w.WriteHeader(http.StatusOK)
+		}
+	})
 	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/pulls/{n}/merge", func(w http.ResponseWriter, r *http.Request) {
 		repo, is := f.pullOf(w, r, "write")
 		if is == nil {

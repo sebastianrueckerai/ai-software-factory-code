@@ -371,7 +371,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		}
 		out.wip = cmp.Or(s.landed.get(), out.wip)
 	}()
-	watch := newLimitWatch(s.policy.Limits, s.planner, time.Now(), time.Until(deadline))
+	watch := newLimitWatch(s.policy.Limits, s.planner, s.report, time.Now(), time.Until(deadline))
 	watch.added, watch.budget = s.added, s.budget
 	// messages: the guidance this session's delivered messages carried
 	var messages []string

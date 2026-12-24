@@ -357,7 +357,7 @@ func TestACutResponseTellsAPlannerStepTheWayOn(t *testing.T) {
 		step, want string
 	}{
 		{"planner-cards", "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. 16000 of them were thinking, which counts toward the limit. Store one item per call with put_card, write_brief and edit_brief."},
-		{"coding", "Your answer was cut at its output limit of 16384 tokens, so nothing of it is kept. 16000 of them were thinking, which counts toward the limit. Write the next file or edit now, one per call."},
+		{"coding", "Your answer was cut at its output limit of 16384 tokens, so nothing of it is kept. 16000 of them were thinking, which counts toward the limit. A second cut before your next tool call ends the session."},
 	} {
 		t.Run(c.step, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "cut")
@@ -413,7 +413,7 @@ func prompted(t *testing.T, dir string) []string {
 // its way on. A run whose last model step was cut is no success.
 func TestACutGetsTheMessageAgainOnlyAfterStoredWork(t *testing.T) {
 	const cards = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Store one item per call with put_card, write_brief and edit_brief."
-	const prover = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Write the next test file now, and once every test file is written, call file_proofs."
+	const prover = "Your last response reached its output limit of 16384 tokens and was cut, so what it was writing is lost. Write the next test file now, and file it with file_proofs."
 	for _, c := range []struct {
 		step, steps string
 		want        []string
@@ -456,7 +456,7 @@ func TestACompactionTellsAPlannerStepWhereItsDraftIs(t *testing.T) {
 		step, steps string
 		want        []string
 	}{{"planner-cards", "compact,cut,cut", []string{compacted, cut}},
-		{"coding", "compact,cut,cut", []string{"Your answer was cut at its output limit of 16384 tokens, so nothing of it is kept. Write the next file or edit now, one per call."}}} {
+		{"coding", "compact,cut,cut", []string{"Your answer was cut at its output limit of 16384 tokens, so nothing of it is kept. A second cut before your next tool call ends the session."}}} {
 		t.Run(c.step, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "cuts")
 			t.Setenv("FAKE_SERVE_STEPS", c.steps)
@@ -479,7 +479,7 @@ func TestACompactionTellsAPlannerStepWhereItsDraftIs(t *testing.T) {
 // came before; a second cut with no tool call since ends it. The second
 // measured session's shape: a read, then a cut.
 func TestACutCodingStepIsSentOnUntilTwoCutsInARow(t *testing.T) {
-	const on = "Your answer was cut at its output limit of 24576 tokens, so nothing of it is kept. 24575 of them were thinking, which counts toward the limit. Write the next file or edit now, one per call."
+	const on = "Your answer was cut at its output limit of 24576 tokens, so nothing of it is kept. 24575 of them were thinking, which counts toward the limit. A second cut before your next tool call ends the session."
 	for _, c := range []struct {
 		steps string
 		want  []string
@@ -513,21 +513,31 @@ func TestACutCodingStepIsSentOnUntilTwoCutsInARow(t *testing.T) {
 	}
 }
 
-// A session's first idle asks its hand-in: a refusal is the session's next
-// message and it runs on to its next idle, which ends it; no refusal ends
-// it at the first.
+// Each idle of a session asks its hand-in: a refusal is the session's
+// next message and it runs on to its next idle; no refusal, or the
+// refusal the idle before got, ends it.
 func TestAHandInRefusalIsTheSessionsNextMessage(t *testing.T) {
-	const refusal = "Your work does not merge into main."
-	for _, c := range []struct {
-		refusal string
+	const conflict, finding = "Your work does not merge into main.", "The review findings below have no answer."
+	for name, c := range map[string]struct {
+		answers []string // the hand-in's answer at each idle, the last one repeated
 		want    []string
-	}{{refusal, []string{refusal}}, {"", nil}} {
-		t.Run("refusal "+strconv.Quote(c.refusal), func(t *testing.T) {
+		asked   int
+	}{
+		"no refusal":           {[]string{""}, nil, 1},
+		"one refusal kept":     {[]string{conflict}, []string{conflict}, 2},
+		"answered":             {[]string{finding, ""}, []string{finding}, 2},
+		"a refusal that moves": {[]string{finding + " [a] [b]", finding + " [b]", ""}, []string{finding + " [a] [b]", finding + " [b]"}, 3},
+		"a moved one kept":     {[]string{finding + " [a] [b]", finding + " [b]"}, []string{finding + " [a] [b]", finding + " [b]"}, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
 			oc, dir := fakeOpencode(t, "cuts")
 			t.Setenv("FAKE_SERVE_STEPS", "end,end,end")
 			oc.Budget = worker.LoopBudget
 			asked := 0
-			oc.HandIn = func(context.Context) string { asked++; return c.refusal }
+			oc.HandIn = func(context.Context) string {
+				asked++
+				return c.answers[min(asked, len(c.answers))-1]
+			}
 			p, err := oc.Text(harness.TaskBrief{Step: "coding", Objective: "x"})
 			if err != nil {
 				t.Fatal(err)
@@ -538,8 +548,8 @@ func TestAHandInRefusalIsTheSessionsNextMessage(t *testing.T) {
 					notes = append(notes, ev.Detail["hand_in"])
 				}
 			})
-			if !res.Success || asked != 1 {
-				t.Fatalf("Run = %+v after %d hand-ins, want success after one", res, asked)
+			if !res.Success || asked != c.asked {
+				t.Fatalf("Run = %+v after %d hand-ins, want success after %d", res, asked, c.asked)
 			}
 			if said := prompted(t, dir)[1:]; !slices.Equal(said, c.want) || len(notes) != len(c.want) {
 				t.Fatalf("messages after the brief %q, notes %v; want %q", said, notes, c.want)

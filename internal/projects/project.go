@@ -33,9 +33,6 @@ type FactoryPRCardStore interface {
 	// TasksByPR are the cards whose rows link pull request number on
 	// repository, newest first; none means the pull request has none yet.
 	TasksByPR(ctx context.Context, repository string, number int64) ([]kernel.Task, error)
-	// ReachedReview reports whether task id ever moved to in-review: its
-	// pull request reached the gates.
-	ReachedReview(ctx context.Context, id string) (bool, error)
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error

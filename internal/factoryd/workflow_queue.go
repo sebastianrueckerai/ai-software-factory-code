@@ -105,7 +105,7 @@ func (r *flow) groupWait(ctx context.Context, t kernel.Task) (gateresults.Group,
 }
 
 // SyncWithMain merges main into the head branch of the task's pull
-// request pr as the bot, unless its merge base is main's head. from is the
+// request pr as the owner of its head's fork, unless its merge base is main's head. from is the
 // head the task's stages passed: a retry after an update that went
 // through finds the branch up to date and still answers the move.
 func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from string) (activityio.SyncResult, error) {
@@ -125,7 +125,15 @@ func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from s
 	// Forgejo recomputes the merge base in the background: a stale one
 	// costs an update that moves nothing
 	if st.MergeBase != main {
-		err := r.forgejo.UpdatePullRequest(ctx, repo.Owner, repo.Name, pr)
+		fork, err := kernel.SplitRepo(st.HeadRepo)
+		if err != nil {
+			return activityio.SyncResult{}, activityio.TerminalError("pull request #%d's head repository %q: %v", pr, st.HeadRepo, err)
+		}
+		f, err := r.forkOwner(fork)
+		if err != nil {
+			return activityio.SyncResult{}, activityio.TerminalError("pull request #%d's head is on %s, %v: main cannot be merged into it", pr, st.HeadRepo, err)
+		}
+		err = f.UpdatePullRequest(ctx, repo.Owner, repo.Name, pr)
 		if errors.Is(err, forge.ErrUpdateConflict) {
 			res.Conflict = textutil.Truncate(r.Scrub.String(err.Error()), 500)
 			r.record(ctx, t.ID, cases.StepMergeConflict, map[string]any{"pr": pr, "commit": from, "refusal": res.Conflict})

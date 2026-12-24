@@ -2997,15 +2997,27 @@ func (r *flow) headBranch(ctx context.Context, t kernel.Task, repo kernel.Repo) 
 		return nil, kernel.Repo{}, "", fmt.Errorf("pull request #%d: %w", t.PRNumber, err)
 	}
 	fork, err := kernel.SplitRepo(pr.HeadRepo)
-	switch {
-	case err != nil:
+	if err != nil {
 		return nil, kernel.Repo{}, "", activityio.TerminalError("pull request #%d's head repository %q: %v", t.PRNumber, pr.HeadRepo, err)
-	case fork.Owner == r.forgejo.BotUser:
-		return r.forgejo, fork, pr.Head, nil
-	case fork.Owner == r.cfg.ProjectsUser && r.cfg.ProjectsUser != "":
-		return r.forgejo.As(r.cfg.ProjectsUser, r.forgejo.ProjectsToken), fork, pr.Head, nil
 	}
-	return nil, kernel.Repo{}, "", activityio.TerminalError("pull request #%d's head is on %s, a fork factoryd does not write: its checks run again from Forgejo's run page", t.PRNumber, pr.HeadRepo)
+	f, err := r.forkOwner(fork)
+	if err != nil {
+		return nil, kernel.Repo{}, "", activityio.TerminalError("pull request #%d's head is on %s, %v: its checks run again from Forgejo's run page", t.PRNumber, pr.HeadRepo, err)
+	}
+	return f, fork, pr.Head, nil
+}
+
+// forkOwner is the client of the identity that owns fork, the only one
+// that writes it: the bot's, or the projects user's. A fork of any other
+// owner is no one's factoryd writes.
+func (r *flow) forkOwner(fork kernel.Repo) (*forge.Forgejo, error) {
+	switch {
+	case fork.Owner == r.forgejo.BotUser:
+		return r.forgejo, nil
+	case fork.Owner == r.cfg.ProjectsUser && r.cfg.ProjectsUser != "":
+		return r.forgejo.As(r.cfg.ProjectsUser, r.forgejo.ProjectsToken), nil
+	}
+	return nil, fmt.Errorf("a fork factoryd does not write")
 }
 
 // ChecksGreen says combined status cs reads green as the gates read it: a

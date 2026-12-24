@@ -10,6 +10,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -238,7 +240,7 @@ func TestTheHandInRefusesWorkThatConflictsWithMain(t *testing.T) {
 	want := "Your work does not merge into main: it conflicts with main in a.txt, notes/a b.txt, and the merge queue would send it back. " +
 		"Merge main into the branch with `git merge origin/main` (the clone's origin/main is main at this session's start), " +
 		"resolve every conflict keeping both main's changes and this task's, run the tests of the packages you touched, and end the session. " +
-		"Do not rebase, and leave .forgejo/ as the merge brings it from main."
+		"Leave .forgejo/ as the merge brings it from main."
 	if got := wip.handIn(ctx); got != want {
 		t.Errorf("work on a branch that conflicts with main: hand-in\n %q\nwant %q", got, want)
 	}
@@ -248,5 +250,36 @@ func TestTheHandInRefusesWorkThatConflictsWithMain(t *testing.T) {
 	commit(dir, "merge main")
 	if got := wip.handIn(ctx); got != "" {
 		t.Errorf("main merged in: hand-in %q, want none", got)
+	}
+}
+
+// The hand-in's refusal is factoryd's beside the work's own, either alone
+// when the other has none; a factoryd that fails refuses nothing, and the
+// work's refusal stands.
+func TestTheHandInJoinsFactorydsRefusalAndTheWorks(t *testing.T) {
+	const findings, conflict = "The review findings below have no answer.", "Your work does not merge into main."
+	for name, c := range map[string]struct {
+		factory, work string
+		err           error
+		want          string
+	}{
+		"both":           {findings, conflict, nil, findings + "\n\n" + conflict},
+		"findings alone": {findings, "", nil, findings},
+		"work alone":     {"", conflict, nil, conflict},
+		"none":           {"", "", nil, ""},
+		"factoryd fails": {"", conflict, errors.New("status 502"), conflict},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logged []string
+			h := handIn(func(context.Context) (string, error) { return c.factory, c.err },
+				func(context.Context) string { return c.work },
+				func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) })
+			if got := h(context.Background()); got != c.want {
+				t.Errorf("hand-in %q, want %q", got, c.want)
+			}
+			if (c.err != nil) != (len(logged) == 1) {
+				t.Errorf("logged %q for the error %v", logged, c.err)
+			}
+		})
 	}
 }

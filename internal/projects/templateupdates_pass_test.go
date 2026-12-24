@@ -64,3 +64,70 @@ func TestAPullRequestClosedByAPersonStandsUntilTheRenderChanges(t *testing.T) {
 		t.Errorf("proposed %q, want %q", got, want)
 	}
 }
+
+// failCard ends the template card of pull request 1 failed after its review,
+// as a run does, and the factory closes the pull request with it.
+func (r *templateRig) failCard(id string) {
+	r.t.Helper()
+	for _, step := range [][2]string{{"queued", "in-review"}, {"in-review", "failed"}} {
+		if err := r.pg.TransitionTask(context.Background(), id, []string{step[0]}, step[1]); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	r.fj.Close(templateRepo, 1, r.fj.BotUser)
+}
+
+func (r *templateRig) queued() []kernel.Task {
+	r.t.Helper()
+	tasks, err := r.pg.ListTasksByStatus(context.Background(), "queued")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return tasks
+}
+
+// A card that failed, however far it got, closed its pull request itself:
+// the next pass reopens the pull request and files its card again.
+func TestAFailedTemplateCardIsFiledAgainOnItsReopenedPullRequest(t *testing.T) {
+	r := newTemplateCardRig(t, templateStage15Main())
+	r.pass(1)
+	first := r.queued()[0]
+	r.failCard(first.ID)
+	r.pass(1)
+	cards := r.queued()
+	if r.state(1) != "open" || len(cards) != 1 || cards[0].ID == first.ID || cards[0].PRNumber != 1 {
+		t.Fatalf("pull request 1 is %s, queued cards %+v; want it open with one new card on it", r.state(1), cards)
+	}
+}
+
+// A card a person ended, by closing the pull request, is a person's no: the
+// pass waits for the template's next change and writes nothing.
+func TestATemplateCardAPersonClosedIsNotFiledAgain(t *testing.T) {
+	r := newTemplateCardRig(t, templateStage15Main())
+	r.pass(1)
+	if err := r.pg.EndClosed(context.Background(), r.queued()[0].ID, []string{"queued"}, "pull request #1 closed without a merge by an-approver"); err != nil {
+		t.Fatal(err)
+	}
+	r.fj.Close(templateRepo, 1, "an-approver")
+	before := len(r.writes())
+	r.pass(0)
+	if got := r.writes()[before:]; len(got) != 0 || r.state(1) != "closed" {
+		t.Fatalf("writes %q, pull request 1 is %s; want none and closed", got, r.state(1))
+	}
+}
+
+// A card filed again that fails too ends the filing: one more card per
+// pull request, then the failed card is the human's to read.
+func TestATemplateCardThatFailsAgainIsNotFiledAThirdTime(t *testing.T) {
+	r := newTemplateCardRig(t, templateStage15Main())
+	r.pass(1)
+	r.failCard(r.queued()[0].ID)
+	r.pass(1)
+	r.failCard(r.queued()[0].ID)
+	before := len(r.writes())
+	r.pass(0)
+	r.pass(0)
+	if got := r.writes()[before:]; len(got) != 0 || r.state(1) != "closed" || len(r.queued()) != 0 {
+		t.Fatalf("writes %q, pull request 1 is %s, queued %d; want none, closed, none", got, r.state(1), len(r.queued()))
+	}
+}

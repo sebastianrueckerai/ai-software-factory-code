@@ -212,3 +212,46 @@ func TestTheAskOfACardWhoseGateOpenedAPromiseDropsItAndItsTest(t *testing.T) {
 		t.Fatalf("the resolution %+v, want the session's note %q", ended.Resolution, note)
 	}
 }
+
+// The judgment settles each proof once: a proof stored later in the same
+// revision is judged and settled on its own, so a cannot_pass among the
+// later ones reaches its writer as an earlier one does.
+func TestAProofStoredLaterInARevisionIsSettledOnItsOwn(t *testing.T) {
+	r := judgedRig(t, "done", []gateresults.PlanProof{stored("size_bound", "failed", redMessage), stored("door", "failed", redMessage)})
+	r.gateway.answer(`{"proofs":[{"proof":"size_bound","judgment":"can_pass","reason":"The sizes card adds the bound."},` +
+		`{"proof":"door","judgment":"can_pass","reason":"The doors card serves the route."}]}`)
+	r.pass()
+	ctx := context.Background()
+	late := stored("group_open", "failed", redMessage)
+	late.Idx = 9
+	if err := r.pg.FilePlanProofs(ctx, r.plan(), []gateresults.PlanProof{late}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := r.pg.PlanProofs(ctx, r.plan())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(rows, func(pp gateresults.PlanProof) bool { return pp.ID == "group_open" })
+	if err := r.pg.StorePlanProofs(ctx, r.plan(), []int{rows[i].Idx}); err != nil {
+		t.Fatal(err)
+	}
+	r.gateway.answer(`{"proofs":[{"proof":"group_open","judgment":"cannot_pass","blocker":"broken_test","reason":"The test reads /group, which no card serves.","recommendation":"Read /groups/7."}]}`)
+	r.pass()
+	events := r.judgedEvents(t)
+	if len(events) != 2 {
+		t.Fatalf("proofs_judged = %d events, want the first store's and the later one's", len(events))
+	}
+	var got []string
+	for _, e := range events {
+		got = append(got, detailJSON(e))
+	}
+	slices.Sort(got)
+	want := []string{
+		`{"climbs":[],"judged":[{"blocker":"","judgment":"can_pass","proof":"size_bound"},{"blocker":"","judgment":"can_pass","proof":"door"}],"revision":1}`,
+		`{"climbs":[],"judged":[{"blocker":"broken_test","judgment":"cannot_pass","proof":"group_open"}],"revision":1}`,
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("proofs_judged = %q, want %q", got, want)
+	}
+}

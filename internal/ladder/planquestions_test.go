@@ -263,7 +263,7 @@ func TestAPlanQuestionsWakeListsEveryOpenQuestionOfItsRevision(t *testing.T) {
 		"It climbs to its own wake once this turn ends, where `hand_up` hands it up.\n" +
 		"Question 4: Confirmation of revision 2\n" +
 		"You may confirm this plan with the answer tool (revision 2, question 4, decision confirm), or request changes (decision revise, with your words). " +
-		"Requesting changes sends the plan back to the planner with your words, for its spec, its criteria and its cards.\n"
+		"Requesting changes sends the plan back to the planner with your words.\n"
 	if !strings.HasSuffix(got, want) {
 		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
 	}

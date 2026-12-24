@@ -27,8 +27,8 @@ func TestTheProversFilingIsStoredInItsSessionAndRunsAtMainAfterIt(t *testing.T) 
 	r.filingSeed()
 	r.cardOf("c-base-"+r.task, "base", "done")
 	s := r.filingSession()
-	if got := r.file(filingValid()); !reflect.DeepEqual(got, factoryd.ProofsFiled{Filing: 1}) {
-		t.Fatalf("filing = %+v, want it stored", got)
+	if got, want := r.file(filingValid()), (factoryd.ProofsFiled{Filing: 1, Filed: []string{"size_bound", "door", "reads_calm", "pages_ok", "key_log"}}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("filing = %+v, want %+v", got, want)
 	}
 	if pods := r.cluster.created(); len(pods) != 1 {
 		t.Fatalf("pods while the session lives = %v, want the session's alone", pods)
@@ -45,8 +45,9 @@ func TestTheProversFilingIsStoredInItsSessionAndRunsAtMainAfterIt(t *testing.T) 
 	if err := s.val.Get(&res); err != nil || res != (activityio.ReportResult{Filed: true}) {
 		t.Fatalf("the session's result = %+v, %v, want Filed", res, err)
 	}
-	if guide := r.podEnv(s.pod)["REPORT_GUIDE"]; !strings.Contains(guide, "- size_bound (test): ") || strings.Contains(guide, "You are the prover") ||
-		!strings.Contains(guide, "The foundation card") || strings.Contains(guide, "did not fit") {
+	if guide := r.podEnv(s.pod)["REPORT_GUIDE"]; !strings.HasPrefix(guide, "The plan's store holds none of its 5 proofs yet: each is owed and listed below.\n\n") ||
+		!strings.Contains(guide, "- size_bound (test): ") || strings.Contains(guide, "You are the prover") ||
+		!strings.Contains(guide, "The foundation card") || strings.Contains(guide, "kinds do not allow") {
 		t.Fatalf("REPORT_GUIDE = %q", guide)
 	}
 	for _, step := range []string{"session_start", "session_end"} {
@@ -54,7 +55,7 @@ func TestTheProversFilingIsStoredInItsSessionAndRunsAtMainAfterIt(t *testing.T) 
 			t.Errorf("%s role = %v, want prover", step, role)
 		}
 	}
-	const summary = "filed 5 proofs, filing 1"
+	const summary = "filed 5 proofs for the run at main, 0 of the plan's 5 proofs stored"
 	if tk, _, _ := r.pg.Task(ctx, r.prover()); tk.AgentSummary != summary {
 		t.Fatalf("AgentSummary = %q, want %q", tk.AgentSummary, summary)
 	}
@@ -91,9 +92,11 @@ func TestTheProversFilingIsStoredInItsSessionAndRunsAtMainAfterIt(t *testing.T) 
 	}
 }
 
-// A run at main that does not fit starts the prover's next session with
-// its findings at the head of its guide, the run's number and its tests:
-// the clone gets each filed test back at its path.
+// A run at main that does not fit every test stores those that fit and
+// starts the prover's next session from the store: its guide opens with
+// what the store holds, then each test sent back with its finding and its
+// run's number, and lists only the proofs still owed; the clone gets each
+// test sent back at its path, and no stored one.
 func TestARunThatDoesNotFitStartsTheNextSessionWithItsFindingsAndItsTests(t *testing.T) {
 	r, _ := newProverRig(t)
 	r.filingSeed()
@@ -105,12 +108,13 @@ func TestARunThatDoesNotFitStartsTheNextSessionWithItsFindingsAndItsTests(t *tes
 	}
 	s := r.filingSession()
 	defer s.end()
-	head := "Run 1 of 3 of your filing at main abcdef0 gave results their kinds do not allow:\n- " + strings.Join(brokenFindings, "\n- ") + "\n" +
-		"Your filed tests are back in your clone at their paths: proofs/size_bound/size_bound_test.go, proofs/door/door_test.go, " +
-		"proofs/reads_calm/reads_calm_test.go, proofs/pages_ok/pages_ok_test.go and proofs/key_log/key_log_test.go. " +
-		"Correct each test a finding names, then file the whole set again.\n\n"
-	if guide := r.podEnv(s.pod)["REPORT_GUIDE"]; !strings.HasPrefix(guide, head) || !strings.Contains(guide, "- size_bound (test): ") {
-		t.Fatalf("REPORT_GUIDE = %q, want it to open with\n%s", guide, head)
+	head := "The plan's store holds 2 of its 5 proofs: size_bound and pages_ok. It owes the 3 listed below.\n\n" +
+		"These filed tests ran at main abcdef0 with results their kinds do not allow:\n- Run 1 of 3. " + strings.Join(brokenFindings, "\n- Run 1 of 3. ") + "\n" +
+		"These tests are back in your clone at their paths: proofs/door/door_test.go, proofs/reads_calm/reads_calm_test.go and proofs/key_log/key_log_test.go. " +
+		"Correct each test a finding names, then file it again.\n\n"
+	guide := r.podEnv(s.pod)["REPORT_GUIDE"]
+	if !strings.HasPrefix(guide, head) || !strings.Contains(guide, "- door (test): ") || strings.Contains(guide, "- size_bound (test): ") || strings.Contains(guide, "- pages_ok (human): ") {
+		t.Fatalf("REPORT_GUIDE = %q, want it to open with\n%s\nand list door and no stored proof", guide, head)
 	}
 	if findings := r.step(r.prover(), "session_start")["findings"]; findings != nil {
 		t.Errorf("session_start findings = %v, want none: the timeline names no hold-out's test", findings)
@@ -124,8 +128,8 @@ func TestARunThatDoesNotFitStartsTheNextSessionWithItsFindingsAndItsTests(t *tes
 	r.worker.mu.Lock()
 	err := json.Unmarshal([]byte(r.worker.briefs[0]), &push)
 	r.worker.mu.Unlock()
-	if err != nil || len(push.Proofs) != 5 || push.Proofs[4] != (harness.ProofFile{Path: "proofs/key_log/key_log_test.go", Content: "package key_log"}) {
-		t.Fatalf("the brief's proofs = %+v, %v, want the five filed tests with their code", push.Proofs, err)
+	if err != nil || len(push.Proofs) != 3 || push.Proofs[0].Path != "proofs/door/door_test.go" || push.Proofs[2] != (harness.ProofFile{Path: "proofs/key_log/key_log_test.go", Content: "package key_log"}) {
+		t.Fatalf("the brief's proofs = %+v, %v, want the three tests sent back with their code", push.Proofs, err)
 	}
 }
 

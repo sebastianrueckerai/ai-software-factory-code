@@ -237,15 +237,6 @@ func (s *Store) TaskByPR(ctx context.Context, repository string, pr int64) (kern
 	return cards[0], true, nil
 }
 
-// ReachedReview reads changeStatus's record: a task_status event that
-// says in-review.
-func (s *Store) ReachedReview(ctx context.Context, id string) (bool, error) {
-	var ok bool
-	err := s.DB().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE task_id = $1 AND kind = $2 AND detail->>'status' = 'in-review')`,
-		id, kernel.EventTaskStatus).Scan(&ok)
-	return ok, err
-}
-
 func (s *Store) DeleteProjectRelease(ctx context.Context, repository string) (int64, error) {
 	res, err := s.DB().ExecContext(ctx, `DELETE FROM releases WHERE repository = $1`, repository)
 	if err != nil {

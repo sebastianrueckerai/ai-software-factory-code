@@ -443,6 +443,7 @@ func (s *Server) Routes(version string) http.Handler {
 	mux.Handle("POST /v1/chat/completions", http.HandlerFunc(s.handleChat))
 	mux.Handle("GET /v1/window/{alias}", http.HandlerFunc(s.handleWindow))
 	mux.Handle("GET /worker/brief", http.HandlerFunc(s.handleWorkerBrief))
+	mux.Handle("GET /worker/hand-in", http.HandlerFunc(s.handleWorkerHandIn))
 	mux.Handle("POST /worker/session-brief", http.HandlerFunc(s.handleWorkerSessionBrief))
 	mux.Handle("POST /v1/tools/{tool}", http.HandlerFunc(s.handleChatTool))
 	mux.Handle("POST /v1/hold/clear", http.HandlerFunc(s.handleHoldClear))
@@ -690,14 +691,26 @@ func (s *Server) handleWindow(w http.ResponseWriter, r *http.Request) {
 // factoryd: the brief of the task its ServiceAccount token names, and no
 // other. factoryd's own bearer reads none.
 func (s *Server) handleWorkerBrief(w http.ResponseWriter, r *http.Request) {
+	s.workerText(w, r, "the card's brief", s.opts.Briefs.Brief)
+}
+
+// handleWorkerHandIn answers a session's worker factoryd's refusal of its
+// hand-in, "" for none: of the task its ServiceAccount token names.
+func (s *Server) handleWorkerHandIn(w http.ResponseWriter, r *http.Request) {
+	s.workerText(w, r, "the hand-in", s.opts.Briefs.HandIn)
+}
+
+// workerText answers a session's worker read's {"text"} for the task its
+// ServiceAccount token names, and no other.
+func (s *Server) workerText(w http.ResponseWriter, r *http.Request, what string, read func(ctx context.Context, taskID string) (string, error)) {
 	id, err := s.opts.Auth.Authenticate(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return
 	}
-	text, err := s.opts.Briefs.Brief(r.Context(), id.TaskID)
+	text, err := read(r.Context(), id.TaskID)
 	if err != nil {
-		http.Error(w, "the card's brief of "+id.TaskID+": "+err.Error(), factorydStatus(err))
+		http.Error(w, what+" of "+id.TaskID+": "+err.Error(), factorydStatus(err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

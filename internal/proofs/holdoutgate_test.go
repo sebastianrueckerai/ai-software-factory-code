@@ -27,7 +27,7 @@ func blindRig(t *testing.T, holdouts ...string) (*rig, string) {
 	t.Helper()
 	r := newRig(t, false)
 	rows := []gateresults.PlanProof{{Idx: 1, Round: 1, ID: "green_login", Origin: gateresults.ProofOriginCriterion, Criterion: "green_login", State: gateresults.ProofStored,
-		Suite: "proofs/green_login", Name: "TestLogin", Path: "proofs/green_login/green_login_test.go", Code: "package green_login"}}
+		Claim: "a login answers 200", Inputs: "POST /login", Expected: "200", Suite: "proofs/green_login", Name: "TestLogin", Path: "proofs/green_login/green_login_test.go", Code: "package green_login"}}
 	for i, id := range holdouts {
 		rows = append(rows, gateresults.PlanProof{Idx: 2 + i, Round: 1, ID: id, Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofStored,
 			Suite: "proofs/" + id, Name: "Test" + id, Path: "proofs/" + id + "/" + id + "_test.go", Code: "package " + id})
