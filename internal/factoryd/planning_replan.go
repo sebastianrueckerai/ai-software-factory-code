@@ -241,27 +241,31 @@ func (r *planning) ReplanChild(ctx context.Context, childID, work string) (plans
 	if err != nil {
 		return plans.ReplanChildResult{}, err
 	}
-	trigger, refused, err := r.gateSpared(ctx, k, p)
-	switch {
-	case err != nil:
-		return plans.ReplanChildResult{}, err
-	case refused != "":
-		return plans.ReplanChildResult{Refused: refused}, nil
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
+	if err != nil {
+		return plans.ReplanChildResult{}, fmt.Errorf("the timeline of %s: %w", p.ID, err)
 	}
-	var step plans.ReplanStep
-	pending := false
-	if replannable || trigger {
-		tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
-		if err != nil {
-			return plans.ReplanChildResult{}, fmt.Errorf("the timeline of %s: %w", p.ID, err)
-		}
-		if step, pending, err = pendingIn(tl, p.ID); err != nil {
+	step, pending, err := pendingIn(tl, p.ID)
+	if err != nil {
+		return plans.ReplanChildResult{}, err
+	}
+	if replannable && revertWaits(tl, step, pending) {
+		return plans.ReplanChildResult{Refused: fmt.Sprintf("Plan #%d's merged cards are coming off main, so this card's work cannot go back to its planner until the revert ends: %s",
+			p.IssueNumber, goOnWith(k))}, nil
+	}
+	// the replan whose step names this card a stop reopened the plan and
+	// asked this session to stop: its stop is decided there, and the plan
+	// waits for it
+	trigger := false
+	if !pending || !slices.Contains(step.Stops, k.ID) {
+		spared, refused, err := r.gateSpared(ctx, k, p)
+		switch {
+		case err != nil:
 			return plans.ReplanChildResult{}, err
+		case refused != "":
+			return plans.ReplanChildResult{Refused: refused}, nil
 		}
-		if replannable && revertWaits(tl, step, pending) {
-			return plans.ReplanChildResult{Refused: fmt.Sprintf("Plan #%d's merged cards are coming off main, so this card's work cannot go back to its planner until the revert ends: %s",
-				p.IssueNumber, goOnWith(k))}, nil
-		}
+		trigger = spared
 	}
 	if trigger && (!pending || newestRev <= step.Revision) {
 		// the gate-trigger guard: a card whose open pull request is the
@@ -269,15 +273,20 @@ func (r *planning) ReplanChild(ctx context.Context, childID, work string) (plans
 		// completes with a filed revision naming the change. Until then
 		// the replan is refused and the card is left alive, held for a
 		// person or its merge press; the step is written so a replannable
-		// plan files that revision
-		if replannable {
-			if !pending {
-				if _, err := r.timeline.AppendUnlessPending(ctx, p.ID, plans.StepReplan, CutReplanDetail(k.ID, work, newestRev), replanClosers...); err != nil {
+		// plan files that revision, and names no stop, so the planner
+		// does not wait for the card it holds
+		if replannable || pending && step.Card == k.ID {
+			if replannable && !pending {
+				detail := CutReplanDetail(k.ID, work, newestRev)
+				delete(detail, "stops")
+				if _, err := r.timeline.AppendUnlessPending(ctx, p.ID, plans.StepReplan, detail, replanClosers...); err != nil {
 					return plans.ReplanChildResult{}, fmt.Errorf("record %s: %w", plans.StepReplan, err)
 				}
 			}
-			if err := r.reopenPlan(ctx, p); err != nil {
-				return plans.ReplanChildResult{}, err
+			if replannable || p.Status == "queued" {
+				if err := r.reopenPlan(ctx, p); err != nil {
+					return plans.ReplanChildResult{}, err
+				}
 			}
 			return plans.ReplanChildResult{Refused: fmt.Sprintf("Plan #%d goes back to its planner for the change this card's cut names, and its next revision files it. %s, so the card is not stopped until the revision files: hold it for a person or let it run to its merge press.",
 				p.IssueNumber, gateTriggerNote(k))}, nil
@@ -343,7 +352,15 @@ func (r *planning) gateChildRefusal(ctx context.Context, k, p kernel.Task, refus
 	if !spared {
 		return refusal, nil
 	}
-	return fmt.Sprintf("%s. %s", refusal, gateTriggerNote(k)), nil
+	return fmt.Sprintf("%s %s.", refusal, textutil.Capitalize(gateTriggerNote(k))), nil
+}
+
+// cutStops tells whether replan step of plan planID is a cut whose card's
+// work goes to the planner: a direct card cut as itself, or a plan's card
+// it stops; the cut of a card held for its plan's criteria-gate trigger
+// stops none.
+func cutStops(step plans.ReplanStep, planID string) bool {
+	return step.Origin == kernel.ReplanCut && (step.Card == planID || slices.Contains(step.Stops, step.Card))
 }
 
 // CutReplanDetail is the replan step a plan child's cut writes on its plan's
@@ -854,10 +871,11 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 		if k.PlanRevision <= 0 || !Stoppable(k) {
 			continue
 		}
-		// the person's ask names a card: their press stays free and stops
-		// it; every other card is stopped by a plan-wide machine stop,
-		// which spares the plan's criteria-gate trigger
-		if ask.Card != k.ID {
+		// a person's ask names a card: their press stays free and stops
+		// it; every other card, and the card a rung below the human names,
+		// is stopped by a machine stop, which spares the plan's
+		// criteria-gate trigger
+		if ask.Card != k.ID || !gateresults.IsPerson(ask.By) {
 			may, err := r.replanStoppable(ctx, k, p, "")
 			if err != nil {
 				return "", err
@@ -1048,14 +1066,18 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 			spared = append(spared, k)
 			continue
 		}
+		// read before the stop, which may close the card and its pull request
+		trigger := false
+		if step.Origin == kernel.ReplanPerson {
+			spared, _, terr := r.gateSpared(ctx, k, p)
+			trigger = terr == nil && spared
+		}
 		stopped, err := r.stopForReplan(ctx, k, p, why)
 		if err != nil {
 			return "", err
 		}
-		if stopped && step.Origin == kernel.ReplanPerson {
-			if trigger, refused, terr := r.gateSpared(ctx, k, p); terr == nil && refused == "" && trigger {
-				named = append(named, k)
-			}
+		if stopped && trigger {
+			named = append(named, k)
 		}
 		acted = acted || stopped
 	}
@@ -1304,7 +1326,7 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 	if st.verdicts, err = r.criteriaVerdicts(ctx, st); err != nil {
 		return replanState{}, err
 	}
-	if pending && step.Origin == kernel.ReplanCut {
+	if pending && cutStops(step, p.ID) {
 		st.cut = step.Card
 		head, err := r.WorkHead(ctx, step.Card)
 		if err != nil {
@@ -1643,7 +1665,7 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, p.IssueNumber, textutil.Capitalize(r.untrusted(p, note))); err != nil {
 		return fmt.Errorf("comment the replan on #%d: %w", p.IssueNumber, err)
 	}
-	if step.Origin == kernel.ReplanCut && i >= 0 {
+	if cutStops(step, p.ID) && i >= 0 {
 		cut := cards[i]
 		session, spent, err := r.cutAt(ctx, p, cut)
 		if err != nil {
@@ -1861,7 +1883,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 			}
 		case k.ID == p.ID:
 			state = work
-		case k.ID == step.Card || slices.Contains(step.Stops, k.ID):
+		case slices.Contains(step.Stops, k.ID):
 			state = "stopped for this replan, " + work
 		case kernel.Final(k.Status):
 			state = "ended " + k.Status + ", " + work
