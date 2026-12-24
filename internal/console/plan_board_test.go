@@ -544,3 +544,24 @@ func TestAStageTheRevisionDroppedPlansNoTurn(t *testing.T) {
 		t.Errorf("the plan's card names a stage in planning:\n%s", face)
 	}
 }
+
+// A prover that waits for a place is a step of its plan, never a card, so
+// its end stands on the plan's opened card: Close of the proof writing,
+// posted to the prover's own task, beside the plan's own Close.
+func TestAQueuedProversCloseStandsOnItsPlansDrawer(t *testing.T) {
+	r := newRig(t)
+	r.cards(t,
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-sp", Kind: "agent", Status: "in-review", Track: policy.TrackPlan, Repository: "sf/code", IssueNumber: 30, Objective: "A whiteboard"}},
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-sp-prove", Kind: "agent", Status: "queued", Track: policy.TrackDirect, Source: kernel.SourceProver, Parent: "t-sp", Repository: "sf/code", Objective: "Write the proofs"}})
+	ck, sess := r.loggedIn(t)
+	body := drawer(t, r, ck, "t-sp", "overview")
+	for _, want := range []string{"End the proof writing", `/tasks/t-sp-prove/resolve`, `/tasks/t-sp/resolve`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the plan's drawer lacks %q", want)
+		}
+	}
+	rec := r.do(post("/tasks/t-sp-prove/resolve", url.Values{"action": {"close/prover"}, "csrf": {sess.csrf}}), ck)
+	if rec.Code != http.StatusSeeOther || !slices.Equal(r.closed, []string{"t-sp-prove by sebastian"}) {
+		t.Errorf("pressing it = %d, closed %v; want a redirect and the prover closed as the human", rec.Code, r.closed)
+	}
+}

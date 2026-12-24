@@ -181,12 +181,12 @@ func TestABlindProofThatDoesNotBuildAtTheGatesHeadOpens(t *testing.T) {
 	}
 }
 
-// A row the run at main flagged before its result became a fact reads by
-// its judgment alone: flagged and judged can make it pass, or not judged,
-// it runs blind; judged a broken test, it opens with no try.
-func TestARowFlaggedBeforeReadsByItsJudgment(t *testing.T) {
+// A row with no result at main reads by its judgment alone: judged can
+// make it pass, or not judged, it runs blind; judged a broken test, it
+// opens with no try.
+func TestARowWithNoResultReadsByItsJudgment(t *testing.T) {
 	r := newGateRig(t, gateRigCriteria(testCriterion("size_bound"), testCriterion("door")), storedCriterion(1, "size_bound"), storedCriterion(2, "door"))
-	if _, err := r.pg.DB().Exec(`UPDATE plan_proofs SET flag = 'unrunnable', result = 'missing' WHERE task_id = $1`, gateRigPlan); err != nil {
+	if _, err := r.pg.DB().Exec(`UPDATE plan_proofs SET result = 'missing' WHERE task_id = $1`, gateRigPlan); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.pg.JudgePlanProofs(t.Context(), gateRigPlan, []gateresults.PlanProof{{Idx: 2, Judgment: gateresults.JudgmentCannotPass, Blocker: gateresults.BlockerBrokenTest,

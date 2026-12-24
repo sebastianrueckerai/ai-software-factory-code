@@ -126,8 +126,8 @@ func TestTheJudgmentOfATestThatPassedAtMainSaysWhatItAsserts(t *testing.T) {
 
 // A row judged before the judgment asked what a test that passed at main
 // asserts, as plan t-f9976ced3ded's holdout-1 (passed at main, judged
-// can_pass, its old flag unrunnable), is unjudged by that question alone:
-// the pass judges it again, the old flag unread, and stores the answer.
+// can_pass), is unjudged by that question alone: the pass judges it again
+// and stores the answer.
 func TestARowJudgedBeforeTheQuestionOfWhatItAssertsIsJudgedAgain(t *testing.T) {
 	ctx := context.Background()
 	old := holdout(1, "parse_empty_text", "Empty board text is refused")
@@ -137,9 +137,6 @@ func TestARowJudgedBeforeTheQuestionOfWhatItAssertsIsJudgedAgain(t *testing.T) {
 	r := judgedRig(t, "running", nil, old, missing)
 	if err := r.pg.JudgePlanProofs(ctx, r.plan(), []gateresults.PlanProof{{Idx: 1, Judgment: "can_pass", JudgmentReason: "the parser card built it"},
 		{Idx: 2, Judgment: "can_pass", JudgmentReason: "the log card adds it"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE plan_proofs SET flag = 'unrunnable' WHERE task_id = $1 AND idx = 1`, r.plan()); err != nil {
 		t.Fatal(err)
 	}
 	r.gateway.answer(`{"proofs":[{"proof":"holdout-1","judgment":"can_pass","reason":"It fails when Parse accepts empty text.","asserts":"claim"}]}`)

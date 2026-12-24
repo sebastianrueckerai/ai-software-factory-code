@@ -320,12 +320,12 @@ the card's findings-repeated cases). A plain
    asks a human when a session files nothing, and a close, a plan's close
    or the policy's end of the prover class ends the wait at the next wake;
    a closed card's case ends as every case of an ended card does. Once
-   no prover will store them (a human closed the prover, its foundation
+   no prover will store them (a human closed the prover, which the plan's opened card offers while the prover waits for a place, its foundation
    card ended other than done, or the policy runs none), the gate runs
    every standing proof, holds each owed criterion unmet and each owed
    extra promise with no run, and each is a line for the human at the
    approval that says why ("Criterion x has no stored proof: the plan's
-   prover t-1 ended closed without it.").
+   prover t-1 ended closed without it; sending the plan back to the planner runs a prover again.").
    With nothing owed it runs every standing proof, whatever the prover
    does.
    The rows land in `criteria_verdicts` on the plan's integration card,

@@ -1023,7 +1023,7 @@ func (r *gates) owedPending(ctx context.Context, t kernel.Task, rows []gateresul
 		if err != nil || again {
 			return proofsNotStored(prover.ID, owed, wanted), "", err
 		}
-		return "", "the plan's prover " + prover.ID + " ended " + prover.Status + " without it", nil
+		return "", "the plan's prover " + prover.ID + " ended " + prover.Status + " without it; sending the plan back to the planner runs a prover again", nil
 	case ok:
 		return proofsNotStored(prover.ID, owed, wanted), "", nil
 	}
