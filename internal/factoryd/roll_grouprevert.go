@@ -463,9 +463,16 @@ func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause cases.Qu
 		}
 		// no revision files while the replan waits for the revert, so a card
 		// of a newer one started after an earlier run of this end; a card cut
-		// into a successor stops as the successor
+		// into a successor stops as the successor. A card the replan did not
+		// name stops as replanPlan stops it: the plan's criteria-gate
+		// trigger is spared
 		for _, k := range cards {
-			if k.PlanRevision > 0 && k.PlanRevision <= replan.Revision && Stoppable(k) && !slices.Contains(replan.Stops, k.ID) {
+			if k.PlanRevision <= 0 || k.PlanRevision > replan.Revision || slices.Contains(replan.Stops, k.ID) {
+				continue
+			}
+			if may, err := r.replanStoppable(ctx, k, p, ""); err != nil {
+				return err
+			} else if may {
 				replan.Stops = append(replan.Stops, k.ID)
 			}
 		}

@@ -450,9 +450,9 @@ func openedFinding(o openedProof, head string) string {
 		gateresults.ProofNoArtifact: "its blind proof wrote no artifact " + o.run.stored.Artifact + " at " + at,
 		proofBroken:                 o.run.noTry() + ", so it had no blind try",
 	}[o.outcome]
-	fix := "fix the implementation, or the test where it is wrong, or raise the question on the card when the criterion cannot hold.\n"
+	fix := " and make it pass: fix the implementation, or the test where it is wrong, or raise the question on the card when the criterion cannot hold.\n"
 	if o.outcome == proofBroken {
-		fix = "the test is what to fix first: make it fail on code that breaks its claim, then make the implementation pass it, " +
+		fix = ". The test is what to fix first: make it fail on code that breaks its claim, then make the implementation pass it, " +
 			"or raise the question on the card when the criterion cannot hold.\n"
 		if pp := o.run.stored; pp.JudgmentReason != "" {
 			fix += "The review model found: " + textutil.Sentence(pp.JudgmentReason) + "\n"
@@ -461,7 +461,7 @@ func openedFinding(o openedProof, head string) string {
 			}
 		}
 	}
-	s := o.run.label() + ": " + why + ". It is open now. Commit the test below at " + o.run.stored.Path + " and make it pass: " + fix +
+	s := o.run.label() + ": " + why + ". It is open now. Commit the test below at " + o.run.stored.Path + fix +
 		o.text + "\n" + o.run.name + " in " + o.run.suite + ":\n" + gateresults.Fenced(o.run.stored.Code)
 	if o.output != "" {
 		s += "\nIts output:\n" + gateresults.Fenced(o.output)

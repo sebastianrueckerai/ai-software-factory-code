@@ -33,9 +33,9 @@ type Dropped struct {
 }
 
 // IsPerson tells whether by is a person: the factory's own decisions
-// (factoryd, the check-in, the project agent, the merge bot) and the merge
-// rule's (the gate's, the chat's, the auto approver's) are facts of the
-// gates, not decisions.
+// (factoryd, the check-in, the architect, the project agent, the merge
+// bot) and the merge rule's (the gate's, the chat's, the auto approver's)
+// are facts of the gates, not decisions.
 func IsPerson(by string) bool {
-	return by != "" && by != kernel.FactoryDecider && by != kernel.CheckinDecider && by != kernel.AgentDecider && by != AutoApprover && by != kernel.ChatUser && by != MergeUser
+	return by != "" && by != kernel.FactoryDecider && by != kernel.CheckinDecider && by != kernel.ArchitectDecider && by != kernel.AgentDecider && by != AutoApprover && by != kernel.ChatUser && by != MergeUser
 }
