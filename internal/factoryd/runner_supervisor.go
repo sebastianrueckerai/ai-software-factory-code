@@ -468,6 +468,9 @@ func (g *CheckinGateway) Call(ctx context.Context, taskID, alias string, in Chec
 	if in.ToolChoice != nil {
 		body["tool_choice"] = in.ToolChoice
 	}
+	if in.Low {
+		body["reasoning_effort"] = thinkingLow
+	}
 	m := OperatorModel{GatewayURL: g.URL, Token: g.Token, HTTP: g.HTTP}
 	out, err := m.callRaw(ctx, cmp.Or(g.Purpose, policy.PurposeCheckin), taskID, "", body, func(string) {}, nil)
 	if err != nil {

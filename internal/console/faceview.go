@@ -492,9 +492,10 @@ func (c *Console) stateOf(ctx context.Context, v *boardView, f *faceView, k card
 }
 
 // waitsOf is why card k does not go on, in words, each card it waits for
-// a link with its title and state: the cards it depends on, its image,
-// its turn among the queued cards, or the cards ahead of it in the merge
-// queue, and first a human's hold on it; nothing while its helper runs,
+// a link with its title and state: the cards it depends on, or the
+// revision of a replan that stopped one, its image, its turn among the
+// queued cards, or the cards ahead of it in the merge queue, and first a
+// human's hold on it; nothing while its helper runs,
 // whose step its state names.
 func (c *Console) waitsOf(ctx context.Context, v *boardView, k card) template.HTML {
 	var words string
@@ -503,6 +504,8 @@ func (c *Console) waitsOf(ctx context.Context, v *boardView, k card) template.HT
 		// the state names the helper's step, the one thing the card waits on
 	case k.HoldLine != "":
 		words = k.HoldLine
+	case k.Status == "waiting-deps" && strings.HasPrefix(k.QueueReason, plans.RevisionWaitLine):
+		words = k.QueueReason
 	case k.WaitingOn != "":
 		words = "waits for " + k.WaitingOn
 	case k.Waits != "":

@@ -276,7 +276,8 @@ type planning struct {
 	// race it (one factoryd replica)
 	retryLocks sync.Map
 	// Namer names a plan when its first revision files; nil names none.
-	Namer *Namer
+	Namer        *Namer
+	revisionWait revisionWaitLine
 }
 
 type proofs struct{ *runnerBase }
@@ -405,12 +406,17 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	if !ok {
 		return nil, fmt.Errorf("runner: the store %T shows no node wait on a gate's card (SetGateWait)", store)
 	}
+	revisionWait, ok := store.(revisionWaitLine)
+	if !ok {
+		return nil, fmt.Errorf("runner: the store %T shows no revision wait on a card (SetRevisionWait)", store)
+	}
 	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New(),
 		Checkin:   &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
 		Architect: &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token, Purpose: policy.PurposeArchitect}})
 	runner.session.ledger = ledger
 	runner.session.gateWait = gateWait
+	runner.planning.revisionWait = revisionWait
 	return runner, nil
 }
 
@@ -1006,13 +1012,15 @@ func gatewayRefused(h http.Header, body []byte) error {
 }
 
 // CheckinRequest is one call of the check-in's conversation: the system
-// persona, the conversation so far as the user turn, the tools, and
-// tool_choice when the call forces one of them.
+// persona, the conversation so far as the user turn, the tools,
+// tool_choice when the call forces one of them, and Low for low thinking
+// depth.
 type CheckinRequest struct {
 	System     string
 	Input      string
 	Tools      []CheckinTool
 	ToolChoice any
+	Low        bool
 }
 
 // CheckinResponse is the model's answer: its text, or the one tool call it

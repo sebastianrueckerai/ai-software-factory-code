@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -567,4 +568,128 @@ func TestChatAppliedWithUndo(t *testing.T) {
 	stored[0].ReadAt, stored[0].At, stored[0].Ms = time.Time{}, time.Time{}, 0
 	equal(t, "the stored call", stored, []messenger.ChatToolCall{{ID: "call_4", Name: "set_accent",
 		Arguments: `{"task_id":"t-m","accent":"blue"}`, Result: "The accent of #5 is set. The human may undo it."}})
+}
+
+// dependencyAskRig is the writes rig with #23 t-dc, a closed card of plan
+// #30, and #24 t-w, a card its agent delegated, waiting on a human by the
+// ask of its closed dependency t-dc.
+func dependencyAskRig(t *testing.T) (*rig, cases.Case) {
+	t.Helper()
+	return endedDependencyRig(t, "closed", casekinds.CaseDependencyClosed)
+}
+
+// endedDependencyRig is dependencyAskRig with t-dc in status, t-w at the
+// ask of kind.
+func endedDependencyRig(t *testing.T, status string, kind casekinds.CaseKind) (*rig, cases.Case) {
+	t.Helper()
+	r, _ := newWritesRig(t)
+	r.cards(t,
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-dc", Kind: "agent", Status: status, Track: policy.TrackDirect, Process: "spec",
+			Repository: "sf/code", IssueNumber: 23, Objective: "Prove the binary.", Source: kernel.SourcePlan, Parent: "t-pl", PlanKey: "release"}},
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-w", Kind: "agent", Status: "waiting-human", Track: policy.TrackDirect, Process: "spec",
+			Repository: "sf/code", IssueNumber: 24, Objective: "Fix the proof's decode.", Source: kernel.SourceDelegate, Parent: "t-dc"}})
+	if err := r.pg.AddTaskDeps(context.Background(), "t-w", []string{"t-dc"}); err != nil {
+		t.Fatal(err)
+	}
+	r.issueDeps = append(r.issueDeps, "sf/code#24 on #23")
+	k := r.seat(t, cases.Case{TaskID: "t-w", Kind: kind, StateKey: "t-dc", Problem: "A card this one waits for ended. How should this card go on?",
+		Facts: roomyFacts(func(f *cases.CaseFacts) { f.Attempts = 0 })}, true)
+	return r, k
+}
+
+// Make it wait for a card on the closed dependency's ask is taken: the card
+// waits on a human only because of that ask. The card the human names, by
+// its number as the field's hint asks or by its task id, takes the closed
+// one's place, across the delegation's group, in the store and on the
+// issues.
+func TestTheClosedDependencysAskTakesTheCardItOffers(t *testing.T) {
+	for _, value := range []string{"21", "#21", "t-a"} {
+		t.Run(value, func(t *testing.T) {
+			r, k := dependencyAskRig(t)
+			ck, s := r.loggedIn(t)
+			rec := r.do(post("/tasks/t-w/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(k.ID, 10)},
+				"action": {cases.ActSetDependency}, cases.ActSetDependency + ".depends_on": {value}}), ck)
+			if rec.Code != http.StatusSeeOther {
+				t.Fatalf("the press = %d: %s", rec.Code, rec.Body)
+			}
+			deps, err := r.pg.Dependencies(context.Background(), "t-w")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(deps) != 1 || deps[0].TaskID != "t-a" {
+				t.Fatalf("t-w's edges %+v, want t-a's alone", deps)
+			}
+			equal(t, "the issue dependencies", r.issueDeps, []string{"sf/code#24 on #21"})
+			if got, _ := actedOnce(t, r); got.Res.Action != cases.ActSetDependency {
+				t.Fatalf("Act took %+v, want the set", got.Res)
+			}
+		})
+	}
+}
+
+// A value that names no card of the project is refused with what to
+// enter, in words, not a page that was not found.
+func TestTheDependencyFieldRefusesAValueThatNamesNoCard(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{
+		{"66", "This project has no card #66: name the card to wait for by the number the board shows on it."},
+		{"the replacement", `"the replacement" names no card of this project: name the card to wait for by the number the board shows on it, such as #12.`},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			r, k := dependencyAskRig(t)
+			ck, s := r.loggedIn(t)
+			rec := r.do(post("/tasks/t-w/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(k.ID, 10)},
+				"action": {cases.ActSetDependency}, cases.ActSetDependency + ".depends_on": {tc.value}}), ck)
+			if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != tc.want {
+				t.Fatalf("the press = %d %q, want 400 %q", rec.Code, rec.Body, tc.want)
+			}
+			if deps, _ := r.pg.Dependencies(context.Background(), "t-w"); len(deps) != 1 || deps[0].TaskID != "t-dc" {
+				t.Fatalf("t-w's edges %+v, want t-dc's untouched", deps)
+			}
+			if !slices.Equal(r.issueDeps, []string{"sf/code#24 on #23"}) {
+				t.Fatalf("the issue dependencies %q, want #23's untouched", r.issueDeps)
+			}
+		})
+	}
+}
+
+// On a failed dependency's ask, too, the card named takes the failed one's
+// place.
+func TestTheFailedDependencysAskTakesTheCardItNames(t *testing.T) {
+	r, k := endedDependencyRig(t, "failed", casekinds.CaseDependencyFailed)
+	ck, s := r.loggedIn(t)
+	rec := r.do(post("/tasks/t-w/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(k.ID, 10)},
+		"action": {cases.ActSetDependency}, cases.ActSetDependency + ".depends_on": {"#21"}}), ck)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("the press = %d: %s", rec.Code, rec.Body)
+	}
+	if deps, _ := r.pg.Dependencies(context.Background(), "t-w"); len(deps) != 1 || deps[0].TaskID != "t-a" {
+		t.Fatalf("t-w's edges %+v, want t-a's alone", deps)
+	}
+	equal(t, "the issue dependencies", r.issueDeps, []string{"sf/code#24 on #21"})
+}
+
+// A card that waits for the revision of a replan that stopped its
+// dependency says so on its face, the plan's ask with it, in place of the
+// closed card's number.
+func TestACardThatWaitsForARevisionSaysSo(t *testing.T) {
+	r, _ := newWritesRig(t)
+	r.cards(t,
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-dc", Kind: "agent", Status: "closed", Track: policy.TrackDirect, Process: "spec",
+			Repository: "sf/code", IssueNumber: 23, Objective: "Prove the binary.", Source: kernel.SourcePlan, Parent: "t-pl", PlanKey: "release"}},
+		cardfaces.BoardTask{Task: kernel.Task{ID: "t-w", Kind: "agent", Status: "waiting-deps", Track: policy.TrackDirect, Process: "spec",
+			Repository: "sf/code", IssueNumber: 24, Objective: "Fix the proof's decode.", Source: kernel.SourceDelegate, Parent: "t-dc"}})
+	if err := r.pg.AddTaskDeps(context.Background(), "t-w", []string{"t-dc"}); err != nil {
+		t.Fatal(err)
+	}
+	line := "waits for the revision of plan #30 that replaces #23, and plan #30 waits on a human's answer to its ask"
+	if err := r.pg.SetRevisionWait(context.Background(), "t-w", line); err != nil {
+		t.Fatal(err)
+	}
+	ck, _ := r.loggedIn(t)
+	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
+	for _, want := range []string{"waits for the revision of plan ", " that replaces ", "waits on a human&#39;s answer to its ask"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the board lacks %q", want)
+		}
+	}
 }

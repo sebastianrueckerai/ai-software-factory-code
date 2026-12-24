@@ -183,6 +183,8 @@ type turn struct {
 	ending   bool
 	endWhy   string
 	trace    []string
+	// low makes the turn's calls think at low depth, once one was cut
+	low bool
 	// task is the chat task whose account the turn's model calls and
 	// looks bill.
 	task string
@@ -1421,10 +1423,13 @@ func (t *turn) run(id, notice string) {
 		for tries := 1; ; tries++ {
 			out = &unstamper{send: func(s string) { t.send("text", map[string]string{"text": s}) }}
 			if t.ending {
-				answer, err = t.c.cfg.Operator.StreamTool(sctx, id, t.model(), t.threadRef(), msgs, defs, out.write, think)
+				answer, err = t.c.cfg.Operator.StreamTool(sctx, id, t.model(), t.threadRef(), msgs, defs, t.low, out.write, think)
 			} else {
-				answer, err = t.c.cfg.Operator.Stream(sctx, id, t.model(), t.threadRef(), msgs, defs, out.write, think)
+				answer, err = t.c.cfg.Operator.Stream(sctx, id, t.model(), t.threadRef(), msgs, defs, t.low, out.write, think)
 			}
+			// a call cut at its limit or its own timeout thought it away:
+			// the turn's later calls think at low depth
+			t.low = t.low || answer.Cut || factoryd.CutByTimeout(err)
 			if err == nil || sctx.Err() != nil || !providerDown(err) || tries == providerTries {
 				break
 			}

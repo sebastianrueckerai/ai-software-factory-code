@@ -332,7 +332,11 @@ resources page, a period that recurs and no instant.
   checks, run a stopped checks wait again (no agent time), give it more
   room,
   file a successor, retry or replan a failed dependency, close it, or note
-  a step while the card waits (“Not now”). “Give more room” (`extend`) answers a cap, a stop on money, or
+  a step while the card waits (“Not now”). An answer on an ask that
+  ended before its action ran is refused with 409. An action that ran,
+  such as a replan whose stopped card withdraws the ask it answered,
+  answers as done: what ran, then how the ask ended. The ended ask keeps
+  a step and the card a `question_answered` row of who answered what. “Give more room” (`extend`) answers a cap, a stop on money, or
   the owner exits of a gate stop and of findings that repeat, never a
   question. It takes `sessions`, 1 to 5, and `money`, true when left out.
   One session's worth is the agent time and the money one session of the
@@ -481,7 +485,9 @@ resources page, a period that recurs and no instant.
   each tool result the turn read (400 characters each, the first 24 KiB),
   not the turn's own context; it offers `answer` and `hand_up`
   alone, with `tool_choice` required, and any other call is refused with
-  the case it ends. A case that call leaves open, cut, failed or ended by
+  the case it ends. Once a call of a turn is cut at its output limit, or
+  by its own timeout while it streamed, every later call of the turn asks
+  `reasoning_effort` low. A case that call leaves open, cut, failed or ended by
   no call, goes to the human at once, its card reading "The factory agent
   did not answer:" with why the turn ended and how its last call went;
   no row asks a human of a wake to send a message. A case's wake on a
@@ -938,8 +944,14 @@ resources page, a period that recurs and no instant.
   spend limit. It holds them as the guard a press posts. A Do it after the
   room moved is refused with the new figures. `set_dependency` adds or
   removes a dependency of a card that has not started, in the store and on
-  the issues as the bot. An added
-  dependency joins two cards of one plan; a card of no plan is a group of
+  the issues as the bot: a card queued or in `waiting-deps`, or one that
+  waits on a human by the ask of a dependency that ended closed or failed.
+  On that ask an added dependency takes the ended one's place, whose edge
+  goes too. The field names the card by its number (`12` or `#12`), a
+  console link or a task id; a value that names no card of the project is
+  refused with what to enter. An added
+  dependency joins two cards of one plan, or, in an ended one's place, the
+  plan of that one; a card of no plan is a group of
   one, and the refusal of an edge across two names the fitting action: a
   hold with the other card as its release card. `hold_card` holds a
   queued or running card, with a reason and an optional release card of any

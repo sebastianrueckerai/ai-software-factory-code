@@ -803,8 +803,10 @@ func TestAPlanQuestionsWakeAtItsTimeEndsTheCaseInItsLastCall(t *testing.T) {
 
 // The measured turn of 2026-12-23 on whiteboard3: a call cut at its output
 // limit before it wrote anything gets the case's last call instead of a row
-// that asks a human to send a message, and when that call is cut too the
-// case goes to a human at once, with why.
+// that asks a human to send a message, at low thinking depth, as case
+// 16831's turn of 2026-12-24 thought its last call's whole limit away at
+// big's own depth. When that call is cut too the case goes to a human at
+// once, with why.
 func TestAPlanQuestionsWakeCutAtItsOutputLimitHandsTheCaseUp(t *testing.T) {
 	r, g, conv, ids := planWakeRig(t, measuredQuestions()...)
 	var handed []string
@@ -821,6 +823,7 @@ func TestAPlanQuestionsWakeCutAtItsOutputLimitHandsTheCaseUp(t *testing.T) {
 		t.Fatalf("%d model calls, want 3", len(calls))
 	}
 	equal(t, "the last call's tools", toolNames(calls[2]), []string{"answer", "hand_up"})
+	equal(t, "the calls' thinking depth", []any{calls[0]["reasoning_effort"], calls[1]["reasoning_effort"], calls[2]["reasoning_effort"]}, []any{nil, nil, "low"})
 	if content := lastCallContent(t, calls[2]); !strings.Contains(content, "\nThis turn ends here, as a call was cut at its output limit of 16384 tokens before it wrote anything: this is its last call.\n") {
 		t.Fatalf("the last call reads %q; want why the turn ends", content)
 	}

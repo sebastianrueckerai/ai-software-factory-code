@@ -632,6 +632,11 @@ const (
 	// refutation code read goes to a human once, on the findings-repeated
 	// ask (dispute). A run from before sends it back to the agent.
 	versionFindingDisputes workflow.Version = 1
+	// versionDepAnswerWaits (change id "dependency-answer-waits", read where
+	// a dependency's ask takes an answer that sets or removes a
+	// dependency): the card goes back in its wait on its edges as that
+	// answer left them. A run from before starts the card on that answer.
+	versionDepAnswerWaits workflow.Version = 1
 )
 
 type taskRun struct {

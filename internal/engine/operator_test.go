@@ -75,7 +75,7 @@ func TestOperatorStreamsTextAndParallelToolCalls(t *testing.T) {
 		{Role: "assistant", ToolCalls: []factoryd.OperatorCall{{ID: "call_0", Name: "costs", Arguments: "{}"}}},
 		{Role: "tool", ToolCallID: "call_0", Content: "EUR 1.20"},
 		{Role: "user", Content: "what is open?"},
-	}, []factoryd.OperatorTool{{Name: "board", Description: "the board", Parameters: map[string]any{"type": "object"}}},
+	}, []factoryd.OperatorTool{{Name: "board", Description: "the board", Parameters: map[string]any{"type": "object"}}}, false,
 		func(s string) { pieces = append(pieces, s) }, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ func TestOperatorMarksACutAnswer(t *testing.T) {
 				`{"choices":[{"index":0,"delta":{},"finish_reason":"` + tc.finish + `"}]}`,
 				`[DONE]`,
 			}}
-			answer, err := g.start(t).Stream(t.Context(), "t-chat", "operator", "", []factoryd.OperatorMessage{{Role: "user", Content: "what is open?"}}, nil, func(string) {}, nil)
+			answer, err := g.start(t).Stream(t.Context(), "t-chat", "operator", "", []factoryd.OperatorMessage{{Role: "user", Content: "what is open?"}}, nil, false, func(string) {}, nil)
 			if err != nil || !reflect.DeepEqual(answer, tc.want) {
 				t.Fatalf("answer = %+v, %v; want %+v", answer, err, tc.want)
 			}
@@ -139,7 +139,7 @@ func TestOperatorStreamFailures(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := tc.g.start(t)
-			_, err := m.Stream(t.Context(), "t-chat-x-2026-10", "operator", "", nil, nil, func(string) {}, nil)
+			_, err := m.Stream(t.Context(), "t-chat-x-2026-10", "operator", "", nil, nil, false, func(string) {}, nil)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
@@ -169,7 +169,7 @@ func TestCostSinkAddsOnlyAKnownCost(t *testing.T) {
 	m := &factoryd.OperatorModel{GatewayURL: srv.URL, Token: "t"}
 	ctx, sink := factoryd.WithCostSink(context.Background())
 	for range bodies {
-		if _, err := m.Stream(ctx, "t", "big", "th", nil, nil, func(string) {}, nil); err != nil {
+		if _, err := m.Stream(ctx, "t", "big", "th", nil, nil, false, func(string) {}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

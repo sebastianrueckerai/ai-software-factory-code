@@ -101,15 +101,38 @@ func (e *StatusError) Error() string {
 // *policy.Refusal in the chain; any other status, an unreadable chunk or
 // a stream that ends before its [DONE] is an error.
 // The call names the chat thread it serves, which its audit row keeps.
-func (m *OperatorModel) Stream(ctx context.Context, taskID, alias, thread string, messages []OperatorMessage, tools []OperatorTool, text, think func(string)) (OperatorMessage, error) {
-	return m.stream(ctx, policy.PurposeOperator, OperatorTokens, taskID, alias, thread, messages, tools, text, think)
+// low asks low thinking depth, as a call after one cut at its output
+// limit or its timeout does: big's thinking counts toward the limit.
+func (m *OperatorModel) Stream(ctx context.Context, taskID, alias, thread string, messages []OperatorMessage, tools []OperatorTool, low bool, text, think func(string)) (OperatorMessage, error) {
+	return m.call(ctx, policy.PurposeOperator, taskID, thread, operatorBody(alias, messages, tools, low), text, think)
 }
 
 // StreamTool is Stream whose answer must call one of tools (tool_choice
 // required).
-func (m *OperatorModel) StreamTool(ctx context.Context, taskID, alias, thread string, messages []OperatorMessage, tools []OperatorTool, text, think func(string)) (OperatorMessage, error) {
-	return m.call(ctx, policy.PurposeOperator, taskID, thread, map[string]any{"model": alias, "messages": messages, "stream": true,
-		"max_tokens": OperatorTokens, "tools": tools, "tool_choice": "required"}, text, think)
+func (m *OperatorModel) StreamTool(ctx context.Context, taskID, alias, thread string, messages []OperatorMessage, tools []OperatorTool, low bool, text, think func(string)) (OperatorMessage, error) {
+	body := operatorBody(alias, messages, tools, low)
+	body["tool_choice"] = "required"
+	return m.call(ctx, policy.PurposeOperator, taskID, thread, body, text, think)
+}
+
+// CutByTimeout says err is a call its own timeout cut while the model
+// streamed its answer: it thought past its time.
+func CutByTimeout(err error) bool {
+	var late answerTimeout
+	return errors.As(err, &late)
+}
+
+// operatorBody is the body of a project agent's call: low sets
+// reasoning_effort low.
+func operatorBody(alias string, messages []OperatorMessage, tools []OperatorTool, low bool) map[string]any {
+	body := map[string]any{"model": alias, "messages": messages, "stream": true, "max_tokens": OperatorTokens}
+	if len(tools) > 0 {
+		body["tools"] = tools
+	}
+	if low {
+		body["reasoning_effort"] = thinkingLow
+	}
+	return body
 }
 
 // Window is the alias's served context window from the gateway's
@@ -288,13 +311,28 @@ func (s *CostSink) Total() float64 {
 	return s.eur
 }
 
-func (m *OperatorModel) callRaw(ctx context.Context, purpose, taskID, thread string, body map[string]any, text, think func(string)) (OperatorMessage, error) {
+// callRaw is call without the cost sink. A call OperatorTimeout cuts after
+// its stream carried reasoning or words is an answerTimeout, the model
+// thinking past its time; one cut with nothing streamed is a provider that
+// does not answer. Its usage, which would count the tokens, comes only at
+// the stream's end, so what streamed is the measure.
+func (m *OperatorModel) callRaw(parent context.Context, purpose, taskID, thread string, body map[string]any, text, think func(string)) (_ OperatorMessage, err error) {
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return OperatorMessage{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, OperatorTimeout)
+	ctx, cancel := context.WithTimeout(parent, OperatorTimeout)
 	defer cancel()
+	streamed := false
+	defer func() {
+		switch {
+		case err == nil || parent.Err() != nil || ctx.Err() != context.DeadlineExceeded:
+		case streamed:
+			err = answerTimeout(OperatorTimeout)
+		default:
+			err = fmt.Errorf("the model sent nothing within %s: %w", textutil.DurationText(OperatorTimeout), err)
+		}
+	}()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.GatewayURL+"/v1/chat/completions", bytes.NewReader(payload)) // #nosec G704 -- the host is the configured GatewayURL; a caller's words ride only the body
 	if err != nil {
 		return OperatorMessage{}, err
@@ -386,6 +424,7 @@ func (m *OperatorModel) callRaw(ctx context.Context, purpose, taskID, thread str
 			answer.Thinking = max(answer.Thinking, chunk.Usage.Details.Reasoning)
 		}
 		for _, ch := range chunk.Choices {
+			streamed = streamed || ch.Delta.Content != "" || ch.Delta.Reasoning != "" || len(ch.Delta.ToolCalls) > 0
 			answer.Cut = answer.Cut || ch.FinishReason == "length"
 			if d := ch.Delta.Content; d != "" {
 				answer.Content += d

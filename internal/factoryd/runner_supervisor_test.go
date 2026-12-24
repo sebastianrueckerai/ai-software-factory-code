@@ -1,13 +1,16 @@
 package factoryd_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -76,5 +79,76 @@ func TestACheckinCallReturnsOnceTheGatewayBookedIt(t *testing.T) {
 	}
 	if !booked.Load() {
 		t.Fatal("the call returned before the gateway's handler booked it")
+	}
+}
+
+// stalled is a transport whose call streams said, then nothing until its
+// request's context ends; with said empty it never answers at all.
+type stalled struct{ said string }
+
+func (s stalled) RoundTrip(r *http.Request) (*http.Response, error) {
+	if s.said == "" {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: &stallBody{ctx: r.Context(), said: s.said}}, nil
+}
+
+// stallBody reads said once, then waits for ctx to end.
+type stallBody struct {
+	ctx  context.Context
+	said string
+}
+
+func (b *stallBody) Read(p []byte) (int, error) {
+	if b.said != "" {
+		n := copy(p, b.said)
+		b.said = b.said[n:]
+		return n, nil
+	}
+	<-b.ctx.Done()
+	return 0, b.ctx.Err()
+}
+
+func (b *stallBody) Close() error { return nil }
+
+// A check-in call after a cut asks low thinking depth, and one before it
+// names none. A call its own timeout cuts says so, 16384 tokens at 36 a
+// second and 19 s for its start being 7m54s, a DeadlineExceeded beneath:
+// after its stream carried reasoning, the model thought past its time
+// (CutByTimeout); with nothing streamed, the provider did not answer.
+func TestACheckinCallNamesItsDepthAndItsTimeout(t *testing.T) {
+	var efforts []any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &body)
+		efforts = append(efforts, body["reasoning_effort"])
+		_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"looked"}}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	g := &factoryd.CheckinGateway{URL: srv.URL, Token: "t"}
+	for _, low := range []bool{false, true} {
+		if _, err := g.Call(t.Context(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i", Low: low}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []any{nil, "low"}; !slices.Equal(efforts, want) {
+		t.Fatalf("reasoning_effort %v, want %v", efforts, want)
+	}
+	for _, tc := range []struct {
+		said, err string
+		thought   bool
+	}{
+		{`data: {"choices":[{"delta":{"reasoning_content":"the review says 413"}}]}` + "\n\n", "the model did not answer within 7m54s", true},
+		{"", `the model sent nothing within 7m54s: Post "http://gateway/v1/chat/completions": context deadline exceeded`, false},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			g := &factoryd.CheckinGateway{URL: "http://gateway", Token: "t", HTTP: &http.Client{Transport: stalled{said: tc.said}}}
+			_, err := g.Call(context.Background(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i"})
+			if err == nil || err.Error() != tc.err || !errors.Is(err, context.DeadlineExceeded) || factoryd.CutByTimeout(err) != tc.thought {
+				t.Fatalf("err %v; want %q, thought past its time %t", err, tc.err, tc.thought)
+			}
+		})
 	}
 }

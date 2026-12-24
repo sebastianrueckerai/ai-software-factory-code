@@ -321,6 +321,12 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, of
 			if removed, _ := e.Detail["removed"].(bool); removed {
 				s.Outcome = "no longer " + s.Outcome
 			}
+			if n := number("in_place_of"); n > 0 {
+				s.Outcome += fmt.Sprintf(" in place of #%d", n)
+			}
+			if why := word("reason"); why != "" {
+				s.Outcome += ": " + why
+			}
 		case kernel.EventApprovalRequested:
 			parts := []string{word("kind")}
 			if pr := number("pr"); pr > 0 {

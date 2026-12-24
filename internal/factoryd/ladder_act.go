@@ -370,14 +370,23 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		// every choice taken writes how the issue's close ends the card, which
 		// can reach the intake before the case ends: the newest choice holds,
 		// so a Not now after a failed End the card leaves no closed behind
-		if err := r.store.SetCaseFacts(ctx, c.ID, map[string]any{EndsFact: humanEnd(res.Action)}); err != nil {
+		err := r.store.SetCaseFacts(ctx, c.ID, map[string]any{EndsFact: humanEnd(res.Action)})
+		if errors.Is(err, kernel.ErrNotFound) {
+			// the case ended since it was read: done only if this answer's
+			// outside actions ended it
+			if c, err = r.store.CaseByID(ctx, c.ID); err != nil {
+				return out, err
+			}
+			return r.ranEnd(ctx, t, in, out, ErrCaseEnded{Case: c, Card: cases.ShownName(t)})
+		}
+		if err != nil {
 			return out, err
 		}
 	}
 	var worked int64
 	if in.Work != nil {
 		if worked, err = in.Work(ctx); err != nil {
-			return out, ranErr(out.Did, err)
+			return r.ranEnd(ctx, t, in, out, err)
 		}
 		if IsBoardAction(res.Action) {
 			out.Did = append(out.Did, cases.CaseAction{Action: res.Action, Args: res.Args, Result: res.Sentence()})
@@ -398,13 +407,13 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		}
 		closed, err := r.closeCard(ctx, closeT, in, posts)
 		if err != nil {
-			return out, ranErr(out.Did, err)
+			return r.ranEnd(ctx, t, in, out, err)
 		}
 		out.Did = append(out.Did, closed)
 	}
 	if posts {
 		if out.Comment, err = in.Post(ctx); err != nil {
-			return out, ranErr(out.Did, err)
+			return r.ranEnd(ctx, t, in, out, err)
 		}
 	}
 	var drew []cases.CaseAction
@@ -415,11 +424,11 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		// the findings end before the run hears the answer: its next review
 		// reads them overruled
 		if err := r.overrule(ctx, t, in, f); err != nil {
-			return out, ranErr(out.Did, err)
+			return r.ranEnd(ctx, t, in, out, err)
 		}
 	}
 	if err := r.actWrite(ctx, t, c, in, own, slices.Concat(in.Did, out.Did, drew), out.Comment, draw, ends); err != nil {
-		return out, ranErr(out.Did, err)
+		return r.ranEnd(ctx, t, in, out, err)
 	}
 	if res.Action == cases.ActConfirmAudit && in.Rung == 3 {
 		if err := r.confirmAudit(ctx, t, in, f); err != nil {
@@ -880,19 +889,40 @@ func (r *ladder) runGrants(ctx context.Context, c cases.Case, d CaseDraw) (bool,
 	return !slices.ContainsFunc(steps, func(s cases.CaseStep) bool { return s.Rung == 0 }), nil
 }
 
-// ranErr is err after the outside actions of did ran: their results lead
-// it, so the human reads what already happened.
-func ranErr(did []cases.CaseAction, err error) error {
+// ranEnd is act's end on err after the outside actions of out.Did ran:
+// their results lead it, so the human reads what already happened. A case
+// that ended meanwhile (a replan stops the card, and its run's end
+// withdraws the ask) leaves the answer done: it succeeds, its text the
+// results and how the case ended, and the ended case keeps a step and the
+// card a question_answered row of who answered what.
+func (r *ladder) ranEnd(ctx context.Context, t kernel.Task, in ActInput, out ActResult, err error) (ActResult, error) {
 	var ran []string
-	for _, a := range did {
+	for _, a := range out.Did {
 		if slices.Contains(outsideActions, a.Action) {
 			ran = append(ran, a.Result)
 		}
 	}
 	if len(ran) == 0 {
-		return err
+		return out, err
 	}
-	return fmt.Errorf("%s The answer stopped there: %w", strings.Join(ran, " "), err)
+	var ended ErrCaseEnded
+	if !errors.As(err, &ended) {
+		return out, fmt.Errorf("%s The answer stopped there: %w", strings.Join(ran, " "), err)
+	}
+	ended.Card = cmp.Or(ended.Card, cases.ShownName(t))
+	out.Case, out.Text = ended.Case, strings.Join(append(ran, textutil.Capitalize(ended.Error())+"."), " ")
+	res := in.Res
+	if _, err := r.store.AppendCaseStep(ctx, cases.CaseStep{CaseID: ended.Case.ID, Rung: in.Rung, Actor: in.By, Did: kernel.NonNil(out.Did), Decision: res.Action,
+		Grounds: res.Note, Outcome: cases.StepResolved, Read: in.Read, Found: in.Found, CostEUR: in.CostEUR}); err != nil {
+		log.Printf("task %s: the step of %s's %s on ended case %d: %v", t.ID, in.By, res.Action, ended.Case.ID, err)
+	}
+	detail := map[string]any{"action": res.Action, "case_id": ended.Case.ID, "answer": cmp.Or(strings.TrimSpace(res.Note), res.Sentence())}
+	if out.Comment != 0 {
+		detail["comment"] = out.Comment
+	}
+	beside(detail, in.Detail)
+	r.timeline.RecordRow(ctx, t.ID, kernel.EventQuestionAnswered, in.By, cmp.Or(in.Via, kernel.ViaFactoryd), detail)
+	return out, nil
 }
 
 // resolvedSignal is the case_resolved of answer in, res as the run takes

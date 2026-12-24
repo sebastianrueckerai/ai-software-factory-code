@@ -790,7 +790,9 @@ type convEnd struct {
 // the longest so far would leave less than the answer's reserve for such
 // a call, whichever is first, and an evidence call is cut where the answer would keep less than
 // the reserve evidenceDue gives it. An evidence call that spends its
-// output limit makes the next call the last.
+// output limit makes the next call the last. A call its own timeout cuts
+// (answerTimeout) is cut as one at its output limit, and every call after
+// such a cut thinks at low depth.
 // A call the time cap cuts ends it at the time cap. A provider that refuses
 // a call ends it refused. Every call lands in the result.
 func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, alias string, c conversation) convEnd {
@@ -819,7 +821,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 	}
 
 	calls, repairs := 0, 0
-	told, answerNext := false, false
+	told, answerNext, low := false, false, false
 	for {
 		if time.Since(start) >= c.TimeCap {
 			return finish(convTimeCap, "")
@@ -832,7 +834,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 			told = true
 			conv += "\n\nThis is your last call: answer now through the answer tool."
 		}
-		req := CheckinRequest{System: c.System.Text(), Input: conv, Tools: slices.Concat(c.Evidence, []CheckinTool{c.Answer})}
+		req := CheckinRequest{System: c.System.Text(), Input: conv, Tools: slices.Concat(c.Evidence, []CheckinTool{c.Answer}), Low: low}
 		callCtx, cancelCall := ctx, context.CancelFunc(func() {})
 		if last {
 			req.ToolChoice = ForcedToolChoice(c.Answer.Name)
@@ -848,6 +850,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 		longest = max(longest, d)
 		end.Calls = append(end.Calls, sessionfacts.CheckCall{Name: alias, ResultBytes: len(resp.Text), Duration: d})
 		end.CostEUR += resp.UsageEUR
+		var late answerTimeout
 		if err != nil {
 			if time.Since(start) >= c.TimeCap {
 				return finish(convTimeCap, "")
@@ -855,7 +858,15 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 			if !last && ctx.Err() == nil && cut {
 				continue // the evidence call ran into the answer's reserve
 			}
-			return finish(convRefused, textutil.OneLine(c.Scrub(err.Error())), err)
+			if !errors.As(err, &late) {
+				return finish(convRefused, textutil.OneLine(c.Scrub(err.Error())), err)
+			}
+		}
+		low = low || resp.Cut > 0 || late > 0
+		if late > 0 && !last {
+			answerNext = true
+			conv += "\n\nYour last call ran past its time of " + textutil.DurationText(time.Duration(late)) + " before it called a tool."
+			continue
 		}
 		if resp.Cut > 0 && !last {
 			// the evidence call spent its output limit: the answer is asked
@@ -911,7 +922,9 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 			answer = string(args)
 		}
 		var perr error
-		if resp.Cut > 0 {
+		if late > 0 {
+			perr = late
+		} else if resp.Cut > 0 {
 			perr = &cutAnswerError{resp.Cut}
 		} else if perr = c.Parse(answer); perr == nil {
 			return finish(convAnswered, "")

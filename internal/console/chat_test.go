@@ -136,6 +136,10 @@ type chatGateway struct {
 	alias string
 }
 
+// stallLine scripts a stream that sends nothing more until its caller
+// leaves: a model thinking past the call's timeout.
+const stallLine = "STALL"
+
 // refuseContext scripts an operator call the provider refuses for a
 // prompt past its window.
 const refuseContext = "REFUSE_CONTEXT"
@@ -306,6 +310,10 @@ func (g *chatGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for i, line := range append(reply, "[DONE]") {
 		if g.midHold != nil && i == g.midHoldLine {
 			<-g.midHold
+		}
+		if line == stallLine {
+			<-r.Context().Done()
+			return
 		}
 		if g.lineSlow > 0 {
 			time.Sleep(g.lineSlow)
@@ -863,6 +871,21 @@ func TestAWakesTurnEndsOnItsRowAndTheProjectNow(t *testing.T) {
 	if !slices.Equal(roles, []any{"system", "user"}) || !strings.HasPrefix(last, "Wake: 1 ask waits.\n\n---\nThe project now:\nIt is ") {
 		t.Fatalf("the wake's call = roles %v, last %q; want system then the wake's row with the project now", roles, last)
 	}
+}
+
+// A call its own timeout cuts while the model streams its thinking is tried
+// again at low thinking depth, and the answer of that call stands.
+func TestAChatCallCutByItsTimeoutIsTriedAgainAtLowDepth(t *testing.T) {
+	r, _, g := newChatRig(t)
+	was := factoryd.OperatorTimeout
+	factoryd.OperatorTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { factoryd.OperatorTimeout = was })
+	ck, s := r.loggedIn(t)
+	g.replies = [][]string{{thinks("the review says 413"), stallLine}, {say("Card #60 waits on its review.")}}
+	if _, _, _, err := postStream(r, ck, s, chatPath, url.Values{"message": {"what is open?"}}); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "the calls' thinking depth", []any{g.requests[0]["reasoning_effort"], g.requests[1]["reasoning_effort"]}, []any{nil, "low"})
 }
 
 // A turn the model refuses for good puts the messages it landed back to queued,
