@@ -681,7 +681,9 @@ the policy's `link_hosts`, the project's environments), since a fence
 renders none as a link. The approval
 stage's green read after a cheap turn reads the head whose checks hold,
 not the synced head whose checks just started, and so do the request's
-case and the merge; no checked head outlives its pass.
+case and the merge; no checked head outlives its pass. A cheap turn happens only when the old head's checks passed: red checks that went to the card run again on the synced head, and its own checks decide the request.
+
+A merge approval of a pull request the factory opened, of a class that keeps a human (`human`, `migration`, `forbidden`), is the human's whole: rung 2 takes no action on it, a denial included, since a denial closes the pull request and ends its card.
 
 The chain poller watches main of every other project the same way, as
 its deploy chain: a red head files one repair card per repository, an
@@ -1057,6 +1059,17 @@ is never under the 5 minutes a session needs to start.
 Both grants are recorded on the task row. Every
 decision is a `supervisor` event in the session record, a timeline step
 and an issue comment.
+
+A gate's bound measures its run, from the moment its runner pod starts.
+While a runner pod (reproduction, criteria, proofs) waits for a node or
+for its start, `GateWatch`'s clock for that run is stopped: the run's
+start moves out by the time held, and the trip is armed again for what is
+left of the bound. A wait for a node is no run: the card, which stays in
+review, shows the same line as a session's wait ("waits for a node:" and
+the resource no node has free, or the place in the line), it owns no wait
+of the digest, and no model is asked. A pod that cannot start has its own
+bound (10 minutes to start). A gate whose pod runs past the bound trips as
+below.
 
 A long gate past its bound goes to the gate supervisor (change id
 `gate-supervisor`). `GateWatch` writes the `gate_bound`

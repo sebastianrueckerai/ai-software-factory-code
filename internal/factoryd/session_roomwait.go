@@ -172,7 +172,8 @@ func (q *roomQueue) leave(w *roomWaiter) {
 // waitRoom waits until a node has room for need, the pod's own, and the
 // card's turn in line has come, then returns the node and the release
 // that ends the promise. A wait with park false, a runner pod's, leaves
-// the card as it is, logs its reason and stands in line from from.
+// the card in its gate, logs its reason, shows it on the card's row
+// (SetGateWait) and stands in line from from.
 // With park, while it waits the card is queued, resumed first, with its reason on it
 // (parkForRoom), and it gave up its work slot: with the room taken it
 // passes the work bound again as a card back from a wait does, and when
@@ -195,6 +196,15 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 	w := r.rooms.enter(t.ID, pod, need, start)
 	defer r.rooms.leave(w)
 	shown := ""
+	if !park {
+		defer func() {
+			if shown != "" {
+				if err := r.gateWait.SetGateWait(context.WithoutCancel(ctx), t.ID, ""); err != nil {
+					log.Printf("task %s: clear the node wait: %v", t.ID, err)
+				}
+			}
+		}()
+	}
 	for {
 		node, release, why := r.rooms.try(ctx, w, r.Placer)
 		if release != nil {
@@ -215,6 +225,9 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 		} else if line := sessionfacts.NodeWaitReason + why; line != shown && !park {
 			log.Printf("task %s: %s %s", t.ID, what, line)
 			shown = line
+			if err := r.gateWait.SetGateWait(ctx, t.ID, line); err != nil {
+				log.Printf("task %s: show the node wait: %v", t.ID, err)
+			}
 		} else if line != shown {
 			switch parked, err := r.store.SetResumeWait(ctx, t.ID, line, w.since); {
 			case err != nil:
@@ -236,6 +249,12 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 		case <-time.After(roomPoll):
 		}
 	}
+}
+
+// gateWaitLine shows a node wait on the card of a gate's runner pod: the
+// store's gates part answers it.
+type gateWaitLine interface {
+	SetGateWait(ctx context.Context, id, line string) error
 }
 
 // leaveRoomWait moves card t, which waited for room since since, back to

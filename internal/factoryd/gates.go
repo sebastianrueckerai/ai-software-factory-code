@@ -959,7 +959,9 @@ func (e *podRefused) Unwrap() error { return e.error }
 // and pinned to the node the placer picks. Its place in the line is the
 // time its activity was first scheduled, so a retry keeps it, and the
 // start's bound counts from the room taken: a wait in line is no failed
-// start. The wait counts in the activity's own bound. A pod the cluster does
+// start. The gate's bound (GateWatch) counts from the pod's start: its
+// clock stops while the pod waits for a node and for its start, and
+// the card shows the wait for a node as a session's wait shows it. A pod the cluster does
 // not create is a *podRefused. A pod whose log ended before its report has
 // its death read and stored; a platform death wraps read's error in a
 // *platformEnd. A pod that did not start, or that ctx ends, is deleted, so
@@ -967,6 +969,8 @@ func (e *podRefused) Unwrap() error { return e.error }
 func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]any, node string, read func(ns, podName string) error) error {
 	ns, podName := r.agentNamespace(t.ID), runnerPodPrefix+strings.TrimPrefix(kernel.NewID("s-"), "s-")
 	need := PodNeedOf(spec)
+	starts := holdGateClock(ctx)
+	defer starts()
 	if node == "" && r.Placer != nil {
 		var stop <-chan struct{}
 		from := time.Now()
@@ -1001,6 +1005,7 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 	if err != nil {
 		return err
 	}
+	starts()
 	ran = true
 	err = read(ns, podName)
 	if !errors.Is(err, errLogEnded) || ctx.Err() != nil {

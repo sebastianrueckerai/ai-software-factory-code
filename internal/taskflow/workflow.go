@@ -365,6 +365,12 @@ const (
 	// its gates judged. Read in mergeAtTurn. A run from before merges that
 	// head and leaves the fold to the next roll.
 	versionFoldBeforeMerge workflow.Version = 1
+	// versionCheapTurnGreen (change id "cheap-turn-green"): the merge
+	// queue's cheap turn reuses the old head's checks only when they passed;
+	// red checks that went to the card run again on the synced head. Read in
+	// queueTurn. A run from before reads the old head's red as the synced
+	// head's.
+	versionCheapTurnGreen workflow.Version = 1
 	// versionApprovalReverify (change id "approval-reverify"): the approval
 	// wait takes the answer "Check the work again" (ActReverify) and runs
 	// the gates again from the first stage on its head. Read in

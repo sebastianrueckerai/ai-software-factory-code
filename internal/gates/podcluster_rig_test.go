@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
@@ -25,6 +26,8 @@ type podCluster struct {
 	scripts []podScript
 	pods    []string          // the pods created, by name
 	labels  map[string]string // the labels of each pod, by path
+	// logDelay is how long each pod's log takes to answer: the pod's run
+	logDelay time.Duration
 	// listsFail is how many listings of a task's pods the API server still answers with a 500
 	listsFail int
 }
@@ -128,6 +131,12 @@ func (p *podPlacer) RoundTrip(req *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusForbidden, Status: "403 Forbidden", Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
 				Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body)), Request: req}, nil
 		}
+	}
+	if req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/log") {
+		p.c.mu.Lock()
+		d := p.c.logDelay
+		p.c.mu.Unlock()
+		time.Sleep(d)
 	}
 	resp, err := p.next.RoundTrip(req)
 	if err != nil || req.Method != http.MethodPost || resp.StatusCode != http.StatusCreated {
