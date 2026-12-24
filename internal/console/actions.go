@@ -960,6 +960,13 @@ func (c *Console) holdoutsWait(ctx context.Context, a actor, t kernel.Task, revi
 	return refuse(http.StatusConflict, fmt.Sprintf("%s %s for Keep it or Drop it on %s before the confirmation.", subject, wait, pages))
 }
 
+// planAnswerLength is the refusal of a plan answer of no words or of more
+// than maxPlanAnswer characters: it says how many this one has, so its
+// writer knows how far to cut.
+func planAnswerLength(answer string) string {
+	return fmt.Sprintf("an answer of 1 to %d characters is required, and this one has %d", maxPlanAnswer, utf8.RuneCountInString(answer))
+}
+
 // doAnswerPlanQuestion answers question idx of revision revision of plan
 // id for a writer of its project, as its decider: the human when the human
 // decided, factory-chat when the agent did (approver, past the plan's
@@ -976,7 +983,7 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 	case answer == "" && decision == factoryd.DecisionRevise:
 		return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the planner's next run.")
 	case answer == "" && decision != plans.DecisionConfirm, utf8.RuneCountInString(answer) > maxPlanAnswer:
-		return "", refuse(http.StatusBadRequest, fmt.Sprintf("an answer of 1 to %d characters is required", maxPlanAnswer))
+		return "", refuse(http.StatusBadRequest, planAnswerLength(answer))
 	}
 	t, err := c.planIn(ctx, a, id)
 	if err != nil {
@@ -1271,7 +1278,7 @@ func (c *Console) planAnswerFault(ctx context.Context, a actor, t kernel.Task, r
 	case text == "" && decision == factoryd.DecisionRevise:
 		return "Ask for changes needs your words: they go to the planner's next run"
 	case text == "" && decision != plans.DecisionConfirm, utf8.RuneCountInString(text) > maxPlanAnswer:
-		return fmt.Sprintf("an answer of 1 to %d characters is required", maxPlanAnswer)
+		return planAnswerLength(text)
 	}
 	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm, intentAsked(qs, idx)); err != nil {
 		return err.Error()

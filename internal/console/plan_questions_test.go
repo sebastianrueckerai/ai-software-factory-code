@@ -931,3 +931,18 @@ func TestAPlanConfirmationIsTheDecisionThatNamesNoQuestion(t *testing.T) {
 		t.Fatalf("the confirmation's case %d = %+v, %v; want it resolved by the agent at rung 2", ids[1], k, err)
 	}
 }
+
+// A plan answer past its length is refused with the length it has, so its
+// writer knows how far to cut: 1001 characters against the 1000 allowed.
+func TestAPlanAnswerPastItsLengthIsRefusedWithItsLength(t *testing.T) {
+	r, _ := newReadsRig(t)
+	_, s := r.loggedIn(t)
+	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/answer", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
+	_, err := r.c.doAnswerPlanQuestion(t.Context(), button(req), "t-p", 1, 1, "", strings.Repeat("a", 1001))
+	const want = "an answer of 1 to 1000 characters is required, and this one has 1001"
+	var no *refusal
+	if !errors.As(err, &no) || no.status != http.StatusBadRequest || no.msg != want {
+		t.Fatalf("the long answer = %v, want 400 %q", err, want)
+	}
+}
