@@ -3,6 +3,7 @@ package factoryd
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -24,15 +25,123 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-// ended is the first dependency that ended closed: a failed one waits
-// for its retry (item 119).
+// ended is the first dependency that ended closed and that no pending
+// replan may carry on: a failed one waits for its retry (item 119).
 func ended(deps []plans.Dependency) *plans.Dependency {
 	for _, d := range deps {
-		if d.Status == "closed" {
+		if d.Status == "closed" && (d.Replan == nil || d.Replan.Revision > 0) {
 			return &d
 		}
 	}
 	return nil
+}
+
+// carryOn decides from its plan's record each closed dependency of card t
+// that a replan of its plan stopped, a stop of the replan's step or the
+// card it cut: while that replan has not filed its revision, the edge
+// stands and the card waits (Replan, revision 0), for the answer does not
+// exist yet; once it filed, the old card's replanned step after its end
+// names the card that carries its work on (into), and t's edge moves to
+// that card, in the store and on the issues, with a dependency_set row
+// that says so; a revision that carries it on in no card leaves the edge
+// with its Replan naming the revision, which the card's question says.
+// deps as they stand after, moved ones read again.
+func (r *planning) carryOn(ctx context.Context, t kernel.Task, repo kernel.Repo, deps []plans.Dependency) ([]plans.Dependency, error) {
+	moved := false
+	for i, d := range deps {
+		if d.Status != "closed" {
+			continue
+		}
+		k, ok, err := r.store.Task(ctx, d.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok || !kernel.IsPlanCard(k) {
+			continue
+		}
+		p, ok, err := r.store.Task(ctx, k.Parent)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		tl, err := r.timeline.Objects.Get(ctx, "sessions/"+k.ID+"/timeline.jsonl")
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
+			return nil, fmt.Errorf("the timeline of %s: %w", k.ID, err)
+		}
+		if line := openStep(tl, "replanned", "final"); line != nil {
+			var fate struct {
+				Revision int   `json:"revision"`
+				Into     int64 `json:"into"`
+			}
+			if err := json.Unmarshal(line, &fate); err != nil {
+				return nil, fmt.Errorf("the replanned step of %s: %w", k.ID, err)
+			}
+			next, found := kernel.Task{}, false
+			if fate.Into > 0 {
+				if next, found, err = r.store.TaskByIssue(ctx, k.Repository, fate.Into); err != nil {
+					return nil, err
+				}
+			}
+			if found && next.ID != t.ID && next.ID != k.ID {
+				if err := r.moveWait(ctx, t, repo, d, next, fmt.Sprintf("revision %d of plan #%d carries its work on", fate.Revision, p.IssueNumber)); err != nil {
+					return nil, err
+				}
+				moved = true
+				continue
+			}
+			deps[i].Replan = &plans.DepReplan{Plan: p.IssueNumber, Revision: fate.Revision}
+			continue
+		}
+		step, pending, err := r.pendingReplan(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		if pending && slices.Contains(replanRuns, p.Status) && (step.Card == k.ID || slices.Contains(step.Stops, k.ID)) {
+			deps[i].Replan = &plans.DepReplan{Plan: p.IssueNumber, Asks: p.Status == "waiting-human"}
+		}
+	}
+	if !moved {
+		return deps, nil
+	}
+	deps, err := r.store.OpenDependencies(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	return r.carryOn(ctx, t, repo, deps)
+}
+
+// revisionWaitLine shows the line of a card in waiting-deps while it waits
+// for a replan's revision: a plans.RevisionWaitLine line as its
+// queue_reason, and "" takes such a line off and leaves any other. The
+// store's planning part answers it.
+type revisionWaitLine interface {
+	SetRevisionWait(ctx context.Context, id, line string) error
+}
+
+// moveWait moves card t's wait on dependency from to card to, why the
+// reason: the new edge, the issue's dependencies, and the dependency_set
+// row, once, all before the old edge goes, so a move that stopped part way
+// still reads the old edge and runs again whole.
+func (r *planning) moveWait(ctx context.Context, t kernel.Task, repo kernel.Repo, from plans.Dependency, to kernel.Task, why string) error {
+	if err := r.store.AddTaskDeps(ctx, t.ID, []string{to.ID}); err != nil {
+		return err
+	}
+	if err := r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, to.IssueNumber, false); err != nil {
+		return fmt.Errorf("issue #%d on #%d: %w", t.IssueNumber, to.IssueNumber, err)
+	}
+	if err := r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, from.Issue, true); err != nil {
+		return fmt.Errorf("issue #%d no longer on #%d: %w", t.IssueNumber, from.Issue, err)
+	}
+	recorded, err := r.timeline.hasEvent(ctx, t.ID, kernel.EventDependencySet, map[string]string{"depends_on": to.ID, "reason": why})
+	if err != nil {
+		return err
+	}
+	if !recorded {
+		r.timeline.RecordEvent(ctx, t.ID, kernel.EventDependencySet, map[string]any{"depends_on": to.ID, "removed": false, "in_place_of": from.Issue, "reason": why})
+	}
+	return r.store.RemoveTaskDeps(ctx, t.ID, []string{from.TaskID})
 }
 
 // showTakeOver shows on Forgejo the waits card to took over from card
@@ -69,7 +178,9 @@ func (r *planning) showTakeOver(ctx context.Context, from, to kernel.Task) {
 }
 
 // Dependencies tells the workflow where the card's dependencies stand,
-// naming the first failed one with no replacement yet. A card that has to
+// naming the first failed one with no replacement yet; a closed one a
+// replan stopped is its plan's record's to decide (carryOn), and while
+// it waits for the revision the card's row says so (RevisionWait). A card that has to
 // wait, also a healed one in waiting-human whose question named a
 // dependency that failed, which now waits for its retry, enters
 // waiting-deps in gate dependencies (once: the gate keeps the wait's
@@ -83,8 +194,11 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 	if err != nil {
 		return plans.DepState{}, err
 	}
-	t, _, err := r.Task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
+		return plans.DepState{}, err
+	}
+	if deps, err = r.carryOn(ctx, t, repo, deps); err != nil {
 		return plans.DepState{}, err
 	}
 	var st plans.DepState
@@ -107,13 +221,13 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 		}
 		if d := ended(deps); d != nil {
 			st.Ended = d
-			return st, nil
+			return st, r.revisionWait.SetRevisionWait(ctx, taskID, "")
 		}
 		if len(deps) == 0 {
 			if t.Status == "waiting-deps" {
 				r.record(ctx, taskID, "dependencies_done", gateresults.GateEnd(t, gateresults.GateDependencies, map[string]any{}))
 			}
-			return plans.DepState{}, nil
+			return plans.DepState{}, r.revisionWait.SetRevisionWait(ctx, taskID, "")
 		}
 	}
 	for _, d := range deps {
@@ -125,6 +239,9 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 		}
 		// the wait holds no work slot: the next queued card takes it
 		PullQueued(ctx, r.store, r.cfg.Workflows)
+	}
+	if err := r.revisionWait.SetRevisionWait(ctx, taskID, plans.RevisionWait(deps)); err != nil {
+		return plans.DepState{}, err
 	}
 	// the gate last: a retry after the status moved finishes the entry
 	if t.Gate == gateresults.GateDependencies {

@@ -110,6 +110,8 @@ type rig struct {
 	checksResults     []activityio.ChecksResult // WaitChecks's answers, the last repeating
 	duringSession     map[int]func()            // run while session n (from 1) runs
 	branchHead        string
+	depStates         []plans.DepState // Dependencies' answers, the last repeating
+	depAsks           int
 }
 
 // newRig builds the rig; change edits its stubs before the run.
@@ -287,7 +289,13 @@ func (h *rig) stubs() map[string]any {
 		stepnames.ActivityChangeSet: func(_ context.Context, _, head string) (string, error) {
 			return "the change set of " + head, nil
 		},
-		plans.ActivityDependencies:   func(context.Context, string) (plans.DepState, error) { return plans.DepState{}, nil },
+		plans.ActivityDependencies: func(context.Context, string) (plans.DepState, error) {
+			h.depAsks++
+			if len(h.depStates) == 0 {
+				return plans.DepState{}, nil
+			}
+			return h.depStates[min(h.depAsks, len(h.depStates))-1], nil
+		},
 		stepnames.ActivityEnterQueue: func(context.Context, string) (int, error) { h.enterQueue++; return 0, nil },
 		stepnames.ActivityAdmitResume: func(_ context.Context, _ string, since time.Time) (activityio.ResumeSlot, error) {
 			h.admitSince = append(h.admitSince, since)

@@ -32,6 +32,12 @@ func (s *planningStore) RemoveTaskDeps(ctx context.Context, id string, dependsOn
 	return err
 }
 
+func (s *planningStore) SetRevisionWait(ctx context.Context, id, line string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET queue_reason = $2
+		WHERE id = $1 AND status = 'waiting-deps' AND queue_reason <> $2 AND ($2 <> '' OR starts_with(queue_reason, $3))`, id, line, plans.RevisionWaitLine)
+	return err
+}
+
 func (s *planningStore) OpenDependencies(ctx context.Context, id string) ([]plans.Dependency, error) {
 	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
 		FROM task_deps d JOIN tasks t ON t.id = d.depends_on

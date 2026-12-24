@@ -1161,6 +1161,9 @@ func (agentDocCardStore) InsertAlert(context.Context, alerts.Alert) (int64, erro
 // SetGateWait: no captured step runs a gate's pod, so no card shows a wait.
 func (agentDocCardStore) SetGateWait(context.Context, string, string) error { return nil }
 
+// SetRevisionWait: no captured step waits on a replan's revision, so no card shows that wait.
+func (agentDocCardStore) SetRevisionWait(context.Context, string, string) error { return nil }
+
 // CheckinSpent: the captured check-in's calls book nothing.
 func (agentDocCardStore) CheckinSpent(context.Context, string, time.Time) (float64, error) {
 	return 0, nil

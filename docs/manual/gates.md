@@ -1251,7 +1251,29 @@ waits for a human (`dependency #3 (links-api) ended failed: close this
 card, or answer to start it anyway`); an answer starts it with that
 line as a finding and is kept on the timeline (`dependencies_started`,
 so a later run does not ask again), a close ends it `closed`, as does a
-close Reconcile finds before the card started. Else it enters `waiting-deps`
+close Reconcile finds before the card started. One ended `closed` that a
+replan of its plan stopped (a stop of the plan's pending replan step, or
+the card it cut) asks no one while that replan runs, for the card that
+may carry its work on is not filed yet: the card waits on, and its line
+reads `waits for the revision of plan #1 that replaces #60`, with `, and
+plan #1 waits on a human's answer to its ask` while the plan waits on a
+human, whose answer on the plan's ask is the one asked. A replan that
+ends without a revision, and a plan that fails or closes, end that wait
+as any closed dependency does. Once the
+revision files, the stopped card's `replanned` step names the card that
+carries its work on (`into`: the revision's card whose `from` names it),
+and the wait moves to that card: the new edge, the issue's dependencies
+and a `dependency_set` row, then the old edge goes, so a move that stopped
+part way runs again whole, with one row (`in_place_of`, `reason`) that the card's steps show
+(`depends on #66 in place of #60: revision 19 of plan #1 carries its work
+on`); the plan's `replanned` step signals `dep_ended` to every card that
+waits on a card it stopped. A revision that carries the work on in no
+card ends the wait, and the question says so (`dependency #60
+(release-e2e-binary) ended closed, stopped for the replan of plan #1,
+whose revision 19 carries its work on in no card: close this card, or
+answer to start it anyway`). An answer that sets or removes a dependency
+(Make it wait for a card, Stop waiting for a card) puts the card back in
+the wait on its edges as the answer left them. Else it enters `waiting-deps`
 in gate `dependencies` (the board reads `waiting on #3, #5`) and waits
 for the signal `dep_ended`, which `task_ended` sends to every card
 waiting on the task, or 10 minutes, then asks again. The heal pass starts

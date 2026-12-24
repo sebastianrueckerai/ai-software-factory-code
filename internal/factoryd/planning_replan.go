@@ -41,9 +41,12 @@ var replanClosers = []string{"replanned", "to_plan_refused", stepOffMainFailed}
 var replanRuns = []string{"queued", "running", "waiting-human"}
 
 // pendingReplan is the last replan step on p's timeline while neither
-// closer follows it.
+// closer follows it; a plan with no timeline has none.
 func (r *planning) pendingReplan(ctx context.Context, p kernel.Task) (plans.ReplanStep, bool, error) {
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
+	if errors.Is(err, kernel.ErrNotFound) {
+		return plans.ReplanStep{}, false, nil
+	}
 	if err != nil {
 		return plans.ReplanStep{}, false, fmt.Errorf("the timeline of %s: %w", p.ID, err)
 	}
@@ -1571,7 +1574,8 @@ func sameEntry(a, b plans.PlanCard) bool {
 // card's issue what it was cut into, at which session and spend, and
 // steps it. The plan's replanned step comes last, as it ends the pending
 // replan: a failure before it fails the filing, which runs again, and
-// writes the comments, the cut and each old card's step once. The cut's
+// writes the comments, the cut and each old card's step once; the cards
+// that wait on a closed old card hear dep_ended after the plan's step. The cut's
 // own row (CutFact) and the replan's row (PlanFilingFact) land the same
 // way, their identities holding each to one row. A stage turn records
 // its stage alone (recordStage).
@@ -1713,6 +1717,12 @@ func (r *planning) recordReplan(ctx context.Context, p kernel.Task, repo kernel.
 	}
 	if err := r.timeline.Append(ctx, p.ID, "replanned", detail); err != nil {
 		return fmt.Errorf("record replanned: %w", err)
+	}
+	// a card outside the plan that waits on a stopped one reads its fate now
+	for _, f := range fates {
+		if f.k.Status == "closed" {
+			signalDependents(ctx, r.store, r.cfg.Workflows, f.k.ID)
+		}
 	}
 	return nil
 }

@@ -944,8 +944,14 @@ resources page, a period that recurs and no instant.
   spend limit. It holds them as the guard a press posts. A Do it after the
   room moved is refused with the new figures. `set_dependency` adds or
   removes a dependency of a card that has not started, in the store and on
-  the issues as the bot. An added
-  dependency joins two cards of one plan; a card of no plan is a group of
+  the issues as the bot: a card queued or in `waiting-deps`, or one that
+  waits on a human by the ask of a dependency that ended closed or failed.
+  On that ask an added dependency takes the ended one's place, whose edge
+  goes too. The field names the card by its number (`12` or `#12`), a
+  console link or a task id; a value that names no card of the project is
+  refused with what to enter. An added
+  dependency joins two cards of one plan, or, in an ended one's place, the
+  plan of that one; a card of no plan is a group of
   one, and the refusal of an edge across two names the fitting action: a
   hold with the other card as its release card. `hold_card` holds a
   queued or running card, with a reason and an optional release card of any

@@ -3091,77 +3091,137 @@ func (c *Console) doSetDependency(ctx context.Context, a actor, id, dependsOn st
 	return c.boardAct(ctx, a, t, k, cases.Resolution{Action: action, Args: map[string]any{"task_id": t.ID, "depends_on": dependsOn}})
 }
 
+// dependencyEdge is a checked dependency of card t on card d. ended, set
+// on the ask of t's dependency that ended, is that dependency: a set puts
+// d in its place.
+type dependencyEdge struct {
+	t, d  kernel.Task
+	ended *plans.Dependency
+}
+
 // dependencyCheck is the check of a's dependency of card id on card
 // dependsOn, set or removed, which it answers: two cards of one project,
-// one that has not started, a dependency that has not ended, one group
-// and a process with a dependencies block, an edge that is there to
-// remove or not there to set, and no loop.
-func (c *Console) dependencyCheck(ctx context.Context, a actor, id, dependsOn string, remove bool) (kernel.Task, kernel.Task, error) {
+// one in its dependency wait (queued, waiting-deps, or waiting on a human
+// by the ask of a dependency that ended, which the answer sends back to
+// the wait), a dependency that has not ended, one group (a set on the ask
+// of an ended dependency may join the group of the card whose place it
+// takes) and a process with a dependencies block, an edge that is there
+// to remove or not there to set, and no loop.
+func (c *Console) dependencyCheck(ctx context.Context, a actor, id, dependsOn string, remove bool) (dependencyEdge, error) {
+	var e dependencyEdge
 	t, err := c.cardIn(ctx, a, id)
 	if err != nil {
-		return t, t, err
+		return e, err
 	}
-	d, err := c.cardIn(ctx, a, dependsOn)
-	if err == nil && d.Repository != t.Repository {
-		err = refuse(http.StatusNotFound, "There is no card "+dependsOn+" in this project.")
+	e.t = t
+	asked := ""
+	if t.Status == "waiting-human" {
+		k, err := c.newestCase(ctx, t)
+		if err != nil {
+			return e, err
+		}
+		if cases.KindRow(k.Kind).Dependency {
+			asked = k.StateKey
+		}
 	}
+	d, err := c.dependsOnCard(ctx, a, t, dependsOn)
 	if err != nil {
-		return t, d, err
+		return e, err
 	}
+	e.d = d
 	switch {
 	case t.ID == d.ID:
-		return t, d, refuse(http.StatusBadRequest, "a card cannot depend on itself")
-	case t.Status != "queued" && t.Status != "waiting-deps":
-		return t, d, wrongState(t, c.capFactsOf(ctx, t), "a card that has not started")
+		return e, refuse(http.StatusBadRequest, "a card cannot depend on itself")
+	case t.Status != "queued" && t.Status != "waiting-deps" && asked == "":
+		return e, wrongState(t, c.capFactsOf(ctx, t), "a card that has not started")
 	case !remove && kernel.Final(d.Status):
-		return t, d, wrongState(d, c.capFactsOf(ctx, d), "a card that is not final")
+		return e, wrongState(d, c.capFactsOf(ctx, d), "a card that is not final")
 	case t.IssueNumber == 0 || d.IssueNumber == 0:
-		return t, d, refuse(http.StatusConflict, "The card has no issue yet.")
-	}
-	if !remove {
-		if gateresults.GroupOf(t) != gateresults.GroupOf(d) {
-			return t, d, refuse(http.StatusConflict, c.crossGroup(ctx, t, d))
-		}
-		name, err := c.processOfCard(ctx, t)
-		if err != nil {
-			return t, d, err
-		}
-		name = cmp.Or(t.Process, name)
-		if v, ok := c.inForce(ctx); !ok || v.Tree.Processes[name].Dependencies == nil {
-			return t, d, refuse(http.StatusConflict, "Process "+name+" has no dependencies block: its cards do not wait on others.")
-		}
+		return e, refuse(http.StatusConflict, "The card has no issue yet.")
 	}
 	deps, err := c.cfg.Tasks.Dependencies(ctx, t.ID)
 	if err != nil {
 		log.Printf("console: the dependencies of %s: %v", t.ID, err)
-		return t, d, refuse(http.StatusInternalServerError, "cannot read the card's dependencies")
+		return e, refuse(http.StatusInternalServerError, "cannot read the card's dependencies")
+	}
+	if i := slices.IndexFunc(deps, func(x plans.Dependency) bool { return x.TaskID == asked && kernel.Final(x.Status) }); i >= 0 && !remove {
+		e.ended = &deps[i]
+	}
+	if !remove {
+		group := gateresults.GroupOf(t) == gateresults.GroupOf(d)
+		if !group && e.ended != nil {
+			old, ok, err := c.cfg.Tasks.Task(ctx, e.ended.TaskID)
+			if err != nil {
+				log.Printf("console: the card %s: %v", e.ended.TaskID, err)
+				return e, refuse(http.StatusInternalServerError, "cannot read the task")
+			}
+			group = ok && gateresults.GroupOf(old) == gateresults.GroupOf(d)
+		}
+		if !group {
+			return e, refuse(http.StatusConflict, c.crossGroup(ctx, t, d))
+		}
+		name, err := c.processOfCard(ctx, t)
+		if err != nil {
+			return e, err
+		}
+		name = cmp.Or(t.Process, name)
+		if v, ok := c.inForce(ctx); !ok || v.Tree.Processes[name].Dependencies == nil {
+			return e, refuse(http.StatusConflict, "Process "+name+" has no dependencies block: its cards do not wait on others.")
+		}
 	}
 	has := slices.ContainsFunc(deps, func(x plans.Dependency) bool { return x.TaskID == d.ID })
 	switch {
 	case remove && !has:
-		return t, d, refuse(http.StatusConflict, fmt.Sprintf("#%d does not depend on #%d.", t.IssueNumber, d.IssueNumber))
+		return e, refuse(http.StatusConflict, fmt.Sprintf("#%d does not depend on #%d.", t.IssueNumber, d.IssueNumber))
 	case has && !remove:
-		return t, d, refuse(http.StatusConflict, fmt.Sprintf("#%d already depends on #%d.", t.IssueNumber, d.IssueNumber))
+		return e, refuse(http.StatusConflict, fmt.Sprintf("#%d already depends on #%d.", t.IssueNumber, d.IssueNumber))
 	case !remove:
 		cycle, err := c.reaches(ctx, d.ID, t.ID)
 		if err != nil {
 			log.Printf("console: the dependencies of %s: %v", d.ID, err)
-			return t, d, refuse(http.StatusInternalServerError, "cannot read the card's dependencies")
+			return e, refuse(http.StatusInternalServerError, "cannot read the card's dependencies")
 		}
 		if cycle {
-			return t, d, refuse(http.StatusConflict, fmt.Sprintf("#%d already waits on #%d, through its dependencies or a hold, so #%d cannot depend on #%d.",
+			return e, refuse(http.StatusConflict, fmt.Sprintf("#%d already waits on #%d, through its dependencies or a hold, so #%d cannot depend on #%d.",
 				d.IssueNumber, t.IssueNumber, t.IssueNumber, d.IssueNumber))
 		}
 	}
-	return t, d, nil
+	return e, nil
 }
 
-// setDependency is the work of the dependency edge Act runs for a.
+// dependsOnCard is the card value names in card t's project, as the
+// field's hint asks for it: its number (12 or #12), else a console link
+// or a task id. A value that names none is refused with what to enter.
+func (c *Console) dependsOnCard(ctx context.Context, a actor, t kernel.Task, value string) (kernel.Task, error) {
+	value = strings.TrimSpace(linkedCard(value))
+	const enter = "name the card to wait for by the number the board shows on it"
+	if n, err := strconv.ParseInt(strings.TrimPrefix(value, "#"), 10, 64); err == nil {
+		d, ok, err := c.cfg.Tasks.TaskByIssue(ctx, t.Repository, n)
+		switch {
+		case err != nil:
+			log.Printf("console: card #%d of %s: %v", n, t.Repository, err)
+			return d, refuse(http.StatusInternalServerError, "cannot read the task")
+		case !ok || d.Kind == kernel.KindChat:
+			return d, refuse(http.StatusBadRequest, fmt.Sprintf("This project has no card #%d: %s.", n, enter))
+		}
+		return d, nil
+	}
+	d, err := c.cardIn(ctx, a, value)
+	var no *refusal
+	if errors.As(err, &no) && no.status == http.StatusNotFound || err == nil && d.Repository != t.Repository {
+		return d, refuse(http.StatusBadRequest, fmt.Sprintf("%q names no card of this project: %s, such as #12.", value, enter))
+	}
+	return d, err
+}
+
+// setDependency is the work of the dependency edge Act runs for a. A set
+// on the ask of a dependency that ended takes that one's edge off too.
 func (c *Console) setDependency(ctx context.Context, a actor, id, dependsOn string, remove bool) (string, error) {
-	t, d, err := c.dependencyCheck(ctx, a, id, dependsOn, remove)
+	e, err := c.dependencyCheck(ctx, a, id, dependsOn, remove)
 	if err != nil {
 		return "", err
 	}
+	t, d := e.t, e.d
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return "", refuse(http.StatusInternalServerError, "the task names no repository")
@@ -3178,11 +3238,26 @@ func (c *Console) setDependency(ctx context.Context, a actor, id, dependsOn stri
 		return "", refuse(http.StatusInternalServerError, "The issue's dependency is set, but the card's could not be stored. Set it again.")
 	}
 	log.Printf("console: %s set %s on %s (removed %t) via %s", a.who(), t.ID, d.ID, remove, a.via)
-	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventDependencySet, map[string]any{"depends_on": d.ID, "removed": remove})
+	detail := map[string]any{"depends_on": d.ID, "removed": remove}
+	said := fmt.Sprintf("#%d depends on #%d now.", t.IssueNumber, d.IssueNumber)
+	if e.ended != nil {
+		if err := c.cfg.Tasks.RemoveTaskDeps(ctx, t.ID, []string{e.ended.TaskID}); err != nil {
+			log.Printf("console: remove the dependency of %s on %s: %v", t.ID, e.ended.TaskID, err)
+			c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventDependencySet, detail)
+			return "", refuse(http.StatusInternalServerError, fmt.Sprintf("#%d depends on #%d now, but its wait on #%d could not be taken off: stop waiting for #%d.",
+				t.IssueNumber, d.IssueNumber, e.ended.Issue, e.ended.Issue))
+		}
+		if err := c.cfg.SetIssueDependency(ctx, repo, t.IssueNumber, e.ended.Issue, true); err != nil {
+			log.Printf("console: issue #%d of %s no longer on #%d: %v", t.IssueNumber, t.Repository, e.ended.Issue, err)
+		}
+		detail["in_place_of"] = e.ended.Issue
+		said = fmt.Sprintf("#%d depends on #%d now, in place of #%d.", t.IssueNumber, d.IssueNumber, e.ended.Issue)
+	}
+	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventDependencySet, detail)
 	if remove {
 		return fmt.Sprintf("#%d no longer depends on #%d.", t.IssueNumber, d.IssueNumber), nil
 	}
-	return fmt.Sprintf("#%d depends on #%d now.", t.IssueNumber, d.IssueNumber), nil
+	return said, nil
 }
 
 // groupPlan is the issue of the plan card that holds t's group, 0 when t

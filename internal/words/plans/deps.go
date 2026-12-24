@@ -4,21 +4,59 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strings"
 )
 
 // Dependency is a card another waits on, with its status. DeliveredBy,
 // set at a plan's filing only, is the issue of the successor that
 // delivered the card's work: the dependency is met and no edge stands.
+// Replan, on a closed one, is the replan of its plan that stopped it.
 type Dependency struct {
 	TaskID      string
 	Issue       int64
 	Key         string // its plan key
 	Status      string
 	DeliveredBy int64
+	Replan      *DepReplan `json:",omitempty"`
+}
+
+// DepReplan is the replan of plan #Plan that stopped a dependency:
+// Revision 0 while its planner has not filed the revision, which may carry
+// the dependency's work on, else the revision that filed with no card that
+// does. Asks: the plan waits on a human, whose answer is the plan's ask.
+type DepReplan struct {
+	Plan     int64
+	Revision int
+	Asks     bool `json:",omitempty"`
+}
+
+// RevisionWaitLine opens the line of a card that waits for the revision of
+// a replan that stopped its dependency (RevisionWait).
+const RevisionWaitLine = "waits for the revision of plan #"
+
+// RevisionWait is the line of a card whose dependencies deps wait for a
+// pending replan's revision, "" for none: each plan's revision and the
+// cards it may replace, and the plan's ask where it waits on a human.
+func RevisionWait(deps []Dependency) string {
+	var parts []string
+	for _, d := range deps {
+		if d.Replan == nil || d.Replan.Revision > 0 {
+			continue
+		}
+		part := fmt.Sprintf("%d that replaces #%d", d.Replan.Plan, d.Issue)
+		if d.Replan.Asks {
+			part += fmt.Sprintf(", and plan #%d waits on a human's answer to its ask", d.Replan.Plan)
+		}
+		parts = append(parts, part)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return RevisionWaitLine + strings.Join(parts, "; the revision of plan #")
 }
 
 // DepState is where a card's dependencies stand: Ended, one that ended
-// closed; else Waiting, the open ones' issues ascending, a Failed one's
+// closed and no pending replan carries on; else Waiting, the open ones' issues ascending, a Failed one's
 // included until it is retried; neither: the card starts. Failed is the
 // first that failed and has no replacement (RetryID) yet. Hold is the
 // line of a human's hold, which keeps the card waiting whatever its

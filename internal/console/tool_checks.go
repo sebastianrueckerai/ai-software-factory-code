@@ -442,7 +442,7 @@ func (t *turn) checkRoom(in *toolInput) error {
 
 // checkDependency is set_dependency's check (dependencyCheck).
 func (t *turn) checkDependency(in *toolInput) error {
-	_, _, err := t.c.dependencyCheck(t.r.Context(), t.a, in.TaskID, in.DependsOn, in.Remove)
+	_, err := t.c.dependencyCheck(t.r.Context(), t.a, in.TaskID, in.DependsOn, in.Remove)
 	return err
 }
 

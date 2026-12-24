@@ -302,7 +302,9 @@ func (t *taskRun) waitsForDependencies(st activityio.RunState, u kernel.TaskUsag
 // is a trip of its own (versionCases): a retry or a replan of it, rung 0's
 // or a human's, puts the card back in the wait on what replaced it, a
 // close waits for the issue's close, and any other answer starts the card
-// as a closed one's does. A human's hold keeps the card in the wait, with
+// as a closed one's does. An answer that sets or removes a dependency puts
+// the card back in the wait on its edges as that answer left them
+// (versionDepAnswerWaits). A human's hold keeps the card in the wait, with
 // no question, until it ends (versionCardHold).
 func (t *taskRun) awaitDependencies(st activityio.RunState) (final, why string, findings []string) {
 	switch {
@@ -340,6 +342,10 @@ func (t *taskRun) awaitDependencies(st activityio.RunState) (final, why string, 
 			case res != nil && res.Action == cases.ActClose:
 				return closedBeforeStart(t.awaitClose())
 			case failed && res != nil && (res.Action == cases.ActRetry || res.Action == cases.ActReplan):
+				healed = false
+				continue
+			case res != nil && (res.Action == cases.ActSetDependency || res.Action == cases.ActRemoveDependency) &&
+				workflow.GetVersion(t.ctx, "dependency-answer-waits", workflow.DefaultVersion, versionDepAnswerWaits) >= versionDepAnswerWaits:
 				healed = false
 				continue
 			}
@@ -380,10 +386,15 @@ func DepFailedReason(d plans.Dependency) cases.Stop {
 		Kind: casekinds.CaseDependencyFailed}
 }
 
-// DepEndedReason is the card's question when dependency d ended closed.
+// DepEndedReason is the card's question when dependency d ended closed,
+// with the revision of the replan that stopped it when that revision
+// carries its work on in no card.
 func DepEndedReason(d plans.Dependency) cases.Stop {
-	return cases.Stop{Reason: fmt.Sprintf("dependency #%d (%s) ended %s: close this card, or answer to start it anyway", d.Issue, d.Key, d.Status),
-		Kind: casekinds.CaseDependencyClosed}
+	ended := fmt.Sprintf("dependency %s ended %s", plans.DepName(d), d.Status)
+	if d.Replan != nil {
+		ended += fmt.Sprintf(", stopped for the replan of plan #%d, whose revision %d carries its work on in no card", d.Replan.Plan, d.Replan.Revision)
+	}
+	return cases.Stop{Reason: ended + ": close this card, or answer to start it anyway", Kind: casekinds.CaseDependencyClosed}
 }
 
 // closedBeforeStart: a card's issue closed before it started ends the card
