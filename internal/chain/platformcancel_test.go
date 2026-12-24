@@ -198,3 +198,108 @@ func TestAFailedReadHoldsTheMainPlatformRerun(t *testing.T) {
 		})
 	}
 }
+
+// carry is the run id and status of the carry row of demo's pull request
+// pr.
+func (r *verdictRig) carry(pr int64) (int64, string) {
+	r.t.Helper()
+	var run int64
+	var status string
+	if err := r.store.DB().QueryRowContext(r.t.Context(), `SELECT run_id, status FROM chain_runs WHERE repository = $1 AND pr_number = $2`,
+		verdictDemo, pr).Scan(&run, &status); err != nil {
+		r.t.Fatalf("carry row of %d: %v", pr, err)
+	}
+	return run, status
+}
+
+// wantNoRed fails unless demo has no repair card, no red alert and no
+// re-run asked.
+func (r *verdictRig) wantNoRed() {
+	r.t.Helper()
+	open, _ := r.alerts(alerts.AlertChainRed, verdictDemo)
+	if cards := r.repairCards(verdictDemo); len(cards) != 0 || len(open) != 0 || len(r.reruns()) != 0 {
+		r.t.Fatalf("repair cards %+v, red alerts %+v, reruns %q; want none", cards, open, r.reruns())
+	}
+}
+
+// wantCovered fails unless a green chain at run covers exactly the cards
+// ids.
+func (r *verdictRig) wantCovered(run *forgetest.Run, ids ...string) {
+	r.t.Helper()
+	covered, err := r.store.ChainCovered(r.t.Context(), verdictDemo)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	want := map[string]int64{}
+	for _, id := range ids {
+		want[id] = run.Index
+	}
+	if !reflect.DeepEqual(covered, want) {
+		r.t.Fatalf("covered %v, want %v", covered, want)
+	}
+}
+
+// A run cancelled on a commit main left before the poller read it is a
+// newer push's doing, not a verdict: it is no red, files no card and runs
+// nothing again, its commit's verdict is pending, and its card rides the
+// newer run, whose green covers it.
+func TestACancelOnACommitMainLeftIsNoRed(t *testing.T) {
+	r := newVerdictRig(t, demoProject())
+	r.run(verdictDemo, r.push(verdictDemo), "success")
+	r.tick()
+	first := r.push(verdictDemo)
+	r.mergedAs("t-65", 65, first)
+	cancelled := r.run(verdictDemo, first, "cancelled")
+	second := r.push(verdictDemo)
+	r.mergedAs("t-64", 64, second)
+	newer := r.run(verdictDemo, second, "success")
+	r.tick()
+	r.wantNoRed()
+	if sha, got := r.head(verdictDemo); sha != second || got != "success" {
+		t.Fatalf("head %s %s, want %s success", sha, got, second)
+	}
+	for _, pr := range []int64{64, 65} {
+		if run, status := r.carry(pr); run != newer.ID || status != "success" {
+			t.Fatalf("carry row of %d: run %d %s, want run %d success", pr, run, status, newer.ID)
+		}
+	}
+	r.wantCovered(newer, "t-64", "t-65")
+	verdict, findings, err := r.poller.CommitVerdict(r.t.Context(), verdictDemo, first)
+	want := []string{fmt.Sprintf("CI run %d cancelled for main's newer head %s", cancelled.Index, second[:7])}
+	if err != nil || verdict != "pending" || !slices.Equal(findings, want) {
+		t.Fatalf("verdict of %s: %s %q %v, want pending %q", first, verdict, findings, err, want)
+	}
+}
+
+// The race of a merge 12 seconds after another: the head row holds the
+// first commit's running run, then main moves on, and the run list shows
+// that run cancelled before the newer push's run. The poller reads main's
+// head after the run list, so it holds the head pending with no card;
+// the newer run's green then covers both cards.
+func TestACancelTheRunListShowsBeforeTheNewerRunIsNoRed(t *testing.T) {
+	r := newVerdictRig(t, demoProject())
+	r.run(verdictDemo, r.push(verdictDemo), "success")
+	r.tick()
+	first := r.push(verdictDemo)
+	r.mergedAs("t-65", 65, first)
+	run := r.run(verdictDemo, first, "running")
+	r.tick()
+	if sha, got := r.head(verdictDemo); sha != first || got != "pending" {
+		t.Fatalf("head %s %s, want %s pending", sha, got, first)
+	}
+	second := r.push(verdictDemo)
+	r.mergedAs("t-64", 64, second)
+	r.setJobs(run, "cancelled", nil)
+	r.tick()
+	r.wantNoRed()
+	if sha, got := r.head(verdictDemo); sha != first || got != "pending" {
+		t.Fatalf("head %s %s, want %s pending", sha, got, first)
+	}
+	newer := r.run(verdictDemo, second, "success")
+	r.tick()
+	r.wantNoRed()
+	if sha, got := r.head(verdictDemo); sha != second || got != "success" {
+		t.Fatalf("head %s %s, want %s success", sha, got, second)
+	}
+	r.wantCovered(newer, "t-64", "t-65")
+}

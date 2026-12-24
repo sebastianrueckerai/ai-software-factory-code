@@ -551,7 +551,7 @@ func (p *ChainPoller) watching(ctx context.Context, repo kernel.Repo) (bool, err
 // Forgejo read.
 func (p *ChainPoller) record(ctx context.Context, proj kernel.Project, cfg policy.ChainConfig, uncarried *uncarriedCards) error {
 	repo := proj.Repo()
-	seen, err := p.mainRuns(ctx, proj)
+	seen, mainHead, err := p.mainRuns(ctx, proj)
 	if err != nil || len(seen) == 0 {
 		return err
 	}
@@ -566,14 +566,14 @@ func (p *ChainPoller) record(ctx context.Context, proj kernel.Project, cfg polic
 		if v, ok := verdicts[sha]; ok {
 			return v, nil
 		}
-		v, _, _, err := p.headVerdict(ctx, repo, cfg, seen, sha)
+		v, _, _, err := p.headVerdict(ctx, repo, cfg, seen, mainHead, sha)
 		if err != nil {
 			return "", err
 		}
 		verdicts[sha] = v
 		return v, nil
 	}
-	superseded := p.supersededOf(ctx, repo, cfg, seen)
+	superseded := p.supersededOf(ctx, repo, cfg, seen, mainHead)
 	main := seen
 	if head == 0 {
 		main = main[len(main)-1:] // the first recording: the newest only
@@ -635,7 +635,7 @@ func (p *ChainPoller) record(ctx context.Context, proj kernel.Project, cfg polic
 		prev = run.CommitSHA
 	}
 	newest := seen[len(seen)-1]
-	verdict, findings, stuck, err := p.headVerdict(ctx, repo, cfg, seen, newest.CommitSHA)
+	verdict, findings, stuck, err := p.headVerdict(ctx, repo, cfg, seen, mainHead, newest.CommitSHA)
 	if err != nil {
 		return err
 	}
@@ -687,21 +687,33 @@ func (p *ChainPoller) record(ctx context.Context, proj kernel.Project, cfg polic
 }
 
 // mainRuns are proj's newest push runs on main, oldest first: each carry
-// reads the run before it.
-func (p *ChainPoller) mainRuns(ctx context.Context, proj kernel.Project) ([]forge.ActionRun, error) {
+// reads the run before it. head is main's head commit, read after the
+// runs: Forgejo moves the branch before it cancels the runs a push
+// supersedes, so a cancel the runs show is on a commit head has left
+// whenever a newer push caused it (leftCancel).
+func (p *ChainPoller) mainRuns(ctx context.Context, proj kernel.Project) (seen []forge.ActionRun, head string, err error) {
 	repo := proj.Repo()
 	runs, err := p.Forgejo.ActionRuns(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name,
 		url.Values{"event": {"push"}, "limit": {strconv.Itoa(forge.RunsPage)}})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	var seen []forge.ActionRun
 	for i := len(runs) - 1; i >= 0; i-- {
 		if runs[i].PrettyRef == kernel.MainBranch && len(runs[i].CommitSHA) >= 7 {
 			seen = append(seen, runs[i])
 		}
 	}
-	return seen, nil
+	if head, err = p.Forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch); err != nil {
+		return nil, "", err
+	}
+	return seen, head, nil
+}
+
+// leftCancel says run is a cancel on a commit main has left for head: a
+// newer push superseded it, so it is no verdict on its commit, and its
+// cards take a later run's.
+func leftCancel(run forge.ActionRun, head string) bool {
+	return run.Status == "cancelled" && run.CommitSHA != head
 }
 
 // backfillRunIndexes once gives the chain rows written before the forge's
@@ -921,16 +933,20 @@ func (p *ChainPoller) testedCommit(ctx context.Context, repo kernel.Repo, sha st
 	return tested, nil
 }
 
-// supersededOf answers whether a run is superseded: it finished success,
-// main has moved past its commit (a later run of another commit exists),
-// and the chain's test context is skipped or absent on its commit, so the
+// supersededOf answers whether a run is superseded: a cancel on a commit
+// main has left (leftCancel), or a run that finished success, main has
+// moved past its commit (a later run of another commit exists), and the
+// chain's test context is skipped or absent on its commit, so the
 // workflow skipped its tests for the newer head. Such a run's range joins
 // the next run's, so its cards take the verdict of the first later run
 // that tested them. A finished run's test context no longer changes, so
 // the answer is kept across ticks. A failed read counts as not
 // superseded, logged once per run.
-func (p *ChainPoller) supersededOf(ctx context.Context, repo kernel.Repo, cfg policy.ChainConfig, seen []forge.ActionRun) func(forge.ActionRun) (bool, error) {
+func (p *ChainPoller) supersededOf(ctx context.Context, repo kernel.Repo, cfg policy.ChainConfig, seen []forge.ActionRun, head string) func(forge.ActionRun) (bool, error) {
 	return func(run forge.ActionRun) (bool, error) {
+		if leftCancel(run, head) {
+			return true, nil
+		}
 		if cfg.TestContext == "" || run.Status != "success" || seen[len(seen)-1].CommitSHA == run.CommitSHA {
 			return false, nil
 		}
@@ -989,12 +1005,14 @@ func RequiredContextLine(context, state string) string {
 }
 
 // headVerdict is sha's head verdict: the AND of every main run the poll
-// sees on the commit and every required context of the repository. A run
-// that ended without success, concluded failure or cancelled (nothing
-// cancels a main run for a newer one), or a context concluded failure or
-// error fails the head; anything else not green — a run still running, a
-// run the chain skipped (the change never ran on the commit), a required
-// context missing from the commit or still pending — holds it pending; only all green is success, where a
+// sees on the commit and every required context of the repository, head
+// main's head commit as mainRuns read it. A run that ended without
+// success, concluded failure or cancelled on main's head, or a context
+// concluded failure or error fails the head; anything else not green — a
+// run still running, a run the chain skipped (the change never ran on the
+// commit), a run cancelled on a commit main has left (leftCancel: a newer
+// push superseded it), a required context missing from the commit or
+// still pending — holds it pending; only all green is success, where a
 // skipped context counts green as Forgejo ranks it. The record pass never
 // asks it for a run whose tests a newer head skipped (supersededOf): that
 // run's cards take a later run's verdict, so the skipped-counts-green rule
@@ -1002,7 +1020,7 @@ func RequiredContextLine(context, state string) string {
 // context of a red head, each pending one of a pending head, a pending run
 // with its link; stuck are the runs on the commit still running or ended
 // without success.
-func (p *ChainPoller) headVerdict(ctx context.Context, repo kernel.Repo, cfg policy.ChainConfig, seen []forge.ActionRun, sha string) (verdict string, findings []string, stuck []forge.ActionRun, err error) {
+func (p *ChainPoller) headVerdict(ctx context.Context, repo kernel.Repo, cfg policy.ChainConfig, seen []forge.ActionRun, head, sha string) (verdict string, findings []string, stuck []forge.ActionRun, err error) {
 	var red, pending []string
 	for _, run := range seen {
 		if run.CommitSHA != sha {
@@ -1010,6 +1028,8 @@ func (p *ChainPoller) headVerdict(ctx context.Context, repo kernel.Repo, cfg pol
 		}
 		switch {
 		case run.Status == "success":
+		case leftCancel(run, head):
+			pending = append(pending, fmt.Sprintf("CI run %d cancelled for main's newer head %s", run.Index, textutil.ShortSHA(head)))
 		case run.Status == "failure", run.Status == "cancelled":
 			red = append(red, fmt.Sprintf("CI run %d %s", run.Index, run.Status))
 			stuck = append(stuck, run)
@@ -1058,13 +1078,13 @@ func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string)
 	if err != nil || !ok {
 		return "", nil, errors.Join(err, fmt.Errorf("no active project serves %s", repository))
 	}
-	seen, err := p.mainRuns(ctx, proj)
+	seen, head, err := p.mainRuns(ctx, proj)
 	if err != nil {
 		return "", nil, err
 	}
 	_, cfg, _ := p.Policy().ProjectOf(repository)
 	repo := proj.Repo()
-	verdict, findings, _, err = p.headVerdict(ctx, repo, cfg.Chain.Resolved(), seen, sha)
+	verdict, findings, _, err = p.headVerdict(ctx, repo, cfg.Chain.Resolved(), seen, head, sha)
 	if err != nil || verdict == "success" {
 		return verdict, findings, err
 	}
