@@ -68,7 +68,7 @@ func (pp PlanProof) Means() string {
 func (pp PlanProof) PassedAtMain() bool { return pp.Result == ProofPassed && pp.Artifact == "" }
 
 // atMainMeans says what each result of a run at main means.
-var atMainMeans = map[string]string{
+var atMainMeans = map[string]string{ // #nosec G101 -- the results of a test run and what each means
 	ProofFailed:     "failed at main: the code on main does not yet do what the test asserts",
 	ProofPassed:     "passed at main: the code on main already does what the test asserts, or the test asserts nothing",
 	ProofMissing:    "did not build or ran no test of its name at main: main lacks code the test calls, as when a later card of its stage adds it, or the test is broken",
