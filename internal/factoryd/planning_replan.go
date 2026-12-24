@@ -1066,14 +1066,18 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 			spared = append(spared, k)
 			continue
 		}
+		// read before the stop, which may close the card and its pull request
+		trigger := false
+		if step.Origin == kernel.ReplanPerson {
+			spared, _, terr := r.gateSpared(ctx, k, p)
+			trigger = terr == nil && spared
+		}
 		stopped, err := r.stopForReplan(ctx, k, p, why)
 		if err != nil {
 			return "", err
 		}
-		if stopped && step.Origin == kernel.ReplanPerson {
-			if trigger, refused, terr := r.gateSpared(ctx, k, p); terr == nil && refused == "" && trigger {
-				named = append(named, k)
-			}
+		if stopped && trigger {
+			named = append(named, k)
 		}
 		acted = acted || stopped
 	}

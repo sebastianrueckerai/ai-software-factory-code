@@ -1537,7 +1537,7 @@ it runs on for its merge press and is no stop, so the planner waits for it
 not at all. A card whose session the replan stopped hands its work back
 on the step that names it: its cut closes the card and moves the plan's
 waits on it to the plan, whatever status the reopened plan has, and the
-trigger is not judged again. A check-in's cut of the trigger card sends
+trigger is not judged again. A cut of the trigger card sends
 the plan to its planner and holds the card: its step names no stop, and a
 second cut while that replan runs gets the same hold. A
 person's replan's filing comments what its revision did to the cards

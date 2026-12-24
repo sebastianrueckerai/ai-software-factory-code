@@ -44,24 +44,46 @@ func (x *replanFx) replanWait() plans.ReplanWait {
 	return w
 }
 
-// The check-in's replan of the trigger card is a machine stop: the plan
-// goes back to its planner, the card runs on for its merge press, and the
-// planner waits for no card.
-func TestACheckinReplanOfTheTriggerCardLeavesItAlive(t *testing.T) {
+// A replan of the trigger card a rung below the human names is a machine
+// stop: the plan goes back to its planner, the card runs on for its merge
+// press, and the planner waits for no card.
+func TestAReplanOfTheTriggerCardBelowTheHumanLeavesItAlive(t *testing.T) {
+	for _, by := range []string{kernel.CheckinDecider, kernel.ChatUser, kernel.ArchitectDecider} {
+		t.Run(by, func(t *testing.T) {
+			x := triggerWorld(t, "done")
+			got, err := x.replan("c", factoryd.ReplanAsk{By: by, Comment: "a test of the plan changed"})
+			want := "Plan #1 goes back to the planner: no card stops. " + triggerNote + ", so it is left alive for its merge press."
+			if err != nil || got != want {
+				t.Fatalf("Replan = %q, %v; want %q", got, err, want)
+			}
+			if steps := x.steps("p"); !reflect.DeepEqual(steps, []plans.ReplanStep{{Origin: kernel.ReplanPerson, By: by, Comment: "a test of the plan changed", Revision: 1}}) {
+				t.Fatalf("the plan's replan steps %+v, want %s's with no stop", steps, by)
+			}
+			if c := x.task("c"); c.Status != "running" {
+				t.Fatalf("c %s, want running", c.Status)
+			}
+			if w := x.replanWait(); !w.Stopped {
+				t.Fatalf("the planner waits for %v, want none", w.Open)
+			}
+		})
+	}
+}
+
+// A human who names the trigger card stops it: it is the step's stop, it
+// closes, and the note says it stopped though it held the trigger.
+func TestAHumanReplanOfTheTriggerCardStopsIt(t *testing.T) {
 	x := triggerWorld(t, "done")
-	got, err := x.replan("c", factoryd.ReplanAsk{By: kernel.CheckinDecider, Comment: "a test of the plan changed"})
-	want := "Plan #1 goes back to the planner: no card stops. " + triggerNote + ", so it is left alive for its merge press."
+	got, err := x.replan("c", factoryd.ReplanAsk{By: "ana", Comment: "too wide"})
+	want := "Plan #1 goes back to the planner: 1 card stops, and its work stays on its branch. Card #2 stopped at the person's ask though " + triggerNote +
+		": a person's press stays free, and the plan's revision 1 files the change its replan names."
 	if err != nil || got != want {
 		t.Fatalf("Replan = %q, %v; want %q", got, err, want)
 	}
-	if steps := x.steps("p"); !reflect.DeepEqual(steps, []plans.ReplanStep{{Origin: kernel.ReplanPerson, By: kernel.CheckinDecider, Comment: "a test of the plan changed", Revision: 1}}) {
-		t.Fatalf("the plan's replan steps %+v, want the check-in's with no stop", steps)
+	if steps := x.steps("p"); !reflect.DeepEqual(steps, []plans.ReplanStep{{Origin: kernel.ReplanPerson, By: "ana", Comment: "too wide", Stops: []string{"c"}, Revision: 1}}) {
+		t.Fatalf("the plan's replan steps %+v, want ana's stopping c", steps)
 	}
-	if c := x.task("c"); c.Status != "running" {
-		t.Fatalf("c %s, want running", c.Status)
-	}
-	if w := x.replanWait(); !w.Stopped {
-		t.Fatalf("the planner waits for %v, want none", w.Open)
+	if state, reason := x.finalReason("c"); x.task("c").Status != "closed" || state != "closed" || reason != replanWhy {
+		t.Fatalf("c %s, final %q %q; want closed with %q", x.task("c").Status, state, reason, replanWhy)
 	}
 }
 
