@@ -5,11 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -283,13 +285,13 @@ func TestTheFieldRepairCutsTheTextAtItsFaultsCap(t *testing.T) {
 }
 
 func TestCanned(t *testing.T) {
-	holds[answers.TrackAnswer](t, "track")
-	holds[factoryd.ScreenedAnswer](t, "clear")
-	holds[factoryd.ThinAnswer](t, "thin")
+	answered[answers.TrackAnswer](t)
+	answered[factoryd.ScreenedAnswer](t)
+	answered[factoryd.ThinAnswer](t)
 	holds[answers.ScreeningAnswer](t, "file_screening")
-	holds[factoryd.NameAnswer](t, "name")
-	holds[factoryd.JudgementAnswer](t, "reason,verdict")
-	holds[factoryd.ReviewAnswer](t, "claims,findings,follow_ups,strict_improvement,summary")
+	answered[factoryd.NameAnswer](t)
+	answered[factoryd.JudgementAnswer](t)
+	answered[factoryd.ReviewAnswer](t)
 	holds[answers.SpecAnswer](t, "file_spec")
 	holds[answers.CriteriaAnswer](t, "file_criteria")
 	holds[answers.CardsAnswer](t, "file_cards")
@@ -304,6 +306,14 @@ func TestCanned(t *testing.T) {
 	holds[gateway.ProofsIn](t, "file_proofs")
 	holds[gateway.ProofsIn](t, "file_proofs_holdout")
 	holds[factoryd.HoldoutAnswer](t, "holdouts")
+}
+
+// answered is holds for a struct the answer tool carries: the file's name is
+// the sorted property names of T's schema, as the provider picks it.
+func answered[T any](t *testing.T) {
+	t.Helper()
+	props := prompts.AnswerTool(reflect.TypeFor[T]()).Parameters["properties"].(map[string]any)
+	holds[T](t, strings.Join(slices.Sorted(maps.Keys(props)), ","))
 }
 
 // holds decodes the canned answer name.json into T, refusing a field the
