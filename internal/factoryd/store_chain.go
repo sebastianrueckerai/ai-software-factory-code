@@ -156,7 +156,6 @@ func (s *chainStore) RecordChainHead(ctx context.Context, repository, sha string
 		ON CONFLICT (repository, pr_number) DO UPDATE SET sha = $2, run_id = $3,
 			run_index = CASE WHEN $4 > 0 THEN $4 ELSE chain_runs.run_index END,
 			status = $5, updated_at = now(),
-			rerun_at = CASE WHEN chain_runs.sha = $2 THEN chain_runs.rerun_at END,
 			dismissed_at = CASE WHEN chain_runs.sha = $2 THEN chain_runs.dismissed_at END
 		WHERE chain_runs.run_id <= $3 AND (chain_runs.sha <> $2 OR chain_runs.run_id <> $3 OR chain_runs.status <> $5)
 		AND NOT (chain_runs.status = 'stalled' AND $5 = 'pending' AND chain_runs.run_id = $3 AND chain_runs.sha = $2)`,
@@ -239,14 +238,12 @@ func (s *chainStore) ChainHeadSince(ctx context.Context, repository, sha string)
 // ChainLadder reads the stall ladder of repository's head row of sha;
 // none without the row.
 func (s *chainStore) ChainLadder(ctx context.Context, repository, sha string) (ChainLadder, error) {
-	var rerun sql.NullTime
 	var l ChainLadder
-	err := s.db.QueryRowContext(ctx, `SELECT rerun_at, dismissed_at IS NOT NULL FROM chain_runs
-		WHERE repository = $1 AND sha = $2 AND pr_number = 0`, repository, sha).Scan(&rerun, &l.Dismissed)
+	err := s.db.QueryRowContext(ctx, `SELECT dismissed_at IS NOT NULL FROM chain_runs
+		WHERE repository = $1 AND sha = $2 AND pr_number = 0`, repository, sha).Scan(&l.Dismissed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ChainLadder{}, nil
 	}
-	l.RerunAt = rerun.Time
 	return l, err
 }
 
@@ -258,13 +255,6 @@ func (s *chainStore) ChainHeadRow(ctx context.Context, repository string) (sha, 
 		return "", "", false, nil
 	}
 	return sha, status, err == nil, err
-}
-
-// MarkChainRerun stamps repository's head row of sha re-run now.
-func (s *chainStore) MarkChainRerun(ctx context.Context, repository, sha string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE chain_runs SET rerun_at = now()
-		WHERE repository = $1 AND sha = $2 AND pr_number = 0`, repository, sha)
-	return err
 }
 
 // DismissChainStall is a human's dismissal of the stall of repository's
@@ -334,11 +324,9 @@ func (s *chainStore) RecordCIRun(ctx context.Context, repository, commit string,
 	return err
 }
 
-// ChainLadder is the stall ladder on a head row: when its commit's one
-// re-run was made, zero before it, and whether a human dismissed the
-// stall.
+// ChainLadder is the stall ladder on a head row: whether a human
+// dismissed the stall.
 type ChainLadder struct {
-	RerunAt   time.Time
 	Dismissed bool
 }
 

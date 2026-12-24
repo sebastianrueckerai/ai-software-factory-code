@@ -10,9 +10,6 @@ import (
 	"math"
 	"net/http"
 	"reflect"
-	"slices"
-	"strconv"
-	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -74,18 +71,6 @@ func buildvmClient(hz *hcloudtest.Cloud) *hcloud.Client {
 	return &hcloud.Client{Token: hcloudtest.Token, BaseURL: hz.URL, HTTP: &http.Client{Transport: tr}}
 }
 
-// buildvmChanges are the requests of hz after the first skip that change
-// it, as "METHOD path".
-func buildvmChanges(hz *hcloudtest.Cloud, skip int) []string {
-	var out []string
-	for _, c := range hz.Calls()[skip:] {
-		if !strings.HasPrefix(c, "GET ") {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
 // buildvmBodies are the bodies of the requests of the route "METHOD path".
 func buildvmBodies[T any](hz *hcloudtest.Cloud, route string) []T {
 	var out []T
@@ -97,15 +82,6 @@ func buildvmBodies[T any](hz *hcloudtest.Cloud, route string) []T {
 		}
 	}
 	return out
-}
-
-func buildvmServerIDs(hz *hcloudtest.Cloud) []int64 {
-	var ids []int64
-	for id := range hz.Servers() {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	return ids
 }
 
 func buildvmBubble(t *testing.T, body func(t *testing.T)) {
@@ -299,32 +275,4 @@ func TestAFailedProvisionPausesClaimsForAMinute(t *testing.T) {
 			t.Fatal("slot still paused after the minute")
 		}
 	})
-}
-
-// buildvmCISweepRig holds two CI machines and an agent machine; ids are theirs in that order.
-func buildvmCISweepRig(t *testing.T) (hz *hcloudtest.Cloud, ids [3]int64) {
-	t.Helper()
-	hz = hcloudtest.New(t)
-	ids[0] = hz.AddServer("ci-11", map[string]string{"factory": "ci"})
-	ids[1] = hz.AddServer("ci-12", map[string]string{"factory": "ci"})
-	ids[2] = hz.AddServer("agent", map[string]string{"factory": "agent"}) // the selector excludes it
-	return hz, ids
-}
-
-// The shutdown's sweep lists with factory=ci and deletes every machine it finds.
-func TestTheCISweepDeletesEveryMachineLabelledCIAndNoOther(t *testing.T) {
-	hz, ids := buildvmCISweepRig(t)
-	if err := chain.SweepCIMachines(context.Background(), buildvmClient(hz)); err != nil {
-		t.Fatal(err)
-	}
-	reqs := hz.Requests()
-	if reqs[0].Method != "GET" || reqs[0].Path != "/servers" || !reflect.DeepEqual(reqs[0].Query["label_selector"], []string{"factory=ci"}) || chain.CISweepLabelSelector != "factory=ci" {
-		t.Fatalf("first request = %+v", reqs[0])
-	}
-	if got := buildvmServerIDs(hz); !reflect.DeepEqual(got, []int64{ids[2]}) {
-		t.Fatalf("servers left = %v, want only the agent machine", got)
-	}
-	if got, want := buildvmChanges(hz, 0), []string{"DELETE /servers/" + strconv.FormatInt(ids[0], 10), "DELETE /servers/" + strconv.FormatInt(ids[1], 10)}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("calls = %v, want %v", got, want)
-	}
 }

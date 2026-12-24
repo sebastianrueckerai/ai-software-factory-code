@@ -30,7 +30,8 @@ type Provider interface {
 }
 
 // Collector deletes the project's resources whose lease expired or whose
-// owner finished (standing ones excepted until released), deletes every server, firewall
+// owner finished (standing ones excepted until released), and servers
+// listed off where DeleteOff holds; it deletes every server, firewall
 // and volume in the provider project the registry does not know as open
 // and every primary IP no server holds, and closes rows whose resource is
 // gone. It owns the whole provider project: nothing else may live there.
@@ -45,6 +46,9 @@ type Collector struct {
 	// OwnerDone reports whether a resource's owner (ci: the Forgejo job) is
 	// finished; nil means owners never finish early and only leases end.
 	OwnerDone func(ctx context.Context, ownerRef string) (bool, error)
+	// DeleteOff deletes a server the provider lists off: it serves nothing
+	// and nobody powers it on again (ci: a build VM whose machine died).
+	DeleteOff bool
 	// RequestedGrace is how long a requested row may lack its provider
 	// resource before it counts as never created. 0 = 10 minutes.
 	RequestedGrace time.Duration
@@ -131,6 +135,7 @@ type providerResource struct {
 	kind   string
 	id     int64
 	labels map[string]string
+	off    bool
 }
 
 // Collect runs one pass. The provider is listed BEFORE the registry is
@@ -164,13 +169,13 @@ func (c *Collector) Collect(ctx context.Context) error {
 	}
 	listed := make([]providerResource, 0, len(servers)+len(firewalls)+len(volumes))
 	for _, s := range servers {
-		listed = append(listed, providerResource{KindServer, s.ID, s.Labels})
+		listed = append(listed, providerResource{KindServer, s.ID, s.Labels, s.Status == "off"})
 	}
 	for _, f := range firewalls {
-		listed = append(listed, providerResource{KindFirewall, f.ID, f.Labels})
+		listed = append(listed, providerResource{KindFirewall, f.ID, f.Labels, false})
 	}
 	for _, v := range volumes {
-		listed = append(listed, providerResource{KindVolume, v.ID, v.Labels})
+		listed = append(listed, providerResource{KindVolume, v.ID, v.Labels, false})
 	}
 	if err := c.interlock(servers, ips, listed); err != nil {
 		log.Printf("cloud collector (%s): refusing the pass: %v", c.Project, err)
@@ -315,8 +320,8 @@ func match(row Resource, listed []providerResource) (providerResource, bool) {
 	return providerResource{}, false
 }
 
-// collectRow deletes row when its lease ends, its owner finished or its
-// delete is pending. The rows of a commission share their lease, owner and
+// collectRow deletes row when its lease ends, its owner finished, its
+// server is off where DeleteOff holds, or its delete is pending. The rows of a commission share their lease, owner and
 // lifetime, so they end in the same pass, and Collect walks servers first:
 // a volume waits for its server's delete within that pass.
 func (c *Collector) collectRow(ctx context.Context, row Resource, found providerResource, ok bool, ownerDone map[string]bool) error {
@@ -335,6 +340,8 @@ func (c *Collector) collectRow(ctx context.Context, row Resource, found provider
 	case row.State == StateDeleting:
 		reason = "deletion pending"
 	case row.Standing():
+	case c.DeleteOff && found.off:
+		reason = "the server is off"
 	case !row.LeaseExpires.After(now.Add(c.interval() + LeaseMargin)):
 		reason = "lease ends before the next pass"
 	default:

@@ -7,7 +7,7 @@ The chain watches main after a merge and runs the checks of every pull request: 
 | Entry point | Behaviour | Damage | Test |
 |---|---|---|---|
 | poll | only push runs on main are the chain; a later run carries the cards merged since the run before it; a card merged under k8s/ alone rides the run of the commit below it | 2 | carry_test.go, late_test.go |
-| poll | the head is the AND of every run on its commit; a skipped or cancelled run holds it pending; a required context missing or pending holds it, failure and error fail it; an older run never unseats the newest verdict | 1 | carry_test.go, verdicts_test.go, headrow_test.go |
+| poll | the head is the AND of every run on its commit; a skipped run, or one not ended, holds it pending; a cancelled run fails it as a failed run does; a required context missing or pending holds it, failure and error fail it; an older run never unseats the newest verdict | 1 | carry_test.go, verdicts_test.go, headrow_test.go |
 | poll | a run whose test the workflow skipped for a newer head takes the next tested run's verdict; a run that tested its own commit keeps it | 1 | superseded_test.go |
 | poll | a merged card ends only once a green run at or after its carrying run covers it; a green run of a commit with a pending required context covers nothing; every tick ends the covered cards, a failed end stopping no other | 1 | coverage_test.go, ends_test.go, verdicts_test.go |
 | poll | a merged card the chain never carries alerts past the stall bound; a repository the token cannot see alerts until it is seen; a store fault fails the poll until it clears; a failing repository stops no other | 3 | ends_test.go, serving_test.go, faults_test.go, polling_test.go |
@@ -18,7 +18,8 @@ The chain watches main after a merge and runs the checks of every pull request: 
 | Entry point | Behaviour | Damage | Test |
 |---|---|---|---|
 | poll | a red head files one repair card per repository, an agent's or, without agents, a human's; the card closes once a head is green, which covers the merged cards; an agent's card that closes with nothing to change is followed by one re-run of the red jobs, and a head red again asks a human once; a merged fix is never followed by a re-run | 6 | repairs_test.go |
-| poll | a stalled run is re-run once, then one human card asks; a dismissal holds until the head changes; a green head closes the card; the human's re-run re-runs the head's ended runs | 6 | stalls_test.go |
+| poll | a stalled run files one human card and runs nothing again; a dismissal holds until the head changes; a green head closes the card | 6 | stalls_test.go |
+| poll, WaitChecks | a run the platform took down (every red job cancelled, a runner pod's death naming a platform cause) runs its red jobs again once, on main with no repair card and no red alert, on a pull request with no red verdict; a cancel no platform death explains stays red; a cancelled head with none is red at once; a read that fails holds the head for the next tick until 10 minutes past the run's end, then the card files | 1 and 6 | platformcancel_test.go |
 | WaitChecks | a job killed at its first attempt is re-run once and its pass counts; a re-run that ends red gets no second; a job that failed for itself is never re-run; the runner is read at the log's head, never its forgeable tail; Forgejo's error text reaches the findings scrubbed | 1 | killedjobs_test.go |
 | WaitChecks | every red job is named, a cancelled or cut job as red, a token in a package name masked; a head failing otherwise than main does is never marked as main's failure | 1 | redtests_test.go, mainfailures_test.go |
 
@@ -33,4 +34,4 @@ The chain watches main after a merge and runs the checks of every pull request: 
 | teardown | a finished runner is torn down and deregistered; an agent's namespace is never the spawner's; a runner pod that ended Succeeded while deleted has its death stored | 4 | teardown_test.go |
 | `BuildVMs.Provision` | a build VM's server row is registered before the server is created, the cap holds the slot until a VM is released, and a failed provision releases what it made and pauses claims for a minute | 1 and 2 | buildvm_provision_test.go |
 | `buildVMUserData` / `buildVMFirewallRules` | a build VM serves buildkitd mTLS-only for its own name and admits no buildkitd source beyond the cluster's addresses, with egress to DNS and the web alone | 4 | buildvm_provision_test.go |
-| `SweepCIMachines` / `CIOwnerDone` | at shutdown every machine labelled factory=ci is deleted, and no other | 1 | buildvm_provision_test.go |
+| reconcile / `BuildVMs.Gone` | a job whose machine is gone (deleted, off, or unknown to a restored registry) while its runner runs has its runner pod's platform death stored, then its run cancelled, never the cancel without the record, and a refused cancel goes again at the next poll; a runner that lost its machine before its job is replaced | 1 and 3 | machinegone_test.go |

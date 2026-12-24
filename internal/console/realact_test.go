@@ -251,7 +251,7 @@ func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 	}
 	held := setup{"t-hq", kernel.SourceProductionHeld, 51, raHeldQuestion()}
 	stall := setup{"t-st", kernel.SourceChainStall, 61, cases.HumanQuestion{Ask: "Main's run is stuck.", Choices: []cases.QuestionChoice{
-		{Value: cases.AnswerRerunAgain, Label: "Re-run again"}, {Value: cases.AnswerCheckAgain, Label: "Check again"}, {Value: cases.AnswerDismiss, Label: "Dismiss"}}}}
+		{Value: cases.AnswerCheckAgain, Label: "Check again"}, {Value: cases.AnswerDismiss, Label: "Dismiss"}}}}
 	plain := setup{"t-hq", "", 51, cases.HumanQuestion{Ask: "Wait?", Choices: []cases.QuestionChoice{
 		{Value: cases.AnswerPark, Label: "Park"}, {Value: factoryd.AnswerKeepWaiting, Label: "Keep waiting"}, {Value: factoryd.AnswerClose, Label: "Done"}}}}
 	offMain := factoryd.AnswerTakeOffMain + ":t-pl"
@@ -291,10 +291,10 @@ func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 				a = actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: level, wake: true, birth: kernel.EventCaseClimbed}
 			}
 			said, err := r.c.doAnswerCase(t.Context(), a, su.task, ra.caseID, "", value, nil)
-			work := len(r.fg.patched) + len(*replans) + len(*deploys) + len(r.reran) + len(r.dismissed)
+			work := len(r.fg.patched) + len(*replans) + len(*deploys) + len(r.dismissed)
 			k := ra.caseNow(t)
 			pre, _ := ra.face(t, su.task)["preselected"].(map[string]any)
-			keeps := value == cases.AnswerRerunAgain || value == cases.AnswerPark || value == factoryd.AnswerKeepWaiting
+			keeps := value == cases.AnswerPark || value == factoryd.AnswerKeepWaiting
 			switch {
 			case caller == "agent" && level == policy.AutonomyFullAuto && value == offMain:
 				if err == nil || !strings.Contains(err.Error(), "Taking plan #12 off main is the human's, made with this card's choice \"Take plan #12 off main and replan\".") || work != 0 || k.Status != cases.CaseAtHuman {

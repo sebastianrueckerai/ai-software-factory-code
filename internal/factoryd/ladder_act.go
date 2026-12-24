@@ -124,7 +124,7 @@ const AnswerHoldWait = "hold_wait"
 
 // keepsWaiting are the choices of a human card that answer it and leave its
 // case live: the card goes on waiting, a park's "Not now" among them.
-var keepsWaiting = []string{cases.AnswerRerunAgain, cases.AnswerPark, AnswerKeepWaiting, AnswerHoldWait}
+var keepsWaiting = []string{cases.AnswerPark, AnswerKeepWaiting, AnswerHoldWait}
 
 // keepsOpen says answer res leaves case c live: a note, a criterion's verdict
 // or a filed card, a decision whose request ended the case already (a

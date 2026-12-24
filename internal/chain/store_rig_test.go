@@ -37,7 +37,6 @@ type chainRow struct {
 	run, index int64
 	status     string
 	updated    time.Time
-	rerun      bool
 	dismissed  bool
 	missing    bool
 }
@@ -45,17 +44,17 @@ type chainRow struct {
 func readRow(t *testing.T, s *factoryd.PGStore, repo string, pr int64) chainRow {
 	t.Helper()
 	var r chainRow
-	var rerun, dismissed sql.NullTime
-	err := s.DB().QueryRowContext(context.Background(), `SELECT sha, run_id, run_index, status, updated_at, rerun_at, dismissed_at
+	var dismissed sql.NullTime
+	err := s.DB().QueryRowContext(context.Background(), `SELECT sha, run_id, run_index, status, updated_at, dismissed_at
 		FROM chain_runs WHERE repository = $1 AND pr_number = $2`, repo, pr).
-		Scan(&r.sha, &r.run, &r.index, &r.status, &r.updated, &rerun, &dismissed)
+		Scan(&r.sha, &r.run, &r.index, &r.status, &r.updated, &dismissed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return chainRow{missing: true}
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.rerun, r.dismissed = rerun.Valid, dismissed.Valid
+	r.dismissed = dismissed.Valid
 	return r
 }
 

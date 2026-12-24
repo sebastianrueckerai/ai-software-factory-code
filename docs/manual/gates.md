@@ -698,7 +698,21 @@ The chain poller watches main of every other project the same way, as
 its deploy chain: a red head files one repair card per repository, an
 agent's (source `chain-repair`) or, on a project without agents, a human
 one, and a green head closes it and covers every merged card the head
-carries. When the agent's repair card closes on that head with nothing
+carries. A run that ended without success is red whatever Forgejo calls
+it: a cancelled run fails the head at once, as a failed run does (no main
+workflow cancels a run for a newer one). A red head the platform took down — a run whose red jobs are
+all cancelled, one runner pod's death naming a platform cause, as the CI
+spawner records when a job's build machine is gone — runs those jobs
+again once first, with no repair card and no red alert; the checks gate
+does the same for a pull request's run, with no red verdict. A read that
+fails on the way (a job log, a log that names no runner yet, a death
+record) holds the red head, or the verdict, for the next read, up to 10
+minutes after the run's end; past them the run is judged on what was
+read. A head
+pending past the project's stall bound, a run that has not ended, files
+one stall card, whose answers are Look again and Dismiss; nothing of a
+pending head runs again, since Forgejo runs a run again only once it
+ended. When the agent's repair card closes on that head with nothing
 to change (its reason opens with "the check-in found nothing to
 change"), the cause lies outside the repository, so no second repair
 card follows: the poller re-runs each failed job of the head's red runs

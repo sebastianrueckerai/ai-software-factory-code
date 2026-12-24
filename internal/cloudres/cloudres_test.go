@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -691,3 +692,35 @@ func TestReleaseServersFirstAndClosesNeverCreatedOrGoneRows(t *testing.T) {
 }
 
 func ptr(v int64) *int64 { return &v }
+
+// A server listed off serves nothing: where the project says so (ci, whose
+// build VMs nobody powers on again), the pass deletes it and closes its
+// row, while the rest of its commission and a running server stay. Where it
+// does not (agent), an off server is its owner's.
+func TestCollectDeletesAnOffServerWhereTheProjectSaysSo(t *testing.T) {
+	for _, deleteOff := range []bool{true, false} {
+		t.Run(fmt.Sprint(deleteOff), func(t *testing.T) {
+			ctx := context.Background()
+			h := newHarness()
+			h.col.DeleteOff = deleteOff
+			off := h.create(t, cloudres.KindServer, "7", 101, time.Hour)
+			fw := h.create(t, cloudres.KindFirewall, "7", 201, time.Hour)
+			running := h.create(t, cloudres.KindServer, "8", 102, time.Hour)
+			h.prov.servers[101] = hcloud.Server{ID: 101, Status: "off", Labels: off.Labels}
+			h.prov.servers[102] = hcloud.Server{ID: 102, Status: "running", Labels: running.Labels}
+			if err := h.col.Collect(ctx); err != nil {
+				t.Fatal(err)
+			}
+			want, wantRow := []string(nil), cloudres.StateLive
+			if deleteOff {
+				want, wantRow = []string{"server/101"}, cloudres.StateDeleted
+			}
+			if !slices.Equal(h.prov.deleted, want) || h.state(t, off.ID) != wantRow {
+				t.Fatalf("deleted %v, off row %s; want %v and %s", h.prov.deleted, h.state(t, off.ID), want, wantRow)
+			}
+			if h.state(t, fw.ID) != cloudres.StateLive || h.state(t, running.ID) != cloudres.StateLive {
+				t.Fatalf("firewall row %s, running row %s; want both live", h.state(t, fw.ID), h.state(t, running.ID))
+			}
+		})
+	}
+}

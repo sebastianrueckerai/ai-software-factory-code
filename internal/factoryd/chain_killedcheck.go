@@ -84,7 +84,9 @@ const runnerDiedMarker = "the runner died: its log holds no closing line and no 
 // re-run by the cause its runner pod's death record names: one whose pod
 // the platform ended at each attempt up to ciPlatformReruns, one its own
 // pod's limit killed never, and one without that cause at its first
-// attempt only (the attempt is the once-marker, whoever re-ran it); unsettled
+// attempt only (the attempt is the once-marker, whoever re-ran it), and a
+// run the platform took down runs its cancelled jobs again
+// (RerunPlatformCancelled); unsettled
 // answers true while a re-run is queued or running, or one was just asked
 // for; a sibling job that merely runs holds nothing back. notes name, for the red verdict, each kill and the
 // re-run or the missing one, and a job that failed again at its re-run.
@@ -104,7 +106,11 @@ func (r *chain) killedChecks(ctx context.Context, t kernel.Task, repo kernel.Rep
 			continue
 		}
 		seen[n] = true
-		jobs, err := r.runJobs(ctx, token, repo, n)
+		id, err := r.runID(ctx, token, repo, n)
+		var jobs []forge.ActionJob
+		if err == nil {
+			jobs, err = r.forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, id)
+		}
 		if err != nil {
 			if marker := killMarkerOf(logOf, s.TargetURL); marker != "" {
 				notes = append(notes, fmt.Sprintf("check %q was killed (%s) and no re-run was offered: CI run %d is not readable (%s)",
@@ -126,6 +132,21 @@ func (r *chain) killedChecks(ctx context.Context, t kernel.Task, repo kernel.Rep
 			unsettled = true
 			continue
 		}
+		switch again, hold, err := RerunPlatformCancelled(ctx, r.forgejo, r.cfg.Cluster, token, repo, id, jobs, time.Now()); {
+		case hold:
+			log.Printf("checks gate: CI run %d was cancelled; asking again: %s", n, r.Scrub.String(err.Error()))
+			unsettled = true
+			continue
+		case err != nil:
+			notes = append(notes, fmt.Sprintf("CI run %d was cancelled and no re-run was offered: %s", n, textutil.OneLine(r.Scrub.String(err.Error()))))
+		case len(again) > 0:
+			for _, j := range again {
+				*reran = append(*reran, rerunNote{Job: j.Name, Run: n, Attempt: j.Attempt + 1, id: j.ID})
+			}
+			log.Printf("checks gate: CI run %d: the platform took it down (a runner pod's death names the cause), so its cancelled jobs run again", n)
+			unsettled = true
+			continue
+		}
 		for _, j := range red {
 			done, note := r.killedJob(ctx, token, repo, n, j, records, reran)
 			unsettled = unsettled || done
@@ -135,6 +156,88 @@ func (r *chain) killedChecks(ctx context.Context, t kernel.Task, repo kernel.Rep
 		}
 	}
 	return unsettled, notes
+}
+
+// CIDeaths reads the death record of a CI runner pod by its runner's
+// registration UUID.
+type CIDeaths interface {
+	CIDeath(ctx context.Context, runner string) (kube.DeathRecord, bool, error)
+}
+
+// PlatformReadWait is how long after a cancelled run's end a read that
+// fails holds its verdict (RerunPlatformCancelled): a log Forgejo does not
+// serve yet, a record or a call that fails once. Past it the run is judged
+// on what was read.
+const PlatformReadWait = 10 * time.Minute
+
+// RerunPlatformCancelled runs the red jobs of ended run runID of repo again,
+// once (forge.RerunRedOnce), when the platform took the run down: every red
+// job is cancelled, and the runner pod of one of them died of a platform
+// cause by its death record. The CI spawner stores such a record before it
+// cancels the run of a job whose build machine is gone. A cancel no such
+// record explains is a human's, and the run stays red. It answers the jobs
+// it re-ran, none when the rule does not hold or their re-run is spent (a
+// red job past its first attempt). An
+// error names what it could not read or ask: a job log, the runner of a job
+// that started, a death record, the re-run. hold says the caller waits for
+// its next read instead of judging: the run ended less than
+// PlatformReadWait before now.
+func RerunPlatformCancelled(ctx context.Context, f *forge.Forgejo, deaths CIDeaths, token string, repo kernel.Repo, runID int64, jobs []forge.ActionJob, now time.Time) (again []forge.ActionJob, hold bool, err error) {
+	red := forge.RedJobs(jobs)
+	if deaths == nil || len(red) == 0 || slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return !forge.DoneStatus(j.Status) }) ||
+		slices.ContainsFunc(red, func(j forge.ActionJob) bool { return j.Status != "cancelled" || j.Attempt > 1 }) {
+		return nil, false, nil
+	}
+	ended := time.Time{}
+	for _, j := range jobs {
+		if j.Stopped.After(ended) {
+			ended = j.Stopped
+		}
+	}
+	defer func() { hold = err != nil && now.Sub(ended) < PlatformReadWait }()
+	platform := false
+	for _, j := range red {
+		if j.Started.IsZero() {
+			continue // no runner took it
+		}
+		runner, err := runnerOfJob(ctx, f, token, repo, j)
+		switch {
+		case err != nil:
+			return nil, false, err
+		case runner == "":
+			return nil, false, fmt.Errorf("the log of job %s names no runner yet", j.Name)
+		}
+		death, ok, err := deaths.CIDeath(ctx, runner)
+		if err != nil {
+			return nil, false, fmt.Errorf("the death of runner %s: %w", runner, err)
+		}
+		if platform = ok && death.Class == kube.DeathPlatform; platform {
+			break
+		}
+	}
+	if !platform {
+		return nil, false, nil
+	}
+	ran, err := f.RerunRedOnce(ctx, token, repo.Owner, repo.Name, runID, red)
+	if err != nil || !ran {
+		return nil, false, err
+	}
+	return red, false, nil
+}
+
+// runnerOfJob is the UUID of the runner the first line of job j's log at
+// its attempt names, "" for a log that names none.
+func runnerOfJob(ctx context.Context, f *forge.Forgejo, token string, repo kernel.Repo, j forge.ActionJob) (string, error) {
+	var first string
+	err := f.ScanActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, forge.WholeLog, logHeadRead, func(l string) {
+		if first == "" {
+			first = l
+		}
+	})
+	if err != nil && !errors.Is(err, forge.ErrLogCut) {
+		return "", fmt.Errorf("the log of job %s: %w", j.Name, err)
+	}
+	return runnerUUIDOfLog([]byte(first)), nil
 }
 
 // runNumberOf is the number of the actions run of repo that failing status
@@ -323,16 +426,13 @@ func (r *chain) jobDeath(ctx context.Context, token string, repo kernel.Repo, j 
 	if r.cfg.Cluster == nil {
 		return kube.DeathRecord{}
 	}
-	head := body
+	runner := runnerUUIDOfLog(body)
 	if len(body) >= mainLogRead {
-		var b bytes.Buffer
-		err := r.forgejo.ScanActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, forge.WholeLog, logHeadRead, func(l string) { b.WriteString(l) })
-		if err != nil && !errors.Is(err, forge.ErrLogCut) {
-			log.Printf("checks gate: head of the log of job %s: %v", j.Name, err)
+		var err error
+		if runner, err = runnerOfJob(ctx, r.forgejo, token, repo, j); err != nil {
+			log.Printf("checks gate: head of %v", err)
 		}
-		head = b.Bytes()
 	}
-	runner := runnerUUIDOfLog(head)
 	if runner == "" {
 		return kube.DeathRecord{}
 	}

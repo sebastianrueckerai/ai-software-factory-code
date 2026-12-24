@@ -26,7 +26,7 @@ func climbed(steps []cases.CaseStep) bool {
 
 // tookSince is the decision of the newest step of st's rung that resolved
 // after st on its case, among steps: a choice that kept the card waiting,
-// such as rerun_again. "" for none.
+// such as keep_waiting. "" for none.
 func tookSince(steps []cases.CaseStep, st cases.CaseStep) string {
 	for k := len(steps) - 1; k >= 0; k-- {
 		if s := steps[k]; s.CaseID == st.CaseID && s.Rung == st.Rung && s.ID > st.ID && s.Outcome == cases.StepResolved {

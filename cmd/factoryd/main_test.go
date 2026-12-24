@@ -11,13 +11,11 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloudtest"
@@ -234,17 +232,11 @@ func TestConsoleWriters(t *testing.T) {
 	}
 }
 
-// shutdownRecorder is the mock CI sweep provider and worker of the
-// shutdown test: it records every operation in call order, with the
-// context each ran under.
+// shutdownRecorder is the mock worker, rungs and work lock of the
+// shutdown test: it records every operation in call order.
 type shutdownRecorder struct {
-	mu          sync.Mutex
-	ops         []string
-	listCtx     context.Context
-	listTimeout time.Duration
-	deleteCtx   context.Context
-	deleteErr   string
-	sweepCalls  int
+	mu  sync.Mutex
+	ops []string
 }
 
 func (r *shutdownRecorder) record(op string) {
@@ -259,51 +251,21 @@ func (r *shutdownRecorder) Ops() []string {
 	return slices.Clone(r.ops)
 }
 
-func (r *shutdownRecorder) Servers(ctx context.Context, labelSelector string) ([]hcloud.Server, error) {
-	dl, ok := ctx.Deadline()
-	var left time.Duration
-	if ok {
-		left = time.Until(dl)
-	}
-	r.mu.Lock()
-	r.listCtx = ctx
-	r.listTimeout = left
-	r.sweepCalls++
-	r.mu.Unlock()
-	r.record("ciSweepList:" + labelSelector)
-	return []hcloud.Server{{ID: 7}}, nil
-}
-
-func (r *shutdownRecorder) DeleteServer(ctx context.Context, id int64) error {
-	r.mu.Lock()
-	r.deleteCtx = ctx
-	errStr := ""
-	if ctx.Err() != nil {
-		errStr = ctx.Err().Error()
-	}
-	r.mu.Unlock()
-	r.record("ciSweepDelete:" + strconv.FormatInt(id, 10))
-	if errStr != "" {
-		return errors.New(errStr)
-	}
-	return nil
-}
-
 func (r *shutdownRecorder) Stop() { r.record("workerStop") }
 
 func (r *shutdownRecorder) Release() error { r.record("workLockReleased"); return nil }
 
 func (r *shutdownRecorder) StopRungs(time.Duration) { r.record("rungsStopped") }
 
-// On shutdown the CI spawner's context goes first, then the temporal worker stops, then
-// SweepCIMachines deletes every labelled machine on a fresh context, then the rung conversations end,
-// then the work lock goes to the next factoryd, and only then do the servers shut down.
-func TestShutdownSweepsCIMachinesBeforeExit(t *testing.T) {
+// On shutdown the CI spawner's context goes first, then the temporal worker stops, then the rung
+// conversations end, then the work lock goes to the next factoryd, and only then do the servers shut
+// down. No build machine is touched: a job's runner pod outlives the stop.
+func TestShutdownStopsTheSpawnerFirstAndLeavesTheBuildMachines(t *testing.T) {
 	rec := &shutdownRecorder{}
 	ctx, cancel := context.WithCancel(context.Background())
 	ciRunCtx, ciRunCancel := context.WithCancelCause(ctx)
 	// the mock CI spawner: it notices its run context ended, returns from
-	// its loop and closes spawnerDone; only then may the shutdown sweep.
+	// its loop and closes spawnerDone; only then does the worker stop.
 	spawnerDone := make(chan struct{})
 	go func() {
 		<-ciRunCtx.Done()
@@ -325,7 +287,7 @@ func TestShutdownSweepsCIMachinesBeforeExit(t *testing.T) {
 	go func() { _ = server.Serve(srvLn) }()
 	shutdownDone := make(chan struct{})
 	go func() {
-		runShutdown(ciRunCtx, ciRunCancel, spawnerDone, rec, rec, rec, rec, consoleServer, server)
+		runShutdown(ciRunCtx, ciRunCancel, spawnerDone, rec, rec, rec, consoleServer, server)
 		close(shutdownDone)
 	}()
 	select {
@@ -339,22 +301,9 @@ func TestShutdownSweepsCIMachinesBeforeExit(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("runShutdown did not return")
 	}
-	want := []string{"ciSpawnerNoticed", "ciSpawnerStopped", "workerStop",
-		"ciSweepList:" + chain.CISweepLabelSelector, "ciSweepDelete:7", "rungsStopped", "workLockReleased"}
+	want := []string{"ciSpawnerNoticed", "ciSpawnerStopped", "workerStop", "rungsStopped", "workLockReleased"}
 	if got := rec.Ops(); !slices.Equal(got, want) {
 		t.Fatalf("ops = %v; want %v", got, want)
-	}
-	if rec.sweepCalls != 1 {
-		t.Fatalf("sweep list calls = %d; want 1", rec.sweepCalls)
-	}
-	if rec.listTimeout <= 0 || rec.listTimeout > 30*time.Second {
-		t.Fatalf("the sweep's context timeout = %s; want a fresh one of at most 30 seconds", rec.listTimeout)
-	}
-	if rec.deleteCtx == nil {
-		t.Fatal("the sweep never deleted the machine it listed")
-	}
-	if rec.deleteErr != "" {
-		t.Fatalf("the sweep deleted on a dead context: %s", rec.deleteErr)
 	}
 }
 

@@ -29,6 +29,7 @@ const (
 	RuleDisruption       DeathRule = "disruption"
 	RuleGoneAfterRestart DeathRule = "gone_after_restart"
 	RuleDeleted          DeathRule = "deleted"
+	RuleMachineGone      DeathRule = "machine_gone"
 	RuleMemoryLimit      DeathRule = "memory_limit"
 	RuleStorageLimit     DeathRule = "storage_limit"
 	RuleDeadline         DeathRule = "deadline"
@@ -267,6 +268,8 @@ func (r DeathRecord) Short() string {
 		return "the pod was gone after a factory restart"
 	case RuleDeleted:
 		return "the pod was deleted outside the factory"
+	case RuleMachineGone:
+		return "its build machine was gone"
 	case RuleMemoryLimit:
 		return "the pod reached its memory limit"
 	case RuleStorageLimit:

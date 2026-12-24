@@ -700,8 +700,6 @@ type rig struct {
 	// entry's number, which dropped lists per DropCloseAnswer
 	closeAnswers  []string
 	dropped       []int64
-	reran         []string // "repository@sha" per RerunStall
-	rerunErr      error
 	dismissed     []string // "repository@sha by user" per DismissStall
 	rollRetried   []string // card id per RetryRoll
 	followRetried []string // card id per RetryFollow
@@ -864,9 +862,8 @@ func newRig(t *testing.T) *rig {
 				}
 			}
 			// the real keepsOpen mirrored: a note records a step and ends
-			// nothing, withdraw ends with no answer row, and the chain
-			// stall's re-run alone keeps its case live — a park settles
-			if in.CaseID == 0 || in.Res.Action == cases.ActNote || in.Res.Action == cases.ActWithdraw || in.Res.Action == cases.AnswerRerunAgain {
+			// nothing, withdraw ends with no answer row — a park settles
+			if in.CaseID == 0 || in.Res.Action == cases.ActNote || in.Res.Action == cases.ActWithdraw {
 				return out, nil
 			}
 			if in.Post != nil {
@@ -976,10 +973,6 @@ func newRig(t *testing.T) *rig {
 		DropCloseAnswer: func(_ context.Context, id int64) error {
 			r.dropped = append(r.dropped, id)
 			return nil
-		},
-		RerunStall: func(_ context.Context, repository, sha string) error {
-			r.reran = append(r.reran, repository+"@"+sha)
-			return r.rerunErr
 		},
 		DismissStall: func(_ context.Context, repository, sha, by string) error {
 			r.dismissed = append(r.dismissed, repository+"@"+sha+" by "+by)

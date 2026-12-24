@@ -265,7 +265,6 @@ func cardReads(cfg *console.Config, tasks console.Tasks) {
 	cfg.CloseCard = func(context.Context, string, string) error { return nil }
 	cfg.RecordCloseAnswer = func(context.Context, string, string, string) (int64, error) { return 1, nil }
 	cfg.DropCloseAnswer = func(context.Context, int64) error { return nil }
-	cfg.RerunStall = func(context.Context, string, string) error { return nil }
 	cfg.DismissStall = func(context.Context, string, string, string) error { return nil }
 	cfg.RetryRoll = func(context.Context, kernel.Task) error { return nil }
 	cfg.RetryFollow = func(context.Context, kernel.Task) error { return nil }

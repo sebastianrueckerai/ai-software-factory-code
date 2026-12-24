@@ -13,10 +13,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
-// A skipped run never ran the change, and a cancelled one is superseded by
-// the next push's run: each holds the head pending, with no repair.
-func TestASkippedOrCancelledRunHoldsTheHeadPending(t *testing.T) {
-	for _, status := range []string{"skipped", "cancelled", "running", "waiting"} {
+// A skipped run never ran the change, and a run still running or waiting
+// has not ended: each holds the head pending, with no repair.
+func TestASkippedOrUnendedRunHoldsTheHeadPending(t *testing.T) {
+	for _, status := range []string{"skipped", "running", "waiting"} {
 		t.Run(status, func(t *testing.T) {
 			r := newVerdictRig(t, map[string]policy.ProjectConfig{"demo": project(verdictDemo)})
 			sha := r.push(verdictDemo)

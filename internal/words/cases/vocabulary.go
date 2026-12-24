@@ -96,7 +96,6 @@ var Vocabulary = []Answer{
 	{Action: ActNote, Variant: VariantOwnWords, Label: "Answer in my words", Effect: "Posts your answer on the issue as you. The card waits until you end it.",
 		Fields: []Field{RequiredNote("Your answer", "The answer, posted on the issue as you")}},
 	{Action: AnswerGo, Label: "Have the factory do it", Effect: "Files the work as a card for an agent."},
-	{Action: AnswerRerunAgain, Label: "Run the chain again", Effect: "Runs the stalled deploy chain again."},
 	{Action: AnswerCheckAgain, Label: "Look again", Effect: "Reads the chain's state again."},
 	{Action: AnswerConfirmPlan, Label: "Confirm the plan", Effect: "The plan's cards start."},
 	{Action: AnswerRevisePlan, Label: "Ask for changes", Effect: "The planner revises the plan with your note.",

@@ -19,7 +19,6 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -1975,7 +1974,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	case value == cases.ActRetry && t.Source == kernel.SourceFreezeCard:
 		// Act presses the retry switch, which closes the freeze card itself
 		thaws = true
-	case !choiceCard(t) && slices.Contains([]string{cases.AnswerRerunAgain, cases.AnswerDismiss, cases.AnswerRetryRoll, cases.AnswerCheckAgain}, value):
+	case !choiceCard(t) && slices.Contains([]string{cases.AnswerDismiss, cases.AnswerRetryRoll, cases.AnswerCheckAgain}, value):
 		work = closing
 	case t.Source == kernel.SourceProductionHeld && isReplanChoice(value):
 		plan, takeOff, _ := roll.ReplanChoice(value)
@@ -2001,25 +2000,6 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			return "", refuse(http.StatusInternalServerError, "cannot read the projects")
 		case !ok:
 			return "", refuse(http.StatusNotFound, "There is no project of "+t.Repository+".")
-		}
-	case value == cases.AnswerRerunAgain:
-		work = func(ctx context.Context) (int64, error) {
-			switch err := c.cfg.RerunStall(ctx, t.Repository, t.SHA); {
-			case errors.As(err, &gone):
-				return 0, refuse(http.StatusConflict, fmt.Sprintf("Card %s: %s.", cardRef(a, t), gone))
-			case errors.Is(err, forge.ErrNoRerun):
-				log.Printf("console: %s re-runs the stall of %s: %v", a.who(), t.Repository, err)
-				return 0, refuse(http.StatusConflict, "Forgejo re-runs no action run of "+t.Repository+
-					": it has no rerun API (that came with Forgejo 17), or the project's actions token lacks the right. Check again or dismiss.")
-			case errors.Is(err, chain.ErrNothingToRerun):
-				return 0, refuse(http.StatusConflict, "No run of the head can run again now. Forgejo runs a run again only once it has ended, and a skipped run or a pending required status never runs again. Look again, or end the card.")
-			case err != nil:
-				log.Printf("console: %s re-runs the stall of %s: %v", a.who(), t.Repository, err)
-				return 0, refuse(http.StatusInternalServerError, "The re-run failed: "+errText(err)+". Try again in a moment.")
-			}
-			log.Printf("console: %s re-ran the stall of %s via %s", a.who(), t.Repository, a.via)
-			note = fmt.Sprintf("Re-ran the pending run; %s stays open until the chain moves.", cardRef(a, t))
-			return 0, nil
 		}
 	case value == cases.AnswerDismiss:
 		work = func(ctx context.Context) (int64, error) {
