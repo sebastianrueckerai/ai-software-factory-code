@@ -1527,7 +1527,19 @@ nest: a plan files direct cards only. A replan pressed on a plan whose
 replan step is still pending adds nothing to it: the press is refused
 with who asked, when and the note's first line, and names the fitting
 action (message the planner's session, or wait for the revision; on a
-failed plan, Retry or Close on its card). A done plan's stalled reopen is healed first. A
+failed plan, Retry or Close on its card). A done plan's stalled reopen is healed first.
+A replan's step names the cards it stops, and the planner waits for them,
+ten minutes at most, before its session and before its revision files. A
+card a human's replan names stops whatever it holds. Every other card the
+replan would stop, the card a rung below the human names among them, is
+spared while its open pull request is the plan's criteria-gate trigger:
+it runs on for its merge press and is no stop, so the planner waits for it
+not at all. A card whose session the replan stopped hands its work back
+on the step that names it: its cut closes the card and moves the plan's
+waits on it to the plan, whatever status the reopened plan has, and the
+trigger is not judged again. A check-in's cut of the trigger card sends
+the plan to its planner and holds the card: its step names no stop, and a
+second cut while that replan runs gets the same hold. A
 person's replan's filing comments what its revision did to the cards
 (kept, changed, dropped and added, or "changed nothing") and the
 instruction the planner last acted on, with who gave it and when: the
