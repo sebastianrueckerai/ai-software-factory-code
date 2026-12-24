@@ -809,8 +809,10 @@ func TestAPlanQuestionsWakeAtItsTimeEndsTheCaseInItsLastCall(t *testing.T) {
 // limit before it wrote anything gets the case's last call instead of a row
 // that asks a human to send a message, at low thinking depth, as case
 // 16831's turn of 2026-12-24 thought its last call's whole limit away at
-// big's own depth. When that call is cut too the case goes to a human at
-// once, with why.
+// big's own depth. Each call of the 10 minute turn asks (200 s - 19 s) ×
+// 36 = 6516 tokens, a third of it at the slowest rate, and the cuts name
+// that limit. When that call is cut too the case goes to a human at once,
+// with why.
 func TestAPlanQuestionsWakeCutAtItsOutputLimitHandsTheCaseUp(t *testing.T) {
 	r, g, conv, ids := planWakeRig(t, measuredQuestions()...)
 	var handed []string
@@ -828,10 +830,11 @@ func TestAPlanQuestionsWakeCutAtItsOutputLimitHandsTheCaseUp(t *testing.T) {
 	}
 	equal(t, "the last call's tools", toolNames(calls[2]), []string{"answer", "hand_up"})
 	equal(t, "the calls' thinking depth", []any{calls[0]["reasoning_effort"], calls[1]["reasoning_effort"], calls[2]["reasoning_effort"]}, []any{nil, nil, "low"})
-	if content := lastCallContent(t, calls[2]); !strings.Contains(content, "\nThis turn ends here, as a call was cut at its output limit of 16384 tokens before it wrote anything: this is its last call.\n") {
+	equal(t, "the calls' output limits", []any{calls[0]["max_tokens"], calls[1]["max_tokens"], calls[2]["max_tokens"]}, []any{6516.0, 6516.0, 6516.0})
+	if content := lastCallContent(t, calls[2]); !strings.Contains(content, "\nThis turn ends here, as a call was cut at its output limit of 6516 tokens before it wrote anything: this is its last call.\n") {
 		t.Fatalf("the last call reads %q; want why the turn ends", content)
 	}
-	const found = "The factory agent did not answer: a call was cut at its output limit of 16384 tokens before it wrote anything, and its last call was cut at its output limit of 16384 tokens."
+	const found = "The factory agent did not answer: a call was cut at its output limit of 6516 tokens before it wrote anything, and its last call was cut at its output limit of 6516 tokens."
 	equal(t, "the hand-up", handed, []string{fmt.Sprintf("%d %s", ids[0], found)})
 	rows, err := r.pg.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 30)
 	if err != nil {

@@ -942,12 +942,14 @@ far and at least 90 s. The answer is asked once an evidence call twice
 as long as the longest so far would leave less than that reserve for
 such a call, and an evidence call is cut where it would run past a fifth
 of the time left when it starts, or past the reserve of the longest call
-so far when that is longer, and the answer is asked next. Each call streams at the project agent's output limit of
-16384 tokens (`factoryd.OperatorTokens`), at the model's own reasoning
-depth; an evidence call that spends it fails nothing: the answer is asked
-next, the model told it used its whole output limit. A call its own
-timeout cuts (7m54s, that limit at 36 tokens a second and 19 s for its
-start) after its stream carried reasoning or words counts as cut there,
+so far when that is longer, and the answer is asked next. Each call streams at the output limit
+that fits a third of `limits.checkin_time` at 36 tokens a second after
+19 s for its start, at most 16384 tokens (`factoryd.CallTokens`; 6516 at
+10m), at the model's own reasoning depth; an evidence call that spends
+it fails nothing: the answer is asked next, the model told it used its
+whole output limit. A call its own timeout cuts (that limit at 36 tokens
+a second and 19 s for its start, 200 s at 10m) after its stream carried
+reasoning or words counts as cut there,
 and an answer call cut either way gets its one repair. A call that
 streamed nothing in that time is a provider that does not answer and
 ends the check-in refused, as a refusal does. Every call after a cut

@@ -882,7 +882,7 @@ func AgentDocConsoleMoment(ctx context.Context, id, moment string, v policy.Vers
 		return nil, agentdoc.Recorded{}, err
 	}
 	defs := pt.offered()
-	if _, err := op.Stream(ctx, agentDocTask, pt.model(), pt.threadRef(), msgs, defs, false, func(string) {}, nil); err != nil {
+	if _, err := op.Stream(ctx, agentDocTask, pt.model(), pt.threadRef(), factoryd.OperatorTokens, msgs, defs, false, func(string) {}, nil); err != nil {
 		return nil, agentdoc.Recorded{}, err
 	}
 	recs := g.Bodies()

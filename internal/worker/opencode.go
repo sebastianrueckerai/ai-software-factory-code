@@ -58,11 +58,20 @@ var LoopCallTime = AnswerTime(LoopBudget.AnswerTokens + LoopBudget.HeadroomToken
 // since 2026-12-08), by about an eighth.
 const slowestTokensPerSecond = 36
 
+// answerStart is a call's room for its start: a model on big reasons for
+// minutes before its first word.
+const answerStart = 19 * time.Second
+
 // AnswerTime is how long an answer of tokens output tokens may take at
-// slowestTokensPerSecond, with room for the call's start: a model on big
-// reasons for minutes before its first word.
+// slowestTokensPerSecond, with answerStart.
 func AnswerTime(tokens int) time.Duration {
-	return time.Duration(tokens/slowestTokensPerSecond+19) * time.Second
+	return time.Duration(tokens/slowestTokensPerSecond)*time.Second + answerStart
+}
+
+// AnswerTokens is AnswerTime's inverse: the most output tokens an answer
+// may have to end within d, none within answerStart.
+func AnswerTokens(d time.Duration) int {
+	return max(0, int((d-answerStart)/time.Second)*slowestTokensPerSecond)
 }
 
 func (b TokenBudget) OutputLimit() (int, error) {

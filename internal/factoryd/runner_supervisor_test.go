@@ -18,7 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
-// A check-in call streams at the project agent's output limit, so a call
+// A check-in call streams at the output limit its request asks, so a call
 // its caller cuts stops at the provider; its cost is the one the gateway
 // booked, the stream's usage chunk, and the rung's step adds up what the
 // ledger holds. It names the case and the card it judges, each when its
@@ -32,8 +32,8 @@ func TestACheckinCallCostsWhatTheGatewayBooked(t *testing.T) {
 			MaxTokens int  `json:"max_tokens"`
 		}
 		raw, _ := io.ReadAll(r.Body)
-		if err := json.Unmarshal(raw, &body); err != nil || !body.Stream || body.MaxTokens != factoryd.OperatorTokens {
-			t.Errorf("the request = %s, want a stream at max_tokens %d", raw, factoryd.OperatorTokens)
+		if err := json.Unmarshal(raw, &body); err != nil || !body.Stream || body.MaxTokens != 6516 {
+			t.Errorf("the request = %s, want a stream at max_tokens 6516", raw)
 		}
 		named = append(named, r.Header.Get(gateway.HeaderFactoryCase)+" "+r.Header.Get(gateway.HeaderFactoryFor))
 		w.Header().Set(gateway.HeaderOutputLimit, "9000")
@@ -41,7 +41,7 @@ func TestACheckinCallCostsWhatTheGatewayBooked(t *testing.T) {
 	}))
 	defer srv.Close()
 	g := &factoryd.CheckinGateway{URL: srv.URL, Token: "t"}
-	resp, err := g.Call(t.Context(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i"})
+	resp, err := g.Call(t.Context(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i", Tokens: 6516})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,14 +49,14 @@ func TestACheckinCallCostsWhatTheGatewayBooked(t *testing.T) {
 		t.Fatalf("the call = %+v, want the text looked at 0.0177 EUR", resp)
 	}
 	ctx := factoryd.ForCard(factoryd.ForCase(t.Context(), 13310), kernel.Task{ID: "t-card"})
-	if _, err := g.Call(ctx, "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i"}); err != nil {
+	if _, err := g.Call(ctx, "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i", Tokens: 6516}); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{" ", "13310 t-card"}; !slices.Equal(named, want) {
 		t.Fatalf("the calls named %q, want %q", named, want)
 	}
 	answer = `data: {"choices":[{"delta":{"content":"lo"},"finish_reason":"length"}]}` + "\n\n" + `data: {"choices":[],"usage":{"cost":0.05,"completion_tokens_details":{"reasoning_tokens":8500}}}` + "\n\n"
-	if resp, err := g.Call(t.Context(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i"}); err != nil || resp.Cut != 9000 || resp.Thinking != 8500 || resp.UsageEUR != 0.05 || resp.Text != "" {
+	if resp, err := g.Call(t.Context(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i", Tokens: 6516}); err != nil || resp.Cut != 9000 || resp.Thinking != 8500 || resp.UsageEUR != 0.05 || resp.Text != "" {
 		t.Fatalf("the cut call = %+v, %v; want the cut at the gateway's 9000 tokens, 8500 of them thinking, at 0.05 EUR", resp, err)
 	}
 }
@@ -74,7 +74,7 @@ func TestACheckinCallReturnsOnceTheGatewayBookedIt(t *testing.T) {
 	}))
 	defer srv.Close()
 	g := &factoryd.CheckinGateway{URL: srv.URL, Token: "t"}
-	if _, err := g.Call(t.Context(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i"}); err != nil {
+	if _, err := g.Call(t.Context(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i", Tokens: 6516}); err != nil {
 		t.Fatal(err)
 	}
 	if !booked.Load() {
@@ -113,8 +113,8 @@ func (b *stallBody) Read(p []byte) (int, error) {
 func (b *stallBody) Close() error { return nil }
 
 // A check-in call after a cut asks low thinking depth, and one before it
-// names none. A call its own timeout cuts says so, 16384 tokens at 36 a
-// second and 19 s for its start being 7m54s, a DeadlineExceeded beneath:
+// names none. A call its own timeout cuts says so, its 6516 tokens at 36
+// a second and 19 s for its start being 3m20s, a DeadlineExceeded beneath:
 // after its stream carried reasoning, the model thought past its time
 // (CutByTimeout); with nothing streamed, the provider did not answer.
 func TestACheckinCallNamesItsDepthAndItsTimeout(t *testing.T) {
@@ -140,12 +140,12 @@ func TestACheckinCallNamesItsDepthAndItsTimeout(t *testing.T) {
 		said, err string
 		thought   bool
 	}{
-		{`data: {"choices":[{"delta":{"reasoning_content":"the review says 413"}}]}` + "\n\n", "the model did not answer within 7m54s", true},
-		{"", `the model sent nothing within 7m54s: Post "http://gateway/v1/chat/completions": context deadline exceeded`, false},
+		{`data: {"choices":[{"delta":{"reasoning_content":"the review says 413"}}]}` + "\n\n", "the model did not answer within 3m20s", true},
+		{"", `the model sent nothing within 3m20s: Post "http://gateway/v1/chat/completions": context deadline exceeded`, false},
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			g := &factoryd.CheckinGateway{URL: "http://gateway", Token: "t", HTTP: &http.Client{Transport: stalled{said: tc.said}}}
-			_, err := g.Call(context.Background(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i"})
+			_, err := g.Call(context.Background(), "t-chat", "big", factoryd.CheckinRequest{System: "s", Input: "i", Tokens: 6516})
 			if err == nil || err.Error() != tc.err || !errors.Is(err, context.DeadlineExceeded) || factoryd.CutByTimeout(err) != tc.thought {
 				t.Fatalf("err %v; want %q, thought past its time %t", err, tc.err, tc.thought)
 			}
