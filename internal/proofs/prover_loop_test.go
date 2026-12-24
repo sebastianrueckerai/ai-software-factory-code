@@ -1,7 +1,6 @@
 package proofs_test
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -43,110 +42,73 @@ func undefinedOut(id string) string {
 	return "# x/" + id + "\nproofs/" + id + "/" + id + "_test.go:9:2: undefined: board.Serialise\nFAIL\tx/" + id + " [build failed]\n"
 }
 
-// The stop of 2026-12-23, by construction: the first stage stored its
-// proofs, and the second owes ten. One call files the ten and refuses, by
-// its own name, an entry of a stored proof, whose row it leaves as it was.
-// The run at main stores the six tests that fail by assertion, each on its
-// own, and sends back the four whose package does not build, as a test
-// that names a function main lacks: the next session reads the store, the
-// four findings and their tests, and owes those four alone. Once it files
-// them the plan owes nothing more, and their run stores them.
-func TestTenOwedProofsAreFiledAndStoredEachOnItsOwn(t *testing.T) {
+// buildFailedRun is the run of test name of proof id, entry entry, whose
+// package does not build: it calls a function main lacks.
+func buildFailedRun(t *testing.T, entry, id string) harness.ProofRun {
+	return harness.ProofRun{ID: entry, Started: true, Exit: 1, Output: undefinedOut(id),
+		Report: gz(t, junit(`<testcase classname="" name="TestMain"><failure message="Failed">FAIL&#x9;x/`+id+` [build failed]&#xA;</failure></testcase>`))}
+}
+
+// The prover of 2026-12-24, by construction: main holds the foundation
+// card alone, and the plan owes five extra promises. Of their tests one
+// fails, one passes, as the foundation built what it asserts, and three do
+// not build, as they call functions a later card adds. One run at main
+// stores all five, each with its result, and the plan owes the prover
+// nothing more: no next session, no test back in a clone.
+func TestFiveTestsAtAMainOfTheFoundationAreStoredAfterOneRunEachWithItsOutcome(t *testing.T) {
 	r, _ := newProverRig(t)
-	rows := []gateresults.PlanProof{promise(1, "s01", true), promise(2, "s02", true)}
-	var owed []string
-	for idx := 3; idx <= 12; idx++ {
-		id := fmt.Sprintf("p%02d", idx)
-		owed = append(owed, id)
-		rows = append(rows, promise(idx, id, false))
+	ids := []string{"h1", "h2", "h3", "h4", "h5"}
+	var rows []gateresults.PlanProof
+	var entries []factoryd.FiledProof
+	for i, id := range ids {
+		rows = append(rows, promise(i+1, id, false))
+		entries = append(entries, filingEntry(id, testName(id)))
 	}
 	r.seedPlan(stagePlan(), "running", rows...)
 	r.proverTask()
-	stored := r.filedRows()["s01"]
-
-	entries := []factoryd.FiledProof{filingEntry("s01", "TestS01")}
-	for _, id := range owed {
-		entries = append(entries, filingEntry(id, testName(id)))
-	}
-	want := factoryd.ProofsFiled{Filing: 1, Findings: []string{"file_proofs: s01: its proof is stored, so the plan owes none of it: leave it out"}, Filed: owed, Stored: 2}
-	if got := r.file(entries); !reflect.DeepEqual(got, want) {
+	if got, want := r.file(entries), (factoryd.ProofsFiled{Filing: 1, Filed: ids}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the filing = %+v, want %+v", got, want)
 	}
-	if pp := r.filedRows()["s01"]; !reflect.DeepEqual(pp, stored) {
-		t.Fatalf("s01 after its refused entry = %+v, want it as stored: %+v", pp, stored)
-	}
-
-	var ran []harness.ProofRun
-	for i, id := range owed {
-		entry := fmt.Sprintf("holdout-%d", i+3)
-		if i < 6 {
-			ran = append(ran, failedRun(t, entry, testName(id), "want 201, got 404"))
-			continue
-		}
-		ran = append(ran, harness.ProofRun{ID: entry, Started: true, Exit: 1, Output: undefinedOut(id),
-			Report: gz(t, junit(`<testcase classname="" name="TestMain"><failure message="Failed">FAIL&#x9;x/`+id+` [build failed]&#xA;</failure></testcase>`))})
-	}
-	r.cluster.script(runs(proofLines(ran...)))
-	if got := r.runFiled(); got != (activityio.FiledRun{Again: true}) {
-		t.Fatalf("the run at main = %+v, want the next session for the four sent back", got)
+	r.cluster.script(runs(proofLines(failedRun(t, "holdout-1", "TestH1", "want 3 cards, got 0"), passedRun(t, "holdout-2", "TestH2"),
+		buildFailedRun(t, "holdout-3", "h3"), buildFailedRun(t, "holdout-4", "h4"), buildFailedRun(t, "holdout-5", "h5"))))
+	if got := r.runFiled(); got != (activityio.FiledRun{}) {
+		t.Fatalf("the run at main = %+v, want it to store all five with nothing owed", got)
 	}
 	after := r.filedRows()
-	if !reflect.DeepEqual(after["s01"], stored) || after["s02"].State != gateresults.ProofStored {
-		t.Errorf("s01 and s02 after the run = %+v and %+v, want them as stored", after["s01"], after["s02"])
-	}
-	for i, id := range owed {
-		state, result := gateresults.ProofStored, gateresults.ProofFailed
-		if i >= 6 {
-			state, result = gateresults.ProofFiled, gateresults.ProofMissing
-		}
-		if pp := after[id]; pp.State != state || pp.Result != result || pp.Flag != "" {
-			t.Errorf("%s = %s %q flagged %q, want %s %q", id, pp.State, pp.Result, pp.Flag, state, result)
+	for _, tc := range []struct{ id, result string }{{"h1", "failed"}, {"h2", "passed"}, {"h3", "missing"}, {"h4", "missing"}, {"h5", "missing"}} {
+		if pp := after[tc.id]; pp.State != gateresults.ProofStored || pp.Result != tc.result {
+			t.Errorf("%s = %s %q, want stored %q", tc.id, pp.State, pp.Result, tc.result)
 		}
 	}
-
-	s := r.filingSession()
-	var head strings.Builder
-	head.WriteString("The plan's store holds 8 of its 12 proofs: s01, s02, p03, p04, p05, p06, p07 and p08. It owes the 4 listed below.\n\n" +
-		"These filed tests ran at main abcdef0 with results their kinds do not allow:\n")
-	for _, id := range owed[6:] {
-		head.WriteString("- Run 1 of 3. " + id + ": the run of " + testName(id) + ` at main abcdef0 has the result "missing": the report holds no test of that name, ` +
-			"as when the package does not build. A proof of kind test must fail at main. Its output:\n```\n" + strings.TrimSuffix(undefinedOut(id), "\n") + "\n```\n" + openMiss + "\n")
+	if got := after["h3"].Output; got != undefinedOut("h3") {
+		t.Errorf("h3's output = %q, want the compiler's errors", got)
 	}
-	head.WriteString("These tests are back in your clone at their paths: proofs/p09/p09_test.go, proofs/p10/p10_test.go, proofs/p11/p11_test.go and proofs/p12/p12_test.go. " +
-		"Correct each test a finding names, then file it again.\n\n")
-	guide := r.podEnv(s.pod)["REPORT_GUIDE"]
-	if !strings.HasPrefix(guide, head.String()) {
-		t.Fatalf("REPORT_GUIDE = %q, want it to open with\n%s", guide, head.String())
+	if len(r.worker.lists) != 1 {
+		t.Errorf("runs at main = %d, want one", len(r.worker.lists))
 	}
-	var listed []string
-	for line := range strings.SplitSeq(guide, "\n") {
-		if id, _, ok := strings.Cut(line, " (extra promise"); ok {
-			listed = append(listed, strings.TrimPrefix(id, "- "))
-		}
+	ran := r.ranAtMain()
+	if len(ran) != 1 {
+		t.Fatalf("runs at main on the timeline = %d, want one", len(ran))
 	}
-	if !reflect.DeepEqual(listed, owed[6:]) {
-		t.Fatalf("the guide lists %v, want the four still owed", listed)
+	if got, want := outcomes(t, ran[0]), map[string]string{"holdout-1": "failed", "holdout-2": "passed", "holdout-3": "missing", "holdout-4": "missing", "holdout-5": "missing"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the run's outcomes = %v, want %v", got, want)
 	}
-
-	want = factoryd.ProofsFiled{Filing: 2, Filed: owed[6:], Stored: 8}
-	if got := r.file(entries[7:]); !reflect.DeepEqual(got, want) {
-		t.Fatalf("the second session's filing = %+v, want %+v", got, want)
+	if got := filingJSON(t, ran[0].Detail["refusals"]); got != "[]" {
+		t.Errorf("the run's refusals = %s, want none", got)
 	}
-	if err := s.end(); err != nil {
-		t.Fatalf("the session's activity: %v", err)
+	stored, err := r.pg.TaskEventsOfKind(t.Context(), r.plan(), kernel.EventProofsStored, 10)
+	if err != nil || len(stored) != 1 {
+		t.Fatalf("proofs_stored events = %d, %v, want one", len(stored), err)
 	}
-	ran = nil
-	for i, id := range owed[6:] {
-		ran = append(ran, failedRun(t, fmt.Sprintf("holdout-%d", i+9), testName(id), "want 201, got 404"))
+	if got := filingJSON(t, stored[0].Detail["stored"]); got != `["holdout-1","holdout-2","holdout-3","holdout-4","holdout-5"]` {
+		t.Errorf("stored = %s, want the five", got)
 	}
-	r.cluster.script(runs(proofLines(ran...)))
-	if got := r.runFiled(); got != (activityio.FiledRun{}) {
-		t.Fatalf("the second run at main = %+v, want it to store with nothing owed", got)
+	var all []gateresults.PlanProof
+	for _, pp := range after {
+		all = append(all, pp)
 	}
-	for id, pp := range r.filedRows() {
-		if pp.State != gateresults.ProofStored {
-			t.Errorf("%s = %s, want stored", id, pp.State)
-		}
+	if guide := factoryd.ProverGuide(stagePlan(), all, nil); strings.Contains(guide, "(extra promise") {
+		t.Errorf("the prover's guide lists an owed proof:\n%s", guide)
 	}
 }
 

@@ -20,10 +20,11 @@ import (
 // The proof judgment: once the prover's filing is stored, the review model
 // judges in one call whether the plan's cards can turn each stored proof
 // green, from the spec, the cards, and each proof's claim, test and run at
-// main. A run at main alone cannot tell: a proof must fail there. The
-// judgment is typed on each row. A broken test is flagged, so it opens at
-// the gate without a blind try, and a flagged test that only waits for a
-// card's code loses its flag. A criterion the cards cannot meet goes back
+// main with what that run means (PlanProof.Means). A run at main alone
+// cannot tell: main lacks the stage's work, or holds what its foundation
+// built, and a test that passes there may assert nothing. The judgment is
+// typed on each row. A broken test opens at the gate without a blind try
+// (criterionRun.broken). A criterion the cards cannot meet goes back
 // to the planner, its writer, as a replan with the judgment as its
 // finding; a hold-out, the human's and no planner's to change, and a criterion whose
 // plan takes no replan climb the ladder as a monitor flag case on the plan.
@@ -41,6 +42,7 @@ type proofJudged struct {
 	Blocker        string `json:"blocker,omitempty" enum:"outside_the_plan,contradicts_the_plan,broken_test" desc:"with cannot_pass alone: what stands in the way"`
 	Reason         string `json:"reason" max:"maxJudgmentText" desc:"the fact that decides, such as the files the output names and the cards that change none of them"`
 	Recommendation string `json:"recommendation,omitempty" max:"maxJudgmentText" desc:"with cannot_pass alone: the one change to the plan or the test you recommend"`
+	Asserts        string `json:"asserts,omitempty" enum:"claim,nothing" desc:"with a proof whose result is passed and that names no artifact, and only then: claim when the test fails on code that breaks its claim, nothing when it would pass whatever the code did"`
 }
 
 // Faults holds the answer to the input's proofs: each judged once, a
@@ -63,6 +65,9 @@ func (a ProofJudgmentAnswer) Faults(input any) []prompts.Fault {
 		}
 		if cannot != (strings.TrimSpace(j.Recommendation) != "") {
 			out = append(out, prompts.Fault{Line: fmt.Sprintf("proofs[%d].recommendation: set with cannot_pass alone", i)})
+		}
+		if k := slices.IndexFunc(in.Proofs, func(p judgedProof) bool { return p.ID == j.Proof }); k >= 0 && in.Proofs[k].passed() != (j.Asserts != "") {
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("proofs[%d].asserts: set with a proof whose result is passed and that names no artifact alone", i)})
 		}
 	}
 	for _, p := range in.Proofs {
@@ -93,8 +98,7 @@ type judgedCard struct {
 }
 
 // judgedProof is one stored proof: its claim, its test and its run at
-// main, with what its result means; flagged when the run's result did not
-// fit its kind.
+// main, with what its result means.
 type judgedProof struct {
 	ID          string `json:"id"`
 	Origin      string `json:"origin"`
@@ -104,10 +108,16 @@ type judgedProof struct {
 	Path        string `json:"path"`
 	Name        string `json:"name"`
 	Code        string `json:"code"`
+	Artifact    string `json:"artifact,omitempty"`
 	Result      string `json:"result"`
 	ResultMeans string `json:"result_means"`
 	Output      string `json:"output"`
-	Flagged     bool   `json:"flagged,omitempty"`
+}
+
+// passed says p's test passed at main and writes no artifact
+// (PlanProof.PassedAtMain): its answer says what it asserts.
+func (p judgedProof) passed() bool {
+	return gateresults.PlanProof{Result: p.Result, Artifact: p.Artifact}.PassedAtMain()
 }
 
 // proofEntry is a proof's id in the judgment and on the timeline: a
@@ -125,9 +135,38 @@ func JudgmentInput(p plans.Plan, rows []gateresults.PlanProof) proofJudgmentInpu
 	}
 	for _, pp := range rows {
 		in.Proofs = append(in.Proofs, judgedProof{ID: proofEntry(pp), Origin: pp.Origin, Claim: pp.Claim, Inputs: pp.Inputs, Expected: pp.Expected,
-			Path: pp.Path, Name: pp.Name, Code: pp.Code, Result: pp.Result, ResultMeans: resultMeans[pp.Result], Output: pp.Output, Flagged: pp.Flag != ""})
+			Path: pp.Path, Name: pp.Name, Code: pp.Code, Artifact: pp.Artifact, Result: pp.Result, ResultMeans: pp.Means(), Output: pp.Output})
 	}
 	return in
+}
+
+// maxJudgments bounds the judgments of one plan revision that get no
+// answer: past them the revision's judgment has ended (judgmentDue).
+const maxJudgments = 3
+
+// judgmentDue says a judgment of plan's stored proofs of revision may
+// still come, on alias, the review model of the plan's class: the plan
+// is open, the policy names that model, and fewer than maxJudgments of
+// the revision's judgments got no answer. The one read the judgment and
+// the criteria gate's wait share.
+func (r *proofs) judgmentDue(ctx context.Context, plan kernel.Task, revision int) (alias string, due bool, err error) {
+	if ended, err := r.planEnded(ctx, plan.ID); err != nil || ended != "" {
+		return "", false, err
+	}
+	if alias = r.callModel(plan, policy.PurposeReview); alias == "" {
+		return "", false, nil
+	}
+	events, err := r.store.TaskEvents(ctx, plan.ID, proverEvents)
+	if err != nil {
+		return "", false, err
+	}
+	failed := 0
+	for _, e := range events {
+		if e.Kind == kernel.EventProofsNotJudged && detailNumber(e.Detail["revision"]) == revision {
+			failed++
+		}
+	}
+	return alias, failed < maxJudgments, nil
 }
 
 // judgedMargin is the time a judgment leaves before its activity's
@@ -140,10 +179,13 @@ const judgedMargin = 30 * time.Second
 // names (settleJudged), so a store later in the same revision settles its
 // own: a retry calls no model for rows judged already and settles what an
 // earlier try did not, and the prover
-// pass runs it for a plan whose judgment never ran. A call that fails, or
-// finds no time before ctx's deadline less judgedMargin, leaves the rows
-// as the run at main stored them, the plan's timeline says why, and the
-// prover pass judges them later.
+// pass runs it for a plan whose judgment never ran. A row unjudged is one
+// with no judgment, or a test that passed at main with no answer of what
+// it asserts (unjudgedProof). A call that fails, or finds no time before
+// ctx's deadline less judgedMargin, leaves the rows as the run at main
+// stored them, a proofs_not_judged event of the revision says why, and
+// the prover pass judges them later, while the judgment is due
+// (judgmentDue).
 func (r *proofs) judgeProofs(ctx context.Context, plan kernel.Task) error {
 	defer beatUntilDone(ctx, "proof judgment")()
 	if d, ok := ctx.Deadline(); ok {
@@ -160,12 +202,18 @@ func (r *proofs) judgeProofs(ctx context.Context, plan kernel.Task) error {
 		return err
 	}
 	rows = slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool { return pp.State != gateresults.ProofStored })
-	unjudged := slices.DeleteFunc(slices.Clone(rows), func(pp gateresults.PlanProof) bool { return pp.Judgment != "" })
-	if alias := r.callModel(plan, policy.PurposeReview); len(unjudged) > 0 && alias != "" {
+	unjudged := slices.DeleteFunc(slices.Clone(rows), func(pp gateresults.PlanProof) bool { return !unjudgedProof(pp) })
+	alias, due := "", false
+	if len(unjudged) > 0 {
+		if alias, due, err = r.judgmentDue(ctx, plan, revision); err != nil {
+			return err
+		}
+	}
+	if due {
 		answer, err := r.AskJudgment(ctx, plan, p, unjudged, alias)
 		if err != nil {
 			FileAnswerRepair(ctx, r.store, plan, err, "the plan's stored proofs go unjudged")
-			r.record(ctx, plan.ID, "proofs_not_judged", map[string]any{"reason": err.Error()})
+			r.timeline.RecordEvent(ctx, plan.ID, kernel.EventProofsNotJudged, map[string]any{"reason": err.Error(), "revision": revision})
 			return nil
 		}
 		judged := applyJudgment(unjudged, answer, func(s string) string { return r.untrusted(plan, SingleSpaced(s)) })
@@ -240,21 +288,13 @@ func (r *proofs) AskJudgment(ctx context.Context, plan kernel.Task, p plans.Plan
 }
 
 // applyJudgment is rows with answer's judgment on each, its texts through
-// clean: can_pass clears the flag of a run that only waits for the plan's
-// code, all but a test that passed at main; a broken test is flagged, so
-// it opens at the gate without a blind try.
+// clean.
 func applyJudgment(rows []gateresults.PlanProof, answer ProofJudgmentAnswer, clean func(string) string) []gateresults.PlanProof {
 	out := slices.Clone(rows)
 	for i := range out {
 		pp := &out[i]
 		j := answer.Proofs[slices.IndexFunc(answer.Proofs, func(j proofJudged) bool { return j.Proof == proofEntry(*pp) })]
-		pp.Judgment, pp.Blocker, pp.JudgmentReason, pp.Recommendation = j.Judgment, j.Blocker, clean(j.Reason), clean(j.Recommendation)
-		switch {
-		case j.Judgment == gateresults.JudgmentCanPass && pp.Result != gateresults.ProofPassed:
-			pp.Flag = ""
-		case j.Blocker == gateresults.BlockerBrokenTest:
-			pp.Flag = ProofFlagUnrunnable
-		}
+		pp.Judgment, pp.Blocker, pp.JudgmentReason, pp.Recommendation, pp.Asserts = j.Judgment, j.Blocker, clean(j.Reason), clean(j.Recommendation), j.Asserts
 	}
 	return out
 }

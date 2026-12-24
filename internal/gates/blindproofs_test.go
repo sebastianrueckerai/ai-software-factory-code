@@ -146,3 +146,147 @@ func TestTheGateWaitsOnAProverThatMayStillStoreItsProofs(t *testing.T) {
 		t.Errorf("posted lists = %q, want none", r.worker.lists)
 	}
 }
+
+// A stored proof whose package does not build at the gate's head, as one
+// whose code the stage's cards never added, opens to the builder as a red
+// one does: the gate ends, its row is unmet, and a hold-out's opens too.
+func TestABlindProofThatDoesNotBuildAtTheGatesHeadOpens(t *testing.T) {
+	holdout := gateresults.PlanProof{Idx: 2, Round: 1, Origin: gateresults.ProofOriginHoldout, ID: "key_log", Claim: "c", Inputs: "i", Expected: "e",
+		State: gateresults.ProofStored, Result: gateresults.ProofMissing, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"}
+	size := storedCriterion(1, "size_bound")
+	size.Result = gateresults.ProofMissing
+	r := newGateRig(t, gateRigCriteria(testCriterion("size_bound")), size, holdout)
+	broken := func(id, pkg string) harness.ProofRun {
+		return harness.ProofRun{ID: id, Started: true, Exit: 1, Output: "# x/" + pkg + "\n" + pkg + "_test.go:9:2: undefined: board.Serialise\nFAIL\tx/" + pkg + " [build failed]\n",
+			Report: proofGzip(t, proofJunit(`<testcase classname="" name="TestMain"><failure message="Failed">FAIL&#x9;x/`+pkg+` [build failed]&#xA;</failure></testcase>`))}
+	}
+	r.cluster.script(podRuns(proofLog(broken("size_bound", "size_bound"), broken("holdout-2", "key_log"))))
+	res, err := r.gate()
+	if err != nil || len(res.Findings) != 2 {
+		t.Fatalf("result = %+v, %v; want two findings", res, err)
+	}
+	at := r.head[:7]
+	for i, want := range []string{"criterion size_bound: its blind proof ran no test of its name at " + at + ". It is open now.",
+		"extra promise key_log: its blind proof ran no test of its name at " + at + ". It is open now."} {
+		if !strings.HasPrefix(res.Findings[i], want) {
+			t.Errorf("finding %d = %q, want it to open with %q", i, res.Findings[i], want)
+		}
+	}
+	if rows := r.verdicts("t1"); len(rows) != 1 || rows[0].Criterion != "size_bound" || rows[0].Verdict != "unmet" {
+		t.Errorf("verdict rows = %+v, want size_bound unmet", rows)
+	}
+	rows, err := r.pg.PlanProofs(t.Context(), gateRigPlan)
+	if err != nil || len(rows) != 2 || rows[0].State != gateresults.ProofOpened || rows[1].State != gateresults.ProofOpened {
+		t.Errorf("proof rows = %+v, %v; want both opened", rows, err)
+	}
+}
+
+// A row the run at main flagged before its result became a fact reads by
+// its judgment alone: flagged and judged can make it pass, or not judged,
+// it runs blind; judged a broken test, it opens with no try.
+func TestARowFlaggedBeforeReadsByItsJudgment(t *testing.T) {
+	r := newGateRig(t, gateRigCriteria(testCriterion("size_bound"), testCriterion("door")), storedCriterion(1, "size_bound"), storedCriterion(2, "door"))
+	if _, err := r.pg.DB().Exec(`UPDATE plan_proofs SET flag = 'unrunnable', result = 'missing' WHERE task_id = $1`, gateRigPlan); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.JudgePlanProofs(t.Context(), gateRigPlan, []gateresults.PlanProof{{Idx: 2, Judgment: gateresults.JudgmentCannotPass, Blocker: gateresults.BlockerBrokenTest,
+		JudgmentReason: "It asserts nothing.", Recommendation: "Assert the 200."}}); err != nil {
+		t.Fatal(err)
+	}
+	r.cluster.script(podRuns(proofLog(passCriterion(t, "size_bound", "Testsize_bound"))))
+	res, err := r.gate()
+	if err != nil || len(res.Findings) != 1 {
+		t.Fatalf("result = %+v, %v; want one finding", res, err)
+	}
+	if want := "criterion door: the review model judged its test broken, so it had no blind try. It is open now."; !strings.HasPrefix(res.Findings[0], want) ||
+		!strings.Contains(res.Findings[0], "the test is what to fix first") || !strings.Contains(res.Findings[0], "\nThe review model found: It asserts nothing.\nIt recommends: Assert the 200.\n") {
+		t.Errorf("finding = %q, want it to open with %q, the test to fix, and the judgment's reason and recommendation", res.Findings[0], want)
+	}
+	var list []harness.Proof
+	if len(r.worker.lists) != 1 || json.Unmarshal([]byte(r.worker.lists[0]), &list) != nil || len(list) != 1 || list[0].ID != "size_bound" {
+		t.Errorf("posted lists = %q, want size_bound alone", r.worker.lists)
+	}
+	if rows := r.verdicts("t1"); len(rows) != 2 || rows[1].Criterion != "size_bound" || rows[1].Verdict != "met" || rows[0].Verdict != "unmet" {
+		t.Errorf("verdict rows = %+v, want door unmet and size_bound met", rows)
+	}
+	if ev := r.g5ProofOpened("t1"); len(ev) != 1 || ev[0]["criterion"] != "door" || ev[0]["outcome"] != "broken" || ev[0]["message"] != "It asserts nothing." {
+		t.Errorf("proof_opened = %v, want door, broken, with the judgment's reason", ev)
+	}
+}
+
+// passedRig is the gate on plan criterion size_bound, whose stored test
+// passed at main, its row judged as judged gives, nil for unjudged.
+func passedRig(t *testing.T, judged *gateresults.PlanProof) *gateRig {
+	r := newGateRig(t, gateRigCriteria(testCriterion("size_bound")), storedCriterion(1, "size_bound"))
+	if _, err := r.pg.DB().Exec(`UPDATE plan_proofs SET result = 'passed' WHERE task_id = $1`, gateRigPlan); err != nil {
+		t.Fatal(err)
+	}
+	if judged != nil {
+		judged.Idx = 1
+		if err := r.pg.JudgePlanProofs(t.Context(), gateRigPlan, []gateresults.PlanProof{*judged}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r
+}
+
+// A test that passed at main meets nothing before the judgment says what
+// it asserts: unjudged, or judged before that question, the gate runs no
+// test and waits, saying what for; once its judgment ended with no answer
+// it opens with no blind try; asserting nothing, it opens with the
+// judgment's reason; asserting its claim, it runs blind and meets it.
+func TestATestThatPassedAtMainWaitsForWhatItAsserts(t *testing.T) {
+	const wait = "Tests of the plan that passed at main wait for the review model's judgment of whether each proves its claim: size_bound.\n" +
+		"The judgment runs within minutes; once it has ended without an answer, the gate opens each such test without a blind try. Answer once it has judged them."
+	for name, judged := range map[string]*gateresults.PlanProof{"unjudged": nil, "judged before": {Judgment: gateresults.JudgmentCanPass, JudgmentReason: "r"}} {
+		t.Run(name, func(t *testing.T) {
+			r := passedRig(t, judged)
+			res, err := r.gate()
+			if err != nil || res.Escalate != wait {
+				t.Fatalf("result = %+v, %v; want the ask %q", res, err, wait)
+			}
+			if len(r.worker.lists) != 0 {
+				t.Errorf("posted lists = %q, want none", r.worker.lists)
+			}
+		})
+	}
+	t.Run("its judgment ended", func(t *testing.T) {
+		r := passedRig(t, nil)
+		for range 3 {
+			if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: gateRigPlan, Kind: kernel.EventProofsNotJudged, Actor: kernel.FactoryDecider,
+				Via: kernel.ViaFactoryd, Detail: map[string]any{"reason": "the provider refused", "revision": 1}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		res, err := r.gate()
+		want := "criterion size_bound: its test passed at main, and the review model could not judge whether it proves its claim, so it had no blind try. It is open now."
+		if err != nil || len(res.Findings) != 1 || !strings.HasPrefix(res.Findings[0], want) {
+			t.Fatalf("result = %+v, %v; want one finding opening with %q", res, err, want)
+		}
+		if rows := r.verdicts("t1"); len(rows) != 1 || rows[0].Verdict != "unmet" || len(r.worker.lists) != 0 {
+			t.Errorf("verdict rows = %+v, lists %q; want size_bound unmet with no run", rows, r.worker.lists)
+		}
+	})
+	t.Run("it asserts nothing", func(t *testing.T) {
+		r := passedRig(t, &gateresults.PlanProof{Judgment: gateresults.JudgmentCanPass, JudgmentReason: "The test checks only that New returns.", Asserts: gateresults.AssertsNothing})
+		res, err := r.gate()
+		want := "criterion size_bound: its test passed at main, and the review model judged that it would pass whatever the code did, so it had no blind try. It is open now."
+		if err != nil || len(res.Findings) != 1 || !strings.HasPrefix(res.Findings[0], want) || !strings.Contains(res.Findings[0], "\nThe review model found: The test checks only that New returns.\n") {
+			t.Fatalf("result = %+v, %v; want one finding opening with %q and the judgment's reason", res, err, want)
+		}
+		if rows := r.verdicts("t1"); len(rows) != 1 || rows[0].Verdict != "unmet" || len(r.worker.lists) != 0 {
+			t.Errorf("verdict rows = %+v, lists %q; want size_bound unmet with no run", rows, r.worker.lists)
+		}
+	})
+	t.Run("it asserts its claim", func(t *testing.T) {
+		r := passedRig(t, &gateresults.PlanProof{Judgment: gateresults.JudgmentCanPass, JudgmentReason: "r", Asserts: gateresults.AssertsClaim})
+		r.cluster.script(podRuns(proofLog(passCriterion(t, "size_bound", "Testsize_bound"))))
+		res, err := r.gate()
+		if err != nil || len(res.Findings) != 0 || res.Escalate != "" {
+			t.Fatalf("result = %+v, %v; want no finding", res, err)
+		}
+		if rows := r.verdicts("t1"); len(rows) != 1 || rows[0].Verdict != "met" || len(r.worker.lists) != 1 {
+			t.Errorf("verdict rows = %+v, lists %q; want size_bound met by its blind run", rows, r.worker.lists)
+		}
+	})
+}

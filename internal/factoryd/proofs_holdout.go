@@ -28,12 +28,6 @@ import (
 // the plan's integration card, their verdicts on the gate's timeline line
 // alone.
 
-// ProofFlagUnrunnable flags a proof whose run at main does not fit its
-// kind, which the prover's last filing stores as it is, its result beside
-// it: a test of kind test that passed, an unclear run, one that timed out
-// or one that did not run. It opens at the gate without a blind try.
-const ProofFlagUnrunnable = "unrunnable"
-
 // MaxHoldouts bounds one round's hold-outs.
 const MaxHoldouts = 5
 

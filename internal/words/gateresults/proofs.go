@@ -9,10 +9,10 @@ import "github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil
 // added it. Path, Suite, Name and Code are the test, Artifact the file a
 // judgement or human proof writes under CHECK_ARTIFACTS. Result is its run
 // at main when the prover filed it, a proof* outcome, ProofNoArtifact,
-// or ProofTimedOut, Output what that run showed (proofOutput),
-// Flag ProofFlagUnrunnable when the result does not fit the proof's kind.
-// Judgment, Blocker, JudgmentReason and Recommendation are the review
-// model's judgment of the filing (ProofJudgment), "" for none. DropReason
+// or ProofTimedOut, a fact the row keeps whatever it is (Means), Output
+// what that run showed (proofOutput). Judgment, Blocker, JudgmentReason, Recommendation and Asserts are the review
+// model's judgment of the filing (ProofJudgment), "" for none; Asserts, for a test that passed at main
+// (PassedAtMain) alone, whether it proves its claim. DropReason
 // is why a dropped hold-out was dropped. Met: a criteria gate of the
 // plan's cards found the hold-out, not dropped, green; the store's read.
 type PlanProof struct {
@@ -32,12 +32,12 @@ type PlanProof struct {
 	Artifact  string `json:"artifact"`
 	Result    string `json:"result"`
 	Output    string `json:"output"`
-	Flag      string `json:"flag"`
 
 	Judgment       string `json:"judgment"`
 	Blocker        string `json:"blocker"`
 	JudgmentReason string `json:"judgment_reason"`
 	Recommendation string `json:"recommendation"`
+	Asserts        string `json:"asserts"`
 	DropReason     string `json:"drop_reason"`
 	Met            bool   `json:"-"`
 }
@@ -45,50 +45,74 @@ type PlanProof struct {
 // AtMain is pp's run at main when the prover filed it, as one sentence a
 // human reads; "" for a row with no run.
 func (pp PlanProof) AtMain() string {
-	switch pp.Result {
-	case ProofFailed:
-		return "It failed at main, as a proof must before the work."
-	case ProofPassed:
-		if pp.Flag != "" {
-			return "It passed at main before the work, so it proves nothing."
-		}
-		return "It ran at main and wrote its artifact, as it must before the work."
-	case ProofMissing:
-		return "At main its run found no test of its name, as when the test does not build."
-	case ProofSkipped:
-		return "It skipped itself at main."
-	case ProofNoReport:
-		return "Its run at main wrote no report."
-	case ProofNoArtifact:
-		return "It ran at main but wrote no artifact."
-	case ProofTimedOut:
-		return "Its run at main ran out of time."
+	if m := pp.Means(); m != "" {
+		return "It " + m + "."
 	}
 	return ""
 }
 
+// Means is what pp's result at main says, in the words the proof judgment
+// and a human read alike: a test that ran to a verdict there, and a
+// judgement's or a human's test that wrote its artifact; "" for a row
+// with no run.
+func (pp PlanProof) Means() string {
+	if pp.Artifact != "" && (pp.Result == ProofFailed || pp.Result == ProofPassed) {
+		return "ran to a verdict at main and wrote its artifact"
+	}
+	return atMainMeans[pp.Result]
+}
+
+// PassedAtMain says pp is a test that passed at main and writes no
+// artifact: a pass that may prove its claim or assert nothing, which the
+// proof judgment's Asserts answers.
+func (pp PlanProof) PassedAtMain() bool { return pp.Result == ProofPassed && pp.Artifact == "" }
+
+// atMainMeans says what each result of a run at main means.
+var atMainMeans = map[string]string{ // #nosec G101 -- the results of a test run and what each means
+	ProofFailed:     "failed at main: the code on main does not yet do what the test asserts",
+	ProofPassed:     "passed at main: the code on main already does what the test asserts, or the test asserts nothing",
+	ProofMissing:    "did not build or ran no test of its name at main: main lacks code the test calls, as when a later card of its stage adds it, or the test is broken",
+	ProofSkipped:    "skipped itself at main",
+	ProofNoReport:   "wrote no report at main",
+	ProofNoArtifact: "ran at main and wrote no artifact under CHECK_ARTIFACTS",
+	ProofTimedOut:   "ran out of time at main before it ended",
+}
+
 // JudgedLine is pp's judgment as a human reads it beside the proof: the
 // judgment, and the fact the review model found when it judged that the
-// cards cannot make the test pass; "" for none.
+// cards cannot make the test pass or that the test asserts nothing; ""
+// for none.
 func (pp PlanProof) JudgedLine() string {
-	if pp.Judgment != JudgmentCannotPass {
+	if pp.Judgment != JudgmentCannotPass && pp.Asserts != AssertsNothing {
 		return pp.Judged()
 	}
 	return pp.Judged() + " " + textutil.Sentence(pp.JudgmentReason)
 }
 
-// Judged is pp's judgment as one sentence a human reads; "" for none.
+// Judged is pp's judgment as a human reads it, with its answer for a test
+// that passed at main when that is nothing; "" for none.
 func (pp PlanProof) Judged() string {
+	s := ""
 	switch pp.Judgment {
 	case JudgmentCanPass:
-		return "The review model judged that the plan's cards can make it pass."
+		s = "The review model judged that the plan's cards can make it pass."
 	case JudgmentCannotPass:
-		return "The review model judged that the plan's cards cannot make it pass: " + blockerWords[pp.Blocker] + "."
+		s = "The review model judged that the plan's cards cannot make it pass: " + blockerWords[pp.Blocker] + "."
 	case JudgmentUnclear:
-		return "The review model could not judge whether the plan's cards can make it pass."
+		s = "The review model could not judge whether the plan's cards can make it pass."
 	}
-	return ""
+	if pp.Asserts == AssertsNothing {
+		s += " It judged that the test would pass whatever the code did."
+	}
+	return s
 }
+
+// The answers of Asserts: the test fails on code that breaks its claim,
+// or it would pass whatever the code did.
+const (
+	AssertsClaim   = "claim"
+	AssertsNothing = "nothing"
+)
 
 // The plan proof states: a hold-out proposal waits for the human's okay
 // or drop; okayed is a hold-out kept, a claim without a test until the

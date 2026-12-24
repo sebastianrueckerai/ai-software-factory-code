@@ -314,32 +314,35 @@ const scriptedJudgment = "the scripted model judges every proof can_pass"
 
 // proofJudgment is the proof judgment's answer to req, written from the
 // input's proofs (factoryd's JudgmentInput, the user message): one
-// can_pass entry per proof of the input, in its order, so the load test's
+// can_pass entry per proof of the input, in its order, a test that passed
+// at main and names no artifact asserting its claim, so the load test's
 // plans judge and settle without a real model.
 func proofJudgment(req *request) map[string]any {
-	var ids []string
+	type proof struct {
+		ID       string `json:"id"`
+		Result   string `json:"result"`
+		Artifact string `json:"artifact"`
+	}
+	var at []proof
 	for _, m := range req.Messages {
 		var in struct {
-			Proofs []struct {
-				ID string `json:"id"`
-			} `json:"proofs"`
+			Proofs []proof `json:"proofs"`
 		}
 		if json.Unmarshal([]byte(m.text()), &in) != nil {
 			continue
 		}
-		at := []string{}
-		for _, p := range in.Proofs {
-			if p.ID != "" {
-				at = append(at, p.ID)
-			}
-		}
-		if len(at) > 0 {
-			ids = at
+		in.Proofs = slices.DeleteFunc(in.Proofs, func(p proof) bool { return p.ID == "" })
+		if len(in.Proofs) > 0 {
+			at = in.Proofs
 		}
 	}
 	proofs := []map[string]string{}
-	for _, id := range ids {
-		proofs = append(proofs, map[string]string{"proof": id, "judgment": "can_pass", "reason": scriptedJudgment})
+	for _, p := range at {
+		judged := map[string]string{"proof": p.ID, "judgment": "can_pass", "reason": scriptedJudgment}
+		if p.Result == "passed" && p.Artifact == "" {
+			judged["asserts"] = "claim"
+		}
+		proofs = append(proofs, judged)
 	}
 	return map[string]any{"proofs": proofs}
 }

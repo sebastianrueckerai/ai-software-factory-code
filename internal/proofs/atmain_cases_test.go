@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -157,19 +156,21 @@ func TestProofsAtMainNamesOnlyTheCriteriaNotMet(t *testing.T) {
 		}
 		r.untouched(t, id)
 	})
-	t.Run("flagged", func(t *testing.T) {
-		rows := atMainRows()
-		rows[0].Flag = factoryd.ProofFlagUnrunnable
-		r := atMain(t, "sizes", atMainCites("all_green", "size_bound"), rows...)
+	t.Run("judged broken", func(t *testing.T) {
+		r := atMain(t, "sizes", atMainCites("all_green", "size_bound"), atMainRows()...)
+		if err := r.pg.JudgePlanProofs(context.Background(), r.plan(), []gateresults.PlanProof{{Idx: 1, Judgment: gateresults.JudgmentCannotPass,
+			Blocker: gateresults.BlockerBrokenTest, JudgmentReason: "it asserts nothing", Recommendation: "assert the 400"}}); err != nil {
+			t.Fatal(err)
+		}
 		id := "c-" + r.task
 		got, err := r.atMainRun(t, id)
 		if want := wantFinding(r, "the proof of size_bound is not met at main "); err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("got %+v, %v, want %+v", got, err, want)
 		}
 		if n := len(r.cluster.created()); n != 0 {
-			t.Fatalf("pods = %d, want none: the flagged proof makes no run", n)
+			t.Fatalf("pods = %d, want none: the broken proof makes no run", n)
 		}
-		if g := r.criteriaLine(t, id); g != `[{"id":"size_bound","outcome":"flagged"}]` {
+		if g := r.criteriaLine(t, id); g != `[{"id":"size_bound","outcome":"broken"}]` {
 			t.Fatalf("line criteria = %s", g)
 		}
 		r.untouched(t, id)

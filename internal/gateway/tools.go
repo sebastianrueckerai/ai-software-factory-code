@@ -1929,8 +1929,7 @@ func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mc
 	if len(res.Owed) > 0 {
 		fmt.Fprintf(&b, " It still owes %s: file each once its test is written.", textutil.AndList(res.Owed))
 	} else {
-		b.WriteString(" It owes nothing more: the session ends here. The factory runs each filed test at main, " +
-			"and starts a new session with the findings only if a run does not fit.")
+		b.WriteString(" It owes nothing more: the session ends here. The factory runs each filed test at main once and stores it with its result.")
 	}
 	outcome := "proofs_filed"
 	if len(res.Findings) > 0 {

@@ -393,9 +393,8 @@ func helperResult(h kernel.Task) string {
 
 // proofsEventStep is a proofs_filed or proofs_stored event's step: a
 // filing's refusals, or that it is stored for its run, by the prover; a
-// run's results at main and its findings, by the prover; the store's
-// count and its flags, by factoryd, the flagged ids its state; a detail
-// that does not decode says so.
+// run's results at main, by the prover; the store's count, by factoryd; a
+// detail that does not decode says so.
 func proofsEventStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestStep {
 	d, ok := cardfaces.ReadProofsEvent(e)
 	s.Kind = "proofs"
@@ -430,17 +429,7 @@ func proofsEventStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestS
 		s.Actor, s.Outcome = "prover", fmt.Sprintf("filing %d: %s", d.Filing, cmp.Or(strings.Join(parts, ", "), "stored for its run at main"))
 		return s
 	}
-	flags := map[string]int{}
-	ids := make([]string, len(d.Flagged))
-	for i, f := range d.Flagged {
-		flags[f.Flag]++
-		ids[i] = f.Criterion
-	}
-	parts = []string{fmt.Sprintf("%d stored", len(d.Stored))}
-	for _, f := range slices.Sorted(maps.Keys(flags)) {
-		counted(flags[f], "flagged "+f)
-	}
-	s.Actor, s.Outcome, s.State = kernel.FactoryDecider, strings.Join(parts, ", "), strings.Join(ids, " ")
+	s.Actor, s.Outcome = kernel.FactoryDecider, fmt.Sprintf("%d stored", len(d.Stored))
 	return s
 }
 

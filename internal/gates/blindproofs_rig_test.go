@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -34,7 +33,7 @@ func g5BlindPlan() plans.Plan {
 	)
 }
 
-// g5BlindRows are the rows of g5BlindPlan: size_bound stored, group_open opened, door stored but flagged with its run at main,
+// g5BlindRows are the rows of g5BlindPlan: size_bound stored, group_open opened, door stored,
 // no row for no_proof; the hold-outs key_log and lock_log stored.
 func g5BlindRows() []gateresults.PlanProof {
 	return []gateresults.PlanProof{
@@ -44,9 +43,9 @@ func g5BlindRows() []gateresults.PlanProof {
 		{Idx: 2, Origin: gateresults.ProofOriginCriterion, Criterion: "group_open", ID: "group_open", State: gateresults.ProofOpened, Suite: "./acceptance", Name: "TestGroupOpen",
 			Claim: "A group opens at its hours", Inputs: "GET /groups/7 at 09:00", Expected: "200 and open true",
 			Path: "acceptance/group_open_test.go", Code: "package acceptance // group_open v1"},
-		{Idx: 3, Origin: gateresults.ProofOriginCriterion, Criterion: "door", ID: "door", State: gateresults.ProofStored, Flag: factoryd.ProofFlagUnrunnable, Suite: "proofs/door", Name: "TestDoor",
+		{Idx: 3, Origin: gateresults.ProofOriginCriterion, Criterion: "door", ID: "door", State: gateresults.ProofStored, Suite: "proofs/door", Name: "TestDoor",
 			Claim: "A door opens for its key", Inputs: "POST /doors/1/open with key 7", Expected: "200",
-			Path: "proofs/door/door_test.go", Code: "package door // flagged"},
+			Path: "proofs/door/door_test.go", Code: "package door"},
 		{Idx: 4, Origin: gateresults.ProofOriginHoldout, ID: "key_log", Claim: "Every key turn lands in the log", Inputs: "three turns of key 7", Expected: "three log rows",
 			State: gateresults.ProofStored, Suite: "proofs/key_log", Name: "TestKeyLog", Path: "proofs/key_log/key_log_test.go", Code: "package key_log"},
 		{Idx: 5, Origin: gateresults.ProofOriginHoldout, ID: "lock_log", Claim: "Each lock turn lands", Inputs: "one turn", Expected: "one row",

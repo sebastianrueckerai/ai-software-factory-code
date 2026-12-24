@@ -439,7 +439,7 @@ const (
 	// versionProverAfterSession (change id "prover-after-session", read at a
 	// report run that left a prover's filing waiting for its run at main):
 	// the filing runs at main once the session has ended (RunFiledProofs),
-	// and a run whose tests did not fit runs the prover's next session. A
+	// and a run that leaves a proof owed runs the prover's next session. A
 	// run from before finishes done.
 	versionProverAfterSession workflow.Version = 1
 	// versionReportPodsInARow (change id "report-pods-in-a-row", read when
@@ -1958,8 +1958,8 @@ func (t *taskRun) report(stronger bool, refusals int) (string, error) {
 // runFiled runs a prover's filing at main after its session, once a node
 // has room for its runner pod (runSession's wait step). A run that ran no
 // test runs again, and the podWaits-th in a row asks a human; a run
-// whose tests did not fit their kind runs the prover's next session, which
-// reads the findings.
+// that leaves a proof owed, one no session filed, runs the prover's next
+// session, which reads the store.
 func (t *taskRun) runFiled(stronger bool, refusals int) (string, error) {
 	var res activityio.FiledRun
 	v, decided, err := t.runSession(reproOptions(), &res, stepnames.ActivityRunFiledProofs, t.taskID, t.roomStep >= versionRoomStep)

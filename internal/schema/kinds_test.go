@@ -141,24 +141,28 @@ func TestKindChecksAccept(t *testing.T) {
 		}
 	}
 	n := 0
-	proof := func(kind, name, value, origin, state, flag string) {
+	proof := func(kind, name, value, origin, state string) {
 		n++
 		id, criterion := fmt.Sprintf("p%d", n), ""
 		if origin == "criterion" {
 			criterion = id
 		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO plan_proofs (task_id, idx, round, id, origin, criterion, claim, state, flag, path, suite, name, code)
-			VALUES ('kinds-proofs', $1, 1, $2, $3, $4, 'c', $5, $6, 'a/a_test.go', './a', 'TestA', 'package a')`, n, id, origin, criterion, state, flag); err != nil {
+		if _, err := db.ExecContext(ctx, `INSERT INTO plan_proofs (task_id, idx, round, id, origin, criterion, claim, state, path, suite, name, code)
+			VALUES ('kinds-proofs', $1, 1, $2, $3, $4, 'c', $5, 'a/a_test.go', './a', 'TestA', 'package a')`, n, id, origin, criterion, state); err != nil {
 			t.Errorf("plan proof %s %s (%q): %v", kind, name, value, err)
 		}
 	}
 	for name, state := range kindConstants(`^Proof(Proposed|Okayed|Dropped|Filed|Stored|Opened)$`) {
-		proof("state", name, state, "hold-out", state, "")
+		proof("state", name, state, "hold-out", state)
 	}
 	for name, origin := range kindConstants(`^ProofOrigin[A-Z]`) {
-		proof("origin", name, origin, origin, "stored", "")
+		proof("origin", name, origin, origin, "stored")
 	}
-	for name, flag := range kindConstants(`^ProofFlag[A-Z]`) {
-		proof("flag", name, flag, "hold-out", "stored", flag)
+	for name, asserts := range kindConstants(`^Asserts[A-Z]`) {
+		n++
+		if _, err := db.ExecContext(ctx, `INSERT INTO plan_proofs (task_id, idx, round, id, origin, claim, state, path, suite, name, code, asserts)
+			VALUES ('kinds-proofs', $1, 1, $2, 'hold-out', 'c', 'stored', 'a/a_test.go', './a', 'TestA', 'package a', $3)`, n, fmt.Sprintf("p%d", n), asserts); err != nil {
+			t.Errorf("plan proof asserts %s (%q): %v", name, asserts, err)
+		}
 	}
 }

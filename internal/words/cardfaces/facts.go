@@ -256,10 +256,6 @@ type proofsEvent struct {
 	} `json:"proofs"`
 	Refusals []string `json:"refusals"`
 	Stored   []string `json:"stored"`
-	Flagged  []struct {
-		Criterion string `json:"criterion"`
-		Flag      string `json:"flag"`
-	} `json:"flagged"`
 }
 
 // ReadProofsEvent is e's detail as a proofsEvent, as written or as its row
@@ -596,16 +592,8 @@ func ProofsEventDetail(b *strings.Builder, e kernel.Event) {
 	}
 	if e.Kind == kernel.EventProofsStored {
 		fmt.Fprintf(b, "prover %s at %s\n", d.Prover, d.Commit)
-		flags := map[string]string{}
-		for _, f := range d.Flagged {
-			flags[f.Criterion] = f.Flag
-		}
 		for _, id := range d.Stored {
-			line := id + " stored"
-			if f := flags[id]; f != "" {
-				line += ", flagged " + f
-			}
-			b.WriteString(line + "\n")
+			b.WriteString(id + " stored\n")
 		}
 		return
 	}

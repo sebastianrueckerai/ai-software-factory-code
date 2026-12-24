@@ -1085,7 +1085,7 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 		{"criterion": "c2", "path": "b_test.go", "suite": "./x", "name": "TestB"},
 	}})
 	if want := "filing 1 filed c1 and c2 for the run at main. The plan's store holds 29 proofs. It owes nothing more: the session ends here. " +
-		"The factory runs each filed test at main, and starts a new session with the findings only if a run does not fit."; isErr || text != want {
+		"The factory runs each filed test at main once and stores it with its result."; isErr || text != want {
 		t.Fatalf("the filing: %q, %v; want %q", text, isErr, want)
 	}
 	want := []gateway.ProofIn{{Criterion: "c1", Path: "a_test.go", Suite: "./x", Name: "TestA", Code: "package x\n"}, {Criterion: "c2", Path: "b_test.go", Suite: "./x", Name: "TestB"}}

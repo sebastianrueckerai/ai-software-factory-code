@@ -57,7 +57,12 @@ func filingKeyLog() gateresults.PlanProof {
 }
 
 func filingEntry(id, name string) factoryd.FiledProof {
-	return factoryd.FiledProof{Criterion: id, Path: "proofs/" + id + "/" + id + "_test.go", Suite: "./proofs/" + id, Name: name, Code: "package " + id}
+	return factoryd.FiledProof{Criterion: id, Path: "proofs/" + id + "/" + id + "_test.go", Suite: "./proofs/" + id, Name: name, Code: testFile(id, name)}
+}
+
+// testFile is a Go test file of package id that declares test name.
+func testFile(id, name string) string {
+	return "package " + id + "\n\nimport \"testing\"\n\nfunc " + name + "(t *testing.T) {}\n"
 }
 
 // filingValid is one valid entry per proof filingPlan owes.
@@ -305,131 +310,64 @@ func (r *rig) podEnv(name string) map[string]string {
 	return env
 }
 
-const (
-	openMiss = "If the test is wrong, correct it. If it is right, file it unchanged."
-	buildOut = "# x/key_log [x/key_log.test]\nproofs/key_log/key_log_test.go:5:2: undefined: keys.Log\nFAIL\tx/key_log [build failed]\n"
-)
+const buildOut = "# x/key_log [x/key_log.test]\nproofs/key_log/key_log_test.go:5:2: undefined: keys.Log\nFAIL\tx/key_log [build failed]\n"
 
-// brokenRuns is a run of filingValid's tests at main, or of those of ids,
-// that fits only size_bound's and pages_ok's kinds: the test door passed,
-// reads_calm wrote no artifact, and key_log's package does not build.
-func brokenRuns(t *testing.T, ids ...string) string {
+// mixedRuns is a run of filingValid's tests at main: size_bound fails,
+// door passes, reads_calm runs and writes no artifact, pages_ok writes
+// its artifact, and key_log's package does not build.
+func mixedRuns(t *testing.T) string {
 	door := passedRun(t, "door", "TestDoor")
 	door.Output = "ok  \t./proofs/door\t0.01s"
 	calm := passedRun(t, "reads_calm", "TestReadsCalm")
 	calm.Output = "ok  \t./proofs/reads_calm\t0.01s"
 	build := harness.ProofRun{ID: "holdout-4", Started: true, Exit: 1, Output: buildOut,
 		Report: gz(t, junit(`<testcase classname="" name="TestMain"><failure message="Failed">FAIL&#x9;x/key_log [build failed]&#xA;</failure></testcase>`))}
-	all := []harness.ProofRun{filingRed(t, "size_bound", "TestSizeBound"), door, calm, filingArtifact(t, "pages_ok", "TestPagesOk", "pages_ok"), build}
-	if len(ids) > 0 {
-		all = slices.DeleteFunc(all, func(run harness.ProofRun) bool { return !slices.Contains(ids, run.ID) })
-	}
-	return proofLines(all...)
+	return proofLines(filingRed(t, "size_bound", "TestSizeBound"), door, calm, filingArtifact(t, "pages_ok", "TestPagesOk", "pages_ok"), build)
 }
 
-// filingOf are the entries of filingValid for ids.
-func filingOf(ids ...string) []factoryd.FiledProof {
-	return slices.DeleteFunc(filingValid(), func(e factoryd.FiledProof) bool { return !slices.Contains(ids, e.Criterion) })
-}
-
-// brokenFindings are what the prover's next session reads of a run of
-// brokenRuns.
-var brokenFindings = []string{
-	"door: TestDoor passed at main abcdef0, so it proves nothing. A proof of kind test must fail at main, where the feature is not built yet. " +
-		"Change the test so that it fails until the feature is built.",
-	"reads_calm: the run of TestReadsCalm at main abcdef0 has the result \"no artifact\": the test wrote no artifact under CHECK_ARTIFACTS. " +
-		"A proof of kind judgement must run to a verdict at main and write its artifact reads_calm.html. Its output:\n```\nok  \t./proofs/reads_calm\t0.01s\n```\n" + openMiss,
-	"key_log: the run of TestKeyLog at main abcdef0 has the result \"missing\": the report holds no test of that name, as when the package does not build. " +
-		"A proof of kind test must fail at main. Its output:\n```\n" + strings.TrimSuffix(buildOut, "\n") + "\n```\n" + openMiss,
-}
-
-// The run at main after the session decides each proof on its own. A
-// test that fits its kind is stored at once; a test of kind test that
-// passes proves nothing, and an unclear run goes back to the prover's next
-// session with its output: the row keeps its result and the prover's
-// summary goes. Only the proofs sent back are filed again, and a proof's
-// third run finds nothing: it stores the row, flagged when its run does
-// not fit its kind.
-func TestEachRunAtMainDecidesEachProofAndItsThirdRunStoresAMisfitFlagged(t *testing.T) {
+// One run at main after the session stores every filed test with its
+// result, whatever that result is: the run is a fact on each row, never a
+// reason to send a test back. The plan owes nothing more, so no next
+// session starts, and the runner pod runs in proofs mode on the gate's
+// budget.
+func TestOneRunAtMainStoresEveryFiledTestWithItsResult(t *testing.T) {
 	r := newRig(t, false)
-	ctx := context.Background()
 	r.filingSeed()
-	back := []string{"door", "reads_calm", "key_log"}
-	runIDs := []string{"door", "reads_calm", "holdout-4"}
-	for run := 1; run <= 2; run++ {
-		if err := r.pg.SetAgentSummary(ctx, r.prover(), "filed 5 proofs"); err != nil {
-			t.Fatal(err)
-		}
-		want := factoryd.ProofsFiled{Filing: run, Filed: back, Stored: 2}
-		filing, script := filingOf(back...), brokenRuns(t, runIDs...)
-		if run == 1 {
-			want = factoryd.ProofsFiled{Filing: 1, Filed: []string{"size_bound", "door", "reads_calm", "pages_ok", "key_log"}}
-			filing, script = filingValid(), brokenRuns(t)
-		}
-		r.cluster.script(runs(script))
-		if got := r.file(filing); !reflect.DeepEqual(got, want) {
-			t.Fatalf("filing %d = %+v, want %+v", run, got, want)
-		}
-		if got := r.runFiled(); got != (activityio.FiledRun{Again: true}) {
-			t.Fatalf("run %d = %+v, want the next session", run, got)
-		}
-		rows := r.filedRows()
-		if pp := rows["door"]; pp.State != gateresults.ProofFiled || pp.Result != gateresults.ProofPassed || pp.Flag != "" || rows["key_log"].Result != gateresults.ProofMissing {
-			t.Fatalf("rows after run %d = %+v, want each sent back filed with its result, none flagged", run, rows)
-		}
-		if size, pages := rows["size_bound"], rows["pages_ok"]; size.State != gateresults.ProofStored || size.Result != gateresults.ProofFailed || pages.State != gateresults.ProofStored {
-			t.Fatalf("size_bound and pages_ok after run %d = %+v and %+v, want them stored by run 1", run, size, pages)
-		}
-		if tk, _, _ := r.pg.Task(ctx, r.prover()); tk.AgentSummary != "" {
-			t.Fatalf("summary after run %d = %q, want none, so the next run starts a session", run, tk.AgentSummary)
-		}
+	r.cluster.script(runs(mixedRuns(t)))
+	if got, want := r.file(filingValid()), (factoryd.ProofsFiled{Filing: 1, Filed: []string{"size_bound", "door", "reads_calm", "pages_ok", "key_log"}}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the filing = %+v, want %+v", got, want)
 	}
-	pod := r.cluster.created()[0]
-	env := r.podEnv(pod)
+	if got := r.runFiled(); got != (activityio.FiledRun{}) {
+		t.Fatalf("the run = %+v, want it to store everything", got)
+	}
+	env := r.podEnv(r.cluster.created()[0])
 	if budget, err := strconv.Atoi(env["PROOFS_BUDGET"]); env["MODE"] != "proofs" || err != nil || budget != 2100 {
 		t.Errorf("the runner pod's MODE %q and PROOFS_BUDGET %q, want proofs and the gate's 2100 seconds", env["MODE"], env["PROOFS_BUDGET"])
 	}
-	var first, second []harness.Proof
-	if len(r.worker.lists) != 2 || json.Unmarshal([]byte(r.worker.lists[0]), &first) != nil || json.Unmarshal([]byte(r.worker.lists[1]), &second) != nil ||
-		len(first) != 5 || first[1].ID != "door" || first[4].ID != "holdout-4" || len(second) != 3 || second[0].ID != "door" || second[2].ID != "holdout-4" {
-		t.Errorf("posted lists = %q, want the five entries, then the three sent back, the hold-out by its entry id", r.worker.lists)
-	}
-
-	r.cluster.script(runs(brokenRuns(t, runIDs...)))
-	if got, want := r.file(filingOf(back...)), (factoryd.ProofsFiled{Filing: 3, Filed: back, Stored: 2}); !reflect.DeepEqual(got, want) {
-		t.Fatalf("the third filing = %+v, want %+v", got, want)
-	}
-	if got := r.runFiled(); got != (activityio.FiledRun{}) {
-		t.Fatalf("the third run = %+v, want it to store", got)
-	}
 	rows := r.filedRows()
-	for _, tc := range []struct{ id, result, flag string }{
-		{"size_bound", "failed", ""}, {"door", "passed", factoryd.ProofFlagUnrunnable}, {"reads_calm", "no artifact", factoryd.ProofFlagUnrunnable},
-		{"pages_ok", "passed", ""}, {"key_log", "missing", factoryd.ProofFlagUnrunnable}} {
-		if pp := rows[tc.id]; pp.State != gateresults.ProofStored || pp.Result != tc.result || pp.Flag != tc.flag {
-			t.Errorf("%s stored as %s %q flagged %q, want %q flagged %q", tc.id, pp.State, pp.Result, pp.Flag, tc.result, tc.flag)
+	for _, tc := range []struct{ id, result string }{
+		{"size_bound", "failed"}, {"door", "passed"}, {"reads_calm", "no artifact"}, {"pages_ok", "passed"}, {"key_log", "missing"}} {
+		if pp := rows[tc.id]; pp.State != gateresults.ProofStored || pp.Result != tc.result {
+			t.Errorf("%s = %s %q, want stored %q", tc.id, pp.State, pp.Result, tc.result)
 		}
 	}
 	if got := rows["key_log"].Output; got != buildOut {
 		t.Errorf("key_log's output = %q, want the compiler's errors", got)
 	}
+	var list []harness.Proof
+	if len(r.worker.lists) != 1 || json.Unmarshal([]byte(r.worker.lists[0]), &list) != nil || len(list) != 5 || list[4].ID != "holdout-4" {
+		t.Errorf("posted lists = %q, want the five entries once, the hold-out by its entry id", r.worker.lists)
+	}
 	ran := r.ranAtMain()
-	if len(ran) != 3 {
-		t.Fatalf("runs at main on the timeline = %d, want 3", len(ran))
+	if len(ran) != 1 || filingJSON(t, ran[0].Detail["refusals"]) != "[]" || ran[0].Detail["revision"] != float64(1) {
+		t.Fatalf("runs at main on the timeline = %d, want one of revision 1 with no refusal", len(ran))
 	}
-	if got, want := filingJSON(t, ran[0].Detail["refusals"]), `["door: passed at main abcdef0","reads_calm: no artifact at main abcdef0","holdout-4: missing at main abcdef0"]`; got != want {
-		t.Errorf("run 1's findings on the timeline = %s, want %s", got, want)
+	events, err := r.pg.TaskEventsOfKind(context.Background(), r.plan(), kernel.EventProofsStored, 10)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("proofs_stored events = %d, %v, want one", len(events), err)
 	}
-	if got := filingJSON(t, ran[2].Detail["refusals"]); got != "[]" || ran[2].Detail["filing"] != float64(3) || ran[2].Detail["revision"] != float64(1) {
-		t.Errorf("run 3 on the timeline = %s, want filing 3 of revision 1 with no finding", filingJSON(t, ran[2].Detail))
-	}
-	events, err := r.pg.TaskEventsOfKind(ctx, r.plan(), kernel.EventProofsStored, 10)
-	if err != nil || len(events) != 2 {
-		t.Fatalf("proofs_stored events = %d, %v, want run 1's and run 3's", len(events), err)
-	}
-	slices.SortFunc(events, func(a, b kernel.Event) int { return int(a.ID - b.ID) })
-	if got := filingJSON(t, events[0].Detail["stored"]) + filingJSON(t, events[1].Detail["stored"]); got != `["size_bound","pages_ok"]["door","reads_calm","holdout-4"]` {
-		t.Errorf("stored by the two events = %s, want size_bound and pages_ok, then the three sent back", got)
+	if got := filingJSON(t, events[0].Detail); strings.Contains(got, "flag") {
+		t.Errorf("proofs_stored = %s, want no flag", got)
 	}
 }
 
@@ -570,7 +508,10 @@ func TestEachEntryOfAFilingIsCheckedForItsShapeOnItsOwn(t *testing.T) {
 		"a pattern for a name": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Name = "Test.*|TestOther"; return f }, "size_bound",
 			`file_proofs: size_bound: name "Test.*|TestOther": a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over`),
 		"a judgement's artifact left out": refuse(calm(""), "reads_calm", calmOK),
-		"code of the size bound":          refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Code = strings.Repeat("a", 16<<10); return f }, ""),
+		"code of the size bound": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
+			f[0].Code += "//" + strings.Repeat("a", 16<<10-len(f[0].Code)-3) + "\n"
+			return f
+		}, ""),
 		"code a byte past the size bound": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
 			f[0].Code = strings.Repeat("a", 16<<10+1)
 			return f
@@ -578,6 +519,38 @@ func TestEachEntryOfAFilingIsCheckedForItsShapeOnItsOwn(t *testing.T) {
 			`file_proofs: size_bound: path "proofs/size_bound/size_bound_test.go": the file is over 16384 bytes: split its test`),
 		"no code, as from a path the sandbox could not read": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[0].Code = ""; return f }, "size_bound",
 			`file_proofs: size_bound: path "proofs/size_bound/size_bound_test.go" holds no readable file in your workspace: write the test there, then file again`),
+		"a file outside a proofs directory": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
+			f[0].Path, f[0].Suite = "internal/size/size_bound_test.go", "./internal/size"
+			return f
+		}, "size_bound",
+			path+`"internal/size/size_bound_test.go": a file in a proofs directory, such as proofs/size_bound/size_bound_test.go`),
+		"a suite that does not hold its path": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[1].Suite = "./proofs/other"; return f }, "door",
+			`file_proofs: door: suite "./proofs/other" does not hold path "proofs/door/door_test.go": name its directory, ./proofs/door`),
+		"a file that declares no test of its name": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
+			f[1].Code = testFile("door", "TestOther")
+			return f
+		}, "door",
+			`file_proofs: door: path "proofs/door/door_test.go" declares no func TestDoor(t *testing.T): name a test the file declares, or declare it`),
+		"a helper of the test's name": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
+			f[1].Code = "package door\n\nimport \"testing\"\n\nfunc TestDoor() {}\n\nvar _ testing.T\n"
+			return f
+		}, "door",
+			`file_proofs: door: path "proofs/door/door_test.go" declares no func TestDoor(t *testing.T): name a test the file declares, or declare it`),
+		"a test with a result": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
+			f[1].Code = "package door\n\nimport \"testing\"\n\nfunc TestDoor(t *testing.T) error { return nil }\n"
+			return f
+		}, "door",
+			`file_proofs: door: path "proofs/door/door_test.go" declares no func TestDoor(t *testing.T): name a test the file declares, or declare it`),
+		"testing under another name": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
+			f[1].Code = "package door\n\nimport tt \"testing\"\n\nfunc TestDoor(_ *tt.T) {}\n"
+			return f
+		}, ""),
+		"a file that does not parse as Go": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
+			f[1].Code = "package door\n\nfunc TestDoor(t *testing.T) {"
+			return f
+		}, "door",
+			`file_proofs: door: path "proofs/door/door_test.go" does not parse as Go: line 3: expected '}', found 'EOF'`),
+		"a subtest of a test the file declares":     refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof { f[1].Name = "TestDoor/open"; return f }, ""),
 		"an artifact with a digit in its extension": refuse(calm("reads_calm.mp4"), ""),
 		"an artifact with an empty extension":       refuse(calm("reads_calm."), "reads_calm", calmOK),
 	}
