@@ -731,7 +731,7 @@ func TestACheckinCallCutByItsTimeoutIsAskedAgainAtLowDepth(t *testing.T) {
 		calls int
 		line  string
 	}{
-		"the answer call":  {1, "Your last answer was unreadable: the model did not answer within 7m54s. Answer again through the answer tool."},
+		"the answer call":  {1, "Your last answer did not come: the model did not answer within 7m54s. Answer again through the answer tool."},
 		"an evidence call": {20, "Your last call ran past its time of 7m54s before it called a tool."},
 	} {
 		t.Run(name, func(t *testing.T) {

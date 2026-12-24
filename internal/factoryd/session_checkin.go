@@ -935,7 +935,11 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 			return finish(convUnreadable, refusal)
 		}
 		repairs++
-		conv += "\n\nYour last answer was unreadable: " + strings.TrimSuffix(c.Scrub(perr.Error()), ".") + ". Answer again through the answer tool."
+		said := "Your last answer was unreadable: "
+		if late > 0 || resp.Cut > 0 {
+			said = "Your last answer did not come: "
+		}
+		conv += "\n\n" + said + strings.TrimSuffix(c.Scrub(perr.Error()), ".") + ". Answer again through the answer tool."
 	}
 }
 

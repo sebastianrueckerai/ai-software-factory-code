@@ -2374,7 +2374,7 @@ func init() {
 			params: map[string]any{"task_id": taskParam, "depends_on": str("card it waits for: task id, issue number or console link"),
 				"remove": map[string]any{"type": "boolean", "description": "removes the dependency"}},
 			required: []string{"task_id", "depends_on"},
-			about:    "Make an unstarted card wait until another is done.",
+			about:    "Make a card wait until another is done.",
 			run: func(t *turn, in toolInput) (string, *inverse, error) {
 				note, err := t.c.doSetDependency(t.r.Context(), t.a, in.TaskID, in.DependsOn, in.Remove)
 				return note, &inverse{"set_dependency", toolInput{TaskID: in.TaskID, DependsOn: in.DependsOn, Remove: !in.Remove}}, err
