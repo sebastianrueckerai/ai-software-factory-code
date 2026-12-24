@@ -235,6 +235,9 @@ func (s *consoleStore) fillAsks(ctx context.Context, tasks []cardfaces.BoardTask
 		}
 		tasks[i].Escalation, tasks[i].Choices, tasks[i].Question = BoardAsk(found[j], tasks[i].AskRow)
 		tasks[i].AskKind = found[j].Kind
+		if found[j].Status == cases.CaseOpen && found[j].OwnerRung == 0 {
+			tasks[i].Waits, _ = found[j].Facts[cases.FactWaitsFor].(string)
+		}
 	}
 	return nil
 }

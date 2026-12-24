@@ -307,14 +307,25 @@ the card's findings-repeated cases). A plain
    now). While the plan owes one and its prover may still store it (open
    and not ended, ended where the prover pass opens it again, or not
    opened yet while it can be), the gate runs no test, writes each owed
-   criterion's row unmet and asks the human to wait: the ask names the
-   prover and how many of the plan's proofs it owes, or says it opens
-   once the foundation card is done. Once no prover will store them (a
-   human closed the prover, its foundation card ended other than done, or
-   the policy runs none), the gate runs every standing proof, holds each
-   owed criterion unmet and each owed extra promise with no run, and each
-   is a line for the human at the approval that says why ("Criterion x
-   has no stored proof: the plan's prover t-1 ended closed without it.").
+   criterion's row unmet and asks to wait: the ask names the prover and
+   how many of the plan's proofs it owes, or says it opens once the
+   foundation card is done. That wait is factoryd's own: rung 0 holds its
+   case (`wait_on_proofs`, a case of kind `other` at the gate `criteria`
+   whose words are the ask the card's last `gate_criteria` record names),
+   wakes it each minute and asks no rung above it, and the card stays in
+   review, its line "waits for the prover's 4 of the plan's 12 proofs".
+   Once the plan owes nothing its prover may store, the wake answers the
+   case with `reverify`, the card's run takes its head through the gates
+   again, and the gate runs. The wait ends with the prover: its own stop
+   asks a human when a session files nothing, and a close, a plan's close
+   or the policy's end of the prover class ends the wait at the next wake;
+   a closed card's case ends as every case of an ended card does. Once
+   no prover will store them (a human closed the prover, its foundation
+   card ended other than done, or the policy runs none), the gate runs
+   every standing proof, holds each owed criterion unmet and each owed
+   extra promise with no run, and each is a line for the human at the
+   approval that says why ("Criterion x has no stored proof: the plan's
+   prover t-1 ended closed without it.").
    With nothing owed it runs every standing proof, whatever the prover
    does.
    The rows land in `criteria_verdicts` on the plan's integration card,

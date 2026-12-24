@@ -56,11 +56,14 @@ type BoardTask struct {
 	// face was asked, the agent's choices, the ask's five parts and the
 	// comment of its face. AskCase is that case's id, 0 for none, and
 	// AskKind that case's kind.
-	Escalation   string
-	EscalatedAt  time.Time
-	Choices      []string
-	AskCase      int64
-	AskKind      casekinds.CaseKind
+	Escalation  string
+	EscalatedAt time.Time
+	Choices     []string
+	AskCase     int64
+	AskKind     casekinds.CaseKind
+	// Waits is what that case waits for while rung 0 holds it
+	// (cases.FactWaitsFor), "" for none
+	Waits        string
 	WaitingOn    string
 	Dependencies []cases.DepFact
 	QueueAhead   int
