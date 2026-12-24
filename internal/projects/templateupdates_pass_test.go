@@ -65,6 +65,19 @@ func TestAPullRequestClosedByAPersonStandsUntilTheRenderChanges(t *testing.T) {
 	}
 }
 
+// closeCard ends the template card of pull request 1 closed by who, as the
+// answer that closed it, and closes the pull request with it.
+func (r *templateRig) closeCard(id, kind, who string) {
+	r.t.Helper()
+	if _, err := r.pg.Record(context.Background(), kernel.Event{TaskID: id, Repository: templateRepo, Kind: kind, Actor: who, Via: kernel.ViaFactoryd}); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := r.pg.EndClosed(context.Background(), id, []string{"queued"}, "closed by "+who); err != nil {
+		r.t.Fatal(err)
+	}
+	r.fj.Close(templateRepo, 1, r.fj.BotUser)
+}
+
 // failCard ends the template card of pull request 1 failed after its review,
 // as a run does, and the factory closes the pull request with it.
 func (r *templateRig) failCard(id string) {
@@ -100,19 +113,36 @@ func TestAFailedTemplateCardIsFiledAgainOnItsReopenedPullRequest(t *testing.T) {
 	}
 }
 
-// A card a person ended, by closing the pull request, is a person's no: the
-// pass waits for the template's next change and writes nothing.
-func TestATemplateCardAPersonClosedIsNotFiledAgain(t *testing.T) {
-	r := newTemplateCardRig(t, templateStage15Main())
-	r.pass(1)
-	if err := r.pg.EndClosed(context.Background(), r.queued()[0].ID, []string{"queued"}, "pull request #1 closed without a merge by an-approver"); err != nil {
-		t.Fatal(err)
-	}
-	r.fj.Close(templateRepo, 1, "an-approver")
-	before := len(r.writes())
-	r.pass(0)
-	if got := r.writes()[before:]; len(got) != 0 || r.state(1) != "closed" {
-		t.Fatalf("writes %q, pull request 1 is %s; want none and closed", got, r.state(1))
+// A card a person closed (a login's answer) is a person's no: the pass waits
+// for the template's next change and writes nothing. A card the project agent
+// closed is no person's, whatever its end state: the pass files it again.
+func TestOnlyAPersonsCloseOfATemplateCardStands(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, who string
+		filedAgain      bool
+	}{
+		{"a person's close of the pull request", kernel.EventQuestionAnswered, "an-approver", false},
+		{"a person's denial", kernel.EventMergeDenied, "an-approver", false},
+		{"the project agent's denial", kernel.EventMergeDenied, kernel.ChatUser, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newTemplateCardRig(t, templateStage15Main())
+			r.pass(1)
+			first := r.queued()[0]
+			r.closeCard(first.ID, tc.kind, tc.who)
+			before := len(r.writes())
+			if !tc.filedAgain {
+				r.pass(0)
+				if got := r.writes()[before:]; len(got) != 0 || r.state(1) != "closed" {
+					t.Fatalf("writes %q, pull request 1 is %s; want none and closed", got, r.state(1))
+				}
+				return
+			}
+			r.pass(1)
+			if cards := r.queued(); r.state(1) != "open" || len(cards) != 1 || cards[0].ID == first.ID {
+				t.Fatalf("pull request 1 is %s, queued cards %+v; want it open with one new card", r.state(1), cards)
+			}
+		})
 	}
 }
 

@@ -210,12 +210,13 @@ func (r *Registrar) cardByPR(ctx context.Context, repo kernel.Repo, number int64
 
 // cardDue reports why the template update pull request number on repo is
 // due a card, "" when it is not. It is due one when it has none (it came
-// before roadmap 187), and one more when its card failed: failed is the
-// card's recorded end, factoryd's own (a card a person ended, by closing
-// the pull request or the issue, ends closed), and its failure closed the
-// pull request, which is no person's verdict on it. A second card that
-// fails leaves the pull request be, so the pass files again once per pull
-// request; the failed card is the case a human reads. Without a card store
+// before roadmap 187), and one more when its newest card ended without a
+// person's word: failed, factoryd's own end, which closed the pull request
+// itself, or closed with no person as the actor of its last answer (the
+// project agent's denial is none). A card a person closed, or a person's
+// close of the pull request, ended closed and stands. A second card that
+// ends so leaves the pull request be, so the pass files again once per pull
+// request; the ended card is the case a human reads. Without a card store
 // no card is due.
 func (r *Registrar) cardDue(ctx context.Context, repo kernel.Repo, number int64) (failed *kernel.Task, why string, err error) {
 	if r.Cards == nil {
@@ -227,10 +228,18 @@ func (r *Registrar) cardDue(ctx context.Context, repo kernel.Repo, number int64)
 		return nil, "", err
 	case len(cards) == 0:
 		return nil, "it has no card", nil
-	case cards[0].Status != "failed" || len(cards) > 1:
+	case len(cards) > 1:
+		return nil, "", nil
+	case cards[0].Status == "failed":
+		return &cards[0], "failed", nil
+	case cards[0].Status != "closed":
 		return nil, "", nil
 	}
-	return &cards[0], "failed", nil
+	person, err := r.Cards.ClosedByPerson(ctx, cards[0].ID)
+	if err != nil || person {
+		return nil, "", err
+	}
+	return &cards[0], "was closed by the factory's agent, no person", nil
 }
 
 // fileDueCard files the card pull request number is due (cardDue). The

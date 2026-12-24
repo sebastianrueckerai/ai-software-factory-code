@@ -145,10 +145,13 @@ func (t *taskRun) queueTurn(head *string, g *gateresults.GateResults, review *ga
 	if v, again := t.movedPast(sync.To, t.gatedChange); again {
 		return nil, v, true
 	}
-	if len(sync.Overlap) == 0 {
+	cheap := g.ChecksPassed || workflow.GetVersion(t.ctx, "cheap-turn-green", workflow.DefaultVersion, versionCheapTurnGreen) < versionCheapTurnGreen
+	if len(sync.Overlap) == 0 && cheap {
 		// the cheap turn: main's new commits touch no file of the pull
 		// request, so the checks that passed on the old head hold, and
-		// the merge reads their green there (checkedHead)
+		// the merge reads their green there (checkedHead); red checks
+		// that went to the card hold for no head, so the synced one runs
+		// its own
 		t.checkedHead, *head, t.syncedHead = *head, sync.To, sync.To
 		return nil, verdict{}, false
 	}
