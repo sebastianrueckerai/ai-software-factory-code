@@ -199,8 +199,9 @@ func TestARowFlaggedBeforeReadsByItsJudgment(t *testing.T) {
 		t.Fatalf("result = %+v, %v; want one finding", res, err)
 	}
 	if want := "criterion door: the review model judged its test broken, so it had no blind try. It is open now."; !strings.HasPrefix(res.Findings[0], want) ||
-		!strings.Contains(res.Findings[0], "the test is what to fix first") || !strings.Contains(res.Findings[0], "\nThe review model found: It asserts nothing.\nIt recommends: Assert the 200.\n") {
-		t.Errorf("finding = %q, want it to open with %q, the test to fix, and the judgment's reason and recommendation", res.Findings[0], want)
+		!strings.Contains(res.Findings[0], ". The test is what to fix first: make it fail on code that breaks its claim") || strings.Contains(res.Findings[0], "and make it pass:") ||
+		!strings.Contains(res.Findings[0], "\nThe review model found: It asserts nothing.\nIt recommends: Assert the 200.\n") {
+		t.Errorf("finding = %q, want it to open with %q, the test to fix with one order, and the judgment's reason and recommendation", res.Findings[0], want)
 	}
 	var list []harness.Proof
 	if len(r.worker.lists) != 1 || json.Unmarshal([]byte(r.worker.lists[0]), &list) != nil || len(list) != 1 || list[0].ID != "size_bound" {
