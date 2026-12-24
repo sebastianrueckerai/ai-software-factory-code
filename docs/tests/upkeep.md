@@ -11,7 +11,7 @@ later agent session in what it reads.
 | Entry point | Behaviour | What breaks when it is wrong | Test |
 |---|---|---|---|
 | `scanPass` | The pass scans every active project's main against the store's copy of OSV's database of the day, reading the findings and ecosystems out of osv-scanner's JSON, and a fixable finding whose package a unit of the update list names starts that project's update run for those units with the findings in its input. | 1, and the human on the scan card: the update that removes the vulnerability never starts, and the finding lands on the human's card instead. | `bump_scan_test.go`, `scan_run_test.go` |
-| `scanCard` | The findings no update moves keep the project's one scan card. | 6: the human decides from this card; a lost card hides standing vulnerabilities, a lost close leaves a card that lies. | `bump_scan_test.go` |
+| `scanCard` | The findings no update moves keep the project's one scan card, a fix whose move the update dropped among them, with the dropped pull request. | 6: the human decides from this card; a lost card hides standing vulnerabilities, a lost close leaves a card that lies, and a dropped move the scan starts again each day never reaches anyone. | `bump_scan_test.go` |
 
 ## The update pass
 

@@ -30,6 +30,9 @@ type podCluster struct {
 	logDelay time.Duration
 	// listsFail is how many listings of a task's pods the API server still answers with a 500
 	listsFail int
+	// stuck: a pod's deletion is taken and the pod stays, as one a
+	// finalizer holds terminating
+	stuck bool
 }
 
 // podScript is what becomes of one pod: its status object and its log.
@@ -130,6 +133,15 @@ func (p *podPlacer) RoundTrip(req *http.Request) (*http.Response, error) {
 			body, _ := json.Marshal(map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "Forbidden", "code": http.StatusForbidden, "message": message})
 			return &http.Response{StatusCode: http.StatusForbidden, Status: "403 Forbidden", Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
 				Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body)), Request: req}, nil
+		}
+	}
+	if req.Method == http.MethodDelete && strings.Contains(req.URL.Path, "/pods/") {
+		p.c.mu.Lock()
+		stuck := p.c.stuck
+		p.c.mu.Unlock()
+		if stuck {
+			return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+				Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"kind":"Pod","apiVersion":"v1"}`)), Request: req}, nil
 		}
 	}
 	if req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/log") {

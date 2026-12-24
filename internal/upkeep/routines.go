@@ -295,6 +295,26 @@ func (r *Routines) MainPushed(ctx context.Context, project string) error {
 	return r.startOn(ctx, project, r.Current().Tree.Projects[project].Routines, policy.OnPushMain, r.Now())
 }
 
+// ProjectReady starts the one run of ready project p's update routine,
+// due at its ready time, so the lock files its seed brought move before
+// the first daily scan reads them: once its default image is pinned, as the
+// update pod runs on it, and while the routine has no run. A second start
+// before the run's row exists has the same workflow ID, which Temporal
+// refuses.
+func (r *Routines) ProjectReady(ctx context.Context, p kernel.Project) error {
+	t := r.Current().Tree
+	i := slices.IndexFunc(t.ProjectRoutines(p.Name), policy.Routine.Updates)
+	if p.ReadyAt.IsZero() || i < 0 || t.Projects[p.Name].Images["default"].Digest == "" {
+		return nil
+	}
+	rt := t.ProjectRoutines(p.Name)[i]
+	runs, err := r.Store.RoutineRuns(ctx, p.Name, rt.Name, 1)
+	if err != nil || len(runs) > 0 {
+		return err
+	}
+	return r.Workflows.StartRoutineRun(ctx, activityio.RoutineRunInput{Project: p.Name, Routine: rt.Name, Trigger: TriggerReady, Due: p.ReadyAt})
+}
+
 // startOn starts each of key's routines rs that has the trigger on.
 func (r *Routines) startOn(ctx context.Context, key string, rs []policy.Routine, on string, due time.Time) error {
 	var errs []error

@@ -439,6 +439,9 @@ func (t *turn) planText(in toolInput) (string, error) {
 	for _, c := range cards {
 		issues[c.PlanKey] = c.IssueNumber
 	}
+	if in.Key != "" {
+		return planCardText(plan, rev.Revision, p, in.Key, issues[in.Key])
+	}
 	fmt.Fprintf(&b, "revision %d, sha256 %s\nsummary: %s", rev.Revision, rev.SHA256, p.Summary)
 	items, err := t.c.stagesOf(ctx, plan, p, cards)
 	if err != nil {
@@ -511,6 +514,25 @@ func (t *turn) planText(in toolInput) (string, error) {
 		b.WriteString("\n" + cardLine(c))
 	}
 	return b.String(), nil
+}
+
+// planCardText is the plan read of card key of plan's revision p: its
+// brief and acceptance, with its issue once filed; a key p lacks is
+// refused with the keys it holds.
+func planCardText(plan kernel.Task, revision int, p plans.Plan, key string, issue int64) (string, error) {
+	brief, ok := factoryd.PlanCardBrief(p, key)
+	if !ok {
+		keys := make([]string, len(p.Cards))
+		for i, c := range p.Cards {
+			keys[i] = c.Key
+		}
+		return "", refuse(http.StatusNotFound, fmt.Sprintf("Revision %d of plan #%d has no card %s: its cards are %s.", revision, plan.IssueNumber, key, strings.Join(keys, ", ")))
+	}
+	filed := "not filed"
+	if issue > 0 {
+		filed = fmt.Sprintf("issue #%d", issue)
+	}
+	return fmt.Sprintf("card %s of plan #%d, revision %d, %s\n%s", key, plan.IssueNumber, revision, filed, brief), nil
 }
 
 // prText is the pr tool's answer: card in's pull request as its timeline

@@ -166,6 +166,48 @@ func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
 
 func n2s(n int) string { return string(rune('0' + n)) }
 
+// A fix whose unit's move to that version the update dropped goes on the
+// scan card with the dropped pull request, and starts no update: the
+// update failed, and the card is the finding's next step.
+func TestAFixWhoseMoveTheUpdateDroppedGoesOnTheCard(t *testing.T) {
+	list := bumpUpdated{units: []upkeep.Move{bumpGoMove}, packages: map[string][]upkeep.ScanPackage{"go": {{Ecosystem: "Go", Name: "stdlib"}}}}
+	b := newBumpRigTree(t, bumpMain(), func(tree *policy.Tree) {
+		tree.Document.Routines = append(tree.Document.Routines, policy.Routine{Name: "vulnerability-scan", Title: "Scan main of every project",
+			Files: policy.FilesReport, Pass: policy.PassScan, Schedule: []policy.Trigger{{Cron: "30 4 * * *"}}})
+	}, list)
+	if _, err := b.store.DB().ExecContext(t.Context(), `INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, dropped_at)
+		VALUES ($1, 'weekly-bump', 'go', '1.26.11', '1.26.10', 3, 41, '[]', now())`, bumpProject); err != nil {
+		t.Fatal(err)
+	}
+	fixed := upkeep.Finding{Package: upkeep.ScanPackage{Ecosystem: "Go", Name: "stdlib"}, Version: "1.26.10", Path: "go.mod", ID: "GO-2026-1", Fixed: []string{"1.26.11"}}
+	day := bumpDue.UTC().Format("20060102")
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		switch kind {
+		case "database pod":
+			b.fj.AddPackageFile("upstream", "generic", "osv-database", day, "Go.zip", "")
+			return "copied Go\n", 0
+		case "update pod":
+			return bumpUpdateLog(t, list), 0
+		}
+		if secret["held"] == "\n" {
+			return bumpScanLog(t, []string{"Go"}, nil), 0
+		}
+		return bumpScanLog(t, []string{"Go"}, []upkeep.Finding{fixed}), 0
+	}
+	if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: bumpDue}); err != nil {
+		t.Fatal(err)
+	}
+	if runs := b.wf.routineRuns(); len(runs) != 0 {
+		t.Errorf("started %+v, want no update run", runs)
+	}
+	cards := slices.DeleteFunc(bumpCards(t, b), func(c kernel.Task) bool { return c.Source != kernel.SourceRoutine || c.Kind != "human" })
+	want := "- Go stdlib 1.26.10: GO-2026-1, fixed in 1.26.11\n\n" +
+		"The update's move of go to 1.26.11 failed its checks in pull request #41, so main keeps 1.26.10.\n\nEach daily scan writes this list again"
+	if len(cards) != 1 || !strings.Contains(cards[0].Objective, want) {
+		t.Fatalf("cards %+v, want one scan card whose finding names the dropped move", cards)
+	}
+}
+
 // A finding a card that has not ended carries files no second card: the
 // agent card a hand-over of the scan card filed carries the scan card's
 // findings though its agent rewrote its text to name none of them, and a

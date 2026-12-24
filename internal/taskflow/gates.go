@@ -477,14 +477,27 @@ func (t *taskRun) gateAnswered(final, why string, changes []string) (verdict, bo
 	return verdict{}, false
 }
 
+// roomGates are the gates whose runner pods wait for a node outside their
+// activity (versionGateRoom).
+var roomGates = []string{stepnames.ActivityGateReproduction, stepnames.ActivityGateCriteria, stepnames.ActivityProofsAtMain}
+
 // gateActivity runs a long gate's activity: WaitChecks, GateReproduction
 // and ModelReview race the terminal signals (terminal), Merge does not.
 // It takes the gate supervisor's trips, and a human's answer to its escalation runs the gate again with the same
 // arguments (a merge keeps its approval); a change request sent meanwhile
 // goes back to the agent. A merge whose wait left the merge queue returns
 // on the answer instead, undecided with retake: its caller takes the turn
-// again (mergeAtTurn).
+// again (mergeAtTurn). A gate that runs runner pods (roomGates) takes, from
+// versionGateRoom, its place in line for a node as its last argument, the
+// time of its first run: one whose pod found no room waits for it in
+// ActivityAwaitRoom from that place, and runs again, with the same
+// arguments, on the room that step held.
 func (t *taskRun) gateActivity(terminal bool, opts workflow.ActivityOptions, out any, activity string, args ...any) (verdict, bool, error) {
+	var line time.Time
+	if t.gateRoom >= versionGateRoom && slices.Contains(roomGates, activity) {
+		line = workflow.Now(t.ctx)
+		args = append(args, line)
+	}
 	for {
 		var v verdict
 		var decided bool
@@ -493,6 +506,12 @@ func (t *taskRun) gateActivity(terminal bool, opts workflow.ActivityOptions, out
 			v, decided, err = t.race(opts, out, activity, args...)
 		} else {
 			v, decided, err = t.watch(false, opts, out, activity, args...)
+		}
+		if !decided && roomLost(err) {
+			if v, decided, err := t.race(awaitRoomOptions(), nil, stepnames.ActivityAwaitRoom, t.taskID, line); decided || err != nil {
+				return v, decided, err
+			}
+			continue
 		}
 		if !decided || v.escalate.Reason == "" {
 			return v, decided, err

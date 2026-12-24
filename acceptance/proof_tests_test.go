@@ -307,7 +307,7 @@ func TestGateRunsCarriedTest(t *testing.T) {
 			fj := &proofForgejo{}
 			worker := &proofWorker{}
 			r := proofRunner(t, s, serve(t, fj), &stubObjects{}, kube, worker.start(t))
-			res, err := r.GateCriteria(ctx, "t-int", 9, "c1", "")
+			res, err := r.GateCriteria(ctx, "t-int", 9, "c1", "", time.Time{})
 			if err != nil {
 				t.Fatal(err)
 			}

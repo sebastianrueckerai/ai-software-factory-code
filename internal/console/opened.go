@@ -394,6 +394,22 @@ func (c *Console) opened(ctx context.Context, r *http.Request, v *boardView, bt 
 		}
 	}
 
+	// a helper that waits for a place is no card and asks nothing, so its
+	// own end stands on its parent's card
+	if h := k.Helper; h != nil && h.Status == "queued" && !onCase {
+		hk := k
+		hk.Task = *h
+		for _, a := range factoryd.MoreOf(hk.Task, cases.Facts{CaseFacts: facts.CaseFacts, Card: hk.Task}) {
+			if a.Action == cases.ActClose {
+				o.More = append(o.More, c.answerOf(ctx, v, hk, hk.ID, a.Key(), a, facts, func(a cases.Answer, key string) (*pressForm, func(string) string) {
+					p, name := cardPress(v, hk, a, key)
+					p.DataTo = ""
+					return p, name
+				}, nil, seen))
+			}
+		}
+	}
+
 	if factoryd.RoutineSource(bt.Source) && c.cfg.Routines != nil {
 		if o.Life.Routine, err = c.routineLineOf(ctx, bt.ID); err != nil {
 			problem("routine", "Reload the board.", err)

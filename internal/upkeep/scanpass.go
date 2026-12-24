@@ -27,7 +27,8 @@ import (
 // store's copy of OSV's database of due's day (scanDatabase). A finding
 // with a fixed version in a package that a unit of the project's update
 // list names starts a run of the project's update routine for those units
-// (TriggerScan). Every other finding goes on the project's one human card
+// (TriggerScan), unless the update dropped that unit's move to its version.
+// Every other finding goes on the project's one human card
 // of the routine (scanCard), whose case goes up the ladder: the project
 // agent, then a human. It returns the run's report and a note.
 func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.Time) (report, note string, err error) {
@@ -170,30 +171,47 @@ func (r *Jobs) scanDatabase(ctx context.Context, day string, more []string) (Dat
 // actOnFindings acts on the findings of p's main at head and returns a
 // line for each act. The findings with a fixed version whose package a
 // unit of the update list names start one run of p's update routine for
-// those units. The rest go on p's scan card (scanCard).
+// those units, unless the update dropped that unit's move to its version.
+// The rest go on p's scan card (scanCard), with why the update moves none.
 func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due time.Time, p kernel.Project, head string, res ScanResult) ([]string, error) {
 	findings := res.Findings
 	update, units, why, err := r.scanUnits(ctx, p, head, findings)
 	if err != nil {
 		return nil, err
 	}
-	var lines, moved, found []string
-	var left []Finding
-	for _, f := range findings {
-		unit := ""
-		if len(f.Fixed) > 0 {
-			unit = units[f.Package]
+	var drops []BumpDrop
+	if len(units) > 0 {
+		if drops, err = r.Routines.BumpDrops(ctx, p.Name, update.Name); err != nil {
+			return nil, err
 		}
-		if unit == "" {
+	}
+	var lines, moved, found, failed []string
+	var left []Finding
+	noUnit := false
+	for _, f := range findings {
+		unit, ok := units[f.Package]
+		if len(f.Fixed) == 0 || !ok {
+			noUnit = noUnit || len(f.Fixed) > 0
 			left = append(left, f)
 			continue
 		}
-		if !slices.Contains(moved, unit) {
-			moved = append(moved, unit)
+		if i := slices.IndexFunc(drops, func(d BumpDrop) bool { return d.Group == unit.Group && d.To == unit.To }); i >= 0 {
+			d := drops[i]
+			if w := fmt.Sprintf("The update's move of %s to %s failed its checks in pull request #%d, so main keeps %s.", d.Group, d.To, d.PR, d.From); !slices.Contains(failed, w) {
+				failed = append(failed, w)
+			}
+			left = append(left, f)
+			continue
+		}
+		if !slices.Contains(moved, unit.Group) {
+			moved = append(moved, unit.Group)
 		}
 		found = append(found, findingWords(f)+", fixed in "+strings.Join(f.Fixed, ", "))
 	}
-	line, err := r.scanCard(ctx, rt, n, p, head, left, why, res.Note)
+	if !noUnit {
+		why = ""
+	}
+	line, err := r.scanCard(ctx, rt, n, p, head, left, strings.TrimSpace(why+" "+strings.Join(failed, " ")), res.Note)
 	if err != nil {
 		return nil, err
 	}
@@ -212,11 +230,11 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 	return append(lines, fmt.Sprintf("%s: %s. Started its update routine %s for %s.", p.Name, strings.Join(found, "; "), update.Name, strings.Join(moved, ", "))), nil
 }
 
-// scanUnits are the units of p's update list at head by each package they
-// name, read when a finding has a fixed version, with p's update routine.
-// When there are none, why says so, the reason a fixable finding goes to
-// the ladder.
-func (r *Jobs) scanUnits(ctx context.Context, p kernel.Project, head string, findings []Finding) (policy.Routine, map[ScanPackage]string, string, error) {
+// scanUnits are the moves of p's update list at head by each package their
+// unit names, read when a finding has a fixed version, with p's update
+// routine. When there are none, why says so, the reason a fixable finding
+// goes to the ladder.
+func (r *Jobs) scanUnits(ctx context.Context, p kernel.Project, head string, findings []Finding) (policy.Routine, map[ScanPackage]Move, string, error) {
 	if !slices.ContainsFunc(findings, func(f Finding) bool { return len(f.Fixed) > 0 }) {
 		return policy.Routine{}, nil, "", nil
 	}
@@ -249,10 +267,10 @@ func (r *Jobs) scanUnits(ctx context.Context, p kernel.Project, head string, fin
 		}
 		return update, nil, "", err
 	}
-	units := map[ScanPackage]string{}
+	units := map[ScanPackage]Move{}
 	for _, u := range res.Units {
 		for _, pkg := range res.Packages[u.Group] {
-			units[pkg] = u.Group
+			units[pkg] = u
 		}
 	}
 	return update, units, fmt.Sprintf("No unit of the update's list at main %s moves the package now.", textutil.ShortSHA(head)), nil

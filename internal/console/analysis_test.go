@@ -11,7 +11,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 )
 
-// attach_analysis records what the wake turn found inside the card's open ask. It refuses an ask
+// attach_analysis records what the wake turn found inside the card's open ask. It refuses a found
+// out of its bounds with the length it holds, and an ask
 // already settled, naming its kind, state and actor, and a card with no ask row, naming how to file one.
 func TestAttachAnalysisTool(t *testing.T) {
 	r, _, _ := newChatRig(t)
@@ -33,13 +34,18 @@ func TestAttachAnalysisTool(t *testing.T) {
 		calls = append(calls, filed{taskID, found, recommendation, e})
 		return nil
 	}
-	for _, in := range []toolInput{
-		{TaskID: "13", Recommendation: "Keep one replica"},
-		{TaskID: "13", Found: strings.Repeat("x", 2001)},
-		{TaskID: "13", Found: "found", Recommendation: strings.Repeat("y", 2001)},
+	for _, tc := range []struct {
+		in   toolInput
+		want string
+	}{
+		{toolInput{TaskID: "13", Recommendation: "Keep one replica"}, "found: what you learned about the ask, 1 to 2000 characters; yours has 0"},
+		{toolInput{TaskID: "13", Found: strings.Repeat("x", 2001)}, "found: what you learned about the ask, 1 to 2000 characters; yours has 2001"},
+		{toolInput{TaskID: "13", Found: "found", Recommendation: strings.Repeat("y", 2001)}, "`recommendation`: 0 to 2000 characters, empty to suggest none"},
 	} {
-		if _, _, err := trn.runWrite(tool, in); err == nil {
-			t.Fatalf("the malformed call %+v ran", in)
+		_, _, err := trn.runWrite(tool, tc.in)
+		var no *refusal
+		if !errors.As(err, &no) || no.status != http.StatusBadRequest || no.msg != tc.want {
+			t.Fatalf("the malformed call %+v = %v, want 400 %q", tc.in, err, tc.want)
 		}
 	}
 	note, _, err := func() (string, *inverse, error) {

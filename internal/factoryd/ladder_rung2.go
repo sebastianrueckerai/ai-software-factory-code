@@ -346,7 +346,8 @@ func (r *ladder) WaitOnProvider(ctx context.Context, cases []int64, detail strin
 // them where HoldoutRefusal lets it (HoldoutOffer), else that they wait
 // for the human (HoldoutsWait). A question lists what each of its
 // choices does, then once the cost of the planner run that wrote the
-// revision; a confirmation says what a revise does, with that cost.
+// revision; a confirmation says what a revise does, with that cost, and
+// one the agent may give opens with the facts that make it the agent's.
 func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresults.PlanProof, round cardfaces.PlanRound) string {
 	revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 	index, _ := sessionfacts.ToInt(c.Facts["index"])
@@ -385,11 +386,12 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 	}
 	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain, cardfaces.IntentCase(c), true)
 	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.IntentCase(c), true)
+	yours := fmt.Sprintf("Revision %d's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change past what was asked.\n", revision)
 	switch {
 	case confirmWhy == "" && settle != "":
-		return settle + fmt.Sprintf("Once each is kept or dropped, you may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise
+		return yours + settle + fmt.Sprintf("Once each is kept or dropped, you may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise
 	case confirmWhy == "":
-		return fmt.Sprintf("You may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise
+		return yours + fmt.Sprintf("You may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise
 	case reviseWhy == "":
 		return settle + confirmWhy + fmt.Sprintf(" You may request changes with the answer tool (%s, decision revise, with your words).", at) + revise
 	}

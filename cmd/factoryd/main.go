@@ -431,7 +431,7 @@ func main() {
 	upkeepStore := &upkeep.Store{PGStore: store}
 	routines := &upkeep.Routines{Store: upkeepStore, Events: upkeepStore, Current: policyLoader.Current,
 		Schedules: upkeep.TemporalSchedules{Client: temporal}, Workflows: workflows, Now: time.Now}
-	registrar.PushRoutines = routines.MainPushed
+	registrar.PushRoutines, registrar.ReadyRoutines = routines.MainPushed, routines.ProjectReady
 	// a routine's run files its card and records the run in the store, and
 	// pokes through its routine_ran event and the Poker; policy.yaml's
 	// template pass runs the registrar's pass

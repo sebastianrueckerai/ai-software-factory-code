@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -30,12 +31,16 @@ func (tl *Timeline) RecordEvent(ctx context.Context, taskID, event string, detai
 }
 
 // hasEvent tells whether taskID's timeline holds event on a line that
-// holds every value of match; a nil match takes any line of the event. An
-// unreadable timeline reads as no.
-func (tl *Timeline) hasEvent(ctx context.Context, taskID, event string, match map[string]string) bool {
+// holds every value of match; a nil match takes any line of the event. A
+// task with no timeline yet holds none; a timeline that cannot be read is
+// the error.
+func (tl *Timeline) hasEvent(ctx context.Context, taskID, event string, match map[string]string) (bool, error) {
 	body, err := tl.Objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
+	if errors.Is(err, kernel.ErrNotFound) {
+		return false, nil
+	}
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, line := range bytes.Split(body, []byte("\n")) {
 		var e map[string]any
@@ -47,10 +52,10 @@ func (tl *Timeline) hasEvent(ctx context.Context, taskID, event string, match ma
 			held = held && e[k] == v
 		}
 		if held {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // RecordRow writes event as an events row: the task's repository and issue

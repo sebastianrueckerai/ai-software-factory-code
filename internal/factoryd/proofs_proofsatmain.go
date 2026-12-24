@@ -48,8 +48,11 @@ type mainOutcome struct {
 // lacks answer ProofsAtMain{}, as does a branch that cannot be read, with
 // its error. A pod that ended early leaves the criteria it did not reach
 // no report. A sandbox that cannot start is its line and ProofsAtMain{},
-// so the card goes on.
-func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (gateresults.ProofsAtMain, error) {
+// so the card goes on. With a place in line for a node, place, its runner
+// pod takes room as a gate's does (gateRoom).
+func (r *proofs) ProofsAtMain(ctx context.Context, taskID string, place time.Time) (gateresults.ProofsAtMain, error) {
+	ctx, unclaim := r.gateRoomWaited(ctx, taskID, place)
+	defer unclaim()
 	defer beatUntilDone(ctx, "proofs at main")()
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil || !kernel.IsPlanCard(t) {

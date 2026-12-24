@@ -122,6 +122,62 @@ func TestAPlanQuestionsWakeHoldsEachOpenExtraPromisesFacts(t *testing.T) {
 	}
 }
 
+// At full auto the confirmation of a revision that takes nothing off main
+// and keeps no change past what was asked is the factory agent's: rung 2's
+// statement says so from those facts first, before the revision's open
+// extra promises and how to confirm once each is decided; the case's why
+// names no human, and its climb lists no actions, as no action of the
+// action table decides it.
+func TestAFullAutoConfirmationSaysWhoseItIs(t *testing.T) {
+	w := newWorld(t)
+	atLevel(w, policy.AutonomyFullAuto)
+	w.card("t-plan", "waiting-human", func(k *kernel.Task) { k.Track = policy.TrackPlan })
+	w.planRevisions("t-plan", 1)
+	if _, err := w.pg.PutPlanProofs(w.t.Context(), "t-plan", 1, []gateresults.PlanProof{
+		{Idx: 1, Round: 1, ID: "one_write", Origin: gateresults.ProofOriginHoldout, State: gateresults.ProofProposed,
+			Claim: "Two writes with one revision keep the first", Inputs: "two PUTs of revision 3 at once", Expected: "one 200 and one 409"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.ask("t-plan", factoryd.ConfirmationRow(plans.PlanQuestion{Text: "Confirmation of revision 1", Kind: plans.QuestionConfirmation, Intent: policy.IntentInside}, 1, 1))
+	open := w.openCases("t-plan")
+	if len(open) != 1 {
+		t.Fatalf("open cases %+v, want the confirmation's", open)
+	}
+	if why := "The plan's cards and promises are fixed only once the plan is confirmed."; open[0].Facts["why"] != why {
+		t.Fatalf("the case's why %q, want %q", open[0].Facts["why"], why)
+	}
+	card, _, err := w.pg.Task(w.t.Context(), "t-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := w.r.Climb(w.t.Context(), card, open[0], cases.CaseFacts{}, 0, ""); err != nil || out.Rung != 2 {
+		t.Fatalf("the climb = %+v, %v; want the case at rung 2", out, err)
+	}
+	var climbs []map[string]any
+	for _, d := range w.eventRows(kernel.EventCaseClimbed) {
+		if d["case_id"] == float64(open[0].ID) {
+			climbs = append(climbs, d)
+		}
+	}
+	if len(climbs) != 1 || climbs[0]["offers"] != nil {
+		t.Fatalf("the climbs %v, want one with no offers, as the answer tool decides a plan's case and no action does", climbs)
+	}
+	got, err := w.r.RungTwoStatement(w.t.Context(), open[0].ID, w.pg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "Revision 1's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change past what was asked.\n" +
+		"This revision's extra promises wait to be kept or dropped before its confirmation. " +
+		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text). A kept one: The prover writes its hidden test, which no card's brief carries, and the gate on the stage's last card runs it. A red one opens to that card's builder.\n" +
+		"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409\n" +
+		"Once each is kept or dropped, you may confirm this plan with the answer tool (revision 1, question 1, decision confirm), or request changes (decision revise, with your words). " +
+		"Requesting changes sends the plan back to the planner with your words.\n"
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
+	}
+}
+
 // A plan question's statement says from code what each answer does: the
 // recommended choice keeps the plan as filed, any other choice and the
 // agent's own words send it back to the planner, and once after them what
@@ -262,6 +318,7 @@ func TestAPlanQuestionsWakeListsEveryOpenQuestionOfItsRevision(t *testing.T) {
 		"Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card. " +
 		"It climbs to its own wake once this turn ends, where `hand_up` hands it up.\n" +
 		"Question 4: Confirmation of revision 2\n" +
+		"Revision 2's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change past what was asked.\n" +
 		"You may confirm this plan with the answer tool (revision 2, question 4, decision confirm), or request changes (decision revise, with your words). " +
 		"Requesting changes sends the plan back to the planner with your words.\n"
 	if !strings.HasSuffix(got, want) {

@@ -320,12 +320,12 @@ the card's findings-repeated cases). A plain
    asks a human when a session files nothing, and a close, a plan's close
    or the policy's end of the prover class ends the wait at the next wake;
    a closed card's case ends as every case of an ended card does. Once
-   no prover will store them (a human closed the prover, its foundation
+   no prover will store them (a human closed the prover, which the plan's opened card offers while the prover waits for a place, its foundation
    card ended other than done, or the policy runs none), the gate runs
    every standing proof, holds each owed criterion unmet and each owed
    extra promise with no run, and each is a line for the human at the
    approval that says why ("Criterion x has no stored proof: the plan's
-   prover t-1 ended closed without it.").
+   prover t-1 ended closed without it; sending the plan back to the planner runs a prover again.").
    With nothing owed it runs every standing proof, whatever the prover
    does.
    The rows land in `criteria_verdicts` on the plan's integration card,
@@ -988,7 +988,9 @@ so a cut conversation writes nothing beside the one the next factoryd runs. A wa
 rung 2 that a stop cut wakes again at the next factoryd's first pass,
 since the wake's mark and cursor land only when its turn ends. Each
 `case_climbed` row names the actions rung 2 has on offer then
-(`offers`). While rung 2's step stays in progress on an open case, the retake pass reads
+(`offers`); the row of a case its ask's choices answer, a plan's question
+or confirmation or a human card's ask, holds no `offers`, as `answer` on
+those choices decides it and no action does. While rung 2's step stays in progress on an open case, the retake pass reads
 the case's facts once a minute, and when an action is on offer that no
 row of the step offered (the checks of the head settled, a hold ended),
 it writes another row, which wakes rung 2 on the case again: a wake that
@@ -1079,6 +1081,33 @@ the resource no node has free, or the place in the line), it owns no wait
 of the digest, and no model is asked. A pod that cannot start has its own
 bound (10 minutes to start). A gate whose pod runs past the bound trips as
 below.
+
+The wait for a node runs outside the gate's activity too, so the
+activity's own timeout (50 minutes for the reproduction, the criteria gate
+and the proofs at main) counts none of it (change id `gate-room`). The
+gate keeps one place in line, the time of its first run, across all its
+runs. Its activity claims the room the wait step held as it starts, so the
+step's hold does not run out while the sandbox is set up. Its runner pods
+take room at once or not at all: the first under the step's promise while
+that counts, else from the gate's place in line; a later pod of the same
+activity first deletes the pod before it and waits until the cluster no
+longer holds it, since the node read counts a pod until it has ended,
+then takes room ahead of the whole line, since the gate's turn came. A
+pod before it still there two minutes after its deletion, its minute of
+grace and one more, ends the activity room lost, naming that pod. A
+pod's promise ends once the pod runs, as the node read holds it then. A pod
+that finds no room ends the activity before its run, its room lost
+("waits for a node:" and the shortfall), and so does a pod the scheduler
+refuses room on its node. The workflow then waits for a runner pod's room
+in `AwaitRoom`, which has no bound and stands in line from the gate's
+place, the card in review with the wait on its row as above, holds the
+room it took for two minutes and runs the gate again. A pod no node could
+ever hold leaves the line at once and goes Pending, so it ends at its
+start's bound as a pod that cannot start. The proofs at main run as such a
+gate, racing the terminal signals, on a card that keeps running. The model
+review's test runs of its claims wait for room inside their activity,
+whose bound is six hours: a room lost there would run the review's model
+calls again. A run from before the change waits inside the activity.
 
 A long gate past its bound goes to the gate supervisor (change id
 `gate-supervisor`). `GateWatch` writes the `gate_bound`
@@ -1806,6 +1835,20 @@ that comes later leaves the drop standing. An agent may not drop a kept
 hold-out: the console tells it the drop is the human's, so it tells the
 human why the promise should go.
 
+A dropped hold-out whose test a card's criteria gate opened (a
+`proof_opened` event of the card names its id and its path) is on that
+card's branch, whoever dropped it: this Drop it, or "Drop what cannot
+pass" on a case. The gate no longer runs it and the model review no
+longer guards it, but the checks run every test of the branch. So every
+later session of the card hands the worker the paths of those tests, the
+worker removes each file at such a path whose content is the code the
+gate opened before the session starts (a prover's path is unique within
+its plan alone, so a file of other content stays), and the
+session's end push, which stages the whole work tree, carries the removal
+to the branch; the brief says under "Dropped promises" which tests were
+removed. A path that a promise not dropped still holds is no dropped test,
+and the path of a hold-out no gate opened stays blind.
+
 A run at main cannot tell whether the plan's cards can ever make a test
 pass, nor whether a test that passes there asserts anything. So once the
 plan owes no more proofs, the
@@ -1885,10 +1928,8 @@ offers "Drop what cannot pass" for each hold-out the card's gate opened
 and no gate found met (`open_holdouts` on the card's facts), under the
 same rungs and autonomy as above, unless the case is the human's by its
 kind. The drop records the reason "the stage's cards could not make its
-opened test pass", and the card goes on with a session whose note opens
-with the paths of the dropped tests the branch holds: the gate no longer
-runs them, but the checks run every test of the branch, so the session
-deletes those files. A hold-out moves to no later stage: the gate of
+opened test pass", and the card goes on with its next session. A
+hold-out moves to no later stage: the gate of
 every stage runs every stored and opened hold-out.
 
 The call runs in the run's activity after the store that leaves the plan

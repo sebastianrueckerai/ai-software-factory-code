@@ -71,7 +71,8 @@ type rig struct {
 	// what the stubs recorded, in order
 	sessions     []activityio.SessionInput
 	states       []string
-	rooms        int
+	rooms        int         // waits for a session pod's room
+	gateRooms    []time.Time // each wait for a gate's runner pod's room, by its place in line
 	prsOpened    []string
 	checksRead   []string
 	recorded     []string
@@ -154,7 +155,14 @@ func (h *rig) stubs() map[string]any {
 			}
 			return h.sessionResults[min(len(h.sessions), len(h.sessionResults))-1], nil
 		},
-		stepnames.ActivityAwaitRoom: func(context.Context, string) error { h.rooms++; return nil },
+		stepnames.ActivityAwaitRoom: func(_ context.Context, _ string, line time.Time) error {
+			if !line.IsZero() {
+				h.gateRooms = append(h.gateRooms, line)
+			} else {
+				h.rooms++
+			}
+			return nil
+		},
 		stepnames.ActivityOpenPullRequest: func(_ context.Context, _, sha string) (gateresults.PullRequest, error) {
 			h.prsOpened = append(h.prsOpened, sha)
 			return gateresults.PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, nil
@@ -200,10 +208,10 @@ func (h *rig) stubs() map[string]any {
 			return gateresults.PolicyGate{}, nil
 		},
 		stepnames.ActivityGateMigration: func(context.Context, string, int64, []string) error { return nil },
-		stepnames.ActivityGateReproduction: func(context.Context, string, int64, string) (gateresults.ReproResult, error) {
+		stepnames.ActivityGateReproduction: func(context.Context, string, int64, string, time.Time) (gateresults.ReproResult, error) {
 			return gateresults.ReproResult{}, nil
 		},
-		stepnames.ActivityGateCriteria: func(context.Context, string, int64, string, string) (gateresults.CriteriaResult, error) {
+		stepnames.ActivityGateCriteria: func(context.Context, string, int64, string, string, time.Time) (gateresults.CriteriaResult, error) {
 			h.criteriaRuns++
 			if len(h.criteriaResults) == 0 {
 				return gateresults.CriteriaResult{}, nil
@@ -371,7 +379,7 @@ func (h *rig) stubs() map[string]any {
 			return plans.ReplanWait{Stopped: true}, nil
 		},
 		stepnames.ActivitySupersedeApproval: func(context.Context, string, string) error { return nil },
-		stepnames.ActivityProofsAtMain: func(context.Context, string) (gateresults.ProofsAtMain, error) {
+		stepnames.ActivityProofsAtMain: func(context.Context, string, time.Time) (gateresults.ProofsAtMain, error) {
 			return gateresults.ProofsAtMain{}, nil
 		},
 		stepnames.ActivityRunFiledProofs: func(context.Context, string, bool) (activityio.FiledRun, error) { return activityio.FiledRun{}, nil },

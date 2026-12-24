@@ -962,6 +962,9 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 	if err != nil {
 		return activityio.SessionResult{}, named("opened proofs", err)
 	}
+	if s.dropped, err = r.droppedOpened(ctx, t, plan); err != nil {
+		return activityio.SessionResult{}, named("dropped proofs", err)
+	}
 	// the proofs are new files of the card's pull request: their lines
 	// add to the card's line bound, set again by every session
 	lines := 0

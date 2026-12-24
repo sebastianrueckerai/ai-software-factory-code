@@ -497,16 +497,31 @@ database, and the scan carries the date.
   at once (trigger `scan`): the run moves the named units alone, and its
   card and pull request say first what the scan found. The run follows the
   update's loop as above, and `while_open: hold` holds it while the last
-  card of the routine is open.
+  card of the routine is open. A project the console files from a
+  template gets such a routine, `update`, with no schedule: the scan
+  starts it, and the registrar starts it once, trigger `ready`, due at the
+  project's `ready_at`, after the first clean reconcile that finds the
+  project's `default` image pinned and the routine without a run
+  (`Routines.ProjectReady`). That run moves every unit, so the lock files
+  the seed copied from the template stand current before the first scan.
+  A second start before the run's row exists has the same workflow ID,
+  which Temporal refuses. The two starts share the hold: a run whose card,
+  or whose trial loop, is still open holds the other (`while_open: hold`,
+  `OpenRoutineRun`). The `ts-go` template's `factory/update.mjs` lists a
+  unit for each npm package of the lock file that moves by its own name,
+  its `packages` every package the move takes along, such as
+  `@vitest/mocker`, which `vitest` pins, and a unit for each Go module
+  `go.mod` requires, direct or indirect.
 - **Every other finding.** A finding with no fixed version, or whose
-  package no listed unit names, or on a project without an update
+  package no listed unit names, or whose unit's move to that version the
+  update dropped (`bump_drops`), or on a project without an update
   routine, goes on the project's one open human card of the routine
   (source `routine`): "Decide what <project> does about <n> known
   vulnerabilities no update moves". The first such finding files the card;
   its case goes to the project agent first, then to a human. The card
   lists the findings by package and version, each with its advisory IDs
   and the fixed version where OSV names one, and says why no update moves
-  a fixable one. Each later scan writes the card's text, and its issue's
+  a fixable one: no unit moves it, or the dropped move's pull request. Each later scan writes the card's text, and its issue's
   title and body, again with the current list instead of commenting; a
   finding the scan no longer finds leaves the list. When the list is
   empty, the scan closes the card with a comment saying so. The list

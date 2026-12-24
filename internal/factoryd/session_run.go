@@ -254,7 +254,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				}
 			}
 		} else {
-			r.pushBrief(ctx, workerStop, t.ID, ns, podName, s.messageToken, s.handover, r.sessionDigest(ctx, t, s), priorState(s, parentRecord), s.proofs, s.images)
+			r.pushBrief(ctx, workerStop, t.ID, ns, podName, s.messageToken, s.handover, r.sessionDigest(ctx, t, s), priorState(s, parentRecord), s.proofs, s.dropped, s.images)
 		}
 	}
 
@@ -1072,7 +1072,7 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 	ask := *s.checkInAsk
 	ask.ParentSession = s.parent
 	brief := func(note string) {
-		r.pushBrief(ctx, workerStop, t.ID, ns, pod, s.messageToken, note, r.sessionDigest(ctx, t, s), priorState(s, parentRecord), s.proofs, s.images)
+		r.pushBrief(ctx, workerStop, t.ID, ns, pod, s.messageToken, note, r.sessionDigest(ctx, t, s), priorState(s, parentRecord), s.proofs, s.dropped, s.images)
 	}
 	if r.callModel(t, policy.PurposeCheckin) == "" {
 		brief("")

@@ -42,7 +42,7 @@ func (t *turn) checkFound(in *toolInput) error {
 	found, recommendation := strings.TrimSpace(in.Found), strings.TrimSpace(in.Recommendation)
 	switch {
 	case found == "" || len(found) > 2000:
-		return refuse(http.StatusBadRequest, "found: what you learned about the ask, 1 to 2000 characters")
+		return refuse(http.StatusBadRequest, fmt.Sprintf("found: what you learned about the ask, 1 to 2000 characters; yours has %d", len(found)))
 	case len(recommendation) > 2000:
 		return refuse(http.StatusBadRequest, "`recommendation`: 0 to 2000 characters, empty to suggest none")
 	}

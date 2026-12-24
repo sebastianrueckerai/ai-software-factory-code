@@ -46,6 +46,8 @@ type recommended struct {
 // toolInput holds every tool's arguments; each tool reads its own.
 type toolInput struct {
 	TaskID string `json:"task_id,omitempty"`
+	// Key is a card's key in a plan, which the plan read reads the brief of
+	Key string `json:"key,omitempty"`
 	// Request is the pending approval request that approve_merge,
 	// deny_merge or request_changes decides, as the offer captured it, so
 	// a press decides the request the human read and refuses a newer one.
@@ -1941,9 +1943,10 @@ func init() {
 			"ask": str("what a small digest answers (default the raw read)")}, required: []string{"task_id"},
 			about: "A card's pull request diff, lines from and to, else its first 20 KB.",
 			run:   func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.diff(in); return s, nil, err }},
-		{name: "plan", title: "Read a plan", params: map[string]any{"task_id": taskParam}, required: []string{"task_id"},
-			about: "A card's plan, newest revision: its sha256, questions and cards.",
-			run:   func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.planText(in); return s, nil, err }},
+		{name: "plan", title: "Read a plan", params: map[string]any{"task_id": taskParam, "key": str("card key")},
+			required: []string{"task_id"},
+			about:    "A card's plan, newest revision: sha256, questions, cards; with key, one card's brief.",
+			run:      func(t *turn, in toolInput) (string, *inverse, error) { s, err := t.planText(in); return s, nil, err }},
 		{name: "pr", title: "Read a pull request",
 			params:   map[string]any{"task_id": taskParam, "with_diff": map[string]any{"type": "boolean", "description": "add the diff"}},
 			required: []string{"task_id"},

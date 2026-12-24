@@ -1435,7 +1435,10 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 			return
 		}
 		comment := "Every card of this plan is done or closed, so the plan is closed."
-		if r.timeline.hasEvent(ctx, parent, kernel.EventAllChildrenDone, nil) {
+		if said, err := r.timeline.hasEvent(ctx, parent, kernel.EventAllChildrenDone, nil); err != nil {
+			log.Printf("plan %s: the close check: %v", parent, err)
+			return
+		} else if said {
 			comment = ""
 		}
 		r.closePlan(ctx, t, repo, 0, comment)
@@ -2041,7 +2044,7 @@ func (r *gates) runCriteriaGate(ctx context.Context, id string) {
 		return
 	}
 	r.runTry(rctx, try, head, func(gctx context.Context) error {
-		res, err := r.GateCriteria(gctx, integration.ID, try.pr, head, checked)
+		res, err := r.GateCriteria(gctx, integration.ID, try.pr, head, checked, time.Time{})
 		if rows, rerr := r.store.CriteriaVerdicts(rctx, integration.ID); rerr != nil {
 			log.Printf("plan %s: the criteria gate's rows: %s", id, r.Scrub.String(rerr.Error()))
 		} else {

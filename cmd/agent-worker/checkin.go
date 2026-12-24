@@ -147,11 +147,19 @@ func (c *checkinServe) serve(mux *http.ServeMux, authorized func(http.ResponseWr
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if err := c.outside(in.Dropped); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		if err := c.landPrior(&in); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		if err := landProofs(c.repo(), due); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if in.Removed, err = c.removeDropped(in.Dropped); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -252,6 +260,59 @@ func (c *checkinServe) sortProofs(proofs []harness.ProofFile) (due []harness.Pro
 		held = append(held, p.Path)
 	}
 	return due, held, nil
+}
+
+// outside refuses a dropped test's path that leaves the tree (errOutside),
+// before the push writes anything.
+func (c *checkinServe) outside(dropped []harness.ProofFile) error {
+	for _, p := range dropped {
+		if !filepath.IsLocal(p.Path) {
+			return fmt.Errorf("dropped test %q: %w", p.Path, errOutside)
+		}
+	}
+	return nil
+}
+
+// removeDropped deletes from the clone each test of a dropped promise
+// before the session starts, where the file at its path holds the code
+// the gate opened: a prover's path is unique within its plan alone, so a
+// file of other content is another test and stays. It answers the paths it
+// removed; the session's end push stages the work tree whole
+// (stageWorkTree), so it carries the removal to the branch.
+func (c *checkinServe) removeDropped(dropped []harness.ProofFile) ([]string, error) {
+	if len(dropped) == 0 {
+		return nil, nil
+	}
+	tree, err := os.OpenRoot(c.repo())
+	if err != nil {
+		return nil, err
+	}
+	defer tree.Close() // #nosec G104 -- the removals are done
+	var removed []string
+	for _, p := range dropped {
+		info, err := tree.Lstat(p.Path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read dropped test %q: %w", p.Path, err)
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		code, err := tree.ReadFile(p.Path)
+		if err != nil {
+			return nil, fmt.Errorf("read dropped test %q: %w", p.Path, err)
+		}
+		if string(code) != p.Content {
+			continue
+		}
+		if err := tree.Remove(p.Path); err != nil {
+			return nil, fmt.Errorf("remove dropped test %q: %w", p.Path, err)
+		}
+		removed = append(removed, p.Path)
+	}
+	return removed, nil
 }
 
 // landProofs writes each proof into repo at its path.

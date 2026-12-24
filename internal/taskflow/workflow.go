@@ -72,6 +72,7 @@ func (w TaskWorkflow) Run(ctx workflow.Context, taskID string) (string, error) {
 	run.sessionClose = workflow.GetVersion(ctx, "session-close", workflow.DefaultVersion, versionSessionClose)
 	run.runningClock = workflow.GetVersion(ctx, "running-clock", workflow.DefaultVersion, versionRunningClock)
 	run.roomStep = workflow.GetVersion(ctx, "room-step", workflow.DefaultVersion, versionRoomStep)
+	run.gateRoom = workflow.GetVersion(ctx, "gate-room", workflow.DefaultVersion, versionGateRoom)
 	run.factoryPRUnbound = workflow.GetVersion(ctx, "factory-pr-unbound", workflow.DefaultVersion, versionFactoryPRUnbound)
 	run.checksFollow = workflow.GetVersion(ctx, "checks-follow", workflow.DefaultVersion, versionChecksFollow)
 	run.trackOnce = workflow.GetVersion(ctx, "track-once", workflow.DefaultVersion, versionTrackOnce)
@@ -558,6 +559,14 @@ const (
 	// sessionfacts.ErrRoomLost when it is gone. A run from before it waits inside the
 	// activity.
 	versionRoomStep workflow.Version = 1
+	// versionGateRoom (change id "gate-room"): a gate's runner pod takes
+	// room at once or not at all, and a gate whose pod found none ends its
+	// activity with sessionfacts.ErrRoomLost before its run; the workflow
+	// waits for room in ActivityAwaitRoom, in line from the gate's first
+	// run, and runs the gate again, so no gate's activity timeout counts a
+	// wait for a node (roomGates; proofs at main runs as a gate, racing the
+	// terminal signals). A run from before waits inside the gate's activity.
+	versionGateRoom workflow.Version = 1
 	// versionThinIssue (change id "thin-issue"): a fresh card a person or
 	// the chat filed takes the thin-issue check before its track step, a thin
 	// issue's author is asked what a reproduction needs before any session
@@ -793,6 +802,9 @@ type taskRun struct {
 	runningClock workflow.Version
 	// roomStep: the wait for room is its own step (versionRoomStep)
 	roomStep workflow.Version
+	// gateRoom: a gate waits for its runner pod's room in a step of its own
+	// (versionGateRoom)
+	gateRoom workflow.Version
 	// factoryPRUnbound: no factory pull request's card takes a replan
 	// (versionFactoryPRUnbound)
 	factoryPRUnbound workflow.Version
@@ -1716,7 +1728,15 @@ func (t *taskRun) lifecycle() (string, error) {
 		}
 		if res.Outcome == activityio.OutcomeNoPush && t.keysCard() {
 			var atMain gateresults.ProofsAtMain
-			if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, reproOptions()), stepnames.ActivityProofsAtMain, t.taskID).Get(t.ctx, &atMain); err != nil {
+			if t.gateRoom >= versionGateRoom {
+				v, decided, err := t.gateActivity(true, reproOptions(), &atMain, stepnames.ActivityProofsAtMain, t.taskID)
+				if decided {
+					return t.finish(v.final, v.reason)
+				}
+				if err != nil {
+					workflow.GetLogger(t.ctx).Warn("proofs at main", "task", t.taskID, "error", err)
+				}
+			} else if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, reproOptions()), stepnames.ActivityProofsAtMain, t.taskID).Get(t.ctx, &atMain); err != nil {
 				workflow.GetLogger(t.ctx).Warn("proofs at main", "task", t.taskID, "error", err)
 			}
 			if atMain.Met && !midNote {

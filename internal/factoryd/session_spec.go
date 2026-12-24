@@ -175,6 +175,10 @@ type sessionSpec struct {
 	// clone, each file the row's code: an integration or delta card's
 	// alone
 	proofs []harness.ProofFile
+	// dropped are the tests of the plan's extra promises dropped after the
+	// card's gate opened them (droppedOpened), each with the opened code,
+	// which the worker removes from the clone where the file holds it
+	dropped []harness.ProofFile
 	// images are the card's issue's images the brief push carries, as the
 	// vision model described them
 	images []harness.IssueImage

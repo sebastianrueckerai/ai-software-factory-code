@@ -86,6 +86,10 @@ type TaskBrief struct {
 	// opened proofs, a prover's filed tests): the ones the worker wrote and
 	// the ones whose path held a file already.
 	Proofs []string `json:"proofs,omitempty"`
+	// Dropped are the tests, by path, of extra promises dropped off the plan
+	// after the card's criteria gate opened them, which the worker removed
+	// from the clone before the session started.
+	Dropped []string `json:"dropped,omitempty"`
 	// Images are the images of the card's issue, which factoryd had the
 	// vision model describe; nil for none.
 	Images []IssueImage `json:"images,omitempty"`
@@ -130,6 +134,8 @@ type BriefPush struct {
 	Files    []RecordFile `json:"files,omitempty"`
 	Proofs   []ProofFile  `json:"proofs,omitempty"`   // the plan's opened proofs, or a prover's filed tests, which the worker writes into the clone where the path holds no file
 	InClone  []string     `json:"in_clone,omitempty"` // set by the worker: the proofs' paths the clone holds, written now or there already
+	Dropped  []ProofFile  `json:"dropped,omitempty"`  // the tests of extra promises dropped after the card's gate opened them, each with the code the gate opened
+	Removed  []string     `json:"removed,omitempty"`  // set by the worker: the dropped tests' paths it removed, each a file holding the dropped code
 	Images   []IssueImage `json:"images,omitempty"`   // the issue's images, as the vision model described them
 }
 
