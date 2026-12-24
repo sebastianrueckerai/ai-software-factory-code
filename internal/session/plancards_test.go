@@ -59,7 +59,8 @@ func (w *world) putCard(t *testing.T, row, brief string) {
 
 // A cards session's brief carries the draft's index, its rows and what
 // the hand-in still lacks, and no JSON of the draft: not after a session
-// that stored a card and had its hand-in refused either.
+// that stored a card and had its hand-in refused either. It puts no
+// criterion, so the spec's summary stays behind plan_read.
 func TestTheCardsSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
@@ -107,7 +108,7 @@ func TestTheCardsSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 			t.Fatalf("the brief lacks %q:\n%s", want, brief)
 		}
 	}
-	for _, not := range []string{"```json", "kept as a draft", `"key"`} {
+	for _, not := range []string{"```json", "kept as a draft", `"key"`, "The spec's summary"} {
 		if strings.Contains(brief, not) {
 			t.Fatalf("the brief holds %q:\n%s", not, brief)
 		}
@@ -116,7 +117,8 @@ func TestTheCardsSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 
 // A replan session's brief carries its draft's index: the copy of the
 // newest revision with the card the last session put, and what the
-// hand-in would still refuse, and neither the last plan's JSON nor the
+// hand-in would still refuse, the spec's summary whole, which the
+// criteria it puts follow, and neither the last plan's JSON nor the
 // draft's.
 func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 	w := newWorld(t)
@@ -170,7 +172,8 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		t.Fatalf("the facts lack the line bound %q:\n%s", cutBound, facts)
 	}
 	brief := w.podEnvs[0]["FINDINGS"]
-	for _, want := range []string{"The plan draft, a copy of revision 1.", "Cards: 2", "links-api", "links-ui", "drafted", "brief missing", "The filing would refuse:", "plan: card links-ui has no brief: write it"} {
+	for _, want := range []string{"The plan draft, a copy of revision 1.", "Cards: 2", "links-api", "links-ui", "drafted", "brief missing", "The filing would refuse:", "plan: card links-ui has no brief: write it",
+		"The spec's summary:\\nLinks first.\\n"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("the brief lacks %q:\n%s", want, brief)
 		}
@@ -184,7 +187,8 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 
 // A criteria session cut short loses only the call in flight: the next
 // session runs the criteria step again, and its brief carries the spec's
-// row and the two criteria the cut session stored, not their JSON.
+// row with its summary whole and the two criteria the cut session stored,
+// not their JSON.
 func TestACutCriteriaSessionsNextBriefShowsWhatItStored(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
@@ -229,7 +233,8 @@ func TestACutCriteriaSessionsNextBriefShowsWhatItStored(t *testing.T) {
 	}
 	brief := w.podEnvs[0]["FINDINGS"]
 	for _, want := range []string{"Spec: outcome set (17 characters), glossary 0, deploy no, rules off none, summary 12 characters. plan_read spec shows it whole.",
-		"Criteria: 2", "all_green", "links_kept", "1 finding", "The filing would refuse:", "plan: criterion links_kept: kind human names its claim and the evidence the approver sees"} {
+		"Criteria: 2", "all_green", "links_kept", "1 finding", "The filing would refuse:", "plan: criterion links_kept: kind human names its claim and the evidence the approver sees",
+		"The spec's summary:\\nLinks first.\\n"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("the brief lacks %q:\n%s", want, brief)
 		}

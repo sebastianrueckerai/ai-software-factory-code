@@ -1402,8 +1402,10 @@ the step and the findings, and a passed hand-in of the spec, the
 criteria or a revert a row `plan_part`; the draw guard counts the items
 and the parts as what a planner's draw bought. Every planner session's
 brief carries the draft's rows, not its JSON, nor the last plan's: the
-criteria and the cards steps read the spec and the criteria through
-`plan_read`. Each card
+cards step reads the spec and the criteria through `plan_read`. A step
+that puts criteria, the criteria step and the replan, finds the spec's
+summary whole in its brief, as the contract its criteria's expected
+values follow. Each card
 an agent builds files on the direct track; a card whose directories all
 lie under a workflow directory files as a human's card. The cards and the
 replan sessions' facts line states the direct track's line bound: "The
