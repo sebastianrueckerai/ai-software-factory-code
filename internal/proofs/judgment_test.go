@@ -21,7 +21,7 @@ func TestTheJudgmentStoresEachJudgment(t *testing.T) {
 	r.gateway.answer(`{"proofs":[` +
 		`{"proof":"size_bound","judgment":"can_pass","reason":"The sizes card adds the bound to POST /api/sizes."},` +
 		`{"proof":"door","judgment":"cannot_pass","blocker":"broken_test","reason":"The test posts to /door, a path no card serves.","recommendation":"Post to /doors/1/open as the criterion says."},` +
-		`{"proof":"reads_calm","judgment":"unclear","reason":"No card names the sizes page."},` +
+		`{"proof":"reads_calm","judgment":"unclear","reason":"No card names the sizes page.","asserts":"claim"},` +
 		`{"proof":"holdout-1","judgment":"can_pass","reason":"The foundation card adds the keys package."}]}`)
 	r.pass()
 	want := []string{"key_log can_pass ", "size_bound can_pass ", "door cannot_pass broken_test", "reads_calm unclear "}
@@ -59,27 +59,102 @@ func TestTheJudgmentStoresEachJudgment(t *testing.T) {
 	}
 }
 
-// The judgment's input carries each proof's result at main with what it
-// means, the same for every result: a test that fails there, one that
-// passes there and one that does not build there.
-func TestTheJudgmentsInputSaysWhatEachResultAtMainMeans(t *testing.T) {
+// The judgment's input tells the three results at main apart: a test that
+// fails there, one that passes there and one that does not build there
+// each carry their result and a meaning of their own.
+func TestTheJudgmentsInputTellsEachResultAtMainApart(t *testing.T) {
 	failed, passed, missing := stored("size_bound", "failed", redMessage), stored("door", "passed", ""), holdout(3, "key_log", "Every key turn lands in the log")
 	missing.Result, missing.Output = "missing", "undefined: keys.Log"
 	b, err := json.Marshal(factoryd.JudgmentInput(judgedPlan(), []gateresults.PlanProof{failed, passed, missing}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{
-		`"id":"size_bound",`, `"result":"failed","result_means":"failed at main: the code on main does not yet do what the test asserts"`,
-		`"id":"door",`, `"result":"passed","result_means":"passed at main: the code on main already does what the test asserts, or the test asserts nothing"`,
-		`"id":"holdout-3",`, `"result":"missing","result_means":"did not build or ran no test of its name at main: main lacks code the test calls, as when a later card of its stage adds it, or the test is broken"`,
+	var in struct {
+		Proofs []struct {
+			ID          string `json:"id"`
+			Result      string `json:"result"`
+			ResultMeans string `json:"result_means"`
+		} `json:"proofs"`
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	means := map[string]bool{}
+	for _, p := range in.Proofs {
+		got = append(got, p.ID+" "+p.Result)
+		means[p.ResultMeans] = true
+	}
+	if want := []string{"size_bound failed", "door passed", "holdout-3 missing"}; !slices.Equal(got, want) {
+		t.Errorf("the input's proofs = %q, want %q", got, want)
+	}
+	if len(means) != 3 || means[""] {
+		t.Errorf("the input's meanings = %v, want three, none empty: %s", means, b)
+	}
+}
+
+// A test that passed at main asks the judgment what it asserts: an answer
+// without it is refused, and one that gives it to a test that did not
+// pass is refused too.
+func TestTheJudgmentOfATestThatPassedAtMainSaysWhatItAsserts(t *testing.T) {
+	in := factoryd.JudgmentInput(judgedPlan(), []gateresults.PlanProof{stored("door", "passed", ""), stored("size_bound", "failed", redMessage)})
+	answer := func(door, size string) factoryd.ProofJudgmentAnswer {
+		var a factoryd.ProofJudgmentAnswer
+		raw := `{"proofs":[{"proof":"door","judgment":"can_pass","reason":"r"` + door + `},{"proof":"size_bound","judgment":"can_pass","reason":"r"` + size + `}]}`
+		if err := json.Unmarshal([]byte(raw), &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	for _, tc := range []struct {
+		door, size string
+		want       []string
+	}{
+		{"", "", []string{"proofs[0].asserts: set with a proof whose result is passed and that names no artifact alone"}},
+		{`,"asserts":"nothing"`, `,"asserts":"claim"`, []string{"proofs[1].asserts: set with a proof whose result is passed and that names no artifact alone"}},
+		{`,"asserts":"claim"`, "", nil},
 	} {
-		if !strings.Contains(string(b), w) {
-			t.Errorf("the input lacks %s:\n%s", w, b)
+		var got []string
+		for _, f := range answer(tc.door, tc.size).Faults(in) {
+			got = append(got, f.Line)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("asserts %q, %q: faults %q, want %q", tc.door, tc.size, got, tc.want)
 		}
 	}
-	if strings.Contains(string(b), "flagged") {
-		t.Errorf("the input names a flag: %s", b)
+}
+
+// A row judged before the judgment asked what a test that passed at main
+// asserts, as plan t-f9976ced3ded's holdout-1 (passed at main, judged
+// can_pass, its old flag unrunnable), is unjudged by that question alone:
+// the pass judges it again, the old flag unread, and stores the answer.
+func TestARowJudgedBeforeTheQuestionOfWhatItAssertsIsJudgedAgain(t *testing.T) {
+	ctx := context.Background()
+	old := holdout(1, "parse_empty_text", "Empty board text is refused")
+	old.Result = "passed"
+	missing := holdout(2, "key_log", "Every key turn lands in the log")
+	missing.Result = "missing"
+	r := judgedRig(t, "running", nil, old, missing)
+	if err := r.pg.JudgePlanProofs(ctx, r.plan(), []gateresults.PlanProof{{Idx: 1, Judgment: "can_pass", JudgmentReason: "the parser card built it"},
+		{Idx: 2, Judgment: "can_pass", JudgmentReason: "the log card adds it"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE plan_proofs SET flag = 'unrunnable' WHERE task_id = $1 AND idx = 1`, r.plan()); err != nil {
+		t.Fatal(err)
+	}
+	r.gateway.answer(`{"proofs":[{"proof":"holdout-1","judgment":"can_pass","reason":"It fails when Parse accepts empty text.","asserts":"claim"}]}`)
+	r.pass()
+	asked := r.gateway.asked()
+	if len(asked) != 1 || !strings.Contains(asked[0], `"id":"holdout-1"`) || strings.Contains(asked[0], `"id":"holdout-2"`) {
+		t.Fatalf("model calls = %q, want one that judges holdout-1 alone", asked)
+	}
+	rows, err := r.pg.PlanProofs(ctx, r.plan())
+	if err != nil || len(rows) != 2 || rows[0].Asserts != gateresults.AssertsClaim || rows[0].JudgmentReason != "It fails when Parse accepts empty text." {
+		t.Fatalf("rows = %+v, %v; want holdout-1 judged again, asserting its claim", rows, err)
+	}
+	r.pass()
+	if n := len(r.gateway.asked()); n != 1 {
+		t.Errorf("model calls after a second pass = %d, want one", n)
 	}
 }
 

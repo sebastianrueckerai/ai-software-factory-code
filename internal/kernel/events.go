@@ -328,6 +328,10 @@ const (
 	// monitor flag proof_cannot_pass, and "replanned" or "replan_refused"
 	// when the criteria the cards cannot meet went back to the planner.
 	EventProofsJudged = "proofs_judged"
+	// EventProofsNotJudged records a judgment of a plan's stored proofs
+	// that got no answer: detail {"reason", "revision"}. maxJudgments of
+	// them for one revision end its judgment (judgmentDue).
+	EventProofsNotJudged = "proofs_not_judged"
 	// EventProofOpened records a stored proof the gate opened, on the gated
 	// card and on the plan task: its blind try did not pass, or wrote no
 	// artifact even where its test passed, or the proof judgment found its

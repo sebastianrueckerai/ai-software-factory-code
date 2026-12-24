@@ -165,7 +165,8 @@ func TestTheCardEditorsAnswerDescribesTheCardOfTheRequest(t *testing.T) {
 }
 
 // The proof judgment answers each proof of the input: one entry per proof,
-// can_pass, so the load test's plans judge and settle without a real model.
+// can_pass, a test that passed at main and names no artifact asserting its
+// claim, so the load test's plans judge and settle without a real model.
 func TestTheProofJudgmentAnswersEachProofOfTheInput(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
 	defer srv.Close()
@@ -173,7 +174,9 @@ func TestTheProofJudgmentAnswersEachProofOfTheInput(t *testing.T) {
 	const reason = scriptedJudgment
 	in := `{"spec":{"outcome":"load.txt gains its lines"},"proofs":[` +
 		`{"id":"load_file_lines","claim":"load.txt holds a line","path":"proofs/load_file_lines/prov_test.go","name":"TestLines","code":"package proofs","result":"failed","result_means":"` + failAtMain + `"},` +
-		`{"id":"load-check","claim":"the check runs","path":"proofs/load-check/prov_test.go","name":"TestCheck","code":"package proofs","result":"failed","result_means":"` + failAtMain + `"}]}`
+		`{"id":"load-check","claim":"the check runs","path":"proofs/load-check/prov_test.go","name":"TestCheck","code":"package proofs","result":"failed","result_means":"` + failAtMain + `"},` +
+		`{"id":"load-shown","claim":"the page shows it","path":"proofs/load-shown/prov_test.go","name":"TestShown","code":"package proofs","artifact":"load-shown.png","result":"passed","result_means":"ran"},` +
+		`{"id":"load-kept","claim":"load.txt is kept","path":"proofs/load-kept/prov_test.go","name":"TestKept","code":"package proofs","result":"passed","result_means":"passed"}]}`
 	body, err := json.Marshal(map[string]any{"model": "scripted", "messages": []map[string]string{{"role": "system", "content": "proof-judgment"}, {"role": "user", "content": in}},
 		"tool_choice": map[string]any{"type": "function", "function": map[string]string{"name": "answer"}}})
 	if err != nil {
@@ -206,16 +209,16 @@ func TestTheProofJudgmentAnswersEachProofOfTheInput(t *testing.T) {
 	}
 	var gotProofs struct {
 		Proofs []struct {
-			Proof, Judgment, Reason string
+			Proof, Judgment, Reason, Asserts string
 		}
 	}
 	if err := json.Unmarshal([]byte(f.Arguments), &gotProofs); err != nil {
 		t.Fatal(err)
 	}
 	type judged struct {
-		Proof, Judgment, Reason string
+		Proof, Judgment, Reason, Asserts string
 	}
-	want := []judged{{"load_file_lines", "can_pass", reason}, {"load-check", "can_pass", reason}}
+	want := []judged{{"load_file_lines", "can_pass", reason, ""}, {"load-check", "can_pass", reason, ""}, {"load-shown", "can_pass", reason, ""}, {"load-kept", "can_pass", reason, "claim"}}
 	if len(gotProofs.Proofs) != len(want) {
 		t.Fatalf("proofs %+v, want %+v", gotProofs.Proofs, want)
 	}

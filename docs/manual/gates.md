@@ -342,9 +342,15 @@ the card's findings-repeated cases). A plain
    on the card and the plan once per head, and a finding hands the
    builder the criterion, the proof's code and the run's output: a test
    that does not build at the head, as one that calls code no card of the
-   stage added, opens as a red one does. A proof the proof judgment found
-   broken (`cannot_pass` with `broken_test`) opens without a blind try,
-   its reason as the event's message. The event also
+   stage added, opens as a red one does. A stored proof opens without a
+   blind try when the proof judgment found its test broken
+   (`cannot_pass` with `broken_test`), or when its test passed at main
+   and the judgment answered that it asserts nothing, or ended without
+   an answer. Its finding says the test is what to fix first and carries
+   the judgment's reason and recommendation, which the event's message
+   carries too. A stored test that passed at main runs blind only once
+   the judgment answered that it asserts its claim: until then the gate
+   waits (below). The event also
    carries the proof's result and output at main when the prover filed
    it (`at_main`, `at_main_output`), and the card's drawer shows them
    beside the opened proof's code, with the review model's judgment of
@@ -1816,11 +1822,19 @@ settles. What follows:
 
 - `can_pass`: the proof stands and gets its blind try at the gate.
 - `cannot_pass` with `broken_test`, for a test that fails whatever the
-  cards build or asserts nothing: the row keeps the blocker, so the
-  proof opens at the gate without a blind try. The prover's session has
-  ended, so no prover corrects it. A row a run at main flagged before
-  its result became a fact reads the same way: by its judgment, its old
-  flag unread.
+  cards build: the row keeps the blocker, so the proof opens at the gate
+  without a blind try. The prover's session has ended, so no prover
+  corrects it.
+- `asserts`, for a test that passed at main and writes no artifact, and
+  only for it, answered beside the judgment and required by the
+  answer's check: `claim` when the test fails on code that breaks its
+  claim, `nothing` when it would pass whatever the code did. The row
+  keeps it (`asserts`). Such a test with no answer is unjudged, whatever
+  its judgment, so a row judged before the field existed is judged
+  again; `nothing` opens it at the gate without a blind try, and `claim`
+  gives it its blind try. A row a run at main flagged before its result
+  became a fact reads by its judgment and this answer, its old flag
+  unread. The flag column stays until a removal drops it.
 - `cannot_pass` on a criterion: the finding goes back to its writer, the
   planner. factoryd replans the plan, asked by `factoryd`, with each
   criterion's id, blocker, reason and recommendation as the comment.
@@ -1871,11 +1885,23 @@ settles each judged proof that no `proofs_judged` event of the plan's
 revision names, so a proof stored later in the same revision is settled
 on its own. A call
 that fails, or finds no time before its activity's deadline, leaves the
-rows as the run at main stored them, and the plan's timeline records
-`proofs_not_judged`. The criteria pass, every minute, judges the stored
-rows of every plan that holds one without a judgment and owes no proof,
-or whose prover ended for good (`PlansOwedProofs`), so a judgment lost to a deadline, to a provider's
-refusal or to a refused answer runs again within a minute. A replan that
+rows as the run at main stored them, and the event `proofs_not_judged`
+on the plan names the revision. The criteria pass, every minute, judges
+the stored rows of every plan that holds one unjudged and owes no proof,
+or whose prover ended for good (`PlansOwedProofs`), so a judgment lost
+to a deadline, to a provider's refusal or to a refused answer runs again
+within a minute. The judgment of a revision ends after 3 calls without
+an answer, or at once when the policy names no review model for the
+plan's class or the plan closed (`judgmentDue`); a replan's new revision
+judges again. The criteria gate waits on a stored test that passed at
+main and has no `asserts` answer while the judgment has not ended: it
+runs nothing, and its ask, which rung 0 holds as it holds the wait for
+owed proofs (`wait_on_proofs`), names the tests ("Tests of the plan
+that passed at main wait for the review model's judgment of whether each
+proves its claim: holdout-1."). Once the judgment ended without an
+answer, the gate opens each such test without a blind try, so no such
+test is met on a pass that may assert nothing, and no wait outlasts the
+three calls or the plan. A replan that
 adds a criterion re-opens the plan's ended prover once for each revision
 (`prover_again`), and that round files the proofs the plan owes, never a
 stored one: the review model judges the new proofs, and a stored proof

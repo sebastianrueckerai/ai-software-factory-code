@@ -41,7 +41,7 @@ type mainOutcome struct {
 
 // ProofsAtMain runs the proofs of the criteria plan card taskID cites at
 // main's head in one runner pod: each cited criterion's stored or opened
-// proof, no invariant. A stored proof judged broken makes no run, nor does a
+// proof, no invariant. A stored proof with no blind try (noTry) makes no run, nor does a
 // criterion without a proof. A task no plan filed, the plan's integration
 // card, which closes through the criteria gate, a card that cites no
 // criterion but invariants, and a card whose branch holds work main
@@ -84,7 +84,7 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string) (gateresults.P
 		switch i := slices.IndexFunc(runs, func(c criterionRun) bool { return c.id == id }); {
 		case i < 0 || runs[i].held != "":
 			outcomes[id] = proofNone
-		case runs[i].broken():
+		case runs[i].noTry() != "":
 			outcomes[id] = proofBroken
 		default:
 			entries = append(entries, runs[i].proof())
@@ -193,11 +193,11 @@ func (r *proofs) cardCriteria(ctx context.Context, t kernel.Task, p plans.Plan) 
 
 // runnableRuns are the runs of plan p's promises no verdict of rows judged
 // that a run of the factory checks: a test, an invariant or a judgement
-// whose proof is stored, opened or carried, neither held nor broken.
+// whose proof is stored, opened or carried, neither held nor without a blind try.
 func runnableRuns(p plans.Plan, proofs []gateresults.PlanProof, rows []gateresults.CriterionVerdict) []criterionRun {
 	never := neverJudged(p, rows)
 	return slices.DeleteFunc(gateRuns(p, proofs), func(c criterionRun) bool {
-		return c.holdout() || c.held != "" || c.broken() || c.kind == plans.CriterionHuman ||
+		return c.holdout() || c.held != "" || c.noTry() != "" || c.kind == plans.CriterionHuman ||
 			!slices.ContainsFunc(never, func(n plans.PlanCriterion) bool { return n.ID == c.id })
 	})
 }

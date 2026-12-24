@@ -34,7 +34,7 @@ import (
 // integration card and reports every one not met as a finding. A stored
 // proof's run is its one blind try: green meets its criterion and the
 // proof stays stored; any other outcome, a test that does not build at
-// the head included, or the proof judgment's broken test, opens it, and
+// the head included, or a stored proof with no blind try (noTry), opens it, and
 // its finding hands the builder its code and its output. An opened proof runs from the repository. A carried test
 // criterion (kind test naming its suite and its test's name) with no
 // proof row runs its named test from the tree as an opened proof does:
@@ -77,7 +77,7 @@ const (
 
 // The outcome words of an opening that are no proof* word.
 const (
-	proofBroken = "broken" // no run: a stored proof whose test the proof judgment found broken
+	proofBroken = "broken" // no run: a stored proof with no blind try (criterionRun.noTry)
 )
 
 // criterionRun is one run of the gate: a criterion of the plan, or a
@@ -119,17 +119,30 @@ func (c criterionRun) holdout() bool {
 	return c.stored != nil && c.stored.Origin == gateresults.ProofOriginHoldout
 }
 
-// broken: a stored proof whose test the proof judgment found broken
-// (cannot_pass with broken_test), which has no blind try.
-func (c criterionRun) broken() bool {
-	return c.state() == proofBlind && c.stored.Judgment == gateresults.JudgmentCannotPass && c.stored.Blocker == gateresults.BlockerBrokenTest
+// noTry is why stored proof c has no blind try, "" when it has one: the
+// proof judgment found its test broken (cannot_pass with broken_test), or
+// its test passed at main and the judgment found it asserts nothing, or
+// could not be had (the gate waits while it may come, proofsPending).
+func (c criterionRun) noTry() string {
+	pp := c.stored
+	switch {
+	case c.state() != proofBlind:
+		return ""
+	case pp.Judgment == gateresults.JudgmentCannotPass && pp.Blocker == gateresults.BlockerBrokenTest:
+		return "the review model judged its test broken"
+	case pp.PassedAtMain() && pp.Asserts == gateresults.AssertsNothing:
+		return "its test passed at main, and the review model judged that it would pass whatever the code did"
+	case pp.PassedAtMain() && pp.Asserts == "":
+		return "its test passed at main, and the review model could not judge whether it proves its claim"
+	}
+	return ""
 }
 
 // gateRuns are the runs the gate makes for p's criteria on its proof
 // rows, in plan order, then the stored and opened hold-outs in idx order:
 // an invariant makes no pod run: its verdict is the head's required
 // checks, whose check job tests the packages the diff reaches; any other criterion and
-// a hold-out run their stored proof blind with its file (a broken one
+// a hold-out run their stored proof blind with its file (one with no blind try, noTry,
 // makes no run and opens), or their opened one by suite and name from the
 // tree. A carried test criterion (kind test naming its suite and its
 // test's name) with no stored or opened row runs from the tree as an
@@ -282,7 +295,7 @@ type proofOutcome struct{ Outcome, Message string }
 // line alone, unmet and no finding: the builder cannot act on it; a late
 // one is a card line too, for the human. A stored proof that passed its
 // blind try meets its criterion; one whose try the runner never made is
-// its line; any other outcome, and a test judged broken, opens it. A judgement or human
+// its line; any other outcome, and a proof with no blind try (noTry), opens it. A judgement or human
 // proof's run that wrote its artifact as text is an artifact for the
 // judgement or the human and keeps its output off every surface; one
 // that wrote no artifact opens, whatever its report says, and one whose
@@ -314,8 +327,8 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 			if c.late {
 				rep.card = append(rep.card, c.held)
 			}
-		case c.broken():
-			g.Line = c.label() + ": the review model judged its test broken, so it had no blind try"
+		case c.noTry() != "":
+			g.Line = c.label() + ": " + c.noTry() + ", so it had no blind try"
 			open(proofBroken, "")
 		case c.checks:
 			at := res.checked[:min(8, len(res.checked))]
@@ -435,10 +448,20 @@ func openedFinding(o openedProof, head string) string {
 		gateresults.ProofSkipped:    "its blind proof skipped at " + at,
 		gateresults.ProofNoReport:   "its blind proof wrote no report at " + at,
 		gateresults.ProofNoArtifact: "its blind proof wrote no artifact " + o.run.stored.Artifact + " at " + at,
-		proofBroken:                 "the review model judged its test broken, so it had no blind try",
+		proofBroken:                 o.run.noTry() + ", so it had no blind try",
 	}[o.outcome]
-	s := o.run.label() + ": " + why + ". It is open now. Commit the test below at " + o.run.stored.Path + " and make it pass: " +
-		"fix the implementation, or the test where it is wrong, or raise the question on the card when the criterion cannot hold.\n" +
+	fix := "fix the implementation, or the test where it is wrong, or raise the question on the card when the criterion cannot hold.\n"
+	if o.outcome == proofBroken {
+		fix = "the test is what to fix first: make it fail on code that breaks its claim, then make the implementation pass it, " +
+			"or raise the question on the card when the criterion cannot hold.\n"
+		if pp := o.run.stored; pp.JudgmentReason != "" {
+			fix += "The review model found: " + textutil.Sentence(pp.JudgmentReason) + "\n"
+			if pp.Recommendation != "" {
+				fix += "It recommends: " + textutil.Sentence(pp.Recommendation) + "\n"
+			}
+		}
+	}
+	s := o.run.label() + ": " + why + ". It is open now. Commit the test below at " + o.run.stored.Path + " and make it pass: " + fix +
 		o.text + "\n" + o.run.name + " in " + o.run.suite + ":\n" + gateresults.Fenced(o.run.stored.Code)
 	if o.output != "" {
 		s += "\nIts output:\n" + gateresults.Fenced(o.output)
@@ -551,7 +574,7 @@ func (r *gates) proofAtHead(ctx context.Context, repo kernel.Repo, commit, path 
 // GateCriteria runs the plan's criteria against the pull request head, or
 // main's head when pr is 0, in a fresh sandbox with no agent: one runner
 // pod runs every gate run that is
-// not held, broken or absent at the head, the hold-outs last, through the
+// not held, without a blind try or absent at the head, the hold-outs last, through the
 // tree's check test. An invariant criterion runs no pod: HeadChecks reads
 // the required checks of checked, or of commit when checked is empty,
 // once; success meets the criterion, failure or a timeout leaves it unmet
@@ -637,7 +660,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	var checks *gateResult
 	for _, c := range runs {
 		switch {
-		case c.held != "" || c.broken():
+		case c.held != "" || c.noTry() != "":
 			continue
 		case c.checks:
 			if checks == nil {
@@ -911,7 +934,7 @@ func (r *gates) openProof(ctx context.Context, t kernel.Task, head string, o ope
 	detail := map[string]any{"criterion": id, "head": head, "outcome": o.outcome, "message": o.output,
 		"path": pp.Path, "suite": o.run.suite, "name": o.run.name, "code": pp.Code}
 	if o.outcome == proofBroken {
-		detail["message"] = pp.JudgmentReason
+		detail["message"] = cmp.Or(pp.JudgmentReason, o.run.noTry())
 	}
 	if pp.Result != "" {
 		detail["at_main"], detail["at_main_output"] = pp.Result, pp.Output
@@ -936,8 +959,49 @@ func (r *gates) openProof(ctx context.Context, t kernel.Task, head string, o ope
 // is not opened yet under a policy that can run one while the plan's
 // foundation card, when it names one, has not ended other than done
 // (proverDue opens none then). Once none can come, none says why, and the
-// gate holds each owed proof unmet (heldFor); both "" when p owes none.
+// gate holds each owed proof unmet (heldFor). With nothing owed that may
+// come, ask is the wait for the judgment of a stored test that passed at
+// main (judgmentPending); both "" when nothing waits.
 func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []gateresults.PlanProof, p plans.Plan) (ask, none string, err error) {
+	if ask, none, err = r.owedPending(ctx, t, rows, p); err != nil || ask != "" {
+		return ask, none, err
+	}
+	ask, err = r.judgmentPending(ctx, t, rows)
+	return ask, none, err
+}
+
+// judgmentPending is the gate's ask while a stored test of card t's plan
+// that passed at main has no answer of what it asserts (unjudgedProof)
+// and the judgment may still come (judgmentDue); "" once none waits, or
+// once the judgment has ended, when such a test opens with no blind try
+// (noTry).
+func (r *gates) judgmentPending(ctx context.Context, t kernel.Task, rows []gateresults.PlanProof) (string, error) {
+	var ids []string
+	for _, pp := range rows {
+		if pp.PassedAtMain() && unjudgedProof(pp) {
+			ids = append(ids, proofEntry(pp))
+		}
+	}
+	if len(ids) == 0 {
+		return "", nil
+	}
+	plan, _, err := r.Task(ctx, t.Parent)
+	if err != nil {
+		return "", err
+	}
+	_, revision, err := planOfStore(ctx, r.store, plan.ID, t.ID)
+	if err != nil {
+		return "", err
+	}
+	if _, due, err := r.judgmentDue(ctx, plan, revision); err != nil || !due {
+		return "", err
+	}
+	return "Tests of the plan that passed at main wait for the review model's judgment of whether each proves its claim: " + textutil.AndList(ids) + ".\n" +
+		"The judgment runs within minutes; once it has ended without an answer, the gate opens each such test without a blind try. Answer once it has judged them.", nil
+}
+
+// owedPending is proofsPending's read of the proofs plan p owes.
+func (r *gates) owedPending(ctx context.Context, t kernel.Task, rows []gateresults.PlanProof, p plans.Plan) (ask, none string, err error) {
 	owed := len(proofsOwed(p, rows))
 	if owed == 0 {
 		return "", "", nil

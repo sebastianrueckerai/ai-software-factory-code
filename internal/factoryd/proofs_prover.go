@@ -350,8 +350,8 @@ func holds(suite, p string) bool {
 
 // goTestFault is why Go test file code at p cannot run test name, and the
 // same without the test's words; "" when it can: the file does not parse,
-// or declares no function of the name's top-level test, the part before a
-// subtest's /.
+// or declares no test (goTest) of the name's top-level test, the part
+// before a subtest's /.
 func goTestFault(p, code, name string) (why, public string) {
 	f, err := parser.ParseFile(token.NewFileSet(), p, code, parser.SkipObjectResolution)
 	if err != nil {
@@ -363,12 +363,40 @@ func goTestFault(p, code, name string) (why, public string) {
 		return why, "path: the file does not parse as Go"
 	}
 	top, _, _ := strings.Cut(name, "/")
+	testing := ""
+	for _, imp := range f.Imports {
+		if imp.Path.Value == `"testing"` {
+			testing = "testing"
+			if imp.Name != nil {
+				testing = imp.Name.Name
+			}
+		}
+	}
 	for _, decl := range f.Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == top {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == top && goTest(fn.Type, testing) {
 			return "", ""
 		}
 	}
-	return "declares no func " + top + ": name a test the file declares, or declare it", "name: the file declares no test of that name"
+	return "declares no func " + top + "(t *testing.T): name a test the file declares, or declare it", "name: the file declares no test of that name"
+}
+
+// goTest says ft is a Go test's signature, with testing the name the file
+// imports the package testing by: one parameter of type *testing.T, no
+// result, no type parameter.
+func goTest(ft *ast.FuncType, testing string) bool {
+	if testing == "" || ft.TypeParams != nil || ft.Results != nil || len(ft.Params.List) != 1 || len(ft.Params.List[0].Names) > 1 {
+		return false
+	}
+	star, ok := ft.Params.List[0].Type.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := star.X.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	return ok && pkg.Name == testing && sel.Sel.Name == "T"
 }
 
 // artifactOf tells whether name is criterion id's artifact: id, or id with
@@ -1135,9 +1163,11 @@ func (r *proofs) proverReopens(ctx context.Context, id string, prover kernel.Tas
 }
 
 // unjudgedProof says proof pp is stored with no judgment of the review
-// model.
+// model, or, a test that passed at main, with no answer of what it
+// asserts: a row judged before that question had its field is judged
+// again.
 func unjudgedProof(pp gateresults.PlanProof) bool {
-	return pp.State == gateresults.ProofStored && pp.Judgment == ""
+	return pp.State == gateresults.ProofStored && (pp.Judgment == "" || pp.PassedAtMain() && pp.Asserts == "")
 }
 
 // proverAgain says plan state s needs its ended prover again: a proof it

@@ -49,8 +49,8 @@ type ReportResult struct {
 // FiledRun is the run at main of a prover's filing after its session.
 // NotStarted: no test ran, and why (the runner pod did not start, or the
 // platform ended it before it reported): the run counts nothing. Again:
-// a test's run did not fit its kind, and the prover's next session reads
-// the findings.
+// the plan still owes a proof no session filed, and the prover's next
+// session reads the store.
 type FiledRun struct {
 	NotStarted string `json:",omitempty"`
 	Again      bool   `json:",omitempty"`

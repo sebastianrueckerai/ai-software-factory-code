@@ -158,4 +158,11 @@ func TestKindChecksAccept(t *testing.T) {
 	for name, origin := range kindConstants(`^ProofOrigin[A-Z]`) {
 		proof("origin", name, origin, origin, "stored")
 	}
+	for name, asserts := range kindConstants(`^Asserts[A-Z]`) {
+		n++
+		if _, err := db.ExecContext(ctx, `INSERT INTO plan_proofs (task_id, idx, round, id, origin, claim, state, path, suite, name, code, asserts)
+			VALUES ('kinds-proofs', $1, 1, $2, 'hold-out', 'c', 'stored', 'a/a_test.go', './a', 'TestA', 'package a', $3)`, n, fmt.Sprintf("p%d", n), asserts); err != nil {
+			t.Errorf("plan proof asserts %s (%q): %v", name, asserts, err)
+		}
+	}
 }

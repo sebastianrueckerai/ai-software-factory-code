@@ -530,7 +530,21 @@ func TestEachEntryOfAFilingIsCheckedForItsShapeOnItsOwn(t *testing.T) {
 			f[1].Code = testFile("door", "TestOther")
 			return f
 		}, "door",
-			`file_proofs: door: path "proofs/door/door_test.go" declares no func TestDoor: name a test the file declares, or declare it`),
+			`file_proofs: door: path "proofs/door/door_test.go" declares no func TestDoor(t *testing.T): name a test the file declares, or declare it`),
+		"a helper of the test's name": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
+			f[1].Code = "package door\n\nimport \"testing\"\n\nfunc TestDoor() {}\n\nvar _ testing.T\n"
+			return f
+		}, "door",
+			`file_proofs: door: path "proofs/door/door_test.go" declares no func TestDoor(t *testing.T): name a test the file declares, or declare it`),
+		"a test with a result": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
+			f[1].Code = "package door\n\nimport \"testing\"\n\nfunc TestDoor(t *testing.T) error { return nil }\n"
+			return f
+		}, "door",
+			`file_proofs: door: path "proofs/door/door_test.go" declares no func TestDoor(t *testing.T): name a test the file declares, or declare it`),
+		"testing under another name": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
+			f[1].Code = "package door\n\nimport tt \"testing\"\n\nfunc TestDoor(_ *tt.T) {}\n"
+			return f
+		}, ""),
 		"a file that does not parse as Go": refuse(func(f []factoryd.FiledProof) []factoryd.FiledProof {
 			f[1].Code = "package door\n\nfunc TestDoor(t *testing.T) {"
 			return f
