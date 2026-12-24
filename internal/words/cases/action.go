@@ -2,6 +2,7 @@ package cases
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -36,7 +37,7 @@ const (
 	ActClose         = "close"
 	ActDeployNow     = "deploy_now"   // releases a held production: the roll-held case's own
 	ActSalvage       = "salvage"      // ends a run that neither moves nor answers and files its successor: the human's alone
-	ActDropPromise   = "drop_promise" // takes the extra promises a proof_cannot_pass ask names off their plan
+	ActDropPromise   = "drop_promise" // args: holdouts, the numbers of the ask's extra promises it takes off their plan
 	ActWithdraw      = "withdraw"
 	ActNote          = "note"   // records a step and resolves nothing
 	ActSettle        = "settle" // ends a case alone; the card goes on: a monitor flag's own, or a park's
@@ -662,10 +663,10 @@ func init() {
 		}},
 		// withdraw is the factory's own: Act signals no run for it, so neither
 		// the chat's agent nor the human takes it
-		{Name: ActDropPromise, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
+		{Name: ActDropPromise, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
 			switch {
 			case len(f.Holdouts) > 0:
-				return ""
+				return dropRefusal(f, r)
 			case f.Flag == "proof_cannot_pass":
 				return "this ask names no extra promise, so there is none to drop: send the plan back to its planner (`" + ActReplan + "`) or settle the ask"
 			}
@@ -895,6 +896,45 @@ func CriteriaWordRefusal(k casekinds.CaseKind) string {
 	return human + "hand the case up (`hand_up`) with `" + ActAnswerCriteria + "` as the recommendation"
 }
 
+// DropHoldouts is drop_promise's holdouts argument: the numbers of the
+// extra promises it drops; false for one that is no list of numbers.
+func DropHoldouts(args map[string]any) ([]int, bool) {
+	var out []int
+	b, err := json.Marshal(args["holdouts"])
+	return out, err == nil && json.Unmarshal(b, &out) == nil
+}
+
+// dropRefusal is why r drops none of the extra promises f's ask names, ""
+// when it names some and no other: each drop is for good, so an answer
+// names what it drops, and its refusal what the ask's other answers do.
+func dropRefusal(f CaseFacts, r Resolution) string {
+	var on []string
+	for _, n := range f.Holdouts {
+		on = append(on, fmt.Sprintf("holdout %d", n))
+	}
+	named, ok := DropHoldouts(r.Args)
+	i := slices.IndexFunc(named, func(n int) bool { return !slices.Contains(f.Holdouts, n) })
+	switch {
+	case ok && i >= 0:
+		return fmt.Sprintf("this ask names no extra promise holdout %d: list in `holdouts` the numbers of those to drop among %s", named[i], textutil.AndList(on))
+	case ok && len(named) > 0:
+		return ""
+	}
+	others := []string{"`" + ActContinue + "` keeps them, and the card goes on with your note"}
+	if f.Kind == casekinds.CaseMonitorFlag {
+		others[0] = "`" + ActSettle + "` keeps them all and ends the ask"
+	}
+	replan, _ := ActionByName(ActReplan)
+	switch {
+	case replan.Applies(f, Resolution{}) == "":
+		others = append(others, "`"+ActReplan+"` keeps them and has the planner change the cards")
+	case f.Planner:
+		others = append(others, "a replan is pending, so the plan is back at its planner already")
+	}
+	return fmt.Sprintf("`%s` drops for good the extra promises whose numbers `holdouts` lists, and this answer lists none: list those to drop among %s; %s",
+		ActDropPromise, textutil.AndList(on), strings.Join(others, "; "))
+}
+
 // argString is args' key as a string, "" for none.
 func argString(args map[string]any, key string) string {
 	s, _ := args[key].(string)
@@ -921,12 +961,16 @@ var RequestEnds = []string{ActApproveMerge, ActDenyMerge}
 // mergeDecisions are the actions that decide an approval request alone.
 var mergeDecisions = append(slices.Clone(RequestEnds), ActGrantCriteria)
 
-// Probe is action a's smallest answer on facts f: its probe, and the
-// clearing of the audit's first finding.
+// Probe is action a's smallest answer on facts f: its probe, the
+// clearing of the audit's first finding, and the drop of every extra
+// promise the ask names.
 func Probe(a Action, f CaseFacts) Resolution {
 	p := probes[a.Name]
 	if a.Name == ActConfirmAudit && len(f.AuditConfirmable) > 0 {
 		p.Args = map[string]any{"findings": f.AuditConfirmable[0]}
+	}
+	if a.Name == ActDropPromise {
+		p.Args = map[string]any{"holdouts": f.Holdouts}
 	}
 	return p
 }

@@ -1032,7 +1032,7 @@ func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (
 	verb := map[string]string{factoryd.DecisionKeep: "okay", factoryd.DecisionDrop: "drop"}[in.Decision]
 	switch {
 	case in.Action != "":
-		return "", refuseAgent(http.StatusBadRequest, fmt.Sprintf("`action` answers the card's ask and takes no `holdout`: `%s` drops the extra promises the ask names. One extra promise is kept or dropped with `holdout`, the plan's `revision`, `decision` %s or %s and your reason as `text`, and no `action`.",
+		return "", refuseAgent(http.StatusBadRequest, fmt.Sprintf("`action` answers the card's ask and takes no `holdout`: `%s` drops the ask's extra promises whose numbers `holdouts` lists. One extra promise is kept or dropped with `holdout`, the plan's `revision`, `decision` %s or %s and your reason as `text`, and no `action`.",
 			cases.ActDropPromise, factoryd.DecisionKeep, factoryd.DecisionDrop))
 	case in.Revision == 0:
 		return "", refuseAgent(http.StatusBadRequest, "An extra promise is kept or dropped with its plan's `revision`, which the statement of the plan's confirmation names.")
@@ -2200,7 +2200,8 @@ func init() {
 					"summary":    str(writingguide.SummaryLine),
 					"body":       map[string]any{"type": "string", "description": "file_card's text, left out with title to retry a kept one"},
 					"criterion":  map[string]any{"type": "string", "description": "answer_criteria's criterion"},
-					"verdict":    map[string]any{"type": "string", "enum": []string{"met", "not_met", "waive"}, "description": "answer_criteria's verdict"}}},
+					"verdict":    map[string]any{"type": "string", "enum": []string{"met", "not_met", "waive"}, "description": "answer_criteria's verdict"},
+					"holdouts":   map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "drop_promise's extra promises, by number"}}},
 			"decision": map[string]any{"type": "string", "enum": []string{plans.DecisionConfirm, factoryd.DecisionRevise, factoryd.DecisionKeep, factoryd.DecisionDrop},
 				"description": "confirm accepts the plan, revise asks for changes in text"},
 			"question":    map[string]any{"type": "integer", "description": "a plan question's number", "minimum": 1},

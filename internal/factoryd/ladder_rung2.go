@@ -21,8 +21,9 @@ import (
 )
 
 // RungTwoStatement is what the factory agent's wake receives for case id:
-// the case's statement for rung 2, built by code, a plan case's with what
-// the round that wrote its revision cost, as rounds reads it (the
+// the case's statement for rung 2, built by code, with each extra promise
+// the ask offers to drop by its number and facts, and a plan case's with
+// what the round that wrote its revision cost, as rounds reads it (the
 // planning part's store, PlanRound).
 func (r *ladder) RungTwoStatement(ctx context.Context, id int64, rounds interface {
 	PlanRound(ctx context.Context, id string, revision int) (cardfaces.PlanRound, error)
@@ -57,6 +58,23 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64, rounds interfac
 		}
 	}
 	text = r.statementOf(c, f, cardfaces.DigestText(r.Scrub, d, derr), steps, 2, choices)
+	if len(f.Holdouts) > 0 {
+		plan := t.ID
+		if kernel.IsPlanCard(t) {
+			plan = t.Parent
+		}
+		proofs, err := r.store.PlanProofs(ctx, plan)
+		if err != nil {
+			return "", err
+		}
+		lines := []string{"The ask's extra promises, which `" + cases.ActDropPromise + "` drops for good by the numbers its `holdouts` lists:"}
+		for _, pp := range proofs {
+			if pp.Origin == gateresults.ProofOriginHoldout && slices.Contains(f.Holdouts, pp.Idx) {
+				lines = append(lines, cardfaces.HoldoutFactOf(pp).Line())
+			}
+		}
+		text += r.scrub(strings.Join(lines, "\n")) + "\n"
+	}
 	if planAsk(c) {
 		revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 		off, err := RevisionTakesOffMain(ctx, r.store, t.ID, revision)

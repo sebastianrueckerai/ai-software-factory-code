@@ -79,7 +79,10 @@ var Vocabulary = []Answer{
 	{Action: ActAnswerCriteria, Variant: "not_met", Label: "It is not met", Effect: "Records the promise as not met. The plan stays open.",
 		Fields: []Field{criterionField(), RequiredNote("What is missing", "What the work lacks")}},
 	{Action: ActDropPromise, Label: "Drop what cannot pass",
-		Effect: "Takes the extra promises whose tests cannot pass off the plan. No test of one runs at the gate, and a card whose branch holds one deletes it."},
+		Effect: "Takes the extra promises whose tests cannot pass off the plan. No test of one runs at the gate, and a card whose branch holds one deletes it.",
+		Fields: []Field{{Name: "holdouts", Kind: FieldFixed, Default: func(f Facts) string {
+			return strings.Trim(fmt.Sprint(f.Holdouts), "[]")
+		}}}},
 	{Action: ActAnswerCriteria, Variant: "waive", Label: "Drop this promise", Effect: "Takes the promise off the plan.",
 		Fields: []Field{criterionField(), RequiredNote("Your reason", "Why the plan no longer needs it")}},
 	{Action: ActGrantCriteria, Label: "Build the missing part", Effect: "Files one more card for the open promises."},

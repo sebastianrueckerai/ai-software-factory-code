@@ -205,9 +205,9 @@ type CaseFacts struct {
 	Flag    string `json:"flag,omitempty"`
 	Wait    string `json:"wait,omitempty"`
 	RunGone bool   `json:"run_gone,omitempty"`
-	// Holdouts are the extra promises drop_promise drops, by the row of
+	// Holdouts are the extra promises drop_promise offers to drop, by the row of
 	// each (PlanProof.Idx): those the flag proof_cannot_pass names, else
-	// the card's OpenHoldouts.
+	// the card's OpenHoldouts as the case recorded them when it opened.
 	Holdouts []int `json:"holdouts,omitempty"`
 	// OpenHoldouts are, on a plan's integration or delta card, the extra
 	// promises whose tests its criteria gate opened and no gate found met.
@@ -375,7 +375,12 @@ func (f *CaseFacts) AtCase(c Case) {
 		f.Gate, _ = c.Facts["gate"].(string)
 	}
 	f.Flag, f.Wait = "", ""
-	f.Holdouts = f.OpenHoldouts
+	// the ask names the promises its record holds, which a human's press
+	// of the drop posts
+	f.Holdouts = nil
+	if c.Facts["open_holdouts"] != nil {
+		f.Holdouts = RawFactsOf(c).OpenHoldouts
+	}
 	if c.Kind == casekinds.CaseMonitorFlag {
 		f.Flag, _ = c.Facts["flag"].(string)
 		f.Wait, _ = c.Facts["wait"].(string)

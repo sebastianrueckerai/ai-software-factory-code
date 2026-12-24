@@ -1975,18 +1975,29 @@ settles. What follows:
   stands beside the replan. Its story states each promise, the run at
   main with the judgment, and the fact the review model found, with its
   recommendation as the review model's view. The answer "Drop what
-  cannot pass" (`drop_promise`) takes each promise the ask names off the
-  plan: the row goes to dropped, a `holdout_decided` row records the
-  reason, and the gate then neither runs that proof nor waits for it.
-  Rung 2 takes it at full auto alone, and hands the case up with
-  `drop_promise` as its recommendation below that.
+  cannot pass" (`drop_promise`) takes the extra promises its `holdouts`
+  lists by number off the plan, for good: each row goes to dropped, a
+  `holdout_decided` row records the reason, and the gate then neither
+  runs that proof nor waits for it. The human's one press lists every
+  extra promise of the ask. Rung 2's statement lists each with its
+  number, claim, inputs and expected values, and its answer names those
+  it drops: one that names none, or a number the ask does not hold, is
+  refused with the ask's numbers and what the other answers do (`settle`
+  keeps them; `replan` has the planner change the cards, or the plan is
+  back at its planner already while a replan is pending). A drop of some
+  ends the ask too: the result names each promise it took off by its
+  `holdout-<idx>` and claim, and the ones left, which stay on the plan
+  with their tests at the gate. Rung 2 takes it at full auto alone, and
+  hands the case up with `drop_promise` as its recommendation below
+  that.
 - `unclear`: stored, and the proof goes on as before.
 
 A `can_pass` can still be wrong. A hold-out whose test opens red at the
 integration card stays the card's sessions' to fix; when they cannot and
 the check-in hands the card to a human, the ask (`checkin_human`) also
 offers "Drop what cannot pass" for each hold-out the card's gate opened
-and no gate found met (`open_holdouts` on the card's facts), under the
+and no gate found met when the ask opened (`open_holdouts` on the case's
+facts, which the human's press posts), under the
 same rungs and autonomy as above, unless the case is the human's by its
 kind. The drop records the reason "the stage's cards could not make its
 opened test pass", and the card goes on with its next session. A

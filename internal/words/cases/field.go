@@ -278,6 +278,16 @@ func ArgsOf(a Answer, get func(name string) string) (map[string]any, float64, er
 		args["action"] = cmp.Or(a.Variant, "request_changes")
 	case ActAnswerCriteria:
 		args["verdict"] = cmp.Or(a.Variant, "met")
+	case ActDropPromise:
+		var holdouts []int
+		for _, w := range strings.Fields(get("holdouts")) {
+			n, err := strconv.Atoi(w)
+			if err != nil {
+				return nil, 0, fmt.Errorf("the extra promises to drop are numbers, and the press holds %q", w)
+			}
+			holdouts = append(holdouts, n)
+		}
+		args["holdouts"] = holdouts
 	case ActExtend:
 		args["money"] = strings.TrimSpace(get("money")) == "yes" || strings.TrimSpace(get(MoneyTouched)) == "no"
 		for _, k := range RoomGuard {
