@@ -760,6 +760,8 @@ type TimelineLine struct {
 	Opened      json.RawMessage             `json:"opened"`
 	Revision    int                         `json:"revision"`
 	Cards       int                         `json:"cards"`
+	PodStartS   int                         `json:"pod_start_s"`
+	ProofsS     int                         `json:"proofs_s"`
 }
 
 // DigestSession is one session the timeline records: its start, its end,

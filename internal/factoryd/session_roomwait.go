@@ -313,6 +313,7 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string, line time.Time) 
 	}()
 	pod, need, what := gateway.SessionPod+"room-"+t.ID, r.TrackNeed(t.Track), "waits for room"
 	runner := !line.IsZero()
+	began := time.Now()
 	if runner {
 		pod, need, what = runnerPodPrefix+"room-"+t.ID, PodNeedOf(r.runnerPodSpec(t, repo, "", "", "", nil)), "the gate's runner pod waits for room"
 	}
@@ -321,6 +322,9 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string, line time.Time) 
 		return err
 	}
 	r.rooms.hold(t.ID, node, release, roomHold)
+	if runner {
+		r.record(ctx, t.ID, "gate_room", map[string]any{"wait_s": int(time.Since(began).Seconds())})
+	}
 	return nil
 }
 
