@@ -102,6 +102,7 @@ type world struct {
 	f       *forgetest.Forgejo
 	fj      *forge.Forgejo
 	objects *objects.S3
+	s3      *objectstest.Store
 	kube    *kubetest.Server
 	kubeC   *kube.InClusterKube
 	wf      *workflows
@@ -236,6 +237,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	o := objectstest.New(t)
+	w.s3 = o
 	w.objects = &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}
 	w.cfg = factorydtest.Config(func() policy.Version { return v })
 	w.cfg.FactoryNamespace = "factory"

@@ -3,6 +3,7 @@ package planning_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -42,45 +43,99 @@ func TestImpassePassSendsAFailedCardWithLiveDependentsToItsPlanner(t *testing.T)
 	}
 }
 
-// A failed plan that cards wait on has no planner above it: the impasse
-// pass opens one case on the plan, keyed by the plan, and its rung 0
-// starts the plan's last step again, once. Failed again, the plan's case
-// waits for an answer: one case, however often the pass runs.
+// A failed plan has no planner above it: the impasse pass opens one case
+// on the plan, keyed by the plan, whether or not a card waits on it, and
+// its rung 0 starts the plan's last step again, once. Failed again, the
+// plan's case waits for an answer: one case, however often the pass runs.
 func TestAFailedPlanOpensOneCaseThatStartsItsLastStepAgain(t *testing.T) {
-	ctx := context.Background()
-	x := replanWorld(t, "failed", 1)
-	x.setStatus("s", "queued")
-	if err := x.pg.AddTaskDeps(ctx, "s", []string{"p"}); err != nil {
-		t.Fatal(err)
+	for _, waits := range []bool{true, false} {
+		t.Run(fmt.Sprintf("a card waits %v", waits), func(t *testing.T) {
+			ctx := context.Background()
+			x := replanWorld(t, "failed", 1)
+			x.setStatus("s", "queued")
+			if waits {
+				if err := x.pg.AddTaskDeps(ctx, "s", []string{"p"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fail := func() {
+				x.setStatus("p", "failed")
+				if err := x.tl.Append(ctx, "p", "final", map[string]any{"state": "failed", "reason": "request plan: forgejo GET: the answer is longer than its read limit"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fail()
+			x.runner.ImpassePass(ctx)
+			if got := x.wf.reopened(); len(got) != 1 || got[0].ID != "p" || x.world.task("p").Status != "queued" {
+				t.Fatalf("reopens %+v, plan %s; want the plan reopened, queued", got, x.world.task("p").Status)
+			}
+			if got := x.stepsOf("p", plans.StepPlanRetried); len(got) != 1 || got[0]["request"] != true {
+				t.Fatalf("the plan's retries %v, want one that requests its revision", got)
+			}
+			all, err := x.pg.CasesOf(ctx, "p")
+			if err != nil || len(all) != 1 || all[0].Kind != casekinds.CaseDependencyFailed || all[0].StateKey != "p" || all[0].Status != cases.CaseResolved {
+				t.Fatalf("the plan's cases %+v, %v; want its own case, resolved by the retry", all, err)
+			}
+			fail()
+			x.runner.ImpassePass(ctx)
+			x.runner.ImpassePass(ctx)
+			open, err := x.pg.OpenCasesOf(ctx, "p")
+			if err != nil || len(open) != 1 || open[0].StateKey != "p" ||
+				open[0].Problem != "This plan failed. Start its last step again, or end the plan?" {
+				t.Fatalf("the plan's open cases %+v, %v; want its one case asking", open, err)
+			}
+			if all, err := x.pg.CasesOf(ctx, "p"); err != nil || len(all) != 2 {
+				t.Fatalf("the plan's cases %+v, %v; want the resolved one and the open one", all, err)
+			}
+			if got := x.wf.reopened(); len(got) != 1 {
+				t.Fatalf("reopens %+v, want no second retry by rung 0", got)
+			}
+		})
 	}
-	fail := func() {
-		x.setStatus("p", "failed")
-		if err := x.tl.Append(ctx, "p", "final", map[string]any{"state": "failed", "reason": "request plan: forgejo GET: the answer is longer than its read limit"}); err != nil {
-			t.Fatal(err)
-		}
+}
+
+// A plan that ended, or whose close stands while its card still reads
+// failed, gets no case from the impasse pass.
+func TestAnEndedOrClosedPlanGetsNoImpasseCase(t *testing.T) {
+	for _, tc := range []struct {
+		name, status string
+		closed       bool
+	}{
+		{"done", "done", false},
+		{"closed", "closed", false},
+		{"failed and closed", "failed", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			x := replanWorld(t, tc.status, 1)
+			if tc.closed {
+				x.closePlan("p")
+			}
+			x.runner.ImpassePass(ctx)
+			if all, err := x.pg.CasesOf(ctx, "p"); err != nil || len(all) != 0 {
+				t.Fatalf("the plan's cases %+v, %v; want none", all, err)
+			}
+			if got := x.wf.reopened(); len(got) != 0 {
+				t.Fatalf("reopens %+v, want none", got)
+			}
+		})
 	}
-	fail()
-	x.runner.ImpassePass(ctx)
-	if got := x.wf.reopened(); len(got) != 1 || got[0].ID != "p" || x.world.task("p").Status != "queued" {
-		t.Fatalf("reopens %+v, plan %s; want the plan reopened, queued", got, x.world.task("p").Status)
+}
+
+// A failed card no live card waits on needs nothing of the impasse pass,
+// so the pass reads none of its timeline.
+func TestTheImpassePassReadsNoTimelineOfAFailedCardNothingWaitsOn(t *testing.T) {
+	x := replanWorld(t, "done", 2)
+	x.setStatus("c", "failed")
+	x.setStatus("s", "done")
+	x.setStatus("d", "closed")
+	before := len(x.s3.Requests())
+	x.runner.ImpassePass(context.Background())
+	if got := x.s3.Requests()[before:]; len(got) != 0 {
+		t.Fatalf("the pass sent %d object store requests, the first %s %s; want none", len(got), got[0].Method, got[0].Key)
 	}
-	if got := x.stepsOf("p", plans.StepPlanRetried); len(got) != 1 || got[0]["request"] != true {
-		t.Fatalf("the plan's retries %v, want one that requests its revision", got)
-	}
-	all, err := x.pg.CasesOf(ctx, "p")
-	if err != nil || len(all) != 1 || all[0].Kind != casekinds.CaseDependencyFailed || all[0].StateKey != "p" || all[0].Status != cases.CaseResolved {
-		t.Fatalf("the plan's cases %+v, %v; want its own case, resolved by the retry", all, err)
-	}
-	fail()
-	x.runner.ImpassePass(ctx)
-	x.runner.ImpassePass(ctx)
-	open, err := x.pg.OpenCasesOf(ctx, "p")
-	if err != nil || len(open) != 1 || open[0].StateKey != "p" ||
-		open[0].Problem != "This plan failed, and cards wait for it. Start its last step again, or end the plan?" {
-		t.Fatalf("the plan's open cases %+v, %v; want its one case asking", open, err)
-	}
-	if got := x.wf.reopened(); len(got) != 1 {
-		t.Fatalf("reopens %+v, want no second retry by rung 0", got)
+	if n := len(x.stepsOf("c", "impasse")); n != 0 {
+		t.Fatalf("the card's impasse steps: %d, want none", n)
 	}
 }
 
