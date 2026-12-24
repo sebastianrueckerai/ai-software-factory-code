@@ -517,7 +517,7 @@ func planFailed(f cases.Facts) bool {
 
 func depFailedAsk(f cases.Facts) string {
 	if planFailed(f) {
-		return "This plan failed, and cards wait for it. Start its last step again, or end the plan?"
+		return "This plan failed. Start its last step again, or end the plan?"
 	}
 	if cardfaces.PlanWait(f) {
 		return "A card of this plan failed. Try it again, or end it so the plan goes on?"

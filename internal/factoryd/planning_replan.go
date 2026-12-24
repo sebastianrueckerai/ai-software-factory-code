@@ -383,34 +383,32 @@ const impasseWork = "the card failed and its dependents wait on it"
 // impasse sends failed card t to its plan's planner when a card still
 // live waits on it: a failed card is neither done nor closed, so its
 // dependents would wait forever. A failed plan has no planner above it: it
-// opens its own case (failedPlan). ReplanChild does the sending, once per
-// card: the marker records the send whatever its outcome, so a refusal
-// comments on the card's issue once and no pass repeats it, while an
-// error that ended nothing leaves no marker and the next pass tries
-// again.
+// opens its own case (failedPlan), whether or not a card waits on it.
+// ReplanChild does the sending, once per card: the marker records the send
+// whatever its outcome, so a refusal comments on the card's issue once and
+// no pass repeats it, while an error that ended nothing leaves no marker
+// and the next pass tries again. The card's timeline is read only once a
+// card waits on it.
 func (r *planning) impasse(ctx context.Context, t kernel.Task) error {
+	// the row, not the caller's copy: a card retried between a pass's
+	// list and its send is no impasse
+	k, ok, err := r.store.Task(ctx, t.ID)
+	if err != nil || !ok || k.Status != "failed" {
+		return err
+	}
+	if k.Track == policy.TrackPlan {
+		return r.failedPlan(ctx, k)
+	}
+	live, err := r.liveDependents(ctx, t.ID)
+	if err != nil || len(live) == 0 {
+		return err
+	}
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
 	if err != nil {
 		return fmt.Errorf("the timeline of %s: %w", t.ID, err)
 	}
 	if openStep(tl, stepImpasse) != nil {
 		return nil
-	}
-	// the row, not the caller's copy: a card retried between a pass's
-	// list and its send is no impasse
-	k, ok, err := r.store.Task(ctx, t.ID)
-	if err != nil || !ok {
-		return err
-	}
-	if k.Status != "failed" {
-		return nil
-	}
-	live, err := r.liveDependents(ctx, t.ID)
-	if err != nil || len(live) == 0 {
-		return err
-	}
-	if k.Track == policy.TrackPlan {
-		return r.failedPlan(ctx, k, tl)
 	}
 	answer, cerr := r.ReplanChild(ctx, t.ID, impasseWork)
 	if cerr != nil && !activityio.IsTerminal(cerr) {
@@ -425,19 +423,27 @@ func (r *planning) impasse(ctx context.Context, t kernel.Task) error {
 	return r.commentImpasse(ctx, t, answer, cerr)
 }
 
-// failedPlan gives the cards that wait on failed plan p one owner: one
-// dependency_failed case on the plan, keyed by the plan itself, as a
-// plan's wait on its failed card is (cases.PlanWaitCase). It names why the
-// plan failed in its run's own words (tl's final step), and its Retry
-// starts the plan's last step again (retryPlan), its Close ends the plan.
-// A case of it still open stands.
-func (r *planning) failedPlan(ctx context.Context, p kernel.Task, tl []byte) error {
+// failedPlan gives failed plan p one owner: one dependency_failed case on
+// the plan, keyed by the plan itself, as a plan's wait on its failed card
+// is (cases.PlanWaitCase). It names why the plan failed in its run's own
+// words (its timeline's final step), and its Retry starts the plan's last
+// step again (retryPlan), its Close ends the plan. A case of it still open
+// stands, and a plan whose plan_closed row stands gets none: it ends
+// closed.
+func (r *planning) failedPlan(ctx context.Context, p kernel.Task) error {
 	open, err := r.store.OpenCasesOf(ctx, p.ID)
 	if err != nil {
 		return err
 	}
 	if slices.ContainsFunc(open, func(c cases.Case) bool { return cases.PlanWaitCase(c, p) && c.StateKey == p.ID }) {
 		return nil
+	}
+	if _, closed, err := r.store.PlanClosed(ctx, p.ID); err != nil || closed {
+		return err
+	}
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
+	if err != nil {
+		return fmt.Errorf("the timeline of %s: %w", p.ID, err)
 	}
 	reason, _ := alerts.LastStep(tl, "final")["reason"].(string)
 	_, err = r.OpenTrip(ctx, cases.TripInput{TaskID: p.ID, Reason: PlanFailedReason(p, reason), Kind: casekinds.CaseDependencyFailed, StateKey: p.ID}, TripAttempt{})
@@ -446,13 +452,13 @@ func (r *planning) failedPlan(ctx context.Context, p kernel.Task, tl []byte) err
 
 // PlanFailedReason is the case of failed plan p, whose run ended on reason.
 func PlanFailedReason(p kernel.Task, reason string) string {
-	return fmt.Sprintf("Plan #%d failed: %s. The cards that wait on it start only once it is done. Retry starts its last step again; Close ends the plan.",
+	return fmt.Sprintf("Plan #%d failed: %s. Retry starts its last step again; Close ends the plan.",
 		p.IssueNumber, cmp.Or(strings.TrimSuffix(strings.TrimSpace(reason), "."), "its run recorded no reason"))
 }
 
 // ImpassePass is the impasse sweep, run beside the criteria sweep, over
 // the failed cards: each with a card still live waiting on it goes to
-// its plan's planner (impasse).
+// its plan's planner, and a failed plan opens its own case (impasse).
 func (r *planning) ImpassePass(ctx context.Context) {
 	ids, err := r.store.ListTasksByStatus(ctx, "failed")
 	if err != nil {
@@ -1013,8 +1019,7 @@ func (r *planning) awaitOffMain(ctx context.Context, p kernel.Task, step plans.R
 // beingReplanned refuses a press on plan p, whose replan step is pending:
 // who asked for it, when, and its note's first line, and what the presser
 // does instead: message the planner's session or wait for the revision,
-// or, for a failed plan, which has a case only while cards wait on it,
-// Retry or Close on the plan's card.
+// or, for a failed plan, Retry or Close on the plan's card.
 func beingReplanned(p kernel.Task, step plans.ReplanStep) plans.ErrNoReplan {
 	asked := fmt.Sprintf("a replan asked by %s at %s UTC", cmp.Or(step.By, "the factory"), step.Time.UTC().Format(kernel.LayoutStamp))
 	if note := textutil.FirstLine(cmp.Or(step.Comment, step.Work)); note != "" {

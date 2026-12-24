@@ -1624,9 +1624,10 @@ instruction the planner last acted on, with who gave it and when: the
 newest message to its sessions or writer's comment its run took since
 the replan, else the replan's note; its `plan_replanned` row carries the
 same as `by` and `comment`. A
-failed plan that cards wait on
-has no planner above it: the impasse pass opens one `dependency_failed`
-case on the plan, keyed by the plan, that names its run's end reason.
+failed plan has no planner above it: the impasse pass opens one
+`dependency_failed` case on the plan, keyed by the plan, that names its
+run's end reason, whether or not a card waits on it, unless its
+`plan_closed` row stands.
 Its Retry (rung 0's once, then rung 2's or a human's, or Retry on the
 plan's card) starts the plan's last step again in place: a run whose
 request of its newest revision failed requests that revision again with
