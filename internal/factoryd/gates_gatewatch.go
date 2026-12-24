@@ -111,6 +111,8 @@ type watchedRun struct {
 	bound    time.Duration
 	told     time.Duration // the largest bound its activity told by waves
 	deadline time.Time     // when the timer is armed to fire after a wait
+	heldAt   time.Time     // when the run's clock stopped, while its pod waits to start; zero when it runs
+	fired    bool          // the timer had fired when the clock stopped
 	timer    *time.Timer
 	extended bool
 	raise    func(bound time.Duration, extended bool)
@@ -157,9 +159,15 @@ func (i *gateWatchInbound) ExecuteActivity(ctx context.Context, in *interceptor.
 	if !lookup {
 		run.bound = i.g.Bound(ctx, name, pin, policy.ReviewParts)
 	}
-	run.raise = func(bound time.Duration, extended bool) { i.g.raise(info, taskID, run.started, bound, extended) }
+	run.raise = func(bound time.Duration, extended bool) {
+		i.g.mu.Lock()
+		started := run.started
+		i.g.mu.Unlock()
+		i.g.raise(info, taskID, started, bound, extended)
+	}
 	waves := func(n int) { i.g.rebound(run, i.g.Bound(ctx, name, pin, n)) }
 	more := func(d time.Duration) { i.g.extend(run, d) }
+	hold := func() func() { return i.g.hold(run) }
 	key := runKey(info.WorkflowExecution.ID, info.ActivityID)
 	i.g.mu.Lock()
 	if i.g.runs == nil {
@@ -181,7 +189,7 @@ func (i *gateWatchInbound) ExecuteActivity(ctx context.Context, in *interceptor.
 			delete(i.g.runs, key)
 		}
 	}()
-	out, err := i.Next.ExecuteActivity(context.WithValue(context.WithValue(ctx, wavesKey{}, waves), oneMoreKey{}, more), in)
+	out, err := i.Next.ExecuteActivity(context.WithValue(context.WithValue(context.WithValue(ctx, wavesKey{}, waves), oneMoreKey{}, more), holdKey{}, hold), in)
 	if err != nil && errors.Is(context.Cause(ctx), errGateRetry) {
 		return nil, temporal.NewApplicationError(errGateRetry.Error()+": "+err.Error(), gateRetryError)
 	}
@@ -236,6 +244,9 @@ func (g *GateWatch) Wait(workflowID, activityID string, attempt int32) bool {
 		return false
 	}
 	run.extended = true
+	if !run.heldAt.IsZero() {
+		return true
+	}
 	run.timer.Stop()
 	if run.told > 2*run.bound {
 		run.bound = run.told / 2
@@ -320,6 +331,45 @@ func (g *GateWatch) extend(run *watchedRun, d time.Duration) {
 	}
 	g.mu.Unlock()
 	g.rebound(run, end+d)
+}
+
+// hold stops run's clock until the returned func is called: a gate's
+// runner pod that waits for a node or to start has not begun the run the
+// bound measures. The run's start moves out by the time held, and the
+// trip, if it had not fired, is armed again for what is left of the bound.
+func (g *GateWatch) hold(run *watchedRun) func() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	run.heldAt = time.Now()
+	run.fired = !run.timer.Stop()
+	return func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if run.heldAt.IsZero() {
+			return
+		}
+		run.started = run.started.Add(time.Since(run.heldAt))
+		run.heldAt = time.Time{}
+		switch bound := run.bound; {
+		case run.fired:
+		case run.extended:
+			g.armExtended(run, run.started.Add(2*bound))
+		default:
+			run.timer = time.AfterFunc(time.Until(run.started.Add(bound)), func() { run.raise(bound, false) })
+		}
+	}
+}
+
+// holdKey carries an activity's call to hold in its context.
+type holdKey struct{}
+
+// holdGateClock stops the bound's clock of the running gate until the
+// returned func is called, which is safe to call again.
+func holdGateClock(ctx context.Context) func() {
+	if f, ok := ctx.Value(holdKey{}).(func() func()); ok {
+		return f()
+	}
+	return func() {}
 }
 
 // repositoryKey carries the repository of the task a checks wait runs for

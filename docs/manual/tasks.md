@@ -270,7 +270,9 @@ slot, stands first among the resumed cards, and shows "waits for a node:" and
 the resource no node has free. When the room is taken it passes the work bound
 as a card back from a wait does and is running again before the session
 starts, also when the factoryd it waited under restarted since. No clock of the card runs in the step: it spends no agent time, has no
-gate bound, and no wait flag counts it.
+gate bound, and no wait flag counts it. A gate's runner pod that waits for a
+node shows the same line on its in-review card, and the gate's bound does not
+count the wait.
 
 A card's admission keeps its need, the largest size of the steps its track
 can run: a direct card runs coding and coding-card, a plan card runs the

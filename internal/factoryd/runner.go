@@ -301,6 +301,7 @@ type session struct {
 	liveMu     sync.Mutex
 	live       map[string]*liveSession // by task: its running session
 	ledger     checkinLedger
+	gateWait   gateWaitLine
 	sandbox    map[string][2]string // by task: namespace and name of its running sandbox pod
 	// starting is when the task's session began its start check-in, by
 	// task, until the check-in ends
@@ -400,11 +401,16 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	if !ok {
 		return nil, fmt.Errorf("runner: the store %T reads no check-in ledger (CheckinSpent)", store)
 	}
+	gateWait, ok := store.(gateWaitLine)
+	if !ok {
+		return nil, fmt.Errorf("runner: the store %T shows no node wait on a gate's card (SetGateWait)", store)
+	}
 	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New(),
 		Checkin:   &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
 		Architect: &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token, Purpose: policy.PurposeArchitect}})
 	runner.session.ledger = ledger
+	runner.session.gateWait = gateWait
 	return runner, nil
 }
 

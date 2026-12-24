@@ -66,8 +66,8 @@ type CardDigest struct {
 // card until the reset it named, so its row comes before the quiet one
 // and carries no bound: the freeze card owns the one escalation. A
 // ladder backoff ages from the time its retry is due. A queued card whose
-// next session pod waits for a node's room (NodeWaitReason) owns no wait:
-// the factory waits, not an agent. A run is quiet
+// next session pod, or a gate's runner pod in review, waits for a node's
+// room (NodeWaitReason) owns no wait: the factory waits, not an agent. A run is quiet
 // since it last moved, by a timeline line or a status move, or answered,
 // by a model call: a session writes no line between its check-ins. A
 // card in gate merge-queue owns the wait only at the front of its queue:
@@ -87,7 +87,7 @@ func (d CardDigest) OwnedWait() (ownedWait, bool) {
 	switch {
 	case h.Hold != "" && (h.Status == "queued" || h.Status == "waiting-deps"):
 		return ownedWait{}, false
-	case h.Status == "queued" && strings.HasPrefix(h.QueueReason, sessionfacts.NodeWaitReason):
+	case (h.Status == "queued" || h.Status == "in-review") && strings.HasPrefix(h.QueueReason, sessionfacts.NodeWaitReason):
 		// the wait for a node's room is the factory's: no row, so no
 		// queued_over_bound and no run_quiet
 		return ownedWait{}, false

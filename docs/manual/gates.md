@@ -1058,6 +1058,17 @@ Both grants are recorded on the task row. Every
 decision is a `supervisor` event in the session record, a timeline step
 and an issue comment.
 
+A gate's bound measures its run, from the moment its runner pod starts.
+While a runner pod (reproduction, criteria, proofs) waits for a node or
+for its start, `GateWatch`'s clock for that run is stopped: the run's
+start moves out by the time held, and the trip is armed again for what is
+left of the bound. A wait for a node is no run: the card, which stays in
+review, shows the same line as a session's wait ("waits for a node:" and
+the resource no node has free, or the place in the line), it owns no wait
+of the digest, and no model is asked. A pod that cannot start has its own
+bound (10 minutes to start). A gate whose pod runs past the bound trips as
+below.
+
 A long gate past its bound goes to the gate supervisor (change id
 `gate-supervisor`). `GateWatch` writes the `gate_bound`
 alert and, for RunSession, WaitChecks, GateReproduction, ModelReview and
