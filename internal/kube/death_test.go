@@ -55,6 +55,15 @@ func TestClassifyNamesTheFirstCauseThatHolds(t *testing.T) {
 		{"Kubernetes stopped the pod", func(f *kube.DeathFacts) {
 			f.Pod.Conditions = []kube.PodCondition{{Type: "DisruptionTarget", Status: "True", Reason: "PreemptionByScheduler"}}
 		}, kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleDisruption, Condition: "PreemptionByScheduler"}},
+		{"the scheduler preempted a pod gone before it was read", func(f *kube.DeathFacts) {
+			f.PodGone, f.Events = true, []kube.PodEvent{{Reason: "Started"}, {Reason: "Killing"}, {Reason: "Preempted"}}
+		}, kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleDisruption, Condition: "PreemptionByScheduler"}},
+		{"the taint manager evicted a pod gone before it was read", func(f *kube.DeathFacts) {
+			f.PodGone, f.Events = true, []kube.PodEvent{{Reason: "TaintManagerEviction"}, {Reason: "Killing"}}
+		}, kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleDisruption, Condition: "DeletionByTaintManager"}},
+		{"a pod gone whose events name no cause", func(f *kube.DeathFacts) {
+			f.PodGone, f.Events = true, []kube.PodEvent{{Reason: "Started"}, {Reason: "Killing"}}
+		}, kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleDeleted}},
 		{"the pod was gone after a factory restart", func(f *kube.DeathFacts) { f.AfterRestart = true },
 			kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleGoneAfterRestart}},
 		{"something outside deleted the pod", func(f *kube.DeathFacts) { f.Pod.Deleting = true },
@@ -97,5 +106,23 @@ func TestClassifyNamesTheFirstCauseThatHolds(t *testing.T) {
 				t.Fatalf("the card's lines for %s/%s: %q", r.Class, r.Rule, lines)
 			}
 		})
+	}
+}
+
+// A disruption names its cause when Kubernetes names it, and a deletion
+// whose cause Kubernetes does not name keeps its plain words.
+func TestShortNamesWhatEndedThePod(t *testing.T) {
+	for _, c := range []struct {
+		r    kube.DeathRecord
+		want string
+	}{
+		{kube.DeathRecord{Rule: kube.RuleDisruption, Condition: "PreemptionByScheduler"}, "Kubernetes stopped the pod: a pod of higher priority took its place"},
+		{kube.DeathRecord{Rule: kube.RuleDisruption, Condition: "DeletionByTaintManager"}, "Kubernetes stopped the pod: its node was marked for eviction"},
+		{kube.DeathRecord{Rule: kube.RuleDisruption, Condition: "SomethingNew"}, "Kubernetes stopped the pod"},
+		{kube.DeathRecord{Rule: kube.RuleDeleted}, "the pod was deleted outside the factory"},
+	} {
+		if got := c.r.Short(); got != c.want {
+			t.Errorf("Short of %s/%s = %q, want %q", c.r.Rule, c.r.Condition, got, c.want)
+		}
 	}
 }

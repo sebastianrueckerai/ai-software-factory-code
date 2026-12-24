@@ -2,10 +2,15 @@ package chain_test
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // runnerID is the id of the runner registered for job id, read from its
@@ -72,4 +77,61 @@ func TestAnAgentsNamespaceIsNotTheSpawners(t *testing.T) {
 			}
 		}
 	})
+}
+
+// storedDeaths keeps the death records the spawner stores; its incident
+// log is empty.
+type storedDeaths struct {
+	kube.ClusterStore
+	mu  sync.Mutex
+	put []kube.PodDeath
+}
+
+func (s *storedDeaths) PutPodDeath(_ context.Context, d kube.PodDeath) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.put = append(s.put, d)
+	return nil
+}
+
+func (s *storedDeaths) PlatformIncidents(context.Context, time.Time, time.Time, int) ([]kube.PlatformIncident, error) {
+	return nil, nil
+}
+
+func (s *storedDeaths) PodIncidents(context.Context, string) ([]kube.PlatformIncident, error) {
+	return nil, nil
+}
+
+// A runner pod the scheduler deleted from under its runner may end
+// Succeeded, the runner having cancelled its job cleanly: its death is
+// stored all the same, named by its DisruptionTarget condition. A pod that
+// ended Succeeded with no deletion stores none.
+func TestARunnerPodThatEndedSucceededWhileDeletedHasItsDeathStored(t *testing.T) {
+	for name, deleted := range map[string]bool{"deleted": true, "not deleted": false} {
+		t.Run(name, func(t *testing.T) {
+			r := newCIRig(t)
+			deaths := &storedDeaths{}
+			r.cfg.Cluster = deaths
+			j := r.job(5, "check", "pr-untrusted")
+			r.run(func() {
+				r.setJob(j, "running", 601)
+				pod := r.pod(5)
+				if deleted {
+					pod["metadata"].(map[string]any)["deletionTimestamp"] = "2026-12-24T01:13:43Z"
+				}
+				pod["status"] = map[string]any{"phase": "Succeeded", "conditions": []any{map[string]any{"type": "DisruptionTarget", "status": "True", "reason": kube.PreemptionByScheduler}}}
+				b, _ := json.Marshal(pod)
+				r.api.Put("/api/v1/namespaces/"+ns(5)+"/pods/"+ciRunnerPod, string(b))
+				r.poll()
+				deaths.mu.Lock()
+				defer deaths.mu.Unlock()
+				switch {
+				case !deleted && len(deaths.put) != 0:
+					t.Fatalf("stored %+v, want none", deaths.put)
+				case deleted && (len(deaths.put) != 1 || deaths.put[0].Record.Rule != kube.RuleDisruption || deaths.put[0].Record.Condition != kube.PreemptionByScheduler):
+					t.Fatalf("stored %+v, want one death by the scheduler's preemption", deaths.put)
+				}
+			})
+		})
+	}
 }

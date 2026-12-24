@@ -53,7 +53,8 @@ type PlatformCardStore interface {
 // PlatformCard files one card in the human's lane when the platform ends
 // platformDeathsFile sessions, CI jobs or gate pods within
 // platformDeathsWindow, those a start of the whole cluster explains aside
-// (withoutColdStarts), and keeps the open card's face on every death since
+// (withoutColdStarts) and the CI pods the scheduler preempted
+// (preemptedCI), and keeps the open card's face on every death since
 // platformDeathsWindow before its filing: while it is open no second card
 // is filed, and a death at or before the end of the newest closed card
 // counts no more. No agent works the card, since a fix of the nodes needs
@@ -72,6 +73,14 @@ type PlatformCard struct {
 	// Kube lists the nodes the cluster has.
 	Kube kube.Kube
 	Now  func() time.Time
+}
+
+// preemptedCI is a CI job's pod the scheduler removed for a pod of higher
+// priority: the priority classes rank a CI pod below every platform pod,
+// so the scheduler may take its place, and nothing on the nodes needs a
+// look.
+func preemptedCI(d kube.PodDeath) bool {
+	return d.Kind == "ci" && d.Record.Rule == kube.RuleDisruption && d.Record.Condition == kube.PreemptionByScheduler
 }
 
 func (w *PlatformCard) Check(ctx context.Context) error {
@@ -98,7 +107,7 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	deaths = slices.DeleteFunc(deaths, func(d kube.PodDeath) bool { return !d.Record.At.After(ended) })
+	deaths = slices.DeleteFunc(deaths, func(d kube.PodDeath) bool { return !d.Record.At.After(ended) || preemptedCI(d) })
 	if deaths, err = w.withoutColdStarts(ctx, deaths); err != nil {
 		return err
 	}

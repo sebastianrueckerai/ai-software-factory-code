@@ -995,9 +995,9 @@ const (
 
 // recordDeath stores the death of the runner pod of ns, which ended in
 // phase or is gone, under its runner's registration UUID, which its job's
-// log names: a pod that ended Succeeded has one only when the nodes'
-// kernel logs hold a kill of it, a gone one only when its events show it
-// existed.
+// log names: a pod that ended Succeeded has one only when it was being
+// deleted or the nodes' kernel logs hold a kill of it, a gone one only
+// when its events show it existed.
 func (s *CISpawner) recordDeath(ctx context.Context, ns, phase string, gone bool) {
 	if s.deaths.Cluster == nil {
 		return
@@ -1024,7 +1024,9 @@ func (s *CISpawner) recordDeath(ctx context.Context, ns, phase string, gone bool
 	} else if pod, err = s.kube.PodDiagnosis(rctx, ns, ciPodName); err != nil {
 		log.Printf("ci spawner: %s: read the ended runner pod: %v", ns, err)
 	}
-	if phase == "Succeeded" && !s.killedIn(rctx, ns, pod) {
+	// a pod deleted from under its runner may end Succeeded: the runner
+	// cancels the job on its SIGTERM and exits clean
+	if phase == "Succeeded" && !pod.Deleting && !s.killedIn(rctx, ns, pod) {
 		return
 	}
 	// a pod gone unread has no known start: its life is read as its end
