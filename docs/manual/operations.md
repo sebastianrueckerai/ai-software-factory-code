@@ -557,7 +557,13 @@ the `buildctl` session) and the build cache on tcp 5000; nothing else, `169.254.
 the covert channel named above, accepted as the price of a usable Go
 toolchain). The namespace and the
 ephemeral runner registration are torn down when the pod finishes or its
-60-minute deadline passes. A job whose pod reaches that deadline gets no
+60-minute deadline passes. The death of an ended or gone runner pod is
+stored before its namespace goes, also for a pod that ended Succeeded
+while it was being deleted, and names what ended it as Kubernetes names
+it: the pod's `DisruptionTarget` condition while the pod can be read, the
+scheduler's `Preempted` or the taint manager's `TaintManagerEviction`
+event once it is gone, and "deleted outside the factory" only for a
+deletion Kubernetes names no cause of. A job whose pod reaches that deadline gets no
 re-run: the deadline is the job's own limit, and the red check's finding
 says so. A pod that cannot pull its image
 (`ErrImagePull` or `ImagePullBackOff` for more than 3 minutes since the

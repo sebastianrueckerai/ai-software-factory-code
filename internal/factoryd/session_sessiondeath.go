@@ -90,6 +90,9 @@ func (d DeathReader) Read(ctx context.Context, in sessionfacts.DeathInput) kube.
 		d.logf("death of pod %s/%s: read the pod: %v", in.Ns, in.Pod, err)
 	}
 	f.Pod = pod
+	if f.Events, err = d.Kube.PodEvents(ctx, in.Ns, in.Pod); err != nil {
+		d.logf("death of pod %s/%s: read its events: %v", in.Ns, in.Pod, err)
+	}
 	if in.Uid != "" {
 		f.Pod.UID = in.Uid
 	}
@@ -198,11 +201,7 @@ func (d DeathReader) Read(ctx context.Context, in sessionfacts.DeathInput) kube.
 			}
 		}
 	}
-	events, err := d.Kube.PodEvents(ctx, in.Ns, in.Pod)
-	if err != nil {
-		d.logf("death of pod %s/%s: read its events: %v", in.Ns, in.Pod, err)
-	}
-	for _, e := range events {
+	for _, e := range f.Events {
 		e.Message = ""
 		r.Events = append(r.Events, e)
 	}

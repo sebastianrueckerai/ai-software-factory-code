@@ -89,6 +89,9 @@ type DeathFacts struct {
 	Started, Ended     time.Time
 	Kills              []KernelKill
 	LastCommand        string
+	// Events are the pod's events: a pod gone holds no condition, and
+	// its events are what still names who ended it.
+	Events []PodEvent
 }
 
 type DeathRecord struct {
@@ -172,6 +175,12 @@ func Classify(f DeathFacts) DeathRecord {
 			return set(DeathPlatform, RuleDisruption)
 		}
 	}
+	for _, e := range f.Events {
+		if condition, ok := disruptionEvents[e.Reason]; ok {
+			r.Condition = condition
+			return set(DeathPlatform, RuleDisruption)
+		}
+	}
 	if f.AfterRestart && !f.StoppedByFactory {
 		return set(DeathPlatform, RuleGoneAfterRestart)
 	}
@@ -250,6 +259,9 @@ func (r DeathRecord) Short() string {
 	case RuleNodeNotReady:
 		return "the node stopped answering"
 	case RuleDisruption:
+		if why, ok := disruptionWhy[r.Condition]; ok {
+			return "Kubernetes stopped the pod: " + why
+		}
 		return "Kubernetes stopped the pod"
 	case RuleGoneAfterRestart:
 		return "the pod was gone after a factory restart"
@@ -388,10 +400,21 @@ func restartLine(s ServiceRestart) string {
 
 func Clock(t time.Time) string { return t.UTC().Format("15:04") }
 
+// PreemptionByScheduler is the DisruptionTarget condition's reason of a pod
+// the scheduler removed for a pod of higher priority.
+const PreemptionByScheduler = "PreemptionByScheduler"
+
+// disruptionEvents are the DisruptionTarget reasons that the event reasons
+// of the scheduler's preemption and of the taint manager's eviction name.
+var disruptionEvents = map[string]string{
+	"Preempted":            PreemptionByScheduler,
+	"TaintManagerEviction": "DeletionByTaintManager",
+}
+
 // disruptionWhy says why Kubernetes stopped a pod, by its DisruptionTarget
 // condition's reason.
 var disruptionWhy = map[string]string{
-	"PreemptionByScheduler":  "a pod of higher priority took its place",
+	PreemptionByScheduler:    "a pod of higher priority took its place",
 	"DeletionByTaintManager": "its node was marked for eviction",
 	"EvictionByEvictionAPI":  "an eviction request",
 	"DeletionByPodGC":        "the cleanup of pods on a lost node",

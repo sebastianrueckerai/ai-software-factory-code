@@ -423,7 +423,12 @@ the action table refuses hands the case up with that answer and why.
 The platform deaths' card (source `platform_deaths`) is factoryd's own,
 filed by a pass each minute when the platform ends 3 sessions, CI jobs or
 gate pods within 24 hours, across every card, by their death records
-(class `platform`). A start of the whole cluster, every node booting
+(class `platform`). A CI job's pod the scheduler preempted for a pod of
+higher priority (`PreemptionByScheduler`) counts not: the priority
+classes rank a CI pod below every platform pod, so the scheduler may take
+its place by design, and nothing on the nodes needs a human's look. A
+node out of memory, a lost node and a deletion with no named cause still
+count. A start of the whole cluster, every node booting
 within 10 minutes of the others by the incident log's boots, as after
 factory-off and factory-on, explains the node restarts and the pods gone
 after factoryd's restart in the lives it spans: those deaths stay free
