@@ -1204,11 +1204,17 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 	seen := map[int]bool{}
 	for _, ans := range answers {
 		text := strings.Join(strings.Fields(ans.Text), " ")
-		if why := c.planAnswerFault(ctx, a, t, revision, qs, seen, ans.Question, ans.Decision, text); why != "" {
+		decision := ans.Decision
+		if text != "" && ans.Question != confirmationOf(qs) {
+			// a question's entry that holds its answer is answered by it:
+			// a decision beside it decides nothing
+			decision = ""
+		}
+		if why := c.planAnswerFault(ctx, a, t, revision, qs, seen, ans.Question, decision, text); why != "" {
 			refused = append(refused, notAnswered(ans.Question, why))
 			continue
 		}
-		batch = append(batch, factoryd.PlanAnswer{Idx: ans.Question, Text: text, Decision: ans.Decision})
+		batch = append(batch, factoryd.PlanAnswer{Idx: ans.Question, Text: text, Decision: decision})
 	}
 	if len(batch) == 0 {
 		return "", refuse(http.StatusConflict, strings.Join(refused, " "))
