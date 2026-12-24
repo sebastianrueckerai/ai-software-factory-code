@@ -386,7 +386,8 @@ resources page, a period that recurs and no instant.
   waits with no open case refuses the answer until the heal pass opens
   one, within a minute. The project agent's `answer` takes the same
   `action`, its `args` (a handover's model, an extend's `sessions`
-  and `money`). The tool gives a card no room: `give_room` does. Every answer meets the same gates first: a running card's
+  and `money`); on a human card's case, `text` that is a choice's label
+  or value, with no `action` or `continue`, takes that choice. The tool gives a card no room: `give_room` does. Every answer meets the same gates first: a running card's
   words steer its session, and an action on a card no answer fits is
   refused.
 - Approval cards in Needs you, from `approval_requests`. Each opens
@@ -531,8 +532,10 @@ resources page, a period that recurs and no instant.
   left queued, which the Waker sends again from their events, and starts
   again each read the stopped one left in progress within its due, on
   the thread of the wake. `read_reply` stands in every turn's tool list,
-  so the turns of a thread on one class send one tool list; a turn that is neither a
-  deciding wake nor a read is refused, with how that turn ends. In
+  so the turns of a thread on one class send one tool list. A timer's wake
+  and a case's wake whose cases are out of its hands end at it too, its
+  `text` the turn's reply and no case opened; a human's turn and a case's
+  wake that holds its case are refused, with how that turn ends. In
   a wake's turn a call that needs a human's press becomes an `ask` whose
   `Do it` choice runs the call. A case that climbs its rungs is acted on in
   its own wake alone, or in the turn that lands that wake's row queued
@@ -604,7 +607,9 @@ resources page, a period that recurs and no instant.
   acceptance and the criteria its items cite as its issue carries them,
   filed or not, and a key the revision lacks is refused with the keys it
   holds), `pr` (the newest checks' jobs, the model
-  reviews, the audit, the files' diff stat, the diff on request),
+  reviews, the audit, the files' diff stat, the diff on request; `pr` and
+  `diff` on a card with no pull request name `session`, which lists the
+  files its sessions changed),
   `file` (a file at a ref, read raw through the human's token, cut at 64
   KiB, a binary one refused), `session`, `session_steps`, `session_step`,
   `session_search` (a session's summary with why it started, its steps one
@@ -665,7 +670,8 @@ resources page, a period that recurs and no instant.
   join files nothing and meets neither) and writes a `card_filed` row
   with the track, the reason for it, the title, image and tool. A project without agents offers
   none of `project_images`, `request_image`, `set_autonomy` and
-  `new_card`. Proposals and
+  `new_card`, and one that names no document repository (`chat.doc_repo`)
+  none of `read_doc`, `write_doc` and `show_doc`, to the researcher neither. Proposals and
   undo tokens are the human's on
   that project, used once, for 30 minutes (404 otherwise, 403 for
   another human's). A proposal is the human's whose thread holds it,
@@ -840,7 +846,7 @@ resources page, a period that recurs and no instant.
   card: a new timer on the card replaces the earlier one, and the result
   names the replaced note. A timer's note holds 1 to 200 characters,
   a bound its schema and description carry, and a longer one is refused
-  with how many characters to cut. `set_timer` takes `waits_for`, what the timer
+  with how many characters to cut and the words past the bound. `set_timer` takes `waits_for`, what the timer
   waits for. With `time`, the timer waits for its time alone. With
   `human`, the thread
   needs an open ask, the reply's own or an earlier one, and the refusal

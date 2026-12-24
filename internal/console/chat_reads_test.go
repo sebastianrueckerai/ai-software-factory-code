@@ -294,3 +294,16 @@ func TestThePlanReadHoldsItsAccountByStage(t *testing.T) {
 		t.Errorf("the plan read lacks%s\nin\n%s", want, got)
 	}
 }
+
+// A pull request's read on a card with none names the read of its work before one, and a
+// card's read that names no card names the field it lacks.
+func TestACardReadThatCannotRunNamesWhatToSendInstead(t *testing.T) {
+	r, _ := newWritesRig(t)
+	for _, name := range []string{"diff", "pr"} {
+		code, msg := refused(t, r, name, toolInput{TaskID: "t-a"})
+		equal(t, name, []any{code, msg}, []any{http.StatusConflict, "Card #21 has no pull request: `session` lists the files its sessions changed."})
+	}
+	code, msg := refused(t, r, "session_search", toolInput{Query: "cache"})
+	equal(t, "session_search without a card", []any{code, msg},
+		[]any{http.StatusBadRequest, "`task_id` is empty: name the card by its task id, issue number or console link."})
+}

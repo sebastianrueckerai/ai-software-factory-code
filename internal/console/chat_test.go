@@ -720,7 +720,8 @@ func TestChatTextReply(t *testing.T) {
 	for _, tool := range calls[0]["tools"].([]any) {
 		tools = append(tools, tool.(map[string]any)["function"].(map[string]any)["name"].(string))
 	}
-	equal(t, "tools", tools, append(slices.Clone(coreTools), "read_reply", ToolSchemaName))
+	// the project names no document repository, so no read_doc
+	equal(t, "tools", tools, append(slices.DeleteFunc(slices.Clone(coreTools), func(n string) bool { return n == "read_doc" }), "read_reply", ToolSchemaName))
 	task, ok, _ := r.pg.Task(t.Context(), factoryd.ChatTaskID("ai-software-factory-code", time.Time{}, time.Now()))
 	if !ok || task.Kind != kernel.KindChat || task.Status != "running" || task.BudgetEUR != 10 || task.Repository != "sf/code" {
 		t.Fatalf("chat task = %v %+v, want kind chat, running, budget 10 on sf/code", ok, task)

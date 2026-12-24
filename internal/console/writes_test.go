@@ -182,13 +182,13 @@ func TestChatClose(t *testing.T) {
 
 // Closing a merged card sends no webhook, so Close ends it through CloseCard as the human. The note
 // is commented on the issue first and the issue stays as it is.
-// A timer's note over its bound is refused with the length it has, so the
-// agent cuts it once instead of guessing.
+// A timer's note over its bound is refused with the length it has and the
+// words past the bound, so the agent cuts it once instead of guessing.
 func TestATimerNoteOverItsBoundIsRefusedWithItsLength(t *testing.T) {
 	r, _ := newWritesRig(t)
-	code, msg := refused(t, r, "set_timer", toolInput{Minutes: 15, Note: strings.Repeat("é", 243), WaitsFor: "time"})
-	equal(t, "a 243-character note", []any{code, msg},
-		[]any{http.StatusBadRequest, "The note is 243 characters; a note holds 1 to 200: cut 43."})
+	code, msg := refused(t, r, "set_timer", toolInput{Minutes: 15, Note: strings.Repeat("é", 200) + " past the bound", WaitsFor: "time"})
+	equal(t, "a 215-character note", []any{code, msg},
+		[]any{http.StatusBadRequest, `The note is 215 characters; a note holds 1 to 200: cut 15, as " past the bound" runs past it.`})
 	code, msg = refused(t, r, "set_timer", toolInput{Minutes: 15, WaitsFor: "time"})
 	equal(t, "an empty note", []any{code, msg},
 		[]any{http.StatusBadRequest, "The note is 0 characters; a note holds 1 to 200."})

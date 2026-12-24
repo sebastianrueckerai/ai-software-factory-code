@@ -318,6 +318,27 @@ func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 	}
 }
 
+// The factory agent's answer on a human card's case that names a choice in its text, by the
+// choice's label or its value, with the answer tool's continue for no action, takes that
+// choice: Done closes the card and ends the case.
+func TestAnAgentsAnswerThatNamesAChoiceInItsTextTakesIt(t *testing.T) {
+	for _, text := range []string{"Done", factoryd.AnswerClose} {
+		t.Run(text, func(t *testing.T) {
+			r, _, _ := raHeldRig(t, raHeldQuestion())
+			ra := newRealAct(t, "t-hq", 51, kernel.SourceProductionHeld, raHeldQuestion(), policy.AutonomyFullAuto)
+			ra.wire(r, "t-hq", false)
+			_, s := r.loggedIn(t)
+			a := actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}
+			if _, err := r.c.doAnswerCase(t.Context(), a, "t-hq", ra.caseID, text, cases.ActContinue, nil); err != nil {
+				t.Fatal(err)
+			}
+			if k := ra.caseNow(t); k.Status != cases.CaseResolved || len(r.fg.patched) == 0 {
+				t.Fatalf("case %s, patches %v; want the case resolved and the card closed", k.Status, r.fg.patched)
+			}
+		})
+	}
+}
+
 // The red main card's new repair card is Act's own work: a human's press and the factory
 // agent's at full auto each file it once with their words as its note, the case ends, and
 // the console runs no work of its own.

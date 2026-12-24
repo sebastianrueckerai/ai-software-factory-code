@@ -90,6 +90,13 @@ func AgentDocConsoleAnswer(string) string { return "The capture runs no tools." 
 // version v, and answers the spans the request is made of.
 func AgentDocConsole(ctx context.Context, id, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
 	op := &factoryd.OperatorModel{GatewayURL: gwURL, Token: "agentdoc", HTTP: hc}
+	// the fixture names a document repository, so the map holds the document tools
+	chat := policy.ChatConfig{}
+	if v.Document.Chat != nil {
+		chat = *v.Document.Chat
+	}
+	chat.DocRepo = agentDocRepo
+	v.Document.Chat = &chat
 	switch id {
 	case "project-agent":
 		return agentDocChatAgent(ctx, op, v)

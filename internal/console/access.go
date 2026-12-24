@@ -369,9 +369,10 @@ func (t *turn) admitTool(name string, in toolInput) error {
 // offers reports whether the turn's human holds tool name's table roles
 // over the chat's project, as admitTool judges them before a card is
 // named: a card the turn reaches is the chat project's. A tool that reads
-// where the project runs is offered only where it runs (policy.OffersTool).
+// where the project runs is offered only where it runs (policy.OffersTool),
+// and a document tool only where the project names a document repository.
 func (t *turn) offers(name string) bool {
-	if !policy.OffersTool(name, t.p.Namespaces) {
+	if !policy.OffersTool(name, t.p.Namespaces) || t.cfg.DocRepo == "" && slices.Contains(docTools, name) {
 		return false
 	}
 	rule := accessTable[name]

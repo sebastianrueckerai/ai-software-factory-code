@@ -166,6 +166,8 @@ func (t *turn) reader() (caseID int64, read int) {
 func (t *turn) checkReadReply(in *toolInput) error {
 	id, _ := t.reader()
 	switch {
+	case id == 0 && t.endsInText():
+		return nil
 	case id == 0 && !t.decides():
 		return refuse(http.StatusConflict, t.notDeciding())
 	case id != 0 && in.CaseID != id:
@@ -192,14 +194,18 @@ func (t *turn) checkReadReply(in *toolInput) error {
 // notDeciding is read_reply's refusal in a turn that neither decides a
 // wake nor reads a case: how this turn ends instead.
 func (t *turn) notDeciding() string {
-	const only = " `read_reply` ends only a watched card's wake, a queue refill's wake, or the read of a wake's reply."
-	switch {
-	case t.a.caseWake():
+	const only = " `read_reply` ends only a wake that holds no case, or the read of a wake's reply."
+	if t.a.caseWake() {
 		return t.wakeEnd() + only
-	case t.a.wake && t.a.birth == factoryd.WakeTimer:
-		return "A timer's wake ends in text, which opens no case." + only
 	}
 	return "This turn answers a human, who reads your text: answer in text." + only
+}
+
+// endsInText says the turn is a wake whose end is plain text, which opens
+// no case: a timer's, or a case's whose cases are all out of its hands.
+// read_reply ends it, its text the turn's reply.
+func (t *turn) endsInText() bool {
+	return t.a.wake && t.a.birth == factoryd.WakeTimer || t.a.caseWake() && len(t.heldCases()) == 0
 }
 
 // wakeEnd is how a case's wake ends from here: the cases of its wakes it
@@ -226,6 +232,15 @@ func (t *turn) wakeEnd() string {
 func (t *turn) readReply(in toolInput) (string, *inverse, error) {
 	id, read := t.reader()
 	args := map[string]any{"text": in.Text, "choices": in.Choices}
+	if id == 0 && t.endsInText() {
+		if strings.TrimSpace(in.Text) != "" {
+			if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Content: in.Text}); !ok {
+				return "", nil, refuse(http.StatusInternalServerError, "cannot store the message")
+			}
+		}
+		t.readEnded = true
+		return "This turn ends.", nil, nil
+	}
 	if id == 0 {
 		t.readEnded = true
 		if in.Outcome != factoryd.ReplyAsk && in.Outcome != factoryd.ReplyTell {

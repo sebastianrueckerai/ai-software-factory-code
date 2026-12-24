@@ -125,13 +125,13 @@ type HumanQuestion struct {
 	Moments kernel.Moments `json:"moments,omitempty"`
 }
 
-// ChoiceValue returns the value of the choice whose label words equal
-// words up to case, surrounding space and end punctuation, "" when the
+// ChoiceValue returns the value of the choice whose label or value words
+// equal up to case, surrounding space and end punctuation, "" when the
 // question has no such choice.
 func (q *HumanQuestion) ChoiceValue(words string) string {
 	words = ChoiceKey(words)
 	for _, c := range q.Choices {
-		if ChoiceKey(c.Label) == words {
+		if ChoiceKey(c.Label) == words || ChoiceKey(c.Value) == words {
 			return c.Value
 		}
 	}

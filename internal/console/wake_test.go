@@ -366,11 +366,13 @@ func TestATurnBooksItsCostOnTheCasesItServed(t *testing.T) {
 	}
 }
 
-// read_reply stands in every turn's tool list, and a turn it does not end
-// is refused with how that turn ends: a human's in text, a timer's wake in
-// text that opens no case, a case's wake by its case's tools.
-func TestReadReplyOutsideAWakeItEndsNamesHowTheTurnEnds(t *testing.T) {
-	const only = " `read_reply` ends only a watched card's wake, a queue refill's wake, or the read of a wake's reply."
+// read_reply stands in every turn's tool list. A turn it does not end is
+// refused with how that turn ends: a human's in text, a case's wake that
+// holds its case by its case's tools. A wake whose end is plain text, a
+// timer's or a case's whose case is out of its hands, ends at it with its
+// text as the reply, and no further call follows.
+func TestReadReplyEndsAWakeThatHoldsNoCaseAndNamesHowAnyOtherTurnEnds(t *testing.T) {
+	const only = " `read_reply` ends only a wake that holds no case, or the read of a wake's reply."
 	readReply := call(1, "read_reply", `{"outcome":"nothing"}`)
 	refusal := func(t *testing.T, g *chatGateway) string {
 		t.Helper()
@@ -387,6 +389,27 @@ func TestReadReplyOutsideAWakeItEndsNamesHowTheTurnEnds(t *testing.T) {
 		t.Fatalf("no tool result in %v", msgs)
 		return ""
 	}
+	// ended is what the one model call's wake left in the thread: each
+	// row's content, or its read_reply result
+	ended := func(t *testing.T, chat *messenger.Store, g *chatGateway, conv int64) []string {
+		t.Helper()
+		if n := len(g.calls()); n != 1 {
+			t.Fatalf("%d model calls, want 1", n)
+		}
+		rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, m := range rows[1:] {
+			if len(m.ToolCalls) > 0 {
+				got = append(got, m.ToolCalls[0].Name+": "+m.ToolCalls[0].Result)
+			} else {
+				got = append(got, m.Content)
+			}
+		}
+		return got
+	}
 	t.Run("a human's turn", func(t *testing.T) {
 		r, _, g := newChatRig(t)
 		ck, s := r.loggedIn(t)
@@ -401,11 +424,11 @@ func TestReadReplyOutsideAWakeItEndsNamesHowTheTurnEnds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		g.replies = [][]string{{readReply}, {say("#5 is green.")}}
+		g.replies = [][]string{{call(1, "read_reply", `{"case_id":3,"outcome":"nothing"}`)}, {say("#5 is green.")}}
 		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, factoryd.WakeTimer, "Timer: check #5's checks.", nil); err != nil {
 			t.Fatal(err)
 		}
-		equal(t, "the refusal", refusal(t, g), "Refused: A timer's wake ends in text, which opens no case."+only)
+		equal(t, "the thread", ended(t, chat, g, conv), []string{"read_reply: This turn ends. It cannot be undone."})
 	})
 	t.Run("a case's wake", func(t *testing.T) {
 		r, chat, g := newChatRig(t)
@@ -415,14 +438,26 @@ func TestReadReplyOutsideAWakeItEndsNamesHowTheTurnEnds(t *testing.T) {
 			t.Fatal(err)
 		}
 		c, _, err := r.pg.OpenCase(t.Context(), cases.Case{TaskID: "t-m", Repository: "sf/code", Kind: casekinds.CaseMergeApproval, StateKey: "1", Problem: "#5 waits for a merge approval."})
+		if err == nil {
+			_, err = r.pg.DB().ExecContext(t.Context(), `UPDATE cases SET owner_rung = 2 WHERE id = $1`, c.ID)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		g.replies = [][]string{{readReply}, {say("Approved.")}}
+		// its text end with the case held comes to the turn's last call
+		g.replies = [][]string{{readReply}, {say("Approved.")}, {say("Approved.")}}
 		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
 			t.Fatal(err)
 		}
-		equal(t, "the refusal", refusal(t, g), "Refused: This turn holds case "+strconv.FormatInt(c.ID, 10)+": end it with `answer` or `hand_up` and its `case_id`, as the wake says."+only)
+		calls := g.calls()
+		equal(t, "the model calls", len(calls), 3)
+		var refused string
+		for _, m := range messages(t, calls[1]) {
+			if m["role"] == "tool" {
+				refused = m["content"].(string)
+			}
+		}
+		equal(t, "the refusal", refused, "Refused: This turn holds case "+strconv.FormatInt(c.ID, 10)+": end it with `answer` or `hand_up` and its `case_id`, as the wake says."+only)
 	})
 	t.Run("a case's wake after the hand-up", func(t *testing.T) {
 		r, chat, g := newChatRig(t)
@@ -441,11 +476,11 @@ func TestReadReplyOutsideAWakeItEndsNamesHowTheTurnEnds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		g.replies = [][]string{{readReply}, {say("Handed up.")}}
+		g.replies = [][]string{{call(1, "read_reply", `{"outcome":"tell","text":"#5 waits for your merge approval."}`)}, {say("Handed up.")}}
 		if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
 			t.Fatal(err)
 		}
-		equal(t, "the refusal", refusal(t, g), "Refused: No case waits for this turn: "+strconv.FormatInt(c.ID, 10)+" is out of your hands. End this turn with a short text."+only)
+		equal(t, "the thread", ended(t, chat, g, conv), []string{"#5 waits for your merge approval.", "read_reply: This turn ends. It cannot be undone."})
 	})
 }
 
