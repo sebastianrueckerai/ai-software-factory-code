@@ -604,6 +604,21 @@ func TestAPlanRevisionsAnswersAreOneJudgmentOfItsWake(t *testing.T) {
 			"description": "a choice of the question you hold, as written; confirm or revise on a confirmation"}}})
 }
 
+// The measured call of 2026-12-24: the agent put a decision on the entry of
+// a plain question beside its answer and was refused five times. The entry
+// is answered by its text, the decision beside it decides nothing, and the
+// confirmation's own entry confirms.
+func TestADecisionBesideAQuestionsAnswerDecidesNothing(t *testing.T) {
+	r, g, conv, ids := planWakeRig(t, append(measuredQuestions()[:1], plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan."})...)
+	const answers = `{"task_id":"t-p","revision":1,"answers":[{"question":1,"text":"Revision in the JSON body","decision":"confirm"},{"question":2,"decision":"confirm"}]}`
+	g.replies = [][]string{{call(1, "answer", answers)}, {say("Answered revision 1.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	equal(t, "the answer", wakeResults(t, r, conv)["answer"],
+		"Answered question 1: Revision in the JSON body, question 2: confirm of plan #20. It cannot be undone.")
+}
+
 // An answer of the list refused for its own reason leaves the others
 // stored: the intent question is the human's at full auto, so the result
 // names it with why and its case stays open, while the other four resolve.
