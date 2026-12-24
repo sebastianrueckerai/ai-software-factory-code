@@ -804,6 +804,9 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 	if kind.smoke {
 		labels[CIRoleLabel] = CIRoleSmoke
 	}
+	if kind.build {
+		labels[CIBuildMachineLabel] = "true"
+	}
 	if err := CreateFactorydNamespace(ctx, s.kube, s.cfg.FactoryNamespace, ns, labels); err != nil {
 		return err
 	}
@@ -924,6 +927,14 @@ func (s *CISpawner) reconcile(ctx context.Context, repos []factoryd.CIRepo, st *
 			live++
 			continue
 		}
+		if err == nil && phase == "Running" && s.machineGone(ctx, ns) {
+			if s.endWithoutMachine(ctx, ns, repos) {
+				freed = true
+			} else {
+				live++
+			}
+			continue
+		}
 		pull := err == nil && s.pullFailed(ns.Name, wait)
 		refused := ""
 		if err == nil && phase == "Pending" && !pull {
@@ -983,6 +994,69 @@ func (s *CISpawner) reconcile(ctx context.Context, repos []factoryd.CIRepo, st *
 		sweep(ctx)
 	}
 	return live
+}
+
+// machineGone says the build machine of the job of ns, a namespace of a
+// job that gets one, is gone (BuildVMs.Gone). A failed read answers no: the
+// next poll asks again.
+func (s *CISpawner) machineGone(ctx context.Context, ns kube.NamespaceInfo) bool {
+	id, err := strconv.ParseInt(strings.TrimPrefix(ns.Name, s.cfg.NamespacePrefix), 10, 64)
+	if s.builds == nil || err != nil || ns.Labels[CIBuildMachineLabel] != "true" {
+		return false
+	}
+	gone, err := s.builds.Gone(ctx, id)
+	if err != nil {
+		log.Printf("ci spawner: %s: read its build machine: %v", ns.Name, err)
+	}
+	return gone
+}
+
+// endWithoutMachine ends the job of ns, whose build machine is gone while
+// its runner pod runs, and tears ns down. A job its runner took has its
+// runner pod's death stored with the platform's cause first, then its run
+// cancelled: the job ends at once instead of waiting on a buildkitd that
+// never answers, and the chain or the checks gate runs it again by that
+// record. A job still waiting loses only its runner, and the next poll
+// serves it on a new machine. It answers false, leaving ns for the next
+// poll, while the job cannot be read, its death not stored or its run not
+// cancelled.
+func (s *CISpawner) endWithoutMachine(ctx context.Context, ns kube.NamespaceInfo, repos []factoryd.CIRepo) bool {
+	id, _ := strconv.ParseInt(strings.TrimPrefix(ns.Name, s.cfg.NamespacePrefix), 10, 64)
+	data, err := s.kube.GetSecretData(ctx, ns.Name, ciSecretName)
+	if err != nil {
+		log.Printf("ci spawner: %s: its build machine is gone; read its runner: %v", ns.Name, err)
+		return false
+	}
+	taken := false
+	if i := slices.IndexFunc(repos, func(r factoryd.CIRepo) bool { return r.Repo.String() == data["repo"] }); i >= 0 {
+		repo := repos[i]
+		jobs, err := s.forgejo.RunJobs(ctx, repo.Repo, repo.Token, s.cfg.BuildLabel)
+		if err != nil {
+			log.Printf("ci spawner: %s: its build machine is gone; read job %d: %v", ns.Name, id, err)
+			return false
+		}
+		k := slices.IndexFunc(jobs, func(j forge.CIJob) bool { return j.ID == id })
+		if taken = k >= 0 && jobs[k].Status == "running" && jobs[k].Handle == ns.Labels[CIHandleLabel]; taken {
+			job := jobs[k]
+			if s.deaths.Cluster != nil {
+				death := kube.PodDeath{Kind: "ci", Runner: data["uuid"], Record: kube.DeathRecord{Class: kube.DeathPlatform, Rule: kube.RuleMachineGone, At: s.now()}}
+				if err := s.deaths.Cluster.PutPodDeath(ctx, death); err != nil {
+					log.Printf("ci spawner: %s: its build machine is gone; store the death of runner %s: %s", ns.Name, data["uuid"], s.deaths.Scrub.String(err.Error()))
+					return false
+				}
+			}
+			if err := s.forgejo.CancelActionRun(ctx, repo.Token, repo.Repo.Owner, repo.Repo.Name, job.RunID); err != nil {
+				log.Printf("ci spawner: %s: its build machine is gone; cancel run %d: %v", ns.Name, job.RunID, err)
+				return false
+			}
+			log.Printf("ci spawner: %s: the build machine of job %d is gone while its runner runs: its death is stored and its run %d cancelled, for the chain or the checks gate to run again", ns.Name, id, job.RunID)
+		}
+	}
+	if !taken {
+		log.Printf("ci spawner: %s: the build machine of job %d is gone before its runner took the job: torn down, and the job gets a new machine", ns.Name, id)
+	}
+	s.teardown(ctx, ns.Name, repos)
+	return true
 }
 
 // ciDeathBound bounds the read of one ended runner pod's death, so a slow
@@ -1507,6 +1581,9 @@ const (
 	CIRoleLabel = "factory.ai/ci-role"
 	// CIRoleSmoke is the CIRoleLabel value of a smoke runner.
 	CIRoleSmoke = "smoke"
+	// CIBuildMachineLabel marks the namespace of a job that gets a build
+	// machine.
+	CIBuildMachineLabel = "factory.ai/build-machine"
 	// CIHandleLabel names the job attempt a namespace's runner is bound
 	// to.
 	CIHandleLabel = "factory.ai/ci-handle"

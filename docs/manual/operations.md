@@ -619,7 +619,7 @@ address) answers the few Hetzner API calls below with bearer token
 copy of `upstream-files.txt`'s debian-cloud line, one at a time, server
 type and location `local`, priced at 0. Its firewall admits the nodes'
 addresses on that bridge (`CI_LOCAL_BUILD_VM_SOURCES`). With `none` factoryd makes no build
-VM and runs neither the CI project's collector nor its shutdown sweep. A `pr-untrusted-build` job then gets an ordinary runner pod
+VM and runs no collector of the CI project. A `pr-untrusted-build` job then gets an ordinary runner pod
 without `BUILDKIT_HOST` and with the egress of any other job, and
 `image-build` ends green after the line `No image built: this base has
 no build machines. Main's image jobs build every image after the merge,
@@ -693,7 +693,42 @@ environment is factoryd's, from the base's ConfigMap. With `hetzner`:
   deletes any server or firewall in the project the registry does not
   know and any primary IP no server holds, and marks rows whose resource
   vanished. Deletes are idempotent; primary-IP counts lag a few seconds
-  after a delete, so nothing trusts one snapshot.
+  after a delete, so nothing trusts one snapshot. A server the provider
+  lists `off` serves nothing and nobody powers it on again, so the
+  collector deletes it too (the VM died). A stop or a start of factoryd
+  takes no machine: the job's runner pod runs on through a roll, the row
+  and the job's namespace carry the machine across it, and the next
+  factoryd's collector ends the machine by the same rules. A crash leaves
+  nothing more behind: what no row knows, the next pass deletes. The
+  bounds: a machine whose job hangs ends with its lease, 75 minutes after
+  its creation, whenever a collector runs. A factoryd that crashes and
+  never comes back, a stop with no factoryd after it, and a collector
+  whose list call fails leave the machines (two at most, one on the local
+  base) until a collector runs again. The shutdown of the whole factory (`scripts/factory-off` of the infra
+  repository) waits until no Actions run is open and, on the Hetzner
+  base, deletes every server left in the CI project once the nodes are
+  off, when no runner pod is left to use one.
+- **A machine gone under its job.** The namespace of a job that gets a
+  machine carries `factory.ai/build-machine=true`. When its runner pod runs
+  and no open server row is the job's (the collector read the server gone
+  or off, or a registry restored to an earlier time never had it, and the
+  collector deleted the server as unknown), the spawner ends the job
+  at once instead of letting `buildctl` wait on an address where nothing
+  answers until the workflow's own timeout. For a job its runner took it
+  first stores the runner pod's death, class `platform`, rule
+  `machine_gone` ("its build machine was gone"), under the runner's
+  registration UUID, then cancels the job's run in Forgejo, then tears the
+  namespace down. A death it cannot store leaves the job for the next
+  poll: no cancel goes out without its record. A runner that lost its
+  machine before it took its job is torn down alone, and the job, still
+  waiting, gets a new machine at once. The run goes again by code, with
+  no card: on main the chain poller, on a pull request the checks gate,
+  run a run whose red jobs are all cancelled and one of whose runner
+  pods died of a platform cause again, once (Forgejo's job re-run, which
+  takes the jobs that need a re-run job with it). A run taken down again
+  at its re-run goes the way of any red run. A guest that dies while the
+  provider still lists its server running is not seen: its job waits until
+  the workflow's own timeout and then goes red, with no re-run.
 - **The interlock.** The collector deletes whatever its
   project holds, so a wrong token would wipe another project. A pass
   that lists a server or a primary IP on one of the cluster nodes'

@@ -842,7 +842,7 @@ func casePress(v *boardView, k card, row caseRow, a cases.Answer, key string) (*
 		if a.Value != "" {
 			p.Values = append(p.Values, hidden{"value", a.Value})
 		}
-		if slices.Contains([]string{cases.AnswerPark, factoryd.AnswerKeepWaiting, cases.AnswerRerunAgain}, a.Value) {
+		if slices.Contains([]string{cases.AnswerPark, factoryd.AnswerKeepWaiting}, a.Value) {
 			p.DataTo = ""
 		}
 		return p, named("answer")

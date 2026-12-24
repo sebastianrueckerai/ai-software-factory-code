@@ -979,7 +979,7 @@ func choiceAnswer(value string, f cases.Facts) (cases.Answer, bool) {
 		key = cases.ActReplan + "/" + cases.VariantHeld
 	case strings.HasPrefix(v, AnswerTakeOffMain+":"):
 		key = cases.ActReplan + "/" + cases.VariantOffMain
-	case v == AnswerClose, v == cases.AnswerGo, v == cases.AnswerRerunAgain, v == cases.AnswerCheckAgain, v == cases.ActDeployNow:
+	case v == AnswerClose, v == cases.AnswerGo, v == cases.AnswerCheckAgain, v == cases.ActDeployNow:
 		key = v
 	case !cardfaces.Offerable(c.Label):
 		return cases.Answer{}, false

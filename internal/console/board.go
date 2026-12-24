@@ -3625,9 +3625,6 @@ func (c *Console) chainOf(ctx context.Context, v *boardView, bt cardfaces.BoardT
 	case f.Stall != nil && !kernel.Final(f.Stall.Status) && (f.CarryStatus == "stalled" || f.HeadStatus == "stalled"):
 		carry.Act, carry.ActLink = fmt.Sprintf("stall card #%d", f.Stall.IssueNumber), c.cardLink(ctx, v, bt.Repository, f.Stall.ID, f.Stall.IssueNumber)
 		hint = fmt.Sprintf("run %d stalled %s · stall card #%d", f.CarryRun, age(f.CarryAt), f.Stall.IssueNumber)
-	case !f.RerunAt.IsZero() && f.HeadRun > 0:
-		rows = append(rows, chainRow{Why: "re-run", Ref: fmt.Sprintf("run %d", f.HeadRun),
-			RefURL: c.runURL(bt.Repository, f.HeadRun), Age: age(f.RerunAt), Verdict: "re-run", Hue: "st-waiting"})
 	}
 	rows[0] = carry
 	return &chainReadout{Hint: hint, Rows: rows, Open: open}, nil

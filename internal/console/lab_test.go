@@ -2335,8 +2335,8 @@ func (r *rig) chainRows(t testing.TB, repository string, pr int64, f factoryd.Ch
 	if err := r.pg.RecordChainHead(ctx, repository, "head-sha", f.HeadRun, f.HeadRun, f.HeadStatus); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE chain_runs SET updated_at = $2, rerun_at = $3, dismissed_at = $4 WHERE repository = $1 AND pr_number = 0`, repository, f.HeadAt,
-		nullTime(f.RerunAt), nullTime(map[bool]time.Time{true: f.HeadAt}[f.Dismissed])); err != nil {
+	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE chain_runs SET updated_at = $2, dismissed_at = $3 WHERE repository = $1 AND pr_number = 0`, repository, f.HeadAt,
+		nullTime(map[bool]time.Time{true: f.HeadAt}[f.Dismissed])); err != nil {
 		t.Fatal(err)
 	}
 }

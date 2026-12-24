@@ -1,5 +1,7 @@
 // Package hcloudtest is a fake Hetzner Cloud API over HTTP for tests:
-// servers, firewalls and the pricing catalogue, as the API documents them.
+// servers, firewalls and the pricing catalogue, as the API documents them;
+// it holds no volume and no primary IP object of its own, so their lists
+// are empty.
 // Lists page with page and per_page and answer meta.pagination;
 // label_selector filters them; every request needs the bearer token; a
 // failure answers Hetzner's error object {"error":{"code","message"}}. A
@@ -121,6 +123,14 @@ func (c *Cloud) Servers() map[int64]string {
 	return out
 }
 
+// SetStatus sets server id's status: "off" reads as a machine that stopped
+// or died.
+func (c *Cloud) SetStatus(id int64, status string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.servers[id].Status = status
+}
+
 // Firewalls are the names of the project's firewalls by id.
 func (c *Cloud) Firewalls() map[int64]string {
 	c.mu.Lock()
@@ -225,6 +235,22 @@ func (c *Cloud) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(c.servers, id)
 		writeJSON(w, http.StatusOK, map[string]any{"action": action("delete_server", id, "server")})
+	case "GET /firewalls":
+		fws := values(c.firewalls)
+		for i, f := range fws {
+			fws[i] = c.appliedTo(f)
+		}
+		list(w, r, "firewalls", fws, func(f *firewall) map[string]string { return f.Labels })
+	case "GET /firewalls/{id}":
+		if f, ok := c.firewalls[id]; ok {
+			writeJSON(w, http.StatusOK, map[string]any{"firewall": c.appliedTo(f)})
+			return
+		}
+		notFound(w, "firewall", id)
+	case "GET /volumes":
+		list(w, r, "volumes", []*server{}, func(*server) map[string]string { return nil })
+	case "GET /primary_ips":
+		list(w, r, "primary_ips", []*server{}, func(*server) map[string]string { return nil })
 	case "POST /firewalls":
 		c.createFirewall(w, body)
 	case "DELETE /firewalls/{id}":

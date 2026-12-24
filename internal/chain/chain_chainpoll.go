@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -58,7 +59,7 @@ type ChainStore interface {
 	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	ChainCard(ctx context.Context, repository, source string) (kernel.Task, bool, error)
 	ChainLadder(ctx context.Context, repository, sha string) (factoryd.ChainLadder, error)
-	MarkChainRerun(ctx context.Context, repository, sha string) error
+	CIDeath(ctx context.Context, runner string) (kube.DeathRecord, bool, error)
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
@@ -120,10 +121,12 @@ type chainEpisode struct {
 // card per repository the escalation ladder starts with — never for the
 // factory's own, whose red is mainfix's and the roll task's. A repair
 // card that finds nothing to change hands the head to one re-run of its
-// red jobs, and a head red again to a human. A head
+// red jobs, and a head red again to a human. A red head the platform
+// took down — its run cancelled, a runner pod's death naming a platform
+// cause — runs its cancelled jobs again first, with no card. A head
 // pending past the project's stall bound is operational: the stall
-// ladder re-runs its pending runs once, then asks a person on one stall
-// card per repository, the factory's own included. A repository without
+// ladder asks a person on one stall card per repository, the factory's
+// own included. A repository without
 // a workflow degrades to none for itself; a chain block the poller
 // cannot read leaves its repository unrecorded.
 type ChainPoller struct {
@@ -158,6 +161,7 @@ type ChainPoller struct {
 	episodes   map[headKey]chainEpisode     // the head rows watched between polls
 	ends       map[string]map[string]string // repository -> covered card -> the end failure it last logged
 	woken      map[string]bool              // the held cards already woken on a landed companion pin
+	judged     map[string]bool              // repository, run, attempt -> a cancelled run no platform death explains
 
 	pollMu sync.Mutex
 	polled map[string]time.Time // repository -> its last successful tick, read by the poll age gauge
@@ -256,6 +260,7 @@ func (p *ChainPoller) once() {
 		p.pollMu.Unlock()
 		p.ends = map[string]map[string]string{}
 		p.woken = map[string]bool{}
+		p.judged = map[string]bool{}
 	}
 }
 
@@ -985,33 +990,30 @@ func RequiredContextLine(context, state string) string {
 
 // headVerdict is sha's head verdict: the AND of every main run the poll
 // sees on the commit and every required context of the repository. A run
-// concluded failure, or a context concluded failure or error, fails the
-// head; anything else not green — a run still running, a run the chain
-// skipped (the change never ran on the commit), a run cancelled by the
-// next push's superseding run (the common transient: it advances the
-// head), a required context missing from the commit or still pending —
-// holds it pending; only all green is success, where a skipped context
-// counts green as Forgejo ranks it. The record pass never asks it for
-// a run whose tests a newer head skipped (supersededOf): that run's cards
-// take a later run's verdict, so the skipped-counts-green rule serves
-// the commit that is main's head. The cancelled and skipped runs are
-// the stall ladder's, not repair's. findings name each red run
-// and context of a red head, each pending one of a pending head, a
-// pending run with its link; stuck are the runs on the commit a re-run
-// moves: the ones still running or cancelled, a skipped run concluded,
-// and of a red head its failed runs too.
+// that ended without success, concluded failure or cancelled (nothing
+// cancels a main run for a newer one), or a context concluded failure or
+// error fails the head; anything else not green — a run still running, a
+// run the chain skipped (the change never ran on the commit), a required
+// context missing from the commit or still pending — holds it pending; only all green is success, where a
+// skipped context counts green as Forgejo ranks it. The record pass never
+// asks it for a run whose tests a newer head skipped (supersededOf): that
+// run's cards take a later run's verdict, so the skipped-counts-green rule
+// serves the commit that is main's head. findings name each red run and
+// context of a red head, each pending one of a pending head, a pending run
+// with its link; stuck are the runs on the commit still running or ended
+// without success.
 func (p *ChainPoller) headVerdict(ctx context.Context, repo kernel.Repo, cfg policy.ChainConfig, seen []forge.ActionRun, sha string) (verdict string, findings []string, stuck []forge.ActionRun, err error) {
 	var red, pending []string
 	for _, run := range seen {
 		if run.CommitSHA != sha {
 			continue
 		}
-		switch run.Status {
-		case "success":
-		case "failure":
+		switch {
+		case run.Status == "success":
+		case run.Status == "failure", run.Status == "cancelled":
 			red = append(red, fmt.Sprintf("CI run %d %s", run.Index, run.Status))
 			stuck = append(stuck, run)
-		default: // running, skipped, cancelled
+		default: // running, waiting, skipped
 			if run.Status != "skipped" {
 				stuck = append(stuck, run)
 			}
@@ -1072,7 +1074,8 @@ func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string)
 	}
 	for i, f := range findings {
 		var index int64
-		if _, err := fmt.Sscanf(f, "CI run %d failure", &index); err == nil && strings.HasSuffix(f, " failure") {
+		var status string
+		if _, err := fmt.Sscanf(f, "CI run %d %s", &index, &status); err == nil && (f == fmt.Sprintf("CI run %d failure", index) || f == fmt.Sprintf("CI run %d cancelled", index)) {
 			findings[i] = fmt.Sprintf("%s (%s/%s/actions/runs/%d)", f, p.Forgejo.PublicURL, repo, index)
 		}
 		for _, s := range combined.Statuses {
@@ -1132,7 +1135,7 @@ func (p *ChainPoller) watch(ctx context.Context, proj kernel.Project, verdict st
 					e.stalled = true
 					p.stalled(ctx, repository, sha)
 				}
-				p.climb(ctx, proj, sha, stall, e.since, l, findings, stuck)
+				p.climb(ctx, proj, sha, stall, e.since, findings)
 			}
 		}
 		p.episodes[key] = e
@@ -1149,7 +1152,7 @@ func (p *ChainPoller) watch(ctx context.Context, proj kernel.Project, verdict st
 
 // headClock is the time the stall clock of a head pending since since
 // runs from: the newest progress of stuck, its pending runs, when later,
-// a run's start, a job's start or end, an ended run's end. ok is false
+// a run's start, a job's start or end. ok is false
 // while each of stuck waits for a runner (Forgejo's status waiting: no
 // runner took its next job, whose runner pod may wait for a node), which
 // is no stall. A run's jobs are read only once its own start lies past
@@ -1167,8 +1170,6 @@ func (p *ChainPoller) headClock(ctx context.Context, proj kernel.Project, stuck 
 	for _, r := range stuck {
 		switch {
 		case r.Status == "waiting":
-		case r.Finished():
-			later(r.Stopped)
 		default:
 			if later(r.Started); p.now().Sub(since) <= bound {
 				continue
@@ -1184,12 +1185,6 @@ func (p *ChainPoller) headClock(ctx context.Context, proj kernel.Project, stuck 
 		}
 	}
 	return since, true
-}
-
-// endedRuns are the runs of runs that ended, the ones Forgejo runs again: it
-// refuses a run that still runs or waits ("workflow is still running").
-func endedRuns(runs []forge.ActionRun) []forge.ActionRun {
-	return slices.DeleteFunc(slices.Clone(runs), func(r forge.ActionRun) bool { return !r.Finished() })
 }
 
 func (p *ChainPoller) now() time.Time {
@@ -1216,40 +1211,13 @@ func (p *ChainPoller) stalled(ctx context.Context, repository, sha string) {
 	p.raiseChainAlert(ctx, repository, alerts.AlertChainStalled, map[string]any{"sha": sha, "bound": cfg.Chain.Resolved().Stall.String()})
 }
 
-// climb is the stall ladder's next step on proj's head at sha, pending
-// since since past bound. First move, no human: the one re-run of its
-// stuck runs that ended, stamped on the head row once Forgejo answered, so
-// a head gets it once whatever Forgejo answers, unless a run runs again
-// (errRunsAgain), which is no re-run of the factory's. Then the stall card: a
-// bound after the re-run with the head still pending, at once when Forgejo
-// offers no re-run or no ended run holds the head (a run that still runs,
-// which Forgejo does not run again, a skipped run, a required status:
-// never re-run). One stall card stands per repository; a closed one of
-// this commit ("check again") holds the next a bound after its close.
-func (p *ChainPoller) climb(ctx context.Context, proj kernel.Project, sha string, bound time.Duration, since time.Time, l factoryd.ChainLadder, pending []string, stuck []forge.ActionRun) {
+// climb is the stall ladder's step on proj's head at sha, pending since
+// since past bound: the stall card, one per repository, unless one stands;
+// a closed one of this commit ("check again") holds the next a bound after
+// its close. Nothing of a pending head runs again: its runs have not ended,
+// and a run that ended without success makes the head red.
+func (p *ChainPoller) climb(ctx context.Context, proj kernel.Project, sha string, bound time.Duration, since time.Time, pending []string) {
 	repository := proj.Repository
-	atOnce := false
-	if stuck = endedRuns(stuck); l.RerunAt.IsZero() && len(stuck) > 0 {
-		err := p.rerun(ctx, proj, stuck)
-		if errors.Is(err, errRunsAgain) {
-			log.Printf("chain poller: %s: re-run at %s: %v: no re-run counted", repository, sha, err)
-			return
-		}
-		if err := p.Store.MarkChainRerun(ctx, repository, sha); err != nil {
-			log.Printf("chain poller: %s: stamp the re-run of %s: %v", repository, sha, err)
-			return
-		}
-		if !errors.Is(err, forge.ErrNoRerun) {
-			if err != nil {
-				log.Printf("chain poller: %s: re-run at %s: %v: the stall card follows a bound later", repository, sha, err)
-			} else {
-				log.Printf("chain poller: %s: re-ran the pending runs at %s", repository, sha)
-			}
-			return
-		}
-		log.Printf("chain poller: %s: re-run at %s: %v: the stall card at once", repository, sha, err)
-		atOnce = true
-	}
 	card, ok, err := p.Store.ChainCard(ctx, repository, kernel.SourceChainStall)
 	if err != nil {
 		log.Printf("chain poller: %s: read the stall card: %v", repository, err)
@@ -1258,11 +1226,7 @@ func (p *ChainPoller) climb(ctx context.Context, proj kernel.Project, sha string
 	if ok && !kernel.Final(card.Status) {
 		return
 	}
-	last := l.RerunAt
-	if ok && card.SHA == sha && card.FinishedAt != nil && card.FinishedAt.After(last) {
-		last = *card.FinishedAt
-	}
-	if !atOnce && !last.IsZero() && p.now().Sub(last) <= bound {
+	if ok && card.SHA == sha && card.FinishedAt != nil && p.now().Sub(*card.FinishedAt) <= bound {
 		return
 	}
 	p.askStall(ctx, proj, sha, since, pending)
@@ -1270,7 +1234,7 @@ func (p *ChainPoller) climb(ctx context.Context, proj kernel.Project, sha string
 
 // askStall files the stall card of the head at sha in proj's human lane,
 // the card on that commit: what is pending since when, with the run's
-// link, the cards the stall holds, and the three answers.
+// link, the cards the stall holds, and the two answers.
 func (p *ChainPoller) askStall(ctx context.Context, proj kernel.Project, sha string, since time.Time, pending []string) {
 	repository := proj.Repository
 	cards, err := p.Store.ChainHeldIssues(ctx, repository)
@@ -1328,82 +1292,6 @@ func (p *ChainPoller) closeChainCard(ctx context.Context, repository string, car
 	}
 }
 
-// errRunsAgain is Forgejo's refusal of a re-run of a run whose jobs run
-// again since the poll read it ended.
-var errRunsAgain = errors.New("the run runs again")
-
-// rerun re-runs proj's runs through Forgejo's rerun API: ErrNoRerun when
-// Forgejo re-runs none (no rerun API, or an actions token without the
-// right), the other failures joined, a refusal of a run whose jobs then
-// show it runs again among them as errRunsAgain.
-func (p *ChainPoller) rerun(ctx context.Context, proj kernel.Project, runs []forge.ActionRun) error {
-	repo := proj.Repo()
-	token := p.Forgejo.Access(proj).Actions
-	var errs []error
-	for _, run := range runs {
-		err := p.Forgejo.RerunActionRun(ctx, token, repo.Owner, repo.Name, run.ID)
-		if errors.Is(err, forge.ErrNoRerun) {
-			return err
-		}
-		if err != nil {
-			if jobs, jerr := p.Forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, run.ID); jerr == nil && slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return !forge.DoneStatus(j.Status) }) {
-				err = fmt.Errorf("run %d: %w: %v", run.Index, errRunsAgain, err)
-			}
-		}
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
-}
-
-// ErrNothingToRerun refuses a re-run of a head whose pending part is a
-// run that has not ended, a skipped run or a required status alone.
-var ErrNothingToRerun = errors.New("no run of the head can run again: Forgejo runs a run again only once it ended, and a skipped run or a pending required status never runs again")
-
-// RerunStall is the stall card's "re-run again" on the stall of
-// repository's head at sha: its stuck runs re-run now, the head row's
-// re-run stamped anew. ErrStallGone when the head moved on from sha or
-// concluded, ErrNothingToRerun when no run of it that ended is stuck, or
-// one runs again, ErrNoRerun
-// when Forgejo re-runs none: no rerun API, or the project's actions token
-// without the right.
-func (p *ChainPoller) RerunStall(ctx context.Context, repository, sha string) error {
-	proj, ok, err := p.projectOf(ctx, repository)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return fmt.Errorf("no active project serves %s", repository)
-	}
-	seen, err := p.mainRuns(ctx, proj)
-	if err != nil {
-		return err
-	}
-	if len(seen) == 0 {
-		return ErrNothingToRerun
-	}
-	head := seen[len(seen)-1]
-	if head.CommitSHA != sha {
-		return factoryd.ErrStallGone{Head: head.CommitSHA}
-	}
-	_, cfg, _ := p.Policy().ProjectOf(repository)
-	verdict, _, stuck, err := p.headVerdict(ctx, proj.Repo(), cfg.Chain.Resolved(), seen, sha)
-	stuck = endedRuns(stuck)
-	switch {
-	case err != nil:
-		return err
-	case verdict != "pending":
-		return factoryd.ErrStallGone{Head: sha, Verdict: factoryd.VerdictWord(verdict)}
-	case len(stuck) == 0:
-		return ErrNothingToRerun
-	}
-	if err := p.rerun(ctx, proj, stuck); errors.Is(err, errRunsAgain) {
-		return ErrNothingToRerun
-	} else if err != nil {
-		return err
-	}
-	return p.Store.MarkChainRerun(ctx, repository, sha)
-}
-
 // projectOf is repository's active project.
 func (p *ChainPoller) projectOf(ctx context.Context, repository string) (kernel.Project, bool, error) {
 	projects, err := p.Projects.Projects(ctx)
@@ -1422,9 +1310,69 @@ func (p *ChainPoller) projectOf(ctx context.Context, repository string) (kernel.
 // concludes failed; findings name each red run and each red required
 // context, stuck holds the red runs.
 func (p *ChainPoller) repair(ctx context.Context, repository string, run forge.ActionRun, findings []string, stuck []forge.ActionRun) {
+	if p.platformRerun(ctx, repository, stuck) {
+		return
+	}
 	log.Printf("chain poller: %s head %s red: %s", repository, run.CommitSHA, strings.Join(findings, "; "))
 	p.raiseChainAlert(ctx, repository, alerts.AlertChainRed, map[string]any{"sha": run.CommitSHA, "run": run.ID, "findings": findings})
 	p.fileRepair(ctx, repository, run, findings, stuck)
+}
+
+// platformRerun runs the cancelled runs of a red head again that the
+// platform took down (factoryd.RerunPlatformCancelled), with no alert and
+// no card. It answers true while such a re-run stands or the answer is not
+// read yet: one asked now, a cancelled run of stuck whose jobs run again, or
+// a read that failed within factoryd.PlatformReadWait of the run's end. A
+// run it judged on what it read is judged once per attempt: its death
+// records were stored before its cancel.
+func (p *ChainPoller) platformRerun(ctx context.Context, repository string, stuck []forge.ActionRun) bool {
+	proj, ok, err := p.projectOf(ctx, repository)
+	if err != nil {
+		log.Printf("chain poller: %s: read the projects: %v", repository, err)
+		return true
+	}
+	if !ok {
+		return false
+	}
+	repo, token := proj.Repo(), p.Forgejo.Access(proj).Actions
+	for _, r := range stuck {
+		if r.Status != "cancelled" {
+			continue
+		}
+		jobs, err := p.Forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, r.ID)
+		if err != nil {
+			log.Printf("chain poller: %s: read the jobs of run %d: %v", repository, r.Index, err)
+			return true
+		}
+		if slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return !forge.DoneStatus(j.Status) }) {
+			return true
+		}
+		attempt := int64(0)
+		for _, j := range jobs {
+			attempt = max(attempt, j.Attempt)
+		}
+		key := fmt.Sprintf("%s %d %d", repository, r.ID, attempt)
+		if p.judged[key] {
+			continue
+		}
+		again, hold, err := factoryd.RerunPlatformCancelled(ctx, p.Forgejo, p.Store, token, repo, r.ID, jobs, p.now())
+		switch {
+		case hold:
+			log.Printf("chain poller: %s: run %d was cancelled; asking again: %v", repository, r.Index, err)
+			return true
+		case err != nil:
+			log.Printf("chain poller: %s: run %d was cancelled: %v", repository, r.Index, err)
+		case len(again) > 0:
+			log.Printf("chain poller: %s: the platform took run %d down at %s (a runner pod's death names the cause): its cancelled jobs run again", repository, r.Index, r.CommitSHA)
+			return true
+		default:
+			if len(p.judged) >= chainRangesKept {
+				clear(p.judged)
+			}
+			p.judged[key] = true
+		}
+	}
+	return false
 }
 
 // raiseChainAlert files the repository's open alert of kind — one row per
@@ -1620,7 +1568,7 @@ func (p *ChainPoller) RegisterPollAge(meter metric.Meter) error {
 
 // StallQuestion is the stall card's question: what of repository's head
 // at sha has been pending since when, the cards the stall holds, and the
-// three answers.
+// two answers.
 func StallQuestion(repository, sha string, since time.Time, pending []string, cards []int64) cases.HumanQuestion {
 	held := "No merged card waits on the chain."
 	if len(cards) > 0 {
@@ -1635,10 +1583,10 @@ func StallQuestion(repository, sha string, since time.Time, pending []string, ca
 		Ask: b.Title,
 		Why: b.Why,
 		Info: pendingSince +
-			"\n\n" + held + "\n\n“" + cases.LabelOf(cases.AnswerRerunAgain) + "” runs the pending run and keeps this card. “" + cases.LabelOf(cases.AnswerCheckAgain) +
+			"\n\n" + held + "\n\n“" + cases.LabelOf(cases.AnswerCheckAgain) +
 			"” closes it and lets the watch run on. A head still pending a stall bound later asks again. “" + cases.LabelOf(cases.ActClose+"/"+cases.VariantDismiss) +
 			"” resolves the stall alert and asks nothing more until the head changes. A head that concludes, green or red, closes this card by itself.",
-		Choices:  cases.Choices(cases.AnswerRerunAgain, cases.AnswerCheckAgain, cases.ActClose+"/"+cases.VariantDismiss),
+		Choices:  cases.Choices(cases.AnswerCheckAgain, cases.ActClose+"/"+cases.VariantDismiss),
 		Happened: happened,
 		Moments:  said,
 	}

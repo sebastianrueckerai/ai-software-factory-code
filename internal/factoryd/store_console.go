@@ -458,22 +458,22 @@ func (s *consoleStore) ChainFacts(ctx context.Context, repository string, pr int
 	var f ChainFacts
 	var headRun sql.NullInt64
 	var headStatus sql.NullString
-	var headAt, rerunAt, greenAt sql.NullTime
+	var headAt, greenAt sql.NullTime
 	var dismissed sql.NullBool
 	err := s.db.QueryRowContext(ctx, `SELECT c.run_index, c.status, c.updated_at,
-			h.run_index, h.status, h.updated_at, h.rerun_at, h.dismissed_at,
+			h.run_index, h.status, h.updated_at, h.dismissed_at,
 			COALESCE((SELECT max(g.run_index) FROM chain_runs g WHERE g.repository = $1 AND g.status = 'success'), 0),
 			(SELECT g.updated_at FROM chain_runs g WHERE g.repository = $1 AND g.status = 'success' ORDER BY g.run_id DESC, g.pr_number LIMIT 1)
 		FROM chain_runs c LEFT JOIN chain_runs h ON h.repository = c.repository AND h.pr_number = 0
 		WHERE c.repository = $1 AND c.pr_number = $2`, repository, pr).
-		Scan(&f.CarryRun, &f.CarryStatus, &f.CarryAt, &headRun, &headStatus, &headAt, &rerunAt, &dismissed, &f.GreenRun, &greenAt)
+		Scan(&f.CarryRun, &f.CarryStatus, &f.CarryAt, &headRun, &headStatus, &headAt, &dismissed, &f.GreenRun, &greenAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ChainFacts{}, nil
 	}
 	if err != nil {
 		return ChainFacts{}, err
 	}
-	f.HeadRun, f.HeadStatus, f.HeadAt, f.RerunAt, f.GreenAt = headRun.Int64, headStatus.String, headAt.Time, rerunAt.Time, greenAt.Time
+	f.HeadRun, f.HeadStatus, f.HeadAt, f.GreenAt = headRun.Int64, headStatus.String, headAt.Time, greenAt.Time
 	for _, actor := range []struct {
 		source string
 		into   **kernel.Task
@@ -691,7 +691,6 @@ type ChainFacts struct {
 	HeadRun       int64
 	HeadStatus    string
 	HeadAt        time.Time
-	RerunAt       time.Time
 	Dismissed     bool
 	GreenRun      int64
 	GreenAt       time.Time

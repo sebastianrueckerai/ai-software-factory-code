@@ -336,12 +336,10 @@ type Config struct {
 	// that failed (factoryd's Intake.RecordCloseAnswer and DropCloseAnswer).
 	RecordCloseAnswer func(ctx context.Context, taskID, by, note string) (int64, error)
 	DropCloseAnswer   func(ctx context.Context, id int64) error
-	// RerunStall and DismissStall are a chain stall card's answers on its
-	// commit sha (factoryd's ChainPoller.RerunStall,
-	// PGStore.DismissChainStall): the stuck runs of the head re-run now,
-	// or the stall dismissed for by until the head changes; a head that
-	// moved on from sha or concluded refuses (factoryd.ErrStallGone).
-	RerunStall   func(ctx context.Context, repository, sha string) error
+	// DismissStall is a chain stall card's answer on its commit sha
+	// (PGStore.DismissChainStall): the stall dismissed for by until the head
+	// changes; a head that moved on from sha or concluded refuses
+	// (factoryd.ErrStallGone).
 	DismissStall func(ctx context.Context, repository, sha, by string) error
 	// RetryRoll is the failed-roll card's retry (roll.RetryRoll): the
 	// failed roll requests of the card's repository go and the card's issue
@@ -831,8 +829,6 @@ func New(cfg Config) (*Console, error) {
 		return nil, errors.New("console: no RecordCloseAnswer")
 	case cfg.DropCloseAnswer == nil:
 		return nil, errors.New("console: no DropCloseAnswer")
-	case cfg.RerunStall == nil:
-		return nil, errors.New("console: no RerunStall")
 	case cfg.DismissStall == nil:
 		return nil, errors.New("console: no DismissStall")
 	case cfg.RetryRoll == nil:

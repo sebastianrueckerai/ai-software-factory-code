@@ -130,11 +130,6 @@ func (r *verdictRig) run(repository, sha, status string, jobs ...forgetest.Job) 
 	return r.forge.AddRun(repository, forgetest.Run{CommitSHA: sha, PrettyRef: "main", Event: "push", Status: status}, jobs...)
 }
 
-// setRun changes a run's status as Forgejo would.
-func (r *verdictRig) setRun(run *forgetest.Run, status string) {
-	r.forge.Edit(func() { run.Status = status })
-}
-
 // status reports context on sha of repository through the client, as a
 // deployer does.
 func (r *verdictRig) status(repository, sha, context, state, description string) {

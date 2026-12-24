@@ -188,7 +188,7 @@ func (r *ciRig) start() {
 	var err error
 	if !r.noMachines {
 		nodeIPs := []string{ciNodeIP}
-		r.collector = &cloudres.Collector{Project: "ci", Registry: r.reg, Provider: r.hc, OwnerDone: chain.CIOwnerDone(r.kube), NodeIPs: nodeIPs, ReleaseAttempts: 1}
+		r.collector = &cloudres.Collector{Project: "ci", Registry: r.reg, Provider: r.hc, OwnerDone: chain.CIOwnerDone(r.kube), DeleteOff: true, NodeIPs: nodeIPs, ReleaseAttempts: 1}
 		r.builds, err = chain.NewBuildVMs(chain.BuildVMConfig{Max: r.vmMax, AllowedSources: nodeIPs, Lease: 75 * time.Minute, Metrics: r.metrics},
 			r.hc, r.reg, r.collector)
 		if err != nil {

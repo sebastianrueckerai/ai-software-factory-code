@@ -177,11 +177,10 @@ func ChoiceKey(s string) string {
 	return strings.ToLower(strings.TrimRight(strings.TrimSpace(s), ".!?,;: \t"))
 }
 
-// The stall card's answers: re-run again re-runs the head's stuck runs
-// and keeps the card, check again closes it and lets the watch run on,
-// dismiss resolves the stall alert and closes it until the head changes.
+// The stall card's answers: check again closes it and lets the watch run
+// on, dismiss resolves the stall alert and closes it until the head
+// changes.
 const (
-	AnswerRerunAgain = "rerun_again"
 	AnswerCheckAgain = "check_again"
 	AnswerDismiss    = "dismiss"
 )

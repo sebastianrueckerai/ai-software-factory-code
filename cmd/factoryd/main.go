@@ -276,10 +276,9 @@ func main() {
 	const ciJobTimeout = 60 * time.Minute
 	// the base says whether it has build machines: on a base without them
 	// a build job's runner gets no buildkitd and pr.yml builds nothing, and
-	// no collector or shutdown sweep reads the CI project
+	// no collector reads the CI project
 	var buildVMs *chain.BuildVMs
 	var ciCollector *cloudres.Collector
-	var ciSweep ciSweeper
 	switch machines := mustEnv("CI_BUILD_MACHINES"); machines {
 	case "hetzner", "local":
 		provider, sources, cfg := buildMachines(machines, hetznerCI, secrets)
@@ -289,14 +288,13 @@ func main() {
 			log.Fatalf("build vm sources: %v", err)
 		}
 		ciCollector = &cloudres.Collector{Project: "ci", Registry: cloudRegistry, Provider: provider,
-			OwnerDone: chain.CIOwnerDone(kubeClient), NodeIPs: nodeIPs, ReleaseAttempts: 1}
+			OwnerDone: chain.CIOwnerDone(kubeClient), DeleteOff: true, NodeIPs: nodeIPs, ReleaseAttempts: 1}
 		cfg.AllowedSources, cfg.Lease, cfg.Metrics = nodeIPs, ciJobTimeout+15*time.Minute, meters
 		buildVMs, err = chain.NewBuildVMs(cfg, provider, cloudRegistry, ciCollector)
 		if err != nil {
 			log.Fatalf("build vms: %v", err)
 		}
 		ciCollector.Deleted = buildVMs.Deleted
-		ciSweep = provider
 	case "none":
 		log.Printf("ci: this base has no build machines: a pull request's image-build builds nothing, main's image jobs build every image")
 	default:
@@ -861,7 +859,6 @@ func main() {
 		// may add a collaborator where the approver's own token may not
 		AddCollaborator:    forgejo.AddProjectCollaborator,
 		SetIssueDependency: forgejo.SetIssueDependency,
-		RerunStall:         chainPoller.RerunStall,
 		DismissStall:       store.DismissChainStall,
 		HoldCard:           runner.HoldCard,
 		ReleaseCardHold:    runner.ReleaseCardHold,
@@ -949,7 +946,7 @@ func main() {
 	})
 	begin.Open()
 	log.Printf("factoryd %s holds the work lock and started its work", version)
-	runShutdown(ciRunCtx, ciRunCancel, spawnerDone, taskWorker, ciSweep, runner, lock, consoleServer, server)
+	runShutdown(ciRunCtx, ciRunCancel, spawnerDone, taskWorker, runner, lock, consoleServer, server)
 }
 
 // workerStopper is the temporal worker's shutdown slice: what runShutdown
@@ -992,43 +989,30 @@ func buildMachines(machines string, hetznerCI *hcloud.Client, secrets map[string
 		chain.BuildVMConfig{Max: 1, ServerType: "local", Locations: []string{"local"}}
 }
 
-// ciSweeper is the CI sweep's provider slice; chain.CISweepProvider,
-// which hcloud.Client satisfies. It is nil on a base without build machines.
-type ciSweeper = chain.CISweepProvider
-
 // errShutdown is the CI spawner context's cancel cause: the process shuts
 // down.
 var errShutdown = errors.New("factoryd is shutting down")
 
 // runShutdown waits for the process context to end (SIGTERM) and shuts
-// the process down in this order (roadmap 189, Stage 18 item 3.15): first
-// the CI spawner's own cancellable context is cancelled, and the shutdown
-// waits on spawnerDone until the spawner's loop has returned, so no new
-// build machine can be created and none is deleted while a job still
-// owns it; then the temporal worker stops gracefully (a running session
-// pushes its work in progress and Temporal retries it on the next
-// factoryd from its heartbeat); then the CI sweep deletes every machine
-// labelled factory=ci left in the CI project, with a fresh 30-second
-// context; then the rung 1 conversations end, so none writes once the
-// next factoryd runs their steps again; then the work lock goes to the
-// next factoryd, whose pod waits for it, before the servers close and the
-// process exits, so the backups and the zero check find no CI machine.
+// the process down in this order: first the CI spawner's own cancellable
+// context is cancelled, and the shutdown waits on spawnerDone until the
+// spawner's loop has returned, so no provision or teardown of a build
+// machine stops halfway; then the temporal worker stops gracefully (a
+// running session pushes its work in progress and Temporal retries it on
+// the next factoryd from its heartbeat); then the rung 1 conversations end,
+// so none writes once the next factoryd runs their steps again; then the
+// work lock goes to the next factoryd, whose pod waits for it, before the
+// servers close and the process exits. A build machine outlives the stop:
+// its job's runner pod runs on, and the next factoryd's collector ends the
+// machine once the job is done, its lease ends, or the registry knows it
+// not.
 func runShutdown(ciRunCtx context.Context, ciRunCancel context.CancelCauseFunc, spawnerDone <-chan struct{},
-	taskWorker workerStopper, ciProvider ciSweeper, rungs rungStopper, lock workReleaser, consoleServer *http.Server, server *http.Server) {
+	taskWorker workerStopper, rungs rungStopper, lock workReleaser, consoleServer *http.Server, server *http.Server) {
 	<-ciRunCtx.Done()
 	log.Printf("factoryd: shutting down, stopping the ci spawner")
 	ciRunCancel(errShutdown)
 	<-spawnerDone
 	taskWorker.Stop()
-	if ciProvider != nil {
-		sweepCtx, sweepCancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer sweepCancel()
-		if err := chain.SweepCIMachines(sweepCtx, ciProvider); err != nil {
-			log.Printf("factoryd: the ci sweep: %v", err)
-		} else {
-			log.Printf("factoryd: the ci sweep found no machine left")
-		}
-	}
 	rungs.StopRungs(rungStopWait)
 	if err := lock.Release(); err != nil {
 		log.Printf("factoryd: the work lock: %v; the next factoryd takes it when this connection ends", err)
