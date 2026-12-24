@@ -377,9 +377,10 @@ const MaxJudgedAccount = 8 << 10
 // proposal does, so the criteria gate neither runs its test nor waits for
 // it, and the plan keeps its other promises. A row dropped already is left
 // as it is, so a second press changes nothing, and so is one a criteria
-// gate found met, which the result names by its claim. The paths of the
-// dropped rows whose tests the gate opened are in the result's args: the
-// card's branch holds those files, and its next session deletes them.
+// gate found met, which the result names by its claim. A dropped row
+// whose test the gate opened is on the card's branch, and the card's next
+// session reads in its brief that it deletes it (droppedOpened), as after
+// a human's drop on the plan's card.
 func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFacts, in ActInput) ([]cases.CaseAction, error) {
 	reason := judgmentDropReason
 	if kernel.IsPlanCard(t) {
@@ -396,16 +397,15 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 	if err != nil {
 		return nil, err
 	}
-	claims, opened := map[int]string{}, map[int]string{}
+	claims, opened := map[int]string{}, map[int]bool{}
 	for _, pp := range rows {
 		if pp.Origin == gateresults.ProofOriginHoldout {
 			claims[pp.Idx] = fmt.Sprintf("%q", textutil.Truncate(pp.Claim, maxHoldoutClaimEcho))
-			if pp.State == gateresults.ProofOpened {
-				opened[pp.Idx] = pp.Path
-			}
+			opened[pp.Idx] = pp.State == gateresults.ProofOpened
 		}
 	}
-	var dropped, met, paths []string
+	var dropped, met []string
+	tests := 0
 	for _, idx := range f.Holdouts {
 		did, err := r.store.DropPlanProof(ctx, t.ID, idx, reason)
 		switch {
@@ -422,8 +422,8 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 			continue
 		}
 		dropped = append(dropped, holdoutEntry(idx))
-		if path, ok := opened[idx]; ok {
-			paths = append(paths, path)
+		if opened[idx] {
+			tests++
 		}
 		r.timeline.RecordEvent(ctx, t.ID, kernel.EventHoldoutDecided,
 			map[string]any{"index": idx, "verb": "drop", "by": in.By, "reason": reason})
@@ -440,23 +440,13 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 	case len(dropped) == 0:
 		return []cases.CaseAction{{Action: cases.ActDropPromise, Result: strings.TrimSpace(stays)}}, nil
 	}
-	args := map[string]any{"holdouts": dropped}
 	deletes := ""
-	if len(paths) > 0 {
-		args["paths"] = paths
-		deletes = fmt.Sprintf(" The card's next session deletes %s from its branch.", map[bool]string{true: "its test", false: "their tests"}[len(paths) == 1])
+	if tests > 0 {
+		deletes = fmt.Sprintf(" The card's next session deletes %s from its branch.", map[bool]string{true: "its test", false: "their tests"}[tests == 1])
 	}
-	return []cases.CaseAction{{Action: cases.ActDropPromise, Args: args,
+	return []cases.CaseAction{{Action: cases.ActDropPromise, Args: map[string]any{"holdouts": dropped},
 		Result: fmt.Sprintf("Took %s off plan %s: no test of %s runs at the gate.%s%s",
 			textutil.Plural(len(dropped), "extra promise", "extra promises"), cases.ShownName(t), one[len(dropped) == 1], deletes, stays)}}, nil
-}
-
-// droppedTestsLine is what the session after a drop_promise on its
-// card's ask reads first: the dropped promises' tests its branch holds at
-// paths, which the checks still run, go.
-func droppedTestsLine(paths []string) string {
-	return fmt.Sprintf("The extra promises of these tests are off the plan, and the criteria gate no longer runs them, but the checks run every test of the branch: delete %s, and change nothing else for them: %s.",
-		map[bool]string{true: "this file", false: "these files"}[len(paths) == 1], strings.Join(paths, ", "))
 }
 
 // judgmentDropReason is the reason a drop of the judgment's ask records,

@@ -11,7 +11,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -263,6 +265,12 @@ func TestBriefAndRecordsWriteOnlyInsideTheWorkspace(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "kept_test.go"), []byte("the clone's\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(repo, "dropped_test.go"), []byte("a dropped promise's\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "other_test.go"), []byte("another plan's test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(outside, filepath.Join(repo, "out")); err != nil {
 		t.Fatal(err)
 	}
@@ -275,10 +283,11 @@ func TestBriefAndRecordsWriteOnlyInsideTheWorkspace(t *testing.T) {
 		return rec.Code
 	}
 	for name, push := range map[string]harness.BriefPush{
-		"a proof out of the tree":      {Proofs: []harness.ProofFile{{Path: "a/new_test.go", Content: "x"}, {Path: "../escape_test.go", Content: "x"}}},
-		"a prior session with a slash": {Prior: &harness.PriorState{Session: "../s"}, Files: []harness.RecordFile{{Name: "r.md", Text: "x"}}},
-		"a report name with dot dot":   {Prior: &harness.PriorState{Session: "s1"}, Files: []harness.RecordFile{{Name: "..", Text: "x"}}},
-		"report files without a prior": {Files: []harness.RecordFile{{Name: "r.md", Text: "x"}}},
+		"a proof out of the tree":        {Proofs: []harness.ProofFile{{Path: "a/new_test.go", Content: "x"}, {Path: "../escape_test.go", Content: "x"}}},
+		"a dropped test out of the tree": {Proofs: []harness.ProofFile{{Path: "a/new_test.go", Content: "x"}}, Dropped: []harness.ProofFile{{Path: "../escape_test.go", Content: "x"}}},
+		"a prior session with a slash":   {Prior: &harness.PriorState{Session: "../s"}, Files: []harness.RecordFile{{Name: "r.md", Text: "x"}}},
+		"a report name with dot dot":     {Prior: &harness.PriorState{Session: "s1"}, Files: []harness.RecordFile{{Name: "..", Text: "x"}}},
+		"report files without a prior":   {Files: []harness.RecordFile{{Name: "r.md", Text: "x"}}},
 	} {
 		ck := newCheckinServe(ws, nolog)
 		if code := post(checkinHandler(t, ck), "/brief", push); code < 400 {
@@ -304,6 +313,8 @@ func TestBriefAndRecordsWriteOnlyInsideTheWorkspace(t *testing.T) {
 		Prior:    &harness.PriorState{Session: "s1"},
 		Files:    []harness.RecordFile{{Name: "report.md", Text: "the last run"}},
 		Proofs:   []harness.ProofFile{{Path: "a/new_test.go", Content: "package a\n"}, {Path: "kept_test.go", Content: "factoryd's\n"}},
+		Dropped: []harness.ProofFile{{Path: "dropped_test.go", Content: "a dropped promise's\n"}, {Path: "gone_test.go", Content: "x"},
+			{Path: "other_test.go", Content: "a dropped promise's\n"}},
 	}); code != http.StatusNoContent {
 		t.Fatalf("a fit push answered %d, want 204", code)
 	}
@@ -311,17 +322,22 @@ func TestBriefAndRecordsWriteOnlyInsideTheWorkspace(t *testing.T) {
 		t.Fatalf("a fit record answered %d, want 204", code)
 	}
 	got := <-ck.handover
-	if got.Prior.Dir != filepath.Join(ws, ".factory", "prior", "s1") || !slices.Equal(got.Prior.Reports, []string{"report.md"}) || !slices.Equal(got.InClone, []string{"a/new_test.go", "kept_test.go"}) {
-		t.Fatalf("brief prior %+v, in clone %q", got.Prior, got.InClone)
+	if got.Prior.Dir != filepath.Join(ws, ".factory", "prior", "s1") || !slices.Equal(got.Prior.Reports, []string{"report.md"}) || !slices.Equal(got.InClone, []string{"a/new_test.go", "kept_test.go"}) ||
+		!slices.Equal(got.Removed, []string{"dropped_test.go"}) {
+		t.Fatalf("brief prior %+v, in clone %q, removed %q", got.Prior, got.InClone, got.Removed)
 	}
 	for path, want := range map[string]string{
 		filepath.Join(repo, "a", "new_test.go"):                   "package a\n",
 		filepath.Join(repo, "kept_test.go"):                       "the clone's\n",
+		filepath.Join(repo, "other_test.go"):                      "another plan's test\n",
 		filepath.Join(ws, ".factory", "prior", "s1", "report.md"): "the last run",
 		filepath.Join(ws, ".factory", "sessions", "s0.jsonl"):     "{}\n",
 	} {
 		if b, err := os.ReadFile(path); err != nil || string(b) != want {
 			t.Errorf("%s = %q, %v; want %q", path, b, err, want)
 		}
+	}
+	if _, err := os.Lstat(filepath.Join(repo, "dropped_test.go")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the dropped test is still in the clone: %v", err)
 	}
 }

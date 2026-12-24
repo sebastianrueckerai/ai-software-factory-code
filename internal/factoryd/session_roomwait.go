@@ -285,13 +285,17 @@ func (r *session) leaveRoomWait(ctx context.Context, t kernel.Task, since time.T
 // AwaitRoom is the workflow's step before a session activity: it waits
 // until a node has room for the card's next session pod and the card is
 // first in line, then holds that room for the activity (takeRoom). The wait
-// runs in no session, so no clock of the card runs in it. With no node
-// bound (Placer nil) it waits for nothing.
-func (r *session) AwaitRoom(ctx context.Context, taskID string) error {
+// runs in no session, so no clock of the card runs in it. With a place in
+// line, line, the step of a gate whose runner pod found no room (gateRoom),
+// it waits for a runner pod's room as a gate's pod waits, the card in
+// review with the wait on its row, in line from line, which the gate keeps
+// across its runs, and holds the room for the gate's next activity. With
+// no node bound (Placer nil) it waits for nothing.
+func (r *session) AwaitRoom(ctx context.Context, taskID string, line time.Time) error {
 	if r.Placer == nil {
 		return nil
 	}
-	t, _, err := r.Task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
@@ -307,7 +311,12 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string) error {
 			}
 		}
 	}()
-	node, release, err := r.waitRoom(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+"room-"+t.ID, r.TrackNeed(t.Track), "waits for room", activity.GetWorkerStopChannel(ctx), true, time.Time{})
+	pod, need, what := gateway.SessionPod+"room-"+t.ID, r.TrackNeed(t.Track), "waits for room"
+	runner := !line.IsZero()
+	if runner {
+		pod, need, what = runnerPodPrefix+"room-"+t.ID, PodNeedOf(r.runnerPodSpec(t, repo, "", "", "", nil)), "the gate's runner pod waits for room"
+	}
+	node, release, err := r.waitRoom(ctx, t, r.agentNamespace(t.ID)+"/"+pod, need, what, activity.GetWorkerStopChannel(ctx), !runner, line)
 	if err != nil {
 		return err
 	}
@@ -346,10 +355,18 @@ func (r *session) roomFor(ctx context.Context, t kernel.Task, pod string, need k
 	if ctx.Value(roomWaitedKey{}) == nil {
 		return r.waitRoom(ctx, t, pod, need, what, workerStop, true, time.Time{})
 	}
+	return r.heldRoom(ctx, t, pod, need, time.Now())
+}
+
+// heldRoom is the room for pod of card t, which requests need, in an
+// activity the workflow runs after its wait step: the room the step held,
+// else room taken at once from the place in line since, else
+// sessionfacts.ErrRoomLost.
+func (r *session) heldRoom(ctx context.Context, t kernel.Task, pod string, need kube.PodNeed, since time.Time) (node string, release func(), err error) {
 	if node, release := r.rooms.claim(t.ID); release != nil {
 		return node, release, nil
 	}
-	w := r.rooms.enter(t.ID, pod, need, time.Now())
+	w := r.rooms.enter(t.ID, pod, need, since)
 	defer r.rooms.leave(w)
 	node, release, why := r.rooms.try(ctx, w, r.Placer)
 	if release == nil {

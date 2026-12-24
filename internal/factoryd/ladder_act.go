@@ -347,14 +347,6 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		if out.Did, err = r.actOutside(ctx, t, f, in); err != nil {
 			return out, err
 		}
-		if res.Action == cases.ActDropPromise {
-			if paths, _ := out.Did[0].Args["paths"].([]string); len(paths) > 0 {
-				line := droppedTestsLine(paths)
-				in.Res.Note = strings.TrimSpace(line + "\n\n" + in.Res.Note)
-				added = strings.TrimSpace(added + "\n\n" + line)
-				res = in.Res
-			}
-		}
 		if res.Action == cases.ActSalvage {
 			// the card ended: its run hears nothing, and the case names the successor
 			t.Status = "closed"

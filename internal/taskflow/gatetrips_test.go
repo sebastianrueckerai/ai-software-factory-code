@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/mock"
+	"go.temporal.io/sdk/temporal"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -73,5 +75,29 @@ func TestAnEscalatedOrUnansweredGateAsksAHuman(t *testing.T) {
 				t.Fatalf("asks = %q, want one holding %q", h.asks, c.want)
 			}
 		})
+	}
+}
+
+// A criteria gate whose runner pod finds no room ends its activity at
+// once; the workflow waits for a runner pod's room in the step of its own
+// and runs the gate again on that room, and the card merges: two gate runs
+// and one wait for a runner pod's room beside the one for the session's
+// pod, all three at one place in line, the time of the gate's first run.
+func TestAGateWhosePodFindsNoRoomWaitsForItOutsideItsActivity(t *testing.T) {
+	var lines []time.Time
+	h := newRig(t, func(h *rig) { h.state = activityio.RunState{Source: kernel.SourcePlan} })
+	h.env.OnActivity(stepnames.ActivityGateCriteria, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+		func(_ context.Context, _ string, _ int64, _, _ string, line time.Time) (gateresults.CriteriaResult, error) {
+			if lines = append(lines, line); len(lines) == 1 {
+				return gateresults.CriteriaResult{}, temporal.NewNonRetryableApplicationError("waits for a node: no node has 4Gi of memory free", sessionfacts.ErrRoomLost, nil)
+			}
+			return gateresults.CriteriaResult{}, nil
+		})
+	h.signalAfter(time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done", final)
+	}
+	if len(lines) != 2 || lines[0].IsZero() || !lines[1].Equal(lines[0]) || len(h.gateRooms) != 1 || !h.gateRooms[0].Equal(lines[0]) || h.rooms != 1 {
+		t.Fatalf("gate runs in line from %v, runner waits from %v, session waits %d; want two runs and one wait from one time and one session wait", lines, h.gateRooms, h.rooms)
 	}
 }

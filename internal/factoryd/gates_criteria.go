@@ -557,6 +557,44 @@ func (r *gates) openedProofs(ctx context.Context, t kernel.Task, p plans.Plan) (
 	return slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool { return pp.State != gateresults.ProofOpened }), err
 }
 
+// droppedOpened are the tests, with their code, of p's extra promises dropped
+// after t's criteria gate opened them (a proof_opened event of t names
+// each by its id and its path), whoever dropped them: t's branch may hold
+// those files, which the checks still run, and t's next session has the
+// worker remove them. A path a row that is not dropped still holds is no
+// dropped test. nil when t is neither p's integration card nor a delta
+// card.
+func (r *gates) droppedOpened(ctx context.Context, t kernel.Task, p plans.Plan) ([]harness.ProofFile, error) {
+	if !kernel.IsPlanCard(t) || !CriteriaCard(p, t.PlanKey) {
+		return nil, nil
+	}
+	rows, err := r.store.PlanProofs(ctx, t.Parent)
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for _, pp := range rows {
+		if pp.State != gateresults.ProofDropped {
+			held[pp.Path] = true
+		}
+	}
+	var dropped []harness.ProofFile
+	for _, pp := range rows {
+		if pp.Origin != gateresults.ProofOriginHoldout || pp.State != gateresults.ProofDropped || pp.Path == "" || held[pp.Path] {
+			continue
+		}
+		opened, err := r.timeline.hasEvent(ctx, t.ID, kernel.EventProofOpened, map[string]string{"criterion": cmp.Or(pp.Criterion, pp.ID), "path": pp.Path})
+		if err != nil {
+			return nil, err
+		}
+		if opened {
+			dropped = append(dropped, harness.ProofFile{Path: pp.Path, Content: pp.Code})
+			held[pp.Path] = true
+		}
+	}
+	return dropped, nil
+}
+
 // proofAtHead reads path at commit: present false when the path holds no
 // file.
 func (r *gates) proofAtHead(ctx context.Context, repo kernel.Repo, commit, path string) (content []byte, present bool, err error) {
@@ -591,8 +629,11 @@ func (r *gates) proofAtHead(ctx context.Context, repo kernel.Repo, commit, path 
 // and each judgement criterion's is judged (judgeArtifacts) before the
 // comment on the pull request, which main's head has none of; the stand
 // is read from that card's rows after them. The
-// namespace and the token go when it ends, however it ends.
-func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commit, checked string) (gateresults.CriteriaResult, error) {
+// namespace and the token go when it ends, however it ends. With a place in
+// line, line, its runner pod takes room as gateRoom says.
+func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commit, checked string, line time.Time) (gateresults.CriteriaResult, error) {
+	ctx, unclaim := r.gateRoomWaited(ctx, taskID, line)
+	defer unclaim()
 	// the namespace wait, the image pull and the tests take minutes
 	defer beatUntilDone(ctx, "criteria")()
 	t, repo, err := r.Task(ctx, taskID)
@@ -943,7 +984,11 @@ func (r *gates) openProof(ctx context.Context, t kernel.Task, head string, o ope
 		detail["holdout"] = pp.Claim + ": " + pp.Inputs + ": " + pp.Expected
 	}
 	for _, task := range []string{t.ID, t.Parent} {
-		if !r.timeline.hasEvent(ctx, task, kernel.EventProofOpened, map[string]string{"criterion": id, "head": head}) {
+		seen, err := r.timeline.hasEvent(ctx, task, kernel.EventProofOpened, map[string]string{"criterion": id, "head": head})
+		if err != nil {
+			return err
+		}
+		if !seen {
 			r.timeline.RecordEvent(ctx, task, kernel.EventProofOpened, detail)
 		}
 	}

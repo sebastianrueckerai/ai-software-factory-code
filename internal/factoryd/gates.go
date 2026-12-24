@@ -521,8 +521,11 @@ const notARepositoryRule = "exit 128 with \"not a git repository\" is the sandbo
 // request head in a fresh sandbox with no agent: the worker image in its
 // repro mode fetches the head with a read token on the task's repository
 // and runs the command under the agents' egress policy. No command: not
-// run. The namespace and the token go when it ends, however it ends.
-func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, commit string) (gateresults.ReproResult, error) {
+// run. The namespace and the token go when it ends, however it ends. With
+// a place in line, line, its runner pods take room as gateRoom says.
+func (r *gates) GateReproduction(ctx context.Context, taskID string, pr int64, commit string, line time.Time) (gateresults.ReproResult, error) {
+	ctx, unclaim := r.gateRoomWaited(ctx, taskID, line)
+	defer unclaim()
 	// the namespace wait, the image pull and the command take minutes
 	defer beatUntilDone(ctx, "reproduction")()
 	t, repo, err := r.Task(ctx, taskID)
@@ -959,7 +962,10 @@ func (e *podRefused) Unwrap() error { return e.error }
 // and pinned to the node the placer picks. Its place in the line is the
 // time its activity was first scheduled, so a retry keeps it, and the
 // start's bound counts from the room taken: a wait in line is no failed
-// start. The gate's bound (GateWatch) counts from the pod's start: its
+// start. In a gate activity whose workflow waits for room in a step of its
+// own (gateRoomWaited) the pod takes room at once or ends the activity
+// (gateRoom). The promise of the room ends once the pod started, as the
+// node read holds it then. The gate's bound (GateWatch) counts from the pod's start: its
 // clock stops while the pod waits for a node and for its start, and
 // the card shows the wait for a node as a session's wait shows it. A pod the cluster does
 // not create is a *podRefused. A pod whose log ended before its report has
@@ -971,13 +977,21 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 	need := PodNeedOf(spec)
 	starts := holdGateClock(ctx)
 	defer starts()
+	turn, _ := ctx.Value(gateTurnKey{}).(*gateTurn)
+	release := func() {}
 	if node == "" && r.Placer != nil {
 		var stop <-chan struct{}
 		from := time.Now()
 		if activity.IsActivity(ctx) {
 			stop, from = activity.GetWorkerStopChannel(ctx), activity.GetInfo(ctx).ScheduledTime
 		}
-		at, release, err := r.waitRoom(ctx, t, ns+"/"+podName, need, "runner pod "+podName, stop, false, from)
+		var at string
+		var err error
+		if turn != nil {
+			at, release, err = r.gateRoom(ctx, t, ns, podName, need, turn)
+		} else {
+			at, release, err = r.waitRoom(ctx, t, ns+"/"+podName, need, "runner pod "+podName, stop, false, from)
+		}
 		if err != nil {
 			return err
 		}
@@ -1005,8 +1019,13 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 	if err != nil {
 		return err
 	}
+	// the node read holds the pod now: the promise would count it twice
+	release()
 	starts()
 	ran = true
+	if turn != nil {
+		turn.prev = podName
+	}
 	err = read(ns, podName)
 	if !errors.Is(err, errLogEnded) || ctx.Err() != nil {
 		return err
@@ -1026,6 +1045,98 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 		return &platformEnd{error: err, cause: death.Short()}
 	}
 	return err
+}
+
+// gateTurn is a gate activity's turn at the nodes (gateRoomWaited): line
+// is its place in line, the time of the gate's first run; held the release
+// of the room the workflow's wait step held, nil once a pod took it; took
+// says one of its runner pods took room; prev is the activity's pod that
+// ran last, which leaves the node before the next pod takes room.
+type gateTurn struct {
+	line time.Time
+	held func()
+	took bool
+	prev string
+}
+
+type gateTurnKey struct{}
+
+// gateRoomWaited is ctx of a gate activity of card taskID that holds its
+// place in line for a node, line; zero for a run from before, whose pods
+// wait for room inside the activity. Its runner pods take room as gateRoom
+// says, and one the scheduler refuses room on its node ends the activity
+// with sessionfacts.ErrRoomLost (roomRefused). The room the workflow's
+// wait step held is claimed at once, so its hold does not run out while the
+// sandbox is set up; done ends its promise when no pod took it.
+func (r *gates) gateRoomWaited(ctx context.Context, taskID string, line time.Time) (context.Context, func()) {
+	if line.IsZero() {
+		return ctx, func() {}
+	}
+	turn := &gateTurn{line: line}
+	_, turn.held = r.rooms.claim(taskID)
+	return context.WithValue(context.WithValue(ctx, roomWaitedKey{}, true), gateTurnKey{}, turn), func() {
+		if turn.held != nil {
+			turn.held()
+		}
+	}
+}
+
+// gateRoom is the room for runner pod (ns/pod) of card t's gate, which
+// requests need, taken at once (heldRoom). The first pod takes it under the
+// key the wait step took it under, so the step's promise, while it counts,
+// is the pod's ahead of the line, and else from the gate's place in line;
+// a later pod waits until the activity's pod before it has left the node
+// read, which counts every pod not ended, and takes room ahead of the whole
+// line, since the gate's turn came. With none the activity ends with
+// sessionfacts.ErrRoomLost before its run: the workflow waits for room in
+// its step, so no wait for a node runs in the gate's activity.
+func (r *gates) gateRoom(ctx context.Context, t kernel.Task, ns, pod string, need kube.PodNeed, turn *gateTurn) (string, func(), error) {
+	if turn.prev != "" {
+		if err := r.podGone(ctx, ns, turn.prev); err != nil {
+			return "", nil, err
+		}
+		turn.prev = ""
+	}
+	key, since := ns+"/"+pod, time.Time{}
+	if !turn.took {
+		key, since = ns+"/"+runnerPodPrefix+"room-"+t.ID, turn.line
+	}
+	node, release, err := r.heldRoom(ctx, t, key, need, since)
+	if err == nil {
+		turn.took, turn.held = true, nil
+	}
+	return node, release, err
+}
+
+// podLeaveWait is how long a runner pod may take to leave the cluster once
+// deleted: its termination grace (sandboxPodSpec) and a minute.
+const podLeaveWait = workerTerminationGrace + time.Minute
+
+// podGone deletes pod ns/name and waits until the cluster no longer holds
+// it. A pod still there after podLeaveWait, stuck terminating, ends the
+// activity with sessionfacts.ErrRoomLost: the workflow waits outside it
+// until the node read no longer counts the pod.
+func (r *gates) podGone(ctx context.Context, ns, name string) error {
+	if err := r.kube.DeletePod(ctx, ns, name); err != nil && !errors.Is(err, kernel.ErrNotFound) {
+		return err
+	}
+	end := time.Now().Add(podLeaveWait)
+	for {
+		switch _, _, _, err := r.kube.PodStatus(ctx, ns, name); {
+		case errors.Is(err, kernel.ErrNotFound):
+			return nil
+		case err != nil:
+			return err
+		case !time.Now().Before(end):
+			return temporal.NewNonRetryableApplicationError(fmt.Sprintf("%sthe gate's runner pod %s before this one did not leave the node within %s of its deletion",
+				sessionfacts.NodeWaitReason, name, podLeaveWait), sessionfacts.ErrRoomLost, nil)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(min(r.startPoll, time.Until(end))):
+		}
+	}
 }
 
 // platformEnd is a runner pod's early end that its death lays on the

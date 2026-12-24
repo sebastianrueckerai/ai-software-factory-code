@@ -255,8 +255,9 @@ func TestTheDropOfAnAskKeepsAnExtraPromiseAGateFoundMet(t *testing.T) {
 
 // The integration card whose gate opened an extra promise's test, which
 // its sessions could not make pass, asks a human: the ask offers the drop
-// of that promise, and the drop takes it off the plan and tells the card's
-// next session to delete its test, which the checks would still run.
+// of that promise, and the drop takes it off the plan and resolves the ask
+// with no note of its own: the card's next session reads the drop from the
+// plan's rows, as after a human's drop on the plan's card.
 func TestTheAskOfACardWhoseGateOpenedAPromiseDropsItAndItsTest(t *testing.T) {
 	log := holdout(1, "key_log", "Every key turn lands in the log")
 	log.Result = "failed"
@@ -304,9 +305,8 @@ func TestTheAskOfACardWhoseGateOpenedAPromiseDropsItAndItsTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	note := "The extra promises of these tests are off the plan, and the criteria gate no longer runs them, but the checks run every test of the branch: delete this file, and change nothing else for them: proofs/key_log/key_log_test.go."
-	if ended.Resolution == nil || ended.Resolution.Reason != note {
-		t.Fatalf("the resolution %+v, want the session's note %q", ended.Resolution, note)
+	if ended.Resolution == nil || ended.Resolution.Action != cases.ActDropPromise || ended.Resolution.Reason != "" {
+		t.Fatalf("the resolution %+v, want drop_promise with no note", ended.Resolution)
 	}
 }
 

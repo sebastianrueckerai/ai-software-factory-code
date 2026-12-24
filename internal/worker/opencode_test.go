@@ -253,6 +253,26 @@ func TestAnOutsidersTextAndAnEarlierSessionsLastMessageStayInsideTheirMarkers(t 
 	}
 }
 
+// A coding brief names the tests of dropped extra promises the worker
+// removed from the clone; a report session's brief names none.
+func TestABriefNamesTheTestsOfDroppedPromisesTheCloneHolds(t *testing.T) {
+	oc := &worker.Opencode{}
+	want := "Dropped promises: the worker removed from your clone the tests of extra promises that are off the plan now: proofs/a/a_test.go and proofs/b/b_test.go. " +
+		"Your push carries their removal."
+	for _, tc := range []struct {
+		report bool
+		names  bool
+	}{{false, true}, {true, false}} {
+		p, err := oc.Text(harness.TaskBrief{Step: "coding", Objective: "x", ReportMode: tc.report, Dropped: []string{"proofs/a/a_test.go", "proofs/b/b_test.go"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(p.Facts(), want); got != tc.names {
+			t.Fatalf("report %v: the brief names the dropped tests %v, want %v:\n%s", tc.report, got, tc.names, p.Facts())
+		}
+	}
+}
+
 func TestAnOutsidersHiddenCommentsAreGoneFromTheBriefAndAWritersStay(t *testing.T) {
 	oc := &worker.Opencode{}
 	for standing, wantHidden := range map[string]bool{harness.StandingOutside: false, harness.StandingWriter: true} {

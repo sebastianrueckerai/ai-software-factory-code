@@ -695,8 +695,8 @@ func wipMessage(t kernel.Task, s sessionSpec) string {
 // the parent's working state when carry holds one, the opened proofs the
 // worker writes into the clone and the issue's images. The worker holds
 // its conversation's start for it.
-func (r *session) pushBrief(ctx context.Context, workerStop <-chan struct{}, taskID, ns, pod, token, handover, digest string, carry *sessionfacts.CarryState, proofs []harness.ProofFile, images []harness.IssueImage) {
-	push := harness.BriefPush{Handover: handover, Digest: digest, Proofs: proofs, Images: images}
+func (r *session) pushBrief(ctx context.Context, workerStop <-chan struct{}, taskID, ns, pod, token, handover, digest string, carry *sessionfacts.CarryState, proofs, dropped []harness.ProofFile, images []harness.IssueImage) {
+	push := harness.BriefPush{Handover: handover, Digest: digest, Proofs: proofs, Dropped: dropped, Images: images}
 	if carry != nil {
 		push.Prior, push.Files = &carry.Prior, carry.Files
 	}
