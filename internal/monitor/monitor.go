@@ -489,7 +489,7 @@ func MonitorFlagReason(f carddigest.DigestFlag) string {
 // the reason the review model found and its recommendation; promises,
 // happened and found are those lines by part, each a line of the case's
 // face; holdouts are the extra promises among them by their rows, which
-// drop_promise drops; and judgment is the whole account, with the end of
+// drop_promise drops by number; and judgment is the whole account, with the end of
 // each run's output, which the project agent's statement carries.
 func JudgedFacts(proofs []gateresults.PlanProof) map[string]any {
 	promises, happened, found, lines, recommends, holdouts := []string{}, []string{}, []string{}, []string{}, []string{}, []int{}

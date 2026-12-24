@@ -71,6 +71,27 @@ func judgedRig(t *testing.T, status string, criteria []gateresults.PlanProof, ho
 	return r
 }
 
+// fullAuto runs the rig's project at full auto, where the factory agent
+// drops an extra promise itself.
+func (r *rig) fullAuto() {
+	r.t.Helper()
+	files, err := policy.ReadDir("../policy/testdata/tree")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	tree, err := policy.ParseTree(files)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	tree.Projects = map[string]policy.ProjectConfig{"repo": {Repository: repoFull, Objects: policy.ObjectsFactory, Autonomy: policy.AutonomyFullAuto}}
+	v, _, err := r.pg.RecordPolicy(context.Background(), "full-auto", tree)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.cfg.Policy = func() policy.Version { return v }
+	r.build()
+}
+
 func (r *rig) monitor() *monitor.Monitor {
 	return &monitor.Monitor{Store: r.pg, Runner: r.runner, Forgejo: r.f, Policy: func() policy.Tree { return r.cfg.Policy().Tree }}
 }

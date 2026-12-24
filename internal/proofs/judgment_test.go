@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -235,8 +236,13 @@ func TestTheDropOfAnAskKeepsAnExtraPromiseAGateFoundMet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: "sebastian", Rung: 3, Res: cases.Resolution{Action: cases.ActDropPromise}})
-	want := fmt.Sprintf("Took 1 extra promise off plan #%d: no test of it runs at the gate. A criteria gate found the extra promise \"Every key turn lands in the log\" met already, so the plan keeps it.", plan.IssueNumber)
+	press, err := humanDrop(cases.FactsOf(found[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: "sebastian", Rung: 3, Res: press})
+	want := fmt.Sprintf("Took 1 extra promise off plan #%d: holdout-1 \"No Go file holds a Go version\". No test of it runs at the gate. "+
+		"A criteria gate found the extra promise \"Every key turn lands in the log\" met already, so the plan keeps it.", plan.IssueNumber)
 	if err != nil || len(res.Did) != 1 || res.Did[0].Result != want {
 		t.Fatalf("the drop = %+v, %v; want %q", res.Did, err, want)
 	}
@@ -254,8 +260,8 @@ func TestTheDropOfAnAskKeepsAnExtraPromiseAGateFoundMet(t *testing.T) {
 }
 
 // The integration card whose gate opened an extra promise's test, which
-// its sessions could not make pass, asks a human: the ask offers the drop
-// of that promise, and the drop takes it off the plan and resolves the ask
+// its sessions could not make pass, asks a human: the ask, whose trip
+// recorded the promise, offers its drop, and the drop takes it off the plan and resolves the ask
 // with no note of its own: the card's next session reads the drop from the
 // plan's rows, as after a human's drop on the plan's card.
 func TestTheAskOfACardWhoseGateOpenedAPromiseDropsItAndItsTest(t *testing.T) {
@@ -271,7 +277,7 @@ func TestTheAskOfACardWhoseGateOpenedAPromiseDropsItAndItsTest(t *testing.T) {
 	card := "i-" + r.task
 	r.cardOf(card, "integ", "waiting-human")
 	c, _, err := r.pg.OpenCase(ctx, cases.Case{TaskID: card, Repository: r.repo, Kind: casekinds.CaseCheckinHuman, StateKey: "goal",
-		Problem: "check-in: goal_conflict: 1 repo test still red on a route this card may not build", Facts: map[string]any{"reason_kind": "goal_conflict"}})
+		Problem: "check-in: goal_conflict: 1 repo test still red on a route this card may not build", Facts: map[string]any{"reason_kind": "goal_conflict", "open_holdouts": []int{1}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,17 +289,23 @@ func TestTheAskOfACardWhoseGateOpenedAPromiseDropsItAndItsTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	press, err := humanDrop(f)
 	drop, _ := cases.ActionByName(cases.ActDropPromise)
-	if !slices.Equal(f.Holdouts, []int{1}) || drop.Refusal(f, 3, cases.Resolution{Action: cases.ActDropPromise}) != "" {
-		t.Fatalf("holdouts %v, the drop refused: %q; want [1] and the drop offered", f.Holdouts, drop.Refusal(f, 3, cases.Resolution{Action: cases.ActDropPromise}))
+	if err != nil || !slices.Equal(f.Holdouts, []int{1}) || drop.Refusal(f, 3, press) != "" {
+		t.Fatalf("holdouts %v, the press %v, the drop refused: %q; want [1] and the drop offered", f.Holdouts, err, drop.Refusal(f, 3, press))
 	}
 	face := factoryd.FaceOf(c, cases.Facts{CaseFacts: f})
 	if !slices.ContainsFunc(slices.Concat(face.Answers, face.More), func(a cases.Answer) bool { return a.Label == "Drop what cannot pass" }) {
 		t.Fatalf("the face offers %+v, want Drop what cannot pass among them", slices.Concat(face.Answers, face.More))
 	}
 	plan := r.planTask(t)
-	res, err := r.runner.Act(ctx, factoryd.ActInput{TaskID: card, CaseID: c.ID, By: "sebastian", Rung: 3, Res: cases.Resolution{Action: cases.ActDropPromise}})
-	want := fmt.Sprintf("Took 1 extra promise off plan #%d: no test of it runs at the gate. The card's next session deletes its test from its branch.", plan.IssueNumber)
+	_, err = r.runner.Act(ctx, factoryd.ActInput{TaskID: card, CaseID: c.ID, By: "sebastian", Rung: 3, Res: cases.Resolution{Action: cases.ActDropPromise}})
+	if want := "`drop_promise` drops for good the extra promises whose numbers `holdouts` lists, and this answer lists none: list those to drop among holdout 1; " +
+		"`continue` keeps them, and the card goes on with your note; `replan` keeps them and has the planner change the cards, and the human may take "; err == nil || !strings.HasPrefix(err.Error(), want) {
+		t.Fatalf("a drop that names none = %v, want the refusal %q", err, want)
+	}
+	res, err := r.runner.Act(ctx, factoryd.ActInput{TaskID: card, CaseID: c.ID, By: "sebastian", Rung: 3, Res: press})
+	want := fmt.Sprintf("Took 1 extra promise off plan #%d: holdout-1 \"Every key turn lands in the log\". No test of it runs at the gate. The card's next session deletes its test from its branch.", plan.IssueNumber)
 	if err != nil || len(res.Did) != 1 || res.Did[0].Result != want {
 		t.Fatalf("the drop = %+v, %v; want %q", res.Did, err, want)
 	}
@@ -307,6 +319,83 @@ func TestTheAskOfACardWhoseGateOpenedAPromiseDropsItAndItsTest(t *testing.T) {
 	}
 	if ended.Resolution == nil || ended.Resolution.Action != cases.ActDropPromise || ended.Resolution.Reason != "" {
 		t.Fatalf("the resolution %+v, want drop_promise with no note", ended.Resolution)
+	}
+}
+
+// humanDrop is the resolution of a human's one press of Drop what cannot
+// pass on facts f: its fields stay unseen, and the press names every
+// extra promise of the ask.
+func humanDrop(f cases.CaseFacts) (cases.Resolution, error) {
+	drop, _ := cases.AnswerOf(cases.ActDropPromise)
+	return drop.Press(cases.Facts{CaseFacts: f}, nil, "")
+}
+
+// The project agent's drop on a proof_cannot_pass ask names by number the
+// extra promises it takes off the plan, which its statement lists: an
+// answer that names none, or a number the ask does not hold, is refused
+// with the ask's numbers and drops nothing; one that names holdout 2 drops
+// it alone, and the result says that holdout 1 and holdout 3 stay.
+func TestTheAgentsDropNamesTheExtraPromisesItTakesOff(t *testing.T) {
+	pin, log, door := holdout(1, "no_go_pin", "No Go file holds a Go version"), holdout(2, "key_log", "Every key turn lands in the log"), holdout(3, "door_key", "A door opens for its key")
+	pin.Result, log.Result, door.Result = "failed", "failed", "failed"
+	r := judgedRig(t, "done", nil, pin, log, door)
+	r.fullAuto()
+	r.gateway.answer(`{"proofs":[` +
+		`{"proof":"holdout-1","judgment":"cannot_pass","blocker":"outside_the_plan","reason":"No card changes the 8 files.","recommendation":"Add a card."},` +
+		`{"proof":"holdout-2","judgment":"cannot_pass","blocker":"contradicts_the_plan","reason":"The log card writes no row.","recommendation":"Write a row."},` +
+		`{"proof":"holdout-3","judgment":"cannot_pass","blocker":"contradicts_the_plan","reason":"No card opens a door.","recommendation":"Open it."}]}`)
+	r.pass()
+	found := r.flagCases(t, "proof_cannot_pass")
+	if len(found) != 1 {
+		t.Fatalf("cases = %+v, want one", found)
+	}
+	ctx := context.Background()
+	statement, err := r.runner.RungTwoStatement(ctx, found[0].ID, r.pg)
+	if want := "The ask's extra promises, which `drop_promise` drops for good by the numbers its `holdouts` lists:\n" +
+		"- holdout 1: No Go file holds a Go version\n  inputs: three turns of key 7\n  expected: three log rows\n" +
+		"- holdout 2: Every key turn lands in the log\n  inputs: three turns of key 7\n  expected: three log rows\n" +
+		"- holdout 3: A door opens for its key\n  inputs: three turns of key 7\n  expected: three log rows\n"; err != nil || !strings.Contains(statement, want) {
+		t.Fatalf("the statement = %q, %v; want it to hold %q", statement, err, want)
+	}
+	drop := func(args string) (factoryd.ActResult, error) {
+		var res cases.Resolution
+		if err := json.Unmarshal([]byte(`{"action":"drop_promise","args":`+args+`}`), &res); err != nil {
+			t.Fatal(err)
+		}
+		return r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Res: res})
+	}
+	states := func() []string {
+		rows, err := r.pg.PlanProofs(ctx, r.plan())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, pp := range rows {
+			out = append(out, pp.ID+" "+pp.State)
+		}
+		return out
+	}
+	const on = "holdout 1, holdout 2 and holdout 3"
+	for args, want := range map[string]string{
+		`{"summary":"Placeholder","title":"Placeholder"}`: "`drop_promise` drops for good the extra promises whose numbers `holdouts` lists, and this answer lists none: list those to drop among " + on +
+			"; `settle` keeps them all and ends the ask; `replan` keeps them and has the planner change the cards, and the factory agent may take ",
+		`{"holdouts":[2,4]}`: "this ask names no extra promise holdout 4: list in `holdouts` the numbers of those to drop among " + on + ", and the factory agent may take ",
+	} {
+		if _, err := drop(args); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("args %s: %v, want the refusal %q", args, err, want)
+		}
+	}
+	if got, want := states(), []string{"no_go_pin stored", "key_log stored", "door_key stored"}; !slices.Equal(got, want) {
+		t.Fatalf("after the refusals the rows are %q, want %q", got, want)
+	}
+	res, err := drop(`{"holdouts":[2]}`)
+	want := fmt.Sprintf("Took 1 extra promise off plan #%d: holdout-2 \"Every key turn lands in the log\". No test of it runs at the gate. "+
+		"The ask ends, and holdout-1 and holdout-3 stay on the plan: the gate still runs their tests.", r.planTask(t).IssueNumber)
+	if err != nil || len(res.Did) != 1 || res.Did[0].Result != want || !slices.Equal(strs(res.Did[0].Args["holdouts"]), []string{"holdout-2"}) {
+		t.Fatalf("the drop of holdout 2 = %+v, %v; want %q naming holdout-2", res.Did, err, want)
+	}
+	if got, want := states(), []string{"no_go_pin stored", "key_log dropped", "door_key stored"}; !slices.Equal(got, want) {
+		t.Fatalf("after the drop of holdout 2 the rows are %q, want %q", got, want)
 	}
 }
 

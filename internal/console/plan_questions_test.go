@@ -215,7 +215,7 @@ func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
 		return res
 	}
 	mixed, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: `{"task_id":"t-p","action":"drop_promise","holdout":4,"text":"it cannot pass"}`})
-	if want := "Refused: `action` answers the card's ask and takes no `holdout`: `drop_promise` drops the extra promises the ask names. One extra promise is kept or dropped with `holdout`, the plan's `revision`, `decision` keep or drop and your reason as `text`, and no `action`."; mixed != want {
+	if want := "Refused: `action` answers the card's ask and takes no `holdout`: `drop_promise` drops the ask's extra promises whose numbers `holdouts` lists. One extra promise is kept or dropped with `holdout`, the plan's `revision`, `decision` keep or drop and your reason as `text`, and no `action`."; mixed != want {
 		t.Errorf("an action with a holdout: %q, want %q", mixed, want)
 	}
 	trn.a.level = policy.AutonomyAutonomous

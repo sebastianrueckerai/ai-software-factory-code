@@ -371,13 +371,15 @@ const JudgedOutput = 1 << 10
 // MaxJudgedAccount bounds the whole account of a case's proofs.
 const MaxJudgedAccount = 8 << 10
 
-// dropPromises takes every extra promise case f names off the plan of
-// case task t, the plan itself or one of its cards, for in.By
-// (ActDropPromise): each row moves to dropped, as the human's drop of a
-// proposal does, so the criteria gate neither runs its test nor waits for
-// it, and the plan keeps its other promises. A row dropped already is left
-// as it is, so a second press changes nothing, and so is one a criteria
-// gate found met, which the result names by its claim. A dropped row
+// dropPromises takes the extra promises of case f that in names by
+// number (cases.DropHoldouts) off the plan of case task t, the plan itself
+// or one of its cards, for in.By (ActDropPromise): each row moves to
+// dropped, as the human's drop of a proposal does, so the criteria gate
+// neither runs its test nor waits for it, and the plan keeps its other
+// promises. A row dropped already is left as it is, so a second press
+// changes nothing, and so is one a criteria gate found met, which the
+// result names by its claim. The ask's promises in names none of stay on
+// the plan, and the result says so: the answer ends the ask. A dropped row
 // whose test the gate opened is on the card's branch, and the card's next
 // session reads in its brief that it deletes it (droppedOpened), as after
 // a human's drop on the plan's card.
@@ -397,16 +399,18 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 	if err != nil {
 		return nil, err
 	}
-	claims, opened := map[int]string{}, map[int]bool{}
+	claims, opened, off := map[int]string{}, map[int]bool{}, map[int]bool{}
 	for _, pp := range rows {
 		if pp.Origin == gateresults.ProofOriginHoldout {
 			claims[pp.Idx] = fmt.Sprintf("%q", textutil.Truncate(pp.Claim, maxHoldoutClaimEcho))
 			opened[pp.Idx] = pp.State == gateresults.ProofOpened
+			off[pp.Idx] = pp.State == gateresults.ProofDropped
 		}
 	}
-	var dropped, met []string
+	named, _ := cases.DropHoldouts(in.Res.Args)
+	var dropped, took, met, rest []string
 	tests := 0
-	for _, idx := range f.Holdouts {
+	for _, idx := range named {
 		did, err := r.store.DropPlanProof(ctx, t.ID, idx, reason)
 		switch {
 		case errors.Is(err, ErrNoHoldout):
@@ -422,31 +426,43 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 			continue
 		}
 		dropped = append(dropped, holdoutEntry(idx))
+		took = append(took, holdoutEntry(idx)+" "+claims[idx])
 		if opened[idx] {
 			tests++
 		}
 		r.timeline.RecordEvent(ctx, t.ID, kernel.EventHoldoutDecided,
 			map[string]any{"index": idx, "verb": "drop", "by": in.By, "reason": reason})
 	}
+	for _, idx := range f.Holdouts {
+		if _, holds := claims[idx]; holds && !slices.Contains(named, idx) && !off[idx] {
+			rest = append(rest, holdoutEntry(idx))
+		}
+	}
 	one := map[bool]string{true: "it", false: "them"}
-	stays := ""
+	var b strings.Builder
+	switch {
+	case len(dropped) > 0:
+		fmt.Fprintf(&b, "Took %s off plan %s: %s. No test of %s runs at the gate.",
+			textutil.Plural(len(dropped), "extra promise", "extra promises"), cases.ShownName(t), textutil.AndList(took), one[len(dropped) == 1])
+		if tests > 0 {
+			fmt.Fprintf(&b, " The card's next session deletes %s from its branch.", map[bool]string{true: "its test", false: "their tests"}[tests == 1])
+		}
+	case len(met) == 0:
+		b.WriteString("Every extra promise this answer names was off the plan already.")
+	}
 	if len(met) > 0 {
-		stays = fmt.Sprintf(" A criteria gate found %s %s met already, so the plan keeps %s.", map[bool]string{true: "the extra promise", false: "the extra promises"}[len(met) == 1],
+		fmt.Fprintf(&b, " A criteria gate found %s %s met already, so the plan keeps %s.", map[bool]string{true: "the extra promise", false: "the extra promises"}[len(met) == 1],
 			textutil.AndList(met), one[len(met) == 1])
 	}
-	switch {
-	case len(dropped) == 0 && len(met) == 0:
-		return []cases.CaseAction{{Action: cases.ActDropPromise, Result: "Every extra promise of this ask was off the plan already."}}, nil
-	case len(dropped) == 0:
-		return []cases.CaseAction{{Action: cases.ActDropPromise, Result: strings.TrimSpace(stays)}}, nil
+	if len(rest) > 0 {
+		fmt.Fprintf(&b, " The ask ends, and %s %s on the plan: the gate still runs %s.", textutil.AndList(rest),
+			map[bool]string{true: "stays", false: "stay"}[len(rest) == 1], map[bool]string{true: "its test", false: "their tests"}[len(rest) == 1])
 	}
-	deletes := ""
-	if tests > 0 {
-		deletes = fmt.Sprintf(" The card's next session deletes %s from its branch.", map[bool]string{true: "its test", false: "their tests"}[tests == 1])
+	did := cases.CaseAction{Action: cases.ActDropPromise, Result: strings.TrimSpace(b.String())}
+	if len(dropped) > 0 {
+		did.Args = map[string]any{"holdouts": dropped}
 	}
-	return []cases.CaseAction{{Action: cases.ActDropPromise, Args: map[string]any{"holdouts": dropped},
-		Result: fmt.Sprintf("Took %s off plan %s: no test of %s runs at the gate.%s%s",
-			textutil.Plural(len(dropped), "extra promise", "extra promises"), cases.ShownName(t), one[len(dropped) == 1], deletes, stays)}}, nil
+	return []cases.CaseAction{did}, nil
 }
 
 // judgmentDropReason is the reason a drop of the judgment's ask records,

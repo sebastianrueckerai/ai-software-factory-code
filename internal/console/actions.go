@@ -1572,7 +1572,7 @@ func (c *Console) heldOnRungs(ctx context.Context, a actor, t kernel.Task) error
 // and the case form name; any other key is dropped. A chat's file_card
 // passes the door on its own tries whatever as_written says.
 var answerArgs = []string{"model",
-	"action", "task_id", "depends_on", "title", "why", "summary", "body", "criterion", "verdict", "head",
+	"action", "task_id", "depends_on", "title", "why", "summary", "body", "criterion", "verdict", "holdouts", "head",
 	"track", "track_reason", "rung", "rung_reason", "image", "carry_pr", "roadmap_item", "refile_of", cases.AsWritten}
 
 // doAnswerAs answers card id with the typed action the chat names, after
