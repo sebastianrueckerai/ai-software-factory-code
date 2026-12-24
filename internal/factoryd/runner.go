@@ -1006,13 +1006,15 @@ func gatewayRefused(h http.Header, body []byte) error {
 }
 
 // CheckinRequest is one call of the check-in's conversation: the system
-// persona, the conversation so far as the user turn, the tools, and
-// tool_choice when the call forces one of them.
+// persona, the conversation so far as the user turn, the tools,
+// tool_choice when the call forces one of them, and Low for low thinking
+// depth.
 type CheckinRequest struct {
 	System     string
 	Input      string
 	Tools      []CheckinTool
 	ToolChoice any
+	Low        bool
 }
 
 // CheckinResponse is the model's answer: its text, or the one tool call it

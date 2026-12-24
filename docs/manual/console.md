@@ -332,7 +332,11 @@ resources page, a period that recurs and no instant.
   checks, run a stopped checks wait again (no agent time), give it more
   room,
   file a successor, retry or replan a failed dependency, close it, or note
-  a step while the card waits (“Not now”). “Give more room” (`extend`) answers a cap, a stop on money, or
+  a step while the card waits (“Not now”). An answer on an ask that
+  ended before its action ran is refused with 409. An action that ran,
+  such as a replan whose stopped card withdraws the ask it answered,
+  answers as done: what ran, then how the ask ended. The ended ask keeps
+  a step and the card a `question_answered` row of who answered what. “Give more room” (`extend`) answers a cap, a stop on money, or
   the owner exits of a gate stop and of findings that repeat, never a
   question. It takes `sessions`, 1 to 5, and `money`, true when left out.
   One session's worth is the agent time and the money one session of the
@@ -481,7 +485,9 @@ resources page, a period that recurs and no instant.
   each tool result the turn read (400 characters each, the first 24 KiB),
   not the turn's own context; it offers `answer` and `hand_up`
   alone, with `tool_choice` required, and any other call is refused with
-  the case it ends. A case that call leaves open, cut, failed or ended by
+  the case it ends. Once a call of a turn is cut at its output limit, or
+  by its own timeout while it streamed, every later call of the turn asks
+  `reasoning_effort` low. A case that call leaves open, cut, failed or ended by
   no call, goes to the human at once, its card reading "The factory agent
   did not answer:" with why the turn ended and how its last call went;
   no row asks a human of a wake to send a message. A case's wake on a

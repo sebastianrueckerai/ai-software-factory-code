@@ -69,6 +69,8 @@ type realAct struct {
 	mu       sync.Mutex
 	comments []string // the runner's own Forgejo calls
 	caseID   int64
+	// endsAtFacts, when set, runs before each write of a case's facts
+	endsAtFacts func(ctx context.Context, id int64)
 }
 
 const raRepo = "linkshort/linkshort"
@@ -181,7 +183,7 @@ func newRealRunner(t *testing.T, level string) *realAct {
 	}
 	fj := &forge.Forgejo{BaseURL: srv.URL, BotUser: "factory-agent", BotPassword: "bot-pw"}
 	var err error
-	ra.runner, err = factoryd.NewRunner(cfg, pg, nil, fj, nil, &raObjects{}, &factoryd.SupervisorModel{})
+	ra.runner, err = factoryd.NewRunner(cfg, raStore{pg, ra}, nil, fj, nil, &raObjects{}, &factoryd.SupervisorModel{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,6 +347,85 @@ func TestTheRedMainCardsNewRepairCardMeetsTheRealAct(t *testing.T) {
 				t.Fatalf("calls %+v, case %s, patched %v; want one filing with the note, the case ended and no console work", calls, ra.caseNow(t).Status, r.fg.patched)
 			}
 		})
+	}
+}
+
+// A press whose own work ends its ask did what it asked: the replan of card #60 on
+// 2026-12-24 stopped the card, whose run's end withdrew the ask the press answered. The
+// answer is a success that says what ran and that the ask ended, not a 409.
+func TestAPressWhoseWorkEndsItsAskIsASuccess(t *testing.T) {
+	q := cases.HumanQuestion{Ask: "Main stays red after its repair card. How should it go on?", Choices: roll.RedMainChoices}
+	for _, caller := range []string{"member", "agent"} {
+		t.Run(caller, func(t *testing.T) {
+			r := newRig(t)
+			ra := newRealAct(t, "t-rm", 52, kernel.SourceStillRed, q, policy.AutonomyFullAuto)
+			ra.wire(r, "t-rm", false)
+			ra.runner.RepairMain = func(ctx context.Context, _ kernel.Task, _ string) (kernel.Task, error) {
+				return kernel.Task{ID: "t-new", IssueNumber: 90}, ra.pg.WithdrawCase(ctx, ra.caseID, "the run ended: issue closed without merge")
+			}
+			_, s := r.loggedIn(t)
+			a := actor{s: s, repository: raRepo, via: kernel.ViaButton, decider: "member", level: policy.AutonomyFullAuto}
+			if caller == "agent" {
+				a = actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}
+			}
+			said, err := r.c.doAnswerCase(t.Context(), a, "t-rm", ra.caseID, "Revert commit 1a2b3c4.", cases.ActSuccessor, nil)
+			k := ra.caseNow(t)
+			if k.Status != cases.CaseWithdrawn || k.ResolvedAt == nil {
+				t.Fatalf("case %+v; want it withdrawn by the work", k)
+			}
+			want := "Filed the repair card #90. The merge queue stays paused until main is green. The red main on #52 was withdrawn at " +
+				k.ResolvedAt.UTC().Format("15:04") + " UTC: the run ended: issue closed without merge."
+			if err != nil || said != want {
+				t.Fatalf("said %q, err %v; want %q", said, err, want)
+			}
+			who := map[string]string{"member": "sebastian", "agent": kernel.ChatUser}[caller]
+			steps, err := ra.pg.CaseSteps(t.Context(), ra.caseID)
+			if err != nil || !slices.ContainsFunc(steps, func(st cases.CaseStep) bool {
+				return st.Actor == who && st.Decision == cases.ActSuccessor && st.Outcome == cases.StepResolved
+			}) {
+				t.Fatalf("steps %+v, %v; want %s's successor among them", steps, err, who)
+			}
+			rows, err := ra.pg.TaskEventsOfKind(t.Context(), "t-rm", kernel.EventQuestionAnswered, 10)
+			if err != nil || len(rows) != 1 || rows[0].Actor != who || rows[0].Detail["action"] != cases.ActSuccessor {
+				t.Fatalf("question_answered rows %+v, %v; want %s's successor", rows, err, who)
+			}
+		})
+	}
+}
+
+// raStore is the runner's store: a write of a case's facts first ends the
+// case by the realAct's endsAtFacts, when it has one, as the run withdraws
+// an ask between Act's read and that write.
+type raStore struct {
+	*messenger.Store
+	ra *realAct
+}
+
+func (s raStore) SetCaseFacts(ctx context.Context, id int64, facts map[string]any) error {
+	if s.ra.endsAtFacts != nil {
+		s.ra.endsAtFacts(ctx, id)
+	}
+	return s.Store.SetCaseFacts(ctx, id, facts)
+}
+
+// An ask that ends after Act read it but before any of the answer's own work ran
+// is no answer done: the replan the choice names never runs, and the human reads
+// the 409 of an ended ask.
+func TestAPressOnAnAskThatEndsBeforeItsWorkRunsNoWork(t *testing.T) {
+	q := raHeldQuestion()
+	r, replans, _ := raHeldRig(t, q)
+	ra := newRealAct(t, "t-hq", 51, kernel.SourceProductionHeld, q, policy.AutonomyManual)
+	ra.endsAtFacts = func(ctx context.Context, id int64) {
+		if err := ra.pg.WithdrawCase(ctx, id, "the run ended: issue closed without merge"); err != nil {
+			t.Error(err)
+		}
+	}
+	ra.wire(r, "t-hq", false)
+	_, s := r.loggedIn(t)
+	_, err := r.c.doAnswerCase(t.Context(), actor{s: s, repository: raRepo, via: kernel.ViaButton, decider: "member", level: policy.AutonomyManual},
+		"t-hq", ra.caseID, "", factoryd.AnswerReplanOnTop+":t-pl", nil)
+	if no := refusedWith(err); no == nil || no.status != http.StatusConflict || len(*replans) != 0 || ra.caseNow(t).Status != cases.CaseWithdrawn {
+		t.Fatalf("err %v, replans %v, case %s; want the 409, no replan and the ask withdrawn", err, *replans, ra.caseNow(t).Status)
 	}
 }
 

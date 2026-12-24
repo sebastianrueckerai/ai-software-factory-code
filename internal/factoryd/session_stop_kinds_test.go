@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -675,6 +676,9 @@ func TestACheckinCallCutAtItsOutputLimitAsksTheAnswerNext(t *testing.T) {
 	if len(chat.reqs) != 2 || chat.reqs[0].ToolChoice != nil || chat.reqs[1].ToolChoice == nil {
 		t.Fatalf("%d calls; want the cut evidence call, then the forced answer call", len(chat.reqs))
 	}
+	if chat.reqs[0].Low || !chat.reqs[1].Low {
+		t.Fatalf("low thinking %t then %t; want the model's own depth, then low depth after the cut", chat.reqs[0].Low, chat.reqs[1].Low)
+	}
 	for _, line := range []string{"Your last call used its whole output limit of 16384 tokens before it called a tool. 12000 of them were thinking, which counts toward the limit.", "This is your last call: answer now through the answer tool."} {
 		if !strings.Contains(chat.reqs[1].Input, line) {
 			t.Errorf("the answer call's input lacks %q", line)
@@ -682,6 +686,71 @@ func TestACheckinCallCutAtItsOutputLimitAsksTheAnswerNext(t *testing.T) {
 	}
 	if out.Decision != sessionfacts.CheckHandover || out.Handover != "start again from the issue" || out.Record.CostEUR != 0.07 {
 		t.Fatalf("outcome %s %q at %v EUR; want the handover answered after the cut, the cut call's 0.07 EUR kept", out.Decision, out.Handover, out.Record.CostEUR)
+	}
+}
+
+// lateChat's first call runs past its own timeout, then it answers.
+type lateChat struct {
+	answer map[string]any
+	reqs   []CheckinRequest
+	first  error
+}
+
+func (c *lateChat) Call(_ context.Context, _, _ string, in CheckinRequest) (CheckinResponse, error) {
+	c.reqs = append(c.reqs, in)
+	if len(c.reqs) == 1 {
+		return CheckinResponse{}, cmp.Or(c.first, error(answerTimeout(OperatorTimeout)))
+	}
+	return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: c.answer}, nil
+}
+
+// A call that sent nothing within its timeout is a provider that does not
+// answer, no model thinking: the check-in ends refused at once, as the
+// provider's refusals do.
+func TestACheckinCallThatSentNothingEndsRefused(t *testing.T) {
+	ask := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: "s1",
+		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripRepetition, Detail: "the detail"}}
+	silent := fmt.Errorf("the model sent nothing within 7m54s: %w", context.DeadlineExceeded)
+	chat := &lateChat{first: silent}
+	out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask, nil, chat,
+		&runnerTools{}, 1, 5, 2000, 10*time.Minute)
+	if want := sessionfacts.CheckinRefusedReason + silent.Error(); len(chat.reqs) != 1 || out.Record.Reason != want {
+		t.Fatalf("%d calls, record reason %q; want one call and %q", len(chat.reqs), out.Record.Reason, want)
+	}
+}
+
+// Case 16831's rung 1 on 2026-12-24: its forced answer call on big thought
+// for its whole timeout of 7m54s and wrote nothing, and the check-in ended
+// as a provider's refusal. A call its own timeout cuts is cut as one at its
+// output limit: a forced answer call gets its one repair, an evidence call
+// has the answer asked next, each at low depth, and the answer stands.
+func TestACheckinCallCutByItsTimeoutIsAskedAgainAtLowDepth(t *testing.T) {
+	ask := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: "s1",
+		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripRepetition, Detail: "the detail"}}
+	for name, tc := range map[string]struct {
+		calls int
+		line  string
+	}{
+		"the answer call":  {1, "Your last answer was unreadable: the model did not answer within 7m54s. Answer again through the answer tool."},
+		"an evidence call": {20, "Your last call ran past its time of 7m54s before it called a tool."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			chat := &lateChat{answer: map[string]any{"decision": "handover", "handover": "start again from the issue"}}
+			out := (&session{runnerBase: &runnerBase{}}).RunCheckin(context.Background(), "t1", "big", ask, nil, chat,
+				&runnerTools{}, tc.calls, 5, 2000, 10*time.Minute)
+			if len(chat.reqs) != 2 || (chat.reqs[0].ToolChoice == nil) != (tc.calls > 1) || chat.reqs[1].ToolChoice == nil {
+				t.Fatalf("%d calls; want the cut call, then the forced answer call", len(chat.reqs))
+			}
+			if chat.reqs[0].Low || !chat.reqs[1].Low {
+				t.Fatalf("low thinking %t then %t; want the model's own depth, then low depth after the timeout", chat.reqs[0].Low, chat.reqs[1].Low)
+			}
+			if !strings.Contains(chat.reqs[1].Input, tc.line) {
+				t.Errorf("the second call's input lacks %q", tc.line)
+			}
+			if out.Decision != sessionfacts.CheckHandover || out.Handover != "start again from the issue" {
+				t.Fatalf("outcome %s %q; want the handover the second call answered", out.Decision, out.Handover)
+			}
+		})
 	}
 }
 

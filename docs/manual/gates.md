@@ -941,7 +941,13 @@ of the time left when it starts, or past the reserve of the longest call
 so far when that is longer, and the answer is asked next. Each call streams at the project agent's output limit of
 16384 tokens (`factoryd.OperatorTokens`), at the model's own reasoning
 depth; an evidence call that spends it fails nothing: the answer is asked
-next, the model told it used its whole output limit. The calls book on
+next, the model told it used its whole output limit. A call its own
+timeout cuts (7m54s, that limit at 36 tokens a second and 19 s for its
+start) after its stream carried reasoning or words counts as cut there,
+and an answer call cut either way gets its one repair. A call that
+streamed nothing in that time is a provider that does not answer and
+ends the check-in refused, as a refusal does. Every call after a cut
+asks `reasoning_effort` low: on big, thinking counts toward the limit. The calls book on
 the project's chat task, each ledger row naming the card in `card`, so
 the card's read and its plan's account count them. Past either cap, the check-in has
 failed, which is the factory's own failure, not the card's work: a
