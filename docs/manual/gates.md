@@ -1130,7 +1130,14 @@ that finds no room ends the activity before its run, its room lost
 refuses room on its node. The workflow then waits for a runner pod's room
 in `AwaitRoom`, which has no bound and stands in line from the gate's
 place, the card in review with the wait on its row as above, holds the
-room it took for two minutes and runs the gate again. A pod no node could
+room it took for two minutes and runs the gate again. Each `AwaitRoom`
+of a gate ends with a `gate_room` timeline step whose `wait_s` is the
+seconds it waited. The criteria gate's `gate_criteria` record, when it ran
+proofs, names the seconds of its sandbox's setup (`sandbox_s`), of its pod's
+creation to its start (`pod_start_s`: scheduling and image pull) and of
+the proofs' run from the pod's start to the read of its results
+(`proofs_s`: checkout, build and tests), and the card's digest line shows
+the last two. A pod no node could
 ever hold leaves the line at once and goes Pending, so it ends at its
 start's bound as a pod that cannot start. The proofs at main run as such a
 gate, racing the terminal signals, on a card that keeps running. The model

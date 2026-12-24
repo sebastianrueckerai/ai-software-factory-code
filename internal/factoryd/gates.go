@@ -1015,10 +1015,16 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 			log.Printf("task %s: delete runner pod %s: %v", t.ID, podName, err)
 		}
 	}()
+	clock, _ := ctx.Value(podClockKey{}).(*podClock)
+	if clock == nil {
+		clock = &podClock{}
+	}
 	pod, err := r.awaitPodStart(ctx, ns, podName, podStartWait, node, need, nil)
 	if err != nil {
 		return err
 	}
+	running := time.Now()
+	clock.start += running.Sub(created)
 	// the node read holds the pod now: the promise would count it twice
 	release()
 	starts()
@@ -1027,6 +1033,7 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 		turn.prev = podName
 	}
 	err = read(ns, podName)
+	clock.run += time.Since(running)
 	if !errors.Is(err, errLogEnded) || ctx.Err() != nil {
 		return err
 	}
@@ -1046,6 +1053,13 @@ func (r *gates) runnerPod(ctx context.Context, t kernel.Task, spec map[string]an
 	}
 	return err
 }
+
+// podClock is the wall time of a gate activity's runner pods, summed: from
+// the pod's creation to its start, and from its start to the end of its
+// read. A gate that wants it carries one in its ctx (podClockKey).
+type podClock struct{ start, run time.Duration }
+
+type podClockKey struct{}
 
 // gateTurn is a gate activity's turn at the nodes (gateRoomWaited): line
 // is its place in line, the time of the gate's first run; held the release

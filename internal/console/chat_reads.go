@@ -535,6 +535,12 @@ func planCardText(plan kernel.Task, revision int, p plans.Plan, key string, issu
 	return fmt.Sprintf("card %s of plan #%d, revision %d, %s\n%s", key, plan.IssueNumber, revision, filed, brief), nil
 }
 
+// noPullRequest refuses pr and diff on card k, which has no pull request,
+// naming the read of its work before one.
+func noPullRequest(k kernel.Task) error {
+	return refuseAgent(http.StatusConflict, fmt.Sprintf("Card #%d has no pull request: `session` lists the files its sessions changed.", k.IssueNumber))
+}
+
 // prText is the pr tool's answer: card in's pull request as its timeline
 // and Forgejo know it.
 func (t *turn) prText(in toolInput) (string, error) {
@@ -544,7 +550,7 @@ func (t *turn) prText(in toolInput) (string, error) {
 		return "", err
 	}
 	if k.PRNumber == 0 {
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d has no pull request.", k.IssueNumber))
+		return "", noPullRequest(k)
 	}
 	steps, err := t.c.readTimeline(ctx, k.ID)
 	if err != nil {

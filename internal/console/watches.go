@@ -95,7 +95,7 @@ func (t *turn) setTimer(in toolInput) (string, error) {
 	if n := len([]rune(in.Note)); n < 1 || n > timerNoteMax {
 		cut := ""
 		if n > timerNoteMax {
-			cut = fmt.Sprintf(": cut %d", n-timerNoteMax)
+			cut = fmt.Sprintf(": cut %d, as %q runs past it", n-timerNoteMax, string([]rune(in.Note)[timerNoteMax:]))
 		}
 		return "", refuse(http.StatusBadRequest, fmt.Sprintf("The note is %d characters; a note holds 1 to %d%s.", n, timerNoteMax, cut))
 	}

@@ -104,3 +104,28 @@ func TestRareCallBeforeFetchIsRefused(t *testing.T) {
 	equal(t, "the refusal", []string{name, result}, []string{"board",
 		`Refused: board is a rare tool and its schema is not in this thread. Call tool_schema with name "board", then call board.`})
 }
+
+// The document tools are offered only where the project names a document
+// repository: read_doc among the core tools and the researcher's, write_doc
+// and show_doc in tool_schema's index.
+func TestTheDocumentToolsStandWhereTheProjectNamesADocumentRepository(t *testing.T) {
+	for _, docs := range []string{"", "sf/docs"} {
+		t.Run("doc_repo "+docs, func(t *testing.T) {
+			r, _, g := newChatRig(t)
+			r.ledger.chat = &policy.ChatConfig{DocRepo: docs}
+			ck, s := r.loggedIn(t)
+			g.replies = [][]string{{call(1, "research", `{"ask":"what holds the cache plan?"}`)}, {say("ok")}}
+			chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is open?"}})
+			calls := g.calls()
+			var index string
+			for _, tool := range calls[0]["tools"].([]any) {
+				if f := tool.(map[string]any)["function"].(map[string]any); f["name"] == ToolSchemaName {
+					index = f["description"].(string)
+				}
+			}
+			offered := docs != ""
+			equal(t, "the offer", []bool{slices.Contains(toolNames(calls[0]), "read_doc"), strings.Contains(index, "\nwrite_doc: "),
+				strings.Contains(index, "\nshow_doc: "), slices.Contains(toolNames(g.researchCalls[0]), "read_doc")}, []bool{offered, offered, offered, offered})
+		})
+	}
+}

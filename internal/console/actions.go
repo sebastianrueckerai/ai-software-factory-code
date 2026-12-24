@@ -1900,8 +1900,9 @@ func choiceCard(t kernel.Task) bool {
 }
 
 // doHumanAnswer answers human card t with the choice value or text names,
-// one of its question's own, and once the choice's work went through
-// resolves the card's case through Act with the value; a hand-back goes to
+// one of its question's own, the answer tool's continue naming none, and
+// once the choice's work went through resolves the card's case through Act
+// with the value; a hand-back goes to
 // Act with the human's words as its note. The stall card's
 // act on the card's own commit: re-run again re-runs the head's stuck runs
 // and keeps the card waiting, nothing posted; check again closes the card
@@ -1934,7 +1935,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	if q == nil {
 		q = &cases.HumanQuestion{}
 	}
-	if value == "" {
+	if value == "" || value == cases.ActContinue {
 		value = q.ChoiceValue(text)
 	}
 	label := q.ChoiceLabel(value)

@@ -344,6 +344,9 @@ func (c *Console) chatTools() []chatTool {
 // project file sets, and a new card, which a human files there as an issue.
 var agentTools = []string{"project_images", "request_image", "set_autonomy", "new_card"}
 
+// docTools are the tools of the project's document repository.
+var docTools = []string{"read_doc", "write_doc", "show_doc"}
+
 func (c *Console) chatTool(name string) (chatTool, bool) {
 	i := slices.IndexFunc(c.chatTools(), func(t chatTool) bool { return t.name == name })
 	if i < 0 {
@@ -372,6 +375,9 @@ func isPriced(name string) bool {
 
 // card is the tool's card, refused unless it is the chat project's.
 func (t *turn) card(in toolInput) (kernel.Task, error) {
+	if strings.TrimSpace(in.TaskID) == "" {
+		return kernel.Task{}, refuseAgent(http.StatusBadRequest, "`task_id` is empty: name the card by its task id, issue number or console link.")
+	}
 	return t.c.cardIn(t.r.Context(), t.a, in.TaskID)
 }
 
@@ -2803,7 +2809,7 @@ func (t *turn) diff(in toolInput) (string, error) {
 		return "", err
 	}
 	if k.PRNumber == 0 {
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Card #%d has no pull request.", k.IssueNumber))
+		return "", noPullRequest(k)
 	}
 	repo, err := kernel.SplitRepo(k.Repository)
 	if err != nil {

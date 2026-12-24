@@ -712,6 +712,8 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	results := map[string]gateResult{}
 	var entries []harness.Proof
 	var checks *gateResult
+	clock := &podClock{}
+	var sandbox time.Duration
 	for _, c := range runs {
 		switch {
 		case c.held != "" || c.noTry() != "":
@@ -746,16 +748,18 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		cannotStart := func(err error) (gateresults.CriteriaResult, error) {
 			return r.criteriaStartFailed(ctx, t, pr, commit, err)
 		}
+		began := time.Now()
 		done, err := r.reproSandbox(ctx, &t, repo)
 		if err != nil {
 			return cannotStart(err)
 		}
 		defer done()
+		sandbox = time.Since(began)
 		ref := ""
 		if pr != 0 {
 			ref = pullRef(pr)
 		}
-		ran, outcomes, err := r.runProofs(ctx, t, repo, ref, commit, "", "", entries, proofsBudget)
+		ran, outcomes, err := r.runProofs(context.WithValue(ctx, podClockKey{}, clock), t, repo, ref, commit, "", "", entries, proofsBudget)
 		// a pod that ended early leaves the criteria it did not reach
 		// unmet; a hold-out it did not reach is no verdict, so the
 		// activity fails and runs again
@@ -818,8 +822,11 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 		r.commentOnce(ctx, t, repo, pr, r.untrusted(t, fmt.Sprintf("The criteria gate on %s: no criterion ran.\n\n%s",
 			commit, gateresults.Fenced(strings.Join(all, "\n")))))
 	}
-	r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit,
-		"proofs": rep.proofs, "holdouts": rep.holdouts, "opened": opened, "findings": all}))
+	detail := map[string]any{"pr": pr, "commit": commit, "proofs": rep.proofs, "holdouts": rep.holdouts, "opened": opened, "findings": all}
+	if len(entries) > 0 {
+		detail["sandbox_s"], detail["pod_start_s"], detail["proofs_s"] = int(sandbox.Seconds()), int(clock.start.Seconds()), int(clock.run.Seconds())
+	}
+	r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, detail))
 	if pr != 0 {
 		// an invariant read another head's checks: the record names no head
 		judged := commit

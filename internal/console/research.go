@@ -68,7 +68,7 @@ func (t *turn) research(question string) (string, string, error) {
 	}()
 	var defs []factoryd.OperatorTool
 	for _, name := range researchTools() {
-		if tool, ok := t.c.chatTool(name); ok {
+		if tool, ok := t.c.chatTool(name); ok && t.offers(name) {
 			defs = append(defs, tool.def(false))
 		}
 	}

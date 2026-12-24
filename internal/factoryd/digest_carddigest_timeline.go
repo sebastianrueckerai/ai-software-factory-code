@@ -199,6 +199,9 @@ func proofsStep(scrub *redact.Scrubber, step carddigest.DigestStep, l cardfaces.
 			outcome = strings.Join(cardfaces.UnstatedParts(proofs), ", ")
 		}
 	}
+	if l.ProofsS > 0 {
+		outcome += fmt.Sprintf(" (pod started in %s, proofs ran %s)", textutil.DurationText(time.Duration(l.PodStartS)*time.Second), textutil.DurationText(time.Duration(l.ProofsS)*time.Second))
+	}
 	step.Outcome = cardfaces.WithFindings("at "+textutil.ShortSHA(l.Commit)+": "+outcome, step.Findings)
 	return step
 }
