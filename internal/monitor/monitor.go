@@ -417,10 +417,12 @@ var eventFlags = []string{"checkin_cut", "checkin_refused", "session_no_push", "
 // merged or closing card none. A failed
 // dependency is its run's, whose own trip takes it. A wait keys on its
 // kind and start, with its owner and its bound: one wait opens one case,
-// so queued_over_bound takes the queue's and wait_over_bound leaves it. A
+// so queued_over_bound takes the queue's and wait_over_bound leaves it.
 // The proofs of a plan that its cards cannot make pass are
-// one case, keyed by them all, with the judgment's facts (JudgedFacts). An event flag keys on its detail, and any other flag,
-// about the head's state, on the head.
+// one case, keyed by them all, with the judgment's facts (JudgedFacts). An event flag keys on its detail. A changed test of
+// the plan keys on its detail and the two contents the newest gate
+// compared: a settle holds while they stay, whatever the head. Any other
+// flag, about the head's state, keys on the head.
 func flagCase(d carddigest.CardDigest, f carddigest.DigestFlag) (string, map[string]any, bool) {
 	switch status := d.Head.Status; {
 	case kernel.Final(status):
@@ -450,6 +452,14 @@ func flagCase(d carddigest.CardDigest, f carddigest.DigestFlag) (string, map[str
 		return f.Detail, JudgedFacts(named), true
 	case slices.Contains(eventFlags, f.Name):
 		return f.Detail, map[string]any{}, true
+	case f.Name == "opened_proof_changed":
+		id, _, _ := strings.Cut(f.Detail, " ")
+		gate := d.NewestGate()
+		i := slices.IndexFunc(gate, func(p gateresults.GateProof) bool { return p.ID == id && p.Changed })
+		if i < 0 {
+			return "", nil, false
+		}
+		return f.Detail + " " + gate[i].Contents, map[string]any{}, true
 	}
 	return digestHeadCommit(d), map[string]any{}, true
 }

@@ -77,4 +77,17 @@ func TestAnOpenProofRunsFromTheTreeAtTheHead(t *testing.T) {
 			t.Fatalf("the line's proofs = %v; want group_open met and changed", p)
 		}
 	})
+
+	t.Run("a changed file records its stored code's content and the head's", func(t *testing.T) {
+		r := newGateRig(t, plan, rows...)
+		r.g5commit(map[string]string{"acceptance/group_open_test.go": "package acceptance // group_open v2"})
+		r.cluster.script(podRuns(proofLog(passCriterion(t, "group_open", "TestGroupOpen"))))
+		if _, err := r.gate(); err != nil {
+			t.Fatal(err)
+		}
+		// the first 12 hex of the sha256 of v1, the stored code, and of v2, the head's file
+		if p := r.g5proofsOf(); len(p) != 1 || p[0]["changed"] != true || p[0]["contents"] != "ebb2d07f6dd8..ce47b90eaa71" {
+			t.Fatalf("the line's proofs = %v; want group_open changed with contents ebb2d07f6dd8..ce47b90eaa71", p)
+		}
+	})
 }

@@ -266,6 +266,9 @@ func (a Action) Refusal(f CaseFacts, rung int, r Resolution) string {
 	if why := promiseDropRefusal(f, rung, a.Name); why != "" {
 		return why
 	}
+	if why := FactoryMergeRefusal(f, rung, a.Name); why != "" {
+		return why
+	}
 	if why := MergeRuleRefusal(f, rung, a.Name); why != "" {
 		return why
 	}
@@ -854,6 +857,24 @@ func MergeRuleRefusal(f CaseFacts, rung int, action string) string {
 		return ""
 	}
 	return "the merge rule is human at `" + f.Autonomy + "`: hand the case up (`hand_up`) with `" + ActApproveMerge + "` or `" + ActDenyMerge + "` as the recommendation"
+}
+
+// FactoryMergeRefusal is rung 2's refusal of action on the merge ask of
+// a pull request the factory opened whose class keeps a human, or whose
+// classes that keep one could not be read, "" for another case or rung,
+// and for rerun_checks: its approval, its denial, its close and its
+// card's other answers end the pull request or decide it, which is a
+// person's word, and a re-run of its red checks decides nothing.
+func FactoryMergeRefusal(f CaseFacts, rung int, action string) string {
+	unread := slices.ContainsFunc(f.Partial, func(p string) bool { return strings.HasPrefix(p, PartialHumanClasses) })
+	if rung != 2 || f.Kind != casekinds.CaseMergeApproval || !f.Factory || !f.KeepsHuman() && !unread || action == ActRerunChecks {
+		return ""
+	}
+	why := "class " + f.RiskClass + " keeps a human on the merge of a pull request the factory opened"
+	if !f.KeepsHuman() {
+		why = "the classes that keep a human on a merge could not be read, and class " + f.RiskClass + " may keep one on this pull request the factory opened"
+	}
+	return why + ", so `" + ActRerunChecks + "` on its red checks, once per head, is the factory agent's one action on it: hand it up (`hand_up`) with the answer you recommend"
 }
 
 // humanWordActions settle a plan's criteria by word: a verdict on a

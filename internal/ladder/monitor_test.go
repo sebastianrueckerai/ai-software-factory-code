@@ -1,6 +1,7 @@
 package ladder_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -383,5 +384,67 @@ func TestASecondCaseOfACardWaitsForTheJudgmentAtWork(t *testing.T) {
 	steps := w.steps(out.CaseID)
 	if last := steps[len(steps)-1]; last.Rung != 1 || last.Outcome != cases.StepInProgress {
 		t.Fatalf("the other stop's steps after rung 1 ended = %+v, want its rung 1 at work", steps)
+	}
+}
+
+// A settled flag on a changed test of the plan holds for the contents it
+// was settled on: the monitor keys its case on the test and the two
+// contents the newest gate compared, not on the head, as whiteboard2's
+// card raised it again after each push on 2026-12-24. A push that leaves
+// the file as it was opens no case; a push that changes it again opens one.
+func TestASettledChangedProofComesAgainOnlyOnNewContents(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	m := w.monitor()
+	atLevel(w, policy.AutonomyAssisted)
+	w.card("t-proof", "in-review", func(t *kernel.Task) { t.BudgetEUR = 3 })
+	w.filed("t-proof", 0)
+	var timeline []byte
+	fork := w.fj.BotUser + "/demo-app"
+	w.fj.AddRepo(fork, map[string]string{"README.md": "demo\n"})
+	// a push of the card's branch, then the gate's line on its head
+	gate := func(push, contents string) {
+		t.Helper()
+		commit := w.fj.Commit(fork, "t-proof", push, map[string]string{push + ".go": "package x\n"})
+		line, err := json.Marshal(map[string]any{"step": "gate_criteria", "time": time.Now().UTC(), "commit": commit, "proofs": []map[string]any{{
+			"id": "t_a", "kind": "test", "outcome": "passed", "met": true, "line": "TestA in ./proofs/a passed", "state": "open",
+			"path": "proofs/a/a_test.go", "changed": true, "contents": contents}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		timeline = append(append(timeline, line...), '\n')
+		if err := w.obj.Put(ctx, "sessions/t-proof/timeline.jsonl", timeline); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changed := func() []cases.Case {
+		t.Helper()
+		cs, err := w.pg.CasesOf(ctx, "t-proof")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.DeleteFunc(cs, func(c cases.Case) bool { return c.Facts["flag"] != "opened_proof_changed" })
+	}
+	const settled = "opened_proof_changed|t_a proofs/a/a_test.go aaaaaaaaaaaa..bbbbbbbbbbbb"
+	gate("push1", "aaaaaaaaaaaa..bbbbbbbbbbbb")
+	first := changed()
+	if len(first) != 1 || first[0].StateKey != settled {
+		t.Fatalf("the first gate opened %+v, want one case on %q", first, settled)
+	}
+	if err := w.pg.ResolveCase(ctx, first[0].ID, cases.CaseResolution{By: kernel.CheckinDecider, Rung: 1, Action: cases.ActSettle,
+		Reason: "No replan: the proof that changed still proves its claim"}, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	gate("push2", "aaaaaaaaaaaa..bbbbbbbbbbbb")
+	if got := changed(); len(got) != 1 {
+		t.Fatalf("a push with the file unchanged left %d cases, want the settled one alone", len(got))
+	}
+	gate("push3", "aaaaaaaaaaaa..cccccccccccc")
+	got := changed()
+	if len(got) != 2 || got[1].StateKey != "opened_proof_changed|t_a proofs/a/a_test.go aaaaaaaaaaaa..cccccccccccc" {
+		t.Fatalf("a push that changed the file again left %+v, want a second case on the new contents", got)
 	}
 }

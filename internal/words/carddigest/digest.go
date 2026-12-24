@@ -190,6 +190,17 @@ func (d CardDigest) PassedOver(since time.Time) string {
 	return ""
 }
 
+// NewestGate is the entries of the newest proofs step that has any: the
+// gate's run on the newest head it judged.
+func (d CardDigest) NewestGate() []gateresults.GateProof {
+	for _, s := range slices.Backward(d.Steps) {
+		if s.Kind == "proofs" && len(s.Gate) > 0 {
+			return s.Gate
+		}
+	}
+	return nil
+}
+
 // Folded is the steps with each run of steps in a row of the same kind,
 // actor and outcome folded into its first, a session's attempt aside:
 // Count is the run's length, CostEUR and the calls the run's.

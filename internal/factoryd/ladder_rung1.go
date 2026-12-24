@@ -53,10 +53,6 @@ func humanOnly(c cases.Case, f cases.CaseFacts) (bool, string) {
 		}
 		why, ok := humanOnlyReasons[kind]
 		return ok, why
-	case casekinds.CaseMergeApproval:
-		if f.Factory && f.KeepsHuman() {
-			return true, fmt.Sprintf("class %s keeps a human on the merge of a pull request the factory opened, and a denial would close it and end its card with no person's word", f.RiskClass)
-		}
 	case casekinds.CaseMonitorFlag:
 		if c.Facts["flag"] == "faced_unjudged" {
 			return true, "only a commit fixes the door"
