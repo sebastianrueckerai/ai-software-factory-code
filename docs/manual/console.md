@@ -215,7 +215,13 @@ resources page, a period that recurs and no instant.
   statement of a confirmation the agent may give opens with the facts
   that make it the agent's: "Revision <n>'s confirmation is yours: the
   project runs at full auto, and the revision takes nothing off main and
-  keeps no change past what was asked." The confirmation's ask row gives
+  keeps no change past what was asked." The statement of each case of a
+  revision that answers a replan names the request first, as the
+  replan's comment on the plan's issue does: "Revision <n> answers
+  <who>'s request of <time> UTC: “<the words>”", the asker a human's
+  login, the factory agent, the check-in or the factory; a first
+  revision, a stage turn's or a cut's names none. The confirmation's ask
+  row gives
   as its why that the plan's cards and promises are fixed only once the
   plan is confirmed, naming no decider. It
   keeps or drops one with `answer` (`revision`, `holdout`, `decision`

@@ -1,6 +1,8 @@
 package ladder_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -323,5 +325,55 @@ func TestAPlanQuestionsWakeListsEveryOpenQuestionOfItsRevision(t *testing.T) {
 		"Requesting changes sends the plan back to the planner with your words.\n"
 	if !strings.HasSuffix(got, want) {
 		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
+	}
+}
+
+// A revision that answers a replan says from code whose request it
+// answers, when, and the words, ahead of what the agent may do with its
+// confirmation: a human's by their login, the project agent's and the
+// check-in's by the names the statements give them. A first revision
+// answers no request.
+func TestAConfirmationNamesTheRequestItsRevisionAnswers(t *testing.T) {
+	const said = "deploy/smoke.sh must not demand ADMIN_TOKEN:\nremove the check. No human will store a token for this project."
+	const words = "\u201cdeploy/smoke.sh must not demand ADMIN_TOKEN: remove the check. No human will store a token for this project.\u201d\n"
+	for _, tc := range []struct {
+		name, by, want string
+		revision       int
+	}{
+		{"a human", "controller", "Revision 2 answers controller's request of 2026-12-24 19:28 UTC: " + words, 2},
+		{"the project agent", kernel.ChatUser, "Revision 2 answers the factory agent's request of 2026-12-24 19:28 UTC: " + words, 2},
+		{"the check-in", kernel.CheckinDecider, "Revision 2 answers the check-in's request of 2026-12-24 19:28 UTC: " + words, 2},
+		{"a first revision", "", "", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			atLevel(w, policy.AutonomyFullAuto)
+			w.card("t-plan", "waiting-human", func(k *kernel.Task) { k.Track = policy.TrackPlan })
+			w.planRevisions("t-plan", tc.revision)
+			if tc.revision > 1 {
+				line, _ := json.Marshal(map[string]any{"step": plans.StepReplan, "origin": kernel.ReplanPerson, "by": tc.by, "comment": said, "revision": 1, "time": "2026-12-24T19:28:05Z"})
+				if err := w.obj.Put(t.Context(), "sessions/t-plan/timeline.jsonl", append(line, '\n')); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w.ask("t-plan", factoryd.ConfirmationRow(plans.PlanQuestion{Text: "Confirmation of the revision", Kind: plans.QuestionConfirmation, Intent: policy.IntentInside}, tc.revision, 1))
+			open := w.openCases("t-plan")
+			if len(open) != 1 {
+				t.Fatalf("open cases %+v, want the confirmation's", open)
+			}
+			got, err := w.r.RungTwoStatement(t.Context(), open[0].ID, w.pg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := tc.want + fmt.Sprintf("Revision %d's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change past what was asked.\n", tc.revision) +
+				fmt.Sprintf("You may confirm this plan with the answer tool (revision %d, question 1, decision confirm), or request changes (decision revise, with your words). ", tc.revision) +
+				"Requesting changes sends the plan back to the planner with your words.\n"
+			if !strings.HasSuffix(got, want) {
+				t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
+			}
+			if tc.want == "" && strings.Contains(got, "request of") {
+				t.Fatalf("the statement %q names a request, want none for a first revision", got)
+			}
+		})
 	}
 }

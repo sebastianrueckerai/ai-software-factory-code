@@ -283,7 +283,7 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, of
 		case kernel.EventCardRetried:
 			s.Kind, s.Outcome = "retried", fmt.Sprintf("as #%d", number("replacement"))
 		case kernel.EventCardReplanned:
-			s.Kind, s.Outcome = "replanned", "asked for a new plan"
+			s.Kind, s.Outcome, s.Message = "replanned", "asked for a new plan", cardfaces.MessageText(scrub, word("comment"))
 		case kernel.EventCut:
 			into, _ := e.Detail["into"].([]any)
 			issues := make([]string, len(into))
