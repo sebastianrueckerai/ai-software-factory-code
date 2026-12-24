@@ -19,19 +19,22 @@ func (r *verdictRig) repairCards(repository string) []kernel.Task {
 	return r.cards(repository, kernel.SourceChainRepair)
 }
 
-// merged stores a merged card of demo whose pull request number and issue
-// are n, merged as commit sha, as the merge records them.
-func (r *verdictRig) merged(n int64, sha string) {
+// merged stores a merged card t-merged of demo whose pull request number
+// and issue are n, merged as commit sha, as the merge records them.
+func (r *verdictRig) merged(n int64, sha string) { r.mergedAs("t-merged", n, sha) }
+
+// mergedAs is merged with the card's id id.
+func (r *verdictRig) mergedAs(id string, n int64, sha string) {
 	r.t.Helper()
 	ctx := r.t.Context()
-	if err := r.store.CreateTask(ctx, kernel.Task{ID: "t-merged", Kind: "agent", Track: "direct", Status: "merged", Repository: verdictDemo,
+	if err := r.store.CreateTask(ctx, kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: "merged", Repository: verdictDemo,
 		IssueNumber: n, BudgetEUR: 1}); err != nil {
 		r.t.Fatal(err)
 	}
-	if err := r.store.SetTaskPR(ctx, "t-merged", n); err != nil {
+	if err := r.store.SetTaskPR(ctx, id, n); err != nil {
 		r.t.Fatal(err)
 	}
-	if err := r.store.SetTaskMergeCommit(ctx, "t-merged", sha); err != nil {
+	if err := r.store.SetTaskMergeCommit(ctx, id, sha); err != nil {
 		r.t.Fatal(err)
 	}
 }

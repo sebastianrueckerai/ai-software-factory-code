@@ -704,8 +704,12 @@ its deploy chain: a red head files one repair card per repository, an
 agent's (source `chain-repair`) or, on a project without agents, a human
 one, and a green head closes it and covers every merged card the head
 carries. A run that ended without success is red whatever Forgejo calls
-it: a cancelled run fails the head at once, as a failed run does (no main
-workflow cancels a run for a newer one). A red head the platform took down — a run whose red jobs are
+it: a cancelled run on main's head fails the head at once, as a failed
+run does. A run cancelled on a commit main has left is no red: Forgejo
+cancels a workflow's unfinished run on main when a newer push arrives,
+so the poller reads main's head after the run list, files no card and
+runs nothing again for such a run, and its cards take the verdict of
+the first later run, whose green covers them. A red head the platform took down — a run whose red jobs are
 all cancelled, one runner pod's death naming a platform cause, as the CI
 spawner records when a job's build machine is gone — runs those jobs
 again once first, with no repair card and no red alert; the checks gate
