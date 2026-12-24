@@ -490,6 +490,7 @@ type card struct {
 	// names (C38), "" for a word that names none.
 	Stage, StageAge, StageURL string
 	WaitingOn                 string // a card in waiting-deps: the issues it waits on
+	Waits                     string // what the case rung 0 holds on the card waits for
 	SlotWait                  string // a card queued for a work slot: its turn or the nodes' room, "…, N ahead (L running)"
 	PlanIssue                 int64  // a plan's card: the plan's issue
 	PlanURL                   string // a plan's card: the plan's issue on the forge
@@ -1886,7 +1887,7 @@ func (c *Console) boardCard(ctx context.Context, v *boardView, bt cardfaces.Boar
 		k.Cover = fmt.Sprintf("live through run %d, %s after merge", bt.ChainGreen,
 			minutes(max(bt.ChainGreenAt.Sub(*bt.FinishedAt), 0)))
 	}
-	k.WaitingOn, k.SlotWait, k.MergeBehind, k.HeldFor = bt.WaitingOn, bt.SlotWait, bt.MergeBehind, bt.HeldFor
+	k.WaitingOn, k.SlotWait, k.MergeBehind, k.HeldFor, k.Waits = bt.WaitingOn, bt.SlotWait, bt.MergeBehind, bt.HeldFor, bt.Waits
 	k.HoldLine = bt.HoldView.Line
 	// "blocked by n" counts the dependencies that are not done yet;
 	// WaitingOn already says so for a card in waiting-deps, where the

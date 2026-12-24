@@ -246,6 +246,12 @@ func init() {
 		{Name: "rerun_criteria_gate", Hold: func(ctx context.Context, r *ladder, c cases.Case) (bool, error) {
 			return r.rerunCriteriaGate(ctx, c)
 		}},
+		// a criteria gate that waits for its plan's proofs: the case waits at
+		// rung 0 while the prover may still store one, and the gate runs
+		// again once none will come
+		{Name: "wait_on_proofs", Hold: func(ctx context.Context, r *ladder, c cases.Case) (bool, error) {
+			return r.waitOnProofs(ctx, c)
+		}},
 		// a stop that would ask a human what the chat's open ask about the
 		// card or its plan asks already: the card waits on that ask, and goes
 		// on with its answer

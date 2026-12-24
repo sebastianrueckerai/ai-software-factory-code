@@ -1,6 +1,7 @@
 package console
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,9 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -389,5 +393,43 @@ func TestDrawerRefusals(t *testing.T) {
 		if rec := r.do(httptest.NewRequest(http.MethodGet, path, nil), ck); rec.Code != code {
 			t.Errorf("GET %s = %d, want %d", path, rec.Code, code)
 		}
+	}
+}
+
+// A card whose criteria gate waits for its plan's proofs, its case held at
+// rung 0 with what it waits for, stays in progress, out of Needs you, and
+// its line says what it waits for.
+func TestACardWhoseGateWaitsForProofsSaysWhatItWaitsFor(t *testing.T) {
+	r := newRig(t)
+	ck, _ := r.loggedIn(t)
+	ctx := context.Background()
+	k := kernel.Task{ID: "t-integ", Kind: "agent", Status: "in-review", Track: "direct", Repository: "sf/code", Objective: "the stage's integration",
+		CreatedAt: time.Now(), Gate: gateresults.GateCriteria}
+	r.replaceCards(t, cardfaces.BoardTask{Task: k})
+	v, _, _ := r.ledger.CurrentPolicy(ctx)
+	c, err := factoryd.TripCase(k, factoryd.CardFacts(k, v, ""), cases.TripInput{TaskID: k.ID, Reason: "the prover stores 4 more proofs", Kind: casekinds.CaseOther},
+		func(s string) string { return s })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, _, err = r.pg.OpenCase(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(time.Minute)
+	if err := r.pg.SetCaseFact(ctx, c.ID, cases.FactWaitsFor, "waits for the prover's 4 of the plan's 12 proofs"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.SetCaseWake(ctx, c.ID, 0, nil, &until); err != nil {
+		t.Fatal(err)
+	}
+	body := r.do(httptest.NewRequest(http.MethodGet, "/", nil), ck).Body.String()
+	if got := columnItems(t, body, "In progress"); !slices.Contains(got, "t-integ") {
+		t.Fatalf("In progress holds %v, want t-integ among them", got)
+	}
+	if got := columnItems(t, body, "Needs you"); slices.Contains(got, "t-integ") {
+		t.Errorf("Needs you holds %v, want no t-integ", got)
+	}
+	if !strings.Contains(col(t, body, "In progress"), "waits for the prover&#39;s 4 of the plan&#39;s 12 proofs") {
+		t.Errorf("the card's face lacks its wait: %s", col(t, body, "In progress"))
 	}
 }

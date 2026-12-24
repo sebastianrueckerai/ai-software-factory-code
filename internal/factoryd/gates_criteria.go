@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -16,6 +17,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -937,6 +940,9 @@ func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []gateres
 	if owed == 0 {
 		return "", "", nil
 	}
+	if ended, err := r.planEnded(ctx, t.Parent); err != nil || ended != "" {
+		return "", ended + ", so no prover stores its proofs", err
+	}
 	wanted := len(proofsDue(p, rows))
 	prover, ok, err := r.store.ReportOf(ctx, t.Parent, kernel.SourceProver)
 	switch {
@@ -965,6 +971,55 @@ func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []gateres
 		return "", unfit + ", so no prover runs", nil
 	}
 	return proofsNotStored("", owed, wanted), "", nil
+}
+
+// waitOnProofs is rung 0's hold of the case of a criteria gate's wait for
+// its plan's proofs (proofsPending): the case of card t opened at the gate
+// criteria on the ask its last gate_criteria record names. While the
+// plan owes a proof its prover may still store, the case keeps a wake at
+// rung 0, and its fact FactWaitsFor says what it waits for; once none
+// will come, rung 0 takes the card's head through the gates again
+// (reverify), so the gate runs again and holds what is still owed. Any
+// other case is no hold of it.
+func (r *gates) waitOnProofs(ctx context.Context, c cases.Case) (bool, error) {
+	if stage, _ := c.Facts["stage"].(string); stage != gateresults.GateCriteria {
+		return false, nil
+	}
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+c.TaskID+"/timeline.jsonl")
+	if err != nil {
+		return false, err
+	}
+	asked, _ := alerts.LastStep(tl, "gate_criteria")["escalate"].(string)
+	if face, _ := c.Facts["face"].(string); asked == "" || face != asked {
+		return false, nil
+	}
+	t, _, err := r.Task(ctx, c.TaskID)
+	if err != nil {
+		return false, err
+	}
+	p, _, err := planOfStore(ctx, r.store, t.Parent, t.ID)
+	if err != nil {
+		return false, err
+	}
+	rows, err := r.store.PlanProofs(ctx, t.Parent)
+	if err != nil {
+		return false, err
+	}
+	ask, _, err := r.proofsPending(ctx, t, rows, p)
+	if err != nil {
+		return false, err
+	}
+	if ask != "" {
+		waits := fmt.Sprintf("waits for the prover's %d of the plan's %s", len(proofsOwed(p, rows)), textutil.Plural(len(proofsDue(p, rows)), "proof", "proofs"))
+		if err := r.store.SetCaseFact(ctx, c.ID, cases.FactWaitsFor, waits); err != nil {
+			return false, err
+		}
+		until := time.Now().Add(askRecheck)
+		return true, r.store.SetCaseWake(ctx, c.ID, 0, c.WakeOn, &until)
+	}
+	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Rung: 0,
+		Res: cases.Resolution{Action: cases.ActReverify, Note: "the plan's prover can store no more of its proofs, so the gate runs again"}})
+	return true, err
 }
 
 // criteriaComment is the gate's comment on the pull request: the head, how

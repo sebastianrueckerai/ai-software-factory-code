@@ -154,6 +154,9 @@ const (
 	FactCap      = "cap"
 	FactToolCard = "tool_card"
 	FactTool     = "tool"
+	// FactWaitsFor is what a case rung 0 holds waits for, in the board's
+	// words: the criteria gate's wait for the proofs its plan owes
+	FactWaitsFor = "waits_for"
 	// FactCapAtCall says a cap refused a session's first call at the
 	// gateway: the session took an attempt the answer gives back. FactAtCap
 	// says a failed check-in's stop is the cap's own ask, whose answer buys
