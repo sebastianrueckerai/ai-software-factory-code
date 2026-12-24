@@ -206,43 +206,102 @@ func TestRung2DecidesNoMergeWhereAHumanKeepsIt(t *testing.T) {
 	}
 }
 
-// A merge approval of a class that keeps a human, on a pull request the factory
-// opened, is the human's whole: rung 2 takes no action on it, a denial
-// included, since a denial would close the factory's pull request and end its
-// card with no person's word. The same class on an agent's pull request is
-// denied as before.
-func TestRung2TakesNoActionOnAForbiddenClassPullRequestTheFactoryOpened(t *testing.T) {
+// On the merge ask of a pull request the factory opened whose class keeps a
+// human and whose checks are red, rung 2's one action is the re-run of the
+// red checks, as on case 16188, where the project agent judged the red test
+// flaky and could only hand it up: a denial would close the factory's pull
+// request and end its card with no person's word, and a re-run decides
+// nothing. It runs once per head: after a re-run of the head rung 2 has no
+// action. The same class on an agent's pull request is no such ask.
+func TestRung2RerunsTheRedChecksOfAHumanClassPullRequestTheFactoryOpened(t *testing.T) {
+	const factoryOnly = "class forbidden keeps a human on the merge of a pull request the factory opened, so `rerun_checks` on its red checks, once per head, is the factory agent's one action on it"
 	for _, tc := range []struct {
 		name    string
 		factory bool
-		refused bool
-	}{{"factory pull request", true, true}, {"agent's pull request", false, false}} {
+	}{{"factory pull request", true}, {"agent's pull request", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
+			ctx := t.Context()
 			atLevel(w, policy.AutonomyFullAuto)
 			w.task("t-merge", "in-review", func(c *kernel.Task) { c.Source = "" })
 			head := w.fj.Commit(demoRepo, "card", "the card's work", map[string]string{"x.go": "package x\n"})
 			pull := w.fj.AddPull(demoRepo, demoRepo, "card", "main", w.fj.BotUser, "the card")
 			w.exec(`UPDATE tasks SET pr_number = $1 WHERE id = 't-merge'`, pull.Number)
+			w.fj.AddStatus(demoRepo, head, "pr / checks (pull_request)", "failure")
 			spec, err := json.Marshal(factoryd.MergeSpec{RiskClass: "forbidden", HeadSHA: head, Factory: tc.factory})
 			if err != nil {
 				t.Fatal(err)
 			}
-			id, err := w.pg.OpenApproval(t.Context(), kernel.ApprovalRequest{
-				Kind: kernel.ApprovalMerge, TaskID: "t-merge", Project: demoRepo, PRNumber: pull.Number, Spec: spec})
+			// the request's case, as the merge gate asks on the head
+			ask := func() cases.Case {
+				t.Helper()
+				id, err := w.pg.OpenApproval(ctx, kernel.ApprovalRequest{
+					Kind: kernel.ApprovalMerge, TaskID: "t-merge", Project: demoRepo, PRNumber: pull.Number, Spec: spec})
+				if err != nil {
+					t.Fatal(err)
+				}
+				w.backdateApproval(id)
+				if _, err := w.pg.ReconcileCases(ctx, demoRepo); err != nil {
+					t.Fatal(err)
+				}
+				return w.caseByID(mergeID(t, w, id))
+			}
+			c := ask()
+			act := func(action string, work func(context.Context) (int64, error)) error {
+				_, err := w.r.Act(ctx, factoryd.ActInput{TaskID: "t-merge", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaFactoryd, Rung: 2,
+					Res: cases.Resolution{Action: action, Args: map[string]any{"action": "reject"}, Note: "flaky"}, Work: work})
+				return err
+			}
+			err = act(cases.ActDenyMerge, nil)
+			if got := err != nil && strings.Contains(err.Error(), factoryOnly); got != tc.factory {
+				t.Fatalf("rung 2's deny_merge = %v, refused as the factory's human-class ask %v, want %v", err, got, tc.factory)
+			}
+			if !tc.factory {
+				return
+			}
+			offers := func() []string {
+				t.Helper()
+				card, _, err := w.pg.Task(ctx, "t-merge")
+				if err != nil {
+					t.Fatal(err)
+				}
+				f, err := w.r.FactsAtCase(ctx, card, c)
+				if err != nil {
+					t.Fatal(err)
+				}
+				statement := w.r.RungStatement(c, f, "", nil, 2)
+				var out []string
+				for _, a := range cases.Actions {
+					if factoryd.StatementOffers(statement, a.Name) {
+						out = append(out, a.Name)
+					}
+				}
+				return out
+			}
+			if got := offers(); !slices.Equal(got, []string{cases.ActRerunChecks}) {
+				t.Fatalf("rung 2 is offered %v, want [rerun_checks]", got)
+			}
+			ran := 0
+			rerun := func(ctx context.Context) (int64, error) {
+				ran++
+				return 0, factoryd.RerunFactoryChecks(ctx, w.pg, w.wf, "t-merge", pull.Number, kernel.ChatUser)
+			}
+			if err := act(cases.ActRerunChecks, rerun); err != nil || ran != 1 || !slices.Contains(w.wf.signalled, "t-merge "+stepnames.SignalRerunChecks) {
+				t.Fatalf("rung 2's rerun_checks = %v, its work ran %d times, the run was told %v; want one re-run signalled", err, ran, w.wf.signalled)
+			}
+			line, err := json.Marshal(map[string]any{"step": "checks_rerun", "commit": head, "head": head})
 			if err != nil {
 				t.Fatal(err)
 			}
-			w.backdateApproval(id)
-			if _, err := w.pg.ReconcileCases(t.Context(), demoRepo); err != nil {
+			if err := w.obj.Put(ctx, "sessions/t-merge/timeline.jsonl", append(line, '\n')); err != nil {
 				t.Fatal(err)
 			}
-			c := w.caseByID(mergeID(t, w, id))
-			_, err = w.r.Act(t.Context(), factoryd.ActInput{TaskID: "t-merge", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaFactoryd, Rung: 2,
-				Res: cases.Resolution{Action: cases.ActDenyMerge}})
-			var refused factoryd.ErrActRefused
-			if got := errors.As(err, &refused) && strings.Contains(err.Error(), "the human's by its kind"); got != tc.refused {
-				t.Fatalf("rung 2's deny_merge = %v, refused for the human's kind %v, want %v", err, got, tc.refused)
+			c = ask()
+			if got := offers(); len(got) != 0 {
+				t.Fatalf("on the head's request after its re-run rung 2 is offered %v, want nothing", got)
+			}
+			if err := act(cases.ActRerunChecks, rerun); err == nil || !strings.Contains(err.Error(), "the checks on this head were run again once already") || ran != 1 {
+				t.Fatalf("rung 2's second rerun_checks = %v, its work ran %d times; want it refused as run once already", err, ran)
 			}
 		})
 	}

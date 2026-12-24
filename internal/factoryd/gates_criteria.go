@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -251,7 +253,7 @@ type gateResult struct {
 	output    string                  // the check's output as the worker sent it; an opening keeps its tail
 	ran       bool                    // check test started for it: a blind proof it never started had no try
 	absent    bool                    // an opened proof whose path holds no file at the head: no run
-	changed   bool                    // an opened proof whose file at the head is not its code
+	changed   string                  // an opened proof whose file at the head is not its code: the two contents (changedContents)
 	artifacts map[string][]byte       // the run's files under CHECK_ARTIFACTS
 	dropped   []string                // the artifacts its line had no room for
 	checks    activityio.ChecksResult // an invariant's: the required checks of checked
@@ -362,7 +364,7 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 			}
 			o := res.outcome
 			g.Outcome, g.Met, g.Line = o.Outcome, o.Outcome == gateresults.ProofPassed, criterionLine(c, res)
-			g.Message, g.Changed = textutil.Truncate(o.Message, maxProofMessage), res.changed
+			g.Message, g.Changed, g.Contents = textutil.Truncate(o.Message, maxProofMessage), res.changed != "", res.changed
 			blind := c.state() == proofBlind
 			output := proofOutput(o, res.output)
 			switch {
@@ -595,6 +597,17 @@ func (r *gates) droppedOpened(ctx context.Context, t kernel.Task, p plans.Plan) 
 	return dropped, nil
 }
 
+// changedContents are the contents of a proof's stored code and of its
+// file at the head as GateProof.Contents records them, "" when they are
+// the same.
+func changedContents(stored string, head []byte) string {
+	if string(head) == stored {
+		return ""
+	}
+	hash := func(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:6]) }
+	return hash([]byte(stored)) + ".." + hash(head)
+}
+
 // proofAtHead reads path at commit: present false when the path holds no
 // file.
 func (r *gates) proofAtHead(ctx context.Context, repo kernel.Repo, commit, path string) (content []byte, present bool, err error) {
@@ -723,7 +736,7 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 				results[c.id] = gateResult{absent: true}
 				continue
 			}
-			results[c.id] = gateResult{changed: string(content) != c.stored.Code}
+			results[c.id] = gateResult{changed: changedContents(c.stored.Code, content)}
 		}
 		entries = append(entries, c.proof())
 	}

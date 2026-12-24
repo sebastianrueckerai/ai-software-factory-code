@@ -356,7 +356,12 @@ the card's findings-repeated cases). A plain
    beside the opened proof's code, with the review model's judgment of
    it in one sentence. An opened proof
    that runs red, or whose file is gone or not at its path in the head,
-   is a finding.
+   is a finding. One whose file at the head is not its stored code is
+   `changed` on the line, with both contents (`contents`: the first 12
+   hex of the sha256 of the stored code, then of the head's file). The
+   monitor's flag `opened_proof_changed` keys its case on them, not on
+   the head: a settled flag stays settled across pushes that leave the
+   file as it is, and comes again once the file changes.
    A judgement or human criterion's proof writes an artifact, which the
    gate stores on the integration card. `judgeArtifacts` keeps each at
    `ArtifactKey` and calls the model once per judgement criterion, with
@@ -692,7 +697,7 @@ stage's green read after a cheap turn reads the head whose checks hold,
 not the synced head whose checks just started, and so do the request's
 case and the merge; no checked head outlives its pass. A cheap turn happens only when the old head's checks passed: red checks that went to the card run again on the synced head, and its own checks decide the request.
 
-A merge approval of a pull request the factory opened, of a class that keeps a human (`human`, `migration`, `forbidden`), is the human's whole: rung 2 takes no action on it, a denial included, since a denial closes the pull request and ends its card.
+A merge approval of a pull request the factory opened, of a class that keeps a human (`human`, `migration`, `forbidden`), is the human's to decide: rung 2's one action on it is `rerun_checks` on red checks, once per head, since a re-run decides nothing, while a denial or a close would close the pull request and end its card with no person's word. So a red test that fails by timing runs again on the project agent's word, at autonomous and above (below, its re-run is a proposal the human presses). Whether a red test is the pull request's fault is the project agent's judgment, not code's: no job log names the failing test's file for every test runner a project's `check` may run.
 
 The chain poller watches main of every other project the same way, as
 its deploy chain: a red head files one repair card per repository, an
@@ -1397,8 +1402,10 @@ the step and the findings, and a passed hand-in of the spec, the
 criteria or a revert a row `plan_part`; the draw guard counts the items
 and the parts as what a planner's draw bought. Every planner session's
 brief carries the draft's rows, not its JSON, nor the last plan's: the
-criteria and the cards steps read the spec and the criteria through
-`plan_read`. Each card
+cards step reads the spec and the criteria through `plan_read`. A step
+that puts criteria, the criteria step and the replan, finds the spec's
+summary whole in its brief, as the contract its criteria's expected
+values follow. Each card
 an agent builds files on the direct track; a card whose directories all
 lie under a workflow directory files as a human's card. The cards and the
 replan sessions' facts line states the direct track's line bound: "The

@@ -43,6 +43,10 @@ type GateProof struct {
 	Path    string `json:"path,omitempty"`    // a proof's file
 	Holdout bool   `json:"holdout,omitempty"` // an opened hold-out, by its own id
 	Changed bool   `json:"changed,omitempty"` // an opened proof whose file at the head is not its original
+	// Contents are a Changed proof's two contents the gate compared, its
+	// stored code's and its file's at the head, each the first 12 hex of
+	// its sha256: "stored..head"
+	Contents string `json:"contents,omitempty"`
 	// Artifact is a judgement or human proof's artifact, by name, when
 	// its run wrote it as text
 	Artifact string `json:"artifact,omitempty"`

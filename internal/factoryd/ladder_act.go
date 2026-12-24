@@ -338,7 +338,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	}
 	if res.Action == cases.ActRerunChecks && c.Kind == casekinds.CaseMergeApproval && in.Work == nil {
 		// the run waits on the request's own signal, which the console's work sends
-		return ActResult{}, ErrActRefused("`" + cases.ActRerunChecks + "` on a merge ask needs the re-run's work, which only a human's button on the board or the chat carries: ask the human to press it")
+		return ActResult{}, ErrActRefused("`" + cases.ActRerunChecks + "` on a merge ask needs the re-run's work, which only an answer on the case in the console carries, from the board or the chat")
 	}
 	via := cmp.Or(in.Via, kernel.ViaFactoryd)
 	var out ActResult
@@ -1030,22 +1030,22 @@ func actRefusal(f cases.CaseFacts, in ActInput, card string) string {
 	if why == "" {
 		return shownRefusal(f, in.Res)
 	}
-	if ok && a.Name == cases.ActApproveMerge && f.Kind == casekinds.CaseMergeApproval && f.PROpen && f.Checks == "red" && cases.MergeRuleRefusal(f, in.Rung, a.Name) == "" {
-		// the approval card's own remedies: a factory pull request's checks run again, an agent's goes back
+	// the merge ask's own remedies, for a rung that decides its merge
+	decides := ok && f.Kind == casekinds.CaseMergeApproval && f.PROpen &&
+		cases.MergeRuleRefusal(f, in.Rung, cases.ActApproveMerge) == "" && cases.FactoryMergeRefusal(f, in.Rung, cases.ActApproveMerge) == ""
+	switch {
+	case decides && a.Name == cases.ActApproveMerge && f.Checks == "red":
+		// a factory pull request's checks run again, an agent's goes back
 		remedy := "return it to the agent with what to change (`deny_merge` with `request_changes`) or close it (`deny_merge` with `reject`)"
 		if f.Factory {
 			remedy = "run them again (`rerun_checks`) or close it with your words (`deny_merge` with `reject`)"
 		}
 		return why + ", and " + casekinds.Who(in.Rung) + " may " + remedy
-	}
-	if ok && a.Name == cases.ActApproveMerge && f.Kind == casekinds.CaseMergeApproval && f.PROpen && f.Checks != "green" && cases.MergeRuleRefusal(f, in.Rung, a.Name) == "" {
+	case decides && a.Name == cases.ActApproveMerge && f.Checks != "green":
 		return why + ", and " + casekinds.Who(in.Rung) + " may wait for them to settle or close it (`deny_merge` with `reject`)"
-	}
-	if ok && a.Name == cases.ActRerunChecks && f.Kind == casekinds.CaseMergeApproval && f.PROpen && f.Checks != "red" {
-		// the merge ask's own answers on a head with nothing to run again
-		if f.Checks == "green" {
-			return why + ", and " + casekinds.Who(in.Rung) + " may take `approve_merge` or `deny_merge` with `reject`"
-		}
+	case decides && a.Name == cases.ActRerunChecks && f.Checks == "green":
+		return why + ", and " + casekinds.Who(in.Rung) + " may take `approve_merge` or `deny_merge` with `reject`"
+	case decides && a.Name == cases.ActRerunChecks && f.Checks != "red":
 		return why + ", and " + casekinds.Who(in.Rung) + " may wait for them to settle or close it (`deny_merge` with `reject`)"
 	}
 	var names []string
@@ -1054,7 +1054,10 @@ func actRefusal(f cases.CaseFacts, in ActInput, card string) string {
 			names = append(names, "`"+o.Name+"`")
 		}
 	}
-	if len(names) == 0 {
+	switch {
+	case len(names) == 0 && in.CaseID != 0:
+		return why + ", and " + casekinds.Who(in.Rung) + " may take no action on this ask now"
+	case len(names) == 0:
 		return why + ", and " + casekinds.Who(in.Rung) + " may take no action on a card with no open ask"
 	}
 	return why + ", and " + casekinds.Who(in.Rung) + " may take " + textutil.AndList(names)

@@ -1688,8 +1688,10 @@ func noPlanFindings(step string, change policy.StepChange, text, why string, wor
 }
 
 // indexBrief is the brief of step's draft as factoryd holds it when the
-// session starts: the draft's rows as step reads them (draftRows), but
-// for the revert what the step's hand-in would do with it, and the
+// session starts: the draft's rows as step reads them (draftRows), the
+// spec's summary whole for a step that puts criteria, whose expected
+// values follow it, but for the revert what the step's hand-in would do
+// with it, and the
 // findings its last refused hand-in had that the dry run does not show.
 func (r *planning) indexBrief(ctx context.Context, t kernel.Task, repo kernel.Repo, step string) (string, error) {
 	f, err := r.readPlanFiling(ctx, t, repo)
@@ -1705,6 +1707,9 @@ func (r *planning) indexBrief(ctx context.Context, t kernel.Task, repo kernel.Re
 		return "", err
 	}
 	text := draftRows(f, p, d, step, "")
+	if s, ok := draftSpecOf(d); ok && s.Summary != "" && stepHolds(step, policy.ToolPutCriterion) {
+		text += "The spec's summary:\n" + s.Summary + "\n"
+	}
 	if step != stepPlanRevert {
 		text += handInTail(found)
 	}

@@ -135,12 +135,10 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 		add("checkin_refused", refusedAt)
 	}
 	redAt := map[string]map[string]bool{}
-	newest := -1
-	for i, s := range steps {
-		if s.Kind != "proofs" || len(s.Gate) == 0 {
+	for _, s := range steps {
+		if s.Kind != "proofs" {
 			continue
 		}
-		newest = i
 		for _, p := range s.Gate {
 			if p.State != proofOpen || p.Met {
 				continue
@@ -156,11 +154,9 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 			add("opened_proof_red_twice", id)
 		}
 	}
-	if newest >= 0 {
-		for _, p := range steps[newest].Gate {
-			if p.Changed {
-				add("opened_proof_changed", p.ID+" "+p.Path)
-			}
+	for _, p := range d.NewestGate() {
+		if p.Changed {
+			add("opened_proof_changed", p.ID+" "+p.Path)
 		}
 	}
 	for _, id := range unproven {
