@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -184,5 +186,43 @@ func TestAnAskAgainOnTheRequestsOwnHeadAsksAgainOnIt(t *testing.T) {
 	}
 	if want := []string{"synced on the checks of c1"}; !slices.Equal(*merged, want) {
 		t.Fatalf("merges = %v, want %v", *merged, want)
+	}
+}
+
+// A factory pull request whose checks were red has them on its card, no agent to
+// send them to. The merge queue's turn merges main in on no file of the pull
+// request, but c7's red holds for no green head: the synced head runs its own
+// checks, and its approval request reads those, green here, not c7's red.
+func TestTheCheapTurnOfAHeadWithRedChecksRunsTheSyncedHeadsChecks(t *testing.T) {
+	var asked []gateresults.ApprovalInput
+	h := newRig(t, func(h *rig) {
+		factoryPRCard(h, activityio.RunState{Status: "queued", Source: kernel.SourceTemplateUpdate})
+		h.taskCfg = queueConfig()
+		h.checksResults = []activityio.ChecksResult{{State: activityio.ChecksFailure, Findings: []string{"check checks: failure"}}, {State: activityio.ChecksSuccess}}
+	})
+	h.env.OnActivity(stepnames.ActivityChangeSet, mock.Anything, "t1", mock.Anything).Return("the card's change", nil)
+	h.env.OnActivity(stepnames.ActivitySyncWithMain, mock.Anything, "t1", mock.Anything, mock.Anything).Return(func(_ context.Context, _ string, _ int64, from string) (activityio.SyncResult, error) {
+		if from == "c7" {
+			return activityio.SyncResult{To: "synced"}, nil
+		}
+		return activityio.SyncResult{To: from}, nil
+	})
+	h.env.OnActivity(stepnames.ActivityHeadChecks, mock.Anything, "t1", mock.Anything).Return(func(_ context.Context, _, sha string) (activityio.ChecksResult, error) {
+		if sha == "c7" {
+			return activityio.ChecksResult{State: activityio.ChecksFailure, Findings: []string{"check checks: failure"}}, nil
+		}
+		return activityio.ChecksResult{State: activityio.ChecksSuccess}, nil
+	})
+	h.env.OnActivity(stepnames.ActivityRequestApproval, mock.Anything, "t1", mock.Anything).Return(func(_ context.Context, _ string, in gateresults.ApprovalInput) error {
+		asked = append(asked, in)
+		return nil
+	})
+	h.signalAfter(2*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	h.run()
+	if want := []string{"c7", "synced"}; !slices.Equal(h.checksRead, want) {
+		t.Fatalf("checks waited on %v, want %v", h.checksRead, want)
+	}
+	if len(asked) != 1 || asked[0].Commit != "synced" || asked[0].CheckedHead != "" || asked[0].RedChecks {
+		t.Fatalf("the approval requests = %+v, want one on synced with its own green checks", asked)
 	}
 }

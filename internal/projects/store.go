@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // Store is the projects part's store: the engine's store and the part's
@@ -235,6 +237,18 @@ func (s *Store) TaskByPR(ctx context.Context, repository string, pr int64) (kern
 		return kernel.Task{}, false, err
 	}
 	return cards[0], true, nil
+}
+
+// ClosedByPerson reads the actor of the card's newest answer event
+// (factoryd.AnswerKinds): a login, or one of the factory's own deciders.
+func (s *Store) ClosedByPerson(ctx context.Context, id string) (bool, error) {
+	var actor string
+	err := s.DB().QueryRowContext(ctx, `SELECT actor FROM events WHERE task_id = $1 AND kind = ANY($2) ORDER BY at DESC, id DESC LIMIT 1`,
+		id, factoryd.AnswerKinds).Scan(&actor)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return gateresults.IsPerson(actor), err
 }
 
 func (s *Store) DeleteProjectRelease(ctx context.Context, repository string) (int64, error) {

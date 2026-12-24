@@ -681,7 +681,9 @@ the policy's `link_hosts`, the project's environments), since a fence
 renders none as a link. The approval
 stage's green read after a cheap turn reads the head whose checks hold,
 not the synced head whose checks just started, and so do the request's
-case and the merge; no checked head outlives its pass.
+case and the merge; no checked head outlives its pass. A cheap turn happens only when the old head's checks passed: red checks that went to the card run again on the synced head, and its own checks decide the request.
+
+A merge approval of a pull request the factory opened, of a class that keeps a human (`human`, `migration`, `forbidden`), is the human's whole: rung 2 takes no action on it, a denial included, since a denial closes the pull request and ends its card.
 
 The chain poller watches main of every other project the same way, as
 its deploy chain: a red head files one repair card per repository, an

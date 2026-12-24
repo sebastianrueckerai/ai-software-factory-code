@@ -206,6 +206,48 @@ func TestRung2DecidesNoMergeWhereAHumanKeepsIt(t *testing.T) {
 	}
 }
 
+// A merge approval of a class that keeps a human, on a pull request the factory
+// opened, is the human's whole: rung 2 takes no action on it, a denial
+// included, since a denial would close the factory's pull request and end its
+// card with no person's word. The same class on an agent's pull request is
+// denied as before.
+func TestRung2TakesNoActionOnAForbiddenClassPullRequestTheFactoryOpened(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		factory bool
+		refused bool
+	}{{"factory pull request", true, true}, {"agent's pull request", false, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			atLevel(w, policy.AutonomyFullAuto)
+			w.task("t-merge", "in-review", func(c *kernel.Task) { c.Source = "" })
+			head := w.fj.Commit(demoRepo, "card", "the card's work", map[string]string{"x.go": "package x\n"})
+			pull := w.fj.AddPull(demoRepo, demoRepo, "card", "main", w.fj.BotUser, "the card")
+			w.exec(`UPDATE tasks SET pr_number = $1 WHERE id = 't-merge'`, pull.Number)
+			spec, err := json.Marshal(factoryd.MergeSpec{RiskClass: "forbidden", HeadSHA: head, Factory: tc.factory})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, err := w.pg.OpenApproval(t.Context(), kernel.ApprovalRequest{
+				Kind: kernel.ApprovalMerge, TaskID: "t-merge", Project: demoRepo, PRNumber: pull.Number, Spec: spec})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.backdateApproval(id)
+			if _, err := w.pg.ReconcileCases(t.Context(), demoRepo); err != nil {
+				t.Fatal(err)
+			}
+			c := w.caseByID(mergeID(t, w, id))
+			_, err = w.r.Act(t.Context(), factoryd.ActInput{TaskID: "t-merge", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaFactoryd, Rung: 2,
+				Res: cases.Resolution{Action: cases.ActDenyMerge}})
+			var refused factoryd.ErrActRefused
+			if got := errors.As(err, &refused) && strings.Contains(err.Error(), "the human's by its kind"); got != tc.refused {
+				t.Fatalf("rung 2's deny_merge = %v, refused for the human's kind %v, want %v", err, got, tc.refused)
+			}
+		})
+	}
+}
+
 // flakyFlows fails its first fails sends of a signal.
 type flakyFlows struct {
 	*fakeFlows

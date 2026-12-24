@@ -79,12 +79,13 @@ const ClassHigh = "high"
 const ClassRunner = "runner"
 
 // HumanClasses are the classes whose merge keeps a human whatever the
-// autonomy: the runner's, those the policy marks migration and those it
-// marks human.
+// autonomy: the runner's, those the policy marks migration or human, and
+// those whose outcome is forbidden, which only a pull request factoryd
+// opened carries to an approval.
 func (r Risk) HumanClasses() []string {
 	out := []string{ClassRunner}
 	for _, c := range r.Classes {
-		if (c.Migration || c.Human) && c.Name != ClassRunner {
+		if (c.Migration || c.Human || c.Outcome == OutcomeForbidden) && c.Name != ClassRunner {
 			out = append(out, c.Name)
 		}
 	}
