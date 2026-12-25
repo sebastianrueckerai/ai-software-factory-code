@@ -375,7 +375,7 @@ the card's findings-repeated cases). A plain
    at the gate's run (`plans.ApproverJudges`), the gate judges a human
    criterion's artifact exactly as a judgement one's; its prompt is the
    criterion's claim with its evidence line ("The criterion: … The
-   artifact shows: …"), since no planner pins one. No artifact is no
+   artifact must show: …"), since no planner pins one. No artifact is no
    verdict, an unmet verdict is a finding for the builder, and the merge
    ask holds no criterion that waits for a human's word.
    The comment on the pull request reads "The criteria gate on <head>:
@@ -1461,7 +1461,7 @@ replan sessions' facts line states the direct track's line bound: "The
 direct track's line bound: at most N changed lines, added plus deleted,
 tests included, lock files left out. Size each card you file under it. The
 gate holds a card to it, plus the lines of the tests it opens to the card,
-and each session reads its own bound in these facts, so a brief names
+and each session reads its own bound in its own facts, so a brief names
 none." Each planner
 session, a replan's and a later round's too, clones
 the repository at main's head, the merged cards of its plan included; the
@@ -1983,8 +1983,8 @@ settles. What follows:
   `proof_cannot_pass` on the plan, one case for the whole plan with a
   line for each proof that climbs, also on a done plan. The case skips
   rung 1 and goes to the project agent, whose statement carries each
-  promise, its run at main, the judgment, the recommendation and the end
-  of the output. It may replan the plan, which a done plan takes for
+  promise, an extra one with its number (`holdout <idx>`), its run at
+  main, the judgment, the recommendation and the end of the output. It may replan the plan, which a done plan takes for
   this flag alone, or drop a promise the cards cannot make pass. The
   human's face states "The plan's cards cannot make one of its tests
   pass.", counting the tests, and asks "Send the plan back to the
@@ -1996,15 +1996,15 @@ settles. What follows:
   lists by number off the plan, for good: each row goes to dropped, a
   `holdout_decided` row records the reason, and the gate then neither
   runs that proof nor waits for it. The human's one press lists every
-  extra promise of the ask. Rung 2's statement lists each with its
-  number, claim, inputs and expected values, and its answer names those
-  it drops: one that names none, or a number the ask does not hold, is
+  extra promise of the ask. Rung 2's answer names by number those it
+  drops: one that names none, or a number the ask does not hold, is
   refused with the ask's numbers and what the other answers do (`settle`
   keeps them; `replan` has the planner change the cards, or the plan is
-  back at its planner already while a replan is pending). A drop of some
-  ends the ask too: the result names each promise it took off by its
-  `holdout-<idx>` and claim, and the ones left, which stay on the plan
-  with their tests at the gate. Rung 2 takes it at full auto alone, and
+  back at its planner already while a replan is pending), and one whose
+  `holdouts` is no list of integers with the form it takes. A drop of
+  some ends the ask too: the result names each promise it took off by
+  its `holdout <idx>` and claim, and the ones left, which stay on the
+  plan with their tests at the gate. Rung 2 takes it at full auto alone, and
   hands the case up with `drop_promise` as its recommendation below
   that.
 - `unclear`: stored, and the proof goes on as before.
@@ -2016,7 +2016,8 @@ offers "Drop what cannot pass" for each hold-out the card's gate opened
 and no gate found met when the ask opened (`open_holdouts` on the case's
 facts, which the human's press posts), under the
 same rungs and autonomy as above, unless the case is the human's by its
-kind. The drop records the reason "the stage's cards could not make its
+kind. Rung 2's statement on that ask lists each with its number, claim,
+inputs and expected values. The drop records the reason "the stage's cards could not make its
 opened test pass", and the card goes on with its next session. A
 hold-out moves to no later stage: the gate of
 every stage runs every stored and opened hold-out.

@@ -423,7 +423,7 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 
 // claimText is run c's claim with its inputs and expected numbers: its
 // criterion's in p, or its hold-out's; a judgement or human criterion's
-// with what its artifact shows.
+// with what its artifact must show.
 func claimText(p plans.Plan, c criterionRun) string {
 	what, claim, inputs, expected := "criterion", "", "", ""
 	if c.holdout() {
@@ -440,10 +440,10 @@ func claimText(p plans.Plan, c criterionRun) string {
 }
 
 // artifactClaim is judgement or human criterion pc's claim with what its
-// artifact shows: a judgement one names it in its inputs, a human one in
-// its evidence.
+// artifact must show: a judgement one names it in its inputs, a human one
+// in its evidence.
 func artifactClaim(pc plans.PlanCriterion) string {
-	return fmt.Sprintf("The criterion: %s. The artifact shows: %s.", strings.TrimSuffix(pc.Claim, "."), strings.TrimSuffix(cmp.Or(pc.Inputs, pc.Evidence), "."))
+	return fmt.Sprintf("The criterion: %s. The artifact must show: %s.", strings.TrimSuffix(pc.Claim, "."), strings.TrimSuffix(cmp.Or(pc.Inputs, pc.Evidence), "."))
 }
 
 // openedFinding is the builder's finding for a proof that opens at head:

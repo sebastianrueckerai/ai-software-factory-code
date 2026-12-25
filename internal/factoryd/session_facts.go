@@ -40,7 +40,7 @@ func (f SessionFacts) Line() string {
 	case f.Attempt == 0:
 		line += "."
 		if f.LineBound > 0 {
-			line += " " + lineBoundFact("The direct track's", f.LineBound) + " Size each card you file under it. The gate holds a card to it, plus the lines of the tests it opens to the card, and each session reads its own bound in these facts, so a brief names none."
+			line += " " + lineBoundFact("The direct track's", f.LineBound) + " Size each card you file under it. The gate holds a card to it, plus the lines of the tests it opens to the card, and each session reads its own bound in its own facts, so a brief names none."
 		}
 	default:
 		line += fmt.Sprintf("; session %d of the %d the policy allows before a human is asked.", f.Attempt, f.Sessions)

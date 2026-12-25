@@ -178,9 +178,12 @@ type turn struct {
 	// (limits.case_turn_time). ending marks that last call, which offers the
 	// case's two ends alone (endTools), and endWhy says why the turn came to
 	// it. trace is the turn's tool calls with their results' starts, which
-	// that call reads instead of the turn's whole context.
+	// that call reads instead of the turn's whole context. endAgain marks
+	// the one more last call after a last call's calls that left the case
+	// held, which reads their results.
 	caseTime time.Duration
 	ending   bool
+	endAgain bool
 	endWhy   string
 	trace    []string
 	// low makes the turn's calls think at low depth, once one was cut
@@ -1560,7 +1563,13 @@ func (t *turn) run(id, notice string) {
 			return
 		}
 		if t.ending {
-			t.endLast("ended no case")
+			if !t.endAgain && len(answer.ToolCalls) > 0 && len(t.heldCases()) > 0 {
+				// a refused end gets one call that reads its refusal
+				t.endAgain = true
+				msgs = append(append(msgs, answer), results...)
+				continue
+			}
+			t.endLast(map[bool]string{false: "ended no case", true: "ended no case, nor did the one call after its refusal"}[t.endAgain])
 			return
 		}
 		refusal := t.wakeText(answer)

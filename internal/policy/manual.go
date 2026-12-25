@@ -90,7 +90,7 @@ var spendRailRows = []spendRow{
 		"0 and absent read DefaultCheckinHandoverChars 2000",
 		"no trip: the handover note is cut at the cap"},
 	{"limits.case_turn_time",
-		"how long the project agent's turn on a case at rung 2 runs before its last call, which offers only `answer` and `hand_up` and must call one, on the wake's text and the start of each result the turn read. The same last call follows a call cut at its output limit and a reply in text that leaves the case open. A case that last call does not end goes to a human at once. Each call of the turn asks the output limit that fits a third of it, at most 16384 tokens (`factoryd.CallTokens`, 6516 at 10m), 1m to 30m",
+		"how long the project agent's turn on a case at rung 2 runs before its last call, which offers only `answer` and `hand_up` and must call one, on the wake's text and the start of each result the turn read. The same last call follows a call cut at its output limit and a reply in text that leaves the case open. A last call whose tool calls leave the case open, such as a refused `hand_up`, gets one more with their results; a case that one does not end goes to a human at once, 1m to 30m. Each call of the turn asks the output limit that fits a third of it, at most 16384 tokens (`factoryd.CallTokens`, 6516 at 10m)",
 		"0 and absent read DefaultCaseTurnTime 10m",
 		"the wake's first line reads \"This turn has %s; past it, its last call may only end the case.\", the last call reads \"This turn ends here, as %s: this is its last call.\", and a case it leaves open reads \"The factory agent did not answer: %s, and its last call %s.\""},
 	{"limits.warn_at",

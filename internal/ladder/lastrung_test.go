@@ -56,9 +56,8 @@ func TestAGoalConflictIsTheAgentsAtFullAuto(t *testing.T) {
 // hand-up does. Code reads the reason's value alone.
 func TestAHandUpAtFullAutoNamesWhyAHumanMustDecide(t *testing.T) {
 	const yours = "At full auto this decision is yours: end the case with `answer` and one of "
-	const reasons = "or name the hand-up's `reason`: `intent` when the human's words and the project's documents do not say what is wanted; " +
-		"`money` when it needs more money than the policy lets the factory grant; `credential` when it needs a secret or an access the factory lacks"
-	const closeYours = "`close` is yours to take at full auto: end the case with `answer` and it"
+	const reasons = ", or name the hand-up's `reason`"
+	const closeYours = "`close` is yours to take at full auto: end the case with `answer` and that action"
 	for _, tc := range []struct {
 		name, level, kind string
 		rec               factoryd.RungTwoRecommendation
@@ -107,7 +106,7 @@ func TestAHandUpOfAPlanQuestionAtFullAuto(t *testing.T) {
 		change  []string
 		refusal string
 	}{
-		{"a stage change", []string{"stage export added"}, "`" + plans.IntentKeep + "` is yours to take at full auto: end the case with `answer` and it"},
+		{"a stage change", []string{"stage export added"}, "`" + plans.IntentKeep + "` is yours to take at full auto: end the case with `answer` and that action"},
 		{"an outcome change", []string{plans.OutcomeChanged, "stage export added"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

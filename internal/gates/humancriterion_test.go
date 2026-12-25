@@ -56,7 +56,7 @@ func TestAtFullAutoTheGateJudgesAHumanCriterionsArtifact(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls := g.gateway.asked()
-			if len(calls) != 1 || !strings.HasSuffix(calls[0].system, "\n\nThe criterion: The page reads calm. The artifact shows: the sizes page.") ||
+			if len(calls) != 1 || !strings.HasSuffix(calls[0].system, "\n\nThe criterion: The page reads calm. The artifact must show: the sizes page.") ||
 				!strings.HasPrefix(calls[0].user, `{"artifact":"calm.html","content":`) {
 				t.Fatalf("calls = %+v, want one judgement call with the claim and the artifact", calls)
 			}

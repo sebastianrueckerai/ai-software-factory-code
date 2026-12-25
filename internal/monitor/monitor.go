@@ -490,15 +490,17 @@ func MonitorFlagReason(f carddigest.DigestFlag) string {
 // happened and found are those lines by part, each a line of the case's
 // face; holdouts are the extra promises among them by their rows, which
 // drop_promise drops by number; and judgment is the whole account, with the end of
-// each run's output, which the project agent's statement carries.
+// each run's output and each extra promise's number, which the project
+// agent's statement carries.
 func JudgedFacts(proofs []gateresults.PlanProof) map[string]any {
 	promises, happened, found, lines, recommends, holdouts := []string{}, []string{}, []string{}, []string{}, []string{}, []int{}
 	var account strings.Builder
 	for _, pp := range proofs {
 		claim := "\u201c" + strings.TrimRight(factoryd.SingleSpaced(pp.Claim), ".") + "\u201d"
-		promise := "The promise: " + claim + "."
+		promise, accounted := "The promise: "+claim+".", ""
 		if pp.Origin == gateresults.ProofOriginHoldout {
 			promise = "The extra promise: " + claim + "."
+			accounted = fmt.Sprintf("The extra promise holdout %d: %s.", pp.Idx, claim)
 			holdouts = append(holdouts, pp.Idx)
 		}
 		ran := strings.TrimSpace(pp.AtMain() + " " + pp.Judged())
@@ -511,7 +513,7 @@ func JudgedFacts(proofs []gateresults.PlanProof) map[string]any {
 		promises, happened, found = append(promises, promise), append(happened, ran), append(found, its)
 		recommends = append(recommends, textutil.Sentence(pp.Recommendation))
 		lines = append(lines, strings.Join([]string{promise, ran, its, asks}, " "))
-		fmt.Fprintf(&account, "%s %s %s %s Its output at main ends:\n%s\n", promise, ran, its, asks, textutil.Tail(pp.Output, factoryd.JudgedOutput))
+		fmt.Fprintf(&account, "%s %s %s %s Its output at main ends:\n%s\n", cmp.Or(accounted, promise), ran, its, asks, textutil.Tail(pp.Output, factoryd.JudgedOutput))
 	}
 	return map[string]any{"promises": promises, "happened": happened, "found": found, "lines": lines,
 		"recommendations": recommends, "holdouts": holdouts,

@@ -1041,7 +1041,7 @@ func HoldoutFactOf(p gateresults.PlanProof) HoldoutFact {
 
 // Line is h as an agent's statement lists it, whole.
 func (h HoldoutFact) Line() string {
-	return fmt.Sprintf("- holdout %d: %s\n  inputs: %s\n  expected: %s", h.Idx, h.Claim, h.Inputs, h.Expected)
+	return fmt.Sprintf("- %s: %s\n  inputs: %s\n  expected: %s", cases.HoldoutName(h.Idx), h.Claim, h.Inputs, h.Expected)
 }
 
 // PlanFacts are what a plan's question and confirmation name of the plan:

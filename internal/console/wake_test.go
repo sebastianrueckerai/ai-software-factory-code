@@ -712,3 +712,112 @@ func TestTheReadOfATellHoldsOnlyItsReadsAndReadReply(t *testing.T) {
 	defer mu.Unlock()
 	equal(t, "the read's end", read, []string{id + " tell #5 waits for its review."})
 }
+
+// lastCallWake is a merge case's wake at rung 2 at full auto on a fresh
+// thread, which fetched no tool's schema: the turn's first reply, in
+// text, leaves the case open, so its last call follows, and replies are
+// the replies after it, each made of the case's id. The hand-up refuses
+// the first refuse recommendations it is given and records the rest; an
+// answer resolves the case. It answers the case, the model's calls and
+// the hand-ups, each "<case> <unjudged> <found>".
+func lastCallWake(t *testing.T, refuse int, replies ...func(id int64) string) (cases.Case, []map[string]any, []string) {
+	t.Helper()
+	rigStores.Delete(t.Name())
+	r, chat, g := newChatRig(t)
+	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyFullAuto, MergeRule: policy.MergeAuto}}
+	open, err := r.pg.OpenCasesOf(t.Context(), "t-m")
+	if err != nil || len(open) != 1 {
+		t.Fatalf("the rig's cases of #5 = %+v, %v; want its merge case", open, err)
+	}
+	c := open[0]
+	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE cases SET status = 'open', owner_rung = 2 WHERE id = $1`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	var handed []string
+	r.c.cfg.HandUpRung2 = func(ctx context.Context, _ string, id int64, found string, rec factoryd.RungTwoRecommendation, _ []cases.CaseRead) (int64, error) {
+		if !rec.Unjudged && refuse > 0 {
+			refuse--
+			return 0, factoryd.ErrActRefused("`approve_merge` is yours to take at full auto: end the case with `answer` and that action")
+		}
+		handed = append(handed, fmt.Sprintf("%d %v %s", id, rec.Unjudged, found))
+		_, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET owner_rung = 3 WHERE id = $1`, id)
+		return id, err
+	}
+	act := r.c.cfg.Act
+	r.c.cfg.Act = func(ctx context.Context, in factoryd.ActInput) (factoryd.ActResult, error) {
+		out, err := act(ctx, in)
+		if err == nil {
+			_, err = r.pg.DB().ExecContext(ctx, `UPDATE cases SET status = $2 WHERE id = $1`, in.CaseID, cases.CaseResolved)
+		}
+		return out, err
+	}
+	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.replies = [][]string{{say("I decide it with answer.")}}
+	for _, reply := range replies {
+		g.replies = append(g.replies, []string{reply(c.ID)})
+	}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	k, err := r.pg.CaseByID(t.Context(), c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k, g.calls(), handed
+}
+
+// handUpCall and answerCall are a last call's two ends on case id.
+func handUpCall(n int) func(int64) string {
+	return func(id int64) string {
+		return call(n, handUpTool, fmt.Sprintf(`{"task_id":"t-m","case_id":%d,"found":"The diff matches the card.","recommendation":"merge it","reason":"intent"}`, id))
+	}
+}
+
+func answerCall(n int) func(int64) string {
+	return func(id int64) string {
+		return call(n, "answer", fmt.Sprintf(`{"task_id":"t-m","case_id":%d,"action":"approve_merge"}`, id))
+	}
+}
+
+// The measured turn of case 19400 on whiteboard5: its last call's hand_up,
+// a rare tool of the project agent's profile that the thread had never
+// fetched, was refused as unfetched although that call's request carried
+// its schema, and the case went to a human. A last call runs hand_up and
+// answer on a thread that fetched neither, and the call that ends the
+// case is the turn's last.
+func TestALastCallRunsTheToolsItsRequestCarries(t *testing.T) {
+	k, calls, handed := lastCallWake(t, 0, handUpCall(1))
+	if len(calls) != 2 || k.OwnerRung != 3 || len(handed) != 1 || !strings.HasPrefix(handed[0], fmt.Sprintf("%d false The diff matches the card.", k.ID)) {
+		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 2 calls and the agent's hand-up", len(calls), k, handed)
+	}
+	k, calls, handed = lastCallWake(t, 0, answerCall(1))
+	if len(calls) != 2 || k.Status != cases.CaseResolved || len(handed) != 0 {
+		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 2 calls and the case resolved", len(calls), k, handed)
+	}
+}
+
+// A refusal in a last call leaves the agent one more last call, with the
+// same two tools, that reads the refused call and its result: its answer
+// ends the case. A refusal in that call too hands the case up unjudged,
+// with no third call.
+func TestARefusedLastCallGetsOneMoreThatReadsTheRefusal(t *testing.T) {
+	const refusal = "Refused: `approve_merge` is yours to take at full auto: end the case with `answer` and that action."
+	k, calls, handed := lastCallWake(t, 1, handUpCall(1), answerCall(2))
+	if len(calls) != 3 || k.Status != cases.CaseResolved || len(handed) != 0 {
+		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 3 calls and the case resolved", len(calls), k, handed)
+	}
+	equal(t, "the repeat's tools", toolNames(calls[2]), []string{"answer", "hand_up"})
+	msgs := messages(t, calls[2])
+	if len(msgs) != 4 || msgs[1]["content"] != lastCallContent(t, calls[1]) || msgs[2]["role"] != "assistant" || msgs[3]["role"] != "tool" || msgs[3]["content"] != refusal {
+		t.Fatalf("the repeat's messages = %v; want the last call's two, its hand_up and the refusal", msgs)
+	}
+	k, calls, handed = lastCallWake(t, 2, handUpCall(1), handUpCall(2), answerCall(3))
+	want := fmt.Sprintf("%d true The factory agent did not answer: the turn ended in text with the case still open, and its last call ended no case, "+
+		"nor did the one call after its refusal.", k.ID)
+	if len(calls) != 3 || k.OwnerRung != 3 || !slices.Equal(handed, []string{want}) {
+		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 3 calls and %q", len(calls), k, handed, want)
+	}
+}

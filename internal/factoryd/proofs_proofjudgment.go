@@ -408,13 +408,14 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 		}
 	}
 	named, _ := cases.DropHoldouts(in.Res.Args)
-	var dropped, took, met, rest []string
+	var dropped []int
+	var took, met, rest []string
 	tests := 0
 	for _, idx := range named {
 		did, err := r.store.DropPlanProof(ctx, t.ID, idx, reason)
 		switch {
 		case errors.Is(err, ErrNoHoldout):
-			return nil, ErrActRefused(fmt.Sprintf("plan %s holds no extra promise %s any more: settle the ask", cases.ShownName(t), holdoutEntry(idx)))
+			return nil, ErrActRefused(fmt.Sprintf("plan %s holds no extra promise %s any more: settle the ask", cases.ShownName(t), cases.HoldoutName(idx)))
 		case errors.Is(err, ErrHoldoutMet):
 			met = append(met, claims[idx])
 			continue
@@ -425,8 +426,8 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 		if !did {
 			continue
 		}
-		dropped = append(dropped, holdoutEntry(idx))
-		took = append(took, holdoutEntry(idx)+" "+claims[idx])
+		dropped = append(dropped, idx)
+		took = append(took, cases.HoldoutName(idx)+" "+claims[idx])
 		if opened[idx] {
 			tests++
 		}
@@ -435,7 +436,7 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 	}
 	for _, idx := range f.Holdouts {
 		if _, holds := claims[idx]; holds && !slices.Contains(named, idx) && !off[idx] {
-			rest = append(rest, holdoutEntry(idx))
+			rest = append(rest, cases.HoldoutName(idx))
 		}
 	}
 	one := map[bool]string{true: "it", false: "them"}
