@@ -422,7 +422,7 @@ func (c *stopChat) Call(ctx context.Context, task, alias string, in CheckinReque
 // the question.
 func TestTheLineBoundReadsInOneWording(t *testing.T) {
 	planner := SessionFacts{BudgetEUR: 2, TimeLeft: 30 * time.Minute, LineBound: 600}.Line()
-	if want := " The direct track's line bound: at most 600 changed lines, added plus deleted, tests included, lock files left out. Each card you file is held to this bound."; !strings.HasSuffix(planner, want) {
+	if want := " The direct track's line bound: at most 600 changed lines, added plus deleted, tests included, lock files left out. Size each card you file under it. The gate holds a card to it, plus the lines of the tests it opens to the card, and each session reads its own bound in these facts, so a brief names none."; !strings.HasSuffix(planner, want) {
 		t.Errorf("the planner's facts %q, want them to end %q", planner, want)
 	}
 	coding := SessionFacts{BudgetEUR: 2, TimeLeft: 30 * time.Minute, Attempt: 1, Sessions: 3, LineBound: 640}.Line()
