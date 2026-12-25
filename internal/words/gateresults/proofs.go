@@ -12,7 +12,8 @@ import "github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil
 // or ProofTimedOut, a fact the row keeps whatever it is (Means), Output
 // what that run showed (proofOutput). Judgment, Blocker, JudgmentReason, Recommendation and Asserts are the review
 // model's judgment of the filing (ProofJudgment), "" for none; Asserts, for a test that passed at main
-// (PassedAtMain) alone, whether it proves its claim. DropReason
+// (PassedAtMain) alone, whether it proves its claim. Repairs counts the
+// times the judgment sent the test back to the prover (InRepair). DropReason
 // is why a dropped hold-out was dropped. Met: a criteria gate of the
 // plan's cards found the hold-out, not dropped, green; the store's read.
 type PlanProof struct {
@@ -38,6 +39,7 @@ type PlanProof struct {
 	JudgmentReason string `json:"judgment_reason"`
 	Recommendation string `json:"recommendation"`
 	Asserts        string `json:"asserts"`
+	Repairs        int    `json:"repairs"`
 	DropReason     string `json:"drop_reason"`
 	Met            bool   `json:"-"`
 }
@@ -114,9 +116,14 @@ const (
 	AssertsNothing = "nothing"
 )
 
+// InRepair says the judgment sent pp's test back to the prover, which owes
+// it again: the row keeps the test's path and the judgment until the
+// prover files it.
+func (pp PlanProof) InRepair() bool { return pp.State == ProofOkayed && pp.Repairs > 0 }
+
 // The plan proof states: a hold-out proposal waits for the human's okay
-// or drop; okayed is a hold-out kept, a claim without a test until the
-// prover files one; filed is a test the prover filed, until a run at main
+// or drop; okayed is a hold-out kept, or a proof in repair, a claim without
+// a test until the prover files one; filed is a test the prover filed, until a run at main
 // after its session stores it or sends it back; stored runs at the
 // criteria gate; opened is one whose test is public.
 const (
@@ -163,6 +170,7 @@ const (
 	BlockerOutside     = "outside_the_plan"
 	BlockerContradicts = "contradicts_the_plan"
 	BlockerBrokenTest  = "broken_test"
+	BlockerBeyond      = "beyond_the_claim"
 )
 
 // blockerWords say what stands in the way of a cannot_pass.
@@ -170,6 +178,7 @@ var blockerWords = map[string]string{
 	BlockerOutside:     "it needs a change in code that no card of the plan changes",
 	BlockerContradicts: "a card of the plan makes its claim false",
 	BlockerBrokenTest:  "the test itself is broken",
+	BlockerBeyond:      "the test asserts what its claim does not say",
 }
 
 // ProofsAtMain is the proofs of a plan card's cited criteria run at main's head after a session ended without a push.

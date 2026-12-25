@@ -1165,6 +1165,9 @@ func (agentDocCardStore) SetGateWait(context.Context, string, string) error { re
 // SetRevisionWait: no captured step waits on a replan's revision, so no card shows that wait.
 func (agentDocCardStore) SetRevisionWait(context.Context, string, string) error { return nil }
 
+// SendBackPlanProofs: no captured step settles a proof judgment, so no test goes back.
+func (agentDocCardStore) SendBackPlanProofs(context.Context, string, []int) error { return nil }
+
 // CheckinSpent: the captured check-in's calls book nothing.
 func (agentDocCardStore) CheckinSpent(context.Context, string, time.Time) (float64, error) {
 	return 0, nil

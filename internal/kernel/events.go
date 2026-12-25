@@ -326,12 +326,19 @@ const (
 	// stored proofs (judgeProofs): detail "judged", each proof by its id
 	// with its judgment and blocker, "climbs", the ids that raise the
 	// monitor flag proof_cannot_pass, and "replanned" or "replan_refused"
-	// when the criteria the cards cannot meet went back to the planner.
+	// when the criteria the cards cannot meet went back to the planner. An
+	// entry of a proof the prover filed again after its repair carries
+	// "repairs".
 	EventProofsJudged = "proofs_judged"
 	// EventProofsNotJudged records a judgment of a plan's stored proofs
 	// that got no answer: detail {"reason", "revision"}. maxJudgments of
 	// them for one revision end its judgment (judgmentDue).
 	EventProofsNotJudged = "proofs_not_judged"
+	// EventProofsSentBack records the proofs the judgment sent back to the
+	// prover, once each, for a broken test or one that asserts what its
+	// claim does not say: detail {"proofs": [ids], "revision"}, each proof
+	// by its id alone, a hold-out by holdoutEntry.
+	EventProofsSentBack = "proofs_sent_back"
 	// EventProofOpened records a stored proof the gate opened, on the gated
 	// card and on the plan task: its blind try did not pass, or wrote no
 	// artifact even where its test passed, or the proof judgment found its

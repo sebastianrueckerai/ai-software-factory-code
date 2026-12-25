@@ -280,7 +280,10 @@ type planning struct {
 	revisionWait revisionWaitLine
 }
 
-type proofs struct{ *runnerBase }
+type proofs struct {
+	*runnerBase
+	sendBack proofSendBack
+}
 
 type roll struct {
 	*runnerBase
@@ -410,6 +413,10 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	if !ok {
 		return nil, fmt.Errorf("runner: the store %T shows no revision wait on a card (SetRevisionWait)", store)
 	}
+	sendBack, ok := store.(proofSendBack)
+	if !ok {
+		return nil, fmt.Errorf("runner: the store %T sends no proof back to its prover (SendBackPlanProofs)", store)
+	}
 	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New(),
 		Checkin:   &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
@@ -417,6 +424,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	runner.session.ledger = ledger
 	runner.session.gateWait = gateWait
 	runner.planning.revisionWait = revisionWait
+	runner.proofs.sendBack = sendBack
 	return runner, nil
 }
 

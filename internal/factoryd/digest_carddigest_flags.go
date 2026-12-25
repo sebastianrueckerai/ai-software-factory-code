@@ -185,10 +185,17 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 			add("dependency_failed", fmt.Sprintf("#%d", dep.Issue))
 		}
 	}
+	// a test the judgment sent back is the prover's again, not missing
+	held := rows.ProofsStored
+	for _, pp := range rows.Judged {
+		if pp.InRepair() {
+			held++
+		}
+	}
 	switch since := now.Sub(rows.ProverDue); {
-	case rows.ProofsStored > 0 && rows.ProofsStored < rows.ProofsWanted:
-		add("proofs_missing", fmt.Sprintf("%d of %d wanted proofs without a store", rows.ProofsWanted-rows.ProofsStored, rows.ProofsWanted))
-	case rows.ProofsStored == 0 && !rows.ProverDue.IsZero() && since > time.Hour:
+	case held > 0 && held < rows.ProofsWanted:
+		add("proofs_missing", fmt.Sprintf("%d of %d wanted proofs without a store", rows.ProofsWanted-held, rows.ProofsWanted))
+	case held == 0 && !rows.ProverDue.IsZero() && since > time.Hour:
 		add("proofs_missing", textutil.Plural(int(since/time.Hour), "hour", "hours"))
 	}
 	if defaultKind(t.Kind) == "agent" && kernel.Cents(t.BudgetEUR) != kernel.Cents(budget) {

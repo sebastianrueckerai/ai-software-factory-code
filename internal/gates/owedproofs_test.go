@@ -150,6 +150,23 @@ func TestTheGateWaitsWhileItsPlanOwesProofsItsProverMayStore(t *testing.T) {
 	}
 }
 
+// A stored test the judgment sent back to the running prover is owed as
+// one no session filed yet: the gate runs no test and waits, naming 1 of
+// the 12 proofs.
+func TestTheGateWaitsForATestSentBackToItsProver(t *testing.T) {
+	r, _ := owedRig(t, 12, "running")
+	if err := r.pg.SendBackPlanProofs(context.Background(), gateRigPlan, []int{3}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.gate()
+	if want := "The plan's prover t-prover owes 1 of the plan's 12 proofs.\nIt is queued, running or waiting for an answer on its own card. Answer once it has stored them or ended."; err != nil || res.Escalate != want || len(res.Findings) != 0 {
+		t.Fatalf("the gate while holdout 3 is back with the prover = %+v, %v; want the ask %q and no finding", res, err, want)
+	}
+	if len(r.worker.lists) != 0 {
+		t.Fatalf("posted lists = %q, want none while the prover repairs a test", r.worker.lists)
+	}
+}
+
 // trip is the stop the card's workflow opens on the gate's ask, as its
 // criteria loop does (taskflow's gateEscalated) and as the case wake opens
 // it again each minute: kind other, the ask its reason.
