@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 var updateTemplate = policy.UpdateFile{List: []string{"node", "scripts/update.mjs", "list"}, Apply: []string{"node", "scripts/update.mjs", "apply"},
@@ -39,7 +40,8 @@ func TestUpdateRunsTheProjectsCommandsInItsImageWithAReadTokenOnTheRepositoryAlo
 			t.Errorf("tokens while the pod runs: %+v", toks)
 		}
 		return updateLog(t, map[string]string{
-			"units":                  `{"name":"npm","from":"1","to":"2"}` + "\n" + `{"name":"react","from":"19.1.0","to":"19.2.0"}` + "\n",
+			"units": `{"name":"npm","from":"1","to":"2"}` + "\n" + `{"name":"react","from":"19.1.0","to":"19.2.0"}` + "\n" +
+				`{"name":"golang.org/x/net","from":"v0.63.0","to":"v0.65.0","failed":"go mod tidy: exit status 1:\n…lookup storage.googleapis.com"}` + "\n",
 			"text":                   "Moved npm and react.",
 			"changed":                "web/package.json\x00web/package-lock.json\x00",
 			"gone":                   "web/old.lock\x00",
@@ -53,7 +55,8 @@ func TestUpdateRunsTheProjectsCommandsInItsImageWithAReadTokenOnTheRepositoryAlo
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := upkeep.UpdateResult{Units: []upkeep.Move{{Group: "npm", From: "1", To: "2"}, {Group: "react", From: "19.1.0", To: "19.2.0"}}, Text: "Moved npm and react.",
+	want := upkeep.UpdateResult{Units: []upkeep.Move{{Group: "npm", From: "1", To: "2"}, {Group: "react", From: "19.1.0", To: "19.2.0"}},
+		Kept: []upkeep.Move{{Group: "golang.org/x/net", From: "v0.63.0", To: "v0.65.0", Why: "go mod tidy: exit status 1: …lookup storage.googleapis.com"}}, Text: "Moved npm and react.",
 		Files: map[string][]byte{"web/package.json": []byte("{}\n"), "web/package-lock.json": []byte("{}\n")}, Gone: []string{"web/old.lock"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Update = %+v, want %+v", got, want)
@@ -75,7 +78,10 @@ func TestUpdateRunsTheProjectsCommandsInItsImageWithAReadTokenOnTheRepositoryAlo
 		t.Errorf("command %v", cmd)
 	}
 	env, _ := json.Marshal(c["env"])
-	if want := `[{"name":"HOME","value":"/home/worker"},{"name":"REPO_URL","value":"` + scanRepoURL + `"},{"name":"REPO_COMMIT","value":"m1"},` +
+	// its Go reaches the module proxy its egress admits
+	if want := `[{"name":"HOME","value":"/home/worker"},{"name":"GOPROXY","value":"http://` + worker.AthensHost + `:3000"},` +
+		`{"name":"GOSUMDB","value":"sum.golang.org+033de0ae+Ac4zctda0e5eza+HJyk9SxEdh+s3Ux18htTTAD8OuAn8 http://` + worker.AthensHost + `:3000/sumdb/sum.golang.org"},` +
+		`{"name":"REPO_URL","value":"` + scanRepoURL + `"},{"name":"REPO_COMMIT","value":"m1"},` +
 		`{"name":"UPDATE_REFUSED","value":"` + scanSecretDir + `/refused"}]`; string(env) != want {
 		t.Errorf("env %s, want %s", env, want)
 	}

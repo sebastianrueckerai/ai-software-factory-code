@@ -208,6 +208,45 @@ func TestAFixWhoseMoveTheUpdateDroppedGoesOnTheCard(t *testing.T) {
 	}
 }
 
+// A fix whose unit's move the list could not make goes on the scan card
+// with why, and starts no update.
+func TestAFixWhoseMoveTheListKeptGoesOnTheCardWithWhy(t *testing.T) {
+	kept := upkeep.Move{Group: "golang.org/x/net", From: "v0.63.0", To: "v0.65.0", Why: "go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving"}
+	pkg := upkeep.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}
+	list := bumpUpdated{units: []upkeep.Move{kept}, packages: map[string][]upkeep.ScanPackage{kept.Group: {pkg}}}
+	b := newBumpRigTree(t, bumpMain(), func(tree *policy.Tree) {
+		tree.Document.Routines = append(tree.Document.Routines, policy.Routine{Name: "vulnerability-scan", Title: "Scan main of every project",
+			Files: policy.FilesReport, Pass: policy.PassScan, Schedule: []policy.Trigger{{Cron: "30 4 * * *"}}})
+	}, list)
+	fixed := upkeep.Finding{Package: pkg, Version: "v0.63.0", Path: "go.mod", ID: "GO-2026-2", Fixed: []string{"0.64.0"}}
+	day := bumpDue.UTC().Format("20060102")
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		switch kind {
+		case "database pod":
+			b.fj.AddPackageFile("upstream", "generic", "osv-database", day, "Go.zip", "")
+			return "copied Go\n", 0
+		case "update pod":
+			return bumpUpdateLog(t, list), 0
+		}
+		if secret["held"] == "\n" {
+			return bumpScanLog(t, []string{"Go"}, nil), 0
+		}
+		return bumpScanLog(t, []string{"Go"}, []upkeep.Finding{fixed}), 0
+	}
+	if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: bumpDue}); err != nil {
+		t.Fatal(err)
+	}
+	if runs := b.wf.routineRuns(); len(runs) != 0 {
+		t.Errorf("started %+v, want no update run", runs)
+	}
+	cards := slices.DeleteFunc(bumpCards(t, b), func(c kernel.Task) bool { return c.Source != kernel.SourceRoutine || c.Kind != "human" })
+	want := "- Go golang.org/x/net v0.63.0: GO-2026-2, fixed in 0.64.0\n\n" +
+		"The update's move of golang.org/x/net to v0.65.0 failed: go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving. Main keeps v0.63.0.\n\nEach daily scan writes this list again"
+	if len(cards) != 1 || !strings.Contains(cards[0].Objective, want) {
+		t.Fatalf("cards %+v, want one scan card whose finding names the kept move with why", cards)
+	}
+}
+
 // A finding a card that has not ended carries files no second card: the
 // agent card a hand-over of the scan card filed carries the scan card's
 // findings though its agent rewrote its text to name none of them, and a

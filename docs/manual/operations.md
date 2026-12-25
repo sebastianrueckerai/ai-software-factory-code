@@ -169,9 +169,10 @@ alike, and for each new head whose lists, `go.mod`, `go.sum` or plugin
 package files differ from its merge base's, factoryd runs a one-shot pod (`internal/upkeep/upstream_pod.go`) that
 runs main's `scripts/upstream-copy` and `scripts/upstream-files`, as main
 holds them, over the head's files in the CI runner image at the digest
-factoryd pins. Its Go takes the `go-modules` tarball's modules from the
-public module proxy, which its egress admits, in place of the runner
-image's Athens, which admits no copy pod (`upstreamEnv`). The pod runs no file of the head and no code of a
+factoryd pins. Its Go takes the `go-modules` tarball's modules from
+Athens, which its egress and Athens's ingress admit (`upstreamEnv`), never
+from proxy.golang.org, which redirects a module's download to
+storage.googleapis.com, a host no pod but Athens reaches. The pod runs no file of the head and no code of a
 dependency (`go mod download` on the local toolchain, `npm ci
 --ignore-scripts`); it holds a package token of org `upstream` minted for
 the run and revoked after it, and reaches only the upstreams of a fixed
@@ -206,7 +207,12 @@ decide which unit lands, and no model works on the update:
   as `[{"ecosystem": "Go", "name": "stdlib"}]`: the daily scan starts
   `apply` for the unit when it finds a vulnerability in one of them. A
   line with `"held": true` is no unit: a line the update never moves,
-  which stands at `from` while `to` is its newest version. `apply
+  which stands at `from` while `to` is its newest version. A line with
+  `failed` is no unit either: a move the command could not make, which
+  stays at `from`, and `failed` says why on one line. The daily scan puts
+  a finding its packages name on the scan card with that reason, and an
+  update run that moves nothing else files no card and names it in its
+  note. `apply
   <unit>...` writes the move of the named units, of every unit when it
   names none, with the lock files, and prints the pull request's text.
   `egress` lists the hosts both reach on 443, and a `*` stands inside one
@@ -222,7 +228,8 @@ decide which unit lands, and no model works on the update:
   the repository alone, minted for the run and revoked at its end, the
   `list` command, a reset of the checkout, then `apply` over the named
   units. The pod reaches the forge, the module proxy and the file's
-  `egress`, and nothing else. It hands back the listed units, the apply's
+  `egress`, and nothing else; its env names the module proxy, Athens, as
+  `GOPROXY` and its checksum database as `GOSUMDB` (`proxyEnv`). It hands back the listed units, the apply's
   text and the files apply changed or deleted. A file under a workflow
   directory, a path outside the repository, a link or a malformed unit line
   refuses the run for good with what to change. A main with no
@@ -231,7 +238,8 @@ decide which unit lands, and no model works on the update:
   each with why: both commands hold each unit that would move to one.
 - **The code repository's commands.** Its `factory/update.yaml` runs
   `upstream-bump list` and `upstream-bump apply` (`cmd/upstream-bump`,
-  `internal/bump`) with `go run` over the repository itself. Each line goes to the newest stable release of its
+  `internal/bump`) with `go run` over the repository itself, its Go on the
+  pod's Athens. Each line goes to the newest stable release of its
   major: a tag that is no version (`bookworm-slim`, `22-bookworm-slim`)
   takes its digest now, and a word after a line of `upstream-images.txt`
   refines it: `patch` keeps the minor, `major` lets the line move to a
@@ -270,14 +278,19 @@ decide which unit lands, and no model works on the update:
   major, a newer first number of the same path or the module path of a
   newer major (`github.com/jackc/pgx/v6`, gopkg.in's `.v4`), stands among
   the newer lines and is never taken: it changes the imports, which is
-  code's work. When a family moved, `go mod tidy` writes go.sum and what
-  the new versions require, over the same proxy, and runs no code of a
-  dependency. A new module version reaches the factory's module proxy,
-  Athens, as a moved tool's did: the pull request's tests fetch it through
-  Athens, which takes it from proxy.golang.org on the first request and
-  keeps it in its cache, and the image builds read the store's
+  code's work. After each family's move `go mod tidy` writes go.sum and
+  what the new versions require, through Athens, and runs no code of a
+  dependency. A family whose tidy fails stays: go.mod and go.sum keep its
+  old versions, the text names it with the tool's error, each URL's query
+  cut, and `list` prints it with `failed`, so no pull request carries a
+  go.mod line without its go.sum. A new module version reaches Athens as
+  a moved tool's did: the tidy and the pull request's tests fetch it
+  through Athens, which takes it from proxy.golang.org on the first
+  request and keeps it in its cache, and the image builds read the store's
   `go-modules` tarball of the new go.sum, which the copy before the checks
-  makes. A held line is
+  makes from Athens too. The lookup alone reads proxy.golang.org, for
+  version lists, which it answers itself; only a module's download may
+  go on to storage.googleapis.com. A held line is
   looked up like any other and never moved: the text names it as `held at X,
   newest Y` when a newer version exists, or for an image whose tag is no
   version (`trixie-slim`) a newer digest, names a failed lookup, and only
@@ -320,8 +333,8 @@ decide which unit lands, and no model works on the update:
   `DEBIAN_SNAPSHOT` at the date of the Debian image's dated tag,
   the PostgreSQL ARGs at what bookworm-pgdg serves (libpq within its
   major), go.mod's toolchain at the version of group `go`, the
-  plugin at opencode's version; then `go mod tidy` when a family of
-  libraries moved and `npm install --package-lock-only --ignore-scripts`. A group moves
+  plugin at opencode's version, `go mod tidy` after each family of
+  libraries, then `npm install --package-lock-only --ignore-scripts`. A group moves
   whole: the program computes every place of every line of the group first
   and writes them together, so a download whose version ARG it cannot find
   keeps its old sum too. A group it cannot move stays as it is and stands

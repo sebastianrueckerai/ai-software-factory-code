@@ -1451,7 +1451,10 @@ an agent builds files on the direct track; a card whose directories all
 lie under a workflow directory files as a human's card. The cards and the
 replan sessions' facts line states the direct track's line bound: "The
 direct track's line bound: at most N changed lines, added plus deleted,
-tests included, lock files left out. Each card you file is held to this bound." Each planner
+tests included, lock files left out. Size each card you file under it. The
+gate holds a card to it, plus the lines of the tests it opens to the card,
+and each session reads its own bound in these facts, so a brief names
+none." Each planner
 session, a replan's and a later round's too, clones
 the repository at main's head, the merged cards of its plan included; the
 plan's base commit stays the one it was filed at. Each planner session

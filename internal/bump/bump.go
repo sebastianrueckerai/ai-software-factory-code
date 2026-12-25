@@ -66,6 +66,15 @@ type Report struct {
 	// Groups names each group that moved, with the version it stood at and
 	// the version it moved to.
 	Groups []Move `json:"groups,omitempty"`
+	// Kept names each family of go.mod's libraries whose move go mod tidy
+	// refused, which stays at From, with the tidy's error.
+	Kept []Kept `json:"kept,omitempty"`
+}
+
+// Kept is a move the bump could not make, and why.
+type Kept struct {
+	Move
+	Why string `json:"why"`
 }
 
 // Move is one group's move: the group's key (group.key, PostgreSQL or a

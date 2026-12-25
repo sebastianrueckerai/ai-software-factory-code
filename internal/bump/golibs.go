@@ -68,12 +68,13 @@ func families(mod string) []*family {
 }
 
 // goLibraries moves go.mod's direct requirements family by family, each
-// library to the newest release of its major at the module proxy. A family
-// moves whole or not at all: a lookup that fails keeps it and names it. A
+// library to the newest release of its major at the module proxy, and has
+// go mod tidy (Web.Tidy) write go.sum and what the family's move requires
+// after each family. A family moves whole or not at all: a lookup or a
+// tidy that fails keeps it and names it, a failed tidy among Kept too. A
 // newer major the text names, never takes: a newer major number of the
 // same path, and a module path of a newer major (/v2, gopkg.in's .v4).
-// moves says which families move, by their keys. cmd/upstream-bump then
-// has go mod tidy write go.sum and what the moves require.
+// moves says which families move, by their keys.
 func (p *pass) goLibraries(moves func(string) bool) {
 	for _, f := range families(p.files["go.mod"]) {
 		if moves(f.key) {
@@ -124,7 +125,13 @@ func (p *pass) goFamily(f *family) {
 	if to == "" {
 		return
 	}
-	p.files["go.mod"] = mod
+	mod, sum, err := p.w.Tidy(p.ctx, mod)
+	if err != nil {
+		p.failed("%s %s → %s: %v", f.key, lead.version, to, err)
+		p.report.Kept = append(p.report.Kept, Kept{Move: Move{Group: f.key, From: lead.version, To: to, Modules: modules}, Why: err.Error()})
+		return
+	}
+	p.files["go.mod"], p.files["go.sum"] = mod, sum
 	p.report.Moved = append(p.report.Moved, moved...)
 	p.report.Groups = append(p.report.Groups, Move{Group: f.key, From: lead.version, To: to, Modules: modules})
 }

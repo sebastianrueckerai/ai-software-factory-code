@@ -163,6 +163,23 @@ func bumpHeldCards(t *testing.T, b *bumpRig) []kernel.Task {
 	return out
 }
 
+// A unit whose move the list could not make files nothing: the run's note
+// names the move with why it stays.
+func TestAUnitTheListKeptFilesNoCardAndTheNoteSaysWhy(t *testing.T) {
+	kept := upkeep.Move{Group: "golang.org/x/net", From: "v0.63.0", To: "v0.65.0", Why: "go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving"}
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{kept}, text: "The factory's lookup moved the pins below.\n"})
+	res, err := b.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "no unit moved. The update could not move golang.org/x/net v0.63.0 → v0.65.0: go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving."; res.Bump != nil || res.Note != want {
+		t.Errorf("result %+v, want no loop and the note %q", res, want)
+	}
+	if cards := slices.DeleteFunc(bumpCards(t, b), func(c kernel.Task) bool { return c.Source != kernel.SourceBump }); len(cards) != 0 {
+		t.Errorf("cards %+v, want none", cards)
+	}
+}
+
 // An update whose list names held lines behind files one human card that
 // names them, then none until 60 days after that card's filing; an update
 // with none behind files none.

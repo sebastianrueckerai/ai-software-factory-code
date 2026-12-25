@@ -37,7 +37,7 @@ func (w *world) specAndCriteria(t *testing.T) {
 
 // cutBound is the fact a planner session that files cards reads in its
 // facts line, at the rig's line bound.
-const cutBound = "The direct track's line bound: at most 600 changed lines, added plus deleted, tests included, lock files left out. Each card you file is held to this bound."
+const cutBound = "The direct track's line bound: at most 600 changed lines, added plus deleted, tests included, lock files left out. Size each card you file under it. The gate holds a card to it, plus the lines of the tests it opens to the card, and each session reads its own bound in these facts, so a brief names none."
 
 // putCard stores t-plan's card row, then its brief unless brief is "".
 func (w *world) putCard(t *testing.T, row, brief string) {

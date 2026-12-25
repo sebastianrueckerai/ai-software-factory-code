@@ -5,11 +5,12 @@ package main
 // of their lines (internal/bump; the plugin's npm packages cross-spawn,
 // effect, toml and zod, unit plugin-npm, by overrides in its package.json,
 // over the npm registry; go.mod's direct requirements by families, over the
-// Go module proxy), then go.sum by `go mod tidy` when a family moved and
-// the plugin's lockfile by `npm install --package-lock-only
-// --ignore-scripts`: no code of a dependency runs. list
-// writes the move of every unit and prints each unit that moved as one JSON
-// line with its name, from and to, then each held line the update round
+// Go module proxy, and go.sum by `go mod tidy` after each family's move: a
+// family whose tidy fails stays), then the plugin's lockfile by `npm
+// install --package-lock-only --ignore-scripts`: no code of a dependency
+// runs. list writes the move of every unit and prints each unit that moved
+// as one JSON line with its name, from and to, then each family tidy kept
+// with failed, the tidy's error, then each held line the update round
 // moves that has a newer version, or for a line of rule round a newer
 // minor of its major (bump.Report.Behind), with held true.
 // apply writes the move of the named units, every unit when it names none,
@@ -32,6 +33,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -40,6 +42,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -71,15 +74,49 @@ func main() {
 }
 
 // command runs name with args in dir, its output on stderr, and returns
-// that output's tail on failure.
+// that output's tail on failure, each URL's query cut: a proxy's redirect
+// is a signed URL.
 func command(ctx context.Context, dir, name string, args ...string) error {
 	var out bytes.Buffer
 	c := exec.CommandContext(ctx, name, args...) // #nosec G204 -- go and npm with fixed arguments
 	c.Dir, c.Stdout, c.Stderr = dir, io.MultiWriter(os.Stderr, &out), io.MultiWriter(os.Stderr, &out)
 	if err := c.Run(); err != nil {
-		return fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, textutil.Tail(strings.TrimSpace(out.String()), 600))
+		tail := urlQuery.ReplaceAllString(strings.TrimSpace(out.String()), "?…")
+		return fmt.Errorf("%s %s: %v: %s", name, strings.Join(args, " "), err, textutil.Tail(tail, 600))
 	}
 	return nil
+}
+
+var urlQuery = regexp.MustCompile(`\?[^\s"'?]*=[^\s"']*`)
+
+// tidy is Web.Tidy in dir with cmd: it writes goMod and runs go mod tidy,
+// and puts go.mod and go.sum back when tidy fails.
+func tidy(dir string, cmd func(ctx context.Context, dir, name string, args ...string) error) func(context.Context, string) (string, string, error) {
+	return func(ctx context.Context, goMod string) (string, string, error) {
+		was := map[string][]byte{}
+		for _, p := range []string{"go.mod", "go.sum"} {
+			b, err := os.ReadFile(filepath.Join(dir, p)) // #nosec G304 -- the repository's own files
+			if err != nil {
+				return "", "", err
+			}
+			was[p] = b
+		}
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o644); err != nil { // #nosec G306 -- a repository file
+			return "", "", err
+		}
+		if err := cmd(ctx, dir, "go", "mod", "tidy"); err != nil {
+			for p, b := range was {
+				err = errors.Join(err, os.WriteFile(filepath.Join(dir, p), b, 0o644)) // #nosec G306 -- a repository file
+			}
+			return "", "", err
+		}
+		mod, err := os.ReadFile(filepath.Join(dir, "go.mod")) // #nosec G304 -- the repository's own files
+		if err != nil {
+			return "", "", err
+		}
+		sum, err := os.ReadFile(filepath.Join(dir, "go.sum")) // #nosec G304 -- the repository's own files
+		return string(mod), string(sum), err
+	}
 }
 
 func run(ctx context.Context, dir string, args []string, held bool, refused map[string]string, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
@@ -98,6 +135,7 @@ func run(ctx context.Context, dir string, args []string, held bool, refused map[
 		}
 		files[p] = string(b)
 	}
+	w.Tidy = tidy(dir, cmd)
 	var changed map[string]string
 	var report bump.Report
 	if held {
@@ -112,11 +150,6 @@ func run(ctx context.Context, dir string, args []string, held bool, refused map[
 		if err := os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644); err != nil { // #nosec G306 -- a repository file
 			fmt.Fprintf(stderr, "upstream-bump: %v\n", err)
 			return 1
-		}
-	}
-	if slices.ContainsFunc(report.Groups, func(m bump.Move) bool { return len(m.Modules) > 0 }) {
-		if err := cmd(ctx, dir, "go", "mod", "tidy"); err != nil {
-			report.Failed = append(report.Failed, err.Error())
 		}
 	}
 	if _, ok := changed["opencode-plugin/package.json"]; ok {
@@ -137,9 +170,14 @@ func run(ctx context.Context, dir string, args []string, held bool, refused map[
 	}
 	fmt.Fprint(stderr, report.Text())
 	enc := json.NewEncoder(stdout)
-	lines := make([]map[string]any, 0, len(report.Groups)+len(report.Behind))
+	lines := make([]map[string]any, 0, len(report.Groups)+len(report.Kept)+len(report.Behind))
 	for _, m := range report.Groups {
 		lines = append(lines, listLine(m))
+	}
+	for _, k := range report.Kept {
+		line := listLine(k.Move)
+		line["failed"] = k.Why
+		lines = append(lines, line)
 	}
 	for _, m := range report.Behind {
 		lines = append(lines, map[string]any{"name": m.Group, "from": m.From, "to": m.To, "held": true})
