@@ -84,10 +84,12 @@ func TestAtFullAutoTheGateJudgesAHumanCriterionsArtifact(t *testing.T) {
 	}
 }
 
-// The judge reads how the test that wrote the artifact ended, for a
-// judgement criterion as for a human one at full auto, and the artifact
-// stored on the card reads back with it.
-func TestTheJudgeReadsHowTheArtifactsTestEnded(t *testing.T) {
+// The judge reads only the artifact of a test that passed, with the test
+// that wrote it, for a judgement criterion as for a human one at full
+// auto, and the artifact stored on the card reads back with how it ended.
+// A red test is a red test criterion's: its blind proof opens to the
+// builder, its row is unmet, and no call judges what it wrote.
+func TestOnlyAGreenTestsArtifactIsJudged(t *testing.T) {
 	for _, c := range []plans.PlanCriterion{proofJudged("calm", "Does it read calm?"), proofHuman("calm")} {
 		for outcome, testcase := range map[string]string{
 			gateresults.ProofPassed: `<testcase name="Testcalm"></testcase>`,
@@ -100,17 +102,29 @@ func TestTheJudgeReadsHowTheArtifactsTestEnded(t *testing.T) {
 					harness.ProofRun{ID: "calm", Started: true, Report: proofGzip(t, proofJunit(testcase)), Artifacts: map[string][]byte{"calm.html": []byte(proofSizes)}},
 				)))
 				g.gateway.answer(`{"verdict":"met","reason":"The page reads calm."}`)
-				if _, err := g.gate(); err != nil {
+				res, err := g.gate()
+				if err != nil {
 					t.Fatal(err)
 				}
-				want := `{"artifact":"calm.html","test":"Testcalm","suite":"./proofs/calm","outcome":"` + outcome +
-					`","content":"\u003cmain\u003e\u003ch1\u003eSizes\u003c/h1\u003e\u003c/main\u003e"}`
-				if calls := g.gateway.asked(); len(calls) != 1 || calls[0].user != want {
-					t.Fatalf("calls = %+v, want one judgement call over %s", calls, want)
-				}
+				calls := g.gateway.asked()
 				b, err := g.objects.Get(g.t.Context(), factoryd.ArtifactKey("t1", "calm"))
 				if err != nil {
 					t.Fatal(err)
+				}
+				if outcome == gateresults.ProofFailed {
+					want := "criterion calm: its blind proof ran red at " + textutil.ShortSHA(g.head)
+					if len(calls) != 0 || b != nil || !slices.ContainsFunc(res.Findings, func(f string) bool { return strings.HasPrefix(f, want) }) {
+						t.Fatalf("%d calls, the stored artifact %q, findings %q; want no call, none stored and one finding from %q", len(calls), b, res.Findings, want)
+					}
+					rows := proofVerdictsOf(t, g, "calm")
+					if len(rows) != 1 || rows[0].Verdict != "unmet" || !strings.HasPrefix(rows[0].Evidence, "no verdict: Testcalm in ./proofs/calm failed") {
+						t.Fatalf("calm rows = %+v, want one unmet row of the red test", rows)
+					}
+					return
+				}
+				want := `{"artifact":"calm.html","test":"Testcalm","content":"\u003cmain\u003e\u003ch1\u003eSizes\u003c/h1\u003e\u003c/main\u003e"}`
+				if len(calls) != 1 || calls[0].user != want {
+					t.Fatalf("calls = %+v, want one judgement call over %s", calls, want)
 				}
 				var got factoryd.GateArtifact
 				if err := json.Unmarshal(b, &got); err != nil {
@@ -131,7 +145,7 @@ func TestAtFullAutoAHumanCriterionWithoutItsArtifactHasNoVerdict(t *testing.T) {
 	g := humanRig(t, policy.AutonomyFullAuto)
 	g.cluster.script(podRuns(proofLog(
 		passCriterion(t, "size_bound", "Testsize_bound"),
-		harness.ProofRun{ID: "calm", Started: true, Report: proofGzip(t, proofJunit(`<testcase name="TestCalm"></testcase>`))},
+		harness.ProofRun{ID: "calm", Started: true, Report: proofGzip(t, proofJunit(`<testcase name="Testcalm"></testcase>`))},
 	)))
 	res, err := g.gate()
 	if err != nil {

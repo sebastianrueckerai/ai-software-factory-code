@@ -34,7 +34,7 @@ func TestTheGateHoldsACriterionWhoseProofIsNotStoredAndRunsNoTestOfAnotherState(
 	}
 	const none = "the policy has no prover class of session report, so no prover runs."
 	late := func(id string) string { return "Criterion " + id + " has no stored proof: " + none }
-	if want := []string{late("group_open"), late("no_proof"), "Extra promise holdout-3 has no stored test: " + none}; !slices.Equal(res.Card, want) {
+	if want := []string{late("group_open"), late("no_proof"), "Extra promise holdout 3 has no stored test: " + none}; !slices.Equal(res.Card, want) {
 		t.Errorf("card lines = %q, want %q", res.Card, want)
 	}
 	row := func(id, verdict, evidence string) gateresults.CriterionVerdict {
@@ -167,7 +167,7 @@ func TestABlindProofThatDoesNotBuildAtTheGatesHeadOpens(t *testing.T) {
 	}
 	at := r.head[:7]
 	for i, want := range []string{"criterion size_bound: its blind proof ran no test of its name at " + at + ". It is open now.",
-		"extra promise key_log: its blind proof ran no test of its name at " + at + ". It is open now."} {
+		"extra promise holdout 2: its blind proof ran no test of its name at " + at + ". It is open now."} {
 		if !strings.HasPrefix(res.Findings[i], want) {
 			t.Errorf("finding %d = %q, want it to open with %q", i, res.Findings[i], want)
 		}

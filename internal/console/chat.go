@@ -178,14 +178,19 @@ type turn struct {
 	// (limits.case_turn_time). ending marks that last call, which offers the
 	// case's two ends alone (endTools), and endWhy says why the turn came to
 	// it. trace is the turn's tool calls with their results' starts, which
-	// that call reads instead of the turn's whole context. endAgain marks
-	// the one more last call after a last call's calls that left the case
-	// held, which reads their results.
+	// that call reads instead of the turn's whole context. A last call's
+	// calls that leave the case open get one more last call, which reads
+	// their results: once after a call Act held (endHeld), once after any
+	// other (endAgain).
 	caseTime time.Duration
 	ending   bool
 	endAgain bool
+	endHeld  bool
 	endWhy   string
 	trace    []string
+	// held are the answers Act held this turn for their confirm: only a
+	// call of one of them with confirm runs it
+	held map[heldKey]bool
 	// low makes the turn's calls think at low depth, once one was cut
 	low bool
 	// task is the chat task whose account the turn's model calls and
@@ -1528,7 +1533,7 @@ func (t *turn) run(id, notice string) {
 		if answer.Content != "" {
 			t.traced("you wrote: " + answer.Content)
 		}
-		proposed := false
+		proposed, held := false, len(t.held)
 		refused++
 		var results []factoryd.OperatorMessage
 		for i, call := range answer.ToolCalls {
@@ -1563,14 +1568,11 @@ func (t *turn) run(id, notice string) {
 			return
 		}
 		if t.ending {
-			if !t.endAgain && len(answer.ToolCalls) > 0 && len(t.heldCases()) > 0 {
-				// an end its calls left open, refused or held for its
-				// confirm, gets one call that reads their results
-				t.endAgain = true
+			if t.againAfter(len(answer.ToolCalls) > 0, len(t.held) > held) {
 				msgs = append(append(msgs, answer), results...)
 				continue
 			}
-			t.endLast(map[bool]string{false: "ended no case", true: "ended no case, nor did the one call after its refusal"}[t.endAgain])
+			t.endLast("ended no case" + map[int]string{1: ", nor did the one call after it", 2: ", nor did the two calls after it"}[t.endCalls()])
 			return
 		}
 		refusal := t.wakeText(answer)

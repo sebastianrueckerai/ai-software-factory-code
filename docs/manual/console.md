@@ -395,20 +395,25 @@ resources page, a period that recurs and no instant.
   names an action ends with "It cannot be undone." for these alone; an
   answer that names none, as a plan's, ends with it as every write with
   no undo does. The project agent's own answer (rung 2) of such an action
-  through the `answer` tool runs only on its call with `confirm: true`:
-  that tool's `action` names the act, which the agent may read as the
-  topic it answers. A tool named for its act, as `close` or `replan`,
-  acts at once. Without `confirm` Act checks the answer as
+  through the `answer` tool runs only on a call with `confirm: true`
+  after the turn's earlier call of the same answer (its card, its case
+  and its action) was held: that tool's `action` names the act, which
+  the agent may read as the topic it answers. A first call is held with
+  `confirm` or without it. A tool named for its act, as `close` or
+  `replan`, acts at once. A held call is checked as
   any answer, runs nothing and leaves the case open, and the result says
-  so: "Nothing is done yet. Answering <the case> with <the answer> does
-  this: <its effect> It cannot be undone. To do it, send this `answer`
-  again with `confirm: true`. If you meant another outcome, the case's
-  other answers are <the others>." The effect is the act's own result
-  where code knows it before acting: a replan of a plan or of a plan's
-  card names the plan and the cards it stops, a drop the extra promises
-  it takes off and those that stay; for any other it is the answer's
-  effect line. `confirm` on an answer that can be undone changes
-  nothing, and a human's press never waits for it.
+  so: "Nothing is done yet. Answering <the case> with `<the action>`
+  does this: <its effect> It cannot be undone. To do it, send this
+  `answer` again with `confirm: true`. If you meant another outcome, the
+  case's other answers are <the others>." The effect is the act's own
+  result where code knows it before acting: a replan of a plan or of a
+  plan's card names the plan and the cards it stops, a drop the extra
+  promises it takes off and those that stay; for any other it is the
+  effect line of the action's answer on the case's face, the variant the
+  case offers, else the action's own row. A drop that would take nothing,
+  every promise it names off the plan already, is not held: it runs and
+  says so. `confirm` on an answer that can be undone changes nothing,
+  and a human's press never waits for it.
 - Approval cards in Needs you, from `approval_requests`. Each opens
   with its brief, one factoryd call (purpose `brief`) a moment after the
   request files. The project's judgment budget pays for the brief, not the card, so a
@@ -518,13 +523,16 @@ resources page, a period that recurs and no instant.
   last; a human's turn asks 16384 in 7m54s. Once a call of a turn is cut at its output limit, or
   by its own timeout while it streamed, every later call of the turn asks
   `reasoning_effort` low. A last call whose tool calls leave the case
-  open, such as a refused `hand_up`, gets one more last call with the
-  same tools that reads those calls and their results, and no third, as
-  after an answer held for its `confirm`, so its call with `confirm` still
-  ends the case in the turn. A
-  case that call leaves open, cut, failed or ended by
+  open gets one more last call with the same tools that reads those
+  calls and their results: once after a call that held an answer for its
+  `confirm`, so its call with `confirm` still ends the case in the turn,
+  and once after any other, such as a refused `hand_up`. So a turn makes
+  three last calls at most. A
+  case the last of them leaves open, cut, failed or ended by
   no call, goes to the human at once, its card reading "The factory agent
-  did not answer:" with why the turn ended and how its last call went;
+  did not answer:" with why the turn ended and how its last call went
+  ("ended no case", then ", nor did the one call after it" or ", nor did
+  the two calls after it");
   no row asks a human of a wake to send a message. A case's wake on a
   plan's question or confirmation runs the profile `plan-question`: the
   reads of the plan, its card and the planner's sessions (`card`,

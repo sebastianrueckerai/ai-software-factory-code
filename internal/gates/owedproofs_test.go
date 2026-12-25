@@ -126,7 +126,7 @@ func TestTheGateWaitsWhileItsPlanOwesProofsItsProverMayStore(t *testing.T) {
 	res, err = r.gate()
 	var card []string
 	for idx := 9; idx <= 12; idx++ {
-		card = append(card, fmt.Sprintf("Extra promise holdout-%d has no stored test: the plan's prover t-prover ended closed without it; sending the plan back to the planner runs a prover again.", idx))
+		card = append(card, fmt.Sprintf("Extra promise holdout %d has no stored test: the plan's prover t-prover ended closed without it; sending the plan back to the planner runs a prover again.", idx))
 	}
 	if err != nil || res.Escalate != "" || len(res.Findings) != 0 || !slices.Equal(res.Card, card) {
 		t.Fatalf("the gate once the prover ended = %+v, %v; want no ask, no finding and the card lines %q", res, err, card)

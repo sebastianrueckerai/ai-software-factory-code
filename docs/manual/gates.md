@@ -367,9 +367,13 @@ the card's findings-repeated cases). A plain
    gate stores on the integration card. `judgeArtifacts` keeps each at
    `ArtifactKey` and calls the model once per judgement criterion, with
    the criterion's pinned prompt and `judgementAnswer`, no tool and no
-   diff. Its input is the artifact with the test that wrote it, its suite
-   and its `outcome` at the head (`passed`, `failed`, …), as the gate's
-   run read it. The row's source is
+   diff. Its input is the artifact with the test that wrote it, and only
+   a test that passed is judged: one of a criterion the model judges that
+   did not pass is a red test criterion's run, whatever it wrote (its
+   blind proof opens to the builder, an open one's line is a finding, the
+   row is unmet), and no call reads its artifact. The stored artifact
+   keeps the test's suite and its `outcome` (`passed`, `failed`, …). The
+   row's source is
    `judgement`, its evidence the model's reason with the model's alias
    and the prompt's hash, and the `judgement` line goes on the timeline.
    Below full auto a human criterion gets no row from the gate: the
@@ -378,7 +382,7 @@ the card's findings-repeated cases). A plain
    criterion's artifact exactly as a judgement one's; its prompt is the
    criterion's claim with its evidence line ("The criterion: … The plan
    says a human sees: …"), since no planner pins one, so the judge
-   judges the claim on the artifact and the outcome. No artifact is no
+   judges the claim on the artifact of a test that passed. No artifact is no
    verdict, an unmet verdict is a finding for the builder, and the merge
    ask holds no criterion that waits for a human's word.
    The comment on the pull request reads "The criteria gate on <head>:
@@ -2008,8 +2012,9 @@ settles. What follows:
   some ends the ask too: the result names each promise it took off by
   its `holdout <idx>` and claim, and the ones left, which stay on the
   plan with their tests at the gate. Rung 2's drop runs on its call with
-  `confirm: true` alone; the call before it drops nothing and says, in
-  those words, what it takes off. Rung 2 takes it at full auto alone, and
+  `confirm: true` after a held one; the held call drops nothing and says,
+  in those words, what it takes off ("It takes …"). A drop that would
+  take nothing runs on its first call. Rung 2 takes it at full auto alone, and
   hands the case up with `drop_promise` as its recommendation below
   that.
 - `unclear`: stored, and the proof goes on as before.
@@ -2046,7 +2051,7 @@ main and has no `asserts` answer while the judgment has not ended: it
 runs nothing, and its ask, which rung 0 holds as it holds the wait for
 owed proofs (`wait_on_proofs`), names the tests ("Tests of the plan
 that passed at main wait for the review model's judgment of whether each
-proves its claim: holdout-1."). Once the judgment ended without an
+proves its claim: holdout 1."). Once the judgment ended without an
 answer, the gate opens each such test without a blind try, so no such
 test is met on a pass that may assert nothing, and no wait outlasts the
 three calls or the plan. A replan that

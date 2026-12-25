@@ -16,12 +16,12 @@ import (
 
 // checkinAtRungTwo is a check-in's hand-up of reason kind on live card
 // t-run, at rung 2 with its step in progress, the project at level.
-func checkinAtRungTwo(t *testing.T, level, kind string) (*world, cases.Case) {
+func checkinAtRungTwo(t *testing.T, level, kind string, change ...func(*kernel.Task)) (*world, cases.Case) {
 	t.Helper()
 	w := newWorld(t)
 	atLevel(w, level)
 	issue := w.issueFor("t-run")
-	w.card("t-run", "waiting-human", func(k *kernel.Task) { k.IssueNumber = issue })
+	w.card("t-run", "waiting-human", append([]func(*kernel.Task){func(k *kernel.Task) { k.IssueNumber = issue }}, change...)...)
 	c, _, err := w.pg.OpenCase(t.Context(), cases.Case{TaskID: "t-run", Repository: demoRepo, Kind: casekinds.CaseCheckinHuman, StateKey: "checkin-1",
 		Facts: map[string]any{"reason_kind": kind, "reason": "check-in: the card's objective and the plan's spec disagree"}})
 	if err != nil {
@@ -153,7 +153,7 @@ func TestAnAnswerThatCannotBeUndoneRunsOnItsConfirmedCall(t *testing.T) {
 	in := agent(cases.ActClose, false, nil)
 	in.CaseID = c.ID
 	held := w.act(in)
-	want := fmt.Sprintf("Nothing is done yet. Answering the check-in with a human on #%d (`case_id %d`) with “End the card” does this: "+
+	want := fmt.Sprintf("Nothing is done yet. Answering the check-in with a human on #%d (`case_id %d`) with `close` does this: "+
 		"Ends the card and closes its issue. Nothing more runs. It cannot be undone. To do it, send this `answer` again with `confirm: true`. "+
 		"If you meant another outcome, the case's other answers are ", card.IssueNumber, c.ID)
 	if !held.Held || !strings.HasPrefix(held.Text, want) || !strings.Contains(held.Text, "`note`") || strings.Contains(held.Text[len(want):], "`close`") {
@@ -186,6 +186,18 @@ func TestAnAnswerThatCannotBeUndoneRunsOnItsConfirmedCall(t *testing.T) {
 	if out := w.act(factoryd.ActInput{TaskID: "t-run", CaseID: c.ID, By: "sebastian", Via: kernel.ViaConsole, Rung: 3, Res: cases.Resolution{Action: cases.ActClose}}); out.Held ||
 		w.caseByID(c.ID).Status != cases.CaseResolved || w.fj.Issue(demoRepo, card.IssueNumber).State != "closed" {
 		t.Fatalf("the human's close = %+v, want the case resolved and the issue closed", out)
+	}
+}
+
+// A held answer says what its action does on its case, as the case's face
+// says it: on a card with no issue, close ends the card and closes none,
+// though the action's own row says it closes the card's issue.
+func TestAHeldAnswerSaysWhatItsActionDoesOnItsCase(t *testing.T) {
+	w, c := checkinAtRungTwo(t, policy.AutonomyFullAuto, sessionfacts.CheckGoalConflict, func(k *kernel.Task) { k.IssueNumber = 0 })
+	held := w.act(factoryd.ActInput{TaskID: "t-run", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Hold: true,
+		Res: cases.Resolution{Action: cases.ActClose, Note: "The objective wins."}})
+	if want := "with `close` does this: Ends the card. Nothing more runs. It cannot be undone."; !held.Held || !strings.Contains(held.Text, want) {
+		t.Fatalf("the unconfirmed close = %+v, want it held with %q", held, want)
 	}
 }
 

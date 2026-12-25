@@ -842,9 +842,36 @@ func TestARefusedLastCallGetsOneMoreThatReadsTheRefusal(t *testing.T) {
 	}
 	k, calls, handed, _ = lastCallWake(t, 2, handUpCall(1), handUpCall(2), answerCall(3))
 	want := fmt.Sprintf("%d true The factory agent did not answer: the turn ended in text with the case still open, and its last call ended no case, "+
-		"nor did the one call after its refusal.", k.ID)
+		"nor did the one call after it.", k.ID)
 	if len(calls) != 3 || k.OwnerRung != 3 || !slices.Equal(handed, []string{want}) {
 		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 3 calls and %q", len(calls), k, handed, want)
+	}
+}
+
+// confirm runs only an answer that the turn held before: a first call
+// with it is held as one without it, and the call after it runs.
+func TestConfirmRunsOnlyAnAnswerTheTurnHeld(t *testing.T) {
+	k, calls, handed, results := lastCallWake(t, 0, closeCall(1, true), closeCall(2, true))
+	if len(calls) != 3 || k.Status != cases.CaseResolved || len(handed) != 0 {
+		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 3 calls and the case resolved", len(calls), k, handed)
+	}
+	equal(t, "the results", results, []string{heldAnswer, fmt.Sprintf("Case %d took close. It cannot be undone.", k.ID)})
+}
+
+// A refused hand_up's repeat and a held answer's repeat are two: the
+// answer held in the repeat after the refusal ends the case with confirm
+// in a third last call. A fourth never comes: a case that third call
+// leaves open goes to a human.
+func TestAHeldAnswerAfterARefusalGetsItsOwnLastCall(t *testing.T) {
+	k, calls, handed, _ := lastCallWake(t, 1, handUpCall(1), closeCall(2, false), closeCall(3, true))
+	if len(calls) != 4 || k.Status != cases.CaseResolved || len(handed) != 0 {
+		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 4 calls and the case resolved", len(calls), k, handed)
+	}
+	k, calls, handed, _ = lastCallWake(t, 2, handUpCall(1), closeCall(2, false), handUpCall(3), answerCall(4))
+	want := fmt.Sprintf("%d true The factory agent did not answer: the turn ended in text with the case still open, and its last call ended no case, "+
+		"nor did the two calls after it.", k.ID)
+	if len(calls) != 4 || k.OwnerRung != 3 || !slices.Equal(handed, []string{want}) {
+		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 4 calls and %q", len(calls), k, handed, want)
 	}
 }
 

@@ -480,8 +480,8 @@ func agentDocJudgement(ctx context.Context, gwURL string, v policy.Version, hc *
 	}
 	c := plans.PlanCriterion{ID: "reads_calm", Kind: plans.CriterionJudgement, Claim: "The sizes page reads calm", Inputs: "the sizes page with three sizes",
 		Prompt: "Does the page read calm? Answer met or unmet."}
-	a := factoryd.GateArtifact{Criterion: c.ID, Name: "reads_calm.html", Head: "fixture-head-sha", Test: "TestReadsCalm", Suite: "./web",
-		Outcome: gateresults.ProofPassed, Content: "<main><h1>Sizes</h1><p>S, M and L</p></main>"}
+	a := factoryd.GateArtifact{Criterion: c.ID, Name: "reads_calm.html", Head: "fixture-head-sha", Test: "TestReadsCalm",
+		Content: "<main><h1>Sizes</h1><p>S, M and L</p></main>"}
 	call, err := factoryd.JudgementCall(c, a)
 	if err != nil {
 		return nil, err

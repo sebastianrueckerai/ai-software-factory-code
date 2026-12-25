@@ -62,7 +62,7 @@ func TestG6AProofWithoutItsArtifactNamesThePathTheGateReads(t *testing.T) {
 	g := proofJudgeRig(t, proofJudged("calm", "Does it read calm?"))
 	g.cluster.script(podRuns(proofLog(
 		passCriterion(t, "size_bound", "Testsize_bound"),
-		harness.ProofRun{ID: "calm", Started: true, Report: proofGzip(t, proofJunit(`<testcase name="TestCalm"></testcase>`))},
+		harness.ProofRun{ID: "calm", Started: true, Report: proofGzip(t, proofJunit(`<testcase name="Testcalm"></testcase>`))},
 	)))
 	res, err := g.gate()
 	if err != nil {
