@@ -3,6 +3,7 @@ package proofs_test
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -320,5 +321,32 @@ func TestAnAnswerSendsATestBackToItsProverWithItsNote(t *testing.T) {
 	_, err = r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: asks[1].ID, By: "sebastian", Rung: 3, Res: again})
 	if refusal := "no extra promise of this ask has a stored test that never went back to the prover, so none goes back: send the plan back (`replan`) or drop the promises (`drop_promise`)"; err == nil || !strings.HasPrefix(err.Error(), refusal) {
 		t.Fatalf("the second send-back = %v, want the refusal %q", err, refusal)
+	}
+}
+
+// A prover whose one test went back ends its next session with no filing:
+// its run ends Unproved, the one owed proof, none stored, counted as in
+// repair.
+func TestAProverWhoseTestWentBackEndsUnprovedWithItCounted(t *testing.T) {
+	r, _ := newProverRig(t)
+	r.watch()
+	r.seedPlan(repairPlan(), "done")
+	r.proverTask()
+	r.file([]factoryd.FiledProof{filingEntry("door", "TestDoor")})
+	r.cluster.script(runs(proofLines(failedRun(t, "door", "TestDoor", "want 200, got 201"))))
+	r.gateway.answer(`{"proofs":[{"proof":"door","judgment":"cannot_pass","blocker":"beyond_the_claim","reason":"The test asserts a 201 the claim does not name.","recommendation":"Assert the 200 the claim names."}]}`)
+	if got := r.runFiled(); got != (activityio.FiledRun{Again: true}) {
+		t.Fatalf("the run at main = %+v, want Again", got)
+	}
+	s := r.filingSession()
+	if err := s.end(); err != nil {
+		t.Fatal(err)
+	}
+	var got activityio.ReportResult
+	if err := s.val.Get(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := (activityio.ReportResult{Unproved: &activityio.Unproved{Why: "the session ended with its last message and filed no tests", Owed: 1, Repairing: 1}}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("result = %+v, want %+v", got, want)
 	}
 }

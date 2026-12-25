@@ -483,6 +483,9 @@ func ProverUnprovedReason(u activityio.Unproved) cases.Stop {
 	if u.Asked != nil {
 		return cases.Stop{Reason: u.Why + "\n\n" + proofs, Kind: casekinds.CaseAgentEscalate}
 	}
+	if u.Repairing > 0 {
+		proofs += "\n" + textutil.Plural(u.Repairing, "of them is a test", "of them are tests") + " that came back to the prover after its last filing, to be written again."
+	}
 	return cases.Stop{Reason: proofs + "\nOnce the prover ends, the criteria gate holds each criterion without a stored proof unmet.\nHow the run ended: " + cases.EndSentence(u.Why) + " Answer to run the prover again.", Kind: casekinds.CaseOther}
 }
 
