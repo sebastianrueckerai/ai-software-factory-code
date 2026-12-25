@@ -396,8 +396,8 @@ resources page, a period that recurs and no instant.
   answer that names none, as a plan's, ends with it as every write with
   no undo does. The project agent's own answer (rung 2) of such an action
   through the `answer` tool runs only on a call with `confirm: true`
-  after the turn's earlier call of the same answer (its card, its case
-  and its action) was held: that tool's `action` names the act, which
+  after the turn's earlier call of the same answer (its card, its case,
+  its action and its arguments) was held: that tool's `action` names the act, which
   the agent may read as the topic it answers. A first call is held with
   `confirm` or without it. A tool named for its act, as `close` or
   `replan`, acts at once. A held call is checked as
@@ -1306,9 +1306,10 @@ edge gateway listeners and Certificates for the infra commit.
 Its inverse is `factoryd remove-project <name>` (roadmap 272), run as a one-off
 Job with its own ServiceAccount (`k8s/remove-project.yaml`, not in
 kustomization.yaml): `--dry-run` lists every step's target and acts on nothing.
-It refuses while `projects/<name>.yaml` is still in the configuration in force
-(the hourly reconcile would register the project again) and while a card of the
-project is open; the project's chat task is no card and does not hold it.
+It refuses while a card of the project is open (the project's chat task is no
+card and does not hold it) and while `projects/<name>.yaml` is still in the
+configuration in force (the hourly reconcile would register the project
+again), in this order: close the cards, remove the file, run the job.
 Its next step ends what the factory still does for the project: it closes the
 chat task, withdraws the live cases and closes every plan without a
 `plan_closed` row, so no pass of the daemon visits the project's deleted

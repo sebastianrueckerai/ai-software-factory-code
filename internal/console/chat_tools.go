@@ -978,7 +978,7 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 	a := t.a
 	// the one door whose action field names its act: its final act waits
 	// for a confirm of the call Act held
-	key := heldKey{in.TaskID, in.CaseID, in.Action}
+	key := heldKey{in.TaskID, in.CaseID, in.Action, canonicalArgs(in.Args)}
 	var held bool
 	a.hold, a.held = !in.Confirm || !t.held[key], &held
 	defer func() {
@@ -1035,12 +1035,24 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 	return t.c.doAnswer(ctx, t.a, in.TaskID, in.Text)
 }
 
-// heldKey is an answer as the turn knows it held: its card, its case
-// and its action.
+// heldKey is an answer as the turn knows it held: its card, its case,
+// its action and its arguments.
 type heldKey struct {
 	task   string
 	caseID int64
 	action string
+	args   string
+}
+
+// canonicalArgs is args with its keys in order, so two calls of the same
+// arguments make one key.
+func canonicalArgs(args json.RawMessage) string {
+	var v any
+	if json.Unmarshal(args, &v) != nil {
+		return string(args)
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
 }
 
 // confirmationOf is the number of qs's confirmation question, 0 for none.

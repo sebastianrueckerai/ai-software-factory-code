@@ -795,6 +795,13 @@ func closeCall(n int, confirm bool) func(int64) string {
 	}
 }
 
+// closeArgsCall is closeCall with args, an object, as the answer's arguments.
+func closeArgsCall(n int, confirm bool, args string) func(int64) string {
+	return func(id int64) string {
+		return call(n, "answer", fmt.Sprintf(`{"task_id":"t-m","case_id":%d,"action":"close","args":%s,"confirm":%v}`, id, args, confirm))
+	}
+}
+
 // handUpCall and answerCall are a last call's two ends on case id.
 func handUpCall(n int) func(int64) string {
 	return func(id int64) string {
@@ -856,6 +863,16 @@ func TestConfirmRunsOnlyAnAnswerTheTurnHeld(t *testing.T) {
 		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 3 calls and the case resolved", len(calls), k, handed)
 	}
 	equal(t, "the results", results, []string{heldAnswer, fmt.Sprintf("Case %d took close. It cannot be undone.", k.ID)})
+}
+
+// A confirm whose arguments differ from the held call's is held again; one
+// whose arguments equal them, in any key order, runs.
+func TestAConfirmRunsOnlyTheArgumentsTheTurnHeld(t *testing.T) {
+	k, calls, handed, results := lastCallWake(t, 0, closeArgsCall(1, false, `{"a":1,"b":2}`), closeArgsCall(2, true, `{"a":1,"b":3}`), closeArgsCall(3, true, `{"b":2,"a":1}`))
+	if len(calls) != 4 || k.Status != cases.CaseResolved || len(handed) != 0 {
+		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 4 calls and the case resolved", len(calls), k, handed)
+	}
+	equal(t, "the results", results, []string{heldAnswer, heldAnswer, fmt.Sprintf("Case %d took close. It cannot be undone.", k.ID)})
 }
 
 // A refused hand_up's repeat and a held answer's repeat are two: the

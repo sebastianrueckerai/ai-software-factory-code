@@ -153,23 +153,17 @@ func (rem *Remover) Remove(ctx context.Context, name string, dry bool) ([]string
 	return run.lines, errors.Join(run.errs...)
 }
 
-// refusals are step 1: the removal refuses while the project's file is
-// still in the configuration in force (the hourly reconcile would
-// register the project again; the factory's own two projects, whose
-// files are the configuration's repository itself, never pass this —
-// they are projects like any other, found through their files)
-// and while a card of the project is open. Each refusal names the
-// state and what to do. It answers the project's repository,
+// refusals are step 1: the removal refuses while a card of the project is
+// open and while the project's file is still in the configuration in
+// force (the hourly reconcile would register the project again; the
+// factory's own two projects, whose files are the configuration's
+// repository itself, never pass this — they are projects like any
+// other, found through their files). The cards come first: the console
+// closes none of a project that is off the configuration. Each refusal
+// names the state and what to do. It answers the project's repository,
 // <name>/<name>: a row without a file carries no repository of its own.
 func (run *removalRun) refusals(ctx context.Context) (kernel.Repo, error) {
 	rem, name := run.rem, run.name
-	p, ok, err := rem.Store.Project(ctx, name)
-	if err != nil {
-		return kernel.Repo{}, err
-	}
-	if ok && p.File {
-		return kernel.Repo{}, fmt.Errorf("projects/%s.yaml is in the configuration in force: remove the file from the configuration repository and let factoryd load the new version first, else the hourly reconcile registers the project again", name)
-	}
 	repo := kernel.Repo{Owner: name, Name: name}
 	tasks, err := rem.Store.ProjectTasks(ctx, repo.String())
 	if err != nil {
@@ -184,6 +178,13 @@ func (run *removalRun) refusals(ctx context.Context) (kernel.Repo, error) {
 	if len(open) > 0 {
 		return kernel.Repo{}, fmt.Errorf("%d card%s of %s still open (%s): finish or close them first, the removal keeps the tasks as history but an open card's session would fail mid-work",
 			len(open), map[bool]string{true: "", false: "s"}[len(open) == 1], repo, strings.Join(open, ", "))
+	}
+	p, ok, err := rem.Store.Project(ctx, name)
+	if err != nil {
+		return kernel.Repo{}, err
+	}
+	if ok && p.File {
+		return kernel.Repo{}, fmt.Errorf("projects/%s.yaml is in the configuration in force: remove the file from the configuration repository and let factoryd load the new version first, else the hourly reconcile registers the project again", name)
 	}
 	return repo, nil
 }

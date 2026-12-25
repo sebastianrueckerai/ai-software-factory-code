@@ -220,6 +220,7 @@ func TestTheDropOfAnAskKeepsAnExtraPromiseAGateFoundMet(t *testing.T) {
 	log := holdout(2, "key_log", "Every key turn lands in the log")
 	log.Result = "missing"
 	r := judgedRig(t, "done", nil, pin, log)
+	r.fullAuto()
 	r.gateway.answer(`{"proofs":[` +
 		`{"proof":"holdout-1","judgment":"cannot_pass","blocker":"outside_the_plan","reason":"No card changes the 8 files.","recommendation":"Add a card."},` +
 		`{"proof":"holdout-2","judgment":"cannot_pass","blocker":"contradicts_the_plan","reason":"The log card writes no row.","recommendation":"Write a row."}]}`)
@@ -236,6 +237,13 @@ func TestTheDropOfAnAskKeepsAnExtraPromiseAGateFoundMet(t *testing.T) {
 	plan, _, err := r.pg.Task(ctx, r.plan())
 	if err != nil {
 		t.Fatal(err)
+	}
+	preview, err := r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Hold: true,
+		Res: cases.Resolution{Action: cases.ActDropPromise, Args: map[string]any{"holdouts": []any{1.0, 2.0}}}})
+	ahead := fmt.Sprintf(" does this: It takes 1 extra promise off plan #%d: holdout 1 \"No Go file holds a Go version\". No test of it runs at the gate. "+
+		"A criteria gate found the extra promise \"Every key turn lands in the log\" met already, so the plan keeps it. It cannot be undone.", plan.IssueNumber)
+	if err != nil || !preview.Held || !strings.Contains(preview.Text, ahead) {
+		t.Fatalf("the preview = %+v, %v; want it held with %q", preview, err, ahead)
 	}
 	press, err := humanDrop(cases.FactsOf(found[0]))
 	if err != nil {

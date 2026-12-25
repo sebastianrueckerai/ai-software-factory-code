@@ -425,25 +425,29 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 
 // dropAhead is what dropPromises of the extra promises in names on case
 // task t with facts f says, worked out before it acts: it takes off each
-// one the plan holds and has not dropped. takes is false when it takes
-// none.
+// one the plan holds and has not dropped, but not one a criteria gate
+// found met, which stays. takes is false when it takes none.
 func (r *proofs) dropAhead(ctx context.Context, t kernel.Task, f cases.CaseFacts, in ActInput) (will string, takes bool, err error) {
 	plan, _, rows, err := r.dropRows(ctx, t)
 	if err != nil {
 		return "", false, err
 	}
 	named, _ := cases.DropHoldouts(in.Res.Args)
-	var took []string
+	var took, met []string
 	tests := 0
 	for _, idx := range named {
-		if pp, ok := holdoutRow(rows, idx); ok && pp.State != gateresults.ProofDropped {
+		pp, ok := holdoutRow(rows, idx)
+		switch {
+		case ok && pp.Met:
+			met = append(met, holdoutClaim(pp))
+		case ok && pp.State != gateresults.ProofDropped:
 			took = append(took, cases.HoldoutName(idx)+" "+holdoutClaim(pp))
 			if pp.State == gateresults.ProofOpened {
 				tests++
 			}
 		}
 	}
-	return dropWords("It takes", plan, took, tests, nil, staying(f, rows, named)), len(took) > 0, nil
+	return dropWords("It takes", plan, took, tests, met, staying(f, rows, named)), len(took) > 0, nil
 }
 
 // dropRows are what a drop on case task t reads: the plan it takes extra
