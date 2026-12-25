@@ -425,11 +425,12 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 
 // dropAhead is what dropPromises of the extra promises in names on case
 // task t with facts f says, worked out before it acts: it takes off each
-// one the plan holds and has not dropped.
-func (r *proofs) dropAhead(ctx context.Context, t kernel.Task, f cases.CaseFacts, in ActInput) (string, error) {
+// one the plan holds and has not dropped. takes is false when it takes
+// none.
+func (r *proofs) dropAhead(ctx context.Context, t kernel.Task, f cases.CaseFacts, in ActInput) (will string, takes bool, err error) {
 	plan, _, rows, err := r.dropRows(ctx, t)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	named, _ := cases.DropHoldouts(in.Res.Args)
 	var took []string
@@ -442,7 +443,7 @@ func (r *proofs) dropAhead(ctx context.Context, t kernel.Task, f cases.CaseFacts
 			}
 		}
 	}
-	return dropWords("Takes", plan, took, tests, nil, staying(f, rows, named)), nil
+	return dropWords("It takes", plan, took, tests, nil, staying(f, rows, named)), len(took) > 0, nil
 }
 
 // dropRows are what a drop on case task t reads: the plan it takes extra
@@ -492,7 +493,7 @@ func staying(f cases.CaseFacts, rows []gateresults.PlanProof, named []int) []str
 	return rest
 }
 
-// dropWords is a drop's result on plan p, verb Took or Takes: the extra
+// dropWords is a drop's result on plan p, verb "Took" or "It takes": the extra
 // promises took off it with their claims, tests of them with a test the
 // gate opened, met those a criteria gate found met, which stay, and rest
 // the ask's that stay.

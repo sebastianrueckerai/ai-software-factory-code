@@ -976,8 +976,19 @@ func (t *turn) answer(in toolInput) (string, error) {
 
 func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 	a := t.a
-	// the one door whose action field names its act: its final act waits for confirm
-	a.hold = !in.Confirm
+	// the one door whose action field names its act: its final act waits
+	// for a confirm of the call Act held
+	key := heldKey{in.TaskID, in.CaseID, in.Action}
+	var held bool
+	a.hold, a.held = !in.Confirm || !t.held[key], &held
+	defer func() {
+		if held {
+			if t.held == nil {
+				t.held = map[heldKey]bool{}
+			}
+			t.held[key] = true
+		}
+	}()
 	if in.CaseID != 0 {
 		a.refutations = in.Refutations
 		return t.c.doAnswerCase(ctx, a, in.TaskID, in.CaseID, in.Text, in.Action, in.Args)
@@ -1022,6 +1033,14 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 		return t.c.doAnswerAs(ctx, a, in.TaskID, in.Text, in.Action, in.Args)
 	}
 	return t.c.doAnswer(ctx, t.a, in.TaskID, in.Text)
+}
+
+// heldKey is an answer as the turn knows it held: its card, its case
+// and its action.
+type heldKey struct {
+	task   string
+	caseID int64
+	action string
 }
 
 // confirmationOf is the number of qs's confirmation question, 0 for none.
@@ -2197,7 +2216,7 @@ func init() {
 				"description": "a case's number, none for the card's own ask"},
 			"action": map[string]any{"type": "string", "enum": actionNames(),
 				"description": "the act this answer performs on the card's case, continue when none"},
-			"confirm": map[string]any{"type": "boolean", "description": "true on the second call of an answer that cannot be undone"},
+			"confirm": map[string]any{"type": "boolean", "description": "true runs an answer whose earlier call was held"},
 			"args": map[string]any{"type": "object", "description": "action's arguments, none for retry and replan",
 				"properties": map[string]any{
 					"model":      map[string]any{"type": "string", "enum": []string{"same", "stronger", "cheaper"}, "description": "handover's model"},

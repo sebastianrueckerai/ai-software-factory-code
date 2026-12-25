@@ -71,9 +71,10 @@ type actor struct {
 	asked string
 	// refutations ride the answer on a case the actor gives
 	refutations []answers.Refutation
-	// hold is an answer tool's call without its confirm
-	// (factoryd.ActInput.Hold)
+	// hold is an answer tool's call that confirms no answer Act held
+	// before (factoryd.ActInput.Hold); held is set when Act held it
 	hold bool
+	held *bool
 }
 
 // attribution is who a's commit is for: the chat or the console, the
@@ -2332,6 +2333,9 @@ func (c *Console) callActWork(ctx context.Context, a actor, t kernel.Task, caseI
 	out, err := c.cfg.Act(ctx, in)
 	if err == nil && (out.Proposed || out.Held) && a.proposed != nil {
 		*a.proposed = true
+	}
+	if err == nil && out.Held && a.held != nil {
+		*a.held = true
 	}
 	if err == nil && !out.Proposed && !out.Held {
 		c.actIntent(ctx, a, t, res)

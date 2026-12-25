@@ -345,19 +345,7 @@ func humanDrop(f cases.CaseFacts) (cases.Resolution, error) {
 // then it drops holdout 2 alone, and the result says that holdout 1 and
 // holdout 3 stay.
 func TestTheAgentsDropNamesTheExtraPromisesItTakesOff(t *testing.T) {
-	pin, log, door := holdout(1, "no_go_pin", "No Go file holds a Go version"), holdout(2, "key_log", "Every key turn lands in the log"), holdout(3, "door_key", "A door opens for its key")
-	pin.Result, log.Result, door.Result = "failed", "failed", "failed"
-	r := judgedRig(t, "done", nil, pin, log, door)
-	r.fullAuto()
-	r.gateway.answer(`{"proofs":[` +
-		`{"proof":"holdout-1","judgment":"cannot_pass","blocker":"outside_the_plan","reason":"No card changes the 8 files.","recommendation":"Add a card."},` +
-		`{"proof":"holdout-2","judgment":"cannot_pass","blocker":"contradicts_the_plan","reason":"The log card writes no row.","recommendation":"Write a row."},` +
-		`{"proof":"holdout-3","judgment":"cannot_pass","blocker":"contradicts_the_plan","reason":"No card opens a door.","recommendation":"Open it."}]}`)
-	r.pass()
-	found := r.flagCases(t, "proof_cannot_pass")
-	if len(found) != 1 {
-		t.Fatalf("cases = %+v, want one", found)
-	}
+	r, found := cannotPassAsk(t)
 	ctx := context.Background()
 	statement, err := r.runner.RungTwoStatement(ctx, found[0].ID, r.pg)
 	if err != nil {
@@ -406,7 +394,7 @@ func TestTheAgentsDropNamesTheExtraPromisesItTakesOff(t *testing.T) {
 		t.Fatalf("after the refusals the rows are %q, want %q", got, want)
 	}
 	res, err := drop(`{"holdouts":[2]}`)
-	held := fmt.Sprintf(" does this: Takes 1 extra promise off plan #%d: holdout 2 \"Every key turn lands in the log\". No test of it runs at the gate. "+
+	held := fmt.Sprintf(" does this: It takes 1 extra promise off plan #%d: holdout 2 \"Every key turn lands in the log\". No test of it runs at the gate. "+
 		"The ask ends, and holdout 1 and holdout 3 stay on the plan: the gate still runs their tests. It cannot be undone.", r.planTask(t).IssueNumber)
 	if err != nil || !res.Held || !strings.Contains(res.Text, held) {
 		t.Fatalf("the unconfirmed drop of holdout 2 = %+v, %v; want it held with %q", res, err, held)
@@ -423,6 +411,44 @@ func TestTheAgentsDropNamesTheExtraPromisesItTakesOff(t *testing.T) {
 	}
 	if got, want := states(), []string{"no_go_pin stored", "key_log dropped", "door_key stored"}; !slices.Equal(got, want) {
 		t.Fatalf("after the drop of holdout 2 the rows are %q, want %q", got, want)
+	}
+}
+
+// cannotPassAsk is a plan at full auto whose judgment found its three
+// extra promises unable to pass, holdout 1 to holdout 3, and the one
+// proof_cannot_pass case it asks.
+func cannotPassAsk(t *testing.T) (*rig, []cases.Case) {
+	t.Helper()
+	pin, log, door := holdout(1, "no_go_pin", "No Go file holds a Go version"), holdout(2, "key_log", "Every key turn lands in the log"), holdout(3, "door_key", "A door opens for its key")
+	pin.Result, log.Result, door.Result = "failed", "failed", "failed"
+	r := judgedRig(t, "done", nil, pin, log, door)
+	r.fullAuto()
+	r.gateway.answer(`{"proofs":[` +
+		`{"proof":"holdout-1","judgment":"cannot_pass","blocker":"outside_the_plan","reason":"No card changes the 8 files.","recommendation":"Add a card."},` +
+		`{"proof":"holdout-2","judgment":"cannot_pass","blocker":"contradicts_the_plan","reason":"The log card writes no row.","recommendation":"Write a row."},` +
+		`{"proof":"holdout-3","judgment":"cannot_pass","blocker":"contradicts_the_plan","reason":"No card opens a door.","recommendation":"Open it."}]}`)
+	r.pass()
+	found := r.flagCases(t, "proof_cannot_pass")
+	if len(found) != 1 {
+		t.Fatalf("cases = %+v, want one", found)
+	}
+	return r, found
+}
+
+// The agent's drop of extra promises the plan dropped already takes
+// nothing, so it asks no confirm: its first call runs, says so and ends
+// the ask.
+func TestADropThatTakesNothingRunsWithoutAHold(t *testing.T) {
+	r, found := cannotPassAsk(t)
+	ctx := context.Background()
+	if did, err := r.pg.DropPlanProof(ctx, r.plan(), 2, "dropped before the answer"); err != nil || !did {
+		t.Fatalf("the drop of holdout 2 before the answer = %v, %v; want it dropped", did, err)
+	}
+	res, err := r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Hold: true,
+		Res: cases.Resolution{Action: cases.ActDropPromise, Args: map[string]any{"holdouts": []any{2.0}}}})
+	want := "Every extra promise this answer names was off the plan already. The ask ends, and holdout 1 and holdout 3 stay on the plan: the gate still runs their tests."
+	if err != nil || res.Held || len(res.Did) != 1 || res.Did[0].Result != want {
+		t.Fatalf("the drop of holdout 2 dropped already = %+v, %v; want it run with %q", res, err, want)
 	}
 }
 

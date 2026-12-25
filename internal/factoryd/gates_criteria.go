@@ -50,7 +50,8 @@ import (
 // it never opens. A judgement or human criterion's proof runs as a
 // test criterion's and writes an artifact, which the gate stores for the
 // console: one model call judges a judgement criterion's, the human
-// settles a human one. A proof that wrote no artifact has no verdict and
+// settles a human one. A red run of a criterion the model judges is a
+// red test criterion's, and no call judges it. A proof that wrote no artifact has no verdict and
 // opens. A judgement criterion the builder left without a verdict is an
 // unmet row; one a failed call or a pod that never reached it left
 // without one has no row, so the gate has not settled it and runs again
@@ -110,10 +111,11 @@ func (c criterionRun) state() string {
 	return ""
 }
 
-// label is "criterion <id>", or "extra promise <ID>" for a hold-out.
+// label is "criterion <id>", or "extra promise holdout <idx>" for a
+// hold-out (cases.HoldoutName).
 func (c criterionRun) label() string {
 	if c.holdout() {
-		return "extra promise " + c.stored.ID
+		return "extra promise " + cases.HoldoutName(c.stored.Idx)
 	}
 	return "criterion " + c.id
 }
@@ -189,7 +191,7 @@ func gateRuns(p plans.Plan, proofs []gateresults.PlanProof, autonomy string) []c
 			runs = append(runs, proofRun(holdoutEntry(pp.Idx), plans.CriterionTest, pp))
 		case pp.State == gateresults.ProofOkayed || pp.State == gateresults.ProofFiled:
 			held := pp
-			runs = append(runs, criterionRun{id: holdoutEntry(pp.Idx), kind: plans.CriterionTest, held: "extra promise " + holdoutEntry(pp.Idx) + ": no stored test", stored: &held})
+			runs = append(runs, criterionRun{id: holdoutEntry(pp.Idx), kind: plans.CriterionTest, held: "extra promise " + cases.HoldoutName(pp.Idx) + ": no stored test", stored: &held})
 		}
 	}
 	return runs
@@ -200,7 +202,7 @@ func gateRuns(p plans.Plan, proofs []gateresults.PlanProof, autonomy string) []c
 func heldFor(c criterionRun, why string) criterionRun {
 	c.held, c.late = "Criterion "+c.id+" has no stored proof: "+why+".", true
 	if c.holdout() {
-		c.held = "Extra promise " + c.id + " has no stored test: " + why + "."
+		c.held = "Extra promise " + cases.HoldoutName(c.stored.Idx) + " has no stored test: " + why + "."
 	}
 	return c
 }
@@ -299,7 +301,9 @@ type proofOutcome struct{ Outcome, Message string }
 // line alone, unmet and no finding: the builder cannot act on it; a late
 // one is a card line too, for the human. A stored proof that passed its
 // blind try meets its criterion; one whose try the runner never made is
-// its line; any other outcome, and a proof with no blind try (noTry), opens it. A judgement or human
+// its line; any other outcome, and a proof with no blind try (noTry), opens it. A run of a
+// criterion the review model judges that did not pass is such a red run,
+// whatever it wrote, so the judgement reads a green test's artifact alone. A judgement or human
 // proof's run that wrote its artifact as text is an artifact for the
 // judgement or the human and keeps its output off every surface; one
 // that wrote no artifact opens, whatever its report says, and one whose
@@ -369,8 +373,9 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 			g.Message, g.Changed, g.Contents = textutil.Truncate(o.Message, maxProofMessage), res.changed != "", res.changed
 			blind := c.state() == proofBlind
 			output := proofOutput(o, res.output)
+			red := c.model && res.ran && o.Outcome != gateresults.ProofPassed
 			switch {
-			case c.kind == plans.CriterionJudgement || c.kind == plans.CriterionHuman:
+			case !red && (c.kind == plans.CriterionJudgement || c.kind == plans.CriterionHuman):
 				name, at := c.stored.Artifact, textutil.ShortSHA(head)
 				content, wrote := res.artifacts[name]
 				g.Met = false
@@ -1057,8 +1062,12 @@ func (r *gates) proofsPending(ctx context.Context, t kernel.Task, rows []gateres
 func (r *gates) judgmentPending(ctx context.Context, t kernel.Task, rows []gateresults.PlanProof) (string, error) {
 	var ids []string
 	for _, pp := range rows {
-		if pp.PassedAtMain() && unjudgedProof(pp) {
-			ids = append(ids, proofEntry(pp))
+		switch {
+		case !pp.PassedAtMain() || !unjudgedProof(pp):
+		case pp.Origin == gateresults.ProofOriginHoldout:
+			ids = append(ids, cases.HoldoutName(pp.Idx))
+		default:
+			ids = append(ids, pp.Criterion)
 		}
 	}
 	if len(ids) == 0 {

@@ -63,8 +63,8 @@ func pinnedPrompt(c plans.PlanCriterion) string {
 }
 
 // JudgementCall is the one call over a with c's pinned prompt
-// (pinnedPrompt): the artifact and how its test ended as its input, no
-// tool.
+// (pinnedPrompt): the artifact and the test that wrote it as its input, no
+// tool. Only the artifact of a test that passed is judged (criteriaReport).
 func JudgementCall(c plans.PlanCriterion, a GateArtifact) (ReviewCall, error) {
 	p, err := prompts.Build("judgement", judgementFacts{pinnedPrompt(c)})
 	if err != nil {
@@ -75,10 +75,8 @@ func JudgementCall(c plans.PlanCriterion, a GateArtifact) (ReviewCall, error) {
 			return struct {
 				Artifact string `json:"artifact"`
 				Test     string `json:"test"`
-				Suite    string `json:"suite"`
-				Outcome  string `json:"outcome"`
 				Content  string `json:"content"`
-			}{a.Name, a.Test, a.Suite, a.Outcome, a.Content}
+			}{a.Name, a.Test, a.Content}
 		}}, nil
 }
 
