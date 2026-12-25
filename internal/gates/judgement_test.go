@@ -56,6 +56,25 @@ func proofVerdictsOf(t *testing.T, g *gateRig, id string) []gateresults.Criterio
 	return out
 }
 
+// A judged criterion's proof that runs green and writes no artifact opens
+// to the builder with the path the gate reads, $CHECK_ARTIFACTS/<name>:
+// the builder's brief names that directory nowhere else.
+func TestG6AProofWithoutItsArtifactNamesThePathTheGateReads(t *testing.T) {
+	g := proofJudgeRig(t, proofJudged("calm", "Does it read calm?"))
+	g.cluster.script(podRuns(proofLog(
+		passCriterion(t, "size_bound", "Testsize_bound"),
+		harness.ProofRun{ID: "calm", Started: true, Report: proofGzip(t, proofJunit(`<testcase name="TestCalm"></testcase>`))},
+	)))
+	res, err := g.gate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "its blind proof wrote no artifact $CHECK_ARTIFACTS/calm.html at " + textutil.ShortSHA(g.head)
+	if !slices.ContainsFunc(res.Findings, func(f string) bool { return strings.Contains(f, want) }) {
+		t.Fatalf("findings = %q, want one with %q", res.Findings, want)
+	}
+}
+
 func TestG6AJudgementWithoutAVerdictLeavesNoRow(t *testing.T) {
 	g := proofJudgeRig(t, proofJudged("calm", "Does it read calm?"))
 	g.cluster.script(podRuns(proofLog(

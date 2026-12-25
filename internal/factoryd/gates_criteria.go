@@ -387,10 +387,10 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 				case !res.ran:
 					rep.findings = append(rep.findings, g.Line)
 				case blind:
-					g.Line = c.label() + ": its blind proof wrote no artifact " + name + " at " + at
+					g.Line = c.label() + ": its blind proof wrote no artifact $CHECK_ARTIFACTS/" + name + " at " + at
 					open(gateresults.ProofNoArtifact, output)
 				default:
-					g.Line = c.label() + ": its open proof wrote no artifact " + name + " at " + at
+					g.Line = c.label() + ": its open proof wrote no artifact $CHECK_ARTIFACTS/" + name + " at " + at
 					rep.findings = append(rep.findings, g.Line)
 				}
 			case blind && c.holdout() && (g.Met || !res.ran):
@@ -449,7 +449,7 @@ func openedFinding(o openedProof, head string) string {
 		gateresults.ProofMissing:    "its blind proof ran no test of its name at " + at,
 		gateresults.ProofSkipped:    "its blind proof skipped at " + at,
 		gateresults.ProofNoReport:   "its blind proof wrote no report at " + at,
-		gateresults.ProofNoArtifact: "its blind proof wrote no artifact " + o.run.stored.Artifact + " at " + at,
+		gateresults.ProofNoArtifact: "its blind proof wrote no artifact $CHECK_ARTIFACTS/" + o.run.stored.Artifact + " at " + at,
 		proofBroken:                 o.run.noTry() + ", so it had no blind try",
 	}[o.outcome]
 	fix := " and make it pass: fix the implementation, or the test where it is wrong, or raise the question on the card when the criterion cannot hold.\n"
