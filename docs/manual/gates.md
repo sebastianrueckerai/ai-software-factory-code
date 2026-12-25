@@ -1872,7 +1872,8 @@ model step cut at its output limit, its time run out, its last message
 sent without a filing, or a retry of its activity with too little time
 left for a session) stores nothing and keeps no summary: the prover asks
 on a case of kind `other` at once, naming how many of the plan's proofs
-are not stored and how the run ended. `resume`, or `continue` with a
+are not stored, which of them are tests that came back to the prover after its
+last filing, and how the run ended. `resume`, or `continue` with a
 note that the next run reads as guidance, runs the prover again; `close`
 ends it closed, its reason naming the proofs it leaves unstored, and the
 criteria gate then holds each criterion without a stored proof unmet.

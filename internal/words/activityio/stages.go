@@ -58,12 +58,14 @@ type FiledRun struct {
 
 // Unproved is how a prover's run ended without the proofs its plan owes:
 // why, in factoryd's words, and the plan's due proofs, Owed of them in
-// all and Stored of those stored. Asked are the facts of the prover's own
+// all and Stored of those stored, Repairing of the unstored ones tests
+// that came back to the prover after its last filing. Asked are the facts of the prover's own
 // escalate that ended it, Why then its question, and Choices its choices;
 // nil for a run that asked nothing.
 type Unproved struct {
 	Why          string
 	Owed, Stored int
+	Repairing    int                 `json:",omitempty"`
 	Asked        *casekinds.AskFacts `json:",omitempty"`
 	Choices      []string            `json:",omitempty"`
 }

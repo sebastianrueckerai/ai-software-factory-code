@@ -113,3 +113,23 @@ func TestAGateStopNamesTheRefusedReview(t *testing.T) {
 		}
 	}
 }
+
+// A prover run that ends with a test sent back to the prover says so
+// right after its first sentence, and one with none reads as before.
+func TestTheProversAskNamesTheTestsThatCameBack(t *testing.T) {
+	const head = "The prover's run ended with 3 of the plan's 36 proofs not stored.\n"
+	const tail = "Once the prover ends, the criteria gate holds each criterion without a stored proof unmet.\nHow the run ended: no last message. Answer to run the prover again."
+	for _, c := range []struct {
+		repairing int
+		mid       string
+	}{
+		{0, ""},
+		{1, "1 of them is a test that came back to the prover after its last filing, to be written again.\n"},
+		{2, "2 of them are tests that came back to the prover after its last filing, to be written again.\n"},
+	} {
+		got := ProverUnprovedReason(activityio.Unproved{Why: "no last message", Owed: 36, Stored: 33, Repairing: c.repairing}).Reason
+		if want := head + c.mid + tail; got != want {
+			t.Errorf("repairing %d: reason = %q, want %q", c.repairing, got, want)
+		}
+	}
+}

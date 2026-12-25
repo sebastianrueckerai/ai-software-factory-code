@@ -176,6 +176,18 @@ func stillOwed(owed []proofDue, rows []gateresults.PlanProof) []proofDue {
 	})
 }
 
+// inRepair counts the proofs plan p owes on rows whose test went back to
+// the prover.
+func inRepair(p plans.Plan, rows []gateresults.PlanProof) int {
+	n := 0
+	for _, d := range proofsOwed(p, rows) {
+		if i := rowOf(rows, d); i >= 0 && rows[i].InRepair() {
+			n++
+		}
+	}
+	return n
+}
+
 // dueIDs are ds by their ids in the brief.
 func dueIDs(ds []proofDue) []string {
 	var out []string
@@ -809,7 +821,7 @@ func (r *proofs) proverOwes(ctx context.Context, t kernel.Task, why string) (*ac
 	if dueFiling(s.plan, s.rows) {
 		return nil, nil
 	}
-	return &activityio.Unproved{Why: textutil.Truncate(why, activityio.MaxCardLine), Owed: s.wanted, Stored: s.stored}, nil
+	return &activityio.Unproved{Why: textutil.Truncate(why, activityio.MaxCardLine), Owed: s.wanted, Stored: s.stored, Repairing: inRepair(s.plan, s.rows)}, nil
 }
 
 // proverAsks is the Unproved of prover t that escalated beside a filing
@@ -824,7 +836,7 @@ func (r *proofs) proverAsks(ctx context.Context, t kernel.Task) (*activityio.Unp
 	if err != nil {
 		return nil, err
 	}
-	return &activityio.Unproved{Owed: s.wanted, Stored: s.stored}, nil
+	return &activityio.Unproved{Owed: s.wanted, Stored: s.stored, Repairing: inRepair(s.plan, s.rows)}, nil
 }
 
 // filedRows are the rows of the accepted entries proofs, in due order: a
