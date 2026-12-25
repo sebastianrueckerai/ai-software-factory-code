@@ -171,7 +171,8 @@ activities, each with a timeline step and a comment on the pull request:
    card adds one call, for the feature's behaviours: it reads the cards'
    briefs, their file lists and the names they add, and no diff. It
    judges no criterion, since `GateCriteria` settles the test, invariant
-   and judgement criteria and the approver the human ones. The first
+   and judgement criteria, and the approver the human ones below full
+   auto (at full auto the gate settles those too). The first
    call reads each opened proof's original code beside the diff, and a
    change that weakens what an opened proof checks, or removes it, is a
    finding, which the agent answers as any finding. The review is the one
@@ -369,11 +370,17 @@ the card's findings-repeated cases). A plain
    alone as the input, no tool and no diff. The row's source is
    `judgement`, its evidence the model's reason with the model's alias
    and the prompt's hash, and the `judgement` line goes on the timeline.
-   A human criterion gets no row from the gate: the human settles it on
-   the merge card (`console.md`).
+   Below full auto a human criterion gets no row from the gate: the
+   human settles it on the merge card (`console.md`). At full auto, read
+   at the gate's run (`plans.ApproverJudges`), the gate judges a human
+   criterion's artifact exactly as a judgement one's; its prompt is the
+   criterion's claim with its evidence line ("The criterion: … The
+   artifact shows: …"), since no planner pins one. No artifact is no
+   verdict, an unmet verdict is a finding for the builder, and the merge
+   ask holds no criterion that waits for a human's word.
    The comment on the pull request reads "The criteria gate on <head>:
    <k> of <n> criteria met. A human settles the human criteria at the
-   approval.",
+   approval.", below full auto,
    each criterion's line under it.
    From change id `blind-proofs` on, the gate's findings go back to the
    agent as the criteria stage's do, and to the card at the session cap.
@@ -867,8 +874,9 @@ per head. The same stop on the same head after that re-run is the
 human's: rung 2 is offered no action, and its ask carries the check-in's
 reason and the checks' findings, which name the failed job and its second
 attempt. With no red check on the head the kind takes no re-run, and the
-case climbs as any check-in's hand-up does. `goal_conflict` and
-`access_factory_lacks` are the human's at once. A case rung 2 may take no
+case climbs as any check-in's hand-up does. `access_factory_lacks` is
+the human's at once, and `goal_conflict` below full auto; at full auto
+the project agent decides a goal conflict like any other hand-up. A case rung 2 may take no
 action on offers it none: its statement says why, its climb lists no
 action, and an answer is refused with the same words. A refused or unreadable answer gets one repair round,
 then a human, except at a scheduled check-in, which continues, and at a
@@ -1502,8 +1510,8 @@ but the criteria a human waived at the end of the stage before, which
 retire. Its revision files the stage's cards alone, and the stage's
 integration card takes a human's met verdict on each human criterion
 from the integration card before it, unless a card of the stage cites
-that criterion: no gate judges a human criterion, and only a stage that
-works on it asks the human again. The plan's issue hears
+that criterion: below full auto no gate judges a human criterion, and
+only a stage that works on it asks the human again. The plan's issue hears
 `Stage <i> of <n>, <title>, planned at revision <r>: #a, #b.` with the
 stages ahead. The confirmation of a plan of more than one stage asks
 `Confirm stage <i> of <n> of plan “X”, with N cards and M promises?`,
@@ -1754,9 +1762,13 @@ factory put back to that revision (`copyDraft` copies it in place of the
 undone one: its spec, stages, criteria and cards, a started card with the
 entry it runs on), and the draft's list opens `The plan draft. The
 factory put the draft back to revision 1: a human undid the change of
-revision 2.` Only a human answers either question, at full auto too: the
+revision 2.` At full auto the agent answers either question like any
+plan answer, unless the change lines hold `the outcome changed`: a change
+of the spec's outcome is the human's alone, at full auto too, and the
 agent and the check-in are refused with `Whether the plan keeps a change
-past what was asked is the human's decision, made on the plan's card.` A
+of the spec's outcome past what was asked is the human's decision, made
+on the plan's card.` A change of the criteria, the stages, the glossary
+or the structure rules is the agent's at full auto. A
 revision whose question is open files no cards. The answer joins the
 intent, and the drawer's plan block lists the intent whole.
 

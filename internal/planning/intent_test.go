@@ -3,7 +3,6 @@ package planning_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -70,7 +69,7 @@ func intentFaces(t *testing.T, w *world) []cardfaces.Face {
 	}
 	task := w.task("t-plan")
 	read := func(a kernel.ApprovalRequest) factoryd.Request {
-		r, err := factoryd.ReadRequest(ctx, w.pg, a, task, nil)
+		r, err := factoryd.ReadRequest(ctx, w.pg, a, task, policy.AutonomyManual, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -421,15 +420,23 @@ func TestOnlyARevisionThatChangesTheSpecIsChecked(t *testing.T) {
 	}
 }
 
-func TestTheAgentAnswersNoIntentQuestion(t *testing.T) {
+// At full auto Act refuses the agent an intent question and a confirmation
+// whose change lines change the spec's outcome, and lets it answer one
+// whose change is of the stages or the criteria alone.
+func TestTheAgentAnswersNoIntentQuestionThatChangesTheOutcome(t *testing.T) {
 	ctx := context.Background()
+	const refusal = "Whether the plan keeps a change of the spec's outcome past what was asked is the human's decision, made on the plan's card."
 	for _, c := range []struct {
-		name  string
-		kind  casekinds.CaseKind
-		facts map[string]any
+		name    string
+		kind    casekinds.CaseKind
+		facts   map[string]any
+		refused bool
 	}{
-		{"the intent question", casekinds.CasePlanQuestion, map[string]any{"kind": plans.QuestionIntent}},
-		{"a confirmation that carries the change", casekinds.CasePlanConfirmation, map[string]any{"kind": plans.QuestionConfirmation, "change": []string{"stage export added"}}},
+		{"an intent question of the outcome", casekinds.CasePlanQuestion, map[string]any{"kind": plans.QuestionIntent, "change": []string{plans.OutcomeChanged}}, true},
+		{"a confirmation that changes the outcome", casekinds.CasePlanConfirmation,
+			map[string]any{"kind": plans.QuestionConfirmation, "change": []string{plans.OutcomeChanged, "stage export added"}}, true},
+		{"an intent question of a stage", casekinds.CasePlanQuestion, map[string]any{"kind": plans.QuestionIntent, "change": []string{"stage export added"}}, false},
+		{"a confirmation that adds a criterion", casekinds.CasePlanConfirmation, map[string]any{"kind": plans.QuestionConfirmation, "change": []string{"csv_export added"}}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, k := planWorld(t, policy.AutonomyFullAuto, nil, c.kind)
@@ -438,9 +445,8 @@ func TestTheAgentAnswersNoIntentQuestion(t *testing.T) {
 			}
 			_, err := w.runner.Act(ctx, factoryd.ActInput{TaskID: "t1", CaseID: k.ID, By: kernel.ChatUser, Rung: 2,
 				Res: cases.Resolution{Action: cases.ActNote, Note: "x"}})
-			var refused factoryd.ErrActRefused
-			if !errors.As(err, &refused) || !strings.HasPrefix(err.Error(), "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card.") {
-				t.Fatalf("Act = %v, want the intent question's refusal", err)
+			if refused := err != nil && strings.HasPrefix(err.Error(), refusal); refused != c.refused || !c.refused && err != nil {
+				t.Fatalf("Act = %v, want the outcome's refusal %v", err, c.refused)
 			}
 		})
 	}

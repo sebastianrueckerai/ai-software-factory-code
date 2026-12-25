@@ -176,7 +176,7 @@ var holdoutBlurbs = map[string]string{gateresults.ProofProposed: "waits for your
 
 func (c *Console) approvalCard(ctx context.Context, a kernel.ApprovalRequest, act actor, tasks map[string]kernel.Task, csrf string, approver, face bool) approvalCard {
 	t, ok := tasks[a.TaskID]
-	r, err := factoryd.ReadRequest(ctx, requestReads{c.cfg.Tasks, c.cfg.Events}, a, t, func(ctx context.Context, project, sha string) (bool, error) {
+	r, err := factoryd.ReadRequest(ctx, requestReads{c.cfg.Tasks, c.cfg.Events}, a, t, c.autonomyOf(ctx, t.Repository), func(ctx context.Context, project, sha string) (bool, error) {
 		return c.headChecksGreen(ctx, act, project, sha)
 	})
 	k := approvalCard{Request: r, CSRF: csrf, Approver: approver}

@@ -83,18 +83,15 @@ func planOfStore(ctx context.Context, store interface {
 	return p, rev.Revision, err
 }
 
-// DecideCriterion records a person's decision on one criterion of plan
-// task id that does not stand met already on the rows that settle it
-// (planGate): waived, with their one-line reason, for any criterion; met,
-// for a human criterion, whose proof is this recording. The row lands on
-// the plan's integration card, where the gate's rows stand. Anyone but a
-// person is refused (ErrNotPerson).
+// DecideCriterion records by's decision on one criterion of plan task id
+// that does not stand met already on the rows that settle it (planGate):
+// waived, with their one-line reason, for any criterion; met, for a human
+// criterion, whose proof is this recording. The row lands on the plan's
+// integration card, where the gate's rows stand. Who may decide is the
+// action table's (answer_criteria), which Act asks first.
 func DecideCriterion(ctx context.Context, store Store, id, cid, verdict, by, reason string) error {
 	if verdict != "waived" && verdict != "met" {
 		return fmt.Errorf("no such verdict %q", verdict)
-	}
-	if !gateresults.IsPerson(by) {
-		return ErrNotPerson
 	}
 	reason = strings.TrimSpace(reason)
 	if reason == "" || len(reason) > 2000 {
@@ -501,7 +498,7 @@ var ErrChildOpen = errors.New("a card of the plan is still open or failed")
 // of which ended closed: the line is the evidence that main holds the work.
 var ErrNoEvidence = errors.New("a confirmation over closed cards needs your evidence")
 
-// ConfirmDeliveredCriteria records the human's confirmation that the
+// ConfirmDeliveredCriteria records by's confirmation that the
 // plan's delivered cards meet its criteria: every criterion still open,
 // none settled while the rows do not judge main (planGate), is met at
 // once, their line the evidence, the rows on the integration
@@ -510,11 +507,9 @@ var ErrNoEvidence = errors.New("a confirmation over closed cards needs your evid
 // that is — and an empty line while a card ended closed (ErrNoEvidence),
 // records nothing when no criterion is open, and decides no approval
 // itself: the sweep that reads the rows ends the request and closes the
-// plan. Anyone but a person is refused (ErrNotPerson).
+// plan. Who may confirm is the action table's (confirm_criteria), which
+// Act asks first.
 func ConfirmDeliveredCriteria(ctx context.Context, store Store, id, by, line string) (int, error) {
-	if !gateresults.IsPerson(by) {
-		return 0, ErrNotPerson
-	}
 	line = strings.TrimSpace(line)
 	t, ok, err := store.Task(ctx, id)
 	if err != nil {
@@ -860,18 +855,18 @@ func StandingRow(rows []gateresults.CriterionVerdict, c plans.PlanCriterion) (ga
 	return out, ok
 }
 
-// gateJudged: a criterion of kind test, invariant or judgement is the
-// criteria gate's; a human one is the approver's.
-func gateJudged(kind string) bool {
-	return kind != plans.CriterionHuman
+// gateJudged: a criterion of kind at autonomy is the criteria gate's
+// unless an approver's word judges it (plans.ApproverJudges).
+func gateJudged(kind, autonomy string) bool {
+	return !plans.ApproverJudges(kind, autonomy)
 }
 
 // gateLeft are the criteria of p the review of card key leaves to the
-// criteria gate; nil when p has none.
-func gateLeft(p plans.Plan, key string) *gateresults.GateLeft {
+// criteria gate at autonomy; nil when p has none.
+func gateLeft(p plans.Plan, key, autonomy string) *gateresults.GateLeft {
 	var ids []string
 	for _, c := range p.Criteria {
-		if gateJudged(c.Kind) {
+		if gateJudged(c.Kind, autonomy) {
 			ids = append(ids, c.ID)
 		}
 	}
@@ -881,18 +876,18 @@ func gateLeft(p plans.Plan, key string) *gateresults.GateLeft {
 	return &gateresults.GateLeft{IDs: ids, Integration: gateresults.RoleOf(p, key) == kernel.RoleIntegration}
 }
 
-// byJudge splits cs into the criteria gate's ids (gateJudged) and the
-// human ones, each joined for a sentence.
-func byJudge(cs []plans.PlanCriterion) (gate, human string) {
-	g, h := judgeIDs(cs)
+// byJudge splits cs into the criteria gate's ids at autonomy (gateJudged)
+// and the human's, each joined for a sentence.
+func byJudge(cs []plans.PlanCriterion, autonomy string) (gate, human string) {
+	g, h := judgeIDs(cs, autonomy)
 	return strings.Join(g, ", "), strings.Join(h, ", ")
 }
 
-// judgeIDs splits cs into the criteria gate's ids (gateJudged) and the
-// human ones.
-func judgeIDs(cs []plans.PlanCriterion) (gate, human []string) {
+// judgeIDs splits cs into the criteria gate's ids at autonomy (gateJudged)
+// and the human's.
+func judgeIDs(cs []plans.PlanCriterion, autonomy string) (gate, human []string) {
 	for _, c := range cs {
-		if gateJudged(c.Kind) {
+		if gateJudged(c.Kind, autonomy) {
 			gate = append(gate, c.ID)
 		} else {
 			human = append(human, c.ID)
@@ -1102,7 +1097,7 @@ func (r *gates) draftDelta(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		dc := DeltaCriterion{PlanCriterion: c, State: deltaUnmet}
 		if _, ok := StandingRow(verdicts, c); !ok {
 			dc.State = deltaNeverJudged
-			if gateJudged(c.Kind) {
+			if gateJudged(c.Kind, r.autonomyOf(t)) {
 				dc.Reason = gateReason
 			}
 		}
@@ -1543,7 +1538,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 			log.Printf("plan %s: the close check: %v", parent, err)
 			return
 		}
-		asked.Runnable = runIDs(runnableRuns(p, proofs, rows))
+		asked.Runnable = runIDs(runnableRuns(p, proofs, rows, r.autonomyOf(t)))
 		r.askRerun(ctx, t, asked, never, unmet, integration, g.runs)
 		return
 	}
@@ -1802,7 +1797,7 @@ func (r *gates) gateWanted(ctx context.Context, plan kernel.Task, p plans.Plan, 
 // did not close without a merge (deliveredNothing). A read that fails is
 // an error: the gate waits and no ask opens.
 func (r *gates) gateMayRun(ctx context.Context, plan kernel.Task, judge []plans.PlanCriterion, g planGate) (bool, error) {
-	gate, _ := judgeIDs(judge)
+	gate, _ := judgeIDs(judge, r.autonomyOf(plan))
 	if len(gate) == 0 || plan.Status == "closed" || !kernel.Final(plan.Status) ||
 		slices.ContainsFunc(g.cards, func(c kernel.Task) bool { return !kernel.Final(c.Status) }) || deliveredNothing(g.cards) {
 		return false, nil
@@ -2306,7 +2301,7 @@ func promiseIDs(cs []plans.PlanCriterion) []string {
 // names those a run can check; runs the gate's runs for the plan's cards
 // as they stand.
 func (r *gates) askRerun(ctx context.Context, t kernel.Task, spec CriteriaSpec, never, unmet []plans.PlanCriterion, integration kernel.Task, runs []kernel.Event) {
-	gate, human := byJudge(never)
+	gate, human := byJudge(never, r.autonomyOf(t))
 	var parts []string
 	if gate != "" {
 		parts = append(parts, "the criteria gate has not settled "+gate)

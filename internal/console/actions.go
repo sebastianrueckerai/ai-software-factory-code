@@ -992,7 +992,7 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 	if err != nil {
 		return "", err
 	}
-	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm, intentAsked(qs, idx)); err != nil {
+	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm, outcomeAsked(qs, idx)); err != nil {
 		return "", err
 	}
 	poster, err := c.posterOf(ctx, a, t.Repository)
@@ -1080,9 +1080,9 @@ func (c *Console) posterOf(ctx context.Context, a actor, repository string) (act
 
 // planAnswerGuard asks the one rule for who answers a plan's questions and
 // confirms its revision (factoryd.PlanAnswerRefusal). The agent decides
-// unless the human pressed the button (see turn.planActor). intent: the
-// answer takes an intent question, which is the human's alone.
-func (c *Console) planAnswerGuard(ctx context.Context, a actor, t kernel.Task, revision int, confirming, intent bool) error {
+// unless the human pressed the button (see turn.planActor). outcome: the
+// answer keeps a change of the spec's outcome, which is the human's alone.
+func (c *Console) planAnswerGuard(ctx context.Context, a actor, t kernel.Task, revision int, confirming, outcome bool) error {
 	var off bool
 	if a.decider == "agent" && confirming {
 		var err error
@@ -1091,7 +1091,7 @@ func (c *Console) planAnswerGuard(ctx context.Context, a actor, t kernel.Task, r
 			return refuse(http.StatusServiceUnavailable, fmt.Sprintf("Revision %d of plan #%d could not be read, so nothing was answered. Try again.", revision, t.IssueNumber))
 		}
 	}
-	if why := plans.PlanAnswerRefusal(a.rung(), a.level, confirming, off, intent, a.caseWake()); why != "" {
+	if why := plans.PlanAnswerRefusal(a.rung(), a.level, confirming, off, outcome, a.caseWake()); why != "" {
 		return refuse(http.StatusConflict, why)
 	}
 	return nil
@@ -1142,10 +1142,11 @@ func (c *Console) answersIntent(ctx context.Context, a actor, t kernel.Task, rev
 	}
 }
 
-// intentAsked tells whether question idx (from 1) of qs asks to keep a
-// change past what was asked (plans.PlanQuestion.AsksIntent).
-func intentAsked(qs []plans.PlanQuestion, idx int) bool {
-	return idx >= 1 && idx <= len(qs) && qs[idx-1].AsksIntent()
+// outcomeAsked tells whether question idx (from 1) of qs asks to keep a
+// change of the spec's outcome past what was asked
+// (plans.PlanQuestion.ChangesOutcome).
+func outcomeAsked(qs []plans.PlanQuestion, idx int) bool {
+	return idx >= 1 && idx <= len(qs) && qs[idx-1].ChangesOutcome()
 }
 
 // agentDetail adds to detail the wake and the thread that made an agent's
@@ -1285,7 +1286,7 @@ func (c *Console) planAnswerFault(ctx context.Context, a actor, t kernel.Task, r
 	case text == "" && decision != plans.DecisionConfirm, utf8.RuneCountInString(text) > maxPlanAnswer:
 		return planAnswerLength(text)
 	}
-	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm, intentAsked(qs, idx)); err != nil {
+	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm, outcomeAsked(qs, idx)); err != nil {
 		return err.Error()
 	}
 	return ""
@@ -3862,7 +3863,7 @@ func (c *Console) approveMerge(ctx context.Context, a actor, q kernel.ApprovalRe
 			return "", refuse(http.StatusConflict, fmt.Sprintf("The plan's revision %d drops the card %s, so it cannot merge, and `deny_merge` is its answer.", newest, t.PlanKey))
 		}
 	}
-	_, open, _, err := factoryd.MergeRows(ctx, c.cfg.Tasks, t)
+	_, open, _, err := factoryd.MergeRows(ctx, c.cfg.Tasks, t, c.autonomyOf(ctx, t.Repository))
 	switch {
 	case err != nil:
 		log.Printf("console: the criterion rows of %s: %v", t.ID, err)
@@ -4115,7 +4116,7 @@ func (c *Console) criterionVerdict(ctx context.Context, a actor, q kernel.Approv
 			log.Printf("console: task %s: %v", q.TaskID, err)
 			return "", refuse(http.StatusInternalServerError, "cannot read the task")
 		}
-		promises, _, home, err := factoryd.MergeRows(ctx, c.cfg.Tasks, t)
+		promises, _, home, err := factoryd.MergeRows(ctx, c.cfg.Tasks, t, c.autonomyOf(ctx, t.Repository))
 		var rows []criterionRow
 		if err == nil {
 			rows, err = c.promiseRows(ctx, promises, home)

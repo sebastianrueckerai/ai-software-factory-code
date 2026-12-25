@@ -33,7 +33,8 @@ import (
 )
 
 // humanOnlyReasons are the reason kinds of a check-in's hand to the human
-// that no rung decides.
+// that no rung decides; a goal conflict only below full auto, where the
+// project agent decides it.
 var humanOnlyReasons = map[string]string{
 	sessionfacts.CheckGoalConflict: "the check-in names a goal conflict",
 	sessionfacts.CheckAccess:       "the card needs access the factory lacks",
@@ -50,6 +51,9 @@ func humanOnly(c cases.Case, f cases.CaseFacts) (bool, string) {
 		kind, _ := c.Facts["reason_kind"].(string)
 		if kind == sessionfacts.CheckOutside && f.RerunOnHead {
 			return true, "the head's red checks ran again once and failed again, so the cause outside the repository is a human's to fix"
+		}
+		if kind == sessionfacts.CheckGoalConflict && f.Autonomy == policy.AutonomyFullAuto {
+			return false, ""
 		}
 		why, ok := humanOnlyReasons[kind]
 		return ok, why

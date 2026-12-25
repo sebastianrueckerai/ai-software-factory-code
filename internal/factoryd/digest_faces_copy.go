@@ -736,10 +736,15 @@ func OnPlan(c cases.Case, p cardfaces.PlanFacts) cases.Case {
 
 // verdictLine is what judged an unmet promise said, from its row's
 // evidence (criterionLine, judgeArtifact): a test's message without the
-// test's name and path, a model's reason without its model and prompt.
+// test's name and path, a model's reason without its model and prompt. A
+// human promise the review model judged says the model did.
 func verdictLine(p cardfaces.PromiseFact) string {
 	_, detail := GateEvidence(p.ID, p.Evidence)
-	head := map[string]string{plans.CriterionJudgement: "The model that judges it found it not met", plans.CriterionHuman: "A human judged it not met"}[p.Kind]
+	const model = "The model that judges it found it not met"
+	head := map[string]string{plans.CriterionJudgement: model, plans.CriterionHuman: "A human judged it not met"}[p.Kind]
+	if p.Source == CriteriaSourceJudgement {
+		head = model
+	}
 	switch {
 	case !cardfaces.GateKind(p.Kind):
 		if i := strings.LastIndex(detail, " (model "); i > 0 {
@@ -926,7 +931,7 @@ func promiseState(f cases.Facts, p cardfaces.PromiseFact) (int, cardfaces.RunFac
 		return cardfaces.StateJudged, run
 	case f.ApprovalKind != kernel.ApprovalCriteriaRerun:
 		return cardfaces.StateGapOpen, run
-	case p.Kind == plans.CriterionHuman:
+	case p.Kind == plans.CriterionHuman && !slices.Contains(f.Runnable, p.ID):
 		return cardfaces.StateHuman, run
 	case !slices.Contains(f.Runnable, p.ID):
 		return cardfaces.StateNoTest, run

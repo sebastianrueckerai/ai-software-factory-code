@@ -192,7 +192,7 @@ func (t *turn) handUp(found string) {
 	for _, id := range t.wakeCases {
 		k, err := t.c.cfg.CaseByID(ctx, id)
 		if err == nil {
-			_, err = t.c.cfg.HandUpRung2(ctx, k.TaskID, id, found, factoryd.RungTwoRecommendation{}, t.readList())
+			_, err = t.c.cfg.HandUpRung2(ctx, k.TaskID, id, found, factoryd.RungTwoRecommendation{Unjudged: true}, t.readList())
 		}
 		if err != nil {
 			log.Printf("console: the hand-up of case %d at the end of a turn on %s: %v", id, t.p.Repository, err)
@@ -253,8 +253,11 @@ func (t *turn) lastCall(system factoryd.OperatorMessage, why string) []factoryd.
 			b.WriteString("\n" + n)
 		}
 	}
-	fmt.Fprintf(&b, "\nEnd case %s now with what you found: `answer` as the wake says, or `hand_up` with its `case_id`, your findings and the recommended answer.",
-		textutil.AndList(int64Strings(t.heldCases())))
+	up := "`hand_up` with its `case_id`, your findings and the recommended answer"
+	if t.a.level == policy.AutonomyFullAuto {
+		up += ", and its `reason` when the decision is yours"
+	}
+	fmt.Fprintf(&b, "\nEnd case %s now with what you found: `answer` as the wake says, or %s.", textutil.AndList(int64Strings(t.heldCases())), up)
 	return []factoryd.OperatorMessage{system, {Role: "user", Content: b.String()}}
 }
 

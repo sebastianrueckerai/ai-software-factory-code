@@ -289,7 +289,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 			if err != nil {
 				return ActResult{}, err
 			}
-			if why := plans.PlanAnswerRefusal(in.Rung, f.Autonomy, c.Kind == casekinds.CasePlanConfirmation, off, cardfaces.IntentCase(c), true); why != "" {
+			if why := plans.PlanAnswerRefusal(in.Rung, f.Autonomy, c.Kind == casekinds.CasePlanConfirmation, off, cardfaces.OutcomeCase(c), true); why != "" {
 				return ActResult{}, ErrActRefused(why)
 			}
 			if res.Action != cases.ActNote {

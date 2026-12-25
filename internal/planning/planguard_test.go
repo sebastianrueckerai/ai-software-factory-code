@@ -63,7 +63,7 @@ func planWorld(t *testing.T, autonomy string, takeOff []string, kind casekinds.C
 
 // The rule for who answers a plan's questions: rung 1 never; rung 2 only at
 // full auto, and a confirmation not on a revision that takes work off main;
-// an intent question the human alone.
+// a change of the spec's outcome past what was asked the human alone.
 func TestPlanAnswerRefusal(t *testing.T) {
 	for _, c := range []struct {
 		name       string
@@ -71,7 +71,7 @@ func TestPlanAnswerRefusal(t *testing.T) {
 		autonomy   string
 		confirming bool
 		off        bool
-		intent     bool
+		outcome    bool
 		refused    bool
 	}{
 		{"confirmation at full auto", 2, policy.AutonomyFullAuto, true, false, false, false},
@@ -82,12 +82,41 @@ func TestPlanAnswerRefusal(t *testing.T) {
 		{"question at autonomous", 2, policy.AutonomyAutonomous, false, false, false, true},
 		{"rung 1's confirmation at full auto", 1, policy.AutonomyFullAuto, true, false, false, true},
 		{"rung 1's question at full auto", 1, policy.AutonomyFullAuto, false, false, false, true},
-		{"intent question at full auto", 2, policy.AutonomyFullAuto, false, false, true, true},
-		{"rung 1's intent question at full auto", 1, policy.AutonomyFullAuto, false, false, true, true},
-		{"the human's intent question at manual", 3, policy.AutonomyManual, false, false, true, false},
+		{"outcome change at full auto", 2, policy.AutonomyFullAuto, false, false, true, true},
+		{"rung 1's outcome change at full auto", 1, policy.AutonomyFullAuto, false, false, true, true},
+		{"the human's outcome change at manual", 3, policy.AutonomyManual, false, false, true, false},
 	} {
-		if got := plans.PlanAnswerRefusal(c.rung, c.autonomy, c.confirming, c.off, c.intent, true) != ""; got != c.refused {
+		if got := plans.PlanAnswerRefusal(c.rung, c.autonomy, c.confirming, c.off, c.outcome, true) != ""; got != c.refused {
 			t.Errorf("%s: refused = %v, want %v", c.name, got, c.refused)
+		}
+	}
+}
+
+// An intent question is the agent's at full auto unless its change lines
+// say the outcome changed; below full auto every plan answer is the
+// human's, and the refusal names the outcome only for an outcome change.
+func TestAnIntentQuestionIsTheHumansOnlyWhenTheOutcomeChanged(t *testing.T) {
+	const outcomeWhy = "Whether the plan keeps a change of the spec's outcome past what was asked is the human's decision, made on the plan's card. " +
+		"Hand the case up with your analysis and the option you recommend (`hand_up`)."
+	const belowWhy = "A plan's answer below full auto is the human's, made on the plan's card with its choices or its Ask for changes. " +
+		"Hand the case up with your analysis and the option you recommend (`hand_up`)."
+	criteria := plans.PlanQuestion{Kind: plans.QuestionIntent, Change: []string{"criterion skipped_counted added", "stage two added"}}
+	outcome := plans.PlanQuestion{Kind: plans.QuestionIntent, Change: []string{plans.OutcomeChanged, "criterion skipped_counted added"}}
+	confirmation := plans.PlanQuestion{Kind: plans.QuestionConfirmation, Change: []string{plans.OutcomeChanged}}
+	for _, c := range []struct {
+		name     string
+		q        plans.PlanQuestion
+		autonomy string
+		want     string
+	}{
+		{"a criteria change at full auto", criteria, policy.AutonomyFullAuto, ""},
+		{"an outcome change at full auto", outcome, policy.AutonomyFullAuto, outcomeWhy},
+		{"a confirmation that changes the outcome at full auto", confirmation, policy.AutonomyFullAuto, outcomeWhy},
+		{"a criteria change at autonomous", criteria, policy.AutonomyAutonomous, belowWhy},
+		{"an outcome change at autonomous", outcome, policy.AutonomyAutonomous, outcomeWhy},
+	} {
+		if got := plans.PlanAnswerRefusal(2, c.autonomy, false, false, c.q.ChangesOutcome(), true); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }

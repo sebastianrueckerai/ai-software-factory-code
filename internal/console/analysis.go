@@ -78,7 +78,7 @@ func (t *turn) handUpCase(in toolInput) (string, error) {
 		return "", err
 	}
 	if t.c.cfg.HandUpRung2 != nil {
-		rec := factoryd.RungTwoRecommendation{Grounds: strings.TrimSpace(in.Recommendation)}
+		rec := factoryd.RungTwoRecommendation{Grounds: strings.TrimSpace(in.Recommendation), Reason: strings.TrimSpace(in.Reason)}
 		if in.Recommended != nil {
 			rec.Action, rec.Args = cmp.Or(strings.TrimSpace(in.Recommended.Answer), strings.TrimSpace(in.Recommended.Action)), in.Recommended.Args
 		}

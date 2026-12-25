@@ -275,8 +275,8 @@ func askDecisions(ask *gateresults.CheckInAsk) []string {
 var checkReasonKinds = []string{"", sessionfacts.CheckGoalConflict, sessionfacts.CheckSpend, sessionfacts.CheckPolicyClass, sessionfacts.CheckAccess, sessionfacts.CheckOutside}
 
 // reasonKindMeanings say what each reason kind holds, as the code that
-// reads it acts on it: a goal conflict and missing access go to a human
-// with no rung's decision (humanOnlyReasons), a spend's answer buys the
+// reads it acts on it: missing access goes to a human with no rung's
+// decision, and a goal conflict below full auto (humanOnly), a spend's answer buys the
 // next session (checkinSpendKind), a change of a guarded class opens
 // the policy-class case (CaseKindOf), and a red check outside the
 // repository runs again once (rung 0's rerun_outside).

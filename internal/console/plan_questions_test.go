@@ -299,9 +299,9 @@ func TestAHumanDropsAKeptExtraPromiseOnThePlansCard(t *testing.T) {
 	}
 }
 
-// A confirmation that carries a change past what was asked is the
-// human's alone, as the intent question it stands for: the agent's
-// confirm and its revise are refused at full auto, and the human's
+// A confirmation that carries a change of the spec's outcome past what was
+// asked is the human's alone, as the intent question it stands for: the
+// agent's confirm and its revise are refused at full auto, and the human's
 // confirm joins the intent as the change it kept.
 func TestAConfirmationThatCarriesTheChangeIsTheHumansAlone(t *testing.T) {
 	r, _ := newReadsRig(t)
@@ -309,14 +309,14 @@ func TestAConfirmationThatCarriesTheChangeIsTheHumansAlone(t *testing.T) {
 	r.patch(t, "t-p", `status = 'waiting-human'`)
 	r.rewritePlan(t, "t-p", 1, plan)
 	r.questions(t, "t-p", 1, plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan.", Intent: policy.IntentWidens,
-		Change: []string{"stage export added", "csv_export added", "stage old dropped: Nobody uses it."}})
+		Change: []string{plans.OutcomeChanged, "stage export added", "csv_export added", "stage old dropped: Nobody uses it."}})
 	r.request(t, kernel.ApprovalRequest{ID: 40, Kind: kernel.ApprovalPlan, TaskID: "t-p", Project: "sf/code", Status: "pending"})
 	_, s := r.loggedIn(t)
 	var events []string
 	trn := r.chatTurnOf(t, s, &events)
 	agent := trn.a
 	agent.decider, agent.level = "agent", policy.AutonomyFullAuto
-	const want = "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card." + agentStep
+	const want = "Whether the plan keeps a change of the spec's outcome past what was asked is the human's decision, made on the plan's card." + agentStep
 	for _, decision := range []string{plans.DecisionConfirm, factoryd.DecisionRevise} {
 		_, err := r.c.doAnswerPlanQuestion(t.Context(), agent, "t-p", 1, 1, decision, "Fine by the plan.")
 		var no *refusal
@@ -330,14 +330,34 @@ func TestAConfirmationThatCarriesTheChangeIsTheHumansAlone(t *testing.T) {
 		t.Fatalf("the human's confirm: %v", err)
 	}
 	intent, err := r.pg.PlanIntent(t.Context(), "t-p")
-	if err != nil || len(intent) != 1 || intent[0].Author != s.user || intent[0].Text != "Kept the change of revision 1 (stage export added; csv_export added; stage old dropped): Keep the export to one file." {
+	if err != nil || len(intent) != 1 || intent[0].Author != s.user || intent[0].Text != "Kept the change of revision 1 (the outcome changed; stage export added; csv_export added; stage old dropped): Keep the export to one file." {
 		t.Fatalf("intent %+v (%v), want the kept change without the planner's reason, and the human's words", intent, err)
 	}
 }
 
-// An intent question is the human's alone: the agent is refused at full
-// auto, and the human's press joins the plan's intent, which the plan's
-// drawer lists.
+// A confirmation that carries a change past what was asked of the
+// criteria and the stages alone is the agent's at full auto: its confirm
+// passes the plan's guard.
+func TestAConfirmationThatCarriesACriteriaChangeIsTheAgentsAtFullAuto(t *testing.T) {
+	r, _ := newReadsRig(t)
+	plan, _ := json.Marshal(plans.Plan{Summary: "An API."})
+	r.patch(t, "t-p", `status = 'waiting-human'`)
+	r.rewritePlan(t, "t-p", 1, plan)
+	r.questions(t, "t-p", 1, plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan.", Intent: policy.IntentWidens,
+		Change: []string{"stage export added", "csv_export added"}})
+	r.request(t, kernel.ApprovalRequest{ID: 40, Kind: kernel.ApprovalPlan, TaskID: "t-p", Project: "sf/code", Status: "pending"})
+	_, s := r.loggedIn(t)
+	var events []string
+	agent := r.chatTurnOf(t, s, &events).a
+	agent.decider, agent.level = "agent", policy.AutonomyFullAuto
+	if _, err := r.c.doAnswerPlanQuestion(t.Context(), agent, "t-p", 1, 1, plans.DecisionConfirm, "The export is what the issue asks for."); err != nil {
+		t.Fatalf("the agent's confirm = %v, want it passed", err)
+	}
+}
+
+// An intent question whose change lines change the spec's outcome is the
+// human's alone: the agent is refused at full auto, and the human's press
+// joins the plan's intent, which the plan's drawer lists.
 func TestAnIntentQuestionIsTheHumansAlone(t *testing.T) {
 	r, _ := newReadsRig(t)
 	plan, _ := json.Marshal(plans.Plan{Summary: "An API."})
@@ -353,7 +373,7 @@ func TestAnIntentQuestionIsTheHumansAlone(t *testing.T) {
 	agent.decider, agent.level = "agent", policy.AutonomyFullAuto
 	_, err := r.c.doAnswerPlanQuestion(t.Context(), agent, "t-p", 1, 1, "", plans.IntentKeep)
 	var no *refusal
-	const want = "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card." + agentStep
+	const want = "Whether the plan keeps a change of the spec's outcome past what was asked is the human's decision, made on the plan's card." + agentStep
 	if !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != want {
 		t.Fatalf("the agent's answer = %v, want 409 %q", err, want)
 	}
@@ -602,6 +622,7 @@ func TestAPlanRevisionsAnswersAreOneJudgmentOfItsWake(t *testing.T) {
 			props = f["parameters"].(map[string]any)["properties"].(map[string]any)
 		}
 	}
+	equal(t, "hand_up's reason", props["reason"], map[string]any{"type": "string", "enum": []any{"intent", "money", "credential"}})
 	equal(t, "hand_up's recommended", props["recommended"], map[string]any{"type": "object",
 		"description": "the plan answer the human is asked to take", "required": []any{"answer"},
 		"properties": map[string]any{"answer": map[string]any{"type": "string", "enum": []any{"Revision in the JSON body", "If-Match header", "A hash of the text"},
@@ -664,7 +685,7 @@ func TestAPlanAnswerRefusedForItselfLeavesTheOthersStored(t *testing.T) {
 		}
 	}
 	equal(t, "the answer", results["answer"], "Answered question 1: Revision in the JSON body, question 2: Yes, question 3: Either, question 5: confirm of plan #20. "+
-		"Question 4 is not answered: Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card. Hand the case up with your analysis and the option you recommend (`hand_up`). It cannot be undone.")
+		"Question 4 is not answered: Whether the plan keeps a change of the spec's outcome past what was asked is the human's decision, made on the plan's card. Hand the case up with your analysis and the option you recommend (`hand_up`). It cannot be undone.")
 	for i, id := range ids {
 		want := cases.CaseResolved
 		if i == 3 {
@@ -796,7 +817,8 @@ func TestAPlanQuestionsWakeAtItsTimeEndsTheCaseInItsLastCall(t *testing.T) {
 	equal(t, "the last call's tool choice", calls[1]["tool_choice"], "required")
 	content := lastCallContent(t, calls[1])
 	head := wake + "\n\n---\nThis turn ends here, as the turn ran its 1s: this is its last call.\nWhat this turn called, each result cut to its start:\n- plan {\"task_id\":\"t-p\"}: revision 1, sha256 "
-	tail := fmt.Sprintf("\nEnd case %d now with what you found: `answer` as the wake says, or `hand_up` with its `case_id`, your findings and the recommended answer.", ids[0])
+	tail := fmt.Sprintf("\nEnd case %d now with what you found: `answer` as the wake says, or `hand_up` with its `case_id`, your findings and the recommended answer, "+
+		"and its `reason` when the decision is yours.", ids[0])
 	if !strings.HasPrefix(content, head) || !strings.HasSuffix(content, tail) || strings.Count(content, "\n- ") != 1 || strings.Contains(content, "The project now") {
 		t.Fatalf("the last call reads %q; want the wake, why it ends, the plan read's start alone and the case's end", content)
 	}
@@ -969,5 +991,22 @@ func TestAPlanAnswerPastItsLengthIsRefusedWithItsLength(t *testing.T) {
 	var no *refusal
 	if !errors.As(err, &no) || no.status != http.StatusBadRequest || no.msg != want {
 		t.Fatalf("the long answer = %v, want 400 %q", err, want)
+	}
+}
+
+// hand_up takes its reason at full auto alone: below it the tool's shape
+// is as it was.
+func TestHandUpTakesAReasonAtFullAutoAlone(t *testing.T) {
+	r, _, _ := newChatRig(t)
+	_, s := r.loggedIn(t)
+	var events []string
+	trn := r.chatTurnOf(t, s, &events)
+	i := slices.IndexFunc(tools, func(tool chatTool) bool { return tool.name == handUpTool })
+	for _, level := range []string{policy.AutonomyFullAuto, policy.AutonomyAutonomous, policy.AutonomyManual} {
+		trn.a.level = level
+		_, has := trn.def(tools[i]).Parameters.(map[string]any)["properties"].(map[string]any)["reason"]
+		if has != (level == policy.AutonomyFullAuto) {
+			t.Errorf("at %s: hand_up takes a reason %v, want %v", level, has, level == policy.AutonomyFullAuto)
+		}
 	}
 }

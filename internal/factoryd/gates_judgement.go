@@ -47,10 +47,20 @@ type judgementFacts struct{ Prompt string }
 // judgementText is the criterion's pinned prompt.
 func judgementText(f judgementFacts) (string, error) { return f.Prompt, nil }
 
-// JudgementCall is the one call over a's content with c's pinned prompt:
-// the artifact alone as its input, no tool.
+// pinnedPrompt is the prompt c's artifact is judged on: a judgement
+// criterion's pinned one, a human one's claim with its evidence line,
+// which no planner pins.
+func pinnedPrompt(c plans.PlanCriterion) string {
+	if c.Kind == plans.CriterionHuman {
+		return artifactClaim(c)
+	}
+	return c.Prompt
+}
+
+// JudgementCall is the one call over a's content with c's pinned prompt
+// (pinnedPrompt): the artifact alone as its input, no tool.
 func JudgementCall(c plans.PlanCriterion, a GateArtifact) (ReviewCall, error) {
-	p, err := prompts.Build("judgement", judgementFacts{c.Prompt})
+	p, err := prompts.Build("judgement", judgementFacts{pinnedPrompt(c)})
 	if err != nil {
 		return ReviewCall{}, err
 	}
@@ -63,7 +73,7 @@ func JudgementCall(c plans.PlanCriterion, a GateArtifact) (ReviewCall, error) {
 // gave no verdict, and the judgement line's detail but its cost, whose
 // reason says why.
 func judge(c plans.PlanCriterion, a GateArtifact, model string, res callResult) (gateresults.CriterionVerdict, map[string]any) {
-	hash := promptHash(c.Prompt)
+	hash := promptHash(pinnedPrompt(c))
 	model = answeredBy(policy.PurposeReview, model, res.Model)
 	detail := map[string]any{"criterion": c.ID, "artifact": a.Name, "model": model, "prompt_hash": hash, "verdict": "", "reason": ""}
 	var answer JudgementAnswer
@@ -80,7 +90,7 @@ func judge(c plans.PlanCriterion, a GateArtifact, model string, res callResult) 
 	default:
 		reason = strings.TrimSpace(answer.Reason)
 		detail["verdict"], detail["reason"] = answer.Verdict, reason
-		return gateresults.CriterionVerdict{Criterion: c.ID, Verdict: answer.Verdict, Kind: plans.CriterionJudgement,
+		return gateresults.CriterionVerdict{Criterion: c.ID, Verdict: answer.Verdict, Kind: c.Kind,
 			Evidence: fmt.Sprintf("%s (model %s, prompt %s)", reason, policy.AliasOf(model), hash)}, detail
 	}
 	detail["reason"] = textutil.Truncate(reason, gateresults.MaxReviewFinding)
@@ -88,7 +98,8 @@ func judge(c plans.PlanCriterion, a GateArtifact, model string, res callResult) 
 }
 
 // judgeArtifacts stores each artifact on home, the integration card,
-// judges each judgement criterion's through CallAll, the review's
+// judges each one the review model judges at autonomy
+// (plans.ModelJudges) through CallAll, the review's
 // fan-out, each call cut at the supervisor timeout or a minute before the
 // activity's deadline, and writes each row there, met or unmet. A call
 // that gave no verdict is no builder's to fix: it deletes every row of
@@ -99,7 +110,7 @@ func judge(c plans.PlanCriterion, a GateArtifact, model string, res callResult) 
 // cost is an even share of the task's spend booked while the calls ran,
 // unknown when the ledger cannot be read. A retry calls again: a second
 // line and a second spend, and the row written over the first.
-func (r *gates) judgeArtifacts(ctx context.Context, t kernel.Task, writer, home string, p plans.Plan, artifacts []GateArtifact) (findings, card []string, met int, err error) {
+func (r *gates) judgeArtifacts(ctx context.Context, t kernel.Task, writer, home string, p plans.Plan, artifacts []GateArtifact, autonomy string) (findings, card []string, met int, err error) {
 	var judged []plans.PlanCriterion
 	var of []GateArtifact
 	var calls []ReviewCall
@@ -111,7 +122,7 @@ func (r *gates) judgeArtifacts(ctx context.Context, t kernel.Task, writer, home 
 		if err := r.objects.Put(ctx, ArtifactKey(home, a.Criterion), b); err != nil {
 			return nil, nil, 0, fmt.Errorf("store the artifact of %s: %w", a.Criterion, err)
 		}
-		if i := slices.IndexFunc(p.Criteria, func(c plans.PlanCriterion) bool { return c.ID == a.Criterion }); i >= 0 && p.Criteria[i].Kind == plans.CriterionJudgement {
+		if i := slices.IndexFunc(p.Criteria, func(c plans.PlanCriterion) bool { return c.ID == a.Criterion }); i >= 0 && plans.ModelJudges(p.Criteria[i].Kind, autonomy) {
 			call, err := JudgementCall(p.Criteria[i], a)
 			if err != nil {
 				return nil, nil, 0, err

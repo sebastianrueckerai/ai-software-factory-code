@@ -125,8 +125,8 @@ func TestAPlanQuestionsWakeHoldsEachOpenExtraPromisesFacts(t *testing.T) {
 }
 
 // At full auto the confirmation of a revision that takes nothing off main
-// and keeps no change past what was asked is the factory agent's: rung 2's
-// statement says so from those facts first, before the revision's open
+// and keeps no change of the spec's outcome past what was asked is the
+// factory agent's: rung 2's statement says so from those facts first, before the revision's open
 // extra promises and how to confirm once each is decided; the case's why
 // names no human, and its climb lists no actions, as no action of the
 // action table decides it.
@@ -169,7 +169,7 @@ func TestAFullAutoConfirmationSaysWhoseItIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "Revision 1's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change past what was asked.\n" +
+	const want = "Revision 1's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change of the spec's outcome past what was asked.\n" +
 		"This revision's extra promises wait to be kept or dropped before its confirmation. " +
 		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text). A kept one: The prover writes its hidden test, which no card's brief carries, and the gate on the stage's last card runs it. A red one opens to that card's builder.\n" +
 		"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409\n" +
@@ -317,10 +317,10 @@ func TestAPlanQuestionsWakeListsEveryOpenQuestionOfItsRevision(t *testing.T) {
 		"You may answer this question with the answer tool (revision 2, question 2).\n" +
 		"Question 3: The change narrows what was asked. Keep the change?\n" +
 		"What each answer does:\n- Keep the change: The plan stays as filed.\n- Undo the change: The plan goes back to the planner.\n- your own words: The plan goes back to the planner with your words.\n" +
-		"Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card. " +
+		"Whether the plan keeps a change of the spec's outcome past what was asked is the human's decision, made on the plan's card. " +
 		"It climbs to its own wake once this turn ends, where `hand_up` hands it up.\n" +
 		"Question 4: Confirmation of revision 2\n" +
-		"Revision 2's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change past what was asked.\n" +
+		"Revision 2's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change of the spec's outcome past what was asked.\n" +
 		"You may confirm this plan with the answer tool (revision 2, question 4, decision confirm), or request changes (decision revise, with your words). " +
 		"Requesting changes sends the plan back to the planner with your words.\n"
 	if !strings.HasSuffix(got, want) {
@@ -365,7 +365,7 @@ func TestAConfirmationNamesTheRequestItsRevisionAnswers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := tc.want + fmt.Sprintf("Revision %d's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change past what was asked.\n", tc.revision) +
+			want := tc.want + fmt.Sprintf("Revision %d's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change of the spec's outcome past what was asked.\n", tc.revision) +
 				fmt.Sprintf("You may confirm this plan with the answer tool (revision %d, question 1, decision confirm), or request changes (decision revise, with your words). ", tc.revision) +
 				"Requesting changes sends the plan back to the planner with your words.\n"
 			if !strings.HasSuffix(got, want) {

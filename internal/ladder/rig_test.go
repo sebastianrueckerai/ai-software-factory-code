@@ -378,7 +378,7 @@ func (w *world) rung2Up(taskID string, out cases.TripOutcome) cases.TripOutcome 
 	if out.Rung != 2 {
 		return out
 	}
-	if _, err := w.r.HandUpRung2(w.t.Context(), taskID, out.CaseID, "", factoryd.RungTwoRecommendation{}, nil); err != nil {
+	if _, err := w.r.HandUpRung2(w.t.Context(), taskID, out.CaseID, "", factoryd.RungTwoRecommendation{Unjudged: true}, nil); err != nil {
 		w.t.Fatalf("rung 2's hand-up of case %d: %v", out.CaseID, err)
 	}
 	c := w.caseByID(out.CaseID)
