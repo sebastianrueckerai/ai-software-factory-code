@@ -380,7 +380,8 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 					rep.findings = append(rep.findings, g.Line)
 				case wrote:
 					g.Message, g.Line, g.Artifact = "", c.label()+": "+c.name+" in "+c.suite+" wrote "+name, name
-					rep.artifacts = append(rep.artifacts, GateArtifact{Criterion: c.id, Name: name, Head: head, Content: string(content)})
+					rep.artifacts = append(rep.artifacts, GateArtifact{Criterion: c.id, Name: name, Head: head,
+						Test: c.name, Suite: cmp.Or(res.suite, c.suite), Outcome: o.Outcome, Content: string(content)})
 				case slices.Contains(res.dropped, name):
 					g.Message, g.Line = "", c.label()+": artifact "+name+" was too large for the run's line"
 					rep.findings = append(rep.findings, g.Line)
@@ -440,10 +441,14 @@ func claimText(p plans.Plan, c criterionRun) string {
 }
 
 // artifactClaim is judgement or human criterion pc's claim with what its
-// artifact must show: a judgement one names it in its inputs, a human one
-// in its evidence.
+// inputs say the artifact must show, or with what its evidence says the
+// human who approves it sees.
 func artifactClaim(pc plans.PlanCriterion) string {
-	return fmt.Sprintf("The criterion: %s. The artifact must show: %s.", strings.TrimSuffix(pc.Claim, "."), strings.TrimSuffix(cmp.Or(pc.Inputs, pc.Evidence), "."))
+	claim := strings.TrimSuffix(pc.Claim, ".")
+	if pc.Kind == plans.CriterionHuman {
+		return fmt.Sprintf("The criterion: %s. The plan says a human sees: %s.", claim, strings.TrimSuffix(pc.Evidence, "."))
+	}
+	return fmt.Sprintf("The criterion: %s. The artifact must show: %s.", claim, strings.TrimSuffix(pc.Inputs, "."))
 }
 
 // openedFinding is the builder's finding for a proof that opens at head:
