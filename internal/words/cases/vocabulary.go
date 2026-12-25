@@ -80,9 +80,10 @@ var Vocabulary = []Answer{
 		Fields: []Field{criterionField(), RequiredNote("What is missing", "What the work lacks")}},
 	{Action: ActDropPromise, Label: "Drop what cannot pass",
 		Effect: "Takes the extra promises whose tests cannot pass off the plan. No test of one runs at the gate, and a card whose branch holds one deletes it.",
-		Fields: []Field{{Name: "holdouts", Kind: FieldFixed, Default: func(f Facts) string {
-			return strings.Trim(fmt.Sprint(f.Holdouts), "[]")
-		}}}},
+		Fields: []Field{holdoutsField}},
+	{Action: ActReturnTest, Label: "Send the tests back",
+		Effect: "Sends the tests of these extra promises back to the agent that wrote them, with your note. It writes them again, and the review model judges them again.",
+		Fields: []Field{holdoutsField, RequiredNote("What to check", "What the test's writer should check in its test")}},
 	{Action: ActAnswerCriteria, Variant: "waive", Label: "Drop this promise", Effect: "Takes the promise off the plan.",
 		Fields: []Field{criterionField(), RequiredNote("Your reason", "Why the plan no longer needs it")}},
 	{Action: ActGrantCriteria, Label: "Build the missing part", Effect: "Files one more card for the open promises."},
@@ -158,6 +159,12 @@ func RequiredNote(label, hint string) Field {
 }
 
 func None(Facts) string { return "" }
+
+// holdoutsField is the ask's extra promises by number, which the page
+// fixes: the press names every one.
+var holdoutsField = Field{Name: "holdouts", Kind: FieldFixed, Default: func(f Facts) string {
+	return strings.Trim(fmt.Sprint(f.Holdouts), "[]")
+}}
 
 func Fixed(v string) func(Facts) string { return func(Facts) string { return v } }
 

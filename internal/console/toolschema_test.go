@@ -129,3 +129,16 @@ func TestTheDocumentToolsStandWhereTheProjectNamesADocumentRepository(t *testing
 		})
 	}
 }
+
+// The answer tool's action takes return_test beside drop_promise, and its
+// holdouts argument names the extra promises of both.
+func TestTheAnswerToolTakesTheSendBackOfATest(t *testing.T) {
+	i := slices.IndexFunc(tools, func(tool chatTool) bool { return tool.name == "answer" })
+	props := tools[i].def(false).Parameters.(map[string]any)["properties"].(map[string]any)
+	if actions := props["action"].(map[string]any)["enum"].([]string); !slices.Contains(actions, "return_test") || !slices.Contains(actions, "drop_promise") {
+		t.Errorf("answer's actions = %q, want return_test and drop_promise among them", actions)
+	}
+	args := props["args"].(map[string]any)["properties"].(map[string]any)
+	equal(t, "holdouts", args["holdouts"], map[string]any{"type": "array", "items": map[string]any{"type": "integer"},
+		"description": "the extra promises drop_promise drops or return_test sends back, by number"})
+}

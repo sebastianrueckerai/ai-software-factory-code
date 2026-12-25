@@ -270,10 +270,11 @@ func settledProofs(e kernel.Event) []string {
 	return out
 }
 
-// proofSendBack moves a plan's stored proofs back to their prover: the
+// proofSendBack moves a plan's stored proofs back to their prover, with
+// the note of the answer that sent them ("" for the judgment's): the
 // store's proofs part answers it.
 type proofSendBack interface {
-	SendBackPlanProofs(ctx context.Context, id string, idxs []int) error
+	SendBackPlanProofs(ctx context.Context, id string, idxs []int, note string) error
 }
 
 // settledKey names the judgment of proof entry after its repairs: the
@@ -350,7 +351,7 @@ func (r *proofs) settleJudged(ctx context.Context, plan kernel.Task, judged []ga
 		}
 	}
 	if len(back) > 0 {
-		if err := r.sendBack.SendBackPlanProofs(ctx, plan.ID, back); err != nil {
+		if err := r.sendBack.SendBackPlanProofs(ctx, plan.ID, back, ""); err != nil {
 			return false, err
 		}
 		r.timeline.RecordEvent(ctx, plan.ID, kernel.EventProofsSentBack, map[string]any{"proofs": backIDs, "revision": revision})
@@ -454,6 +455,67 @@ func (r *proofs) dropPromises(ctx context.Context, t kernel.Task, f cases.CaseFa
 		did.Args = map[string]any{"holdouts": dropped}
 	}
 	return []cases.CaseAction{did}, nil
+}
+
+// returnTests sends the tests of the extra promises of case f that in
+// names by number (cases.DropHoldouts) back to the prover, their writer,
+// for in.By with in's note (ActReturnTest), as the judgment sends back a
+// test at fault (settleJudged): each row moves from stored to okayed with
+// one more repair and the note, the proofs_sent_back event names it and
+// who sent it, and the prover owes its test again (RunFiledProofs,
+// proverReopens), whose next brief carries the note (ProverGuide). A test
+// goes back once, so a row that went back already refuses the answer, as
+// does one not stored and a number the plan does not hold, before any row
+// moves. The ask's promises in names none of stay as they are, and the
+// result says so: the answer ends the ask.
+func (r *proofs) returnTests(ctx context.Context, t kernel.Task, f cases.CaseFacts, in ActInput) ([]cases.CaseAction, error) {
+	_, revision, err := planOfStore(ctx, r.store, t.ID, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.store.PlanProofs(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	named, _ := cases.DropHoldouts(in.Res.Args)
+	var back []int
+	var ids, sent []string
+	for _, idx := range named {
+		pp, ok := holdoutRow(rows, idx)
+		name := cases.HoldoutName(idx)
+		switch {
+		case !ok:
+			return nil, ErrActRefused(fmt.Sprintf("plan %s holds no extra promise %s any more: settle the ask", cases.ShownName(t), name))
+		case pp.Repairs > 0:
+			return nil, ErrActRefused(name + "'s test went back to the prover once already: send the plan back (`" + cases.ActReplan + "`) or drop the promise (`" + cases.ActDropPromise + "`)")
+		case pp.State == gateresults.ProofDropped:
+			return nil, ErrActRefused(name + " is off the plan already, so no test of it goes back: settle the ask")
+		case pp.State == gateresults.ProofOpened:
+			return nil, ErrActRefused(name + "'s test is open at the gate already, so its writer cannot write it again unseen: send the plan back (`" + cases.ActReplan + "`) or drop the promise (`" + cases.ActDropPromise + "`)")
+		case pp.State != gateresults.ProofStored:
+			return nil, ErrActRefused(name + " has no stored test, as the prover still owes it: settle the ask")
+		}
+		back, ids, sent = append(back, idx), append(ids, proofEntry(pp)), append(sent, name+" "+holdoutClaim(pp))
+	}
+	note := strings.TrimSpace(in.Res.Note)
+	if err := r.sendBack.SendBackPlanProofs(ctx, t.ID, back, note); err != nil {
+		return nil, err
+	}
+	r.timeline.RecordEvent(ctx, t.ID, kernel.EventProofsSentBack, map[string]any{"proofs": ids, "revision": revision, "by": in.By})
+	return []cases.CaseAction{{Action: cases.ActReturnTest, Args: map[string]any{"holdouts": back},
+		Result: returnWords(t, sent, staying(f, rows, named))}}, nil
+}
+
+// returnWords is returnTests' result on plan p: the extra promises whose
+// tests went back, with their claims, and rest the ask's that stay.
+func returnWords(p kernel.Task, sent, rest []string) string {
+	it := map[bool]string{true: "it", false: "them"}[len(sent) == 1]
+	s := fmt.Sprintf("Sent %s of plan %s back to the prover: %s. It writes %s again with the note, and the review model judges %s again.",
+		textutil.Plural(len(sent), "test", "tests"), cases.ShownName(p), textutil.AndList(sent), it, it)
+	if len(rest) > 0 {
+		s += fmt.Sprintf(" The ask ends, and %s %s.", textutil.AndList(rest), map[bool]string{true: "stays as it is", false: "stay as they are"}[len(rest) == 1])
+	}
+	return s
 }
 
 // dropAhead is what dropPromises of the extra promises in names on case

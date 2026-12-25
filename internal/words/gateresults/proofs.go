@@ -13,7 +13,8 @@ import "github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil
 // what that run showed (proofOutput). Judgment, Blocker, JudgmentReason, Recommendation and Asserts are the review
 // model's judgment of the filing (ProofJudgment), "" for none; Asserts, for a test that passed at main
 // (PassedAtMain) alone, whether it proves its claim. Repairs counts the
-// times the judgment sent the test back to the prover (InRepair). DropReason
+// times the test went back to the prover (InRepair), ReturnNote is the note
+// of the ask's answer that sent it, "" for the judgment's. DropReason
 // is why a dropped hold-out was dropped. Met: a criteria gate of the
 // plan's cards found the hold-out, not dropped, green; the store's read.
 type PlanProof struct {
@@ -40,6 +41,7 @@ type PlanProof struct {
 	Recommendation string `json:"recommendation"`
 	Asserts        string `json:"asserts"`
 	Repairs        int    `json:"repairs"`
+	ReturnNote     string `json:"return_note"`
 	DropReason     string `json:"drop_reason"`
 	Met            bool   `json:"-"`
 }
@@ -116,7 +118,7 @@ const (
 	AssertsNothing = "nothing"
 )
 
-// InRepair says the judgment sent pp's test back to the prover, which owes
+// InRepair says pp's test went back to the prover, which owes
 // it again: the row keeps the test's path and the judgment until the
 // prover files it.
 func (pp PlanProof) InRepair() bool { return pp.State == ProofOkayed && pp.Repairs > 0 }
@@ -177,8 +179,8 @@ const (
 var blockerWords = map[string]string{
 	BlockerOutside:     "it needs a change in code that no card of the plan changes",
 	BlockerContradicts: "a card of the plan makes its claim false",
-	BlockerBrokenTest:  "the test itself is broken",
-	BlockerBeyond:      "the test asserts what its claim does not say",
+	BlockerBrokenTest:  "the test fails through an error of its own",
+	BlockerBeyond:      "the test checks more than its claim says",
 }
 
 // ProofsAtMain is the proofs of a plan card's cited criteria run at main's head after a session ended without a push.

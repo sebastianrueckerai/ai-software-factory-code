@@ -113,7 +113,7 @@ func agentRefused(s string) ErrActRefused { return ErrActRefused(s) }
 
 // outsideActions are the actions Act runs outside the run, before the
 // case ends: a successor is the red main card's new repair card.
-var outsideActions = []string{cases.ActRetry, cases.ActReplan, cases.ActClose, cases.ActDeployNow, cases.ActSalvage, cases.ActRunCriteria, cases.ActDropPromise, cases.ActSuccessor}
+var outsideActions = []string{cases.ActRetry, cases.ActReplan, cases.ActClose, cases.ActDeployNow, cases.ActSalvage, cases.ActRunCriteria, cases.ActDropPromise, cases.ActReturnTest, cases.ActSuccessor}
 
 // lockWithin takes mu, or gives up when ctx ends: the wait for a case's
 // or a card's lock is bounded by the answer's own context.
@@ -1353,6 +1353,8 @@ func (r *ladder) actOutside(ctx context.Context, t kernel.Task, f cases.CaseFact
 		return r.askTestRun(ctx, t, in.By)
 	case cases.ActDropPromise:
 		return r.dropPromises(ctx, t, f, in)
+	case cases.ActReturnTest:
+		return r.returnTests(ctx, t, f, in)
 	case cases.ActRetry:
 		if cases.EndsFreeze(f, in.Res) && in.Rung >= 2 {
 			return r.endFreeze(ctx, f.FreezeCard, in)

@@ -502,3 +502,65 @@ func TestAProofStoredLaterInARevisionIsSettledOnItsOwn(t *testing.T) {
 		t.Fatalf("proofs_judged = %q, want %q", got, want)
 	}
 }
+
+// The project agent's send-back on a proof_cannot_pass ask, which its
+// statement and the human's face offer: one with no note, a number the
+// ask does not hold, or a test not stored is refused and sends nothing;
+// one that names holdout 2 sends its test back on its first call, which
+// changes nothing for good, and the result says that holdout 1 and holdout
+// 3 stay as they are.
+func TestTheAgentSendsATestOfTheAskBackToItsProver(t *testing.T) {
+	r, found := cannotPassAsk(t)
+	ctx := context.Background()
+	statement, err := r.runner.RungTwoStatement(ctx, found[0].ID, r.pg)
+	offer := "\n- return_test, which sends the tests of the extra promises its `holdouts` lists back to the prover that wrote them, with your note: " +
+		"the prover reads each against main and writes it again, and the review model judges it again\n"
+	if err != nil || !factoryd.StatementOffers(statement, cases.ActReturnTest) || !strings.Contains(statement, offer) {
+		t.Fatalf("the statement = %q, %v; want it to offer return_test with %q", statement, err, offer)
+	}
+	face := factoryd.FaceOf(found[0], cases.Facts{CaseFacts: cases.FactsOf(found[0])})
+	if !slices.ContainsFunc(slices.Concat(face.Answers, face.More), func(a cases.Answer) bool { return a.Label == "Send the tests back" }) {
+		t.Fatalf("the face offers %+v, want Send the tests back among them", slices.Concat(face.Answers, face.More))
+	}
+	if did, err := r.pg.DropPlanProof(ctx, r.plan(), 3, "dropped before the answer"); err != nil || !did {
+		t.Fatalf("the drop of holdout 3 = %v, %v; want it dropped", did, err)
+	}
+	send := func(args map[string]any, note string) (factoryd.ActResult, error) {
+		return r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Hold: true,
+			Res: cases.Resolution{Action: cases.ActReturnTest, Args: args, Note: note}})
+	}
+	const note = "Check the test against main."
+	for _, refused := range []struct {
+		args map[string]any
+		note string
+		want string
+	}{
+		{map[string]any{"holdouts": []any{2.0}}, " ", "`return_test` carries what the prover should check in each test: the note"},
+		{map[string]any{"holdouts": []any{2.0, 4.0}}, note, "this ask names no extra promise holdout 4: list in `holdouts` the numbers of those whose tests go back among holdout 1, holdout 2 and holdout 3"},
+		{map[string]any{"holdouts": []any{2.0, 3.0}}, note, "holdout 3 is off the plan already, so no test of it goes back: settle the ask"},
+	} {
+		if _, err := send(refused.args, refused.note); err == nil || !strings.HasPrefix(err.Error(), refused.want) {
+			t.Errorf("args %v, note %q: %v; want the refusal %q", refused.args, refused.note, err, refused.want)
+		}
+	}
+	res, err := send(map[string]any{"holdouts": []any{2.0}}, note)
+	want := fmt.Sprintf("Sent 1 test of plan #%d back to the prover: holdout 2 \"Every key turn lands in the log\". It writes it again with the note, and the review model judges it again. "+
+		"The ask ends, and holdout 1 stays as it is.", r.planTask(t).IssueNumber)
+	if err != nil || res.Held || len(res.Did) != 1 || res.Did[0].Result != want {
+		t.Fatalf("the send-back of holdout 2 = %+v, %v; want it run on its first call with %q", res, err, want)
+	}
+	rows, err := r.pg.PlanProofs(ctx, r.plan())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, pp := range rows {
+		got = append(got, fmt.Sprintf("%s %s %d %q", pp.ID, pp.State, pp.Repairs, pp.ReturnNote))
+	}
+	if w := []string{`no_go_pin stored 0 ""`, `key_log okayed 1 "` + note + `"`, `door_key dropped 0 ""`}; !slices.Equal(got, w) {
+		t.Fatalf("rows %q, want %q", got, w)
+	}
+	if ended, err := r.pg.CaseByID(ctx, found[0].ID); err != nil || ended.Status != cases.CaseResolved {
+		t.Fatalf("the ask = %+v, %v; want it resolved", ended, err)
+	}
+}

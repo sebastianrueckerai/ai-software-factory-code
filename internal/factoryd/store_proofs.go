@@ -40,7 +40,7 @@ func (s *proofsStore) PutPlanProofs(ctx context.Context, id string, round int, p
 // hold-out not dropped that a criteria gate found green Met.
 func (s *proofsStore) PlanProofs(ctx context.Context, id string) ([]gateresults.PlanProof, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT idx, round, id, origin, criterion, claim, inputs, expected,
-		state, path, suite, name, code, artifact, result, output, judgment, blocker, judgment_reason, recommendation, asserts, repairs, drop_reason,
+		state, path, suite, name, code, artifact, result, output, judgment, blocker, judgment_reason, recommendation, asserts, repairs, return_note, drop_reason,
 		origin = 'hold-out' AND state <> 'dropped' AND `+holdoutMet+` FROM plan_proofs
 		WHERE task_id = $1 ORDER BY idx`, id) // #nosec G202 -- holdoutMet is a constant
 	if err != nil {
@@ -52,7 +52,7 @@ func (s *proofsStore) PlanProofs(ctx context.Context, id string) ([]gateresults.
 		var h gateresults.PlanProof
 		if err := rows.Scan(&h.Idx, &h.Round, &h.ID, &h.Origin, &h.Criterion, &h.Claim, &h.Inputs, &h.Expected,
 			&h.State, &h.Path, &h.Suite, &h.Name, &h.Code, &h.Artifact, &h.Result, &h.Output,
-			&h.Judgment, &h.Blocker, &h.JudgmentReason, &h.Recommendation, &h.Asserts, &h.Repairs, &h.DropReason, &h.Met); err != nil {
+			&h.Judgment, &h.Blocker, &h.JudgmentReason, &h.Recommendation, &h.Asserts, &h.Repairs, &h.ReturnNote, &h.DropReason, &h.Met); err != nil {
 			return nil, err
 		}
 		out = append(out, h)
@@ -205,9 +205,11 @@ func (s *proofsStore) StorePlanProofs(ctx context.Context, id string, idxs []int
 }
 
 // SendBackPlanProofs moves stored rows idxs of plan id back to okayed, each
-// with one more repair: the prover owes their tests again.
-func (s *proofsStore) SendBackPlanProofs(ctx context.Context, id string, idxs []int) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE plan_proofs SET state = 'okayed', repairs = repairs + 1 WHERE task_id = $1 AND state = 'stored' AND idx = ANY($2)`, id, idxs)
+// with one more repair and note, the words of the answer that sent it: the
+// prover owes their tests again.
+func (s *proofsStore) SendBackPlanProofs(ctx context.Context, id string, idxs []int, note string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE plan_proofs SET state = 'okayed', repairs = repairs + 1, return_note = $3
+		WHERE task_id = $1 AND state = 'stored' AND idx = ANY($2)`, id, idxs, note)
 	return err
 }
 

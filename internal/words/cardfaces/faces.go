@@ -565,11 +565,11 @@ type FlagFace struct {
 	Fact    func(cases.Facts) string `json:"-"`
 	Why     string                   `json:"-"`
 	Fitting string                   `json:"-"`
-	// Also is one more answer the flag offers beside its fitting one,
-	// offered where the facts hold it, "" for none, and open the question
-	// the ask takes in place of question where both stand on the face,
-	// since no yes or no answers two actions.
-	Also     string                                         `json:"-"`
+	// Also are the answers the flag offers beside its fitting one, each
+	// offered where the facts hold it, and open the question the ask
+	// takes in place of question where one stands on the face beside the
+	// fitting one, since no yes or no answers two actions.
+	Also     []string                                       `json:"-"`
 	Open     string                                         `json:"-"`
 	Question string                                         `json:"-"`
 	Notice   bool                                           `json:"-"`

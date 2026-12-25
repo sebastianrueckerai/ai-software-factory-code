@@ -382,7 +382,9 @@ func planFailedCase(c cases.Case, f cases.CaseFacts, d *cases.DepFact) bool {
 // trip that asks again (in.Again) waits on the card's newest live ask,
 // climbs it when it has no face yet, and with none opens the stop the card
 // asked last as its own case again, which climbs (healedTrip). An attempt
-// after the first takes what the attempts before left (retriedTrip).
+// after the first takes what the attempts before left (retriedTrip). A
+// trip that read the key live (in.Live) finishes that case and opens no
+// other (tripOpen).
 func (r *ladder) OpenTrip(ctx context.Context, in cases.TripInput, at TripAttempt) (cases.TripOutcome, error) {
 	t, _, err := r.Task(ctx, in.TaskID)
 	if err != nil {
@@ -416,8 +418,8 @@ func (r *ladder) OpenTrip(ctx context.Context, in cases.TripInput, at TripAttemp
 	if at.ID != "" {
 		c.Facts["trip"] = at.ID
 	}
-	c, opened, err := r.store.OpenCase(ctx, c)
-	if err != nil {
+	c, opened, err := r.tripOpen(ctx, c, in.Live)
+	if err != nil || c.ID == 0 {
 		return cases.TripOutcome{}, err
 	}
 	if !opened {
@@ -444,6 +446,20 @@ func (r *ladder) OpenTrip(ctx context.Context, in cases.TripInput, at TripAttemp
 		return cases.TripOutcome{CaseID: c.ID, Resolution: res}, err
 	}
 	return r.Climb(ctx, t, c, f, 0, found)
+}
+
+// tripOpen opens case c, or answers the live case on its key and false.
+// A trip that read the key live (live) opens none: with the case ended
+// since, it answers the zero case.
+func (r *ladder) tripOpen(ctx context.Context, c cases.Case, live bool) (cases.Case, bool, error) {
+	if !live {
+		return r.store.OpenCase(ctx, c)
+	}
+	open, err := r.store.OpenCasesOf(ctx, c.TaskID)
+	if i := slices.IndexFunc(open, func(o cases.Case) bool { return o.Kind == c.Kind && o.StateKey == c.StateKey }); i >= 0 {
+		return open[i], false, err
+	}
+	return cases.Case{}, false, err
 }
 
 // waitsOnRung is the trip that finds case c open with rung 1 or rung 2 at

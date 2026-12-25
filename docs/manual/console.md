@@ -386,12 +386,14 @@ resources page, a period that recurs and no instant.
   waits with no open case refuses the answer until the heal pass opens
   one, within a minute. The project agent's `answer` takes the same
   `action`, its `args` (a handover's model, an extend's `sessions`
-  and `money`); on a human card's case, `text` that is a choice's label
+  and `money`, the numbered extra promises of `drop_promise` and
+  `return_test` as `holdouts`, the note of `return_test` as `text`); on a human card's case, `text` that is a choice's label
   or value, with no `action` or `continue`, takes that choice. The tool gives a card no room: `give_room` does. Every answer meets the same gates first: a running card's
   words steer its session, and an action on a card no answer fits is
   refused. The action table marks the actions whose effect cannot be
   undone (`cases.Action.Final`: `replan`, `restart_plan`, `close`,
-  `drop_promise` and `hand_back`). The chat's result of an answer that
+  `drop_promise` and `hand_back`; `return_test`, which sends a plan's
+  tests back to their writer once, is not). The chat's result of an answer that
   names an action ends with "It cannot be undone." for these alone; an
   answer that names none, as a plan's, ends with it as every write with
   no undo does. The project agent's own answer (rung 2) of such an action

@@ -155,7 +155,7 @@ func TestTheGateWaitsWhileItsPlanOwesProofsItsProverMayStore(t *testing.T) {
 // the 12 proofs.
 func TestTheGateWaitsForATestSentBackToItsProver(t *testing.T) {
 	r, _ := owedRig(t, 12, "running")
-	if err := r.pg.SendBackPlanProofs(context.Background(), gateRigPlan, []int{3}); err != nil {
+	if err := r.pg.SendBackPlanProofs(context.Background(), gateRigPlan, []int{3}, ""); err != nil {
 		t.Fatal(err)
 	}
 	res, err := r.gate()

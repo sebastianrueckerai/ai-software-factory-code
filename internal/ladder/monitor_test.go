@@ -1,6 +1,7 @@
 package ladder_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 const queuedFlag = "queued_over_bound"
@@ -446,5 +448,104 @@ func TestASettledChangedProofComesAgainOnlyOnNewContents(t *testing.T) {
 	got := changed()
 	if len(got) != 2 || got[1].StateKey != "opened_proof_changed|t_a proofs/a/a_test.go aaaaaaaaaaaa..cccccccccccc" {
 		t.Fatalf("a push that changed the file again left %+v, want a second case on the new contents", got)
+	}
+}
+
+// racingStore is the world's store whose first read of a card's live
+// cases withdraws case end first, as an answer that lands between the
+// monitor's read of the digest and its open does.
+type racingStore struct {
+	*factoryd.PGStore
+	end  int64
+	done bool
+}
+
+func (s *racingStore) OpenCasesOf(ctx context.Context, taskID string) ([]cases.Case, error) {
+	if !s.done {
+		s.done = true
+		if err := s.WithdrawCase(ctx, s.end, "answered meanwhile"); err != nil {
+			return nil, err
+		}
+	}
+	return s.PGStore.OpenCasesOf(ctx, taskID)
+}
+
+// A monitor case open on its flag's key holds the key: the pass finishes
+// a case whose climb stopped before any rung took it, and opens no second
+// one. The race of 2026-12-25: the case the digest read open ends before
+// the pass opens the flag's case, and the pass opens none on its key. A
+// case whose flag no longer holds is withdrawn as before.
+func TestAnOpenMonitorCaseHoldsItsKeyAgainstAnAnswerMeanwhile(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	atLevel(w, policy.AutonomyAssisted)
+	w.card("t-proof", "in-review", func(t *kernel.Task) { t.BudgetEUR = 3 })
+	w.filed("t-proof", 0)
+	fork := w.fj.BotUser + "/demo-app"
+	w.fj.AddRepo(fork, map[string]string{"README.md": "demo\n"})
+	var timeline []byte
+	gate := func(push, contents string) {
+		t.Helper()
+		commit := w.fj.Commit(fork, "t-proof", push, map[string]string{push + ".go": "package x\n"})
+		line, err := json.Marshal(map[string]any{"step": "gate_criteria", "time": time.Now().UTC(), "commit": commit, "proofs": []map[string]any{{
+			"id": "t_a", "kind": "test", "outcome": "passed", "met": true, "line": "TestA in ./proofs/a passed", "state": "open",
+			"path": "proofs/a/a_test.go", "changed": true, "contents": contents}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		timeline = append(append(timeline, line...), '\n')
+		if err := w.obj.Put(ctx, "sessions/t-proof/timeline.jsonl", timeline); err != nil {
+			t.Fatal(err)
+		}
+	}
+	halfOpen := func(key string) cases.Case {
+		t.Helper()
+		c, opened, err := w.pg.OpenCase(ctx, cases.Case{TaskID: "t-proof", Repository: demoRepo, Kind: casekinds.CaseMonitorFlag, StateKey: key,
+			Problem: "Monitor flag: opened_proof_changed", Facts: map[string]any{"flag": "opened_proof_changed"}})
+		if err != nil || !opened {
+			t.Fatalf("the half-opened case on %s: %v, %v", key, opened, err)
+		}
+		return c
+	}
+	changed := func() []cases.Case {
+		t.Helper()
+		cs, err := w.pg.CasesOf(ctx, "t-proof")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.DeleteFunc(cs, func(c cases.Case) bool { return c.Facts["flag"] != "opened_proof_changed" })
+	}
+	const first, second = "opened_proof_changed|t_a proofs/a/a_test.go aaaaaaaaaaaa..bbbbbbbbbbbb", "opened_proof_changed|t_a proofs/a/a_test.go aaaaaaaaaaaa..cccccccccccc"
+
+	stuck := halfOpen(first)
+	gate("push1", "aaaaaaaaaaaa..bbbbbbbbbbbb")
+	if err := w.monitor().Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := changed(); len(got) != 1 || got[0].ID != stuck.ID || len(w.steps(stuck.ID)) == 0 {
+		t.Fatalf("cases %+v, steps of the stuck one %+v; want the stuck case alone, climbed", got, w.steps(stuck.ID))
+	}
+
+	raced := halfOpen(second)
+	gate("push2", "aaaaaaaaaaaa..cccccccccccc")
+	store := &racingStore{PGStore: w.pg, end: raced.ID}
+	supervisor := &factoryd.SupervisorModel{GatewayURL: w.gw.URL, Token: "gw-token", Budget: worker.TokenBudget{AnswerTokens: 8192, HeadroomTokens: 16384}}
+	hub := liteHub(t)
+	racing, err := factoryd.NewRunner(w.cfg, store, w.kube, w.f, &factoryd.Completion{Store: w.pg, Forgejo: w.f, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: hub.URL, MasterKey: "mk", HTTP: hub.Client()}}, w.obj, supervisor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(racing.WaitRungs)
+	m := w.monitor()
+	m.Runner = racing
+	if err := m.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := changed()
+	if len(got) != 2 || got[1].ID != raced.ID || got[1].Status != cases.CaseWithdrawn {
+		t.Fatalf("cases %+v; want the stuck one and the raced one alone, the raced one withdrawn", got)
+	}
+	if got[0].Status != cases.CaseWithdrawn {
+		t.Fatalf("the case on %s is %s, want it withdrawn: its flag no longer holds", first, got[0].Status)
 	}
 }

@@ -288,11 +288,15 @@ func CriteriaActor(v gateresults.CriterionVerdict) string {
 
 // JudgedStep is a proofs_judged event's step: the judgments by count, and
 // whether the criteria the cards cannot meet went back to the planner. Its
-// state is the ids that climb, each a proof_cannot_pass flag.
+// state is the ids that climb, each a proof_cannot_pass flag, a test
+// judged again after it went back to the prover with its repairs
+// (ClimbID), so its flag asks again.
 func JudgedStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestStep {
 	var d struct {
 		Judged []struct {
+			Proof    string `json:"proof"`
 			Judgment string `json:"judgment"`
+			Repairs  int    `json:"repairs"`
 		} `json:"judged"`
 		Climbs    []string `json:"climbs"`
 		Replanned bool     `json:"replanned"`
@@ -326,8 +330,25 @@ func JudgedStep(s carddigest.DigestStep, e kernel.Event) carddigest.DigestStep {
 	case d.Spent:
 		parts = append(parts, "a judgment of this plan had its planner run already")
 	}
-	s.Outcome, s.State = strings.Join(parts, ", "), strings.Join(d.Climbs, " ")
+	repairs := map[string]int{}
+	for _, j := range d.Judged {
+		repairs[j.Proof] = j.Repairs
+	}
+	climbs := slices.Clone(d.Climbs)
+	for i, id := range climbs {
+		if n := repairs[id]; n > 0 {
+			climbs[i] = fmt.Sprintf("%s#%d", id, n)
+		}
+	}
+	s.Outcome, s.State = strings.Join(parts, ", "), strings.Join(climbs, " ")
 	return s
+}
+
+// ClimbID is the proof id of climb, an entry of a proof_cannot_pass
+// flag's state (JudgedStep).
+func ClimbID(climb string) string {
+	id, _, _ := strings.Cut(climb, "#")
+	return id
 }
 
 // MergedBefore reports whether a card's events hold its move to merged: a
