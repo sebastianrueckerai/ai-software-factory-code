@@ -139,7 +139,7 @@ type toolInput struct {
 	// of its card are wrong, each with its evidence, which Act reads
 	Refutations []answers.Refutation `json:"refutations,omitempty"`
 	// Confirm runs the project agent's answer of an action that cannot be
-	// undone (cases.Action.Final), which without it runs nothing
+	// undone (cases.Action.Final), which the answer tool without it holds
 	Confirm bool `json:"confirm,omitempty"`
 	// Choice is the ask's bound choice, Args the bound tool call's
 	// arguments, as the ask tool binds them; for escalate, the choice it
@@ -976,7 +976,8 @@ func (t *turn) answer(in toolInput) (string, error) {
 
 func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 	a := t.a
-	a.confirm = in.Confirm
+	// the one door whose action field names its act: its final act waits for confirm
+	a.hold = !in.Confirm
 	if in.CaseID != 0 {
 		a.refutations = in.Refutations
 		return t.c.doAnswerCase(ctx, a, in.TaskID, in.CaseID, in.Text, in.Action, in.Args)

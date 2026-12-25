@@ -395,7 +395,10 @@ resources page, a period that recurs and no instant.
   names an action ends with "It cannot be undone." for these alone; an
   answer that names none, as a plan's, ends with it as every write with
   no undo does. The project agent's own answer (rung 2) of such an action
-  runs only on its call with `confirm: true`. Without it Act checks it as
+  through the `answer` tool runs only on its call with `confirm: true`:
+  that tool's `action` names the act, which the agent may read as the
+  topic it answers. A tool named for its act, as `close` or `replan`,
+  acts at once. Without `confirm` Act checks the answer as
   any answer, runs nothing and leaves the case open, and the result says
   so: "Nothing is done yet. Answering <the case> with <the answer> does
   this: <its effect> It cannot be undone. To do it, send this `answer`

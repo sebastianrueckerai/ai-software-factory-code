@@ -75,10 +75,12 @@ type ActInput struct {
 	// cannot read, and stores each as a finding_answer step for the next
 	// review to judge.
 	Refutations []answers.Refutation
-	// Confirm is the project agent's word that its answer, one whose action
-	// cannot be undone (cases.Action.Final), runs: without it rung 2's
-	// answer of such an action runs nothing (ActResult.Held).
-	Confirm bool
+	// Hold marks rung 2's answer through the chat's answer tool sent
+	// without its confirm: one of an action that cannot be undone
+	// (cases.Action.Final) runs nothing (ActResult.Held). The tool's
+	// action field names the act, which an agent may read as the topic it
+	// answers; a door named for its act, as the close tool, holds nothing.
+	Hold bool
 }
 
 // ActResult is what an answer did: the case as it stands after it, what
@@ -94,8 +96,8 @@ type ActResult struct {
 	// Proposed: the answer ran nothing and drew nothing; the human confirms
 	// the action on the card
 	Proposed bool
-	// Held: rung 2's answer of an action that cannot be undone came
-	// without Confirm, so it ran nothing, and Text says what it will do
+	// Held: rung 2's answer of an action that cannot be undone came with
+	// Hold, so it ran nothing, and Text says what it will do
 	Held bool
 }
 
@@ -161,9 +163,8 @@ func keepsOpen(c cases.Case, t kernel.Task, res cases.Resolution) bool {
 // and factoryd answers on rung 0 alone. Rung 2 is the project agent's:
 // its answer is recorded as ChatUser, never as the human whose turn woke
 // it, so no record of it reads as the human's, and its answer of an action
-// that cannot be undone runs only with Confirm: without it, once every
-// refusal passed, Act runs nothing and says what the answer does
-// (heldText). An answer holds its case from its
+// that cannot be undone with Hold, once every refusal passed, runs nothing
+// and says what the answer does (heldText). An answer holds its case from its
 // first read to its end, so a second answer on it waits, then finds it
 // ended, with nothing of its own run.
 func (r *ladder) Act(ctx context.Context, in ActInput) (ActResult, error) {
@@ -314,7 +315,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		if why := actRefusal(f, in, cases.ShownName(t)); why != "" {
 			return ActResult{}, ErrActRefused(why)
 		}
-		if in.Rung == 2 && !in.Confirm && !proposing && cases.FinalAction(res.Action) {
+		if in.Rung == 2 && in.Hold && !proposing && cases.FinalAction(res.Action) {
 			text, err := r.heldText(ctx, t, c, f, in)
 			return ActResult{Case: c, Held: true, Text: text}, err
 		}
@@ -1798,7 +1799,7 @@ func actText(in ActInput, t kernel.Task, c cases.Case, res cases.Resolution, did
 }
 
 // heldText is the result of rung 2's answer in on card t's case c, on
-// facts f, of an action that cannot be undone, which came without Confirm:
+// facts f, of an action that cannot be undone, which came with Hold:
 // nothing is done yet; what it does, as its result after the act words it
 // where code knows that before acting (ahead), else the action's effect
 // line; that it cannot be undone; the call that does it; and the case's

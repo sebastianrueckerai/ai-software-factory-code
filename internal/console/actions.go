@@ -63,7 +63,7 @@ type actor struct {
 	// reads lists the turn's read tool calls: what a rung 2 answer records
 	reads func() []cases.CaseRead
 	// proposed is set when Act ran nothing: it left the action to the
-	// human, or held it for its call with confirm
+	// human, or held it (factoryd.ActInput.Hold)
 	proposed *bool
 	thread   int64 // the chat thread the action came from, which its event names so the card shows the conversation behind it
 	// asked are the human's own words of the chat thread a plan's filing
@@ -71,9 +71,9 @@ type actor struct {
 	asked string
 	// refutations ride the answer on a case the actor gives
 	refutations []answers.Refutation
-	// confirm runs the agent's answer of an action that cannot be undone
-	// (factoryd.ActInput.Confirm)
-	confirm bool
+	// hold is an answer tool's call without its confirm
+	// (factoryd.ActInput.Hold)
+	hold bool
 }
 
 // attribution is who a's commit is for: the chat or the console, the
@@ -2324,7 +2324,7 @@ func (c *Console) callActWork(ctx context.Context, a actor, t kernel.Task, caseI
 			return factoryd.ActResult{}, err
 		}
 	}
-	in := factoryd.ActInput{TaskID: t.ID, CaseID: caseID, By: a.approver(), Via: a.via, Rung: a.rung(), Res: res, Post: post, Work: work, Refutations: a.refutations, Confirm: a.confirm,
+	in := factoryd.ActInput{TaskID: t.ID, CaseID: caseID, By: a.approver(), Via: a.via, Rung: a.rung(), Res: res, Post: post, Work: work, Refutations: a.refutations, Hold: a.hold,
 		Detail: stamped(ctx, c.eventOf(a, t.Repository, t.ID, t.IssueNumber, kernel.EventQuestionAnswered, nil)).Detail}
 	if in.Rung == 2 && a.reads != nil {
 		in.Read = a.reads()

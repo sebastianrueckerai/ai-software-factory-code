@@ -747,7 +747,7 @@ func lastCallWake(t *testing.T, refuse int, replies ...func(id int64) string) (c
 	}
 	act := r.c.cfg.Act
 	r.c.cfg.Act = func(ctx context.Context, in factoryd.ActInput) (factoryd.ActResult, error) {
-		if in.Rung == 2 && !in.Confirm && cases.FinalAction(in.Res.Action) {
+		if in.Rung == 2 && in.Hold && cases.FinalAction(in.Res.Action) {
 			return factoryd.ActResult{Held: true, Text: heldAnswer}, nil
 		}
 		out, err := act(ctx, in)

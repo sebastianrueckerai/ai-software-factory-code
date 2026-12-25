@@ -378,7 +378,7 @@ func TestTheAgentsDropNamesTheExtraPromisesItTakesOff(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"action":"drop_promise","args":`+args+`}`), &res); err != nil {
 			t.Fatal(err)
 		}
-		return r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Confirm: confirm, Res: res})
+		return r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Hold: !confirm, Res: res})
 	}
 	states := func() []string {
 		rows, err := r.pg.PlanProofs(ctx, r.plan())

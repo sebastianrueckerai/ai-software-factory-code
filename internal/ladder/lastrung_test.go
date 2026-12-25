@@ -145,7 +145,7 @@ func TestAHandUpOfAPlanQuestionAtFullAuto(t *testing.T) {
 // ignored. A human's close acts on its first press.
 func TestAnAnswerThatCannotBeUndoneRunsOnItsConfirmedCall(t *testing.T) {
 	agent := func(action string, confirm bool, args map[string]any) factoryd.ActInput {
-		return factoryd.ActInput{TaskID: "t-run", By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Confirm: confirm,
+		return factoryd.ActInput{TaskID: "t-run", By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Hold: !confirm,
 			Res: cases.Resolution{Action: action, Args: args, Note: "The objective wins."}}
 	}
 	w, c := checkinAtRungTwo(t, policy.AutonomyFullAuto, sessionfacts.CheckGoalConflict)
@@ -163,7 +163,7 @@ func TestAnAnswerThatCannotBeUndoneRunsOnItsConfirmedCall(t *testing.T) {
 	if k := w.caseByID(c.ID); k.Status != cases.CaseOpen || k.OwnerRung != 2 || issue() != "open" {
 		t.Fatalf("after the unconfirmed close the case is %s at rung %d and the issue %s, want the case open at rung 2 and the issue open", k.Status, k.OwnerRung, issue())
 	}
-	in.Confirm = true
+	in.Hold = false
 	closed := fmt.Sprintf("Closed #%d.", card.IssueNumber)
 	if out := w.act(in); out.Held || len(out.Did) != 1 || out.Did[0].Result != closed || w.caseByID(c.ID).Status != cases.CaseResolved || issue() != "closed" {
 		t.Fatalf("the confirmed close = %+v, the case %s, the issue %s; want %q, the case resolved and the issue closed", out, w.caseByID(c.ID).Status, issue(), closed)
@@ -211,7 +211,7 @@ func TestAnUnconfirmedReplanNamesThePlanAndTheCardsItStops(t *testing.T) {
 	if _, err := w.pg.AppendCaseStep(t.Context(), cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress}); err != nil {
 		t.Fatal(err)
 	}
-	out := w.act(factoryd.ActInput{TaskID: "t-a", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Res: cases.Resolution{Action: cases.ActReplan}})
+	out := w.act(factoryd.ActInput{TaskID: "t-a", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Hold: true, Res: cases.Resolution{Action: cases.ActReplan}})
 	want := fmt.Sprintf(" does this: Plan #%d goes back to the planner: 2 cards stop, and their work stays on their branches. It cannot be undone.", plan.IssueNumber)
 	if !out.Held || !strings.Contains(out.Text, want) {
 		t.Fatalf("the unconfirmed replan = %+v, want it held with %q", out, want)
@@ -219,7 +219,7 @@ func TestAnUnconfirmedReplanNamesThePlanAndTheCardsItStops(t *testing.T) {
 	if a, b := w.taskNow("t-a"), w.taskNow("t-b"); a.Status != "waiting-human" || b.Status != "running" || w.caseByID(c.ID).Status != cases.CaseOpen {
 		t.Fatalf("after the unconfirmed replan the cards are %s and %s, the case %s; want them as they were and the case open", a.Status, b.Status, w.caseByID(c.ID).Status)
 	}
-	out = w.act(factoryd.ActInput{TaskID: "t-a", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Confirm: true, Res: cases.Resolution{Action: cases.ActReplan}})
+	out = w.act(factoryd.ActInput{TaskID: "t-a", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Res: cases.Resolution{Action: cases.ActReplan}})
 	if done := strings.TrimPrefix(strings.TrimSuffix(want, " It cannot be undone."), " does this: "); out.Held || !strings.HasSuffix(out.Text, "“Send back to the planner”. "+done) {
 		t.Fatalf("the confirmed replan = %+v, want its result to end with %q", out, done)
 	}

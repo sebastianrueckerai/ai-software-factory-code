@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -215,5 +216,53 @@ func TestTheAgentsAnswerOnACaseCarriesItsRefutations(t *testing.T) {
 	_, err := runTool(t, r, "answer", "agent", toolInput{TaskID: "t-e", Text: "The review's premise is wrong.", Refutations: refutations})
 	if want := "`refutations` ride an answer on a case: give its `case_id`."; err == nil || !strings.Contains(err.Error(), want) || len(r.acted) != 1 {
 		t.Fatalf("refutations with no case: %v after %d Act calls, want %q and no Act", err, len(r.acted), want)
+	}
+}
+
+// Only the answer tool holds a final act for its confirm: its action field
+// names the act, which the agent may read as the topic it answers. At full
+// auto the agent's answer of close on a card's stop acts on nothing, while
+// the close tool, whose name is its act, closes the card at once, and the
+// replan tool sends a card back at once.
+func TestOnlyTheAnswerToolHoldsAFinalActForItsConfirm(t *testing.T) {
+	r, ra, ids := roomRig(t, policy.AutonomyFullAuto, roomCard{task: kernel.Task{ID: "t-c", Status: "waiting-human", Repository: raRepo, IssueNumber: 41, BudgetEUR: 2},
+		attempts: 3, stop: casekinds.CaseSessionCap})
+	_, s := r.loggedIn(t)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
+	agentTool := func(name string, in toolInput) (string, error) {
+		tool, _ := r.c.chatTool(name)
+		said, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto},
+			p: kernel.Project{Name: "linkshort", Repository: raRepo}}, in)
+		return said, err
+	}
+	said, err := agentTool("answer", toolInput{TaskID: "t-c", CaseID: ids["t-c"], Action: cases.ActClose, Text: "The work is done elsewhere."})
+	if err != nil || !strings.HasPrefix(said, "Nothing is done yet. ") {
+		t.Fatalf("the answer tool's close = %q, %v; want it held", said, err)
+	}
+	if k, _ := r.pg.CaseByID(t.Context(), ids["t-c"]); k.Status != cases.CaseAtHuman {
+		t.Fatalf("after the held answer the case is %s, want at_human", k.Status)
+	}
+	said, err = agentTool("close", toolInput{TaskID: "t-c", Note: "The work is done elsewhere."})
+	want := "The session cap on #41 (\"Card #41 stopped at its cap\") (`case_id " + strconv.FormatInt(ids["t-c"], 10) + "`) is resolved with “End the card”. Closed #41."
+	if k, _ := r.pg.CaseByID(t.Context(), ids["t-c"]); err != nil || said != want || k.Status != cases.CaseResolved {
+		t.Fatalf("the close tool = %q, %v, the case %s; want %q and the case resolved", said, err, k.Status, want)
+	}
+	if !slices.Contains(ra.comments, "PATCH /api/v1/repos/linkshort/linkshort/issues/41") {
+		t.Fatalf("the close tool's Forgejo calls %q, want the close of issue 41", ra.comments)
+	}
+
+	var replanned []string
+	r.c.cfg.Replan = func(_ context.Context, id, by, note string, _ bool) (string, error) {
+		replanned = append(replanned, id+" "+by+" "+note)
+		return "Card #42 stops its session and goes to the planner.", nil
+	}
+	if err := ra.pg.CreateTask(t.Context(), kernel.Task{ID: "t-r", Kind: "agent", Status: "running", Repository: raRepo, Track: policy.TrackDirect,
+		Process: "maintenance", Objective: "Speed up the board.", IssueNumber: 42}); err != nil {
+		t.Fatal(err)
+	}
+	said, err = agentTool("replan", toolInput{TaskID: "t-r", Note: "Cut it in two."})
+	if err != nil || said != "Card #42 stops its session and goes to the planner." || !slices.Equal(replanned, []string{"t-r " + kernel.ChatUser + " Cut it in two."}) {
+		t.Fatalf("the replan tool = %q, %v, replans %q; want it sent back at once by the factory agent", said, err, replanned)
 	}
 }
