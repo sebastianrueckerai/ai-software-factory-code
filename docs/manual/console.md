@@ -498,7 +498,10 @@ resources page, a period that recurs and no instant.
   a timeout of 200 s at 10m), so the turn holds two whole calls and its
   last; a human's turn asks 16384 in 7m54s. Once a call of a turn is cut at its output limit, or
   by its own timeout while it streamed, every later call of the turn asks
-  `reasoning_effort` low. A case that call leaves open, cut, failed or ended by
+  `reasoning_effort` low. A last call whose tool calls leave the case
+  open, such as a refused `hand_up`, gets one more last call with the
+  same tools that reads those calls and their results, and no third. A
+  case that call leaves open, cut, failed or ended by
   no call, goes to the human at once, its card reading "The factory agent
   did not answer:" with why the turn ended and how its last call went;
   no row asks a human of a wake to send a message. A case's wake on a
@@ -592,8 +595,9 @@ resources page, a period that recurs and no instant.
   secret or an access the factory lacks). Code reads the value alone. A
   hand-up whose recommended answer rung 2 may give itself is refused with
   "`<action>` is yours to take at full auto: end the case with `answer`
-  and it", and one with no reason or another value with the case's
-  answers and the three reasons. The reason is stored on the step
+  and that action", and one with no reason or another value with the
+  case's answers and the field `reason`, whose description in the schema
+  says when to name each. The reason is stored on the step
   (`case_steps.reason`) and the human's card says it: "The factory agent
   hands it to you: …". A turn that gave no judgment (the provider
   refused it, or its last call left the case open) still hands the case
@@ -919,7 +923,9 @@ resources page, a period that recurs and no instant.
   call of `tool_schema` puts that tool's schema in the thread's tool list
   from the next round on, and the three attachment tools only while a row
   of the thread carries an attachment. A rare tool called before its
-  fetch is refused with the call that fetches it. The conversation
+  fetch is refused with the call that fetches it, unless the request
+  carries its schema, as a case wake's last call does with `answer` and
+  `hand_up`. The conversation
   is `chat_messages`, per project and human, each assistant row with its
   tool calls and their results; a turn's context is the system prompt
   with the thread's summary, the thread's last 200 messages, and the

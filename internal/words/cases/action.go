@@ -913,20 +913,28 @@ func DropHoldouts(args map[string]any) ([]int, bool) {
 	return out, err == nil && json.Unmarshal(b, &out) == nil
 }
 
+// HoldoutName names extra promise n as drop_promise's statement, refusals
+// and result do; its `holdouts` argument takes n.
+func HoldoutName(n int) string { return fmt.Sprintf("holdout %d", n) }
+
 // dropRefusal is why r drops none of the extra promises f's ask names, ""
 // when it names some and no other: each drop is for good, so an answer
-// names what it drops, and its refusal what the ask's other answers do.
+// names what it drops by number, and its refusal what the ask's other
+// answers do.
 func dropRefusal(f CaseFacts, r Resolution) string {
 	var on []string
 	for _, n := range f.Holdouts {
-		on = append(on, fmt.Sprintf("holdout %d", n))
+		on = append(on, HoldoutName(n))
 	}
 	named, ok := DropHoldouts(r.Args)
 	i := slices.IndexFunc(named, func(n int) bool { return !slices.Contains(f.Holdouts, n) })
 	switch {
-	case ok && i >= 0:
-		return fmt.Sprintf("this ask names no extra promise holdout %d: list in `holdouts` the numbers of those to drop among %s", named[i], textutil.AndList(on))
-	case ok && len(named) > 0:
+	case !ok:
+		return fmt.Sprintf("this answer's `holdouts` is no list of integers: list in it the numbers of those to drop among %s, such as [%d] for %s",
+			textutil.AndList(on), f.Holdouts[0], on[0])
+	case i >= 0:
+		return fmt.Sprintf("this ask names no extra promise %s: list in `holdouts` the numbers of those to drop among %s", HoldoutName(named[i]), textutil.AndList(on))
+	case len(named) > 0:
 		return ""
 	}
 	others := []string{"`" + ActContinue + "` keeps them, and the card goes on with your note"}
@@ -940,8 +948,7 @@ func dropRefusal(f CaseFacts, r Resolution) string {
 	case f.Planner:
 		others = append(others, "a replan is pending, so the plan is back at its planner already")
 	}
-	return fmt.Sprintf("`%s` drops for good the extra promises whose numbers `holdouts` lists, and this answer lists none: list those to drop among %s; %s",
-		ActDropPromise, textutil.AndList(on), strings.Join(others, "; "))
+	return fmt.Sprintf("this answer lists no extra promise in `holdouts`: list those to drop among %s; %s", textutil.AndList(on), strings.Join(others, "; "))
 }
 
 // argString is args' key as a string, "" for none.

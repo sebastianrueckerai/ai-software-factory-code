@@ -273,7 +273,7 @@ func (t *turn) def(tool chatTool) factoryd.OperatorTool {
 	if t.a.level == policy.AutonomyFullAuto {
 		params := d.Parameters.(map[string]any)
 		props := maps.Clone(params["properties"].(map[string]any))
-		props["reason"] = map[string]any{"type": "string", "enum": factoryd.HandUpReasons}
+		props["reason"] = map[string]any{"type": "string", "enum": factoryd.HandUpReasons, "description": factoryd.HandUpReasonMeanings()}
 		params["properties"] = props
 	}
 	if choices := t.heldPlanChoices(); len(choices) > 0 {
@@ -400,7 +400,8 @@ func (t *turn) rareOffered() []string {
 }
 
 // unfetched is true for a rare tool the human may use whose schema the
-// thread has not fetched; one they may not use meets its own refusal.
+// request does not carry (offered) and the thread has not fetched; one
+// they may not use meets its own refusal.
 func (t *turn) unfetched(name string) bool {
-	return !slices.Contains(t.stepTools(), name) && !slices.Contains(t.fetched, name) && slices.Contains(t.rareOffered(), name)
+	return !slices.Contains(t.tiers().Chat, name) && !slices.Contains(t.fetched, name) && slices.Contains(t.rareOffered(), name)
 }

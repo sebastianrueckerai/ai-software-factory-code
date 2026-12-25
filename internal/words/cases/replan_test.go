@@ -34,7 +34,7 @@ func TestAPlanThatFiledNoCardsRefusesTheReplanAndNamesItsSession(t *testing.T) {
 func TestADropThatNamesNoneOnAPlanAtItsPlannerSaysSo(t *testing.T) {
 	drop, _ := cases.ActionByName(cases.ActDropPromise)
 	f := cases.CaseFacts{Kind: casekinds.CaseMonitorFlag, Flag: "proof_cannot_pass", Holdouts: []int{15, 23, 26}, Planner: true, Plan: "t-plan", PlanIssue: 1, PlanStatus: "running"}
-	want := "`drop_promise` drops for good the extra promises whose numbers `holdouts` lists, and this answer lists none: list those to drop among holdout 15, holdout 23 and holdout 26; " +
+	want := "this answer lists no extra promise in `holdouts`: list those to drop among holdout 15, holdout 23 and holdout 26; " +
 		"`settle` keeps them all and ends the ask; a replan is pending, so the plan is back at its planner already"
 	if got := drop.Applies(f, cases.Resolution{Action: cases.ActDropPromise}); got != want {
 		t.Errorf("Applies = %q, want %q", got, want)

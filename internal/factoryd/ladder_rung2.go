@@ -23,7 +23,8 @@ import (
 
 // RungTwoStatement is what the factory agent's wake receives for case id:
 // the case's statement for rung 2, built by code, with each extra promise
-// the ask offers to drop by its number and facts, and a plan case's with
+// the ask offers to drop by its number and facts unless the case's
+// judgment account names them (monitor.JudgedFacts), and a plan case's with
 // what the round that wrote its revision cost, as rounds reads it (the
 // planning part's store, PlanRound).
 func (r *ladder) RungTwoStatement(ctx context.Context, id int64, rounds interface {
@@ -59,7 +60,7 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64, rounds interfac
 		}
 	}
 	text = r.statementOf(c, f, cardfaces.DigestText(r.Scrub, d, derr), steps, 2, choices)
-	if len(f.Holdouts) > 0 {
+	if judged, _ := c.Facts["judgment"].(string); len(f.Holdouts) > 0 && judged == "" {
 		plan := t.ID
 		if kernel.IsPlanCard(t) {
 			plan = t.Parent
@@ -218,16 +219,22 @@ func (r *ladder) handUpRefusal(ctx context.Context, t kernel.Task, c cases.Case,
 	case err != nil || len(a.says) == 0:
 		return "", err
 	case rec.Action != "" && slices.Contains(a.takes, rec.Action):
-		return fmt.Sprintf("`%s` is yours to take at full auto: end the case with `answer` and it", rec.Action), nil
+		return fmt.Sprintf("`%s` is yours to take at full auto: end the case with `answer` and that action", rec.Action), nil
 	case rec.Action != "" && slices.Contains(a.humans, rec.Action), slices.Contains(HandUpReasons, rec.Reason):
 		return "", nil
 	}
+	return fmt.Sprintf("At full auto this decision is yours: end the case with `answer` and one of %s, or name the hand-up's `reason`",
+		textutil.AndList(a.says)), nil
+}
+
+// HandUpReasonMeanings says when a hand-up names each of HandUpReasons:
+// the description of hand_up's `reason` at full auto.
+func HandUpReasonMeanings() string {
 	reasons := make([]string, len(HandUpReasons))
 	for i, k := range HandUpReasons {
 		reasons[i] = "`" + k + "` when " + handUpReasonWords[k]
 	}
-	return fmt.Sprintf("At full auto this decision is yours: end the case with `answer` and one of %s, or name the hand-up's `reason`: %s",
-		textutil.AndList(a.says), strings.Join(reasons, "; ")), nil
+	return strings.Join(reasons, "; ")
 }
 
 // caseAnswers are the answers that decide a case: says each as a refusal

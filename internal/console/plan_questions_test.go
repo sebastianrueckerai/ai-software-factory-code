@@ -215,7 +215,7 @@ func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
 		return res
 	}
 	mixed, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: `{"task_id":"t-p","action":"drop_promise","holdout":4,"text":"it cannot pass"}`})
-	if want := "Refused: `action` answers the card's ask and takes no `holdout`: `drop_promise` drops the ask's extra promises whose numbers `holdouts` lists. One extra promise is kept or dropped with `holdout`, the plan's `revision`, `decision` keep or drop and your reason as `text`, and no `action`."; mixed != want {
+	if want := "Refused: `action` answers the card's ask and takes no `holdout`: `drop_promise` takes `holdouts`. One extra promise is kept or dropped with `holdout`, the plan's `revision`, `decision` keep or drop and your reason as `text`, and no `action`."; mixed != want {
 		t.Errorf("an action with a holdout: %q, want %q", mixed, want)
 	}
 	trn.a.level = policy.AutonomyAutonomous
@@ -622,7 +622,9 @@ func TestAPlanRevisionsAnswersAreOneJudgmentOfItsWake(t *testing.T) {
 			props = f["parameters"].(map[string]any)["properties"].(map[string]any)
 		}
 	}
-	equal(t, "hand_up's reason", props["reason"], map[string]any{"type": "string", "enum": []any{"intent", "money", "credential"}})
+	equal(t, "hand_up's reason", props["reason"], map[string]any{"type": "string", "enum": []any{"intent", "money", "credential"},
+		"description": "`intent` when the human's words and the project's documents do not say what is wanted; " +
+			"`money` when it needs more money than the policy lets the factory grant; `credential` when it needs a secret or an access the factory lacks"})
 	equal(t, "hand_up's recommended", props["recommended"], map[string]any{"type": "object",
 		"description": "the plan answer the human is asked to take", "required": []any{"answer"},
 		"properties": map[string]any{"answer": map[string]any{"type": "string", "enum": []any{"Revision in the JSON body", "If-Match header", "A hash of the text"},

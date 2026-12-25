@@ -4163,8 +4163,6 @@ func (c *Console) criterionVerdict(ctx context.Context, a actor, q kernel.Approv
 			return "", refuse(http.StatusConflict, fmt.Sprintf("Criterion %s is met already. Reload the board.", cid))
 		case errors.Is(err, factoryd.ErrNotHuman):
 			return "", refuse(http.StatusConflict, fmt.Sprintf("Criterion %s is the gate's to judge.", cid))
-		case errors.Is(err, factoryd.ErrNotPerson):
-			return "", refuse(http.StatusConflict, err.Error())
 		case errors.Is(err, kernel.ErrNotFound):
 			return "", refuse(http.StatusNotFound, fmt.Sprintf("There is no plan %s.", plan))
 		case err != nil:
@@ -4207,8 +4205,6 @@ func (c *Console) confirmCriteria(ctx context.Context, a actor, q kernel.Approva
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Cannot confirm the delivered cards: %v.", err))
 	case errors.Is(err, factoryd.ErrNoEvidence):
 		return "", refuse(http.StatusBadRequest, fmt.Sprintf("Cannot confirm the delivered cards: %v. Type the line that shows main meets the promises, then confirm again.", err))
-	case errors.Is(err, factoryd.ErrNotPerson):
-		return "", refuse(http.StatusConflict, err.Error())
 	case errors.Is(err, kernel.ErrNotFound):
 		return "", refuse(http.StatusNotFound, fmt.Sprintf("There is no plan %s.", q.TaskID))
 	case err != nil:

@@ -1032,7 +1032,7 @@ func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (
 	verb := map[string]string{factoryd.DecisionKeep: "okay", factoryd.DecisionDrop: "drop"}[in.Decision]
 	switch {
 	case in.Action != "":
-		return "", refuseAgent(http.StatusBadRequest, fmt.Sprintf("`action` answers the card's ask and takes no `holdout`: `%s` drops the ask's extra promises whose numbers `holdouts` lists. One extra promise is kept or dropped with `holdout`, the plan's `revision`, `decision` %s or %s and your reason as `text`, and no `action`.",
+		return "", refuseAgent(http.StatusBadRequest, fmt.Sprintf("`action` answers the card's ask and takes no `holdout`: `%s` takes `holdouts`. One extra promise is kept or dropped with `holdout`, the plan's `revision`, `decision` %s or %s and your reason as `text`, and no `action`.",
 			cases.ActDropPromise, factoryd.DecisionKeep, factoryd.DecisionDrop))
 	case in.Revision == 0:
 		return "", refuseAgent(http.StatusBadRequest, "An extra promise is kept or dropped with its plan's `revision`, which the statement of the plan's confirmation names.")
