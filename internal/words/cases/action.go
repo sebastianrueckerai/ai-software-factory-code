@@ -156,6 +156,9 @@ type Action struct {
 	// by rung.
 	Applies func(f CaseFacts, r Resolution) string
 	InRun   bool // the run carries it out on case_resolved; false: Act runs it
+	// Final: its effect cannot be undone. The chat's result says so, and
+	// the project agent's answer with it runs on its call with confirm.
+	Final bool
 }
 
 // OfferRefusal is why a is not on offer to rung on f, "" when it is: the
@@ -362,6 +365,12 @@ func ActionByName(name string) (Action, bool) {
 	return Actions[i], true
 }
 
+// FinalAction says the action named name cannot be undone (Action.Final).
+func FinalAction(name string) bool {
+	a, ok := ActionByName(name)
+	return ok && a.Final
+}
+
 // Actions is the action table, in the order Offered lists it. init sets
 // it: a row's refusal at a stop lists the stop's answers, which it
 // weighs on the table.
@@ -512,7 +521,7 @@ func init() {
 			}
 			return RetryRefusal(f.Dependencies[i])
 		}},
-		{Name: ActReplan, Rungs: rungs(0, 1, 2, 3), Applies: func(f CaseFacts, r Resolution) string {
+		{Name: ActReplan, Rungs: rungs(0, 1, 2, 3), Final: true, Applies: func(f CaseFacts, r Resolution) string {
 			if f.Report {
 				return reportRuns
 			}
@@ -537,7 +546,7 @@ func init() {
 			}
 			return ""
 		}},
-		{Name: ActClose, Rungs: rungs(2, 3), Applies: applyAlways},
+		{Name: ActClose, Rungs: rungs(2, 3), Final: true, Applies: applyAlways},
 		{Name: ActMergeRevert, Rungs: rungs(3), InRun: true, Applies: rollRevertOnly(ActMergeRevert)},
 		{Name: ActKeepRoll, Rungs: rungs(3), InRun: true, Applies: rollRevertOnly(ActKeepRoll)},
 		{Name: ActApproveMerge, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
@@ -593,7 +602,7 @@ func init() {
 			}
 			return ""
 		}},
-		{Name: ActRestartPlan, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
+		{Name: ActRestartPlan, Rungs: rungs(2, 3), Final: true, Applies: func(f CaseFacts, r Resolution) string {
 			switch {
 			case f.Plan == "":
 				return "`restart_plan` ends a plan and files it anew, and this card is neither a plan nor a plan's card"
@@ -663,7 +672,7 @@ func init() {
 		}},
 		// withdraw is the factory's own: Act signals no run for it, so neither
 		// the chat's agent nor the human takes it
-		{Name: ActDropPromise, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
+		{Name: ActDropPromise, Rungs: rungs(2, 3), Final: true, Applies: func(f CaseFacts, r Resolution) string {
 			switch {
 			case len(f.Holdouts) > 0:
 				return dropRefusal(f, r)
@@ -675,7 +684,7 @@ func init() {
 		{Name: ActWithdraw, Rungs: rungs(0, 1), Applies: applyAlways},
 		// a note with no words is the human's "Not now": the press is the record
 		{Name: ActNote, Rungs: rungs(2, 3), Applies: applyAlways},
-		{Name: ActHandBack, Rungs: rungs(3), Applies: func(f CaseFacts, r Resolution) string {
+		{Name: ActHandBack, Rungs: rungs(3), Final: true, Applies: func(f CaseFacts, r Resolution) string {
 			switch {
 			case !ChoiceKind(f.Kind):
 				return "`hand_back` returns a human's work card to its planner, and this ask is no human card's: answer the ask"

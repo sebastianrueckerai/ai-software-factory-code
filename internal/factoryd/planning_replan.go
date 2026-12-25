@@ -875,25 +875,11 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 		return "", err
 	}
 	step = plans.ReplanStep{Origin: kernel.ReplanPerson, By: ask.By, Comment: ask.Comment, OffMain: ask.OffMain, Revision: revision}
-	var spared []kernel.Task
-	for _, k := range cards {
-		if k.PlanRevision <= 0 || !Stoppable(k) {
-			continue
-		}
-		// a person's ask names a card: their press stays free and stops
-		// it; every other card, and the card a rung below the human names,
-		// is stopped by a machine stop, which spares the plan's
-		// criteria-gate trigger
-		if ask.Card != k.ID || !gateresults.IsPerson(ask.By) {
-			may, err := r.replanStoppable(ctx, k, p, "")
-			if err != nil {
-				return "", err
-			}
-			if !may {
-				spared = append(spared, k)
-				continue
-			}
-		}
+	stops, spared, err := r.replanStops(ctx, p, cards, ask)
+	if err != nil {
+		return "", err
+	}
+	for _, k := range stops {
 		step.Stops = append(step.Stops, k.ID)
 	}
 	detail := map[string]any{"origin": step.Origin, "by": step.By, "comment": step.Comment, "stops": step.Stops, "revision": step.Revision}
@@ -930,10 +916,75 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	} else if note, err = r.completeReplan(ctx, p, step); err != nil {
 		return "", err
 	}
+	return note + aliveNote(spared), nil
+}
+
+// replanStops are the cards of cards, plan p's, that its replan at ask
+// stops, its started open cards, and those of them the plan's
+// criteria-gate trigger spares. A person's ask names a card: their press
+// stays free and stops it; every other card, and the card a rung below the
+// human names, is stopped by a machine stop, which spares the trigger.
+func (r *planning) replanStops(ctx context.Context, p kernel.Task, cards []kernel.Task, ask ReplanAsk) (stops, spared []kernel.Task, err error) {
+	for _, k := range cards {
+		if k.PlanRevision <= 0 || !Stoppable(k) {
+			continue
+		}
+		if ask.Card != k.ID || !gateresults.IsPerson(ask.By) {
+			may, err := r.replanStoppable(ctx, k, p, "")
+			if err != nil {
+				return nil, nil, err
+			}
+			if !may {
+				spared = append(spared, k)
+				continue
+			}
+		}
+		stops = append(stops, k)
+	}
+	return stops, spared, nil
+}
+
+// replanAhead is what Replan of card t at ask, an ask of no person, answers,
+// worked out before it acts: the replan of a plan or of a plan's card stops
+// the cards replanStops picks. "" for a direct card's, whose words its run
+// decides.
+func (r *planning) replanAhead(ctx context.Context, t kernel.Task, ask ReplanAsk) (string, error) {
+	planID := t.ID
+	switch {
+	case kernel.IsPlanCard(t):
+		planID, ask.Card = t.Parent, t.ID
+	case !gateresults.InPlan(t):
+		return "", nil
+	}
+	p, _, err := r.Task(ctx, planID)
+	if err != nil {
+		return "", err
+	}
+	cards, err := PlanWaits(ctx, r.store, p.ID)
+	if err != nil {
+		return "", err
+	}
+	stops, spared, err := r.replanStops(ctx, p, cards, ask)
+	if err != nil {
+		return "", err
+	}
+	branchless := 0
+	for _, k := range stops {
+		if k.Kind == "human" {
+			branchless++
+		}
+	}
+	return stopsNote(p, len(stops), branchless) + aliveNote(spared), nil
+}
+
+// aliveNote says of each card of spared that its replan leaves it alive
+// for its merge press.
+func aliveNote(spared []kernel.Task) string {
+	var note string
 	for _, k := range spared {
 		note += fmt.Sprintf(" %s, so it is left alive for its merge press.", gateTriggerNote(k))
 	}
-	return note, nil
+	return note
 }
 
 // onMain are the merged cards of cards still on main; a key's successor
@@ -1095,10 +1146,7 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 	if !acted {
 		return "", beingReplanned(p, step)
 	}
-	note := stopsNote(p, len(step.Stops)-len(spared), branchless)
-	for _, k := range spared {
-		note += fmt.Sprintf(" %s, so it is left alive for its merge press.", gateTriggerNote(k))
-	}
+	note := stopsNote(p, len(step.Stops)-len(spared), branchless) + aliveNote(spared)
 	for _, k := range named {
 		note += fmt.Sprintf(" Card #%d stopped at the person's ask though %s: a person's press stays free, and the plan's revision %d files the change its replan names.",
 			k.IssueNumber, gateTriggerNote(k), step.Revision)

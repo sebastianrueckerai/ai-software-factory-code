@@ -718,9 +718,11 @@ func TestTheReadOfATellHoldsOnlyItsReadsAndReadReply(t *testing.T) {
 // text, leaves the case open, so its last call follows, and replies are
 // the replies after it, each made of the case's id. The hand-up refuses
 // the first refuse recommendations it is given and records the rest; an
-// answer resolves the case. It answers the case, the model's calls and
-// the hand-ups, each "<case> <unjudged> <found>".
-func lastCallWake(t *testing.T, refuse int, replies ...func(id int64) string) (cases.Case, []map[string]any, []string) {
+// answer resolves the case, but for one of an action that cannot be undone
+// without confirm, which Act holds. It answers the case, the model's calls,
+// the hand-ups, each "<case> <unjudged> <found>", and the thread's tool
+// results.
+func lastCallWake(t *testing.T, refuse int, replies ...func(id int64) string) (cases.Case, []map[string]any, []string, []string) {
 	t.Helper()
 	rigStores.Delete(t.Name())
 	r, chat, g := newChatRig(t)
@@ -745,6 +747,9 @@ func lastCallWake(t *testing.T, refuse int, replies ...func(id int64) string) (c
 	}
 	act := r.c.cfg.Act
 	r.c.cfg.Act = func(ctx context.Context, in factoryd.ActInput) (factoryd.ActResult, error) {
+		if in.Rung == 2 && !in.Confirm && cases.FinalAction(in.Res.Action) {
+			return factoryd.ActResult{Held: true, Text: heldAnswer}, nil
+		}
 		out, err := act(ctx, in)
 		if err == nil {
 			_, err = r.pg.DB().ExecContext(ctx, `UPDATE cases SET status = $2 WHERE id = $1`, in.CaseID, cases.CaseResolved)
@@ -766,7 +771,28 @@ func lastCallWake(t *testing.T, refuse int, replies ...func(id int64) string) (c
 	if err != nil {
 		t.Fatal(err)
 	}
-	return k, g.calls(), handed
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []string
+	for _, m := range rows {
+		for _, tc := range m.ToolCalls {
+			results = append(results, tc.Result)
+		}
+	}
+	return k, g.calls(), handed, results
+}
+
+// heldAnswer is lastCallWake's result of an answer Act holds.
+const heldAnswer = "Nothing is done yet. It cannot be undone. To do it, send this `answer` again with `confirm: true`."
+
+// closeCall is a last call's answer that closes the card on case id, with
+// confirm or without it.
+func closeCall(n int, confirm bool) func(int64) string {
+	return func(id int64) string {
+		return call(n, "answer", fmt.Sprintf(`{"task_id":"t-m","case_id":%d,"action":"close","confirm":%v}`, id, confirm))
+	}
 }
 
 // handUpCall and answerCall are a last call's two ends on case id.
@@ -789,11 +815,11 @@ func answerCall(n int) func(int64) string {
 // answer on a thread that fetched neither, and the call that ends the
 // case is the turn's last.
 func TestALastCallRunsTheToolsItsRequestCarries(t *testing.T) {
-	k, calls, handed := lastCallWake(t, 0, handUpCall(1))
+	k, calls, handed, _ := lastCallWake(t, 0, handUpCall(1))
 	if len(calls) != 2 || k.OwnerRung != 3 || len(handed) != 1 || !strings.HasPrefix(handed[0], fmt.Sprintf("%d false The diff matches the card.", k.ID)) {
 		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 2 calls and the agent's hand-up", len(calls), k, handed)
 	}
-	k, calls, handed = lastCallWake(t, 0, answerCall(1))
+	k, calls, handed, _ = lastCallWake(t, 0, answerCall(1))
 	if len(calls) != 2 || k.Status != cases.CaseResolved || len(handed) != 0 {
 		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 2 calls and the case resolved", len(calls), k, handed)
 	}
@@ -805,7 +831,7 @@ func TestALastCallRunsTheToolsItsRequestCarries(t *testing.T) {
 // with no third call.
 func TestARefusedLastCallGetsOneMoreThatReadsTheRefusal(t *testing.T) {
 	const refusal = "Refused: `approve_merge` is yours to take at full auto: end the case with `answer` and that action."
-	k, calls, handed := lastCallWake(t, 1, handUpCall(1), answerCall(2))
+	k, calls, handed, _ := lastCallWake(t, 1, handUpCall(1), answerCall(2))
 	if len(calls) != 3 || k.Status != cases.CaseResolved || len(handed) != 0 {
 		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 3 calls and the case resolved", len(calls), k, handed)
 	}
@@ -814,10 +840,36 @@ func TestARefusedLastCallGetsOneMoreThatReadsTheRefusal(t *testing.T) {
 	if len(msgs) != 4 || msgs[1]["content"] != lastCallContent(t, calls[1]) || msgs[2]["role"] != "assistant" || msgs[3]["role"] != "tool" || msgs[3]["content"] != refusal {
 		t.Fatalf("the repeat's messages = %v; want the last call's two, its hand_up and the refusal", msgs)
 	}
-	k, calls, handed = lastCallWake(t, 2, handUpCall(1), handUpCall(2), answerCall(3))
+	k, calls, handed, _ = lastCallWake(t, 2, handUpCall(1), handUpCall(2), answerCall(3))
 	want := fmt.Sprintf("%d true The factory agent did not answer: the turn ended in text with the case still open, and its last call ended no case, "+
 		"nor did the one call after its refusal.", k.ID)
 	if len(calls) != 3 || k.OwnerRung != 3 || !slices.Equal(handed, []string{want}) {
 		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 3 calls and %q", len(calls), k, handed, want)
+	}
+}
+
+// A last call's answer that cannot be undone, without confirm, acts on
+// nothing: its result is Act's alone, with no word of an undo, and the one
+// more last call reads it; that call's answer with confirm ends the case
+// inside the turn, its result saying that it cannot be undone. An answer
+// that can be undone ends the case on its first call, its result with no
+// such word, confirm or not.
+func TestALastCallsUnconfirmedFinalAnswerEndsTheCaseInItsRepeat(t *testing.T) {
+	k, calls, handed, results := lastCallWake(t, 0, closeCall(1, false), closeCall(2, true))
+	if len(calls) != 3 || k.Status != cases.CaseResolved || len(handed) != 0 {
+		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 3 calls and the case resolved", len(calls), k, handed)
+	}
+	if msgs := messages(t, calls[2]); len(msgs) != 4 || msgs[3]["role"] != "tool" || msgs[3]["content"] != heldAnswer {
+		t.Fatalf("the repeat's messages = %v; want the last call's two, its answer and %q", msgs, heldAnswer)
+	}
+	equal(t, "the results", results, []string{heldAnswer, fmt.Sprintf("Case %d took close. It cannot be undone.", k.ID)})
+	for _, confirm := range []bool{false, true} {
+		k, calls, _, results = lastCallWake(t, 0, func(id int64) string {
+			return call(1, "answer", fmt.Sprintf(`{"task_id":"t-m","case_id":%d,"action":"resume","confirm":%v}`, id, confirm))
+		})
+		if len(calls) != 2 || k.Status != cases.CaseResolved {
+			t.Fatalf("confirm %v: %d calls, the case %+v; want 2 calls and the case resolved", confirm, len(calls), k)
+		}
+		equal(t, fmt.Sprintf("confirm %v: the results", confirm), results, []string{fmt.Sprintf("Case %d took resume.", k.ID)})
 	}
 }

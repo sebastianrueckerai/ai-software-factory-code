@@ -389,7 +389,23 @@ resources page, a period that recurs and no instant.
   and `money`); on a human card's case, `text` that is a choice's label
   or value, with no `action` or `continue`, takes that choice. The tool gives a card no room: `give_room` does. Every answer meets the same gates first: a running card's
   words steer its session, and an action on a card no answer fits is
-  refused.
+  refused. The action table marks the actions whose effect cannot be
+  undone (`cases.Action.Final`: `replan`, `restart_plan`, `close`,
+  `drop_promise` and `hand_back`). The chat's result of an answer that
+  names an action ends with "It cannot be undone." for these alone; an
+  answer that names none, as a plan's, ends with it as every write with
+  no undo does. The project agent's own answer (rung 2) of such an action
+  runs only on its call with `confirm: true`. Without it Act checks it as
+  any answer, runs nothing and leaves the case open, and the result says
+  so: "Nothing is done yet. Answering <the case> with <the answer> does
+  this: <its effect> It cannot be undone. To do it, send this `answer`
+  again with `confirm: true`. If you meant another outcome, the case's
+  other answers are <the others>." The effect is the act's own result
+  where code knows it before acting: a replan of a plan or of a plan's
+  card names the plan and the cards it stops, a drop the extra promises
+  it takes off and those that stay; for any other it is the answer's
+  effect line. `confirm` on an answer that can be undone changes
+  nothing, and a human's press never waits for it.
 - Approval cards in Needs you, from `approval_requests`. Each opens
   with its brief, one factoryd call (purpose `brief`) a moment after the
   request files. The project's judgment budget pays for the brief, not the card, so a
@@ -500,7 +516,9 @@ resources page, a period that recurs and no instant.
   by its own timeout while it streamed, every later call of the turn asks
   `reasoning_effort` low. A last call whose tool calls leave the case
   open, such as a refused `hand_up`, gets one more last call with the
-  same tools that reads those calls and their results, and no third. A
+  same tools that reads those calls and their results, and no third, as
+  after an answer held for its `confirm`, so its call with `confirm` still
+  ends the case in the turn. A
   case that call leaves open, cut, failed or ended by
   no call, goes to the human at once, its card reading "The factory agent
   did not answer:" with why the turn ended and how its last call went;

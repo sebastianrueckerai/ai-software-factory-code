@@ -340,8 +340,10 @@ func humanDrop(f cases.CaseFacts) (cases.Resolution, error) {
 // extra promises it takes off the plan, which its statement's account
 // names once each: an answer that names none, a number the ask does not
 // hold, or no list of integers, is refused with the ask's numbers and
-// drops nothing; one that names holdout 2 drops it alone, and the result
-// says that holdout 1 and holdout 3 stay.
+// drops nothing; one that names holdout 2 drops nothing until its call
+// with confirm, and first says in the drop's own words what it takes off;
+// then it drops holdout 2 alone, and the result says that holdout 1 and
+// holdout 3 stay.
 func TestTheAgentsDropNamesTheExtraPromisesItTakesOff(t *testing.T) {
 	pin, log, door := holdout(1, "no_go_pin", "No Go file holds a Go version"), holdout(2, "key_log", "Every key turn lands in the log"), holdout(3, "door_key", "A door opens for its key")
 	pin.Result, log.Result, door.Result = "failed", "failed", "failed"
@@ -370,12 +372,13 @@ func TestTheAgentsDropNamesTheExtraPromisesItTakesOff(t *testing.T) {
 	if strings.Contains(statement, "The ask's extra promises") {
 		t.Errorf("the statement lists the extra promises beside its account:\n%s", statement)
 	}
+	confirm := false
 	drop := func(args string) (factoryd.ActResult, error) {
 		var res cases.Resolution
 		if err := json.Unmarshal([]byte(`{"action":"drop_promise","args":`+args+`}`), &res); err != nil {
 			t.Fatal(err)
 		}
-		return r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Res: res})
+		return r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Confirm: confirm, Res: res})
 	}
 	states := func() []string {
 		rows, err := r.pg.PlanProofs(ctx, r.plan())
@@ -403,6 +406,16 @@ func TestTheAgentsDropNamesTheExtraPromisesItTakesOff(t *testing.T) {
 		t.Fatalf("after the refusals the rows are %q, want %q", got, want)
 	}
 	res, err := drop(`{"holdouts":[2]}`)
+	held := fmt.Sprintf(" does this: Takes 1 extra promise off plan #%d: holdout 2 \"Every key turn lands in the log\". No test of it runs at the gate. "+
+		"The ask ends, and holdout 1 and holdout 3 stay on the plan: the gate still runs their tests. It cannot be undone.", r.planTask(t).IssueNumber)
+	if err != nil || !res.Held || !strings.Contains(res.Text, held) {
+		t.Fatalf("the unconfirmed drop of holdout 2 = %+v, %v; want it held with %q", res, err, held)
+	}
+	if got, want := states(), []string{"no_go_pin stored", "key_log stored", "door_key stored"}; !slices.Equal(got, want) {
+		t.Fatalf("after the unconfirmed drop the rows are %q, want %q", got, want)
+	}
+	confirm = true
+	res, err = drop(`{"holdouts":[2]}`)
 	want := fmt.Sprintf("Took 1 extra promise off plan #%d: holdout 2 \"Every key turn lands in the log\". No test of it runs at the gate. "+
 		"The ask ends, and holdout 1 and holdout 3 stay on the plan: the gate still runs their tests.", r.planTask(t).IssueNumber)
 	if args, _ := json.Marshal(res.Did); err != nil || len(res.Did) != 1 || res.Did[0].Result != want || !strings.Contains(string(args), `"args":{"holdouts":[2]}`) {

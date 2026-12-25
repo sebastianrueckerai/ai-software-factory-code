@@ -1,6 +1,7 @@
 package ladder_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -134,4 +135,102 @@ func TestAHandUpOfAPlanQuestionAtFullAuto(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The project agent's answer of an action that cannot be undone runs on
+// its call with confirm: the first acts on nothing, leaves the case open
+// at rung 2 and says what it does, that it cannot be undone, how to do it
+// and the case's other answers; the call with confirm closes the card. An
+// answer that can be undone acts on its first call, and confirm on one is
+// ignored. A human's close acts on its first press.
+func TestAnAnswerThatCannotBeUndoneRunsOnItsConfirmedCall(t *testing.T) {
+	agent := func(action string, confirm bool, args map[string]any) factoryd.ActInput {
+		return factoryd.ActInput{TaskID: "t-run", By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Confirm: confirm,
+			Res: cases.Resolution{Action: action, Args: args, Note: "The objective wins."}}
+	}
+	w, c := checkinAtRungTwo(t, policy.AutonomyFullAuto, sessionfacts.CheckGoalConflict)
+	card := w.taskNow("t-run")
+	in := agent(cases.ActClose, false, nil)
+	in.CaseID = c.ID
+	held := w.act(in)
+	want := fmt.Sprintf("Nothing is done yet. Answering the check-in with a human on #%d (`case_id %d`) with “End the card” does this: "+
+		"Ends the card and closes its issue. Nothing more runs. It cannot be undone. To do it, send this `answer` again with `confirm: true`. "+
+		"If you meant another outcome, the case's other answers are ", card.IssueNumber, c.ID)
+	if !held.Held || !strings.HasPrefix(held.Text, want) || !strings.Contains(held.Text, "`note`") || strings.Contains(held.Text[len(want):], "`close`") {
+		t.Fatalf("the unconfirmed close = %+v, want it held with %q…, `note` among the other answers and `close` not", held, want)
+	}
+	issue := func() string { return w.fj.Issue(demoRepo, card.IssueNumber).State }
+	if k := w.caseByID(c.ID); k.Status != cases.CaseOpen || k.OwnerRung != 2 || issue() != "open" {
+		t.Fatalf("after the unconfirmed close the case is %s at rung %d and the issue %s, want the case open at rung 2 and the issue open", k.Status, k.OwnerRung, issue())
+	}
+	in.Confirm = true
+	closed := fmt.Sprintf("Closed #%d.", card.IssueNumber)
+	if out := w.act(in); out.Held || len(out.Did) != 1 || out.Did[0].Result != closed || w.caseByID(c.ID).Status != cases.CaseResolved || issue() != "closed" {
+		t.Fatalf("the confirmed close = %+v, the case %s, the issue %s; want %q, the case resolved and the issue closed", out, w.caseByID(c.ID).Status, issue(), closed)
+	}
+
+	w, c = checkinAtRungTwo(t, policy.AutonomyFullAuto, sessionfacts.CheckGoalConflict)
+	in = agent(cases.ActNote, true, nil)
+	in.CaseID = c.ID
+	if out := w.act(in); out.Held || out.Text != fmt.Sprintf("The note is on the check-in with a human on #%d (`case_id %d`), which stays open.", w.taskNow("t-run").IssueNumber, c.ID) {
+		t.Fatalf("the note with confirm = %+v, want it noted as without", out)
+	}
+	in = agent(cases.ActExtend, false, map[string]any{"sessions": 1})
+	in.CaseID = c.ID
+	if out := w.act(in); out.Held || out.Drawn.Sessions != 1 {
+		t.Fatalf("the unconfirmed extend = %+v, want 1 session drawn", out)
+	}
+
+	w, c = checkinAtRungTwo(t, policy.AutonomyFullAuto, sessionfacts.CheckGoalConflict)
+	card = w.taskNow("t-run")
+	if out := w.act(factoryd.ActInput{TaskID: "t-run", CaseID: c.ID, By: "sebastian", Via: kernel.ViaConsole, Rung: 3, Res: cases.Resolution{Action: cases.ActClose}}); out.Held ||
+		w.caseByID(c.ID).Status != cases.CaseResolved || w.fj.Issue(demoRepo, card.IssueNumber).State != "closed" {
+		t.Fatalf("the human's close = %+v, want the case resolved and the issue closed", out)
+	}
+}
+
+// The project agent's unconfirmed replan of a plan's card says, in the
+// words of the replan's result, which plan goes back and that its two
+// started cards stop, and stops neither; the confirmed replan's result
+// says the same.
+func TestAnUnconfirmedReplanNamesThePlanAndTheCardsItStops(t *testing.T) {
+	w := newWorld(t)
+	atLevel(w, policy.AutonomyFullAuto)
+	plan := w.task("t-plan", "done", func(k *kernel.Task) { k.Track, k.IssueNumber = policy.TrackPlan, w.issueFor("t-plan") })
+	for _, k := range []struct{ id, status, key string }{{"t-a", "waiting-human", "a"}, {"t-b", "running", "b"}} {
+		w.task(k.id, k.status, func(t *kernel.Task) {
+			t.Source, t.Parent, t.PlanKey, t.PlanRevision, t.IssueNumber = kernel.SourcePlan, plan.ID, k.key, 1, w.issueFor(k.id)
+		})
+	}
+	c, _, err := w.pg.OpenCase(t.Context(), cases.Case{TaskID: "t-a", Repository: demoRepo, Kind: casekinds.CaseCheckinHuman, StateKey: "checkin-1",
+		Facts: map[string]any{"reason_kind": sessionfacts.CheckGoalConflict, "reason": "check-in: the card's objective and the plan's spec disagree"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.exec(`UPDATE cases SET owner_rung = 2 WHERE id = $1`, c.ID)
+	if _, err := w.pg.AppendCaseStep(t.Context(), cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress}); err != nil {
+		t.Fatal(err)
+	}
+	out := w.act(factoryd.ActInput{TaskID: "t-a", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Res: cases.Resolution{Action: cases.ActReplan}})
+	want := fmt.Sprintf(" does this: Plan #%d goes back to the planner: 2 cards stop, and their work stays on their branches. It cannot be undone.", plan.IssueNumber)
+	if !out.Held || !strings.Contains(out.Text, want) {
+		t.Fatalf("the unconfirmed replan = %+v, want it held with %q", out, want)
+	}
+	if a, b := w.taskNow("t-a"), w.taskNow("t-b"); a.Status != "waiting-human" || b.Status != "running" || w.caseByID(c.ID).Status != cases.CaseOpen {
+		t.Fatalf("after the unconfirmed replan the cards are %s and %s, the case %s; want them as they were and the case open", a.Status, b.Status, w.caseByID(c.ID).Status)
+	}
+	out = w.act(factoryd.ActInput{TaskID: "t-a", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Confirm: true, Res: cases.Resolution{Action: cases.ActReplan}})
+	if done := strings.TrimPrefix(strings.TrimSuffix(want, " It cannot be undone."), " does this: "); out.Held || !strings.HasSuffix(out.Text, "“Send back to the planner”. "+done) {
+		t.Fatalf("the confirmed replan = %+v, want its result to end with %q", out, done)
+	}
+}
+
+// taskNow is card id as the store holds it now.
+func (w *world) taskNow(id string) kernel.Task {
+	w.t.Helper()
+	k, _, err := w.pg.Task(w.t.Context(), id)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return k
 }

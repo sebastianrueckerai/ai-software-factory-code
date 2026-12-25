@@ -2007,7 +2007,9 @@ settles. What follows:
   `holdouts` is no list of integers with the form it takes. A drop of
   some ends the ask too: the result names each promise it took off by
   its `holdout <idx>` and claim, and the ones left, which stay on the
-  plan with their tests at the gate. Rung 2 takes it at full auto alone, and
+  plan with their tests at the gate. Rung 2's drop runs on its call with
+  `confirm: true` alone; the call before it drops nothing and says, in
+  those words, what it takes off. Rung 2 takes it at full auto alone, and
   hands the case up with `drop_promise` as its recommendation below
   that.
 - `unclear`: stored, and the proof goes on as before.

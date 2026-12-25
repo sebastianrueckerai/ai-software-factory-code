@@ -138,6 +138,9 @@ type toolInput struct {
 	// Refutations are an answer's word on a case that open review findings
 	// of its card are wrong, each with its evidence, which Act reads
 	Refutations []answers.Refutation `json:"refutations,omitempty"`
+	// Confirm runs the project agent's answer of an action that cannot be
+	// undone (cases.Action.Final), which without it runs nothing
+	Confirm bool `json:"confirm,omitempty"`
 	// Choice is the ask's bound choice, Args the bound tool call's
 	// arguments, as the ask tool binds them; for escalate, the choice it
 	// would pick.
@@ -972,8 +975,9 @@ func (t *turn) answer(in toolInput) (string, error) {
 }
 
 func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
+	a := t.a
+	a.confirm = in.Confirm
 	if in.CaseID != 0 {
-		a := t.a
 		a.refutations = in.Refutations
 		return t.c.doAnswerCase(ctx, a, in.TaskID, in.CaseID, in.Text, in.Action, in.Args)
 	}
@@ -1014,7 +1018,7 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 	case in.Question > 0 || in.Decision != "":
 		return "", wrongState(k, t.c.capFactsOf(ctx, k), "an open plan question")
 	case in.Action != "" || len(in.Args) > 0:
-		return t.c.doAnswerAs(ctx, t.a, in.TaskID, in.Text, in.Action, in.Args)
+		return t.c.doAnswerAs(ctx, a, in.TaskID, in.Text, in.Action, in.Args)
 	}
 	return t.c.doAnswer(ctx, t.a, in.TaskID, in.Text)
 }
@@ -2191,7 +2195,8 @@ func init() {
 			"case_id": map[string]any{"type": "integer", "minimum": 1,
 				"description": "a case's number, none for the card's own ask"},
 			"action": map[string]any{"type": "string", "enum": actionNames(),
-				"description": "typed action on the card's case, continue when none"},
+				"description": "the act this answer performs on the card's case, continue when none"},
+			"confirm": map[string]any{"type": "boolean", "description": "true on the second call of an answer that cannot be undone"},
 			"args": map[string]any{"type": "object", "description": "action's arguments, none for retry and replan",
 				"properties": map[string]any{
 					"model":      map[string]any{"type": "string", "enum": []string{"same", "stronger", "cheaper"}, "description": "handover's model"},
