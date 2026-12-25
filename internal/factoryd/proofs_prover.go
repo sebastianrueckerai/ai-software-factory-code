@@ -481,10 +481,11 @@ func (r *proofs) FileProofs(ctx context.Context, taskID string, proofs []FiledPr
 // Else each row keeps its test's result and output, the run counts, a
 // proofs_filed event with its number, and every filed row is stored
 // (storeProofs); once the plan owes nothing more the review model judges
-// the stored proofs. While a proof is still owed, one no session filed,
-// the run clears the prover's summary and answers Again, so the prover's
-// next session reads the store (proverBrief). A retry reads the results
-// the rows hold. A plan that ended runs nothing.
+// the stored proofs. While a proof is still owed, one no session filed or
+// one the judgment sent back, the run clears the prover's summary and
+// answers Again, so the prover's next session reads the store
+// (proverBrief). A retry reads the results the rows hold. A plan that
+// ended runs nothing.
 func (r *proofs) RunFiledProofs(ctx context.Context, taskID string, roomWaited bool) (activityio.FiledRun, error) {
 	if roomWaited {
 		ctx = context.WithValue(ctx, roomWaitedKey{}, true)
@@ -544,13 +545,16 @@ func (r *proofs) RunFiledProofs(ctx context.Context, taskID string, roomWaited b
 		r.timeline.RecordEvent(ctx, plan.ID, kernel.EventProofsFiled, detail)
 	}
 	owes, err := r.storeProofs(ctx, t, plan)
+	if err == nil && !owes {
+		owes, err = r.judgeProofs(ctx, plan)
+	}
 	if err != nil || owes {
 		if err == nil {
 			err = r.store.SetAgentSummary(ctx, t.ID, "")
 		}
 		return activityio.FiledRun{Again: owes}, err
 	}
-	return activityio.FiledRun{}, r.judgeProofs(ctx, plan)
+	return activityio.FiledRun{}, nil
 }
 
 // proofsOf are filed's rows, in due order, as the entries of a file_proofs
@@ -921,16 +925,18 @@ func ProofsFileHandler(r *Runner) http.HandlerFunc {
 // ProverGuide is the prover's brief: the spec, one line per proof the plan
 // owes on rows (proofsOwed: a criterion of kind judgement or human, or of
 // kind test that no card carries, and each kept extra promise, none
-// stored), and the foundation's contracts when the plan has a foundation
-// card. A judgement's prompt stays out: the model that judges the artifact
-// reads it, not the test's writer.
+// stored), the judgment's reason and recommendation for each test it sent
+// back (InRepair), and the foundation's contracts when the plan has a
+// foundation card. A judgement's prompt stays out: the model that judges
+// the artifact reads it, not the test's writer.
 func ProverGuide(p plans.Plan, rows []gateresults.PlanProof, foundation *plans.PlanCard) string {
 	var b strings.Builder
 	if spec := specBlock(p); spec != "" {
 		b.WriteString(spec + "\n\n")
 	}
 	b.WriteString("The criteria and extra promises to prove:\n")
-	for _, d := range proofsOwed(p, rows) {
+	owed := proofsOwed(p, rows)
+	for _, d := range owed {
 		if d.holdout > 0 {
 			h := rows[rowOf(rows, d)]
 			fmt.Fprintf(&b, "- %s (extra promise, kind test): %s Inputs: %s Expected: %s\n", d.id, textutil.Sentence(h.Claim), textutil.Sentence(h.Inputs), textutil.Sentence(h.Expected))
@@ -945,6 +951,17 @@ func ProverGuide(p plans.Plan, rows []gateresults.PlanProof, foundation *plans.P
 		case plans.CriterionHuman:
 			fmt.Fprintf(&b, "- %s (human): %s The artifact shows: %s Write it to $CHECK_ARTIFACTS/%s.<ext>.\n", c.ID, textutil.Sentence(c.Claim), textutil.Sentence(c.Evidence), c.ID)
 		}
+	}
+	var back strings.Builder
+	for _, d := range owed {
+		if i := rowOf(rows, d); i >= 0 && rows[i].InRepair() {
+			pp := rows[i]
+			fmt.Fprintf(&back, "- %s: %s Its test was at %s. The review model found: %s It recommends: %s\n", d.id, textutil.Sentence(pp.Claim), pp.Path,
+				textutil.Sentence(pp.JudgmentReason), textutil.Sentence(pp.Recommendation))
+		}
+	}
+	if back.Len() > 0 {
+		b.WriteString("\nThe review model judged these filed tests against the plan's cards and sent them back:\n" + back.String())
 	}
 	if foundation != nil {
 		fmt.Fprintf(&b, "\nThe foundation card %s is on main. Its brief named the contracts every card builds on; read them there:\n%s\n",
@@ -1061,7 +1078,8 @@ func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Tas
 // refused, runs here (judgeProofs), and it
 // opens the plan's prover for the proofs the plan still owes: the first
 // time once its foundation card is done, or at once for a plan without
-// one, and again after a replan that left a criterion without a proof,
+// one, again once that judgment sent a test back to an ended prover, and
+// again after a replan that left a criterion without a proof,
 // once for each revision (proverAgain), or once for each revision its
 // prover ended with proofs still owed and no case open (proverOwedSilent,
 // ranOwed). A plan the policy cannot serve,
@@ -1102,9 +1120,11 @@ func (r *proofs) proverPass(ctx context.Context) {
 			}
 		}
 		if slices.ContainsFunc(s.rows, unjudgedProof) && (s.stored >= s.wanted || !open || kernel.Final(prover.Status) && !again) {
-			if err := r.judgeProofs(ctx, plan); err != nil {
+			sent, err := r.judgeProofs(ctx, plan)
+			if err != nil {
 				log.Printf("prover pass: plan %s: the judgment of its proofs: %v", id, err)
 			}
+			again = again || sent && open && kernel.Final(prover.Status)
 		}
 		if open && !again {
 			continue // its prover runs, asks, or ended for good

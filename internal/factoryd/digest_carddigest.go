@@ -296,6 +296,13 @@ func eventSteps(scrub *redact.Scrubber, t kernel.Task, events []kernel.Event, of
 			s = proofsEventStep(s, e)
 		case kernel.EventProofsJudged:
 			s = cardfaces.JudgedStep(s, e)
+		case kernel.EventProofsSentBack:
+			sent, _ := e.Detail["proofs"].([]any)
+			var ids []string
+			for _, id := range sent {
+				ids = append(ids, fmt.Sprint(id))
+			}
+			s.Kind, s.Actor, s.Outcome = "judged", kernel.FactoryDecider, "sent back to the prover: "+textutil.AndList(ids)
 		case kernel.EventProofOpened:
 			s = cardfaces.OpenedStep(s, e)
 		case kernel.EventCriterionDecided:

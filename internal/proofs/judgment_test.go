@@ -241,7 +241,7 @@ func TestTheDropOfAnAskKeepsAnExtraPromiseAGateFoundMet(t *testing.T) {
 	preview, err := r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Hold: true,
 		Res: cases.Resolution{Action: cases.ActDropPromise, Args: map[string]any{"holdouts": []any{1.0, 2.0}}}})
 	ahead := fmt.Sprintf(" does this: It takes 1 extra promise off plan #%d: holdout 1 \"No Go file holds a Go version\". No test of it runs at the gate. "+
-		"A criteria gate found the extra promise \"Every key turn lands in the log\" met already, so the plan keeps it. It cannot be undone.", plan.IssueNumber)
+		"A criteria gate found holdout 2 \"Every key turn lands in the log\" met already, so the plan keeps it. It cannot be undone.", plan.IssueNumber)
 	if err != nil || !preview.Held || !strings.Contains(preview.Text, ahead) {
 		t.Fatalf("the preview = %+v, %v; want it held with %q", preview, err, ahead)
 	}
@@ -251,7 +251,7 @@ func TestTheDropOfAnAskKeepsAnExtraPromiseAGateFoundMet(t *testing.T) {
 	}
 	res, err := r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: "sebastian", Rung: 3, Res: press})
 	want := fmt.Sprintf("Took 1 extra promise off plan #%d: holdout 1 \"No Go file holds a Go version\". No test of it runs at the gate. "+
-		"A criteria gate found the extra promise \"Every key turn lands in the log\" met already, so the plan keeps it.", plan.IssueNumber)
+		"A criteria gate found holdout 2 \"Every key turn lands in the log\" met already, so the plan keeps it.", plan.IssueNumber)
 	if err != nil || len(res.Did) != 1 || res.Did[0].Result != want {
 		t.Fatalf("the drop = %+v, %v; want %q", res.Did, err, want)
 	}

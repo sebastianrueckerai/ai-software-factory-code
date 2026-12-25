@@ -344,8 +344,9 @@ the card's findings-repeated cases). A plain
    builder the criterion, the proof's code and the run's output: a test
    that does not build at the head, as one that calls code no card of the
    stage added, opens as a red one does. A stored proof opens without a
-   blind try when the proof judgment found its test broken
-   (`cannot_pass` with `broken_test`), or when its test passed at main
+   blind try when the proof judgment found its test broken again after
+   the prover filed it a second time (`cannot_pass` with `broken_test`),
+   or when its test passed at main
    and the judgment answered that it asserts nothing, or ended without
    an answer. Its finding says the test is what to fix first and carries
    the judgment's reason and recommendation, which the event's message
@@ -1863,9 +1864,9 @@ test runs blind on the stage's head: green meets its promise, and any
 other result opens it to the card's builder. Whether a test that passed
 at main proves its claim or asserts nothing, code cannot tell: the proof
 judgment reads each result with what it means. While the plan still
-owes a proof no session filed, the run starts the prover's next session
-in the same workflow: its guide opens with the store and lists those
-proofs alone. A run that ends with no filed test
+owes a proof no session filed, or one the proof judgment sent back
+(below), the run starts the prover's next session in the same workflow:
+its guide opens with the store and lists those proofs alone. A run that ends with no filed test
 waiting while the plan owes a proof it holds no stored row of (its last
 model step cut at its output limit, its time run out, its last message
 sent without a filing, or a retry of its activity with too little time
@@ -1953,7 +1954,8 @@ stages ahead stay out: every proof runs at the running stage's gate,
 whose head holds none of their work, so a test that needs it is
 `cannot_pass` with `outside_the_plan`. Its answer is typed for
 each proof: `can_pass`, `cannot_pass` with a `blocker`
-(`outside_the_plan`, `contradicts_the_plan` or `broken_test`), or
+(`outside_the_plan`, `contradicts_the_plan`, `broken_test` or
+`beyond_the_claim`), or
 `unclear`, each with a reason, and with a recommendation for
 `cannot_pass`. The row keeps it (`judgment`, `blocker`,
 `judgment_reason`, `recommendation`), and the event `proofs_judged` on
@@ -1962,9 +1964,27 @@ settles. What follows:
 
 - `can_pass`: the proof stands and gets its blind try at the gate.
 - `cannot_pass` with `broken_test`, for a test that fails whatever the
-  cards build: the row keeps the blocker, so the proof opens at the gate
-  without a blind try. The prover's session has ended, so no prover
-  corrects it.
+  cards build, or with `beyond_the_claim`, for a test that asserts what
+  its claim does not say: the fault is the test's, and the prover wrote
+  it, a criterion's as a hold-out's. The test goes back to the prover
+  once: its row turns okayed again with one repair counted
+  (`repairs`), keeping the path, the reason and the recommendation, and
+  the event `proofs_sent_back` on the plan names each such proof by its
+  id alone and the revision. Neither the planner nor the ladder hears of
+  it, and no monitor flag rises: `proofs_missing` counts such a proof as
+  the prover's. The run that judged starts the prover's next session; the
+  criteria pass runs an ended prover again for it (`prover_again`).
+  The guide lists the proof as owed and then states, for each test sent
+  back, its id, its claim, its test's path, "The review model found:
+  <reason>" and "It recommends: <recommendation>". The prover files the
+  test again, its run at main stores it, and the judgment judges it as
+  any newly stored proof, its `proofs_judged` entry carrying `repairs`.
+  Meanwhile every gate reads the proof as one the prover still owes:
+  the criteria gate waits as for a proof not stored yet, and the proofs
+  at main make no run of it. A test judged so again after its repair
+  does not go back: a broken test keeps its blocker, so the proof opens
+  at the gate without a blind try, and one beyond its claim is settled
+  as `contradicts_the_plan` is below.
 - `asserts`, for a test that passed at main and writes no artifact, and
   only for it, answered beside the judgment and required by the
   answer's check: `claim` when the test fails on code that breaks its
@@ -2010,7 +2030,8 @@ settles. What follows:
   back at its planner already while a replan is pending), and one whose
   `holdouts` is no list of integers with the form it takes. A drop of
   some ends the ask too: the result names each promise it took off by
-  its `holdout <idx>` and claim, and the ones left, which stay on the
+  its `holdout <idx>` and claim, each a criteria gate found met, which
+  the plan keeps, the same way, and the ones left, which stay on the
   plan with their tests at the gate. Rung 2's drop runs on its call with
   `confirm: true` after a held one; the held call drops nothing and says,
   in those words, what it takes off ("It takes …"). A drop that would
