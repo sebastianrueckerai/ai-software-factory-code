@@ -492,7 +492,11 @@ resources page, a period that recurs and no instant.
   each tool result the turn read (400 characters each, the first 24 KiB),
   not the turn's own context; it offers `answer` and `hand_up`
   alone, with `tool_choice` required, and any other call is refused with
-  the case it ends. Once a call of a turn is cut at its output limit, or
+  the case it ends. Each call of a case's wake, its last call too, asks
+  at most the output limit that fits a third of the turn at 36 tokens a
+  second after 19 s for its start (`factoryd.CallTokens`: 6516 tokens and
+  a timeout of 200 s at 10m), so the turn holds two whole calls and its
+  last; a human's turn asks 16384 in 7m54s. Once a call of a turn is cut at its output limit, or
   by its own timeout while it streamed, every later call of the turn asks
   `reasoning_effort` low. A case that call leaves open, cut, failed or ended by
   no call, goes to the human at once, its card reading "The factory agent

@@ -659,14 +659,31 @@ type cutChat struct {
 func (c *cutChat) Call(_ context.Context, _, _ string, in CheckinRequest) (CheckinResponse, error) {
 	c.reqs = append(c.reqs, in)
 	if len(c.reqs) == 1 {
-		return CheckinResponse{UsageEUR: 0.07, Cut: OperatorTokens, Thinking: 12000}, nil
+		return CheckinResponse{UsageEUR: 0.07, Cut: in.Tokens, Thinking: 12000}, nil
 	}
 	return CheckinResponse{ToolName: CheckinAnswerTool, ToolArgs: c.answer}, nil
 }
 
-// An evidence call that spends its output limit fails nothing: the next
-// call is the answer call, forced and told why, and the check-in keeps the
-// answer it gives, the cut call's cost in its record.
+// A call of a turn bounded to 10 minutes may take a third of it, 200 s,
+// so it asks (200 s - 19 s) × 36 = 6516 tokens; a turn with no bound
+// asks 16384 in 16384/36 + 19 = 474 s, and a turn of 1 minute, too short
+// for three calls, the least of 2048 in 2048/36 + 19 = 75 s.
+func TestACallOfABoundedTurnFitsAThirdOfIt(t *testing.T) {
+	for _, c := range []struct {
+		bound  time.Duration
+		tokens int
+		time   time.Duration
+	}{{10 * time.Minute, 6516, 200 * time.Second}, {0, 16384, 7*time.Minute + 54*time.Second}, {time.Minute, 2048, 75 * time.Second}} {
+		if tokens := CallTokens(c.bound); tokens != c.tokens || callTime(tokens) != c.time {
+			t.Errorf("a call in a turn of %s asks %d tokens in %s; want %d in %s", c.bound, tokens, callTime(tokens), c.tokens, c.time)
+		}
+	}
+}
+
+// An evidence call that spends its output limit, 6516 tokens in a check-in
+// of 10 minutes, fails nothing: the next call is the answer call, forced
+// and told why, and the check-in keeps the answer it gives, the cut call's
+// cost in its record.
 func TestACheckinCallCutAtItsOutputLimitAsksTheAnswerNext(t *testing.T) {
 	ask := &gateresults.CheckInAsk{Moment: sessionfacts.CheckInSession, ParentSession: "s1",
 		Trip: &sessionfacts.TripReport{Detector: sessionfacts.TripRepetition, Detail: "the detail"}}
@@ -679,7 +696,10 @@ func TestACheckinCallCutAtItsOutputLimitAsksTheAnswerNext(t *testing.T) {
 	if chat.reqs[0].Low || !chat.reqs[1].Low {
 		t.Fatalf("low thinking %t then %t; want the model's own depth, then low depth after the cut", chat.reqs[0].Low, chat.reqs[1].Low)
 	}
-	for _, line := range []string{"Your last call used its whole output limit of 16384 tokens before it called a tool. 12000 of them were thinking, which counts toward the limit.", "This is your last call: answer now through the answer tool."} {
+	if chat.reqs[0].Tokens != 6516 || chat.reqs[1].Tokens != 6516 {
+		t.Fatalf("the calls asked %d then %d tokens; want 6516 each", chat.reqs[0].Tokens, chat.reqs[1].Tokens)
+	}
+	for _, line := range []string{"Your last call used its whole output limit of 6516 tokens before it called a tool. 12000 of them were thinking, which counts toward the limit.", "This is your last call: answer now through the answer tool."} {
 		if !strings.Contains(chat.reqs[1].Input, line) {
 			t.Errorf("the answer call's input lacks %q", line)
 		}

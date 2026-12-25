@@ -445,11 +445,12 @@ func (m *SupervisorModel) call(ctx context.Context, taskID, alias, purpose strin
 }
 
 // CheckinGateway is the production checkinChat: the gateway's chat
-// completions under Purpose, checkin where it names none, streamed at
-// OperatorTokens as the project agent's, so a call its caller cuts stops
-// at the provider and is booked at what it spent. The answer's first tool
-// call is read beside its text, or of an answer cut at its limit the limit
-// alone. The cost is the one the gateway books, the stream's usage chunk.
+// completions under Purpose, checkin where it names none, streamed at the
+// request's Tokens as the project agent's calls are, so a call its caller
+// cuts stops at the provider and is booked at what it spent. The answer's
+// first tool call is read beside its text, or of an answer cut at its
+// limit the limit alone. The cost is the one the gateway books, the
+// stream's usage chunk.
 type CheckinGateway struct {
 	URL, Token, Purpose string
 	HTTP                *http.Client
@@ -460,7 +461,7 @@ func (g *CheckinGateway) Call(ctx context.Context, taskID, alias string, in Chec
 		"model":      alias,
 		"messages":   []map[string]string{{"role": "system", "content": in.System}, {"role": "user", "content": in.Input}},
 		"stream":     true,
-		"max_tokens": OperatorTokens,
+		"max_tokens": in.Tokens,
 	}
 	if len(in.Tools) > 0 {
 		body["tools"] = in.Tools
@@ -472,12 +473,12 @@ func (g *CheckinGateway) Call(ctx context.Context, taskID, alias string, in Chec
 		body["reasoning_effort"] = thinkingLow
 	}
 	m := OperatorModel{GatewayURL: g.URL, Token: g.Token, HTTP: g.HTTP}
-	out, err := m.callRaw(ctx, cmp.Or(g.Purpose, policy.PurposeCheckin), taskID, "", body, func(string) {}, nil)
+	out, err := m.callRaw(ctx, cmp.Or(g.Purpose, policy.PurposeCheckin), taskID, "", callTime(in.Tokens), body, func(string) {}, nil)
 	if err != nil {
 		return CheckinResponse{}, err
 	}
 	if out.Cut {
-		return CheckinResponse{UsageEUR: out.CostEUR, Cut: cmp.Or(out.Limit, OperatorTokens), Thinking: out.Thinking}, nil
+		return CheckinResponse{UsageEUR: out.CostEUR, Cut: cmp.Or(out.Limit, in.Tokens), Thinking: out.Thinking}, nil
 	}
 	resp := CheckinResponse{Text: out.Content, UsageEUR: out.CostEUR}
 	if len(out.ToolCalls) > 0 {

@@ -834,7 +834,7 @@ func converse(ctx context.Context, chat checkinChat, tools podTools, taskID, ali
 			told = true
 			conv += "\n\nThis is your last call: answer now through the answer tool."
 		}
-		req := CheckinRequest{System: c.System.Text(), Input: conv, Tools: slices.Concat(c.Evidence, []CheckinTool{c.Answer}), Low: low}
+		req := CheckinRequest{System: c.System.Text(), Input: conv, Tools: slices.Concat(c.Evidence, []CheckinTool{c.Answer}), Low: low, Tokens: CallTokens(c.TimeCap)}
 		callCtx, cancelCall := ctx, context.CancelFunc(func() {})
 		if last {
 			req.ToolChoice = ForcedToolChoice(c.Answer.Name)

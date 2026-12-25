@@ -38,11 +38,17 @@ type OperatorModel struct {
 // OperatorTimeout bounds one call, its stream included.
 var OperatorTimeout = worker.AnswerTime(OperatorTokens)
 
-// OperatorTokens is the answer's max_tokens of the project agent's calls
-// and of the check-in's, which the gateway may clamp further to the task's
-// headroom.
+// OperatorTokens is the max_tokens of the project agent's calls in a turn
+// with no time bound and the most of any (CallTokens), which the gateway
+// may clamp further to the task's headroom.
 const (
 	OperatorTokens = 16384
+	// turnCalls is how many calls at their limit a bounded turn holds:
+	// two whole calls and the call that ends it.
+	turnCalls = 3
+	// minCallTokens keeps a call usable in a turn too short for turnCalls:
+	// the mean call of a case turn wrote about 2100 tokens.
+	minCallTokens = 2048
 	// windowTimeout bounds the window ask alone: a metadata GET, not a
 	// model call, so it waits none of OperatorTimeout's room.
 	windowTimeout = 10 * time.Second
@@ -94,7 +100,8 @@ func (e *StatusError) Error() string {
 }
 
 // Stream is one call of alias on task taskID's account with messages and
-// tools, cut after OperatorTimeout: each piece of the answer's text goes
+// tools, of at most tokens output tokens (CallTokens) and cut after
+// callTime(tokens): each piece of the answer's text goes
 // to text as it arrives, each piece of its reasoning to think, and the
 // answer comes back with its tool calls in their index order. The
 // reasoning is never part of the answer. A gateway refusal is a
@@ -103,16 +110,33 @@ func (e *StatusError) Error() string {
 // The call names the chat thread it serves, which its audit row keeps.
 // low asks low thinking depth, as a call after one cut at its output
 // limit or its timeout does: big's thinking counts toward the limit.
-func (m *OperatorModel) Stream(ctx context.Context, taskID, alias, thread string, messages []OperatorMessage, tools []OperatorTool, low bool, text, think func(string)) (OperatorMessage, error) {
-	return m.call(ctx, policy.PurposeOperator, taskID, thread, operatorBody(alias, messages, tools, low), text, think)
+func (m *OperatorModel) Stream(ctx context.Context, taskID, alias, thread string, tokens int, messages []OperatorMessage, tools []OperatorTool, low bool, text, think func(string)) (OperatorMessage, error) {
+	return m.call(ctx, policy.PurposeOperator, taskID, thread, callTime(tokens), operatorBody(alias, tokens, messages, tools, low), text, think)
 }
 
 // StreamTool is Stream whose answer must call one of tools (tool_choice
 // required).
-func (m *OperatorModel) StreamTool(ctx context.Context, taskID, alias, thread string, messages []OperatorMessage, tools []OperatorTool, low bool, text, think func(string)) (OperatorMessage, error) {
-	body := operatorBody(alias, messages, tools, low)
+func (m *OperatorModel) StreamTool(ctx context.Context, taskID, alias, thread string, tokens int, messages []OperatorMessage, tools []OperatorTool, low bool, text, think func(string)) (OperatorMessage, error) {
+	body := operatorBody(alias, tokens, messages, tools, low)
 	body["tool_choice"] = "required"
-	return m.call(ctx, policy.PurposeOperator, taskID, thread, body, text, think)
+	return m.call(ctx, policy.PurposeOperator, taskID, thread, callTime(tokens), body, text, think)
+}
+
+// CallTokens is the max_tokens of a call in a turn bounded to bound, 0
+// for a turn with no bound: OperatorTokens, or less, so that a call at its
+// limit takes at most 1/turnCalls of the turn, and never under
+// minCallTokens.
+func CallTokens(bound time.Duration) int {
+	if bound <= 0 {
+		return OperatorTokens
+	}
+	return min(OperatorTokens, max(minCallTokens, worker.AnswerTokens(bound/turnCalls)))
+}
+
+// callTime is the timeout of a call of tokens output tokens, at most
+// OperatorTimeout.
+func callTime(tokens int) time.Duration {
+	return min(OperatorTimeout, worker.AnswerTime(tokens))
 }
 
 // CutByTimeout says err is a call its own timeout cut while the model
@@ -124,8 +148,8 @@ func CutByTimeout(err error) bool {
 
 // operatorBody is the body of a project agent's call: low sets
 // reasoning_effort low.
-func operatorBody(alias string, messages []OperatorMessage, tools []OperatorTool, low bool) map[string]any {
-	body := map[string]any{"model": alias, "messages": messages, "stream": true, "max_tokens": OperatorTokens}
+func operatorBody(alias string, tokens int, messages []OperatorMessage, tools []OperatorTool, low bool) map[string]any {
+	body := map[string]any{"model": alias, "messages": messages, "stream": true, "max_tokens": tokens}
 	if len(tools) > 0 {
 		body["tools"] = tools
 	}
@@ -223,7 +247,7 @@ const VisionAsk = "Describe this image."
 func (m *OperatorModel) Vision(ctx context.Context, taskID, alias, thread, ask string, image []byte, contentType string) (string, error) {
 	parts := []map[string]any{{"type": "text", "text": cmp.Or(ask, VisionAsk)},
 		{"type": "image_url", "image_url": map[string]any{"url": "data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(image)}}}
-	answer, err := m.call(ctx, policy.PurposeVision, taskID, thread, map[string]any{
+	answer, err := m.call(ctx, policy.PurposeVision, taskID, thread, OperatorTimeout, map[string]any{
 		"model": alias, "stream": true, "max_tokens": OperatorTokens,
 		"messages": []map[string]any{{"role": "user", "content": parts}}}, func(string) {}, nil)
 	return answer.Content, err
@@ -263,13 +287,13 @@ func (m *OperatorModel) stream(ctx context.Context, purpose string, maxTokens in
 	if len(tools) > 0 {
 		body["tools"] = tools
 	}
-	return m.call(ctx, purpose, taskID, thread, body, text, think)
+	return m.call(ctx, purpose, taskID, thread, OperatorTimeout, body, text, think)
 }
 
 // call posts body to the gateway's chat door under purpose on task
-// taskID's account and reads its one streamed answer.
-func (m *OperatorModel) call(ctx context.Context, purpose, taskID, thread string, body map[string]any, text, think func(string)) (OperatorMessage, error) {
-	answer, err := m.callRaw(ctx, purpose, taskID, thread, body, text, think)
+// taskID's account and reads its one streamed answer, cut after timeout.
+func (m *OperatorModel) call(ctx context.Context, purpose, taskID, thread string, timeout time.Duration, body map[string]any, text, think func(string)) (OperatorMessage, error) {
+	answer, err := m.callRaw(ctx, purpose, taskID, thread, timeout, body, text, think)
 	if sink, ok := ctx.Value(costSinkKey{}).(*CostSink); ok {
 		// the cost the gateway books: a missing, negative or non-finite one
 		// adds 0 (the gateway books the hold, which no response states)
@@ -311,26 +335,26 @@ func (s *CostSink) Total() float64 {
 	return s.eur
 }
 
-// callRaw is call without the cost sink. A call OperatorTimeout cuts after
+// callRaw is call without the cost sink. A call its timeout cuts after
 // its stream carried reasoning or words is an answerTimeout, the model
 // thinking past its time; one cut with nothing streamed is a provider that
 // does not answer. Its usage, which would count the tokens, comes only at
 // the stream's end, so what streamed is the measure.
-func (m *OperatorModel) callRaw(parent context.Context, purpose, taskID, thread string, body map[string]any, text, think func(string)) (_ OperatorMessage, err error) {
+func (m *OperatorModel) callRaw(parent context.Context, purpose, taskID, thread string, timeout time.Duration, body map[string]any, text, think func(string)) (_ OperatorMessage, err error) {
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return OperatorMessage{}, err
 	}
-	ctx, cancel := context.WithTimeout(parent, OperatorTimeout)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	streamed := false
 	defer func() {
 		switch {
 		case err == nil || parent.Err() != nil || ctx.Err() != context.DeadlineExceeded:
 		case streamed:
-			err = answerTimeout(OperatorTimeout)
+			err = answerTimeout(timeout)
 		default:
-			err = fmt.Errorf("the model sent nothing within %s: %w", textutil.DurationText(OperatorTimeout), err)
+			err = fmt.Errorf("the model sent nothing within %s: %w", textutil.DurationText(timeout), err)
 		}
 	}()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.GatewayURL+"/v1/chat/completions", bytes.NewReader(payload)) // #nosec G704 -- the host is the configured GatewayURL; a caller's words ride only the body

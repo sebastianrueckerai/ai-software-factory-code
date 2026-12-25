@@ -109,6 +109,9 @@ type chatGateway struct {
 	// lenient makes a lab of the gateway: a call off the script answers 500
 	// "unscripted chat turn" and no check fails the test
 	lenient bool
+	// caseTurn is the rig's limits.case_turn_time, which bounds a case
+	// wake's calls below a human turn's 16384 tokens
+	caseTurn *time.Duration
 	// compacts are the compaction calls' requests and summaries the
 	// answers they get in order, "summary n" when none is scripted
 	compacts  []map[string]any
@@ -257,7 +260,7 @@ func (g *chatGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.requests = append(g.requests, body)
 	if (r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer gw-token" ||
 		r.Header.Get(gateway.HeaderFactoryPurpose) != policy.PurposeOperator || r.Header.Get(gateway.HeaderFactoryTask) != task ||
-		body["model"] != cmp.Or(g.alias, policy.Big) || body["stream"] != true || body["max_tokens"] != float64(16384)) && !g.lenient {
+		body["model"] != cmp.Or(g.alias, policy.Big) || body["stream"] != true || !g.operatorTokens(body["max_tokens"])) && !g.lenient {
 		g.t.Errorf("model call %s, purpose %q, task %q, body %v: want operator's on %s, alias %s, streamed",
 			r.URL.Path, r.Header.Get(gateway.HeaderFactoryPurpose), r.Header.Get(gateway.HeaderFactoryTask), body, task, cmp.Or(g.alias, policy.Big))
 	}
@@ -424,10 +427,17 @@ func callFrom(index, first int, nameArgs ...string) string {
 // three cards of the code project (sf/code): #5 t-m queued, #11
 // t-r running its session with pull request #9, #13 t-e waiting on an
 // answer.
+// operatorTokens says tokens is a project agent call's max_tokens: a
+// human turn's, or a case wake's under the rig's case turn.
+func (g *chatGateway) operatorTokens(tokens any) bool {
+	return tokens == float64(factoryd.OperatorTokens) ||
+		g.caseTurn != nil && tokens == float64(factoryd.CallTokens(policy.Limits{CaseTurnTime: *g.caseTurn}.CaseTurnTimeCap()))
+}
+
 func newChatRig(t *testing.T) (*rig, *messenger.Store, *chatGateway) {
 	r := newRig(t)
 	chat := r.pg
-	g := &chatGateway{t: t}
+	g := &chatGateway{t: t, caseTurn: &r.ledger.caseTurn}
 	srv := httptest.NewServer(g)
 	t.Cleanup(srv.Close)
 	r.c.cfg.Operator = &factoryd.OperatorModel{GatewayURL: srv.URL, Token: "gw-token"}
@@ -887,6 +897,7 @@ func TestAChatCallCutByItsTimeoutIsTriedAgainAtLowDepth(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "the calls' thinking depth", []any{g.requests[0]["reasoning_effort"], g.requests[1]["reasoning_effort"]}, []any{nil, "low"})
+	equal(t, "the human turn's output limits", []any{g.requests[0]["max_tokens"], g.requests[1]["max_tokens"]}, []any{16384.0, 16384.0})
 }
 
 // A turn the model refuses for good puts the messages it landed back to queued,

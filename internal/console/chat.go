@@ -1396,6 +1396,11 @@ func (t *turn) run(id, notice string) {
 		}
 	}
 	forced, refused := 0, 0
+	var bound time.Duration
+	if t.a.caseWake() {
+		bound = t.caseTime
+	}
+	tokens := factoryd.CallTokens(bound)
 	for {
 		if sctx.Err() != nil {
 			t.stopEnd("")
@@ -1423,9 +1428,9 @@ func (t *turn) run(id, notice string) {
 		for tries := 1; ; tries++ {
 			out = &unstamper{send: func(s string) { t.send("text", map[string]string{"text": s}) }}
 			if t.ending {
-				answer, err = t.c.cfg.Operator.StreamTool(sctx, id, t.model(), t.threadRef(), msgs, defs, t.low, out.write, think)
+				answer, err = t.c.cfg.Operator.StreamTool(sctx, id, t.model(), t.threadRef(), tokens, msgs, defs, t.low, out.write, think)
 			} else {
-				answer, err = t.c.cfg.Operator.Stream(sctx, id, t.model(), t.threadRef(), msgs, defs, t.low, out.write, think)
+				answer, err = t.c.cfg.Operator.Stream(sctx, id, t.model(), t.threadRef(), tokens, msgs, defs, t.low, out.write, think)
 			}
 			// a call cut at its limit or its own timeout thought it away:
 			// the turn's later calls think at low depth
@@ -1497,7 +1502,7 @@ func (t *turn) run(id, notice string) {
 		out.flush()
 		answer.Content = unstamp(answer.Content)
 		if answer.Cut && strings.TrimSpace(answer.Content) == "" && len(answer.ToolCalls) == 0 {
-			limit := cmp.Or(answer.Limit, factoryd.OperatorTokens)
+			limit := cmp.Or(answer.Limit, tokens)
 			if t.ending {
 				t.endLast(fmt.Sprintf("was cut at its output limit of %d tokens", limit))
 				return
@@ -1509,7 +1514,7 @@ func (t *turn) run(id, notice string) {
 			}
 			// the model spent its output on reasoning: say so instead of an
 			// empty row
-			cut := fmt.Sprintf("The answer stopped at the model's output limit of %d tokens before it wrote anything; send a message to try again.", factoryd.OperatorTokens)
+			cut := fmt.Sprintf("The answer stopped at the model's output limit of %d tokens before it wrote anything; send a message to try again.", limit)
 			if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Content: cut}); ok {
 				t.send("text", map[string]string{"text": cut})
 				t.send("done", struct{}{})
