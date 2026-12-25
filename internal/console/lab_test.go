@@ -806,6 +806,13 @@ func TestLabScenesSeed(t *testing.T) {
 					t.Errorf("the chat's budget card offers no %s:\n%s", want, body)
 				}
 			}
+			if name == "human" {
+				ck, _ := r.loggedIn(t)
+				body := r.do(httptest.NewRequest(http.MethodGet, "/cards/t-int/drawer?tab=overview", nil), ck).Body.String()
+				if want := `<summary>pages_ok.txt at 8e3a1b0, 1 KiB</summary>`; !strings.Contains(body, want) {
+					t.Errorf("the merge card shows no %s of the artifact stored before it named its test:\n%s", want, body)
+				}
+			}
 			if name == "tokens" {
 				now := time.Now()
 				if _, err := r.pg.AddChatToken(context.Background(), factoryd.ChatToken{Hash: "minted", Login: "sebastian", Repository: labCodeProject.Repository, Name: "minted", Created: now, Expires: now.Add(time.Hour)}); err != nil {

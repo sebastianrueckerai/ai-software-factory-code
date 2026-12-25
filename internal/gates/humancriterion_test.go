@@ -1,6 +1,7 @@
 package gates_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -17,11 +19,17 @@ func proofHuman(id string) plans.PlanCriterion {
 	return plans.PlanCriterion{ID: id, Kind: plans.CriterionHuman, Claim: "The page reads calm", Evidence: "the sizes page"}
 }
 
-// humanRig is proofJudgeRig with the human criterion calm, its project at
-// autonomy: full auto is autonomous with the merge rule auto.
+// humanRig is judgeRigAt with the human criterion calm.
 func humanRig(t *testing.T, autonomy string) *gateRig {
 	t.Helper()
-	g := proofJudgeRig(t, proofHuman("calm"))
+	return judgeRigAt(t, autonomy, proofHuman("calm"))
+}
+
+// judgeRigAt is proofJudgeRig with criterion c, its project at autonomy:
+// full auto is autonomous with the merge rule auto.
+func judgeRigAt(t *testing.T, autonomy string, c plans.PlanCriterion) *gateRig {
+	t.Helper()
+	g := proofJudgeRig(t, c)
 	p := g.tree.Projects["repo"]
 	p.Autonomy, p.MergeRule = autonomy, policy.MergeHuman
 	if autonomy == policy.AutonomyFullAuto {
@@ -56,8 +64,8 @@ func TestAtFullAutoTheGateJudgesAHumanCriterionsArtifact(t *testing.T) {
 				t.Fatal(err)
 			}
 			calls := g.gateway.asked()
-			if len(calls) != 1 || !strings.HasSuffix(calls[0].system, "\n\nThe criterion: The page reads calm. The artifact must show: the sizes page.") ||
-				!strings.HasPrefix(calls[0].user, `{"artifact":"calm.html","content":`) {
+			if len(calls) != 1 || !strings.HasSuffix(calls[0].system, "\n\nThe criterion: The page reads calm. The plan says a human sees: the sizes page.") ||
+				!strings.HasPrefix(calls[0].user, `{"artifact":"calm.html","test":"Testcalm",`) {
 				t.Fatalf("calls = %+v, want one judgement call with the claim and the artifact", calls)
 			}
 			rows := proofVerdictsOf(t, g, "calm")
@@ -73,6 +81,46 @@ func TestAtFullAutoTheGateJudgesAHumanCriterionsArtifact(t *testing.T) {
 				t.Fatalf("stand = %+v, want no criterion left to a human, calm open when unmet", res.Stand)
 			}
 		})
+	}
+}
+
+// The judge reads how the test that wrote the artifact ended, for a
+// judgement criterion as for a human one at full auto, and the artifact
+// stored on the card reads back with it.
+func TestTheJudgeReadsHowTheArtifactsTestEnded(t *testing.T) {
+	for _, c := range []plans.PlanCriterion{proofJudged("calm", "Does it read calm?"), proofHuman("calm")} {
+		for outcome, testcase := range map[string]string{
+			gateresults.ProofPassed: `<testcase name="Testcalm"></testcase>`,
+			gateresults.ProofFailed: `<testcase name="Testcalm"><failure message="Failed">want calm</failure></testcase>`,
+		} {
+			t.Run(c.Kind+" "+outcome, func(t *testing.T) {
+				g := judgeRigAt(t, policy.AutonomyFullAuto, c)
+				g.cluster.script(podRuns(proofLog(
+					passCriterion(t, "size_bound", "Testsize_bound"),
+					harness.ProofRun{ID: "calm", Started: true, Report: proofGzip(t, proofJunit(testcase)), Artifacts: map[string][]byte{"calm.html": []byte(proofSizes)}},
+				)))
+				g.gateway.answer(`{"verdict":"met","reason":"The page reads calm."}`)
+				if _, err := g.gate(); err != nil {
+					t.Fatal(err)
+				}
+				want := `{"artifact":"calm.html","test":"Testcalm","suite":"./proofs/calm","outcome":"` + outcome +
+					`","content":"\u003cmain\u003e\u003ch1\u003eSizes\u003c/h1\u003e\u003c/main\u003e"}`
+				if calls := g.gateway.asked(); len(calls) != 1 || calls[0].user != want {
+					t.Fatalf("calls = %+v, want one judgement call over %s", calls, want)
+				}
+				b, err := g.objects.Get(g.t.Context(), factoryd.ArtifactKey("t1", "calm"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got factoryd.GateArtifact
+				if err := json.Unmarshal(b, &got); err != nil {
+					t.Fatal(err)
+				}
+				if stored := (factoryd.GateArtifact{Criterion: "calm", Name: "calm.html", Head: g.head, Test: "Testcalm", Suite: "./proofs/calm", Outcome: outcome, Content: proofSizes}); got != stored {
+					t.Fatalf("stored artifact = %+v, want %+v", got, stored)
+				}
+			})
+		}
 	}
 }
 

@@ -366,16 +366,19 @@ the card's findings-repeated cases). A plain
    A judgement or human criterion's proof writes an artifact, which the
    gate stores on the integration card. `judgeArtifacts` keeps each at
    `ArtifactKey` and calls the model once per judgement criterion, with
-   the criterion's pinned prompt and `judgementAnswer`, the artifact
-   alone as the input, no tool and no diff. The row's source is
+   the criterion's pinned prompt and `judgementAnswer`, no tool and no
+   diff. Its input is the artifact with the test that wrote it, its suite
+   and its `outcome` at the head (`passed`, `failed`, …), as the gate's
+   run read it. The row's source is
    `judgement`, its evidence the model's reason with the model's alias
    and the prompt's hash, and the `judgement` line goes on the timeline.
    Below full auto a human criterion gets no row from the gate: the
    human settles it on the merge card (`console.md`). At full auto, read
    at the gate's run (`plans.ApproverJudges`), the gate judges a human
    criterion's artifact exactly as a judgement one's; its prompt is the
-   criterion's claim with its evidence line ("The criterion: … The
-   artifact must show: …"), since no planner pins one. No artifact is no
+   criterion's claim with its evidence line ("The criterion: … The plan
+   says a human sees: …"), since no planner pins one, so the judge
+   judges the claim on the artifact and the outcome. No artifact is no
    verdict, an unmet verdict is a finding for the builder, and the merge
    ask holds no criterion that waits for a human's word.
    The comment on the pull request reads "The criteria gate on <head>:

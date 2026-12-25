@@ -1,7 +1,6 @@
 package gates_test
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -40,7 +39,7 @@ func proofJudgeRig(t *testing.T, judged ...plans.PlanCriterion) *gateRig {
 // proofWrote is criterion id's green proof run that wrote its artifact.
 func proofWrote(t *testing.T, id, file string, content []byte) harness.ProofRun {
 	t.Helper()
-	return harness.ProofRun{ID: id, Started: true, Report: proofGzip(t, proofJunit(fmt.Sprintf(`<testcase name="Test%s"></testcase>`, strings.ToUpper(id[:1])+id[1:]))),
+	return harness.ProofRun{ID: id, Started: true, Report: proofGzip(t, proofJunit(`<testcase name="Test`+id+`"></testcase>`)),
 		Artifacts: map[string][]byte{file: content}}
 }
 

@@ -22,11 +22,16 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-// GateArtifact is a judgement or human criterion's artifact as the gate's newest run wrote it.
+// GateArtifact is a judgement or human criterion's artifact as the gate's
+// newest run wrote it, with the test that wrote it and how that test ended
+// (a gateresults.Proof* word).
 type GateArtifact struct {
 	Criterion string `json:"criterion"`
 	Name      string `json:"name"`
 	Head      string `json:"head"`
+	Test      string `json:"test"`
+	Suite     string `json:"suite"`
+	Outcome   string `json:"outcome"`
 	Content   string `json:"content"`
 }
 
@@ -48,8 +53,8 @@ type judgementFacts struct{ Prompt string }
 func judgementText(f judgementFacts) (string, error) { return f.Prompt, nil }
 
 // pinnedPrompt is the prompt c's artifact is judged on: a judgement
-// criterion's pinned one, a human one's claim with its evidence line,
-// which no planner pins.
+// criterion's pinned one, a human one's claim with its evidence line
+// (artifactClaim), which no planner pins.
 func pinnedPrompt(c plans.PlanCriterion) string {
 	if c.Kind == plans.CriterionHuman {
 		return artifactClaim(c)
@@ -57,15 +62,24 @@ func pinnedPrompt(c plans.PlanCriterion) string {
 	return c.Prompt
 }
 
-// JudgementCall is the one call over a's content with c's pinned prompt
-// (pinnedPrompt): the artifact alone as its input, no tool.
+// JudgementCall is the one call over a with c's pinned prompt
+// (pinnedPrompt): the artifact and how its test ended as its input, no
+// tool.
 func JudgementCall(c plans.PlanCriterion, a GateArtifact) (ReviewCall, error) {
 	p, err := prompts.Build("judgement", judgementFacts{pinnedPrompt(c)})
 	if err != nil {
 		return ReviewCall{}, err
 	}
 	return ReviewCall{Label: "criterion " + c.ID, Prompt: p,
-		Input: func() any { return map[string]string{"artifact": a.Name, "content": a.Content} }}, nil
+		Input: func() any {
+			return struct {
+				Artifact string `json:"artifact"`
+				Test     string `json:"test"`
+				Suite    string `json:"suite"`
+				Outcome  string `json:"outcome"`
+				Content  string `json:"content"`
+			}{a.Name, a.Test, a.Suite, a.Outcome, a.Content}
+		}}, nil
 }
 
 // judge reads the result of c's judgement call over a on model, named by

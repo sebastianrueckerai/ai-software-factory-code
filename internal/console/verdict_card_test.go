@@ -59,8 +59,8 @@ func humanBoard() labScene {
 }
 
 // pagesOK is the stored artifact pages_ok's proof wrote at 8e3a1b0c, its
-// content content.
+// content content, an object stored before an artifact named its test.
 func pagesOK(content string) string {
-	b, _ := json.Marshal(factoryd.GateArtifact{Criterion: "pages_ok", Name: "pages_ok.txt", Head: "8e3a1b0c", Content: content})
+	b, _ := json.Marshal(map[string]string{"criterion": "pages_ok", "name": "pages_ok.txt", "head": "8e3a1b0c", "content": content})
 	return string(b)
 }
