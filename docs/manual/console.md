@@ -393,7 +393,7 @@ resources page, a period that recurs and no instant.
   refused. The action table marks the actions whose effect cannot be
   undone (`cases.Action.Final`: `replan`, `restart_plan`, `close`,
   `drop_promise` and `hand_back`; `return_test`, which sends a plan's
-  tests back to their writer once, is not). The chat's result of an answer that
+  tests back to their writer once, is not, and an ask offers it only while one of its extra promises has a test that never went back). The chat's result of an answer that
   names an action ends with "It cannot be undone." for these alone; an
   answer that names none, as a plan's, ends with it as every write with
   no undo does. The project agent's own answer (rung 2) of such an action

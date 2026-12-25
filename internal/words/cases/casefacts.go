@@ -209,6 +209,9 @@ type CaseFacts struct {
 	// each (PlanProof.Idx): those the flag proof_cannot_pass names, else
 	// the card's OpenHoldouts as the case recorded them when it opened.
 	Holdouts []int `json:"holdouts,omitempty"`
+	// Returnable are the Holdouts whose tests never went back to the prover:
+	// return_test sends back those alone.
+	Returnable []int `json:"returnable,omitempty"`
 	// OpenHoldouts are, on a plan's integration or delta card, the extra
 	// promises whose tests its criteria gate opened and no gate found met.
 	OpenHoldouts []int `json:"open_holdouts,omitempty"`
@@ -377,14 +380,15 @@ func (f *CaseFacts) AtCase(c Case) {
 	f.Flag, f.Wait = "", ""
 	// the ask names the promises its record holds, which a human's press
 	// of the drop posts
-	f.Holdouts = nil
+	f.Holdouts, f.Returnable = nil, nil
 	if c.Facts["open_holdouts"] != nil {
 		f.Holdouts = RawFactsOf(c).OpenHoldouts
 	}
 	if c.Kind == casekinds.CaseMonitorFlag {
 		f.Flag, _ = c.Facts["flag"].(string)
 		f.Wait, _ = c.Facts["wait"].(string)
-		f.Holdouts = RawFactsOf(c).Holdouts
+		raw := RawFactsOf(c)
+		f.Holdouts, f.Returnable = raw.Holdouts, raw.Returnable
 	}
 }
 

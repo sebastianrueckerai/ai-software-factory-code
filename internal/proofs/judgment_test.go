@@ -178,11 +178,11 @@ func TestTheJudgmentOpensOneCaseForEveryProofThePlanCannotMeet(t *testing.T) {
 	}
 	wantLines := []string{
 		"The extra promise: \u201cNo Go file holds a Go version\u201d. \u201cNo Go file holds a Go version\u201d: It failed at main: the code on main does not yet do what the test asserts. " +
-			"The review model judged that the plan's cards cannot make it pass: it needs a change in code that no card of the plan changes. " +
+			"The review model judged that the plan's cards cannot make it pass, because it needs a change in code that no card of the plan changes. " +
 			"The review model found: At main 8 files hold a Go version, and no card of the plan changes them. " +
 			"It recommends: Add a card that moves the 8 files to the pin.",
 		"The extra promise: \u201cEvery key turn lands in the log\u201d. \u201cEvery key turn lands in the log\u201d: It did not build or ran no test of its name at main: main lacks code the test calls, as when a later card of its stage adds it, or the test is broken. " +
-			"The review model judged that the plan's cards cannot make it pass: a card of the plan makes its claim false. " +
+			"The review model judged that the plan's cards cannot make it pass, because a card of the plan makes its claim false. " +
 			"The review model found: The log card writes no row for a key turn. " +
 			"It recommends: Make the log card write a row for every key turn.",
 	}
@@ -513,8 +513,8 @@ func TestTheAgentSendsATestOfTheAskBackToItsProver(t *testing.T) {
 	r, found := cannotPassAsk(t)
 	ctx := context.Background()
 	statement, err := r.runner.RungTwoStatement(ctx, found[0].ID, r.pg)
-	offer := "\n- return_test, which sends the tests of the extra promises its `holdouts` lists back to the prover that wrote them, with your note: " +
-		"the prover reads each against main and writes it again, and the review model judges it again\n"
+	offer := "\n- return_test, which sends the tests of the extra promises its `holdouts` lists back to the prover with your note, once for each test: " +
+		"the prover writes it again and the review model judges it again\n"
 	if err != nil || !factoryd.StatementOffers(statement, cases.ActReturnTest) || !strings.Contains(statement, offer) {
 		t.Fatalf("the statement = %q, %v; want it to offer return_test with %q", statement, err, offer)
 	}
@@ -535,7 +535,7 @@ func TestTheAgentSendsATestOfTheAskBackToItsProver(t *testing.T) {
 		note string
 		want string
 	}{
-		{map[string]any{"holdouts": []any{2.0}}, " ", "`return_test` carries what the prover should check in each test: the note"},
+		{map[string]any{"holdouts": []any{2.0}}, " ", "`return_test` needs a note in `text` that says what the prover should check in each test"},
 		{map[string]any{"holdouts": []any{2.0, 4.0}}, note, "this ask names no extra promise holdout 4: list in `holdouts` the numbers of those whose tests go back among holdout 1, holdout 2 and holdout 3"},
 		{map[string]any{"holdouts": []any{2.0, 3.0}}, note, "holdout 3 is off the plan already, so no test of it goes back: settle the ask"},
 	} {

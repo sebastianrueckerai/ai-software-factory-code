@@ -272,15 +272,13 @@ func TestAnAnswerSendsATestBackToItsProverWithItsNote(t *testing.T) {
 
 	s := r.filingSession()
 	guide := r.podEnv(s.pod)["REPORT_GUIDE"]
-	block := "These filed tests came back from the plan's ask:\n" +
+	block := "These filed tests came back to you with a note:\n" +
 		"- add_node: Its test, at proofs/add_node/add_node_test.go, read:\n```\npackage add_node\n\nimport \"testing\"\n\nfunc TestAdd_node(t *testing.T) {}\n```\n" +
 		"The review model found: The route makes its own ids, and the test asserts ids a and b.\n" +
-		"It recommends: Make the route take client ids.\n" +
-		"The ask's answer says: " + returnNote + "\n" +
+		"The note: " + returnNote + "\n" +
 		"- parse: Its test, at proofs/parse/parse_test.go, read:\n```\npackage parse\n\nimport \"testing\"\n\nfunc TestParse(t *testing.T) {}\n```\n" +
 		"The review model found: No card changes parse.go.\n" +
-		"It recommends: Add a card for parse.go.\n" +
-		"The ask's answer says: " + returnNote
+		"The note: " + returnNote
 	if !strings.Contains(guide, block) || strings.Count(guide, "claim of add_node") != 1 || strings.Contains(guide, "The review model sent these filed tests back:") {
 		t.Fatalf("the guide = %s\nwant the block %q and the claim once", guide, block)
 	}
@@ -307,12 +305,20 @@ func TestAnAnswerSendsATestBackToItsProverWithItsNote(t *testing.T) {
 	if len(asks) != 2 || asks[1].StateKey != "proof_cannot_pass|holdout-1#1" || asks[1].Status == cases.CaseResolved {
 		t.Fatalf("cases = %+v, want a second, live, for holdout-1 after its repair", asks)
 	}
-	again, err := ask.Press(cases.Facts{CaseFacts: cases.FactsOf(asks[1])}, map[string]string{"note": "Check it once more."}, "")
+	second := cases.Facts{CaseFacts: cases.FactsOf(asks[1])}
+	statement, err := r.runner.RungTwoStatement(ctx, asks[1].ID, r.pg)
+	if err != nil || factoryd.StatementOffers(statement, cases.ActReturnTest) {
+		t.Fatalf("the second ask's statement = %q, %v; want no return_test, as its only promise went back once", statement, err)
+	}
+	if face := factoryd.FaceOf(asks[1], second); slices.ContainsFunc(slices.Concat(face.Answers, face.More), func(a cases.Answer) bool { return a.Action == cases.ActReturnTest }) {
+		t.Fatalf("the second ask's face = %+v, want no answer that returns the test", face)
+	}
+	again, err := ask.Press(second, map[string]string{"note": "Check it once more."}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: asks[1].ID, By: "sebastian", Rung: 3, Res: again})
-	if refusal := "holdout 1's test went back to the prover once already: send the plan back (`replan`) or drop the promise (`drop_promise`)"; err == nil || !strings.HasPrefix(err.Error(), refusal) {
+	if refusal := "no extra promise of this ask has a stored test that never went back to the prover, so none goes back: send the plan back (`replan`) or drop the promises (`drop_promise`)"; err == nil || !strings.HasPrefix(err.Error(), refusal) {
 		t.Fatalf("the second send-back = %v, want the refusal %q", err, refusal)
 	}
 }

@@ -495,11 +495,11 @@ func MonitorFlagReason(f carddigest.DigestFlag) string {
 // the reason the review model found and its recommendation; promises,
 // happened and found are those lines by part, each a line of the case's
 // face; holdouts are the extra promises among them by their rows, which
-// drop_promise drops by number; and judgment is the whole account, with the end of
+// drop_promise drops by number; returnable, those among them whose tests never went back to the prover, which return_test sends back; and judgment is the whole account, with the end of
 // each run's output and each extra promise's number, which the project
 // agent's statement carries.
 func JudgedFacts(proofs []gateresults.PlanProof) map[string]any {
-	promises, happened, found, lines, recommends, holdouts := []string{}, []string{}, []string{}, []string{}, []string{}, []int{}
+	promises, happened, found, lines, recommends, holdouts, returnable := []string{}, []string{}, []string{}, []string{}, []string{}, []int{}, []int{}
 	var account strings.Builder
 	for _, pp := range proofs {
 		claim := "\u201c" + strings.TrimRight(factoryd.SingleSpaced(pp.Claim), ".") + "\u201d"
@@ -508,6 +508,9 @@ func JudgedFacts(proofs []gateresults.PlanProof) map[string]any {
 			promise = "The extra promise: " + claim + "."
 			accounted = fmt.Sprintf("The extra promise holdout %d: %s.", pp.Idx, claim)
 			holdouts = append(holdouts, pp.Idx)
+			if pp.Repairs == 0 && pp.State == gateresults.ProofStored {
+				returnable = append(returnable, pp.Idx)
+			}
 		}
 		ran := strings.TrimSpace(pp.AtMain() + " " + pp.Judged())
 		if len(proofs) > 1 {
@@ -522,6 +525,6 @@ func JudgedFacts(proofs []gateresults.PlanProof) map[string]any {
 		fmt.Fprintf(&account, "%s %s %s %s Its output at main ends:\n%s\n", cmp.Or(accounted, promise), ran, its, asks, textutil.Tail(pp.Output, factoryd.JudgedOutput))
 	}
 	return map[string]any{"promises": promises, "happened": happened, "found": found, "lines": lines,
-		"recommendations": recommends, "holdouts": holdouts,
+		"recommendations": recommends, "holdouts": holdouts, "returnable": returnable,
 		"judgment": textutil.Truncate(strings.TrimRight(account.String(), "\n"), factoryd.MaxJudgedAccount)}
 }

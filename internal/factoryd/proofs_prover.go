@@ -973,18 +973,18 @@ func ProverGuide(p plans.Plan, rows []gateresults.PlanProof, foundation *plans.P
 		if pp.Judgment != "" {
 			fmt.Fprintf(w, "The review model found: %s\n", textutil.Sentence(pp.JudgmentReason))
 		}
-		if pp.Recommendation != "" {
+		if pp.Recommendation != "" && pp.ReturnNote == "" {
 			fmt.Fprintf(w, "It recommends: %s\n", textutil.Sentence(pp.Recommendation))
 		}
 		if pp.ReturnNote != "" {
-			fmt.Fprintf(w, "The ask's answer says: %s\n", pp.ReturnNote)
+			fmt.Fprintf(w, "The note: %s\n", pp.ReturnNote)
 		}
 	}
 	if judged.Len() > 0 {
 		b.WriteString("\nThe review model sent these filed tests back:\n" + judged.String())
 	}
 	if asked.Len() > 0 {
-		b.WriteString("\nThese filed tests came back from the plan's ask:\n" + asked.String())
+		b.WriteString("\nThese filed tests came back to you with a note:\n" + asked.String())
 	}
 	if foundation != nil {
 		fmt.Fprintf(&b, "\nThe foundation card %s is on main. Its brief named the contracts every card builds on; read them there:\n%s\n",

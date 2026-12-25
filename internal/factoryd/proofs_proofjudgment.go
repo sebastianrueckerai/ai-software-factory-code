@@ -491,7 +491,7 @@ func (r *proofs) returnTests(ctx context.Context, t kernel.Task, f cases.CaseFac
 		case pp.State == gateresults.ProofDropped:
 			return nil, ErrActRefused(name + " is off the plan already, so no test of it goes back: settle the ask")
 		case pp.State == gateresults.ProofOpened:
-			return nil, ErrActRefused(name + "'s test is open at the gate already, so its writer cannot write it again unseen: send the plan back (`" + cases.ActReplan + "`) or drop the promise (`" + cases.ActDropPromise + "`)")
+			return nil, ErrActRefused(name + "'s test is open at the gate already, so it cannot go back: send the plan back (`" + cases.ActReplan + "`) or drop the promise (`" + cases.ActDropPromise + "`)")
 		case pp.State != gateresults.ProofStored:
 			return nil, ErrActRefused(name + " has no stored test, as the prover still owes it: settle the ask")
 		}
