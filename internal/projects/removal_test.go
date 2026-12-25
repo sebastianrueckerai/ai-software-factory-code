@@ -34,7 +34,7 @@ func (r *removalRig) hasProject(t *testing.T) bool {
 // Removal's first step refuses by naming the state and what to do, and
 // touches nothing: a file still in the configuration in force, the
 // factory's own project (its file is the configuration in force), a card
-// still open.
+// still open; with a file and an open card, the card's refusal comes first.
 func TestARefusedRemovalNamesTheStateAndTouchesNothing(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -46,6 +46,7 @@ func TestARefusedRemovalNamesTheStateAndTouchesNothing(t *testing.T) {
 		{name: "a file still in force", project: "demo-app", file: true, names: "projects/demo-app.yaml"},
 		{name: "the factory's own project", project: "ai-software-factory-code", names: "projects/ai-software-factory-code.yaml"},
 		{name: "an open card", project: "demo-app", open: true, names: "t-open-1"},
+		{name: "a file in force and an open card: the card first", project: "demo-app", file: true, open: true, names: "t-open-1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()

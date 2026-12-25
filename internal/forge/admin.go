@@ -62,10 +62,9 @@ func (f *Forgejo) AdminDeletePackages(ctx context.Context, a AdminAuth, owner, q
 }
 
 // adminDeletePath deletes the object at path with the site admin's
-// login; one already gone is Gone.
-func (f *Forgejo) adminDeletePath(ctx context.Context, a AdminAuth, path string) (kube.Change, error) {
-	call := f.AdminCall(a)
-	_, err := call(ctx, http.MethodDelete, path, nil, http.StatusNoContent)
+// login, within timeout; one already gone is Gone.
+func (f *Forgejo) adminDeletePath(ctx context.Context, a AdminAuth, path string, timeout time.Duration) (kube.Change, error) {
+	_, err := f.doLimit(ctx, http.MethodDelete, path, nil, http.StatusNoContent, func(r *http.Request) { r.SetBasicAuth(a.User, a.Password) }, MaxForgejoAnswer, timeout)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return kube.Gone, nil
 	}
@@ -78,19 +77,24 @@ func (f *Forgejo) adminDeletePath(ctx context.Context, a AdminAuth, path string)
 // AdminDeleteRepo deletes repo as the site admin; one already gone is
 // Gone (a removal's second run, or a hand's).
 func (f *Forgejo) AdminDeleteRepo(ctx context.Context, a AdminAuth, repo kernel.Repo) (kube.Change, error) {
-	return f.adminDeletePath(ctx, a, "/api/v1/repos/"+repo.String())
+	return f.adminDeletePath(ctx, a, "/api/v1/repos/"+repo.String(), repoDeleteTimeout)
 }
+
+// repoDeleteTimeout bounds a repository's delete. Forgejo answers once the
+// repository's runs, packages and files are gone: 14 to 30 seconds for a
+// project of 30 to 60 cards.
+const repoDeleteTimeout = 2 * time.Minute
 
 // AdminDeleteOrg deletes organisation org as the site admin; one already
 // gone is Gone.
 func (f *Forgejo) AdminDeleteOrg(ctx context.Context, a AdminAuth, org string) (kube.Change, error) {
-	return f.adminDeletePath(ctx, a, "/api/v1/orgs/"+url.PathEscape(org))
+	return f.adminDeletePath(ctx, a, "/api/v1/orgs/"+url.PathEscape(org), forgejoTimeout)
 }
 
 // AdminDeleteUser deletes user as the site admin (its tokens go with
 // it); one already gone is Gone.
 func (f *Forgejo) AdminDeleteUser(ctx context.Context, a AdminAuth, user string) (kube.Change, error) {
-	return f.adminDeletePath(ctx, a, "/api/v1/admin/users/"+url.PathEscape(user))
+	return f.adminDeletePath(ctx, a, "/api/v1/admin/users/"+url.PathEscape(user), forgejoTimeout)
 }
 
 // AdminDeleteTokens revokes user's tokens named name, as the site admin

@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -369,7 +370,7 @@ var holdoutStates = map[string]string{gateresults.ProofProposed: "waits for the 
 	gateresults.ProofStored: "kept, its test stored", gateresults.ProofOpened: "kept, its test opened at the gate", gateresults.ProofDropped: "dropped"}
 
 // holdoutRows are the plan's hold-outs as plan_list shows them, each by
-// its entry id (holdoutEntry), never its own, which may name its test,
+// its name (cases.HoldoutName), never its own, which may name its test,
 // with its state and claim: the human's, read-only.
 func holdoutRows(holdouts []gateresults.PlanProof) string {
 	if len(holdouts) == 0 {
@@ -380,7 +381,7 @@ func holdoutRows(holdouts []gateresults.PlanProof) string {
 		"No tool of yours changes one. %s of %s shows one whole.\n", len(holdouts), policy.ToolPlanRead, draftHoldout)
 	rows := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	for _, h := range holdouts {
-		fmt.Fprintf(rows, "  %s\t%s\t%q\n", holdoutEntry(h.Idx), holdoutStates[h.State], textutil.Truncate(h.Claim, maxHoldoutClaimEcho))
+		fmt.Fprintf(rows, "  %s\t%s\t%q\n", cases.HoldoutName(h.Idx), holdoutStates[h.State], textutil.Truncate(h.Claim, maxHoldoutClaimEcho))
 	}
 	_ = rows.Flush()
 	return b.String()
@@ -389,16 +390,16 @@ func holdoutRows(holdouts []gateresults.PlanProof) string {
 // maxHoldoutClaimEcho bounds a hold-out's claim on its plan_list row.
 const maxHoldoutClaimEcho = 160
 
-// readHoldouts answers plan_read of the plan's hold-out of entry id id,
+// readHoldouts answers plan_read of the plan's hold-out of name id,
 // or of every one for none: its state, its claim, its inputs and what it
 // expects, a drop with its reason.
 func readHoldouts(holdouts []gateresults.PlanProof, id string) AnswerFiled {
 	var b strings.Builder
 	for _, h := range holdouts {
-		if id != "" && holdoutEntry(h.Idx) != id {
+		if id != "" && cases.HoldoutName(h.Idx) != id {
 			continue
 		}
-		fmt.Fprintf(&b, "extra promise %s: %s, the human's: no tool of yours changes it.\nclaim: %s\ninputs: %s\nexpected: %s\n", holdoutEntry(h.Idx), holdoutStates[h.State], h.Claim, h.Inputs, h.Expected)
+		fmt.Fprintf(&b, "extra promise %s: %s, the human's: no tool of yours changes it.\nclaim: %s\ninputs: %s\nexpected: %s\n", cases.HoldoutName(h.Idx), holdoutStates[h.State], h.Claim, h.Inputs, h.Expected)
 		if h.DropReason != "" {
 			fmt.Fprintf(&b, "dropped because: %s\n", h.DropReason)
 		}
@@ -1266,7 +1267,7 @@ func readItem(f planFiling, d PlanDraft, p plans.Plan, step string, holdouts []g
 	case draftStage:
 		return readStages(f, d, step, a.ID)
 	case draftCriterion:
-		if read := readCriteria(st, d, p, a.ID); len(read.Findings) == 0 || !slices.ContainsFunc(holdouts, func(h gateresults.PlanProof) bool { return holdoutEntry(h.Idx) == a.ID }) {
+		if read := readCriteria(st, d, p, a.ID); len(read.Findings) == 0 || !slices.ContainsFunc(holdouts, func(h gateresults.PlanProof) bool { return cases.HoldoutName(h.Idx) == a.ID }) {
 			return read
 		}
 		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: %s is an extra promise of the plan, no criterion: %s of %s shows it", tool, a.ID, tool, draftHoldout)}}

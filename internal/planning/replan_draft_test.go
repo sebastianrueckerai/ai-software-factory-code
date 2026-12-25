@@ -521,19 +521,19 @@ func TestAReplanReadsTheExtraPromisesAndSaysWhatItLeftUndone(t *testing.T) {
 	wantText(t, "the list of extra promises", w.draft(policy.ToolPlanList, answers.PlanList{Of: "extra_promises"}),
 		"Extra promises: 2, kept or dropped by the human on the plan's card. A kept one runs at the gate beside your criteria: cut cards that make it pass, and write no criterion that repeats it. "+
 			"No tool of yours changes one. plan_read of extra_promise shows one whole.\n"+
-			"  holdout-1  kept"+strings.Repeat(" ", 17)+"\"A label holding a double quote is stored and read back as the same label\"\n"+
-			"  holdout-2  waits for the human  \"An edge a to b and b to a both draw\"\n")
-	wantText(t, "one extra promise", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "extra_promise", ID: "holdout-1"}),
-		"extra promise holdout-1: kept, the human's: no tool of yours changes it.\n"+
+			"  holdout 1  kept"+strings.Repeat(" ", 17)+"\"A label holding a double quote is stored and read back as the same label\"\n"+
+			"  holdout 2  waits for the human  \"An edge a to b and b to a both draw\"\n")
+	wantText(t, "one extra promise", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "extra_promise", ID: "holdout 1"}),
+		"extra promise holdout 1: kept, the human's: no tool of yours changes it.\n"+
 			"claim: A label holding a double quote is stored and read back as the same label\ninputs: a note labelled a\"b\nexpected: the label a\"b\n")
-	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: "holdout-1"}); !slices.Equal(got.Findings,
-		[]string{"plan_read: holdout-1 is an extra promise of the plan, no criterion: plan_read of extra_promise shows it"}) {
+	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: "holdout 1"}); !slices.Equal(got.Findings,
+		[]string{"plan_read: holdout 1 is an extra promise of the plan, no criterion: plan_read of extra_promise shows it"}) {
 		t.Fatalf("a read of the extra promise as a criterion: %+v", got)
 	}
 	wantRefused(t, "a read by its own id", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "extra_promise", ID: "label_round_trip"}),
 		"plan_read: the plan holds no extra promise label_round_trip. plan_list of extra_promises names them")
 	for _, got := range []factoryd.AnswerFiled{w.draft(policy.ToolPlanList, answers.PlanList{}), w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "extra_promise"})} {
-		if strings.Contains(got.Text, "label_round_trip") || strings.Contains(got.Text, "edge_pair") || !strings.Contains(got.Text, "holdout-2") {
+		if strings.Contains(got.Text, "label_round_trip") || strings.Contains(got.Text, "edge_pair") || !strings.Contains(got.Text, "holdout 2") {
 			t.Fatalf("a read names an extra promise by its own id, or not at all:\n%s", got.Text)
 		}
 	}

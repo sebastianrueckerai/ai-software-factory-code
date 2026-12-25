@@ -1341,7 +1341,7 @@ stored or stored with findings, the plan's extra promises (hold-outs)
 with their states and claims, and what the hand-in would refuse, its
 checks run on the draft without storing anything. The extra promises
 are the human's and read-only: `plan_list` of `extra_promises` lists
-them, each as `holdout-<idx>` and never by its own id, which may name
+them, each as `holdout <idx>` and never by its own id, which may name
 its test, and `plan_read` of `extra_promise` shows one with its claim,
 its inputs, what it expects and a drop's reason; no draft tool changes
 one, and their tests stay blind. A card whose row is
@@ -1887,7 +1887,7 @@ cannot fund a session's opening, every rung's `resume` and `continue`
 is refused, and the stop offers `extend` instead, room with its money
 drawn within each rung's bounds, as at any stop of a card that lacks the
 room for its next session; `close` ends it. A hold-out is a claim with its inputs
-and expected numbers and no code, shown as `holdout-<idx>` outside the
+and expected numbers and no code, shown as `holdout <idx>` outside the
 prover's brief. The brief of a plan of more than one stage names the
 stage it runs in, each card cut so far with its directories and
 summary, and each stage ahead with its summary: every test runs at the
