@@ -241,7 +241,8 @@ func TestFlappingChecksWakeACaseOncePerAction(t *testing.T) {
 // A merge ask that reaches the human says why it is there: "only a human"
 // only for a class the policy keeps a human on, the autonomy below full
 // auto, and else that the factory agent handed it up, its own words being
-// its view on the face.
+// its view on the face. A full-auto hand-up of a merge that is the agent's
+// names its reason, which the view says.
 func TestAMergeAskAtTheHumanSaysWhyItIsThere(t *testing.T) {
 	for _, tc := range []struct{ name, class, level, why string }{
 		{"handed up at full auto", "high", policy.AutonomyFullAuto, "The factory agent handed it to a human."},
@@ -259,13 +260,18 @@ func TestAMergeAskAtTheHumanSaysWhyItIsThere(t *testing.T) {
 				t.Fatal(err)
 			}
 			found := "The diff adds a column; I want a human to read it."
+			rec := factoryd.RungTwoRecommendation{Action: cases.ActApproveMerge, Grounds: "The checks are green."}
+			const reason = "The factory agent hands it to you: the human's words and the project's documents do not say what is wanted."
+			if tc.name == "handed up at full auto" {
+				rec = factoryd.RungTwoRecommendation{Reason: factoryd.HandUpIntent}
+			}
 			if tc.name == "no answer in time" {
 				w.exec(`UPDATE case_steps SET due_at = now() - interval '1 minute', started_at = now() - interval '10 minutes' WHERE case_id = $1 AND rung = 2`, c.ID)
 				if err := w.monitor().WakeCases(ctx); err != nil {
 					t.Fatal(err)
 				}
 				found = "did not answer"
-			} else if _, err := w.r.HandUpRung2(ctx, "t-merge", c.ID, found, factoryd.RungTwoRecommendation{Action: cases.ActApproveMerge, Grounds: "The checks are green."}, nil); err != nil {
+			} else if _, err := w.r.HandUpRung2(ctx, "t-merge", c.ID, found, rec, nil); err != nil {
 				t.Fatal(err)
 			}
 			var asked map[string]any
@@ -274,8 +280,9 @@ func TestAMergeAskAtTheHumanSaysWhyItIsThere(t *testing.T) {
 					asked = d
 				}
 			}
-			if asked == nil || asked["why"] != tc.why || !strings.Contains(fmt.Sprint(asked["info"]), found) {
-				t.Fatalf("the ask = why %q, info %q; want why %q and the agent's words in its view", asked["why"], asked["info"], tc.why)
+			if asked == nil || asked["why"] != tc.why || !strings.Contains(fmt.Sprint(asked["info"]), found) ||
+				strings.Contains(fmt.Sprint(asked["info"]), reason) != (rec.Reason != "") {
+				t.Fatalf("the ask = why %q, info %q; want why %q, the agent's words in its view and its reason when it named one", asked["why"], asked["info"], tc.why)
 			}
 		})
 	}

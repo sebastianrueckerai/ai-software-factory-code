@@ -997,7 +997,8 @@ func PlanWait(f cases.Facts) bool { return cases.PlanWaitCase(f.Case, f.Card) }
 // id, its words (PromiseOf), its kind, and its standing verdict with its
 // evidence, or for a human promise what to look at.
 type PromiseFact struct {
-	ID, Promise, Kind, Verdict, Evidence string
+	// Source is the source of the row that judged it, "" for none
+	ID, Promise, Kind, Verdict, Evidence, Source string
 }
 
 // PromisesOpen are the promises request f asks about still open (OnOpen).

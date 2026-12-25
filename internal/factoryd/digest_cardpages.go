@@ -22,7 +22,8 @@ import (
 // criterion with its standing verdict and evidence.
 type PromiseRow struct {
 	plans.PlanCriterion
-	Verdict, Evidence string
+	// Source is the standing row's source (CriteriaSource*), "" for none
+	Verdict, Evidence, Source string
 }
 
 // Settled says the promise stands met or waived.
@@ -41,8 +42,8 @@ func (r PromiseRow) GateLine() bool {
 //
 // A merge's: its spec; Healed when its red head's checks are green now,
 // HeadErr the read of them that failed; Promises the plan's on its
-// integration card Integration, Unsettled the human promises with no
-// verdict, which hold the merge.
+// integration card Integration, Unsettled the promises with no verdict
+// an approver judges, which hold the merge.
 //
 // A plan's: its spec, the revision's plan, the cards it takes off main
 // (TakeOffRefs, each its issue or its key) with the planner's reasons, the
@@ -96,9 +97,10 @@ type planReads interface {
 // now.
 type ChecksRead func(ctx context.Context, project, sha string) (bool, error)
 
-// ReadRequest is pending request a of card t with its rows, read through
-// s and checks. A read that fails leaves the rows read before it.
-func ReadRequest(ctx context.Context, s RequestReads, a kernel.ApprovalRequest, t kernel.Task, checks ChecksRead) (Request, error) {
+// ReadRequest is pending request a of card t, whose project runs at
+// autonomy, with its rows, read through s and checks. A read that fails
+// leaves the rows read before it.
+func ReadRequest(ctx context.Context, s RequestReads, a kernel.ApprovalRequest, t kernel.Task, autonomy string, checks ChecksRead) (Request, error) {
 	r := Request{ApprovalRequest: a}
 	switch a.Kind {
 	case kernel.ApprovalMerge:
@@ -112,7 +114,7 @@ func ReadRequest(ctx context.Context, s RequestReads, a kernel.ApprovalRequest, 
 			r.Healed, r.HeadErr = green && err == nil, err
 		}
 		var err error
-		r.Promises, r.Unsettled, r.Integration, err = MergeRows(ctx, s, t)
+		r.Promises, r.Unsettled, r.Integration, err = MergeRows(ctx, s, t, autonomy)
 		return r, err
 	case kernel.ApprovalPlan:
 		if err := r.planRows(ctx, s); err != nil {
@@ -130,14 +132,15 @@ func ReadRequest(ctx context.Context, s RequestReads, a kernel.ApprovalRequest, 
 }
 
 // MergeRows are plan card t's plan's promises with their standing rows on
-// its integration card, integration, and the human promises with no
-// verdict, which hold its merge; none when t is no integration card or
-// delta card of a plan with criteria.
+// its integration card, integration, and the promises with no verdict an
+// approver judges at autonomy (plans.ApproverJudges), which hold its
+// merge; none when t is no integration card or delta card of a plan with
+// criteria.
 func MergeRows(ctx context.Context, s interface {
 	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 	PlanCards(ctx context.Context, plan string) ([]kernel.Task, error)
 	CriteriaVerdicts(ctx context.Context, taskID string) ([]gateresults.CriterionVerdict, error)
-}, t kernel.Task) (rows []PromiseRow, unsettled []string, integration string, err error) {
+}, t kernel.Task, autonomy string) (rows []PromiseRow, unsettled []string, integration string, err error) {
 	if !kernel.IsPlanCard(t) {
 		return nil, nil, "", nil
 	}
@@ -159,8 +162,8 @@ func MergeRows(ctx context.Context, s interface {
 	}
 	for _, pc := range p.Criteria {
 		v, _ := StandingRow(verdicts, pc)
-		rows = append(rows, PromiseRow{PlanCriterion: pc, Verdict: v.Verdict, Evidence: v.Evidence})
-		if v.Verdict == "" && pc.Kind == plans.CriterionHuman {
+		rows = append(rows, PromiseRow{PlanCriterion: pc, Verdict: v.Verdict, Evidence: v.Evidence, Source: v.Source})
+		if v.Verdict == "" && plans.ApproverJudges(pc.Kind, autonomy) {
 			unsettled = append(unsettled, pc.ID)
 		}
 	}
@@ -266,7 +269,7 @@ func (r *Request) criteriaRows(ctx context.Context, s RequestReads) error {
 	}
 	for _, c := range r.Plan.Criteria {
 		v, _ := StandingRow(rows, c)
-		r.Promises = append(r.Promises, PromiseRow{PlanCriterion: c, Verdict: v.Verdict, Evidence: v.Evidence})
+		r.Promises = append(r.Promises, PromiseRow{PlanCriterion: c, Verdict: v.Verdict, Evidence: v.Evidence, Source: v.Source})
 	}
 	if r.Kind != kernel.ApprovalCriteriaRerun {
 		return nil
@@ -358,7 +361,7 @@ func (r *Request) parts(c cases.Case) []cases.Case {
 	case casekinds.CaseMergeApproval:
 		c = OnOpen(c, r.Unsettled, nil, 0)
 		for _, p := range r.Promises {
-			if p.Kind == plans.CriterionHuman && slices.Contains(r.Unsettled, p.ID) {
+			if slices.Contains(r.Unsettled, p.ID) {
 				out = append(out, OnPromise(c, cardfaces.PromiseFact{ID: p.ID, Promise: PromiseOf(p.PlanCriterion), Kind: p.Kind, Verdict: p.Verdict, Evidence: p.PlanCriterion.Evidence}))
 			}
 		}
@@ -370,7 +373,7 @@ func (r *Request) parts(c cases.Case) []cases.Case {
 		for _, p := range r.Promises {
 			if !p.GateLine() && !p.Settled() {
 				_, line := GateEvidence(p.ID, p.Evidence)
-				out = append(out, OnPromise(c, cardfaces.PromiseFact{ID: p.ID, Promise: PromiseOf(p.PlanCriterion), Kind: p.Kind, Verdict: p.Verdict, Evidence: line}))
+				out = append(out, OnPromise(c, cardfaces.PromiseFact{ID: p.ID, Promise: PromiseOf(p.PlanCriterion), Kind: p.Kind, Verdict: p.Verdict, Evidence: line, Source: p.Source}))
 			}
 		}
 	case casekinds.CasePlanConfirmation:

@@ -352,8 +352,7 @@ func (noRefs) Err() error { return nil }
 
 // PlanQuestionFace is a plan question's face: the planner's question, its
 // choices and an answer in the human's words. The intent question shows
-// what was asked and what changed, and suggests no choice: it is the
-// human's alone.
+// what was asked and what changed, and suggests no choice.
 var PlanQuestionFace = FaceSpec{
 	Ask: func(f cases.Facts) string {
 		q := textutil.Capitalize(strings.TrimSpace(f.Case.Problem))
@@ -363,8 +362,11 @@ var PlanQuestionFace = FaceSpec{
 		return "The planner has a question about this plan. How should it go?"
 	},
 	Why: func(f cases.Facts) string {
+		if OutcomeCase(f.Case) {
+			return "Only a human keeps a change of the spec's outcome past what was asked."
+		}
 		if IntentCase(f.Case) {
-			return "Only a human keeps a change past what was asked."
+			return "The change goes past what was asked: keep it or undo it."
 		}
 		return "The planner needs your answer before it can finish the plan."
 	},
@@ -401,6 +403,12 @@ var PlanQuestionFace = FaceSpec{
 func IntentCase(c cases.Case) bool {
 	kind := cases.FactString(c, "kind")
 	return kind == plans.QuestionIntent || kind == plans.QuestionConfirmation && len(FactStrings(c, "change")) > 0
+}
+
+// OutcomeCase tells whether case c asks to keep a change past what was
+// asked that changes the spec's outcome (plans.PlanQuestion.ChangesOutcome).
+func OutcomeCase(c cases.Case) bool {
+	return IntentCase(c) && slices.Contains(FactStrings(c, "change"), plans.OutcomeChanged)
 }
 
 // PlanConfirmWhy is why a plan's confirmation asks: on its row, which the

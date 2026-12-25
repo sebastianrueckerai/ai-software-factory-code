@@ -124,7 +124,7 @@ func specDelta(prev, next plans.Plan, why map[string]string) []IntentChange {
 	a, b := cmp.Or(prev.Spec, &plans.Spec{}), cmp.Or(next.Spec, &plans.Spec{})
 	var lines []IntentChange
 	if a.Outcome != b.Outcome {
-		lines = append(lines, IntentChange{What: "the outcome changed", Before: a.Outcome, After: b.Outcome})
+		lines = append(lines, IntentChange{What: plans.OutcomeChanged, Before: a.Outcome, After: b.Outcome})
 	}
 	if !slices.Equal(a.Glossary, b.Glossary) {
 		gone := slices.DeleteFunc(slices.Clone(a.Glossary), func(g string) bool { return slices.Contains(b.Glossary, g) })

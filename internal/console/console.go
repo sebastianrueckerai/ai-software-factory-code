@@ -1202,6 +1202,14 @@ func (c *Console) inForce(ctx context.Context) (policy.Version, bool) {
 	return v, true
 }
 
+// autonomyOf is the autonomy state of repository's project in the policy
+// in force, manual when none is read.
+func (c *Console) autonomyOf(ctx context.Context, repository string) string {
+	v, _ := c.inForce(ctx)
+	_, p, _ := v.ProjectOf(repository)
+	return p.AutonomyState()
+}
+
 // loggedOut answers a request without a login: a page read goes to
 // /login, and a press is refused with state, the sentence that names why
 // it was not done, so the human logs in and presses again.

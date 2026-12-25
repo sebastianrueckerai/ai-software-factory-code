@@ -66,7 +66,7 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string, place time.Tim
 	if err != nil {
 		return gateresults.ProofsAtMain{}, err
 	}
-	runs := gateRuns(p, rows)
+	runs := gateRuns(p, rows, r.autonomyOf(t))
 	ids, err := r.cardCriteria(ctx, t, p)
 	ids = slices.DeleteFunc(ids, func(id string) bool {
 		return slices.ContainsFunc(runs, func(c criterionRun) bool { return c.id == id && c.kind == plans.CriterionInvariant })
@@ -195,12 +195,13 @@ func (r *proofs) cardCriteria(ctx context.Context, t kernel.Task, p plans.Plan) 
 }
 
 // runnableRuns are the runs of plan p's promises no verdict of rows judged
-// that a run of the factory checks: a test, an invariant or a judgement
-// whose proof is stored, opened or carried, neither held nor without a blind try.
-func runnableRuns(p plans.Plan, proofs []gateresults.PlanProof, rows []gateresults.CriterionVerdict) []criterionRun {
+// that a run of the factory checks at autonomy: a test, an invariant, a
+// judgement or a human one no approver judges, whose proof is stored,
+// opened or carried, neither held nor without a blind try.
+func runnableRuns(p plans.Plan, proofs []gateresults.PlanProof, rows []gateresults.CriterionVerdict, autonomy string) []criterionRun {
 	never := neverJudged(p, rows)
-	return slices.DeleteFunc(gateRuns(p, proofs), func(c criterionRun) bool {
-		return c.holdout() || c.held != "" || c.noTry() != "" || c.kind == plans.CriterionHuman ||
+	return slices.DeleteFunc(gateRuns(p, proofs, autonomy), func(c criterionRun) bool {
+		return c.holdout() || c.held != "" || c.noTry() != "" || plans.ApproverJudges(c.kind, autonomy) ||
 			!slices.ContainsFunc(never, func(n plans.PlanCriterion) bool { return n.ID == c.id })
 	})
 }
@@ -241,7 +242,7 @@ func (r *proofs) untestedRuns(ctx context.Context, id string) ([]criterionRun, p
 	if err != nil {
 		return nil, plans.Plan{}, kernel.Task{}, planGate{}, err
 	}
-	return runnableRuns(p, proofs, rows), p, home, g, nil
+	return runnableRuns(p, proofs, rows, r.autonomyOf(home)), p, home, g, nil
 }
 
 // runsAtPull says a run of a plan's tests on its last card home runs at
@@ -436,7 +437,7 @@ func (r *proofs) runTests(ctx context.Context, id string) {
 		if err := r.store.PutGateVerdicts(gctx, writer, home.ID, CriteriaSourceJudgement, rep.noVerdict, nil); err != nil {
 			return &tryFault{"its results could not be stored", err}
 		}
-		if _, _, _, err := r.judgeArtifacts(gctx, home, writer, home.ID, p, rep.artifacts); err != nil {
+		if _, _, _, err := r.judgeArtifacts(gctx, home, writer, home.ID, p, rep.artifacts, r.autonomyOf(home)); err != nil {
 			return &tryFault{"the model's judgement failed", err}
 		}
 		r.record(gctx, id, "criteria_run", map[string]any{"task": home.ID, "ref": ref, "head": head, "by": by, "proofs": rep.proofs})

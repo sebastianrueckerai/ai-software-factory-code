@@ -1527,13 +1527,16 @@ func (t *turn) criteriaRequest(in toolInput) (kernel.ApprovalRequest, error) {
 // criteriaWordRefusal is answer_criteria's refusal in rung 2's own turn on
 // a case (caseWake), rung 2's on its case's kind: a criteria card's merge
 // where the card's merge request pends and the action may judge one, else
-// a plan's criteria case.
+// a plan's criteria case, which at full auto its own answer settles.
 func (t *turn) criteriaWordRefusal(in toolInput) string {
 	kind := casekinds.CasePlanCriteria
 	if _, _, merge, err := t.pending(in, kernel.ApprovalMerge); err == nil && merge && in.Action != "confirm" {
 		kind = casekinds.CaseMergeApproval
 	}
-	why := cases.CriteriaWordRefusal(kind)
+	why := cases.CriteriaWordRefusal(kind, t.a.level)
+	if why == "" {
+		return "This turn holds the plan's criteria case: settle it with `answer` and `" + cases.ActAnswerCriteria + "` (verdict `waive`) or `" + cases.ActConfirmCriteria + "`."
+	}
 	return strings.ToUpper(why[:1]) + why[1:] + "."
 }
 

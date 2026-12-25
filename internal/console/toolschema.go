@@ -270,6 +270,12 @@ func (t *turn) def(tool chatTool) factoryd.OperatorTool {
 	if tool.name != handUpTool {
 		return d
 	}
+	if t.a.level == policy.AutonomyFullAuto {
+		params := d.Parameters.(map[string]any)
+		props := maps.Clone(params["properties"].(map[string]any))
+		props["reason"] = map[string]any{"type": "string", "enum": factoryd.HandUpReasons}
+		params["properties"] = props
+	}
 	if choices := t.heldPlanChoices(); len(choices) > 0 {
 		params := d.Parameters.(map[string]any)
 		props := maps.Clone(params["properties"].(map[string]any))

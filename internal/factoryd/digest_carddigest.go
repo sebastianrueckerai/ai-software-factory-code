@@ -97,7 +97,7 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardfaces.CardRow
 		if err != nil {
 			return cardfaces.CardRows{}, err
 		}
-		rows.Runnable = runIDs(runnableRuns(plan, proofs, rows.Verdicts))
+		rows.Runnable = runIDs(runnableRuns(plan, proofs, rows.Verdicts, r.autonomyOf(t)))
 	}
 	if t.Track != policy.TrackPlan {
 		return rows, nil

@@ -1947,7 +1947,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	criteria := r.criteriaContext(ctx, t)
 	var gate *gateresults.GateLeft
 	if criteria != nil {
-		gate = gateLeft(criteria.plan, t.PlanKey)
+		gate = gateLeft(criteria.plan, t.PlanKey, r.autonomyOf(t))
 	}
 	notRun := func(why string) (gateresults.Review, error) {
 		rv := gateresults.Review{Note: reviewNotStarted + why, GateCriteria: gate}
@@ -2650,7 +2650,7 @@ func (r *gates) Unjudged(ctx context.Context, taskID string) (gateresults.Unjudg
 		return gateresults.Unjudged{}, err
 	}
 	var u gateresults.Unjudged
-	u.Gate, u.Human = judgeIDs(never)
+	u.Gate, u.Human = judgeIDs(never, r.autonomyOf(t))
 	return u, nil
 }
 
@@ -2679,7 +2679,7 @@ func (r *gates) HoldMerge(ctx context.Context, taskID string, pr int64, commit, 
 // then the gate, which the next press runs again, for its own, and files
 // no ask — the pressed one is noted again.
 func (r *gates) holdMerge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver string, never []plans.PlanCriterion) gateresults.MergeResult {
-	gate, human := judgeIDs(never)
+	gate, human := judgeIDs(never, r.autonomyOf(t))
 	var parts []string
 	if len(human) > 0 {
 		verb := "are"

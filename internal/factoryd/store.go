@@ -3142,9 +3142,9 @@ func (s *storeBase) EndCaseStep(ctx context.Context, st cases.CaseStep) error {
 		}
 	}
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE case_steps SET outcome = $2, found = $3, did = $4::jsonb, decision = $5, grounds = $6, cost_eur = $7, read = COALESCE($9::jsonb, read), ended_at = now()
+		`UPDATE case_steps SET outcome = $2, found = $3, did = $4::jsonb, decision = $5, grounds = $6, cost_eur = $7, read = COALESCE($9::jsonb, read), reason = $10, ended_at = now()
 		 WHERE id = $1 AND outcome = $8`,
-		st.ID, st.Outcome, st.Found, did, st.Decision, st.Grounds, st.CostEUR, cases.StepInProgress, read)
+		st.ID, st.Outcome, st.Found, did, st.Decision, st.Grounds, st.CostEUR, cases.StepInProgress, read, st.Reason)
 	err = OneRow(res, err, fmt.Sprintf("case step %d in progress", st.ID))
 	if errors.Is(err, kernel.ErrNotFound) && st.CostEUR > 0 {
 		if _, cerr := s.db.ExecContext(ctx, `UPDATE case_steps SET cost_eur = cost_eur + $2 WHERE id = $1`, st.ID, st.CostEUR); cerr != nil {
@@ -3500,7 +3500,7 @@ func (s *storeBase) caseSteps(ctx context.Context, query string, args ...any) ([
 		var st cases.CaseStep
 		var read, did []byte
 		if err := rows.Scan(&st.ID, &st.CaseID, &st.Rung, &st.Actor, &st.StartedAt, &st.EndedAt, &read, &st.Found, &did,
-			&st.Decision, &st.Grounds, &st.CostEUR, &st.Outcome, &st.DueAt, &st.CommentID); err != nil {
+			&st.Decision, &st.Grounds, &st.CostEUR, &st.Outcome, &st.DueAt, &st.CommentID, &st.Reason); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(read, &st.Read); err != nil {
@@ -4596,11 +4596,10 @@ type PlanCatch struct {
 	Detail   string
 }
 
-// ErrNotPerson refuses a plan's criteria settled by word — a verdict on a
-// criterion, a waiver among them, or a confirmation of a criteria request
-// — by anyone but a person (gateresults.IsPerson): factoryd, the check-in and the
-// project agent hand it up.
-var ErrNotPerson = errors.New("settling a plan's criteria by word is the human's, who waives or confirms them: hand it up with your recommendation")
+// ErrNotPerson refuses the denial of a criteria request by anyone but a
+// person (gateresults.IsPerson): factoryd, the check-in and the project
+// agent hand it up.
+var ErrNotPerson = errors.New("denying a plan's criteria request is the human's: hand it up with your recommendation")
 
 // PlanDelivered says whether every card of plan task id is delivered —
 // done, merged or closed, or cut into a successor that is, the successor
@@ -5158,7 +5157,7 @@ func kindNames(kinds []casekinds.CaseKind) []string {
 	return out
 }
 
-const caseStepColumns = `id, case_id, rung, actor, started_at, ended_at, read, found, did, decision, grounds, cost_eur::float8, outcome, due_at, comment_id`
+const caseStepColumns = `id, case_id, rung, actor, started_at, ended_at, read, found, did, decision, grounds, cost_eur::float8, outcome, due_at, comment_id, reason`
 
 // askCase opens the case of question_asked event e, or appends a step to
 // the live case it asks again, and tells whether it opened one. An ask

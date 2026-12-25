@@ -215,7 +215,7 @@ resources page, a period that recurs and no instant.
   statement of a confirmation the agent may give opens with the facts
   that make it the agent's: "Revision <n>'s confirmation is yours: the
   project runs at full auto, and the revision takes nothing off main and
-  keeps no change past what was asked." The statement of each case of a
+  keeps no change of the spec's outcome past what was asked." The statement of each case of a
   revision that answers a replan names the request first, as the
   replan's comment on the plan's issue does: "Revision <n> answers
   <who>'s request of <time> UTC: “<the words>”", the asker a human's
@@ -566,8 +566,9 @@ resources page, a period that recurs and no instant.
   revision's `answers` takes every one of them in that turn, whatever
   rung holds its case, each case ending with its answer. An answer the
   list holds that is refused for itself (a question the revision lacks
-  or the call names twice, a text or a decision out of shape, an intent
-  question, a confirmation the plan's guard keeps for the human, or one
+  or the call names twice, a text or a decision out of shape, a question
+  that keeps a change of the spec's outcome, a confirmation the plan's
+  guard keeps for the human, or one
   that waits for the revision's extra promises) leaves the others
   stored: the result names each refused question with why, and with
   none stored the call is refused with them all. A decider the plan's
@@ -579,6 +580,24 @@ resources page, a period that recurs and no instant.
   takes the recommendation as `recommended.answer`, an enum of their
   choices (confirm or revise on a confirmation); in any other turn
   `recommended.answer` counts before `recommended.action`.
+  At full auto the project agent is the last rung: a hand-up passes as
+  before only on a case code makes the human's (a kind rung 2 only
+  analyses or a fact that only a human decides, `humanOnly`; a case that
+  offers rung 2 no answer of its own; or a recommended action code keeps
+  from rung 2 and leaves the human, such as `approve_merge` on a class
+  that keeps a human). Any other hand-up names its `reason`, which the
+  schema takes at full auto alone: `intent` (the human's words and the
+  project's documents do not say what is wanted), `money` (it needs more
+  money than the policy lets the factory grant) or `credential` (a
+  secret or an access the factory lacks). Code reads the value alone. A
+  hand-up whose recommended answer rung 2 may give itself is refused with
+  "`<action>` is yours to take at full auto: end the case with `answer`
+  and it", and one with no reason or another value with the case's
+  answers and the three reasons. The reason is stored on the step
+  (`case_steps.reason`) and the human's card says it: "The factory agent
+  hands it to you: …". A turn that gave no judgment (the provider
+  refused it, or its last call left the case open) still hands the case
+  up at once. Below full auto the tool and its checks are as they were.
   Its tools (`policy.ChatTools`) are the reads `manual` (with no topic
   the list of topics; with the topic `factory` the factory's manual,
   rendered from the code at call time, whose states, gates and section on
@@ -810,15 +829,20 @@ resources page, a period that recurs and no instant.
   criteria grant, a plan's close, a routine's skip or an analysis among
   them, names `factory-chat`, never the woken human, so no record reads as
   the human's, and a card's digest names `factory-chat` on a row the
-  console wrote with `decider: agent`. Rung 2 restarts no plan with open
-  criteria, nor one whose count could not be read: the restart's close
-  would waive them, so it hands the restart up instead. Settling a plan's
-  criteria by word is the human's: rung 2 takes no verdict on a
-  criterion (met, not met or a waiver), no confirmation of the delivered
-  cards and no denial of a criteria request. Its statement lists each as
-  not offered, Act refuses each with the hand-up, and factoryd's own
-  decision functions refuse anyone but a person. Its grant of one more
-  bounded card, which waives nothing, stays its own. A filing whose `card_filed`
+  console wrote with `decider: agent`. Below full auto rung 2 restarts
+  no plan with open criteria, nor one whose count could not be read: the
+  restart's close would waive them, so it hands the restart up instead.
+  Below full auto settling a plan's criteria by word is the human's:
+  rung 2 takes no verdict on a criterion (met, not met or a waiver) and
+  no confirmation of the delivered cards. Its statement lists each as not
+  offered, and Act refuses each with the hand-up. At full auto rung 2
+  waives a criterion (`answer_criteria` with `waive`) and confirms the
+  delivered cards (`confirm_criteria`) on a plan's criteria case itself;
+  a verdict on a criterion of a merge stays the human's. The action table
+  is the one place that decides it. A denial of a criteria request is a
+  person's at every level, which factoryd's store refuses to anyone
+  else. Its grant of one more bounded card, which waives nothing, stays
+  its own. A filing whose `card_filed`
   row cannot be written is closed with a comment and refused, naming the
   issue. Its comments, and so its answers to escalations, are
   `factory-chat`'s: the agent reads such an answer as the project agent's,

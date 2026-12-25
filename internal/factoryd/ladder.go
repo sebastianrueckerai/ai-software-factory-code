@@ -1036,6 +1036,9 @@ type HandUp struct {
 	// Mark, when set, says why no rung judged the case: the agent's view
 	// names what the factory found
 	Mark string
+	// Reason is the reason rung 2's hand-up named at full auto
+	// (HandUpReasons), "" for none
+	Reason string
 	// Preselected is the action rung 2 proposed, with its arguments and
 	// fund: the face offers it preselected
 	Preselected *cases.CaseAction
@@ -1099,7 +1102,7 @@ func HandedUpBy(steps []cases.CaseStep, from int, found string) *HandUp {
 		}
 		return up
 	}
-	up.Rung, up.Actor = first.Rung, first.Actor
+	up.Rung, up.Actor, up.Reason = first.Rung, first.Actor, first.Reason
 	if from == 0 {
 		// rung 0 climbs after a rung judged the case already: what that
 		// rung found is the face's, not rung 0's
@@ -2312,6 +2315,9 @@ func agentView(note string, up *HandUp, fence, scrub func(string) string) string
 			if up.Before != "" {
 				parts = append(parts, fence(scrub(beforeLine(up.Before))))
 			}
+		}
+		if words := handUpReasonWords[up.Reason]; words != "" {
+			parts = append(parts, "The factory agent hands it to you: "+words+".")
 		}
 		parts = append(parts, up.Note)
 	}

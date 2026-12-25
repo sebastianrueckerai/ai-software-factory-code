@@ -92,6 +92,7 @@ type criterionRun struct {
 	late        bool                   // held for want of a proof no prover will store: a card line too
 	stored      *gateresults.PlanProof // the row the run proves, a held hold-out's row; nil for an invariant and a held criterion
 	checks      bool                   // an invariant: no pod run, the head's required checks are its verdict; suite stays for the line
+	model       bool                   // the review model judges its artifact (plans.ModelJudges)
 }
 
 // state is proofBlind for a stored proof, proofOpen for an opened one,
@@ -150,16 +151,17 @@ func (c criterionRun) noTry() string {
 // test's name) with no stored or opened row runs from the tree as an
 // opened proof does, and never a held row; any other test criterion and
 // a judgement one without a standing proof (standing: stored or opened,
-// of the definition the plan holds now), and a kept hold-out with none,
-// is held; a human one makes no run. Why a held one holds no proof is the
-// gate's to say (proofsPending).
-func gateRuns(p plans.Plan, proofs []gateresults.PlanProof) []criterionRun {
+// of the definition the plan holds now), a human one the review model
+// judges at autonomy too, and a kept hold-out with none, is held; a human
+// one an approver judges makes no run. Why a held one holds no proof is
+// the gate's to say (proofsPending).
+func gateRuns(p plans.Plan, proofs []gateresults.PlanProof, autonomy string) []criterionRun {
 	runnable := func(pp gateresults.PlanProof) bool {
 		return pp.State == gateresults.ProofStored || pp.State == gateresults.ProofOpened
 	}
 	proofRun := func(id, kind string, pp gateresults.PlanProof) criterionRun {
 		e := storedProof(pp)
-		return criterionRun{id: id, kind: kind, suite: e.Suite, name: e.Name, file: e.File, stored: &pp}
+		return criterionRun{id: id, kind: kind, suite: e.Suite, name: e.Name, file: e.File, stored: &pp, model: plans.ModelJudges(kind, autonomy)}
 	}
 	var runs []criterionRun
 	for _, c := range p.Criteria {
@@ -173,11 +175,11 @@ func gateRuns(p plans.Plan, proofs []gateresults.PlanProof) []criterionRun {
 		switch {
 		case i >= 0:
 			runs = append(runs, proofRun(c.ID, c.Kind, proofs[i]))
-		case c.Kind == plans.CriterionHuman:
+		case plans.ApproverJudges(c.Kind, autonomy):
 		case c.Kind == plans.CriterionTest && c.Suite != "" && c.Name != "":
 			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, suite: goPackage(c.Suite), name: c.Name})
 		default:
-			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, held: "criterion " + c.ID + ": no stored proof"})
+			runs = append(runs, criterionRun{id: c.ID, kind: c.Kind, held: "criterion " + c.ID + ": no stored proof", model: plans.ModelJudges(c.Kind, autonomy)})
 		}
 	}
 	for _, pp := range proofs {
@@ -302,10 +304,10 @@ type proofOutcome struct{ Outcome, Message string }
 // judgement or the human and keeps its output off every surface; one
 // that wrote no artifact opens, whatever its report says, and one whose
 // artifact did not fit the run's line is a finding and stays stored. A
-// judgement criterion held, or run with nothing left for the judgement to
-// read, is an unmet row, so it counts as judged and no earlier head's row
-// stands; one the pod never reached is a card line, and its rows but the
-// approver's go (unreached). A blind hold-out that
+// criterion the review model judges (criterionRun.model) held, or run with
+// nothing left for the judgement to read, is an unmet row, so it counts as
+// judged and no earlier head's row stands; one the pod never reached is a
+// card line, and its rows but the approver's go (unreached). A blind hold-out that
 // stays stored, green or never tried, is no line, no entry and no
 // finding: its verdict alone, on the hold-outs.
 func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[string]gateResult) gateReport {
@@ -382,7 +384,7 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 				case slices.Contains(res.dropped, name):
 					g.Message, g.Line = "", c.label()+": artifact "+name+" was too large for the run's line"
 					rep.findings = append(rep.findings, g.Line)
-				case !res.ran && c.kind == plans.CriterionJudgement:
+				case !res.ran && c.model:
 					rep.card, rep.unreached = append(rep.card, g.Line), append(rep.unreached, c.id)
 				case !res.ran:
 					rep.findings = append(rep.findings, g.Line)
@@ -403,7 +405,7 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 				rep.findings = append(rep.findings, g.Line)
 			}
 		}
-		if c.kind == plans.CriterionJudgement && g.Artifact == "" && !slices.Contains(rep.unreached, c.id) {
+		if c.model && g.Artifact == "" && !slices.Contains(rep.unreached, c.id) {
 			why := c.held
 			if why == "" {
 				why = strings.TrimSuffix(strings.TrimPrefix(g.Line, c.label()+": "), ": no verdict")
@@ -429,14 +431,19 @@ func claimText(p plans.Plan, c criterionRun) string {
 	} else if i := slices.IndexFunc(p.Criteria, func(pc plans.PlanCriterion) bool { return pc.ID == c.id }); i >= 0 {
 		pc := p.Criteria[i]
 		if pc.Kind == plans.CriterionJudgement || pc.Kind == plans.CriterionHuman {
-			// a judgement criterion names what its artifact shows in its
-			// inputs, a human one in its evidence
-			return fmt.Sprintf("The criterion: %s. The artifact shows: %s.", strings.TrimSuffix(pc.Claim, "."), strings.TrimSuffix(cmp.Or(pc.Inputs, pc.Evidence), "."))
+			return artifactClaim(pc)
 		}
 		claim, inputs, expected = pc.Claim, pc.Inputs, pc.Expected
 	}
 	return fmt.Sprintf("The %s: %s. Inputs: %s. Expected: %s.", what,
 		strings.TrimSuffix(claim, "."), strings.TrimSuffix(inputs, "."), strings.TrimSuffix(expected, "."))
+}
+
+// artifactClaim is judgement or human criterion pc's claim with what its
+// artifact shows: a judgement one names it in its inputs, a human one in
+// its evidence.
+func artifactClaim(pc plans.PlanCriterion) string {
+	return fmt.Sprintf("The criterion: %s. The artifact shows: %s.", strings.TrimSuffix(pc.Claim, "."), strings.TrimSuffix(cmp.Or(pc.Inputs, pc.Evidence), "."))
 }
 
 // openedFinding is the builder's finding for a proof that opens at head:
@@ -683,7 +690,8 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	// the hold-outs run after the criteria, so no criterion's run sees a
 	// hold-out's file; a green one's verdict reaches the timeline line
 	// alone, by entry id
-	runs := gateRuns(p, rows)
+	autonomy := r.autonomyOf(t)
+	runs := gateRuns(p, rows, autonomy)
 	if none != "" {
 		for i, c := range runs {
 			if c.held != "" {
@@ -797,26 +805,26 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 			return gateresults.CriteriaResult{}, err
 		}
 	}
-	judged, unjudged, met, err := r.judgeArtifacts(ctx, t, writer, home.ID, p, rep.artifacts)
+	judged, unjudged, met, err := r.judgeArtifacts(ctx, t, writer, home.ID, p, rep.artifacts, autonomy)
 	if err != nil {
 		return gateresults.CriteriaResult{}, err
 	}
 	rep.findings, rep.card = append(rep.findings, judged...), append(rep.card, unjudged...)
-	stand, err := r.criteriaStand(ctx, home.ID, p)
+	stand, err := r.criteriaStand(ctx, home.ID, p, autonomy)
 	if err != nil {
 		return gateresults.CriteriaResult{}, err
 	}
 	all := slices.Concat(rep.findings, rep.card)
 	of := 0
 	for _, c := range p.Criteria {
-		if gateJudged(c.Kind) {
+		if gateJudged(c.Kind, autonomy) {
 			of++
 		}
 	}
 	switch {
 	case pr == 0:
 	case slices.ContainsFunc(runs, func(c criterionRun) bool { return c.held == "" }):
-		r.commentOnce(ctx, t, repo, pr, r.untrusted(t, criteriaComment(commit, rep.met+met, of, rep.lines)))
+		r.commentOnce(ctx, t, repo, pr, r.untrusted(t, criteriaComment(commit, rep.met+met, of, len(p.Criteria), rep.lines)))
 	case len(all) > 0:
 		// nothing ran: an empty plan
 		r.commentOnce(ctx, t, repo, pr, r.untrusted(t, fmt.Sprintf("The criteria gate on %s: no criterion ran.\n\n%s",
@@ -912,7 +920,7 @@ func (r *gates) carriedRuns(ctx context.Context, t kernel.Task, p plans.Plan) ([
 		return nil, err
 	}
 	due := dueTests(p, t.PlanKey, cards)
-	return slices.DeleteFunc(gateRuns(p, rows), func(c criterionRun) bool { return c.stored != nil || c.held != "" || !slices.Contains(due, c.id) }), nil
+	return slices.DeleteFunc(gateRuns(p, rows, r.autonomyOf(t)), func(c criterionRun) bool { return c.stored != nil || c.held != "" || !slices.Contains(due, c.id) }), nil
 }
 
 // CarriedDue are the ids of the criteria whose tests plan card taskID
@@ -962,8 +970,9 @@ func dueTests(p plans.Plan, key string, cards []kernel.Task) []string {
 }
 
 // criteriaStand is how plan p's criteria stand on the rows of home, its
-// integration card; nil for a plan without criteria.
-func (r *gates) criteriaStand(ctx context.Context, home string, p plans.Plan) (*gateresults.CriteriaStand, error) {
+// integration card, at autonomy: Human the open ones with no row an
+// approver judges; nil for a plan without criteria.
+func (r *gates) criteriaStand(ctx context.Context, home string, p plans.Plan, autonomy string) (*gateresults.CriteriaStand, error) {
 	if len(p.Criteria) == 0 {
 		return nil, nil
 	}
@@ -977,7 +986,7 @@ func (r *gates) criteriaStand(ctx context.Context, home string, p plans.Plan) (*
 	}
 	for _, c := range openCriteria(p, rows) {
 		s.Open = append(s.Open, c.ID)
-		if _, ok := StandingRow(rows, c); !ok && c.Kind == plans.CriterionHuman {
+		if _, ok := StandingRow(rows, c); !ok && plans.ApproverJudges(c.Kind, autonomy) {
 			s.Human = append(s.Human, c.ID)
 		}
 	}
@@ -1154,11 +1163,16 @@ func (r *gates) waitOnProofs(ctx context.Context, c cases.Case) (bool, error) {
 }
 
 // criteriaComment is the gate's comment on the pull request: the head, how
-// many of the gate's of criteria it met, the judgement's among them, and
-// its lines.
-func criteriaComment(commit string, met, of int, lines []string) string {
-	return fmt.Sprintf("The criteria gate on %s: %d of %d criteria met. A human settles the human criteria at the approval.\n\n%s",
-		commit, met, of, gateresults.Fenced(strings.Join(lines, "\n")))
+// many of the gate's of criteria it met, the judgement's among them, that
+// a human settles the others when of is less than the plan's all, and its
+// lines.
+func criteriaComment(commit string, met, of, all int, lines []string) string {
+	human := ""
+	if of < all {
+		human = " A human settles the human criteria at the approval."
+	}
+	return fmt.Sprintf("The criteria gate on %s: %d of %d criteria met.%s\n\n%s",
+		commit, met, of, human, gateresults.Fenced(strings.Join(lines, "\n")))
 }
 
 // holdoutDryVerdict judges one hold-out's outcome: red is a hold-out's

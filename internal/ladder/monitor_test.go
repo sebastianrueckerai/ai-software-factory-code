@@ -86,7 +86,7 @@ func (w *world) faceUp(id string) {
 			}
 			return false
 		})
-		if _, err := w.r.HandUpRung2(w.t.Context(), id, c.ID, "", factoryd.RungTwoRecommendation{}, nil); err != nil {
+		if _, err := w.r.HandUpRung2(w.t.Context(), id, c.ID, "", factoryd.RungTwoRecommendation{Unjudged: true}, nil); err != nil {
 			w.t.Fatalf("rung 2's hand-up of case %d: %v", c.ID, err)
 		}
 	}

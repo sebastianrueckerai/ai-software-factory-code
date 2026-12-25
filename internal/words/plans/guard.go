@@ -28,18 +28,19 @@ func AgentStep(caseWake bool) string {
 // passes; 2 the agent, which passes a plan answer (a question or Request
 // changes) only at full auto and a confirmation only at full auto on a
 // revision that takes nothing off main; any other rung never decides one.
-// A question that asks to keep a change past what was asked (intent,
-// PlanQuestion.AsksIntent) is the human's alone, at every level.
+// A question that asks to keep a change past what was asked that changes
+// the spec's outcome (outcome, PlanQuestion.ChangesOutcome) is the human's
+// alone, at every level.
 // It answers the refusal in words that name the state, the human's press
 // and the agent's next step, "" when the decider may. autonomy "" is a
 // level that could not be read. confirming is the decision confirm.
 // caseWake says the turn is a case's wake, which decides the agent's step.
-func PlanAnswerRefusal(rung int, autonomy string, confirming, takesOffMain, intent, caseWake bool) string {
+func PlanAnswerRefusal(rung int, autonomy string, confirming, takesOffMain, outcome, caseWake bool) string {
 	switch {
 	case rung == 3:
 		return ""
-	case intent:
-		return "Whether the plan keeps a change past what was asked is the human's decision, made on the plan's card." + AgentStep(caseWake)
+	case outcome:
+		return "Whether the plan keeps a change of the spec's outcome past what was asked is the human's decision, made on the plan's card." + AgentStep(caseWake)
 	case rung != 2:
 		return textutil.Capitalize(casekinds.Who(rung)) + " decides no plan answer: it is the factory agent's at full auto, or the human's, made on the plan's card."
 	case autonomy == "":

@@ -261,8 +261,8 @@ func (a Action) Refusal(f CaseFacts, rung int, r Resolution) string {
 			return factsUnread("the class's freeze cards", "a provider freeze holds the card", a.Name, rung)
 		}
 	}
-	if rung == 2 && slices.Contains(humanWordActions, a.Name) && criteriaCaseRefusal(f, a.Name) == "" {
-		return CriteriaWordRefusal(f.Kind)
+	if why := CriteriaWordRefusal(f.Kind, f.Autonomy); rung == 2 && slices.Contains(humanWordActions, a.Name) && criteriaCaseRefusal(f, a.Name) == "" && why != "" {
+		return why
 	}
 	if why := promiseDropRefusal(f, rung, a.Name); why != "" {
 		return why
@@ -303,11 +303,11 @@ func (a Action) Refusal(f CaseFacts, rung int, r Resolution) string {
 		return fmt.Sprintf("rung 2 approved head `%s` of pull request #%d on case %d and its merge did not land: hand the case up (`hand_up`) with what the merge said",
 			f.Head[:min(7, len(f.Head))], f.PR, f.ApprovedOn)
 	}
-	if rung == 2 && a.Name == ActRestartPlan && slices.Contains(f.Partial, "open criteria") {
-		return "the plan's open criteria could not be read, so the factory agent cannot tell whether a restart's close waives any, and a waiver is the human's: hand it up (`hand_up`) with `restart_plan` as the recommendation"
+	if rung == 2 && a.Name == ActRestartPlan && !rungTwoWaives(f.Autonomy) && slices.Contains(f.Partial, "open criteria") {
+		return "the plan's open criteria could not be read, so the factory agent cannot tell whether a restart's close waives any, and below full auto a waiver is the human's: hand it up (`hand_up`) with `restart_plan` as the recommendation"
 	}
-	if rung == 2 && a.Name == ActRestartPlan && f.OpenCriteria > 0 {
-		return fmt.Sprintf("the plan holds %s, which a restart's close waives, and a waiver drops a requirement of the spec, which is the human's: hand it up (`hand_up`) with `restart_plan` as the recommendation",
+	if rung == 2 && a.Name == ActRestartPlan && !rungTwoWaives(f.Autonomy) && f.OpenCriteria > 0 {
+		return fmt.Sprintf("the plan holds %s, which a restart's close waives, and below full auto a waiver drops a requirement of the spec, which is the human's: hand it up (`hand_up`) with `restart_plan` as the recommendation",
 			plans.OpenCriteriaPhrase(f.OpenCriteria))
 	}
 	if slices.Contains(mergeDecisions, a.Name) && r.Room != nil {
@@ -879,18 +879,27 @@ func FactoryMergeRefusal(f CaseFacts, rung int, action string) string {
 }
 
 // humanWordActions settle a plan's criteria by word: a verdict on a
-// criterion, a waiver among them, a confirmation and a denial. A person
-// takes them (ErrNotPerson); rung 2 hands them up (CriteriaWordRefusal).
+// criterion, a waiver among them, a confirmation and a denial. Rung 2
+// takes them on a plan's criteria case at full auto, and else hands them
+// up (CriteriaWordRefusal).
 var humanWordActions = []string{ActAnswerCriteria, ActConfirmCriteria}
 
+// rungTwoWaives says rung 2 waives a plan's criteria at autonomy: at full
+// auto alone.
+func rungTwoWaives(autonomy string) bool { return autonomy == policy.AutonomyFullAuto }
+
 // CriteriaWordRefusal is rung 2's refusal of a plan's criteria settled by
-// word on a case of kind k, which names what rung 2 may do instead: on a
-// plan's criteria case the grant or the hand-up, on a criteria card's
-// merge the hand-up.
-func CriteriaWordRefusal(k casekinds.CaseKind) string {
+// word on a case of kind k at autonomy, which names what rung 2 may do
+// instead: on a plan's criteria case below full auto the grant or the
+// hand-up, on a criteria card's merge the hand-up. "" on a plan's
+// criteria case at full auto, where rung 2 settles them.
+func CriteriaWordRefusal(k casekinds.CaseKind, autonomy string) string {
 	const human = "settling a plan's criteria by word is the human's: "
-	if k == casekinds.CasePlanCriteria {
-		return human + "take `" + ActGrantCriteria + "` for one more bounded card, or hand the case up (`hand_up`) with `" +
+	switch {
+	case k == casekinds.CasePlanCriteria && rungTwoWaives(autonomy):
+		return ""
+	case k == casekinds.CasePlanCriteria:
+		return "below full auto, " + human + "take `" + ActGrantCriteria + "` for one more bounded card, or hand the case up (`hand_up`) with `" +
 			ActAnswerCriteria + "` (waive) or `" + ActConfirmCriteria + "` as the recommendation"
 	}
 	return human + "hand the case up (`hand_up`) with `" + ActAnswerCriteria + "` as the recommendation"

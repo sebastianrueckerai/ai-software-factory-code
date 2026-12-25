@@ -245,6 +245,17 @@ func (q PlanQuestion) AsksIntent() bool {
 	return q.Kind == QuestionIntent || q.Kind == QuestionConfirmation && len(q.Change) > 0
 }
 
+// OutcomeChanged is the change line of a revision whose spec's outcome
+// changed: the change past what was asked that stays a human's at every
+// level.
+const OutcomeChanged = "the outcome changed"
+
+// ChangesOutcome is whether q asks to keep a change whose lines change the
+// spec's outcome (OutcomeChanged).
+func (q PlanQuestion) ChangesOutcome() bool {
+	return q.AsksIntent() && slices.Contains(q.Change, OutcomeChanged)
+}
+
 // Reply is q's answer on one line, as the issue comment, the card and the
 // planner's next round read it: the decision first, then the words a
 // confirmation carries beside it.

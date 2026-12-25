@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
@@ -169,6 +170,120 @@ func (r *ladder) scrubbed(err error) error {
 type RungTwoRecommendation struct {
 	Action, Grounds string
 	Args            map[string]any
+	// Reason is why a hand-up at full auto reaches a human, one of
+	// HandUpReasons; "" for none
+	Reason string
+	// Unjudged marks the hand-up of a turn that gave no judgment: the
+	// model provider refused it, or it ended with the case unanswered
+	Unjudged bool
+}
+
+// The reasons a hand-up at full auto names for a case whose decision is
+// rung 2's: the human's words and the project's documents do not say what
+// is wanted, it needs more money than the policy lets the factory grant,
+// or it needs a secret or an access the factory lacks.
+const (
+	HandUpIntent     = "intent"
+	HandUpMoney      = "money"
+	HandUpCredential = "credential"
+)
+
+// HandUpReasons are the reasons a hand-up at full auto names.
+var HandUpReasons = []string{HandUpIntent, HandUpMoney, HandUpCredential}
+
+// handUpReasonWords say each reason as the human's card reads it.
+var handUpReasonWords = map[string]string{ // #nosec G101 -- the words of a hand-up's reason, no credential
+	HandUpIntent:     "the human's words and the project's documents do not say what is wanted",
+	HandUpMoney:      "it needs more money than the policy lets the factory grant",
+	HandUpCredential: "it needs a secret or an access the factory lacks",
+}
+
+// handUpRefusal is why rung 2 may not hand case c of card t up with rec on
+// facts f, "" when it may. Below full auto it always may, and so may a
+// turn that gave no judgment (rec.Unjudged). At full auto a case code
+// makes the human's passes: one rung 2 only analyses (humanOnly), one that
+// offers rung 2 no answer of its own, and a recommendation of an action
+// code keeps from rung 2 and leaves the human. Any other hand-up
+// recommends no answer rung 2 gives itself and names a reason of
+// HandUpReasons, whose value alone code reads.
+func (r *ladder) handUpRefusal(ctx context.Context, t kernel.Task, c cases.Case, f cases.CaseFacts, rec RungTwoRecommendation) (string, error) {
+	if f.Autonomy != policy.AutonomyFullAuto || rec.Unjudged {
+		return "", nil
+	}
+	if human, _ := humanOnly(c, f); human {
+		return "", nil
+	}
+	a, err := r.rungTwoAnswers(ctx, t, c, f)
+	switch {
+	case err != nil || len(a.says) == 0:
+		return "", err
+	case rec.Action != "" && slices.Contains(a.takes, rec.Action):
+		return fmt.Sprintf("`%s` is yours to take at full auto: end the case with `answer` and it", rec.Action), nil
+	case rec.Action != "" && slices.Contains(a.humans, rec.Action), slices.Contains(HandUpReasons, rec.Reason):
+		return "", nil
+	}
+	reasons := make([]string, len(HandUpReasons))
+	for i, k := range HandUpReasons {
+		reasons[i] = "`" + k + "` when " + handUpReasonWords[k]
+	}
+	return fmt.Sprintf("At full auto this decision is yours: end the case with `answer` and one of %s, or name the hand-up's `reason`: %s",
+		textutil.AndList(a.says), strings.Join(reasons, "; ")), nil
+}
+
+// caseAnswers are the answers that decide a case: says each as a refusal
+// names it, takes those of them rung 2 gives itself that a hand-up may not
+// recommend, humans the actions code keeps from rung 2 that the human
+// takes on it.
+type caseAnswers struct{ says, takes, humans []string }
+
+// rungTwoAnswers are the answers that decide case c on facts f for rung 2:
+// a plan question's choices and a confirmation's decisions that
+// PlanAnswerRefusal lets it give, the choices of a case they answer, else
+// the actions on offer to it but a note, and those the human alone takes.
+func (r *ladder) rungTwoAnswers(ctx context.Context, t kernel.Task, c cases.Case, f cases.CaseFacts) (caseAnswers, error) {
+	var a caseAnswers
+	switch {
+	case c.Kind == casekinds.CasePlanQuestion:
+		if plans.PlanAnswerRefusal(2, f.Autonomy, false, false, cardfaces.OutcomeCase(c), true) == "" {
+			a.takes = cardfaces.FactStrings(c, "choices")
+			a.says = append(quoted(a.takes), "your own words")
+		}
+	case c.Kind == casekinds.CasePlanConfirmation:
+		off, err := RevisionTakesOffMain(ctx, r.store, t.ID, cardfaces.FactInt(c, "revision"))
+		if err != nil {
+			return a, err
+		}
+		for _, d := range []string{plans.DecisionConfirm, DecisionRevise} {
+			if plans.PlanAnswerRefusal(2, f.Autonomy, d == plans.DecisionConfirm, off, cardfaces.OutcomeCase(c), true) == "" {
+				a.takes = append(a.takes, d)
+			}
+		}
+		a.says = quoted(a.takes)
+	case answersByChoices(c):
+		ask, _ := r.CaseAsk(ctx, c)
+		for _, o := range cases.AskOffers(ask.Detail) {
+			a.says = append(a.says, "`"+o.Value+"`")
+		}
+	default:
+		a.takes = slices.DeleteFunc(rungTwoOffers(c, f), func(n string) bool { return n == cases.ActNote })
+		a.says = quoted(a.takes)
+		f.AtCase(c)
+		for _, act := range cases.Actions {
+			if act.Rungs[3] && act.OfferRefusal(f.ForRung(2), 2) != "" && act.OfferRefusal(f.ForRung(3), 3) == "" {
+				a.humans = append(a.humans, act.Name)
+			}
+		}
+	}
+	return a, nil
+}
+
+// quoted are names, each in backticks.
+func quoted(names []string) []string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = "`" + n + "`"
+	}
+	return out
 }
 
 // HandUpRung2 ends rung 2's step on a case of card taskID handed up, with
@@ -227,6 +342,19 @@ func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 			return 0, err
 		}
 	}
+	if !rec.Unjudged {
+		f, err := r.FactsAtCase(ctx, t, c)
+		if err != nil {
+			return 0, err
+		}
+		why, err := r.handUpRefusal(ctx, t, c, f, rec)
+		if err != nil {
+			return 0, err
+		}
+		if why != "" {
+			return 0, agentRefused(why)
+		}
+	}
 	var did []cases.CaseAction
 	if rec.Action != "" && !planAsk(c) {
 		did = []cases.CaseAction{{Action: rec.Action, Args: r.scrubArgs(rec.Args), Result: resultRecommended}}
@@ -235,7 +363,7 @@ func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 	grounds := textutil.Truncate(r.scrub(strings.TrimSpace(rec.Grounds)), 1200)
 	lock, _ := r.caseLocks.LoadOrStore(c.ID, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
-	err = r.store.EndCaseStep(ctx, cases.CaseStep{ID: own.ID, Outcome: cases.StepHandedUp, Found: found, Did: did, Decision: rec.Action, Grounds: grounds, Read: kernel.NonNil(reads)})
+	err = r.store.EndCaseStep(ctx, cases.CaseStep{ID: own.ID, Outcome: cases.StepHandedUp, Found: found, Did: did, Decision: rec.Action, Grounds: grounds, Reason: rec.Reason, Read: kernel.NonNil(reads)})
 	lock.(*sync.Mutex).Unlock()
 	if errors.Is(err, kernel.ErrNotFound) {
 		return 0, nil
@@ -313,7 +441,7 @@ func (r *ladder) RefusedRung2(ctx context.Context, cases []int64, detail string)
 	for _, id := range cases {
 		c, err := r.store.CaseByID(ctx, id)
 		if err == nil {
-			_, err = r.HandUpRung2(ctx, c.TaskID, c.ID, markProviderRefused+": "+detail, RungTwoRecommendation{}, nil)
+			_, err = r.HandUpRung2(ctx, c.TaskID, c.ID, markProviderRefused+": "+detail, RungTwoRecommendation{Unjudged: true}, nil)
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("case %d: %w", id, err))
@@ -418,14 +546,14 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 		if cost != "" {
 			effects += textutil.Capitalize(cost) + ".\n"
 		}
-		if why := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.IntentCase(c), true); why != "" {
+		if why := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.OutcomeCase(c), true); why != "" {
 			return settle + effects + why
 		}
 		return settle + effects + fmt.Sprintf("You may answer this question with the answer tool (%s).", at)
 	}
-	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain, cardfaces.IntentCase(c), true)
-	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.IntentCase(c), true)
-	yours := fmt.Sprintf("Revision %d's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change past what was asked.\n", revision)
+	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain, cardfaces.OutcomeCase(c), true)
+	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.OutcomeCase(c), true)
+	yours := fmt.Sprintf("Revision %d's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change of the spec's outcome past what was asked.\n", revision)
 	switch {
 	case confirmWhy == "" && settle != "":
 		return yours + settle + fmt.Sprintf("Once each is kept or dropped, you may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise
