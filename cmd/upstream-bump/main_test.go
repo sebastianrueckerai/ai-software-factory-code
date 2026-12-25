@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -158,6 +159,73 @@ func TestALibraryFamilyIsOneUnit(t *testing.T) {
 	}
 	if want := []string{": go mod tidy"}; !reflect.DeepEqual(calls, want) {
 		t.Errorf("calls %q, want %q", calls, want)
+	}
+}
+
+// A family whose go mod tidy fails is no unit: list prints it with failed,
+// the tidy's error, and apply leaves go.mod and go.sum as they were and
+// names it in the text.
+func TestAFamilyWhoseTidyFailsStaysAndIsNamed(t *testing.T) {
+	dir := repo(t)
+	mod := "module m\n\ngo 1.26.0\n\nrequire golang.org/x/net v0.63.0\n"
+	for p, s := range map[string]string{"go.mod": mod, "go.sum": "main's go.sum\n"} {
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := &bump.Web{Client: &http.Client{Transport: web{"https://proxy.golang.org/golang.org/x/net/@v/list": "v0.63.0\nv0.65.0\n"}}}
+	failing := func(ctx context.Context, at, name string, args ...string) error {
+		if err := os.WriteFile(filepath.Join(at, "go.sum"), []byte("half a go.sum\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return errors.New("go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving")
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), dir, []string{"list"}, false, nil, w, failing, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	want := `{"failed":"go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving","from":"v0.63.0","name":"golang.org/x/net","packages":[{"ecosystem":"Go","name":"golang.org/x/net"}],"to":"v0.65.0"}` + "\n"
+	if stdout.String() != want {
+		t.Errorf("stdout %q, want %q", stdout.String(), want)
+	}
+	stdout.Reset()
+	if code := run(context.Background(), dir, []string{"apply", "golang.org/x/net"}, false, nil, w, failing, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if read(t, dir, "go.mod") != mod || read(t, dir, "go.sum") != "main's go.sum\n" {
+		t.Errorf("go.mod\n%s\ngo.sum\n%s\nwant both as they were", read(t, dir, "go.mod"), read(t, dir, "go.sum"))
+	}
+	line := "Not resolved, kept as they were:\n- golang.org/x/net v0.63.0 → v0.65.0: go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving\n"
+	if !strings.Contains(stdout.String(), line) || strings.Contains(stdout.String(), "Moved:") {
+		t.Errorf("text %q: want no move and %q", stdout.String(), line)
+	}
+}
+
+// The update file's commands leave the pod's module proxy, Athens, in
+// place: go mod tidy over proxy.golang.org follows a download's redirect to
+// storage.googleapis.com, which the update pod does not reach.
+func TestTheUpdateFileKeepsThePodsModuleProxy(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "factory", "update.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, problems := policy.ParseUpdateFile(raw)
+	for _, arg := range slices.Concat(f.List, f.Apply) {
+		if strings.HasPrefix(arg, "GOPROXY=") || strings.HasPrefix(arg, "GOSUMDB=") {
+			t.Errorf("factory/update.yaml sets %s: the pod's env names the module proxy its egress admits", arg)
+		}
+	}
+	if len(problems) != 0 {
+		t.Errorf("factory/update.yaml: %q", problems)
+	}
+}
+
+// A failed command's error holds its output's tail with each URL's query
+// cut.
+func TestAFailedCommandCutsTheQueryOfAURL(t *testing.T) {
+	err := command(context.Background(), t.TempDir(), "sh", "-c", `echo 'Get "https://storage.googleapis.com/m.zip?Expires=1&Signature=abc": dial tcp'; exit 1`)
+	if want := `sh -c echo 'Get "https://storage.googleapis.com/m.zip?Expires=1&Signature=abc": dial tcp'; exit 1: exit status 1: Get "https://storage.googleapis.com/m.zip?…": dial tcp`; err == nil || err.Error() != want {
+		t.Errorf("error %v, want %q", err, want)
 	}
 }
 

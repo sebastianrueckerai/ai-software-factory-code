@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // upstreamSecondHops are the hosts a first host of the scripts' tools sends
@@ -177,7 +179,9 @@ func TestUpstreamPodEgressAdmitsEveryHostTheScriptsDial(t *testing.T) {
 	hosts := slices.Sorted(maps.Keys(dialled))
 	for _, h := range hosts {
 		resolves, admits := podEgressFor(t, policy, h)
-		if h == upstreamStoreHost {
+		// the store's rule is the edge gateway's, Athens's its port: the
+		// written policy holds both
+		if h == upstreamStoreHost || h == worker.AthensHost {
 			admits = true
 		}
 		if !resolves || !admits {

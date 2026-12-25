@@ -13,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 // upstreamSeen is a pod the run created, with the tokens the copy's user held
@@ -105,9 +106,9 @@ func TestTheCopyPodRunsMainsScriptsOverTheHeadsFilesInTheRunnerImage(t *testing.
 	if runs := regexp.MustCompile(`(?m)^(bash|sh|make|\./)\S*\s+\S+`).FindAllString(program, -1); !slices.Equal(runs, []string{"bash scripts/upstream-copy", "bash scripts/upstream-files"}) {
 		t.Errorf("the program runs %q, want main's two scripts alone", runs)
 	}
-	// go reaches the public module proxy the egress admits, not the runner
-	// image's Athens
-	if want := `[{"name":"UPSTREAM_STORE","value":"store.example/upstream"},{"name":"GOPROXY","value":"https://proxy.golang.org"},{"name":"GOSUMDB","value":"sum.golang.org"}]`; upstreamJSON(c["env"]) != want {
+	// go reaches Athens, which the egress admits, never proxy.golang.org,
+	// whose downloads redirect to storage.googleapis.com
+	if want := `[{"name":"UPSTREAM_STORE","value":"store.example/upstream"},{"name":"GOPROXY","value":"http://` + worker.AthensHost + `:3000"},{"name":"GOSUMDB","value":"sum.golang.org+033de0ae+Ac4zctda0e5eza+HJyk9SxEdh+s3Ux18htTTAD8OuAn8 http://` + worker.AthensHost + `:3000/sumdb/sum.golang.org"}]`; upstreamJSON(c["env"]) != want {
 		t.Errorf("env = %s, want %s alone: the token is a file", upstreamJSON(c["env"]), want)
 	}
 	res := c["resources"].(map[string]any)["limits"].(map[string]any)

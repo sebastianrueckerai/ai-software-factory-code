@@ -99,7 +99,7 @@ func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine
 		}
 	}
 	if len(l.moves) == 0 {
-		skip := noMove(l.refused, l.findings)
+		skip := noMove(l.refused, l.findings, l.kept)
 		if len(names) > 0 {
 			skip = "on main " + textutil.ShortSHA(base) + " " + skip
 		}
@@ -184,10 +184,12 @@ func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine
 }
 
 // lookup is an update with its copy into the store: the moves of the
-// units, the result, the files it changes and deletes, the copy's findings
-// and the pins the store lacked after a copy, each with why.
+// units, the moves the list could not make, each with why, the result, the
+// files it changes and deletes, the copy's findings and the pins the store
+// lacked after a copy, each with why.
 type lookup struct {
 	moves    []Move
+	kept     []Move
 	res      UpdateResult
 	want     map[string][]byte
 	gone     []string
@@ -247,7 +249,8 @@ func (r *Jobs) updateLookup(ctx context.Context, p kernel.Project, head string, 
 		if l.res, err = r.Upstream.Update(ctx, run); err != nil {
 			return lookup{}, err
 		}
-		l.moves = slices.DeleteFunc(l.res.Units, func(m Move) bool { return len(names) > 0 && !slices.Contains(names, m.Group) })
+		unasked := func(m Move) bool { return len(names) > 0 && !slices.Contains(names, m.Group) }
+		l.moves, l.kept = slices.DeleteFunc(l.res.Units, unasked), slices.DeleteFunc(l.res.Kept, unasked)
 		l.want, l.gone = l.res.Files, l.res.Gone
 		if len(l.want)+len(l.gone) == 0 {
 			l.moves = nil
@@ -381,13 +384,21 @@ func refusals(refused map[string]string, findings []string) string {
 	return s
 }
 
-// noMove is the note of an update that moved no unit: the pins the store
-// lacked after the copy, whose units stay, with why.
-func noMove(refused map[string]string, findings []string) string {
-	if len(refused) == 0 {
-		return "no unit moved"
+// noMove is the note of an update that moved no unit: each move the list
+// could not make, with why, and the pins the store lacked after the copy,
+// whose units stay, with why.
+func noMove(refused map[string]string, findings []string, kept []Move) string {
+	note := "no unit moved"
+	for _, m := range kept {
+		note += ". The update could not move " + moveText(m) + ": " + m.Why
 	}
-	return "no unit moved. The store lacks these new pins after the copy, so their units stay: " + refusals(refused, findings) + "."
+	if len(refused) > 0 {
+		note += ". The store lacks these new pins after the copy, so their units stay: " + refusals(refused, findings)
+	}
+	if len(kept)+len(refused) == 0 {
+		return note
+	}
+	return note + "."
 }
 
 // heldAgain is how long after the filing of a held card the update files

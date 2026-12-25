@@ -10,11 +10,13 @@ import (
 // reordered rule or a top-level key such as enableDefaultDeny fails it. The
 // store is its public host, which in-cluster DNS answers with the edge
 // gateway: the pod resolves it, reaches the gateway, entity ingress, on 443,
-// and Forgejo's HTTP port, the gateway's upstream leg.
+// and Forgejo's HTTP port, the gateway's upstream leg. Go reaches Athens.
 const upstreamWrittenPolicy = `{
   "endpointSelector": {"matchLabels": {"app.kubernetes.io/name": "upstream-copy"}},
   "egress": [
     {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "forgejo", "k8s:app.kubernetes.io/name": "forgejo"}}],
+     "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]},
+    {"toEndpoints": [{"matchLabels": {"k8s:io.kubernetes.pod.namespace": "platform", "k8s:app.kubernetes.io/name": "athens"}}],
      "toPorts": [{"ports": [{"port": "3000", "protocol": "TCP"}]}]},
     {"toFQDNs": [
        {"matchName": "index.docker.io"}, {"matchName": "auth.docker.io"},
@@ -28,7 +30,7 @@ const upstreamWrittenPolicy = `{
        {"matchName": "raw.githubusercontent.com"}, {"matchName": "go.dev"}, {"matchName": "dl.google.com"}, {"matchName": "dl.k8s.io"},
        {"matchName": "nodejs.org"}, {"matchName": "www.postgresql.org"},
        {"matchName": "cloud.debian.org"}, {"matchPattern": "*.ftp.acc.umu.se"},
-       {"matchName": "proxy.golang.org"}, {"matchName": "registry.npmjs.org"}],
+       {"matchName": "registry.npmjs.org"}],
      "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]},
     {"toEntities": ["ingress"],
      "toPorts": [{"ports": [{"port": "443", "protocol": "TCP"}]}]},
@@ -46,8 +48,8 @@ const upstreamWrittenPolicy = `{
          {"matchName": "raw.githubusercontent.com"}, {"matchName": "go.dev"}, {"matchName": "dl.google.com"}, {"matchName": "dl.k8s.io"},
          {"matchName": "nodejs.org"}, {"matchName": "www.postgresql.org"},
          {"matchName": "cloud.debian.org"}, {"matchPattern": "*.ftp.acc.umu.se"},
-         {"matchName": "proxy.golang.org"}, {"matchName": "registry.npmjs.org"},
-         {"matchName": "store.example"}]}}]}
+         {"matchName": "registry.npmjs.org"},
+         {"matchName": "store.example"}, {"matchName": "athens.platform.svc.cluster.local"}]}}]}
   ]
 }`
 

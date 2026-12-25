@@ -23,6 +23,10 @@ import (
 // tokens of the registries' repositories it has read.
 type Web struct {
 	Client *http.Client
+	// Tidy runs go mod tidy over goMod in the repository and returns
+	// go.mod and go.sum as it wrote them; one that fails leaves both
+	// files as they were.
+	Tidy func(ctx context.Context, goMod string) (mod, sum string, err error)
 	// Pause is the wait before try n+1 after a 429; nil is a second,
 	// doubled each time.
 	Pause  func(n int) time.Duration

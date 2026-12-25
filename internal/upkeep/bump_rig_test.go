@@ -345,6 +345,9 @@ func bumpUpdateLog(t *testing.T, u bumpUpdated) string {
 		if p := u.packages[m.Group]; p != nil {
 			line["packages"] = p
 		}
+		if m.Why != "" {
+			line["failed"] = m.Why
+		}
 		b, _ := json.Marshal(line)
 		units.Write(append(b, '\n'))
 	}

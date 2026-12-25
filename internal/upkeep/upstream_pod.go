@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 const (
@@ -114,8 +115,8 @@ func upstreamSweepAge() time.Duration {
 // upstream-images.txt as crane names them (docker.io is index.docker.io),
 // their token realms and where they redirect an API call or a blob; the
 // hosts the https lines of both lists download from and where github.com,
-// go.dev and cloud.debian.org redirect a download; and the Go module proxy and the npm
-// registry, which fill the two tarballs.
+// go.dev and cloud.debian.org redirect a download; and the npm registry,
+// which fills the plugin's tarball. The Go modules come from Athens.
 // TestUpstreamPodEgressAdmitsEveryHostTheScriptsDial holds the list to what
 // the scripts dial and the second hops it names.
 var upstreamFQDNs = []any{
@@ -144,7 +145,6 @@ var upstreamFQDNs = []any{
 	map[string]any{"matchName": "www.postgresql.org"},
 	map[string]any{"matchName": "cloud.debian.org"},
 	map[string]any{"matchPattern": "*.ftp.acc.umu.se"},
-	map[string]any{"matchName": "proxy.golang.org"},
 	map[string]any{"matchName": "registry.npmjs.org"},
 }
 
@@ -185,10 +185,10 @@ exit "$status"
 // main's scripts/upstream-copy and scripts/upstream-files over the head's
 // lists, go.mod, go.sum and plugin lockfile, in the CI runner image, which
 // has crane, go and npm. The pod holds a package token of the store, minted
-// for the run and revoked when it ends, and egress to the upstreams and the
-// store, so factoryd keeps no egress to the internet and the pod never holds
-// the forge's own login; its namespace and the token's Secret die with the
-// run.
+// for the run and revoked when it ends, and egress to the upstreams, Athens
+// and the store, so factoryd keeps no egress to the internet and the pod
+// never holds the forge's own login; its namespace and the token's Secret
+// die with the run.
 type UpstreamPod struct {
 	Kube kube.Kube
 	// Forgejo mints and revokes the run's token; OpenBao holds the site
@@ -219,16 +219,12 @@ type UpstreamPod struct {
 	tokenSwept time.Time
 }
 
-// upstreamEnv is the copy pod's env: the store, and the public module
-// proxy and checksum database its egress admits for the go-modules
-// tarball, in place of the runner image's module proxy, which admits no
-// copy pod.
+// upstreamEnv is the copy pod's env: the store, and the module proxy its
+// egress admits for the go-modules tarball, Athens, which serves every
+// module from its own cache: proxy.golang.org redirects a download to
+// storage.googleapis.com, which no pod but Athens reaches.
 func upstreamEnv(storeHost string) []any {
-	return []any{
-		map[string]any{"name": "UPSTREAM_STORE", "value": storeHost + "/" + upstreamOrg},
-		map[string]any{"name": "GOPROXY", "value": "https://proxy.golang.org"},
-		map[string]any{"name": "GOSUMDB", "value": "sum.golang.org"},
-	}
+	return append([]any{map[string]any{"name": "UPSTREAM_STORE", "value": storeHost + "/" + upstreamOrg}}, proxyEnv()...)
 }
 
 // Copy runs the pod over files, each path of upstreamHeadFiles and
@@ -737,19 +733,19 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 	}
 }
 
-// upstreamEgressSpec admits the copy pod to the upstreams by name on 443, to
-// the store's public host, which in-cluster DNS answers with the edge
+// upstreamEgressSpec admits the copy pod to the upstreams by name on 443,
+// to Athens's HTTP port, to the store's public host, which in-cluster DNS answers with the edge
 // gateway, and DNS for those names. It reaches the store as a build job's
 // runner does: the gateway, entity ingress, on 443, and Forgejo's HTTP port,
 // the gateway's upstream leg, which the gateway's Envoy holds to this
 // policy.
 func upstreamEgressSpec(storeHost string) map[string]any {
-	dns := append(append([]any{}, upstreamFQDNs...), chain.MatchNames(storeHost)...)
+	dns := slices.Concat(upstreamFQDNs, chain.MatchNames(storeHost), chain.MatchNames(worker.AthensHost))
 	return map[string]any{
 		"endpointSelector": map[string]any{
 			"matchLabels": map[string]string{"app.kubernetes.io/name": upstreamPodName},
 		},
-		"egress": []any{factoryd.ForgejoHTTPEgress(), chain.FQDNEgress(upstreamFQDNs), chain.EdgeGatewayEgress(), chain.DNSEgress(dns)},
+		"egress": []any{factoryd.ForgejoHTTPEgress(), factoryd.AthensEgress(), chain.FQDNEgress(upstreamFQDNs), chain.EdgeGatewayEgress(), chain.DNSEgress(dns)},
 	}
 }
 

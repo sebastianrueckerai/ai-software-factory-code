@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -350,6 +351,42 @@ func TestALibraryFamilyMovesTogether(t *testing.T) {
 	}
 	if !reflect.DeepEqual(report, want) {
 		t.Errorf("report\n%#v\nwant\n%#v", report, want)
+	}
+}
+
+// A family whose go mod tidy fails stays as it was and is named with the
+// tidy's error, and the next family's tidy starts from go.mod without it.
+func TestAFamilyWhoseTidyFailsStays(t *testing.T) {
+	w, _ := newWeb(map[string]answer{
+		proxyList + "github.com/jackc/pgx/v5/@v/list":  {body: "v5.11.0\nv5.12.0\n"},
+		proxyList + "go.opentelemetry.io/otel/@v/list": {body: "v1.47.0\nv1.48.0\n"},
+	})
+	var tidied []string
+	w.Tidy = func(_ context.Context, goMod string) (string, string, error) {
+		tidied = append(tidied, goMod)
+		if strings.Contains(goMod, "pgx/v5 v5.12.0") {
+			return "", "", errors.New("go mod tidy: exit status 1: dial tcp: lookup storage.googleapis.com: server misbehaving")
+		}
+		return goMod, "otel's go.sum\n", nil
+	}
+	files := map[string]string{"go.mod": goModWith("github.com/jackc/pgx/v5 v5.11.0", "go.opentelemetry.io/otel v1.47.0"), "go.sum": "main's go.sum\n"}
+	changed, report := Bump(context.Background(), w, files, nil, nil)
+	want := map[string]string{"go.mod": goModWith("github.com/jackc/pgx/v5 v5.11.0", "go.opentelemetry.io/otel v1.48.0"), "go.sum": "otel's go.sum\n"}
+	if !reflect.DeepEqual(changed, want) {
+		t.Errorf("changed %q, want %q", changed, want)
+	}
+	if want := []string{goModWith("github.com/jackc/pgx/v5 v5.12.0", "go.opentelemetry.io/otel v1.47.0"), want["go.mod"]}; !reflect.DeepEqual(tidied, want) {
+		t.Errorf("tidied\n%q\nwant\n%q", tidied, want)
+	}
+	why := "go mod tidy: exit status 1: dial tcp: lookup storage.googleapis.com: server misbehaving"
+	wantReport := Report{
+		Moved:  []string{"go.opentelemetry.io/otel v1.47.0 → v1.48.0"},
+		Failed: []string{"github.com/jackc/pgx v5.11.0 → v5.12.0: " + why},
+		Groups: []Move{{Group: "go.opentelemetry.io", From: "v1.47.0", To: "v1.48.0", Modules: []string{"go.opentelemetry.io/otel"}}},
+		Kept:   []Kept{{Move: Move{Group: "github.com/jackc/pgx", From: "v5.11.0", To: "v5.12.0", Modules: []string{"github.com/jackc/pgx/v5"}}, Why: why}},
+	}
+	if !reflect.DeepEqual(report, wantReport) {
+		t.Errorf("report\n%#v\nwant\n%#v", report, wantReport)
 	}
 }
 

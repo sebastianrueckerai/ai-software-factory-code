@@ -171,8 +171,9 @@ func (r *Jobs) scanDatabase(ctx context.Context, day string, more []string) (Dat
 // actOnFindings acts on the findings of p's main at head and returns a
 // line for each act. The findings with a fixed version whose package a
 // unit of the update list names start one run of p's update routine for
-// those units, unless the update dropped that unit's move to its version.
-// The rest go on p's scan card (scanCard), with why the update moves none.
+// those units, unless the list could not make that unit's move or the
+// update dropped its move to that version. The rest go on p's scan card
+// (scanCard), with why the update moves none.
 func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due time.Time, p kernel.Project, head string, res ScanResult) ([]string, error) {
 	findings := res.Findings
 	update, units, why, err := r.scanUnits(ctx, p, head, findings)
@@ -192,6 +193,13 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 		unit, ok := units[f.Package]
 		if len(f.Fixed) == 0 || !ok {
 			noUnit = noUnit || len(f.Fixed) > 0
+			left = append(left, f)
+			continue
+		}
+		if unit.Why != "" {
+			if w := fmt.Sprintf("The update's move of %s to %s failed: %s. Main keeps %s.", unit.Group, unit.To, unit.Why, unit.From); !slices.Contains(failed, w) {
+				failed = append(failed, w)
+			}
 			left = append(left, f)
 			continue
 		}
@@ -230,8 +238,9 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 	return append(lines, fmt.Sprintf("%s: %s. Started its update routine %s for %s.", p.Name, strings.Join(found, "; "), update.Name, strings.Join(moved, ", "))), nil
 }
 
-// scanUnits are the moves of p's update list at head by each package their
-// unit names, read when a finding has a fixed version, with p's update
+// scanUnits are the moves of p's update list at head, those it could not
+// make with why, by each package their unit names, read when a finding has
+// a fixed version, with p's update
 // routine. When there are none, why says so, the reason a fixable finding
 // goes to the ladder.
 func (r *Jobs) scanUnits(ctx context.Context, p kernel.Project, head string, findings []Finding) (policy.Routine, map[ScanPackage]Move, string, error) {
@@ -268,7 +277,7 @@ func (r *Jobs) scanUnits(ctx context.Context, p kernel.Project, head string, fin
 		return update, nil, "", err
 	}
 	units := map[ScanPackage]Move{}
-	for _, u := range res.Units {
+	for _, u := range slices.Concat(res.Units, res.Kept) {
 		for _, pkg := range res.Packages[u.Group] {
 			units[pkg] = u
 		}

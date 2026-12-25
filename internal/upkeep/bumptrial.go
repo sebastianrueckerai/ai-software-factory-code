@@ -68,11 +68,13 @@ type BumpFiled struct {
 }
 
 // Move is one unit's move in an update: the unit's name as the project's
-// list command prints it, and its version before and after.
+// list command prints it, and its version before and after, and for a
+// move the list could not make, why it stays.
 type Move struct {
 	Group string `json:"group"`
 	From  string `json:"from"`
 	To    string `json:"to"`
+	Why   string `json:"why,omitempty"`
 }
 
 // BumpRun is what a bump run's loop works from: the run, its combined

@@ -24,8 +24,10 @@ type UpdateFile struct {
 	// the daily scan starts apply for the unit when it finds a
 	// vulnerability in one. A line with held true is no unit: a line the
 	// update never moves, at from while to is its newest version, which the
-	// update's held card names. It changes no file the factory keeps: the
-	// factory resets the checkout after it.
+	// update's held card names. A line with failed, a string, is no unit
+	// either: a move the command could not make, at from, and why, which
+	// the scan card and the run's note name. It changes no file the
+	// factory keeps: the factory resets the checkout after it.
 	List []string `yaml:"list"`
 	// Apply moves the units it is given by name, every unit when it is
 	// given none, and writes the lock files. A name that cannot move is

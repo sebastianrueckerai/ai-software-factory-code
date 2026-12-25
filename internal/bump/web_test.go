@@ -3,6 +3,7 @@ package bump
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"io"
 	"net/http"
 	"os"
@@ -56,7 +57,8 @@ func (f *fakeWeb) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func newWeb(answers map[string]answer) (*Web, *fakeWeb) {
 	f := &fakeWeb{answers: answers}
-	return &Web{Client: &http.Client{Transport: f}}, f
+	tidy := func(_ context.Context, goMod string) (string, string, error) { return goMod, "", nil }
+	return &Web{Client: &http.Client{Transport: f}, Tidy: tidy}, f
 }
 
 // recorded is a recorded answer's body from testdata/answers.
