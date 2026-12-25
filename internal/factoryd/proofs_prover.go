@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -925,10 +926,12 @@ func ProofsFileHandler(r *Runner) http.HandlerFunc {
 // ProverGuide is the prover's brief: the spec, one line per proof the plan
 // owes on rows (proofsOwed: a criterion of kind judgement or human, or of
 // kind test that no card carries, and each kept extra promise, none
-// stored), the judgment's reason and recommendation for each test it sent
-// back (InRepair), and the foundation's contracts when the plan has a
-// foundation card. A judgement's prompt stays out: the model that judges
-// the artifact reads it, not the test's writer.
+// stored), each test that went back to it (InRepair) with its code, which
+// the prover's clone of main lacks, the judgment's reason and
+// recommendation, and the note of the ask's answer that sent it, and the
+// foundation's contracts when the plan has a foundation card. A
+// judgement's prompt stays out: the model that judges the artifact reads
+// it, not the test's writer.
 func ProverGuide(p plans.Plan, rows []gateresults.PlanProof, foundation *plans.PlanCard) string {
 	var b strings.Builder
 	if spec := specBlock(p); spec != "" {
@@ -952,16 +955,36 @@ func ProverGuide(p plans.Plan, rows []gateresults.PlanProof, foundation *plans.P
 			fmt.Fprintf(&b, "- %s (human): %s The artifact shows: %s Write it to $CHECK_ARTIFACTS/%s.<ext>.\n", c.ID, textutil.Sentence(c.Claim), textutil.Sentence(c.Evidence), c.ID)
 		}
 	}
-	var back strings.Builder
+	var judged, asked strings.Builder
 	for _, d := range owed {
-		if i := rowOf(rows, d); i >= 0 && rows[i].InRepair() {
-			pp := rows[i]
-			fmt.Fprintf(&back, "- %s: %s Its test was at %s. The review model found: %s It recommends: %s\n", d.id, textutil.Sentence(pp.Claim), pp.Path,
-				textutil.Sentence(pp.JudgmentReason), textutil.Sentence(pp.Recommendation))
+		i := rowOf(rows, d)
+		if i < 0 || !rows[i].InRepair() {
+			continue
+		}
+		pp, w := rows[i], &judged
+		if pp.ReturnNote != "" {
+			w = &asked
+		}
+		code, fence := strings.TrimRight(pp.Code, "\n"), "```"
+		for strings.Contains(code, fence) {
+			fence += "`"
+		}
+		fmt.Fprintf(w, "- %s: Its test, at %s, read:\n%s\n%s\n%s\n", d.id, pp.Path, fence, code, fence)
+		if pp.Judgment != "" {
+			fmt.Fprintf(w, "The review model found: %s\n", textutil.Sentence(pp.JudgmentReason))
+		}
+		if pp.Recommendation != "" {
+			fmt.Fprintf(w, "It recommends: %s\n", textutil.Sentence(pp.Recommendation))
+		}
+		if pp.ReturnNote != "" {
+			fmt.Fprintf(w, "The ask's answer says: %s\n", pp.ReturnNote)
 		}
 	}
-	if back.Len() > 0 {
-		b.WriteString("\nThe review model judged these filed tests against the plan's cards and sent them back:\n" + back.String())
+	if judged.Len() > 0 {
+		b.WriteString("\nThe review model sent these filed tests back:\n" + judged.String())
+	}
+	if asked.Len() > 0 {
+		b.WriteString("\nThese filed tests came back from the plan's ask:\n" + asked.String())
 	}
 	if foundation != nil {
 		fmt.Fprintf(&b, "\nThe foundation card %s is on main. Its brief named the contracts every card builds on; read them there:\n%s\n",
@@ -1165,8 +1188,10 @@ func (r *proofs) proverPass(ctx context.Context) {
 // proverReopens says the prover pass opens ended prover task prover of
 // plan id again on plan state s: a replan left a proof owed (proverAgain),
 // or it ended done or failed owing proofs with no case open
-// (proverOwedSilent), once for each revision (ranOwed). Else it ended for
-// good while the plan owes what it owes: the criteria gate reads it so.
+// (proverOwedSilent), once for each revision (ranOwed), and once more for
+// each send-back of a test it still owes (sentSince), as the answer on a
+// plan's ask makes. Else it ended for good while the plan owes what it
+// owes: the criteria gate reads it so.
 func (r *proofs) proverReopens(ctx context.Context, id string, prover kernel.Task, s proofState) (bool, error) {
 	if proverAgain(prover, s) {
 		return true, nil
@@ -1179,7 +1204,24 @@ func (r *proofs) proverReopens(ctx context.Context, id string, prover kernel.Tas
 	if err != nil {
 		return false, err
 	}
-	return !ranOwed(tl, prover, s.revision), nil
+	return !ranOwed(tl, prover, s.revision) || slices.ContainsFunc(s.rows, gateresults.PlanProof.InRepair) && sentSince(tl, prover), nil
+}
+
+// sentSince says plan timeline tl sent a test back to the prover
+// (proofs_sent_back) after prover's last run again (prover_again).
+func sentSince(tl []byte, prover kernel.Task) bool {
+	lines := bytes.Split(tl, []byte("\n"))
+	for _, line := range slices.Backward(lines) {
+		var m map[string]any
+		switch {
+		case json.Unmarshal(line, &m) != nil:
+		case m["step"] == alerts.StepEvent && m["event"] == kernel.EventProofsSentBack:
+			return true
+		case m["step"] == "prover_again" && m["prover"] == prover.ID:
+			return false
+		}
+	}
+	return false
 }
 
 // unjudgedProof says proof pp is stored with no judgment of the review

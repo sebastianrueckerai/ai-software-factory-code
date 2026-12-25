@@ -238,10 +238,12 @@ func (m *Monitor) logged(ctx context.Context, taskID string) error {
 // the card's branch, state key flag|state. A faced case with that key, at the human or ended, is the
 // flag's case, so a standing flag costs no call and a flag rung 0 resolved
 // opens nothing twice. A case still open has no face yet: OpenTrip
-// finishes it. A live case whose flag no longer holds on its key is
-// withdrawn first, by a question_withdrawn row that names it when it is
-// at the human, else with no row: the wait ended, the issue is closed, or
-// the flag no longer holds. An issue closed on the forge with no row on
+// finishes it and opens none beside it (TripInput.Live), so an answer that
+// ends it between this read and the open leaves its key ended. A live
+// case whose flag no longer holds on its key is withdrawn first, by a
+// question_withdrawn row that names it when it is at the human, else with
+// no row: the wait ended, the issue is closed, or the flag no longer
+// holds. An issue closed on the forge with no row on
 // the card counts as closed there too.
 func (m *Monitor) card(ctx context.Context, taskID string) error {
 	m.mu.Lock()
@@ -251,9 +253,13 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 		return err
 	}
 	forgeClosed := m.closedOnForge(ctx, taskID, d)
-	held := map[string]bool{}
+	held, live := map[string]bool{}, map[string]bool{}
 	for _, c := range d.Cases {
-		if c.Kind == casekinds.CaseMonitorFlag && c.Status != cases.CaseOpen {
+		switch {
+		case c.Kind != casekinds.CaseMonitorFlag:
+		case c.Status == cases.CaseOpen:
+			live[c.StateKey] = true
+		default:
 			held[c.StateKey] = true
 		}
 	}
@@ -320,7 +326,7 @@ func (m *Monitor) card(ctx context.Context, taskID string) error {
 	head = cmp.Or(head, digestHeadCommit(d))
 	for _, o := range opens {
 		o.facts["flag"], o.facts["detail"], o.facts["state"], o.facts["digest"] = o.f.Name, o.f.Detail, o.state, d.Render()
-		in := cases.TripInput{TaskID: taskID, Reason: MonitorFlagReason(o.f), Head: head, Kind: casekinds.CaseMonitorFlag, StateKey: o.key, Extra: o.facts}
+		in := cases.TripInput{TaskID: taskID, Reason: MonitorFlagReason(o.f), Head: head, Kind: casekinds.CaseMonitorFlag, StateKey: o.key, Extra: o.facts, Live: live[o.key]}
 		if _, err := m.Runner.OpenTrip(ctx, in, factoryd.TripAttempt{}); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", o.key, err))
 		}
@@ -441,8 +447,8 @@ func flagCase(d carddigest.CardDigest, f carddigest.DigestFlag) (string, map[str
 		return w.Kind + "|" + since, facts, ok && !(f.Name == "wait_over_bound" && w.Kind == "queued")
 	case f.Name == "proof_cannot_pass":
 		var named []gateresults.PlanProof
-		for _, id := range strings.Fields(f.Detail) {
-			if pp, ok := d.Judged[id]; ok {
+		for _, climb := range strings.Fields(f.Detail) {
+			if pp, ok := d.Judged[cardfaces.ClimbID(climb)]; ok {
 				named = append(named, pp)
 			}
 		}

@@ -190,6 +190,9 @@ func (r *ladder) statementOf(c cases.Case, f cases.CaseFacts, digest string, ste
 			line("- %s: not offered: %s", a.Name, why)
 		case drawn:
 			line("- %s, with a draw of 1 session's worth and money %t: the cap is reached", a.Name, room.Money)
+		case a.Name == cases.ActReturnTest:
+			line("- %s, which sends the tests of the extra promises its `holdouts` lists back to the prover that wrote them, with your note: "+
+				"the prover reads each against main and writes it again, and the review model judges it again", a.Name)
 		case a.Name == cases.ActExtend:
 			if why := a.Refusal(fr, rung, cases.Resolution{Action: a.Name, Args: cases.Probe(a, fr).Args}); why != "" {
 				line("- %s, with money false: with money true, %s", a.Name, why)

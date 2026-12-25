@@ -119,6 +119,9 @@ type TripInput struct {
 	// Asked are the typed facts of the question, nil for a stop that
 	// carries none: the case keeps them under FactAsked.
 	Asked *casekinds.AskFacts `json:",omitempty"`
+	// Live says the caller read a live case on the key, which the trip
+	// finishes and opens none beside: one that ended since stays ended.
+	Live bool `json:",omitempty"`
 }
 
 // TripOutcome is what the run gets back: the case, the comment the human

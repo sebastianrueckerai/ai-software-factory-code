@@ -1636,6 +1636,7 @@ var approverRules = map[string]accessRule{
 	cases.ActAnswerCriteria:  accessTable["answer_criteria"],
 	cases.ActRunCriteria:     accessTable["answer_criteria"],
 	cases.ActDropPromise:     accessTable["answer_criteria"],
+	cases.ActReturnTest:      accessTable["answer_criteria"],
 	cases.AnswerDropAndEnd:   {need: approver, scope: scCard, what: "close a plan with open promises"},
 }
 

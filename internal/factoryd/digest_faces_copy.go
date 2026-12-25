@@ -1054,7 +1054,7 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 			Fitting: cases.ActReplan, Question: replanQuestion},
 		"proof_cannot_pass": {Fact: cardfaces.JudgedFact,
 			Why: "A test that the plan's cards cannot make pass fails the plan's last card after its sessions are paid.", Fitting: cases.ActReplan, Question: replanQuestion,
-			Also: cases.ActDropPromise, Open: "How should the plan go on?", Story: cardfaces.JudgedStory, Suggest: cardfaces.JudgedView},
+			Also: []string{cases.ActDropPromise, cases.ActReturnTest}, Open: "How should the plan go on?", Story: cardfaces.JudgedStory, Suggest: cardfaces.JudgedView},
 		"prover_refused_thrice": {Fact: cases.Fixed("No test could be written for one of the plan's promises."),
 			Why: "The agent that writes the plan's tests refused this promise three times.", Fitting: cases.ActReplan, Question: replanQuestion},
 		"queued_over_bound": {Fact: cardfaces.PassedOverFact, Why: "The queue starts a card once its issue is filed."},
@@ -1077,7 +1077,7 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 				switch {
 				case ff.Notice:
 					return ff.Fact(f)
-				case fits(f) && offers(ff.Also, f):
+				case fits(f) && slices.ContainsFunc(ff.Also, func(key string) bool { return offers(key, f) }):
 					return ff.Fact(f) + " " + ff.Open
 				case fits(f):
 					return ff.Fact(f) + " " + ff.Question
@@ -1097,7 +1097,7 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 				if ff.Notice {
 					return slices.Concat([]string{cases.ActSettle + "/" + cases.VariantNoted}, overrule, []string{cases.ActNote})
 				}
-				return slices.Concat(holding(f, ff.Fitting, ff.Also), []string{cmp.Or(ff.Settle, cases.ActSettle)}, overrule, []string{cases.ActNote})
+				return slices.Concat(holding(f, append([]string{ff.Fitting}, ff.Also...)...), []string{cmp.Or(ff.Settle, cases.ActSettle)}, overrule, []string{cases.ActNote})
 			},
 		}
 	}

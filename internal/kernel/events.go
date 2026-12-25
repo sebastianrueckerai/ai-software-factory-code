@@ -334,10 +334,11 @@ const (
 	// that got no answer: detail {"reason", "revision"}. maxJudgments of
 	// them for one revision end its judgment (judgmentDue).
 	EventProofsNotJudged = "proofs_not_judged"
-	// EventProofsSentBack records the proofs the judgment sent back to the
-	// prover, once each, for a broken test or one that asserts what its
-	// claim does not say: detail {"proofs": [ids], "revision"}, each proof
-	// by its id alone, a hold-out by holdoutEntry.
+	// EventProofsSentBack records the proofs sent back to the prover, once
+	// each: by the judgment, for a broken test or one that asserts what its
+	// claim does not say, or by the answer on a plan's ask (return_test):
+	// detail {"proofs": [ids], "revision"}, and the answer's "by", each
+	// proof by its id alone, a hold-out by holdoutEntry.
 	EventProofsSentBack = "proofs_sent_back"
 	// EventProofOpened records a stored proof the gate opened, on the gated
 	// card and on the plan task: its blind try did not pass, or wrote no

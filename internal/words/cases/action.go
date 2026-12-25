@@ -38,6 +38,7 @@ const (
 	ActDeployNow     = "deploy_now"   // releases a held production: the roll-held case's own
 	ActSalvage       = "salvage"      // ends a run that neither moves nor answers and files its successor: the human's alone
 	ActDropPromise   = "drop_promise" // args: holdouts, the numbers of the ask's extra promises it takes off their plan
+	ActReturnTest    = "return_test"  // args: holdouts, the numbers of the ask's extra promises whose tests go back to the prover; note: for the prover
 	ActWithdraw      = "withdraw"
 	ActNote          = "note"   // records a step and resolves nothing
 	ActSettle        = "settle" // ends a case alone; the card goes on: a monitor flag's own, or a park's
@@ -675,11 +676,22 @@ func init() {
 		{Name: ActDropPromise, Rungs: rungs(2, 3), Final: true, Applies: func(f CaseFacts, r Resolution) string {
 			switch {
 			case len(f.Holdouts) > 0:
-				return dropRefusal(f, r)
+				return holdoutsRefusal(f, r, "those to drop")
 			case f.Flag == "proof_cannot_pass":
 				return "this ask names no extra promise, so there is none to drop: send the plan back to its planner (`" + ActReplan + "`) or settle the ask"
 			}
 			return "`" + ActDropPromise + "` drops the extra promises whose tests the plan's cards cannot make pass: those of a judgment's ask, or those the card's criteria gate opened and none found met, and this ask has none"
+		}},
+		{Name: ActReturnTest, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
+			switch {
+			case f.Flag != "proof_cannot_pass":
+				return "`" + ActReturnTest + "` sends the tests of a judgment's ask back to the prover, and this ask is no judgment's"
+			case len(f.Holdouts) == 0:
+				return "this ask names no extra promise, so no test of one goes back: send the plan back to its planner (`" + ActReplan + "`) or settle the ask"
+			case strings.TrimSpace(r.Note) == "":
+				return "`" + ActReturnTest + "` carries what the prover should check in each test: the note"
+			}
+			return holdoutsRefusal(f, r, "those whose tests go back")
 		}},
 		{Name: ActWithdraw, Rungs: rungs(0, 1), Applies: applyAlways},
 		// a note with no words is the human's "Not now": the press is the record
@@ -793,7 +805,7 @@ func ConflictFit(f CaseFacts) string {
 // monitorActions are the actions a monitor flag's case takes: those Act carries
 // out itself, since the card's run waits on no such case and drops its
 // resolution.
-var monitorActions = []string{ActNote, ActSettle, ActSalvage, ActRetry, ActReplan, ActWithdraw, ActRunCriteria, ActDropPromise}
+var monitorActions = []string{ActNote, ActSettle, ActSalvage, ActRetry, ActReplan, ActWithdraw, ActRunCriteria, ActDropPromise, ActReturnTest}
 
 // rungs marks the rungs of in a row's Rungs.
 func rungs(of ...int) [4]bool {
@@ -818,6 +830,7 @@ var probes = map[string]Resolution{
 	ActRestartPlan:      {Note: "probe"},
 	ActAnswerCriteria:   {Args: map[string]any{"criterion": "probe", "verdict": "met"}},
 	ActConfirmAudit:     {Note: "probe"},
+	ActReturnTest:       {Note: "probe"},
 }
 
 // criteriaCaseRefusal is why action has no criteria to decide on f, "" when
@@ -914,8 +927,9 @@ func CriteriaWordRefusal(k casekinds.CaseKind, autonomy string) string {
 	return human + "hand the case up (`hand_up`) with `" + ActAnswerCriteria + "` as the recommendation"
 }
 
-// DropHoldouts is drop_promise's holdouts argument: the numbers of the
-// extra promises it drops; false for one that is no list of numbers.
+// DropHoldouts is the holdouts argument of drop_promise and return_test:
+// the numbers of the extra promises it takes; false for one that is no
+// list of numbers.
 func DropHoldouts(args map[string]any) ([]int, bool) {
 	var out []int
 	b, err := json.Marshal(args["holdouts"])
@@ -926,11 +940,11 @@ func DropHoldouts(args map[string]any) ([]int, bool) {
 // and result do; its `holdouts` argument takes n.
 func HoldoutName(n int) string { return fmt.Sprintf("holdout %d", n) }
 
-// dropRefusal is why r drops none of the extra promises f's ask names, ""
-// when it names some and no other: each drop is for good, so an answer
-// names what it drops by number, and its refusal what the ask's other
-// answers do.
-func dropRefusal(f CaseFacts, r Resolution) string {
+// holdoutsRefusal is why r takes none of the extra promises f's ask names,
+// "" when it names some and no other: an answer that drops them or sends
+// their tests back names them by number, those, and its refusal what the
+// ask's other answers do.
+func holdoutsRefusal(f CaseFacts, r Resolution, those string) string {
 	var on []string
 	for _, n := range f.Holdouts {
 		on = append(on, HoldoutName(n))
@@ -939,10 +953,10 @@ func dropRefusal(f CaseFacts, r Resolution) string {
 	i := slices.IndexFunc(named, func(n int) bool { return !slices.Contains(f.Holdouts, n) })
 	switch {
 	case !ok:
-		return fmt.Sprintf("this answer's `holdouts` is no list of integers: list in it the numbers of those to drop among %s, such as [%d] for %s",
-			textutil.AndList(on), f.Holdouts[0], on[0])
+		return fmt.Sprintf("this answer's `holdouts` is no list of integers: list in it the numbers of %s among %s, such as [%d] for %s",
+			those, textutil.AndList(on), f.Holdouts[0], on[0])
 	case i >= 0:
-		return fmt.Sprintf("this ask names no extra promise %s: list in `holdouts` the numbers of those to drop among %s", HoldoutName(named[i]), textutil.AndList(on))
+		return fmt.Sprintf("this ask names no extra promise %s: list in `holdouts` the numbers of %s among %s", HoldoutName(named[i]), those, textutil.AndList(on))
 	case len(named) > 0:
 		return ""
 	}
@@ -957,7 +971,7 @@ func dropRefusal(f CaseFacts, r Resolution) string {
 	case f.Planner:
 		others = append(others, "a replan is pending, so the plan is back at its planner already")
 	}
-	return fmt.Sprintf("this answer lists no extra promise in `holdouts`: list those to drop among %s; %s", textutil.AndList(on), strings.Join(others, "; "))
+	return fmt.Sprintf("this answer lists no extra promise in `holdouts`: list %s among %s; %s", those, textutil.AndList(on), strings.Join(others, "; "))
 }
 
 // argString is args' key as a string, "" for none.
@@ -994,7 +1008,7 @@ func Probe(a Action, f CaseFacts) Resolution {
 	if a.Name == ActConfirmAudit && len(f.AuditConfirmable) > 0 {
 		p.Args = map[string]any{"findings": f.AuditConfirmable[0]}
 	}
-	if a.Name == ActDropPromise {
+	if a.Name == ActDropPromise || a.Name == ActReturnTest {
 		p.Args = map[string]any{"holdouts": f.Holdouts}
 	}
 	return p
@@ -1065,9 +1079,10 @@ const RefusedToAgents = " is forbidden to agents: "
 
 // endedCardActions are the actions a case of an ended card still takes: they
 // run or draw nothing for the card's work. A plan's criteria are judged, its
-// extra promises are dropped and its restart is taken once the plan is done.
+// extra promises are dropped or their tests sent back and its restart is
+// taken once the plan is done.
 var endedCardActions = []string{ActClose, ActNote, ActSettle, ActWithdraw, ActRestartPlan,
-	ActAnswerCriteria, ActGrantCriteria, ActConfirmCriteria, ActRunCriteria, ActDropPromise}
+	ActAnswerCriteria, ActGrantCriteria, ActConfirmCriteria, ActRunCriteria, ActDropPromise, ActReturnTest}
 
 // EndedRefusal is why a case of a card in status takes no action: an
 // ended card does no more work, so its case takes endedCardActions alone,

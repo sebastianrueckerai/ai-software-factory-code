@@ -1683,7 +1683,7 @@ func (b *builder) actions() {
 			fx = b.flag(GroupAction, name, "queued_over_bound")
 		case cases.ActSalvage:
 			fx = b.flag(GroupAction, name, "wait_over_bound")
-		case cases.ActDropPromise:
+		case cases.ActDropPromise, cases.ActReturnTest:
 			fx = b.flag(GroupAction, name, "proof_cannot_pass")
 		case cases.ActHandBack:
 			fx = b.card2101(GroupAction, name)

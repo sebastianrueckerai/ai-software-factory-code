@@ -1963,9 +1963,11 @@ the plan names each proof by its id alone and the plan revision it
 settles. What follows:
 
 - `can_pass`: the proof stands and gets its blind try at the gate.
-- `cannot_pass` with `broken_test`, for a test that fails whatever the
-  cards build, or with `beyond_the_claim`, for a test that asserts what
-  its claim does not say: the fault is the test's, and the prover wrote
+- `cannot_pass` with `broken_test`, for a test that fails on code that
+  meets its claim through an error of its own, such as a wrong import,
+  set-up or path, or with `beyond_the_claim`, for a test that checks more
+  than its claim says, so code that meets the claim can fail it: the
+  fault is the test's, and the prover wrote
   it, a criterion's as a hold-out's. The test goes back to the prover
   once: its row turns okayed again with one repair counted
   (`repairs`), keeping the path, the reason and the recommendation, and
@@ -1974,9 +1976,13 @@ settles. What follows:
   it, and no monitor flag rises: `proofs_missing` counts such a proof as
   the prover's. The run that judged starts the prover's next session; the
   criteria pass runs an ended prover again for it (`prover_again`).
-  The guide lists the proof as owed and then states, for each test sent
-  back, its id, its claim, its test's path, "The review model found:
-  <reason>" and "It recommends: <recommendation>". The prover files the
+  The prover's clone of main lacks the filed test, so the guide lists the
+  proof as owed and then, under "The review model sent these filed tests
+  back:", states for each its id, "Its test, at <path>, read:" with the
+  test's code in a fence, "The review model found: <reason>" and "It
+  recommends: <recommendation>"; the owed list above holds the claim. A
+  hold-out's code reaches the prover alone, which wrote it: no event, no
+  digest line and no read outside the prover's sessions shows it. The prover files the
   test again, its run at main stores it, and the judgment judges it as
   any newly stored proof, its `proofs_judged` entry carrying `repairs`.
   Meanwhile every gate reads the proof as one the prover still owes:
@@ -1984,7 +1990,7 @@ settles. What follows:
   at main make no run of it. A test judged so again after its repair
   does not go back: a broken test keeps its blocker, so the proof opens
   at the gate without a blind try, and one beyond its claim is settled
-  as `contradicts_the_plan` is below.
+  as `contradicts_the_plan`, as below.
 - `asserts`, for a test that passed at main and writes no artifact, and
   only for it, answered beside the judgment and required by the
   answer's check: `claim` when the test fails on code that breaks its
@@ -2015,8 +2021,8 @@ settles. What follows:
   this flag alone, or drop a promise the cards cannot make pass. The
   human's face states "The plan's cards cannot make one of its tests
   pass.", counting the tests, and asks "Send the plan back to the
-  planner?", or "How should the plan go on?" where a promise to drop
-  stands beside the replan. Its story states each promise, the run at
+  planner?", or "How should the plan go on?" where a promise to drop or
+  a test to send back stands beside the replan. Its story states each promise, the run at
   main with the judgment, and the fact the review model found, with its
   recommendation as the review model's view. The answer "Drop what
   cannot pass" (`drop_promise`) takes the extra promises its `holdouts`
@@ -2037,7 +2043,31 @@ settles. What follows:
   in those words, what it takes off ("It takes …"). A drop that would
   take nothing runs on its first call. Rung 2 takes it at full auto alone, and
   hands the case up with `drop_promise` as its recommendation below
-  that.
+  that. The answer "Send the tests back" (`return_test`), on rung 2 and
+  the human's alike and at every autonomy, sends the tests of the extra
+  promises its `holdouts` lists back to the prover, their writer, with
+  the answer's note, which it requires: the project agent and the human
+  never see a hold-out's test, and the prover can check it against main.
+  Each row goes from stored to okayed with one repair counted, the note
+  kept (`return_note`), and the event `proofs_sent_back` names each proof
+  by its id and who sent it (`by`). The prover runs again as for the
+  judgment's send-back: a running prover's next session, an ended one
+  once for each send-back (`prover_again` after the event). Its guide
+  lists those tests under "These filed tests came back from the plan's
+  ask:", each as above with the judgment, then "The ask's answer says:
+  <note>". The human's one press lists every extra promise of the ask.
+  The answer is refused before any row moves when a test it names went
+  back once already ("holdout <idx>'s test went back to the prover once
+  already: send the plan back (`replan`) or drop the promise
+  (`drop_promise`)"), is off the plan, open at the gate, or not stored,
+  for a number the ask does not hold, and on an ask that is no
+  `proof_cannot_pass` ask. It ends the ask, and its result names each
+  promise whose test went back by its `holdout <idx>` and claim, and the
+  ask's others, which stay as they are. The refiled test is judged
+  again; while it is with the prover the ended ask holds the flag's key,
+  and a climb of it after its repair keys on its repairs
+  (`holdout-<idx>#<repairs>`), so its flag asks again, where
+  `return_test` is refused.
 - `unclear`: stored, and the proof goes on as before.
 
 A `can_pass` can still be wrong. A hold-out whose test opens red at the
