@@ -101,7 +101,7 @@ func (pp PlanProof) Judged() string {
 	case JudgmentCanPass:
 		s = "The review model judged that the plan's cards can make it pass."
 	case JudgmentCannotPass:
-		s = "The review model judged that the plan's cards cannot make it pass: " + blockerWords[pp.Blocker] + "."
+		s = "The review model judged that the plan's cards cannot make it pass, because " + blockerWords[pp.Blocker] + "."
 	case JudgmentUnclear:
 		s = "The review model could not judge whether the plan's cards can make it pass."
 	}
@@ -179,7 +179,7 @@ const (
 var blockerWords = map[string]string{
 	BlockerOutside:     "it needs a change in code that no card of the plan changes",
 	BlockerContradicts: "a card of the plan makes its claim false",
-	BlockerBrokenTest:  "the test fails through an error of its own",
+	BlockerBrokenTest:  "the test fails before it checks its claim",
 	BlockerBeyond:      "the test checks more than its claim says",
 }
 

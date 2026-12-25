@@ -685,11 +685,13 @@ func init() {
 		{Name: ActReturnTest, Rungs: rungs(2, 3), Applies: func(f CaseFacts, r Resolution) string {
 			switch {
 			case f.Flag != "proof_cannot_pass":
-				return "`" + ActReturnTest + "` sends the tests of a judgment's ask back to the prover, and this ask is no judgment's"
+				return "`" + ActReturnTest + "` sends the tests of a judgment's ask back to the prover, and this ask is no judgment's: answer the ask"
 			case len(f.Holdouts) == 0:
 				return "this ask names no extra promise, so no test of one goes back: send the plan back to its planner (`" + ActReplan + "`) or settle the ask"
+			case len(f.Returnable) == 0:
+				return "no extra promise of this ask has a stored test that never went back to the prover, so none goes back: send the plan back (`" + ActReplan + "`) or drop the promises (`" + ActDropPromise + "`)"
 			case strings.TrimSpace(r.Note) == "":
-				return "`" + ActReturnTest + "` carries what the prover should check in each test: the note"
+				return "`" + ActReturnTest + "` needs a note in `text` that says what the prover should check in each test"
 			}
 			return holdoutsRefusal(f, r, "those whose tests go back")
 		}},
