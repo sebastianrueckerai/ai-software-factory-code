@@ -149,6 +149,10 @@ func newRealRunner(t *testing.T, level string) *realAct {
 		ra.mu.Lock()
 		ra.comments = append(ra.comments, req.Method+" "+req.URL.Path)
 		ra.mu.Unlock()
+		if req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/dependencies") {
+			fmt.Fprint(w, `[]`)
+			return
+		}
 		w.WriteHeader(http.StatusCreated)
 		fmt.Fprint(w, `{"id": 9001}`)
 	}))

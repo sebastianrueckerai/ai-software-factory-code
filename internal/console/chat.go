@@ -1564,7 +1564,8 @@ func (t *turn) run(id, notice string) {
 		}
 		if t.ending {
 			if !t.endAgain && len(answer.ToolCalls) > 0 && len(t.heldCases()) > 0 {
-				// a refused end gets one call that reads its refusal
+				// an end its calls left open, refused or held for its
+				// confirm, gets one call that reads their results
 				t.endAgain = true
 				msgs = append(append(msgs, answer), results...)
 				continue
@@ -2058,16 +2059,19 @@ func (t *turn) runTool(tool chatTool, args string, in toolInput) (string, int) {
 		args, _ := json.Marshal(inv.args)
 		applied["undo"] = t.keep("undo", inv.tool, args, tool.name).Token
 	}
-	if applied["undo"] != "" {
+	switch {
+	case applied["undo"] != "":
 		result += " The human may undo it."
-	} else {
+	case tool.name != "answer" || in.Action == "" || cases.FinalAction(in.Action):
 		result += noUndoSentence
 	}
 	t.send("applied", applied)
 	return result, code
 }
 
-// noUndoSentence ends the stored result of a write that has no inverse.
+// noUndoSentence ends the stored result of a write that has no inverse;
+// an answer that names an action ends with it as the action table marks
+// the action (cases.Action.Final).
 const noUndoSentence = " It cannot be undone."
 
 // block sends a tool block: the call, its arguments (as a string when

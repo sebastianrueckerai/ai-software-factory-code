@@ -62,7 +62,8 @@ type actor struct {
 	birth string
 	// reads lists the turn's read tool calls: what a rung 2 answer records
 	reads func() []cases.CaseRead
-	// proposed is set when Act ran nothing and left the action to the human
+	// proposed is set when Act ran nothing: it left the action to the
+	// human, or held it (factoryd.ActInput.Hold)
 	proposed *bool
 	thread   int64 // the chat thread the action came from, which its event names so the card shows the conversation behind it
 	// asked are the human's own words of the chat thread a plan's filing
@@ -70,6 +71,9 @@ type actor struct {
 	asked string
 	// refutations ride the answer on a case the actor gives
 	refutations []answers.Refutation
+	// hold is an answer tool's call without its confirm
+	// (factoryd.ActInput.Hold)
+	hold bool
 }
 
 // attribution is who a's commit is for: the chat or the console, the
@@ -2320,16 +2324,16 @@ func (c *Console) callActWork(ctx context.Context, a actor, t kernel.Task, caseI
 			return factoryd.ActResult{}, err
 		}
 	}
-	in := factoryd.ActInput{TaskID: t.ID, CaseID: caseID, By: a.approver(), Via: a.via, Rung: a.rung(), Res: res, Post: post, Work: work, Refutations: a.refutations,
+	in := factoryd.ActInput{TaskID: t.ID, CaseID: caseID, By: a.approver(), Via: a.via, Rung: a.rung(), Res: res, Post: post, Work: work, Refutations: a.refutations, Hold: a.hold,
 		Detail: stamped(ctx, c.eventOf(a, t.Repository, t.ID, t.IssueNumber, kernel.EventQuestionAnswered, nil)).Detail}
 	if in.Rung == 2 && a.reads != nil {
 		in.Read = a.reads()
 	}
 	out, err := c.cfg.Act(ctx, in)
-	if err == nil && out.Proposed && a.proposed != nil {
+	if err == nil && (out.Proposed || out.Held) && a.proposed != nil {
 		*a.proposed = true
 	}
-	if err == nil && !out.Proposed {
+	if err == nil && !out.Proposed && !out.Held {
 		c.actIntent(ctx, a, t, res)
 	}
 	if err == nil {
