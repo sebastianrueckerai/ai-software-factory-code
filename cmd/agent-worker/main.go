@@ -131,6 +131,8 @@ func runSession(ctx context.Context, log func(string, ...any), ws string, stdout
 		return runReport(ctx, s, stdout, log)
 	}
 	emit := s.emitter(stdout)
+	check := &repoCheck{dir: s.repoDir, limit: checkLimit, tree: s.ck.tree, emit: emit, log: log}
+	s.oc.HandIn = handIn(s.oc.FactoryHandIn, s.wip.handIn, check.handIn, log)
 	ckCtx, stopCheckpoints := context.WithCancel(ctx)
 	ckDone := make(chan struct{})
 	go func() {
@@ -320,8 +322,6 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	s.wip = wip
 	if s.env.report {
 		s.end = &endGate{}
-	} else {
-		s.oc.HandIn = handIn(s.oc.FactoryHandIn, wip.handIn, log)
 	}
 	stop, err := serveMessages(s.env.messageHash, s.gate, func(ctx context.Context, p prompts.Prompt, model string) error {
 		if model != "" {
@@ -359,9 +359,9 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 
 // handIn is the session's hand-in: factoryd's refusal, which names the
 // review findings the session has not answered, beside the worker's own
-// refusal of the work. A factoryd that does not answer within
-// handInWait refuses nothing.
-func handIn(factory func(context.Context) (string, error), work func(context.Context) string, log func(string, ...any)) func(context.Context) string {
+// refusal of the work, and when neither refuses, the repository's check's.
+// A factoryd that does not answer within handInWait refuses nothing.
+func handIn(factory func(context.Context) (string, error), work, check func(context.Context) string, log func(string, ...any)) func(context.Context) string {
 	return func(ctx context.Context) string {
 		askCtx, cancel := context.WithTimeout(ctx, handInWait)
 		f, err := factory(askCtx)
@@ -369,12 +369,15 @@ func handIn(factory func(context.Context) (string, error), work func(context.Con
 		if err != nil {
 			log("hand-in: %v", err)
 		}
-		return strings.Join(slices.DeleteFunc([]string{f, work(ctx)}, func(s string) bool { return s == "" }), "\n\n")
+		refusal := strings.Join(slices.DeleteFunc([]string{f, work(ctx)}, func(s string) bool { return s == "" }), "\n\n")
+		if refusal != "" || ctx.Err() != nil {
+			return refusal
+		}
+		return check(ctx)
 	}
 }
 
-// handInWait bounds factoryd's part of the hand-in, which holds the
-// session's event stream.
+// handInWait bounds factoryd's part of the hand-in.
 const handInWait = 30 * time.Second
 
 // briefWait bounds the read of the card's brief and the store of the
@@ -1575,22 +1578,12 @@ func (c *checkpointer) diff(ctx context.Context) (session diffStat, patch string
 		return diffStat{}, "", nil, "", err
 	}
 	defer os.RemoveAll(tmp)
-	if _, err := c.e.runGitCtx(ctx, tmp, nil, "init", "-q"); err != nil {
-		return diffStat{}, "", nil, "", err
-	}
-	gitDir := filepath.Join(tmp, ".git")
-	if err := os.WriteFile(filepath.Join(gitDir, "objects", "info", "alternates"), []byte(filepath.Join(c.store, ".git", "objects")+"\n"), 0o600); err != nil {
-		return diffStat{}, "", nil, "", err
-	}
-	if err := os.WriteFile(filepath.Join(gitDir, "info", "exclude"), []byte("/brief.json\n"), 0o600); err != nil {
-		return diffStat{}, "", nil, "", err
-	}
-	env := []string{"GIT_DIR=" + gitDir, "GIT_WORK_TREE=" + c.work}
 	run := c.stage
 	if run == nil {
 		run = c.e.runGitCtx
 	}
-	if _, err := run(ctx, tmp, env, "read-tree", c.base); err != nil {
+	env, err := c.index(ctx, tmp, run)
+	if err != nil {
 		return diffStat{}, "", nil, "", err
 	}
 	// A file the agent removes between read-tree and add makes git add -A
@@ -1628,6 +1621,42 @@ func (c *checkpointer) diff(ctx context.Context) (session diffStat, patch string
 		files[i] = textutil.Truncate(f, maxCheckpointName)
 	}
 	return parseShortstat(short), patch, files, head, nil
+}
+
+// index makes tmp a repository that borrows the store's objects, its index
+// the base's tree, and returns the environment that points git at it and
+// at the agent's work tree.
+func (c *checkpointer) index(ctx context.Context, tmp string, run func(context.Context, string, []string, ...string) (string, error)) ([]string, error) {
+	if _, err := c.e.runGitCtx(ctx, tmp, nil, "init", "-q"); err != nil {
+		return nil, err
+	}
+	gitDir := filepath.Join(tmp, ".git")
+	if err := os.WriteFile(filepath.Join(gitDir, "objects", "info", "alternates"), []byte(filepath.Join(c.store, ".git", "objects")+"\n"), 0o600); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "info", "exclude"), []byte("/brief.json\n"), 0o600); err != nil {
+		return nil, err
+	}
+	env := []string{"GIT_DIR=" + gitDir, "GIT_WORK_TREE=" + c.work}
+	_, err := run(ctx, tmp, env, "read-tree", c.base)
+	return env, err
+}
+
+// tree is the id of the agent's work tree as git would commit it.
+func (c *checkpointer) tree(ctx context.Context) (string, error) {
+	tmp, err := os.MkdirTemp(filepath.Dir(c.work), ".ckpt-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	env, err := c.index(ctx, tmp, c.e.runGitCtx)
+	if err != nil {
+		return "", err
+	}
+	if _, err := c.e.runGitCtx(ctx, tmp, env, "add", "-A"); err != nil {
+		return "", err
+	}
+	return c.e.runGitCtx(ctx, tmp, env, "write-tree")
 }
 
 // agentHead is the agent's HEAD when it is a commit to keep (keptHead),

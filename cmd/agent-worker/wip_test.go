@@ -10,6 +10,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,10 +18,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/opencodetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
 func gitRun(t *testing.T, args ...string) string {
@@ -255,31 +263,339 @@ func TestTheHandInRefusesWorkThatConflictsWithMain(t *testing.T) {
 
 // The hand-in's refusal is factoryd's beside the work's own, either alone
 // when the other has none; a factoryd that fails refuses nothing, and the
-// work's refusal stands.
+// work's refusal stands. The check runs, and may refuse, only when neither
+// refuses and the session is not stopped.
 func TestTheHandInJoinsFactorydsRefusalAndTheWorks(t *testing.T) {
-	const findings, conflict = "The review findings below have no answer.", "Your work does not merge into main."
+	const findings, conflict, failed = "The review findings below have no answer.", "Your work does not merge into main.", "The repository's check failed."
 	for name, c := range map[string]struct {
 		factory, work string
 		err           error
+		stopped       bool
 		want          string
+		checked       int
 	}{
-		"both":           {findings, conflict, nil, findings + "\n\n" + conflict},
-		"findings alone": {findings, "", nil, findings},
-		"work alone":     {"", conflict, nil, conflict},
-		"none":           {"", "", nil, ""},
-		"factoryd fails": {"", conflict, errors.New("status 502"), conflict},
+		"both":                       {findings, conflict, nil, false, findings + "\n\n" + conflict, 0},
+		"findings alone":             {findings, "", nil, false, findings, 0},
+		"work alone":                 {"", conflict, nil, false, conflict, 0},
+		"neither":                    {"", "", nil, false, failed, 1},
+		"stopped":                    {"", "", nil, true, "", 0},
+		"factoryd fails":             {"", conflict, errors.New("status 502"), false, conflict, 0},
+		"factoryd fails, work clean": {"", "", errors.New("status 502"), false, failed, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var logged []string
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if c.stopped {
+				cancel()
+			}
+			checked := 0
 			h := handIn(func(context.Context) (string, error) { return c.factory, c.err },
 				func(context.Context) string { return c.work },
+				func(context.Context) string { checked++; return failed },
 				func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) })
-			if got := h(context.Background()); got != c.want {
-				t.Errorf("hand-in %q, want %q", got, c.want)
+			if got := h(ctx); got != c.want || checked != c.checked {
+				t.Errorf("hand-in %q after %d checks, want %q after %d", got, checked, c.want, c.checked)
 			}
 			if (c.err != nil) != (len(logged) == 1) {
 				t.Errorf("logged %q for the error %v", logged, c.err)
 			}
 		})
+	}
+}
+
+// TestFakeOpencodeServe is the fake server's body, a no-op in a plain run.
+func TestFakeOpencodeServe(t *testing.T) {
+	fixture := os.Getenv(opencodetest.Env)
+	if fixture == "" {
+		t.Skip("the fake server runs only when re-executed")
+	}
+	os.Exit(opencodetest.Serve(fixture))
+}
+
+// checkRig is a session's clone whose root holds a check file with script,
+// none for "". The script notes its runs in the file calls beside the clone.
+type checkRig struct {
+	*repoCheck
+	t      *testing.T
+	mu     sync.Mutex
+	events []harness.Event
+}
+
+func newCheckRig(t *testing.T, script string) *checkRig {
+	t.Helper()
+	dir, e, base, mainHead, _ := changedSession(t)
+	if script != "" {
+		if err := os.WriteFile(filepath.Join(dir, "check"), []byte("#!/usr/bin/env bash\n"+script), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ck, err := newCheckpointer(dir, e, base, mainHead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &checkRig{t: t}
+	r.repoCheck = &repoCheck{dir: dir, limit: time.Minute, tree: ck.tree, log: t.Logf, emit: func(ev harness.Event) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.events = append(r.events, ev)
+	}}
+	return r
+}
+
+func (r *checkRig) calls() string {
+	b, _ := os.ReadFile(filepath.Join(r.dir, "..", "calls"))
+	return string(b)
+}
+
+func (r *checkRig) write(name, text string) {
+	r.t.Helper()
+	if err := os.WriteFile(filepath.Join(r.dir, name), []byte(text), 0o600); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+const noteCall = "echo \"$1\" >>../calls\n"
+
+var closingLine = regexp.MustCompile(`^The repository's check failed \(exit (\d+) after \d+s\)\. Fix the cause and end again\.$`)
+
+// A failed check refuses with its output, standard error in its place, and
+// the closing line; a passed one refuses nothing. Each run is two events of
+// the tool check under one call id, with the command, the exit, the output
+// and the time it took.
+func TestTheHandInsCheckRefusesWithItsOutputAndTheClosingLine(t *testing.T) {
+	for name, c := range map[string]struct {
+		script string
+		exit   int
+		output string
+	}{
+		"passes": {"sleep 0.1\necho \"mode: $1\"\necho all green\n", 0, "mode: changed\nall green\n"},
+		"fails":  {"sleep 0.1\necho '--- FAIL: TestSum'\necho '    2+2 = 5' >&2\necho FAIL\nexit 3\n", 3, "--- FAIL: TestSum\n    2+2 = 5\nFAIL\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCheckRig(t, c.script)
+			got := r.handIn(context.Background())
+			if c.exit == 0 && got != "" {
+				t.Errorf("hand-in %q, want none", got)
+			}
+			if c.exit != 0 {
+				text, closing := strings.TrimSuffix(got, got[strings.LastIndexByte(got, '\n')+1:]), got[strings.LastIndexByte(got, '\n')+1:]
+				if m := closingLine.FindStringSubmatch(closing); text != c.output || m == nil || m[1] != fmt.Sprint(c.exit) {
+					t.Errorf("hand-in %q, want %q and the closing line with exit %d", got, c.output, c.exit)
+				}
+			}
+			if len(r.events) != 2 {
+				t.Fatalf("events %+v, want a start and an end", r.events)
+			}
+			start, end := r.events[0], r.events[1]
+			id, _ := start.Detail["call_id"].(string)
+			if start.Kind != harness.EventToolRunning || start.Detail["tool"] != "check" || id == "" {
+				t.Errorf("start %+v, want a tool_running of check with a call id", start)
+			}
+			took, _ := end.Detail["duration_ms"].(int64)
+			if d := end.Detail; end.Kind != harness.EventCommand || d["tool"] != "check" || d["call_id"] != id || d["command"] != "bash check changed" ||
+				d["exit"] != c.exit || d["output"] != c.output || took < 100 || took > 30000 {
+				t.Errorf("end %+v, want the command of call %s with exit %d, %q and at least 100 ms", end, id, c.exit, c.output)
+			}
+		})
+	}
+}
+
+// A check at its limit is no verdict: it refuses nothing, its group gets a
+// SIGTERM that runs its cleanup, and the event says so and names no exit.
+func TestTheHandInsCheckAtItsLimitRefusesNothing(t *testing.T) {
+	r := newCheckRig(t, "trap 'echo cleaned >>../calls; exit 1' TERM\necho started\nsleep 30 &\nwait\n")
+	r.limit = 500 * time.Millisecond
+	began := time.Now()
+	if got := r.handIn(context.Background()); got != "" {
+		t.Errorf("hand-in %q, want none", got)
+	}
+	if took := time.Since(began); took > 15*time.Second {
+		t.Errorf("the check at its limit took %s", took)
+	}
+	if got := r.calls(); got != "cleaned\n" {
+		t.Errorf("the check's TERM trap left %q, want it run", got)
+	}
+	if len(r.events) != 2 {
+		t.Fatalf("events %+v, want a start and an end", r.events)
+	}
+	end := r.events[1]
+	if output, _ := end.Detail["output"].(string); !regexp.MustCompile(`^stopped at the limit after \d+s: no verdict\nstarted\n$`).MatchString(output) {
+		t.Errorf("the event's output %q, want the limit's line, then the check's", output)
+	}
+	if exit, ok := end.Detail["exit"]; ok {
+		t.Errorf("the event names exit %v, want none", exit)
+	}
+}
+
+// A script whose modes line names fix runs fix before the check, its output
+// and its failure unseen; one without the mode runs the check alone, and a
+// repository with no check file runs nothing.
+func TestTheHandInRunsFixOnlyWhereTheScriptHasTheMode(t *testing.T) {
+	body := noteCall + "[ \"$1\" = fix ] && { echo fixed-a-file; exit 3; }\necho \"mode: $1\"\nexit 1\n"
+	for name, c := range map[string]struct{ script, calls string }{
+		"with fix":      {"# modes: static changed test fix measure\n" + body, "fix\nchanged\n"},
+		"without fix":   {"# modes: static changed prefix fixture\n" + body, "changed\n"},
+		"no modes":      {body, "changed\n"},
+		"no check file": {"", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCheckRig(t, c.script)
+			got := r.handIn(context.Background())
+			if r.calls() != c.calls {
+				t.Errorf("the script ran with %q, want %q", r.calls(), c.calls)
+			}
+			if c.calls == "" {
+				if got != "" || len(r.events) != 0 {
+					t.Errorf("hand-in %q with events %+v, want neither", got, r.events)
+				}
+			} else if !strings.HasPrefix(got, "mode: changed\nThe repository's check failed (exit 1 ") {
+				t.Errorf("hand-in %q, want the check's output alone", got)
+			}
+		})
+	}
+}
+
+// The tree a check left is not checked again, whether it passed or failed,
+// what fix wrote among it; a changed one is, though the diff keeps its size.
+func TestTheHandInChecksNoTreeTwice(t *testing.T) {
+	for name, exit := range map[string]string{"passed": "0", "failed": "1"} {
+		t.Run(name, func(t *testing.T) {
+			r := newCheckRig(t, "# modes: changed fix\n"+noteCall+"[ \"$1\" = fix ] && echo formatted >b.txt\nexit "+exit+"\n")
+			ctx := context.Background()
+			if got := r.handIn(ctx); (got != "") != (exit == "1") {
+				t.Errorf("first hand-in %q", got)
+			}
+			if got := r.handIn(ctx); got != "" || r.calls() != "fix\nchanged\n" {
+				t.Errorf("same tree: hand-in %q after the runs %q, want none and no second run", got, r.calls())
+			}
+			r.write("a.txt", "b\n")
+			if got := r.handIn(ctx); (got != "") != (exit == "1") || r.calls() != "fix\nchanged\nfix\nchanged\n" {
+				t.Errorf("changed tree: hand-in %q after the runs %q, want a second run's", got, r.calls())
+			}
+		})
+	}
+}
+
+// A session that is stopped starts no check, and a stop during fix or the
+// check ends it at once, TERM trap or not, with no verdict: the tree counts
+// as unchecked.
+func TestAStopEndsTheHandInsCheck(t *testing.T) {
+	r := newCheckRig(t, "# modes: changed fix\ntrap '' TERM\n"+noteCall+"sleep 30\n")
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := r.handIn(stopped); got != "" || r.calls() != "" || len(r.events) != 0 {
+		t.Fatalf("stopped before: hand-in %q, runs %q, events %+v; want none", got, r.calls(), r.events)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	began := time.Now()
+	if got := r.handIn(ctx); got != "" || r.calls() != "fix\n" {
+		t.Errorf("stopped during fix: hand-in %q, runs %q; want none, and fix alone", got, r.calls())
+	}
+	if took := time.Since(began); took > 3*time.Second {
+		t.Errorf("the stop took %s, want the group killed at once", took)
+	}
+	if len(r.events) != 2 {
+		t.Fatalf("events %+v, want a start and an end", r.events)
+	}
+	if output, _ := r.events[1].Detail["output"].(string); !strings.HasPrefix(output, "stopped after ") || r.judged != "" {
+		t.Errorf("the event's output %q and the judged tree %q, want a stop and none", output, r.judged)
+	}
+}
+
+// An output past the bounds goes into the session as its first and last
+// lines around a marker, under the path of the file that holds it whole.
+func TestTheHandInBoundsTheChecksOutput(t *testing.T) {
+	for name, c := range map[string]struct {
+		script              string
+		first, last         string
+		lines, bytes, whole int
+	}{
+		// 1..3000: 9 lines of 2 bytes, 90 of 3, 900 of 4, 2001 of 5; half the room of lines is 998
+		"lines": {"seq 3000\nexit 1\n", "\n1\n2\n", "\n2999\n3000\n", 2000, 51200, 18 + 270 + 3600 + 10005},
+		"bytes": {"head -c 200000 /dev/zero | tr '\\0' x\nexit 1\n", "\nxxx", "xxx\n", 5, 51200, 200000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("TMPDIR", t.TempDir())
+			got := newCheckRig(t, c.script).handIn(context.Background())
+			lines := strings.Split(got, "\n")
+			if len(lines) > c.lines || len(got) > c.bytes || len(got) < 5000 {
+				t.Errorf("%d lines and %d bytes, want at most %d and %d", len(lines), len(got), c.lines, c.bytes)
+			}
+			file, ok := strings.CutPrefix(lines[0], "Full output saved to: ")
+			if b, err := os.ReadFile(file); !ok || err != nil || len(b) != c.whole {
+				t.Errorf("first line %q holds %d bytes (%v), want the file of %d", lines[0], len(b), err, c.whole)
+			}
+			head, tail, ok := strings.Cut(got, "\n...output truncated...\n")
+			if !ok || !strings.HasPrefix(head[len(lines[0]):]+"\n", c.first) || !strings.Contains(tail, c.last) || !closingLine.MatchString(lines[len(lines)-1]) {
+				t.Errorf("answer %q ... %q", got[:min(200, len(got))], got[max(0, len(got)-200):])
+			}
+		})
+	}
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	newCheckRig(t, "echo short\nexit 1\n").handIn(context.Background())
+	if left, _ := filepath.Glob(filepath.Join(dir, "check-*")); len(left) != 0 {
+		t.Errorf("a whole answer leaves %q", left)
+	}
+}
+
+// A session whose check fails gets the failure as its next message and
+// works on; once it fixed the cause, its next end passes the check and ends
+// the session.
+func TestASessionEndsOnceItsCheckPasses(t *testing.T) {
+	r := newCheckRig(t, noteCall+"[ -f fixed ] && exit 0\necho 'fixed is missing'\nexit 1\n")
+	fixture, err := filepath.Abs(filepath.Join("..", "..", "internal", "worker", "testdata", "opencode-serve.sse"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(opencodetest.Env, fixture)
+	t.Setenv("FAKE_SERVE_MODE", "cuts")
+	t.Setenv("FAKE_SERVE_STEPS", "end,end,end")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub, token := filepath.Join(t.TempDir(), "opencode"), filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexec "+self+" -test.run '^TestFakeOpencodeServe$'\n"), 0o700); err != nil { // #nosec G306 -- the stub is run
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(token, []byte("jwt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oc := &worker.Opencode{Binary: stub, WorkDir: r.dir, GatewayURL: "http://127.0.0.1:1", TokenFile: token, Budget: worker.LoopBudget, Steps: 200}
+	none := func(context.Context) string { return "" }
+	oc.HandIn = handIn(func(context.Context) (string, error) { return "", nil }, none, r.handIn, t.Logf)
+	p, err := oc.Text(harness.TaskBrief{Step: "coding", Objective: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	res := oc.Run(context.Background(), p, func(ev harness.Event) {
+		if text, ok := ev.Detail["hand_in"].(string); ok {
+			notes = append(notes, text)
+			r.write("fixed", "")
+		}
+	})
+	if !res.Success || r.calls() != "changed\nchanged\n" {
+		t.Fatalf("Run = %+v after the checks %q, want success after two", res, r.calls())
+	}
+	var said []string
+	b, err := os.ReadFile(filepath.Join(r.dir, "requests.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(b)) {
+		var req struct{ Path, Body string }
+		var body struct {
+			Parts []struct{ Text string } `json:"parts"`
+		}
+		if json.Unmarshal([]byte(line), &req) == nil && strings.HasSuffix(req.Path, "/prompt_async") && json.Unmarshal([]byte(req.Body), &body) == nil {
+			said = append(said, body.Parts[0].Text)
+		}
+	}
+	if len(said) != 2 || !strings.HasPrefix(said[1], "fixed is missing\nThe repository's check failed (exit 1 after ") || !slices.Equal(notes, said[1:]) {
+		t.Fatalf("the session's messages %q and notes %q, want the brief, then the check's failure, noted", said, notes)
 	}
 }

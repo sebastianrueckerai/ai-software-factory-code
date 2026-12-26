@@ -44,7 +44,7 @@ func TestAHumanMessageReachesTheRunningSession(t *testing.T) {
 		t.Fatalf("worker steps = %q, want the human's message step", w.worker.Steps())
 	}
 	joined := strings.Join(w.worker.Posts(), "\n")
-	if !strings.Contains(joined, "sebastian, a writer of this project") || !strings.Contains(joined, "also fix the lint error") {
+	if strings.Contains(joined, "check-in:") || !strings.Contains(joined, "sebastian, a writer of this project") || !strings.Contains(joined, "also fix the lint error") {
 		t.Fatalf("the worker saw %q, want the composed message", joined)
 	}
 	timeline := timelineOf(t, w, "t1")

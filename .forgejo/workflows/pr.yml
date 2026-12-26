@@ -109,8 +109,7 @@ jobs:
         if: always()
         run: .forgejo/lint.sh tsc
       # Affected-package selection: the base's copy of
-      # scripts/affected-packages.sh, the rule bash check changed runs in a
-      # sandbox. .forgejo is closed to agent edits and a pull request can
+      # scripts/affected-packages.sh. .forgejo is closed to agent edits and a pull request can
       # edit the script, so the job takes the script from the base: a pull
       # request must not be able to edit the code that decides which of its
       # packages get tested. A base without the script runs the whole suite.

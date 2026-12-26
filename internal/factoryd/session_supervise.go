@@ -266,8 +266,8 @@ func (s *Supervisor) newContent(ev harness.Event) bool {
 	return true
 }
 
-// check: a call of tool with command runs the check, as the plugin's check
-// tool does.
+// check: a call of tool with command runs the check, as the worker's own
+// run at the hand-in, which goes by the tool check, does.
 func (s *Supervisor) check(tool, command string) bool {
 	return s.cfg.Check != nil && (tool == "check" || s.cfg.Check(command))
 }
@@ -753,7 +753,7 @@ func callText(ev harness.Event) string {
 }
 
 // callKey names a call by its tool and input: a tool call's arguments, a
-// command's line (the bash tool's, or the check tool's), a file change's
+// command's line (the bash tool's, or the worker's check's), a file change's
 // path and content. Other events are no call.
 func callKey(ev harness.Event) (tool, key string) {
 	switch ev.Kind {

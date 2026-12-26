@@ -772,7 +772,8 @@ finish side by side. A direct card is not held back, nor is a revert.
 Detectors, thresholds with their env overrides: stall (no events for
 `no_progress` seconds, 300 by default, in the policy's `supervisor`
 section; a tool call the harness reported running holds it until the call
-is `open_call` seconds old, 900 by default, so a test run that works in
+is `open_call` seconds old, 900 by default (the worker's check at the
+hand-in is such a call and ends after 840 s), so a test run that works in
 silence does not stall and a hung tool still does; a model step is alive
 while its stream delivers: the worker sends a sign of life at most every
 5 s while the model's reasoning or text streams, which moves the stall
@@ -846,7 +847,8 @@ no case opens. The check-in's
 record keeps a stop's failure and steps. The wall
 clock, the cheap cap (a start-rung session's first attempt climbs in
 place when it has not pushed after 8 minutes, the time its commands of
-the project's check classes ran, ended or still running, left out), the
+the project's check classes and the worker's check at the hand-in ran,
+ended or still running, left out), the
 end on a cut (`ended_on_cut`), a
 loop (three nudges) and the agent's own asks decide in code. A coding
 session that ends on a model call cut at its output limit, whatever tool

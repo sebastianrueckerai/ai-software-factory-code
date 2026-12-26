@@ -140,6 +140,10 @@ func TestTheStuckCheckinHandsTheWorkToTheStrongerModel(t *testing.T) {
 	if res.Model != "factory/big" {
 		t.Fatalf("model = %q, want the session carried over to the stronger model", res.Model)
 	}
+	// the session reads who speaks
+	if posts := strings.Join(w.worker.Posts(), "\n"); !strings.Contains(posts, "POST /message factoryd's check-in: stop reading") {
+		t.Fatalf("the worker saw %q, want the guidance under its sender", posts)
+	}
 	in := script.text(1)
 	// the statement tells the agent what was delivered, why it is stuck,
 	// and that a handover ends the session with the note as the next

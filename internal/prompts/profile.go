@@ -109,10 +109,10 @@ const (
 )
 
 // BuiltinTools are the harness's tools a profile can keep: opencode's
-// built-in tools and check, outline and uses, the factory plugin's. `edit`
+// built-in tools and outline and uses, the factory plugin's. `edit`
 // stands for edit and write, which one permission switches. The tools of
 // alwaysDenied are off for every step and are not listed.
-var BuiltinTools = []string{"bash", "check", "edit", "glob", "grep", "outline", "read", "todowrite", "uses"}
+var BuiltinTools = []string{"bash", "edit", "glob", "grep", "outline", "read", "todowrite", "uses"}
 
 // writing is the forms a catalog joins.
 type writing struct {
@@ -136,7 +136,7 @@ var embedded embed.FS
 
 // ToolText is the text internal/prompts/tools gives tool name, and whether
 // there is one: a built-in's, which the sandbox's plugin puts in place of
-// the harness's own, the description of check, the plugin's, or the
+// the harness's own, the description of one of the plugin's, or the
 // declaration of a chat tool two agents share, as inspect.
 func ToolText(name string) (string, bool) {
 	b, err := fs.ReadFile(embedded, "tools/"+name+".md")

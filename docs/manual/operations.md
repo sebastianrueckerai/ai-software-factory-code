@@ -22,16 +22,25 @@ is no Go code, one for each call, the one way `bash check`, `ci.yml` and
 over the Dockerfiles, squawk over the migrations a change adds, gitleaks
 over the commits of a change, and biome and tsc over the scripts of the
 console, the lab and the plugin. A biome or a tsc of another version than
-`Dockerfile.runner` and the plugin's `package.json` name fails by name. `bash check changed`, the run an agent's check tool
-makes before it ends, tests only the packages that
-`scripts/affected-packages.sh` selects for the change since its branch point with `origin/HEAD`,
-without the race detector and two at a time: the packages that import a
-changed one, test imports included, or the whole suite when a non-Go file
-changed, and no package for a diff of nothing but `README.md`,
-`CLAUDE.md`, `SECURITY.md` and `internal/console/AGENTS.md`, documentation
-that no test reads, which runs no test. `pr.yml` tests a pull
-request's selection, the whole suite for an empty one, by the base's copy
-of the same script, so a pull request cannot pick its own tests. `CHECK_REPORT=<file> bash check test
+`Dockerfile.runner` and the plugin's `package.json` name fails by name. `bash check changed` is the session's check. The worker runs it when a
+coding agent ends, before the push. It runs the static programs, compiles
+everything (`go vet ./...`) and tests, without the race detector and two at
+a time, the packages the session touched: for each file changed since the
+branch point with `origin/HEAD`, untracked files included, the package of
+the nearest folder at or above it that holds a `.go` file and lies in no
+`testdata` folder (`scripts/touched-packages.sh`). gosec examines the same
+packages. Each step ends with a line of its seconds, and a pass ends with a
+line that names the tested packages. The agent chooses any further test
+itself. The pull request's CI is the gate: `pr.yml` tests every package the
+change reaches through imports, test imports included, and the whole suite
+when a non-Go file changed, except as below for `k8s/`
+(`scripts/affected-packages.sh`), or when the selection is empty. It runs
+the base's copy of that script, so a pull request cannot pick its own tests.
+Main's CI runs the whole suite. For a project, a `check` file at the root
+with a mode `changed` is the contract: `changed` must end well inside 840
+seconds, the worker's limit, at which the worker pushes with no verdict and
+the gate decides, and its last line says what it ran.
+`CHECK_REPORT=<file> bash check test
 <suite> [<name>]` runs one package, or the one named test in it, under
 `scripts/pg-test.sh`, and writes a JUnit XML report to the file: the
 criteria gate's runner reads that report and no test output. gotestsum

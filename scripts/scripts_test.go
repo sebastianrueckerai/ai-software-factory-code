@@ -126,9 +126,6 @@ func TestAffectedPackages(t *testing.T) {
 		"a non-Go file outside k8s/": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"docs/notes.md": "n\n"})
 		}, "./...\n"},
-		"documentation no test reads": {func(t *testing.T, dir string) {
-			write(t, dir, map[string]string{"README.md": "m\n", "CLAUDE.md": "r\n", "SECURITY.md": "s\n", "internal/console/AGENTS.md": "notes\n"})
-		}, ""},
 		"a Markdown file beside Go files, which a test may read by its path": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"a/AGENTS.md": "notes\n"})
 		}, "./...\n"},
@@ -252,7 +249,7 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 	if rerr != nil {
 		t.Fatal(rerr)
 	}
-	script, rerr := os.ReadFile("affected-packages.sh")
+	script, rerr := os.ReadFile("touched-packages.sh")
 	if rerr != nil {
 		t.Fatal(rerr)
 	}
@@ -272,12 +269,12 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 	write(t, dir, module)
 	write(t, dir, map[string]string{
 		"check":                        string(check),
-		"scripts/affected-packages.sh": string(script),
+		"scripts/touched-packages.sh":  string(script),
 		".forgejo/gosec.sh":            string(gosec),
 		".forgejo/staticcheck.sh":      string(staticcheck),
 		".forgejo/layers/go.mod":       "module layers\n\ngo 1.22\n",
 		".forgejo/lint.sh":             string(lint),
-		"scripts/pg-test.sh":           "echo \"pg-test.sh $*\" >>\"$LOG\"\n",
+		"scripts/pg-test.sh":           "echo \"pg-test.sh $*\" >>\"$LOG\"\n[ -z \"$PG_TEST_FAILS\" ]\n",
 		"Dockerfile.runner":            "ARG GOSEC_VERSION=0\nARG BIOME_VERSION=9.9.8\n",
 		"opencode-plugin/package.json": "{\n  \"devDependencies\": {\n    \"typescript\": \"9.9.7\"\n  }\n}\n",
 		"tool-versions":                "STATICCHECK=v9.9.9\nSHFMT=v9.9.8\nGITLEAKS=v9.9.7\n",
@@ -302,7 +299,7 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 		"biome":      "[ \"$1\" = --version ] && { echo \"Version: ${BIOME_VERSION:-9.9.8}\"; exit 0; }\necho \"biome $*\" >>\"$LOG\"\n",
 		"tsc":        "[ \"$1\" = --version ] && { echo \"Version 9.9.7\"; exit 0; }\necho \"tsc $1 $2 $3\" >>\"$LOG\"\n",
 	})
-	for _, f := range []string{"scripts/affected-packages.sh", ".forgejo/gosec.sh", ".forgejo/staticcheck.sh", ".forgejo/lint.sh", "scripts/pg-test.sh"} {
+	for _, f := range []string{"scripts/touched-packages.sh", ".forgejo/gosec.sh", ".forgejo/staticcheck.sh", ".forgejo/lint.sh", "scripts/pg-test.sh"} {
 		os.Chmod(filepath.Join(dir, f), 0o755)
 	}
 	os.Chmod(filepath.Join(bin, "go"), 0o755)
@@ -335,6 +332,9 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 	if len(args) > 0 && args[0] == "migration" {
 		args, changed = args[1:], map[string]string{"internal/schema/migrations/factoryd/20260101000000_new.sql": "SELECT 2;\n"}
 	}
+	if len(args) > 0 && args[0] == "tests-only" {
+		args, changed = args[1:], map[string]string{"t/t_test.go": "package t\n"}
+	}
 	write(t, dir, changed)
 	cmd := exec.Command("bash", append([]string{"check"}, args...)...)
 	cmd.Dir = dir
@@ -354,8 +354,8 @@ func TestCheckModes(t *testing.T) {
 		scLay = "staticcheck in /.forgejo/layers/: run honnef.co/go/tools/cmd/staticcheck@v9.9.9 -checks SA*,U1000 ./...\n"
 		dead  = "deadcode run golang.org/x/tools/cmd/deadcode@v0.88.8 -test ./...\n"
 		layer = "go -C\n" +
-			"shellcheck -x .forgejo/gosec.sh .forgejo/lint.sh .forgejo/staticcheck.sh check scripts/affected-packages.sh\n" +
-			"shfmt -d -i 2 -ci .forgejo/gosec.sh .forgejo/lint.sh .forgejo/staticcheck.sh check scripts/affected-packages.sh\n" +
+			"shellcheck -x .forgejo/gosec.sh .forgejo/lint.sh .forgejo/staticcheck.sh check scripts/touched-packages.sh\n" +
+			"shfmt -d -i 2 -ci .forgejo/gosec.sh .forgejo/lint.sh .forgejo/staticcheck.sh check scripts/touched-packages.sh\n" +
 			"hadolint --no-color Dockerfile.runner Dockerfile.sandbox\n" +
 			"gitleaks git --no-banner --no-color --redact --verbose --log-opts=refs/remotes/origin/HEAD..HEAD .\n"
 		web  = "biome ci --colors=off .\ntsc -p internal/console \ntsc -p . --typeRoots\n"
@@ -367,7 +367,8 @@ func TestCheckModes(t *testing.T) {
 	}{
 		{nil, head + "gosec a b c d\n" + layer + web + "make test\n"},
 		{[]string{"static"}, head + "gosec a b c d\n" + layer + web},
-		{[]string{"changed"}, head + "gosec a b c\n" + layer + web + "pg-test.sh go test -p 2 -timeout 30m example.com/m/a example.com/m/b example.com/m/c\n"},
+		{[]string{"changed"}, head + "gosec a\n" + layer + web + "pg-test.sh go test -p 2 -timeout 30m example.com/m/a\n"},
+		{[]string{"tests-only", "changed"}, head + layer + web + "pg-test.sh go test -p 2 -timeout 30m example.com/m/t\n"},
 		{[]string{"documentation", "changed"}, head + layer + web},
 	} {
 		log, _, err := checkRun(t, tt.args...)
@@ -383,6 +384,109 @@ func TestCheckModes(t *testing.T) {
 	}
 }
 
+// Each step ends with its seconds. A pass of changed ends with the line that
+// names what it tested, and a failed test ends the output with its name.
+func TestCheckChangedSaysWhatRan(t *testing.T) {
+	const gate = "The pull request's checks run every test this change reaches.\n"
+	for scope, args := range map[string][]string{
+		"example.com/m/a": {"changed"},
+		"no package":      {"documentation", "changed"},
+	} {
+		_, out, err := checkRun(t, args...)
+		if err != nil {
+			t.Fatalf("bash check %v: %v", args, err)
+		}
+		if want := "passed: static programs, build, tests of " + scope + ". " + gate; !strings.HasSuffix(out, want) {
+			t.Errorf("output %q does not end with %q", out, want)
+		}
+		for _, step := range []string{"go vet", "gofmt", "layers", "tsc"} {
+			if !regexp.MustCompile(`(?m)^` + step + `: [0-9]+s$`).MatchString(out) {
+				t.Errorf("output %q has no seconds for %s", out, step)
+			}
+		}
+	}
+	_, out, err := checkRun(t, "PG_TEST_FAILS=1", "changed")
+	if err == nil || !regexp.MustCompile(`\ntests: [0-9]+s\nfailed: tests\n$`).MatchString(out) {
+		t.Errorf("bash check changed with a failing test: %v, output %q; want the seconds of tests, then failed: tests", err, out)
+	}
+}
+
+func touched(t *testing.T, dir, base string) string {
+	t.Helper()
+	script, err := filepath.Abs("touched-packages.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", script, base)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("touched-packages.sh: %v", err)
+	}
+	return string(out)
+}
+
+func TestTouchedPackages(t *testing.T) {
+	edit := func(files ...string) func(*testing.T, string) {
+		return func(t *testing.T, dir string) {
+			for _, f := range files {
+				write(t, dir, map[string]string{f: "package " + filepath.Base(filepath.Dir(f)) + "\n\nconst X = 1\n"})
+			}
+		}
+	}
+	data := func(name string) func(*testing.T, string) {
+		return func(t *testing.T, dir string) { write(t, dir, map[string]string{name: "n\n"}) }
+	}
+	for name, tt := range map[string]struct {
+		rootGo bool
+		change func(t *testing.T, dir string)
+		want   string
+	}{
+		"a Go file, without its importers": {false, edit("a/a.go"), "example.com/m/a\n"},
+		"a test file":                      {false, edit("b/b_test.go"), "example.com/m/b\n"},
+		"a testdata file two folders deep": {false, data("a/testdata/x/y.txt"), "example.com/m/a\n"},
+		"a Go file under testdata":         {false, data("a/testdata/x/y.go"), "example.com/m/a\n"},
+		"two files of two packages":        {false, edit("d/d.go", "a/a.go"), "example.com/m/a example.com/m/d\n"},
+		"go.sum above a root without Go":   {false, data("go.sum"), ""},
+		"go.mod lands on the root package": {true, func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.23\n"})
+		}, "example.com/m\n"},
+		"a folder with no Go code above it": {true, data(".forgejo/workflows/pr.yml"), "example.com/m\n"},
+		"a k8s/ file":                       {false, data("k8s/probe.yaml"), ""},
+		"a deleted file": {false, func(t *testing.T, dir string) {
+			git(t, dir, "rm", "-q", "b/b.go")
+		}, "example.com/m/b\n"},
+		"a file moved to another package": {false, func(t *testing.T, dir string) {
+			git(t, dir, "mv", "b/b_test.go", "d/b_test.go")
+			write(t, dir, map[string]string{"d/b_test.go": "package d\n"})
+		}, "example.com/m/b example.com/m/d\n"},
+		"an untracked new package": {false, edit("e/e.go"), "example.com/m/e\n"},
+		"a committed change": {false, func(t *testing.T, dir string) {
+			edit("d/d.go")(t, dir)
+			git(t, dir, "commit", "-q", "-am", "d")
+		}, "example.com/m/d\n"},
+		"a folder go list names no package for": {false, func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"e/e.go": "//go:build never\n\npackage e\n"})
+			edit("d/d.go")(t, dir)
+		}, "example.com/m/d\n"},
+		"no change": {false, func(t *testing.T, dir string) {}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, base := repo(t)
+			if tt.rootGo {
+				write(t, dir, map[string]string{"m.go": "package m\n"})
+				git(t, dir, "add", "-A")
+				git(t, dir, "commit", "-q", "-m", "root")
+				git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+			}
+			tt.change(t, dir)
+			if got := touched(t, dir, base); got != tt.want {
+				t.Errorf("touched = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // The static part runs every program before it fails, keeps each program's
 // output and ends with one line naming the programs that failed. deadcode
 // exits 0 with its findings: any output is a failure.
@@ -394,7 +498,7 @@ func TestCheckStaticRunsEveryProgramAndNamesTheFailures(t *testing.T) {
 	if want := "go vet\n"; !strings.HasPrefix(log, want) || !strings.Contains(log, "gosec a b c d\n") || !strings.Contains(log, "go -C\nshellcheck -x ") || !strings.HasSuffix(log, "tsc -p . --typeRoots\n") {
 		t.Errorf("bash check static ran %q, want every program to run", log)
 	}
-	if want := "finding\nfinding\nunreachable func: F\n"; !strings.Contains(out, want) {
+	if want := `finding\nstaticcheck: [0-9]+s\nfinding\nstaticcheck \(\.forgejo/layers\): [0-9]+s\nunreachable func: F\ndeadcode: [0-9]+s\n`; !regexp.MustCompile(want).MatchString(out) {
 		t.Errorf("output %q lacks each program's own output %q", out, want)
 	}
 	if want := "failed: staticcheck, staticcheck (.forgejo/layers), deadcode\n"; !strings.HasSuffix(out, want) {

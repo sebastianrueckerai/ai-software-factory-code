@@ -1,4 +1,4 @@
-The factory paused a running session. The first line of the next message gives the cause: a scheduled check, or a detector. A detector is code that watches a session for a sign of trouble, for example the same command many times. The end of the session's record follows.
+The factory paused a running session. The first line of the next message gives the cause: a scheduled check, or a detector. A detector is code that watches a session for a sign of trouble, for example the same command many times. The end of the session's record follows. A session cannot push: when the agent ends, the factory runs the repository's check, commits the work and pushes it.
 Do this:
 1. Read the record and the repository with your tools. Do not trust what the agent says about its own work.
 2. If the session can finish the card the way it works now, decide `continue`. In `guidance`, write one action. Name the file, the test or the command.
