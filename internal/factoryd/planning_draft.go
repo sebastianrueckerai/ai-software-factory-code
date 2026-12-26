@@ -772,9 +772,10 @@ func stageFindings(st plans.Stage) []string {
 // raw gives replace the stored criterion's, the others stay, and the
 // checks that read the criterion alone run on the criterion that
 // results. It stores with its findings; arguments that do not decode, an
-// id out of pattern, a definition a revision holds under another, a
-// replaces that names no current criterion of the plan and a new
-// criterion past the bound store nothing. A criterion that replaces
+// id out of pattern, kind human set on a project at full auto, a
+// definition a revision holds under another, a replaces that names no
+// current criterion of the plan and a new criterion past the bound store
+// nothing. A criterion that replaces
 // another takes it out of the draft's criteria, and a new one its place.
 func (r *planning) putCriterion(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
 	const tool = policy.ToolPutCriterion
@@ -785,6 +786,9 @@ func (r *planning) putCriterion(ctx context.Context, f planFiling, step string, 
 	}
 	if !criterionID.MatchString(a.ID) {
 		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: id %q: snake_case, 2 to 32. Choose another id", tool, a.ID)}}, nil
+	}
+	if a.Kind == plans.CriterionHuman && r.autonomyOf(f.t) == policy.AutonomyFullAuto {
+		return AnswerFiled{Findings: []string{humanAtFullAuto(step)}}, nil
 	}
 	var revisions []plans.Plan
 	if f.st.newest != nil {
@@ -869,6 +873,19 @@ func (r *planning) putCriterion(ctx context.Context, f planFiling, step string, 
 		also = fmt.Sprintf("%s, which replaced it, leaves the draft's criteria. ", back)
 	}
 	return r.stored(ctx, f, step, d, p, also)
+}
+
+// humanAtFullAuto refuses a put at step that sets kind human on a
+// project at full auto, and names where step records a claim it leaves
+// out: the replan's not_done, which the criteria step does not file.
+func humanAtFullAuto(step string) string {
+	out := "leave it out"
+	if step == StepPlanReplan {
+		out += fmt.Sprintf(", and name it in %s's not_done", policy.ToolFileReplan)
+	}
+	return fmt.Sprintf("%s: kind human: this project runs at full auto, where no human checks a criterion. "+
+		"State what a test in the sandbox can show as kind test or judgement. "+
+		"What only a browser, a device or an outside service could show is no criterion of this plan: %s", policy.ToolPutCriterion, out)
 }
 
 // criterionRefusal is the refusal of a put at step that makes criterion c

@@ -35,6 +35,7 @@ face, the plan record).
 | RequestPlan | the questions humans must decide are asked once as an approval and wait | 6 | the human (a decision hidden from them, or asked twice) | quest_request_test.go |
 | ConfirmedByAnswers | the decision field answers the confirmation alone: a confirm files, words alone file nothing | 1, 2 | the factory (a plan files that a human sent back) | rounds_decision_test.go |
 | FilePart | a refile of the newest revision is a no-op even when its hash drifted | 2, 3 | the factory (a dropped card that keeps running) | quest_amend_test.go |
+| FileDraft | at full auto a put_criterion that sets the kind human is refused and stores nothing, the replan's refusal naming its not_done; a human criterion the draft holds stays | 3 | the factory (a criterion no human checks fails its gate, and the plan goes back and files it again without end) | plana_specdraft_test.go |
 
 ## The plan loop
 
