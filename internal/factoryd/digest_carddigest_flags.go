@@ -193,9 +193,9 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 		}
 	}
 	switch since := now.Sub(rows.ProverDue); {
-	case held > 0 && held < rows.ProofsWanted:
+	case held < rows.ProofsWanted && rows.ProverEnded:
 		add("proofs_missing", fmt.Sprintf("%d of %d wanted proofs without a store", rows.ProofsWanted-held, rows.ProofsWanted))
-	case held == 0 && !rows.ProverDue.IsZero() && since > time.Hour:
+	case held < rows.ProofsWanted && !rows.ProverDue.IsZero() && since > time.Hour:
 		add("proofs_missing", textutil.Plural(int(since/time.Hour), "hour", "hours"))
 	}
 	if defaultKind(t.Kind) == "agent" && kernel.Cents(t.BudgetEUR) != kernel.Cents(budget) {

@@ -8,6 +8,7 @@ import (
 	"log"
 	"os/exec"
 	pathpkg "path"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -842,17 +843,18 @@ func (r *ladder) ResumeRungs(ctx context.Context, store interface {
 func (r *ladder) rung1(ctx context.Context, caseID, stepID int64) {
 	defer func() {
 		if p := recover(); p != nil {
-			r.rung1Panicked(ctx, caseID, stepID, fmt.Sprint(p))
+			r.rung1Panicked(ctx, caseID, stepID, fmt.Sprint(p), debug.Stack())
 		}
 	}()
 	r.rung1Run(ctx, caseID, stepID)
 }
 
-// rung1Panicked logs a panic of rung 1's conversation, scrubbed, and hands
-// the case up with it named: a goroutine's panic would stop factoryd.
-func (r *ladder) rung1Panicked(ctx context.Context, caseID, stepID int64, what string) {
+// rung1Panicked logs a panic of rung 1's conversation, scrubbed, with its
+// stack, and hands the case up with it named, the stack left to the log: a
+// goroutine's panic would stop factoryd.
+func (r *ladder) rung1Panicked(ctx context.Context, caseID, stepID int64, what string, stack []byte) {
 	what = r.scrub(what)
-	log.Printf("case %d: rung 1 panicked: %s", caseID, what)
+	log.Printf("case %d: rung 1 panicked: %s\n%s", caseID, what, stack)
 	defer func() {
 		if p := recover(); p != nil {
 			log.Printf("case %d: rung 1's hand-up after its panic panicked: %s", caseID, r.scrub(fmt.Sprint(p)))

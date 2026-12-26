@@ -113,6 +113,17 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardfaces.CardRow
 			rows.Judged[proofEntry(pp)] = pp
 		}
 	}
+	prover, open, err := r.store.ReportOf(ctx, taskID, kernel.SourceProver)
+	if err != nil {
+		return rows, err
+	}
+	if open && kernel.Final(prover.Status) {
+		again, err := r.proverReopens(ctx, taskID, prover, s)
+		if err != nil {
+			return rows, err
+		}
+		rows.ProverEnded = !again
+	}
 	card, named, err := r.foundationCard(ctx, taskID, s.plan)
 	if err != nil || named {
 		if card.Status == "done" && card.FinishedAt != nil {
@@ -121,8 +132,9 @@ func (r *digest) readCard(ctx context.Context, taskID string) (cardfaces.CardRow
 		return rows, err
 	}
 	cards, err := r.store.PlanCards(ctx, taskID)
+	stage := stageCards(s.plan)
 	for _, c := range cards {
-		if rows.ProverDue.IsZero() || c.CreatedAt.Before(rows.ProverDue) {
+		if slices.ContainsFunc(stage, func(pc plans.PlanCard) bool { return pc.Key == c.PlanKey }) && (rows.ProverDue.IsZero() || c.CreatedAt.Before(rows.ProverDue)) {
 			rows.ProverDue = c.CreatedAt
 		}
 	}

@@ -64,6 +64,8 @@ func (r *digest) CardStep(ctx context.Context, taskID string, n int, cardRead st
 		if i := cardfaces.EventIndex(rows.Events, s.Ref.Event); i >= 0 {
 			cardfaces.WriteFields(&b, rows.Events[i].Detail)
 		}
+	case line < 1:
+		// a helper's step has no line: its digest line is all there is
 	case s.Kind == "checkin":
 		cardfaces.CheckinDetail(&b, lines[line-1])
 	case s.Kind == "judgement":
