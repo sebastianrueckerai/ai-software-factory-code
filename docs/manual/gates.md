@@ -438,7 +438,7 @@ the card's findings-repeated cases). A plain
    revision, makes the gate due again.
 6. `AutoMerge` decides:
    the project's merge rule is `auto` (`projects.merge_rule`, read by
-   `GatePolicy`; the factory's own repositories are `human`), the risk
+   `GatePolicy`; the factory's own two projects run at `auto`), the risk
    class's outcome is `auto` (allowed on class `normal` only; the policy
    decoder refuses it on any other), the gates read the diff (8 MiB at
    most), the review's verdict is `approve`
