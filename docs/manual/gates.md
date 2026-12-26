@@ -827,7 +827,11 @@ tripped", and none comes in a session's first 10 minutes. A check-in
 that falls due while a step is in flight, a model step or a tool call
 within its bound, waits for the step's end, so it never judges a record
 that does not show the step's outcome yet; a step past its bound trips
-the stall first. The scheduled check-in asks one question: is this
+the stall first. It waits out the turn's end the same way: the last
+model step finished on "stop", so the agent's turn has ended and
+guidance sent then has no agent to take, and the check-in stays due
+until the next model step starts; a session that hangs there still
+trips the stall first. The scheduled check-in asks one question: is this
 session still working toward its card's goal? It answers `continue`,
 with or without `guidance`, freely. Any other decision names the failure
 in `failure`, one of `off_goal`, `wrong_premise`, `goal_met` and

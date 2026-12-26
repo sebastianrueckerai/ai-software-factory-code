@@ -43,6 +43,10 @@ type Supervisor struct {
 	// arguments that the sign was a tool call's arguments beginning
 	step, streamedAt time.Time
 	arguments        bool
+	// turnEnded: a model step finished on "stop" and the next has not
+	// started; the scheduled check-in waits it out, guidance there has no
+	// agent to take
+	turnEnded bool
 
 	sinceChange int
 	traces      *traceDetectors
@@ -142,9 +146,12 @@ func (s *Supervisor) scheduleCheckIn(t time.Time) {
 // checkIn trips the scheduled check-in once it is due and no step is in
 // flight: a model step or a tool call still running shows nothing of its
 // outcome yet, so the check-in waits for its end. A tool call past its
-// bound, or a model step whose stream went quiet, no longer holds it.
+// bound, or a model step whose stream went quiet, no longer holds it. The
+// turn's end holds it too: the last model step finished on "stop", so the
+// guidance has no agent to take, and the check-in stays due until the
+// next model step starts.
 func (s *Supervisor) checkIn(now time.Time) *sessionfacts.Trip {
-	if s.checkAt.IsZero() || now.Before(s.checkAt) || s.inFlight(now) {
+	if s.checkAt.IsZero() || now.Before(s.checkAt) || s.inFlight(now) || s.turnEnded {
 		return nil
 	}
 	s.scheduleCheckIn(now)
@@ -169,11 +176,12 @@ func (s *Supervisor) Event(ev harness.Event, at time.Time) *sessionfacts.Trip {
 		s.arguments = false
 		return s.limits(at)
 	case harness.EventModelRunning:
-		s.step, s.streamedAt, s.arguments = at, time.Time{}, false
+		s.step, s.streamedAt, s.arguments, s.turnEnded = at, time.Time{}, false, false
 		return s.limits(at)
 	case harness.EventModelCall:
 		s.step = time.Time{}
 		s.work.last = modelEnd(ev)
+		s.turnEnded = s.work.last.finish == "stop"
 		s.work.steps++
 		if s.work.last.cut() != "" {
 			s.work.cuts++
