@@ -511,8 +511,8 @@ resources page, a period that recurs and no instant.
   and its card says that the factory agent did not answer. A case's wake
   runs for `limits.case_turn_time` (10m when absent), which its first
   line states ("This turn has 10m; past it, its last call may only end
-  the case."). Past it, and as well after a second call cut at its output limit
-  before it wrote anything or a reply in text while a case it holds at
+  the case."). Past it, and as well after a call that already ran at low thinking depth is cut at its output limit
+  before it wrote anything (a call runs at low depth after any cut or timeout of the turn), or after a reply in text while a case it holds at
   rung 2 stays open, the turn makes one last call: on the system prompt
   and one message, the wake's text, why the turn ends and the start of
   each tool result the turn read (400 characters each, the first 24 KiB),
