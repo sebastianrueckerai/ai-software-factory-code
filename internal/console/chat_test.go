@@ -913,6 +913,52 @@ func TestACutCallWithNothingWrittenEndsWithARowThatFitsWhoStartedTheTurn(t *test
 		t.Fatal(err)
 	}
 	equal(t, "the wake's last row", rows[len(rows)-1].Content, "The answer stopped at the model's output limit of 16384 tokens before it wrote anything.")
+
+	// a human's message joins the wake during its first call; the next is cut
+	g.replies = [][]string{{call(1, "board", `{}`)}, {cutReply()}}
+	g.hold, g.arrived = make(chan struct{}), make(chan struct{}, 2)
+	done := make(chan error, 1)
+	go func() {
+		done <- r.c.StartWake(context.Background(), "ai-software-factory-code", "sebastian", 1, factoryd.WakeCard, "The watched card #5 moved.", []string{"t-m"})
+	}()
+	<-g.arrived
+	_, events, _, err := postStream(r, ck, s, chatPath, url.Values{"message": {"did #5 merge?"}})
+	close(g.hold)
+	if err := <-done; err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	if err != nil || !slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, "joined ") }) {
+		t.Fatalf("the human's message: %v, events %q; want it joined to the wake", err, events)
+	}
+	rows, err = chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "the joined wake's last row", rows[0].Content, "The answer stopped at the model's output limit of 16384 tokens before it wrote anything. Send a message to try again.")
+}
+
+// A turn that resumes a human's thread after a budget stop is read by that human.
+func TestACutCallOfAResumedTurnSaysHowToTryAgain(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	r.realChatClock(t)
+	ck, s := r.loggedIn(t)
+	crumbsChat(t, r)
+	g.replies = [][]string{{refuseFor(policy.RefusedBudget, budgetReason)}, {cutReply()}}
+	chatPost(t, r, ck, s, chatPath, url.Values{"message": {"what is open?"}})
+	if rec := r.do(post("/projects/ai-software-factory-code/chat/fund", url.Values{"csrf": {s.csrf}, "eur": {"3"}, "reason": {"the month is young"}}), ck); rec.Code != http.StatusSeeOther {
+		t.Fatalf("fund = %d: %s", rec.Code, rec.Body)
+	}
+	var last string
+	if !waitFor(t, 2*time.Second, func() bool {
+		rows, _ := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 1)
+		if len(rows) == 1 {
+			last = rows[0].Content
+		}
+		return strings.HasPrefix(last, "The answer stopped")
+	}) {
+		t.Fatalf("the stopped turn did not go on after the fund, the last row %q", last)
+	}
+	equal(t, "the resumed turn's last row", last, "The answer stopped at the model's output limit of 16384 tokens before it wrote anything. Send a message to try again.")
 }
 
 // A call its own timeout cuts while the model streams its thinking is tried
