@@ -227,6 +227,76 @@ func TestAKindChangeNamesEveryFieldOfTheOldKind(t *testing.T) {
 		"stored criterion links_crud (changed: name). No findings on this criterion.\nThe filing would pass: file it with file_criteria.")
 }
 
+// humanRefused is put_criterion's refusal of kind human at full auto, at
+// the criteria step and with the replan's way to say what it leaves out.
+const (
+	humanRefused = "put_criterion: kind human: this project runs at full auto, where no human checks a criterion. " +
+		"State what a test in the sandbox can show as kind test or judgement. " +
+		"What only a browser, a device or an outside service could show is no criterion of this plan: leave it out"
+	humanRefusedReplan = humanRefused + ", and name it in file_replan's not_done"
+)
+
+// Below full auto a put of kind human is stored. At full auto a put that
+// sets kind human is refused and stores nothing, for a new criterion and
+// for one the draft holds as human; a put that changes another field of
+// that one sets no kind and is stored, and so is a criterion of kind test.
+func TestAtFullAutoAPutThatSetsKindHumanIsRefused(t *testing.T) {
+	w := stagesStart(t, nil)
+	if res, err := w.stagesFile(stagesStepSpec, stagesSpec()); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("spec: %+v, %v", res, err)
+	}
+	shot := func(id string) map[string]any {
+		return map[string]any{"id": id, "kind": "human", "promise": "A browser shows the board's flowchart.", "claim": "the board's flowchart is drawn", "evidence": "a screenshot of a board page in a browser"}
+	}
+	wantText(t, "a human criterion below full auto", w.draft(policy.ToolPutCriterion, shot("board_shot")),
+		"stored criterion board_shot (new). No findings on this criterion.\nThe filing would pass: file it with file_criteria.")
+	w.atAutonomy(policy.AutonomyFullAuto)
+	wantText(t, "its evidence at full auto", w.draft(policy.ToolPutCriterion, map[string]any{"id": "board_shot", "evidence": "the board page's HTML"}),
+		"stored criterion board_shot (changed: evidence). No findings on this criterion.\nThe filing would pass: file it with file_criteria.")
+	wantRefused(t, "its kind human given again", w.draft(policy.ToolPutCriterion, map[string]any{"id": "board_shot", "kind": "human"}), humanRefused)
+	wantRefused(t, "a new human criterion", w.draft(policy.ToolPutCriterion, shot("board_flow")), humanRefused)
+	wantRefused(t, "the read of the refused one", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: "board_flow"}),
+		"plan_read: the draft holds no criterion board_flow. plan_list names the criteria it holds")
+	wantText(t, "a test criterion at full auto", w.draft(policy.ToolPutCriterion, stagesCriteria().Criteria[0]),
+		"stored criterion links_crud (new). No findings on this criterion.\nThe filing would pass: file it with file_criteria.")
+	if got, want := w.kindRows(stagesStepCrit, "criterion"), []string{"put links_crud 0", "put board_shot 0", "put board_shot 0"}; !slices.Equal(got, want) {
+		t.Fatalf("rows %q, want %q: a refusal writes none", got, want)
+	}
+}
+
+// At full auto the replan's put of a new human criterion is refused with
+// the replan's not_done as the place for the claim it leaves out, and the
+// human criterion revision 1 holds stays in the draft.
+func TestAtFullAutoTheReplanLeavesAHumanClaimToItsNotDone(t *testing.T) {
+	w := whiteboardReplan(t)
+	w.atAutonomy(policy.AutonomyFullAuto)
+	wantRefused(t, "a new human criterion", w.draft(policy.ToolPutCriterion, map[string]any{"id": "demo_shot", "kind": "human", "promise": "A browser shows the demo board.",
+		"claim": "the demo board is drawn", "evidence": "a screenshot of the demo board in a browser"}), humanRefusedReplan)
+	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "criterion", ID: "demo_ok"}).Text; !strings.HasPrefix(got, "criterion demo_ok: ") || !strings.Contains(got, `"kind": "human"`) {
+		t.Fatalf("the read of demo_ok:\n%s", got)
+	}
+}
+
+// A step that puts criteria reads at full auto that no human checks one,
+// the replan before its cards' guide; below full auto and at the spec
+// and cards steps it reads nothing of it.
+func TestAStepThatPutsCriteriaReadsFullAuto(t *testing.T) {
+	const fact = "This project runs at full auto: no human checks a criterion."
+	shape := policy.PlanShape{MinCards: 1, MaxCards: 20}
+	cards := factoryd.PlanGuide(factoryd.StepPlanReplan, shape, nil, policy.AutonomyAutonomous)
+	for _, c := range []struct{ step, autonomy, want string }{
+		{"planner-criteria", policy.AutonomyFullAuto, fact},
+		{"planner-criteria", policy.AutonomyAutonomous, ""},
+		{factoryd.StepPlanReplan, policy.AutonomyFullAuto, fact + " " + cards},
+		{factoryd.StepPlanSpec, policy.AutonomyFullAuto, ""},
+		{"planner-cards", policy.AutonomyFullAuto, cards},
+	} {
+		if got := factoryd.PlanGuide(c.step, shape, nil, c.autonomy); got != c.want {
+			t.Errorf("%s at %s: %q, want %q", c.step, c.autonomy, got, c.want)
+		}
+	}
+}
+
 // A stage adds or replaces at most its shape's bound of criteria, 10 for
 // a shape that names none: an eleventh is refused, a change of one it
 // holds is not, and one that replaces a criterion of the stage takes that

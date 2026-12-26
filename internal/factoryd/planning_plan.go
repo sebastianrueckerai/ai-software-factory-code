@@ -1235,13 +1235,20 @@ func againLine(k kernel.Task) string {
 // The earlier steps' items are the draft's rows in the brief, read
 // through plan_read. The shape's mechanical rules (counts, keys, bounds,
 // cycles) are the draft's findings, not this prose. pins are the
-// project's images a card may name.
-func PlanGuide(step string, shape policy.PlanShape, pins map[string]policy.ImagePin) string {
-	if step == stepPlanCards || step == StepPlanReplan {
-		return cardGuide(shape, pins)
+// project's images a card may name, autonomy the project's autonomy state.
+func PlanGuide(step string, shape policy.PlanShape, pins map[string]policy.ImagePin, autonomy string) string {
+	g := ""
+	if (step == stepPlanCriteria || step == StepPlanReplan) && autonomy == policy.AutonomyFullAuto {
+		g = fullAutoLine
 	}
-	return ""
+	if step == stepPlanCards || step == StepPlanReplan {
+		g += cardGuide(shape, pins)
+	}
+	return strings.TrimSpace(g)
 }
+
+// fullAutoLine is the fact a step that puts criteria reads at full auto.
+const fullAutoLine = "This project runs at full auto: no human checks a criterion. "
 
 // cardGuide is what a step that files cards needs of the process's shape.
 func cardGuide(shape policy.PlanShape, pins map[string]policy.ImagePin) string {
@@ -1620,7 +1627,7 @@ func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo
 	change := v.StepChangeOf(t.Repository, step)
 	tools := prompts.Offered(step, v.Document.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)), change)
 	extra.role = step
-	end, err := r.reportSession(ctx, t, repo, run.model, AuthorStanding(t), step, run.pin, PlanGuide(step, shape, ProjectPins(r.cfg.Policy(), t.Repository)), findings, answers, extra)
+	end, err := r.reportSession(ctx, t, repo, run.model, AuthorStanding(t), step, run.pin, PlanGuide(step, shape, ProjectPins(r.cfg.Policy(), t.Repository), r.autonomyOf(t)), findings, answers, extra)
 	if err != nil {
 		return plans.PlanResult{}, false, err
 	}

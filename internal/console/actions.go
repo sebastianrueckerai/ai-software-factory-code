@@ -1895,9 +1895,10 @@ func (c *Console) extendCheck(ctx context.Context, t kernel.Task, note string) e
 	return nil
 }
 
-// extendable: t is an agent card with an issue, in a status short of its end.
+// extendable: t is an agent card in a status short of its end, with an
+// issue or without: the plan's test-writing card has none.
 func extendable(t kernel.Task) bool {
-	return t.Kind == "agent" && t.IssueNumber != 0 && slices.Contains([]string{"queued", "waiting-deps", "running", "in-review", "waiting-human", "waiting-poster", "waiting-image"}, t.Status)
+	return t.Kind == "agent" && slices.Contains([]string{"queued", "waiting-deps", "running", "in-review", "waiting-human", "waiting-poster", "waiting-image"}, t.Status)
 }
 
 // choiceCard tells a human card factoryd asks on whose choices act: the

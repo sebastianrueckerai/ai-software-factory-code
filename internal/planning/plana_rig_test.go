@@ -149,6 +149,23 @@ func (w *world) edit(change func(v *policy.Version)) {
 	w.build()
 }
 
+// atAutonomy runs the world with project linkshort at autonomy: a project
+// at full auto is autonomous with the merge rule auto.
+func (w *world) atAutonomy(autonomy string) {
+	w.t.Helper()
+	w.edit(func(v *policy.Version) {
+		name, p, ok := v.ProjectOf(repo)
+		if !ok {
+			w.t.Fatalf("no project for %s", repo)
+		}
+		p.Autonomy, p.MergeRule = autonomy, policy.MergeHuman
+		if autonomy == policy.AutonomyFullAuto {
+			p.Autonomy, p.MergeRule = policy.AutonomyAutonomous, policy.MergeAuto
+		}
+		v.Projects[name] = p
+	})
+}
+
 // shape runs the world under a plan track bounded by s.
 func (w *world) shape(s policy.PlanShape) {
 	w.t.Helper()

@@ -119,7 +119,7 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 	case "screening":
 		b.ReportMode = true
 	case "planner":
-		b.ReportMode, b.Report = true, factoryd.PlanGuide(factoryd.StepPlanReplan, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil)
+		b.ReportMode, b.Report = true, factoryd.PlanGuide(factoryd.StepPlanReplan, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
 	case "prover":
 		b.ReportMode, b.Report = true, factoryd.ProverGuide(factoryd.SamplePlan(), []gateresults.PlanProof{{Idx: 1, ID: "h1", Origin: gateresults.ProofOriginHoldout,
 			Claim: "The counter counts a row the query skips twice.", Inputs: "a table with two skipped rows", Expected: "a count of 2", State: gateresults.ProofOkayed}}, nil)
@@ -666,7 +666,7 @@ func agentDocMomentBrief(id, moment string, v policy.Version, card ContextFixtur
 	b.Tools = prompts.Offered(step, v.Document.Tools([]string{agentDocLoopClass(id)}, false), policy.StepChange{})
 	switch id {
 	case "planner":
-		b.ReportMode, b.Report = true, factoryd.PlanGuide(factoryd.StepPlanSpec, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil)
+		b.ReportMode, b.Report = true, factoryd.PlanGuide(factoryd.StepPlanSpec, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, "")
 	case "screening":
 		b.ReportMode = true
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"strings"
 	"testing"
 
@@ -25,20 +24,7 @@ func planWorld(t *testing.T, autonomy string, takeOff []string, kind casekinds.C
 	t.Helper()
 	ctx := context.Background()
 	w := newWorld(t)
-	name, p, ok := w.version.Tree.ProjectOf(repo)
-	if !ok {
-		t.Fatalf("no project for %s", repo)
-	}
-	p.Autonomy, p.MergeRule = autonomy, policy.MergeHuman
-	if autonomy == policy.AutonomyFullAuto {
-		p.Autonomy, p.MergeRule = policy.AutonomyAutonomous, policy.MergeAuto
-	}
-	tree := w.version.Tree
-	tree.Projects = maps.Clone(tree.Projects)
-	tree.Projects[name] = p
-	v := policy.Version{ID: w.version.ID, Tree: tree}
-	w.cfg.Policy = func() policy.Version { return v }
-	w.build()
+	w.atAutonomy(autonomy)
 	w.depsLabels()
 	is := w.f.AddIssue(repo, "alice", "Link shortener", "Build it.")
 	w.create(kernel.Task{ID: "t1", Kind: "agent", Status: "waiting-human", Track: policy.TrackPlan, Process: "spec", Repository: repo,

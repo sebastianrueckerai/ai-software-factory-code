@@ -196,6 +196,23 @@ func TestGiveRoomNeedsAnApprover(t *testing.T) {
 	}
 }
 
+// The plan's test-writing card has no issue, and room reaches it as it
+// reaches any live agent card.
+func TestGiveRoomReachesACardWithoutAnIssue(t *testing.T) {
+	r := newRig(t)
+	r.replaceCards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-g", Kind: "agent", Status: "waiting-human", Repository: "sf/code", BudgetEUR: 2}})
+	seated := seatAsk(t, r, "t-g", casekinds.CaseGateStop, roomyFacts(func(f *cases.CaseFacts) { f.Kind, f.Gate, f.Attempts = casekinds.CaseGateStop, "review", 1 }))
+	r.fg.user, r.repoWriters["sf/code"] = "sebastian", []string{"sebastian"}
+	r.forgetWriters()
+	r.loggedIn(t)
+	if _, err := runTool(t, r, "give_room", "member", toolInput{TaskID: "t-g", Sessions: 1, Money: true, Text: "Go on"}); err != nil {
+		t.Fatalf("give_room on a card without an issue = %v, want it taken", err)
+	}
+	if len(r.acted) != 1 || r.acted[0].CaseID != seated.ID || r.acted[0].Res.Action != cases.ActExtend {
+		t.Fatalf("Act took %+v, want one extend on case %d", r.acted, seated.ID)
+	}
+}
+
 // The project agent's answer on a case carries its refutations of the
 // card's review findings to Act, which reads and stores them; refutations
 // with no case_id answer nothing and are refused.
