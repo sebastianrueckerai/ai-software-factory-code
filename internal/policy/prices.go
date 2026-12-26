@@ -69,6 +69,10 @@ const (
 	PriceStaleAfter = 3
 )
 
+// ErrPriceTable marks the failure to read LiteLLM's price table, as against
+// a table that has no price for a model.
+var ErrPriceTable = errors.New("LiteLLM prices")
+
 // Price is alias's worst-case price. An alias LiteLLM cannot price (a
 // deployment without an input or output rate) is an error: callers refuse
 // the call.
@@ -103,9 +107,9 @@ func (b *PriceBook) load(ctx context.Context) error {
 	case err == nil:
 		b.prices, b.unpriced, b.at = prices, unpriced, time.Now()
 	case b.prices == nil:
-		return fmt.Errorf("LiteLLM prices: %w", err)
+		return fmt.Errorf("%w: %w", ErrPriceTable, err)
 	case time.Since(b.at) >= PriceStaleAfter*ttl:
-		return fmt.Errorf("LiteLLM prices: %w; the table from %s is too old to use", err, b.at.Format(time.RFC3339))
+		return fmt.Errorf("%w: %w; the table from %s is too old to use", ErrPriceTable, err, b.at.Format(time.RFC3339))
 	default:
 		log.Printf("LiteLLM prices: %v; keeping the table from %s", err, b.at.Format(time.RFC3339))
 	}

@@ -946,9 +946,9 @@ func (r *ladder) recordClimb(ctx context.Context, t kernel.Task, c cases.Case, f
 }
 
 // rungTwoWorked says rung 2 worked the case of steps already: it holds a
-// step of rung 2, unless that one step is the model provider's refusal and
-// a call on big answered since, which gives the case to rung 2 once more.
-// Rung 2 works a case at most twice.
+// step of rung 2, unless every such step is the model provider's refusal
+// and a call on big answered since the newest one, which gives the case to
+// rung 2 again.
 func (r *ladder) rungTwoWorked(ctx context.Context, steps []cases.CaseStep) (bool, error) {
 	refused, ok := refusedRungTwo(steps)
 	if !ok {
@@ -962,20 +962,22 @@ func (r *ladder) rungTwoWorked(ctx context.Context, steps []cases.CaseStep) (boo
 	return at.IsZero(), err
 }
 
-// refusedRungTwo is the one step of rung 2 among steps when the model
-// provider refused it; false with none, with more, or with one that judged.
+// refusedRungTwo is the newest step of rung 2 among steps when every step
+// of rung 2 is the model provider's refusal: a refused step is no judgment,
+// however many there are. False with none, or with one that judged.
 func refusedRungTwo(steps []cases.CaseStep) (cases.CaseStep, bool) {
 	two := slices.DeleteFunc(slices.Clone(steps), func(s cases.CaseStep) bool { return s.Rung != 2 })
-	if len(two) != 1 || !strings.HasPrefix(two[0].Found, markProviderRefused) {
+	if len(two) == 0 || slices.ContainsFunc(two, func(s cases.CaseStep) bool { return !strings.HasPrefix(s.Found, markProviderRefused) }) {
 		return cases.CaseStep{}, false
 	}
-	return two[0], true
+	return two[len(two)-1], true
 }
 
 // rungTwoMissed says rung 2 did not judge the case of steps for a cause
-// they name: its one step is the model provider's refusal, or it has none
-// and a step of rung 0 says no rung could judge the case (notJudgedMarks)
-// or the factory agent could not, for want of money or under a cap.
+// they name: every step of rung 2 is the model provider's refusal, or it
+// has none and a step of rung 0 says no rung could judge the case
+// (notJudgedMarks) or the factory agent could not, for want of money or
+// under a cap.
 func rungTwoMissed(steps []cases.CaseStep) bool {
 	if _, ok := refusedRungTwo(steps); ok {
 		return true
@@ -986,11 +988,11 @@ func rungTwoMissed(steps []cases.CaseStep) bool {
 }
 
 // JudgeAgain gives case c, at the human because rung 2 did not judge it
-// (rungTwoMissed), to rung 2 once more through startRung2, which weighs
+// (rungTwoMissed), to rung 2 again through startRung2, which weighs
 // whether the cause is gone: a call on big answered since the provider
-// refused rung 2's step, or the judgment budget and the caps leave its call
-// room. A cause that stands writes nothing; a budget or a cap that keeps a
-// due ask off leaves its one step. The case stays at the human while rung 2
+// refused rung 2's newest step, or the judgment budget and the caps leave
+// its call room. A cause that stands writes nothing; a budget or a cap that
+// keeps a due ask off leaves its steps as they are. The case stays at the human while rung 2
 // works it: rung 2's answer ends it through Act, its hand-up faces the human
 // again (Climb). A card that cannot wait for a human is the heal pass's.
 func (r *ladder) JudgeAgain(ctx context.Context, c cases.Case) error {

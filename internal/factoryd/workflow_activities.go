@@ -589,7 +589,8 @@ func (r *flow) price(ctx context.Context, alias string) (policy.Price, error) {
 // project headroom the gateway grants against (policy.FitResource;
 // outstanding holds netted, roadmap 243) under the caps of the version in
 // force — so the floor is read here, never restated. A model that cannot
-// be priced refuses the attempt: nothing could bound its calls. No model
+// be priced refuses the attempt: nothing could bound its calls. A price
+// table that cannot be read is an error, and the read is tried again. No model
 // at all, a card with no alias whose class names no session_model, is not
 // judged.
 func (r *flow) Funding(ctx context.Context, taskID, model string) (activityio.Funding, error) {
@@ -612,8 +613,14 @@ func (r *flow) Funding(ctx context.Context, taskID, model string) (activityio.Fu
 		return activityio.Funding{}, nil
 	}
 	n, err := r.needOf(ctx, v, t, model, true)
-	if err != nil || n.unread != "" {
-		return activityio.Funding{Why: n.unread, Unread: n.unread != ""}, err
+	if err != nil {
+		return activityio.Funding{}, err
+	}
+	if n.outage {
+		return activityio.Funding{}, errors.New(n.unread)
+	}
+	if n.unread != "" {
+		return activityio.Funding{Why: n.unread, Unread: true}, nil
 	}
 	req, need := n.req, n.eur
 	own, free, err := r.store.Free(ctx, req, time.Now())
@@ -682,12 +689,14 @@ func (r *flow) Funding(ctx context.Context, taskID, model string) (activityio.Fu
 // at least the floor of the model's rung. Beside the amount it keeps the
 // hold request, the call it is for, how it was measured and what an
 // attempt short of it meets. The amount is rounded up to the micro-euro,
-// the grain the stop prints and every admission compares at. A price that cannot be read leaves unread
-// the refusal that names it, and no amount.
+// the grain the stop prints and every admission compares at. A price that
+// cannot be read leaves unread the refusal that names it, and no amount;
+// outage says the price table itself could not be read.
 type attemptNeed struct {
 	req                         policy.HoldRequest
 	eur                         float64
 	call, measure, then, unread string
+	outage                      bool
 }
 
 // capsRequest is card t's request under v's caps: the factory's day and
@@ -704,7 +713,7 @@ func (r *flow) needOf(ctx context.Context, v policy.Version, t kernel.Task, mode
 	if err != nil {
 		// a model nobody can price is a hold nobody can bound: the
 		// attempt is refused (roadmap 222, item 5)
-		return attemptNeed{unread: fmt.Sprintf(floorUnread+"%s cannot be read: %s", alias, r.Scrub.String(err.Error()))}, nil
+		return attemptNeed{unread: fmt.Sprintf(floorUnread+"%s cannot be read: %s", alias, r.Scrub.String(err.Error())), outage: errors.Is(err, policy.ErrPriceTable)}, nil
 	}
 	req := capsRequest(v, t)
 	req.Kind, req.Ref, req.Price = policy.KindModel, alias, price
@@ -734,7 +743,7 @@ func (r *flow) needOf(ctx context.Context, v policy.Version, t kernel.Task, mode
 		measure = "no session's opening is recorded: " + measure
 		eur, calls, err := o.Hold(req, func(ref string) (policy.Price, error) { return r.price(ctx, ref) })
 		if err != nil {
-			return attemptNeed{unread: fmt.Sprintf(floorUnread+"%s cannot be read: %s", alias, r.Scrub.String(err.Error()))}, nil
+			return attemptNeed{unread: fmt.Sprintf(floorUnread+"%s cannot be read: %s", alias, r.Scrub.String(err.Error())), outage: errors.Is(err, policy.ErrPriceTable)}, nil
 		}
 		if calls != nil {
 			on := "it"
