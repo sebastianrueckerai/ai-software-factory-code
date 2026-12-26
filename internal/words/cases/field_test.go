@@ -37,3 +37,18 @@ func TestATextThatCallsAHumanAnOperatorIsNamed(t *testing.T) {
 		}
 	}
 }
+
+// A card's id is a name of the machinery, and its branch's name is not: a
+// human who pushes to the branch or reads it needs that name.
+func TestFactoryNameLetsABranchNamePass(t *testing.T) {
+	for text, want := range map[string]string{
+		"Card t-71120245adfc waits.":                                 "t-71120245adfc",
+		"Merge factory/t-71120245adfc at c628247.":                   "",
+		"Push to factory/t-71120245adfc, the session_cap stop ends.": "session_cap",
+		"The card waits.":                                            "",
+	} {
+		if got := cases.FactoryName(text); got != want {
+			t.Errorf("FactoryName(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
