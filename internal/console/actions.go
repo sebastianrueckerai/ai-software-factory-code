@@ -367,9 +367,13 @@ func (c *Console) eventOf(a actor, repository, taskID string, issue int64, kind 
 }
 
 // cardIn is card id for a, id a task id or a console link's
-// <project>/<number> (factoryd.CardLink): 404 when there is none, when it
-// is a chat task, or when a's chat is another project's.
+// <project>/<number> (factoryd.CardLink): 400 when the call names no card,
+// which an agent's call alone sends, 404 when there is none, when it is a
+// chat task, or when a's chat is another project's.
 func (c *Console) cardIn(ctx context.Context, a actor, id string) (kernel.Task, error) {
+	if strings.TrimSpace(id) == "" {
+		return kernel.Task{}, refuseAgent(http.StatusBadRequest, "The call names no card. Pass the card's id or number as `task_id`.")
+	}
 	var t kernel.Task
 	var ok bool
 	var err error
