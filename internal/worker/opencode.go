@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -108,10 +109,18 @@ type Opencode struct {
 	StepChange policy.StepChange
 	// HandIn is asked at each idle of the session for the refusal of its
 	// hand-in: a text the session gets as its next message and runs on
-	// with; "", or the refusal the last idle got, lets it end
+	// with; "", or the refusal the last idle got, lets it end. ctx ends
+	// when the session goes on meanwhile, on a message that reached it
 	HandIn func(ctx context.Context) string
 
-	mu        sync.Mutex
+	// sending is held while a message goes out and while the session's end
+	// is decided, so no message is taken by a session that ends; it is
+	// locked before mu
+	sending sync.Mutex
+	mu      sync.Mutex
+	// unread are the messages the session took since its last model step
+	// started
+	unread    int
 	base      string    // the running server's URL
 	sessionID string    // the running session; "" when none runs
 	eventTap  io.Writer // the fixture recorder's copy of the event stream
@@ -265,7 +274,7 @@ func (o *Opencode) Run(ctx context.Context, p prompts.Prompt, emit func(harness.
 	// PWD keeps an inherited one from pointing the agent elsewhere
 	// opencode asks a step for at most min(limit.output, its own ceiling,
 	// 32000 unless this names another): the ceiling is the budget's limit
-	cmd.Env = append(append(os.Environ(), "PWD="+o.WorkDir, "OPENCODE_CONFIG_CONTENT="+string(cfg), "CHECK_COMMAND="+checkCommand(o.WorkDir),
+	cmd.Env = append(append(os.Environ(), "PWD="+o.WorkDir, "OPENCODE_CONFIG_CONTENT="+string(cfg),
 		"OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX="+strconv.Itoa(outputLimit)), stepEnv...)
 	cmd.Stdout = stdout
 	stderr := &capWriter{max: 64 << 10}
@@ -324,16 +333,6 @@ const serveListening = "opencode server listening on "
 // migration included.
 const serveStartTimeout = 60 * time.Second
 
-// checkCommand is the command the plugin's check tool runs in the clone
-// at dir (CHECK_COMMAND): bash check changed where a check file sits at its
-// root, "" for none.
-func checkCommand(dir string) string {
-	if fi, err := os.Stat(filepath.Join(dir, "check")); err == nil && fi.Mode().IsRegular() {
-		return "bash check changed"
-	}
-	return ""
-}
-
 // runDenies are the rules `opencode run` puts on a session nobody watches
 // (run.ts:430-448): the question tool and the plan mode switches.
 var runDenies = []map[string]string{
@@ -389,7 +388,9 @@ func storesWork(tool string) bool {
 // starts after the message. A cut gets the message again only after the
 // session stored work since the last one (storesWork), for a step with no
 // way on after a tool call since: two cuts with nothing done between end
-// the turn as opencode ends it.
+// the turn as opencode ends it. The hand-in runs beside the event stream: a
+// model step that starts meanwhile, on a message to the session, voids it,
+// and the next idle asks again. A run that failed asks none.
 func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt, notes stepNotes, p *opencodeParser, emit func(harness.Event), exited <-chan struct{}) error {
 	evCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -420,27 +421,72 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 	o.base, o.sessionID = base, created.ID
 	o.read = map[string]bool{prompt.Step(): true}
 	o.mu.Unlock()
-	ended := func() {
+	defer func() {
 		o.mu.Lock()
 		o.base, o.sessionID = "", ""
 		o.mu.Unlock()
-	}
-	defer ended()
+	}()
 	if err := o.Message(ctx, prompt); err != nil {
 		return fmt.Errorf("prompt: %w", err)
 	}
+	o.mu.Lock()
+	o.unread = 0
+	o.mu.Unlock()
+
+	var emitting sync.Mutex
+	unlocked := emit
+	emit = func(ev harness.Event) {
+		emitting.Lock()
+		defer emitting.Unlock()
+		unlocked(ev)
+	}
+	var over atomic.Bool
+	// end ends the session, unless a message waits for its turn or one's
+	// turn began since the idle, which ends turn
+	end := func(turn context.Context) {
+		o.sending.Lock()
+		defer o.sending.Unlock()
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if o.unread > 0 || turn.Err() != nil {
+			return
+		}
+		o.base, o.sessionID = "", ""
+		over.Store(true)
+		cancel()
+	}
+	refused := "" // the hand-in's last refusal
+	handIn := func(turn context.Context) {
+		refusal := o.HandIn(turn)
+		if turn.Err() != nil {
+			return
+		}
+		if refusal != "" && refusal != refused {
+			refused = refusal
+			err := o.say(ctx, refusal)
+			if err == nil {
+				emit(harness.Event{Time: time.Now(), Kind: harness.EventNote, Detail: map[string]any{"hand_in": OutputTail(refusal)}})
+				return
+			}
+			log.Printf("opencode: the hand-in's refusal: %v", err)
+		}
+		end(turn)
+	}
+	// voidHandIn ends the running hand-in, handingIn closed once it has
+	voidHandIn, handingIn := func() {}, make(chan struct{})
+	close(handingIn)
+	defer func() { voidHandIn(); <-handingIn }()
 
 	m := &serveMapper{session: created.ID}
 	var replyErr error
-	// said: a message of the worker's is out, and no model step started
-	// since; cutSaid: the cut's message is out, and no work stored since
-	// (a step with no way on: no tool call since); refused: the hand-in's
-	// last refusal
-	said, cutSaid, refused := false, false, ""
+	// cutSaid: the cut's message is out, and no work stored since (a step
+	// with no way on: no tool call since); asked: the hand-in was asked,
+	// and no model step started since
+	cutSaid, asked := false, false
 	lines := &lineWriter{
 		line: func(b []byte) {
 			data, ok := bytes.CutPrefix(b, []byte("data:"))
-			if !ok || m.idle || replyErr != nil {
+			if !ok || over.Load() || replyErr != nil {
 				return
 			}
 			out := m.event(data, time.Now())
@@ -449,7 +495,11 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 			}
 			switch {
 			case out.step:
-				said = false
+				o.mu.Lock()
+				o.unread = 0
+				voidHandIn()
+				o.mu.Unlock()
+				asked = false
 			case out.stored, out.tool && notes.way == "":
 				cutSaid = false
 			case out.cut > 0 && !cutSaid:
@@ -457,37 +507,36 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 				if err := o.say(ctx, text); err != nil {
 					log.Printf("opencode: the cut's message: %v", err)
 				} else {
-					said, cutSaid = true, true
+					cutSaid = true
 					emit(harness.Event{Time: time.Now(), Kind: harness.EventNote, Detail: map[string]any{"cut_message": text}})
 				}
 			case out.compacted && notes.compacted != "":
 				if err := o.say(ctx, notes.compacted); err != nil {
 					log.Printf("opencode: the compaction's message: %v", err)
-				} else {
-					said = true
 				}
-			}
-			m.idle = m.idle && !said
-			if m.idle && o.HandIn != nil {
-				if refusal := o.HandIn(ctx); refusal != "" && refusal != refused {
-					refused = refusal
-					if err := o.say(ctx, refusal); err != nil {
-						log.Printf("opencode: the hand-in's refusal: %v", err)
-					} else {
-						said, m.idle = true, false
-						emit(harness.Event{Time: time.Now(), Kind: harness.EventNote, Detail: map[string]any{"hand_in": refusal}})
-					}
-				}
+			case out.idle && p.errMessage() != "":
+				o.mu.Lock()
+				o.unread = 0
+				o.mu.Unlock()
+				end(ctx)
+			case out.idle && o.HandIn == nil:
+				end(ctx)
+			case out.idle && !asked && !o.waiting():
+				asked = true
+				turn, void := context.WithCancel(ctx)
+				before, done := handingIn, make(chan struct{})
+				voidHandIn, handingIn = void, done
+				go func() {
+					defer close(done)
+					<-before
+					handIn(turn)
+				}()
 			}
 			if out.permission != "" {
 				if err := serveCall(ctx, base+"/permission/"+url.PathEscape(out.permission)+"/reply", map[string]string{"reply": "once"}, nil); err != nil {
 					replyErr = fmt.Errorf("answer permission %s: %w", out.permission, err)
 					cancel()
 				}
-			}
-			if m.idle {
-				ended()
-				cancel()
 			}
 		},
 		// a line past maxOutputLine (one large tool output) is dropped,
@@ -507,7 +556,7 @@ func (o *Opencode) serve(ctx context.Context, base string, prompt prompts.Prompt
 	}
 	_, copyErr := io.Copy(lines, events)
 	switch {
-	case m.idle:
+	case over.Load():
 		return nil
 	case replyErr != nil:
 		return replyErr
@@ -544,19 +593,38 @@ func (o *Opencode) Message(ctx context.Context, p prompts.Prompt) error {
 	return err
 }
 
+// waiting: a message waits for its turn.
+func (o *Opencode) waiting() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.unread > 0
+}
+
 // say queues text as a user message for the running session's next turn.
 func (o *Opencode) say(ctx context.Context, text string) error {
+	o.sending.Lock()
+	defer o.sending.Unlock()
 	o.mu.Lock()
 	base, id := o.base, o.sessionID
+	if id != "" {
+		// before it goes out: its turn may start before the call answers
+		o.unread++
+	}
 	o.mu.Unlock()
 	if id == "" {
 		return harness.ErrNotRunning
 	}
 	provider, modelID := o.model()
-	return serveCall(ctx, base+"/session/"+url.PathEscape(id)+"/prompt_async", map[string]any{
+	err := serveCall(ctx, base+"/session/"+url.PathEscape(id)+"/prompt_async", map[string]any{
 		"model": map[string]string{"providerID": provider, "modelID": modelID},
 		"parts": []map[string]string{{"type": "text", "text": text}},
 	}, nil)
+	if err != nil {
+		o.mu.Lock()
+		o.unread = max(0, o.unread-1)
+		o.mu.Unlock()
+	}
+	return err
 }
 
 // loopback talks to opencode's own server; the event stream has no end
@@ -595,7 +663,6 @@ func serveCall(ctx context.Context, u string, body, out any) error {
 // lines `opencode run --format json` prints for them (run.ts:697-820).
 type serveMapper struct {
 	session string
-	idle    bool
 	// started are the session's tool calls whose start went out: opencode
 	// sends running again as a call's output streams
 	started map[string]bool
@@ -608,13 +675,13 @@ type serveMapper struct {
 type served struct {
 	line       []byte
 	permission string
-	// step marks a model step's start, tool a tool call that ran, stored a
-	// completed call that stored work (storesWork) and compacted the end
-	// of a compaction; cut is the output and reasoning tokens of a step
-	// that finished at its output limit, cutThinking the reasoning among
-	// them, 0 for any other part
-	step, tool, stored, compacted bool
-	cut, cutThinking              int
+	// idle marks the session's idle, step a model step's start, tool a
+	// tool call that ran, stored a completed call that stored work
+	// (storesWork) and compacted the end of a compaction; cut is the output
+	// and reasoning tokens of a step that finished at its output limit,
+	// cutThinking the reasoning among them, 0 for any other part
+	idle, step, tool, stored, compacted bool
+	cut, cutThinking                    int
 }
 
 func (m *serveMapper) event(data []byte, at time.Time) served {
@@ -726,7 +793,7 @@ func (m *serveMapper) event(data []byte, at time.Time) served {
 		}
 	case "session.status":
 		if pr.SessionID == m.session && pr.Status.Type == "idle" {
-			m.idle = true
+			return served{idle: true}
 		}
 	case "permission.asked":
 		if pr.SessionID == m.session {
@@ -1506,9 +1573,8 @@ func (p *opencodeParser) toolUse(partJSON []byte, at time.Time, emit func(harnes
 			Output   string         `json:"output"`
 			Error    string         `json:"error"`
 			Metadata struct {
-				Exit    *int   `json:"exit"`
-				Command string `json:"command"`
-				Files   []struct {
+				Exit  *int `json:"exit"`
+				Files []struct {
 					FilePath     string `json:"filePath"`
 					RelativePath string `json:"relativePath"`
 					MovePath     string `json:"movePath"`
@@ -1543,20 +1609,12 @@ func (p *opencodeParser) toolUse(partJSON []byte, at time.Time, emit func(harnes
 		return
 	}
 	command := func(cmd any) map[string]any {
-		detail := map[string]any{"command": cmd, "status": "completed", "output": outputTail(part.State.Output),
+		detail := map[string]any{"command": cmd, "status": "completed", "output": OutputTail(part.State.Output),
 			"duration_ms": duration, "bytes": len(part.State.Output)}
 		if part.State.Metadata.Exit != nil {
 			detail["exit"] = *part.State.Metadata.Exit
 		}
 		return detail
-	}
-	// the plugin's check tool runs the repository's check command: its run
-	// is that command's, as the supervision and the session time read it
-	if part.Tool == "check" && part.State.Metadata.Command != "" {
-		detail := command(part.State.Metadata.Command)
-		detail["tool"] = part.Tool
-		emit(harness.Event{Time: at, Kind: harness.EventCommand, Detail: detail})
-		return
 	}
 	switch part.Tool {
 	case "bash":
@@ -1651,8 +1709,8 @@ const (
 	maxHashedFile = 64 << 20 // larger files get no content hash
 )
 
-// outputTail keeps the end of a command's output, cut at a line start.
-func outputTail(out string) string {
+// OutputTail keeps the end of a command's output, cut at a line start.
+func OutputTail(out string) string {
 	if len(out) <= maxOutputTail {
 		return out
 	}

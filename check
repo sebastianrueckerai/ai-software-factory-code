@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # modes: static changed test fix measure deep
-# The repository's checks as main's CI runs them. `bash check changed`
-# tests only the packages the change since main reaches, without the race
-# detector, as pr.yml does: an agent runs it before it ends.
+# The repository's checks as main's CI runs them. `bash check changed` is a
+# session's check, which the worker runs when a coding agent ends: the static
+# programs, go vet over every package and, without the race detector, the
+# tests of the packages the change since main touched
+# (scripts/touched-packages.sh). The pull request's checks (pr.yml) test
+# every package the change reaches.
 # `bash check test <suite> [<name>]` runs one suite, or the one named test
 # in it, beside a throwaway Postgres, and writes a JUnit report to
 # `$CHECK_REPORT`: the criteria gate's runner reads it. gotestsum is the
@@ -12,7 +15,7 @@
 # (.githooks/pre-push). Its programs all run, and a last line names those
 # that failed. gosec is the runner image's version, run by
 # .forgejo/gosec.sh as CI runs it; `changed` hands it the packages the
-# change reaches. staticcheck runs by .forgejo/staticcheck.sh at the version
+# change touched. staticcheck runs by .forgejo/staticcheck.sh at the version
 # of tool-versions, deadcode's version is golang.org/x/tools' in go.mod. The
 # programs for what is no Go code (shellcheck, shfmt, hadolint, squawk,
 # gitleaks, biome, tsc) run by .forgejo/lint.sh, as CI runs them.
@@ -89,8 +92,16 @@ git rev-parse -q --verify refs/remotes/origin/HEAD >/dev/null || {
 }
 failed=()
 step() {
-  local name=$1; shift
+  local name=$1 start=$SECONDS; shift
   "$@" || failed+=("$name")
+  echo "$name: $((SECONDS - start))s"
+}
+finish() {
+  [ ${#failed[@]} -gt 0 ] || return 0
+  local joined
+  joined=$(printf '%s, ' "${failed[@]}")
+  echo "failed: ${joined%, }"
+  exit 1
 }
 gofmt_check() {
   local unformatted
@@ -112,32 +123,33 @@ deadcode="golang.org/x/tools/cmd/deadcode@$(sed -n 's|^.*golang.org/x/tools \(v[
 gosec="github.com/securego/gosec/v2/cmd/gosec@v$(sed -n 's/^ARG GOSEC_VERSION=//p' Dockerfile.runner)"
 gosec_packages=./...
 if [ "${1:-}" = changed ]; then
-  affected=$(scripts/affected-packages.sh refs/remotes/origin/HEAD)
-  read -ra pkgs <<<"$affected"
-  gosec_packages=${pkgs[*]}
+  touched=$(scripts/touched-packages.sh refs/remotes/origin/HEAD)
+  read -ra pkgs <<<"$touched"
+  gosec_packages=
+  # gosec refuses a run over no file, which a package of tests alone gives it
+  [ ${#pkgs[@]} -eq 0 ] || gosec_packages=$(go list -f '{{if or .GoFiles .CgoFiles}}{{.ImportPath}}{{end}}' "${pkgs[@]}" | paste -sd' ')
 fi
 step "go vet" go vet ./...
 step gofmt gofmt_check
 step staticcheck .forgejo/staticcheck.sh
 step "staticcheck (.forgejo/layers)" .forgejo/staticcheck.sh .forgejo/layers
 step deadcode deadcode_check
-# a change no package reads has nothing for gosec to examine
+# a change that touched no package has nothing for gosec to examine
 if [ -n "$gosec_packages" ]; then step gosec env GOSEC_PACKAGES="$gosec_packages" .forgejo/gosec.sh go run "$gosec"; fi
 step layers go -C .forgejo/layers run . ../.. refs/remotes/origin/HEAD
 for program in shellcheck shfmt hadolint squawk gitleaks biome tsc; do
   step "$program" .forgejo/lint.sh "$program" refs/remotes/origin/HEAD
 done
-if [ ${#failed[@]} -gt 0 ]; then
-  joined=$(printf '%s, ' "${failed[@]}")
-  echo "failed: ${joined%, }"
-  exit 1
-fi
+finish
 [ "${1:-}" = static ] && exit 0
 if [ "${1:-}" = changed ]; then
-  # a change no package reads runs no test: the static checks above were the run
-  [ "${#pkgs[@]}" -gt 0 ] || exit 0
-  # two packages at once in a sandbox's memory limit
-  scripts/pg-test.sh go test -p 2 -timeout 30m "${pkgs[@]}"
+  if [ "${#pkgs[@]}" -gt 0 ]; then
+    # two packages at once in a sandbox's memory limit
+    step tests scripts/pg-test.sh go test -p 2 -timeout 30m "${pkgs[@]}"
+    finish
+  fi
+  echo "passed: static programs, build, tests of ${pkgs[*]:-no package}. The pull request's checks run every test this change reaches."
   exit
 fi
-make test
+step "make test" make test
+finish

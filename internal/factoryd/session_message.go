@@ -279,8 +279,13 @@ func (r *session) unreadMessages(ctx context.Context, taskID, session string, re
 	return out
 }
 
-// message sends the supervisor's guidance into the running session and
-// records it on the timeline.
+// GuidanceMessage is what the check-in's guidance looks like inside the
+// session: the wrapper that names who speaks.
+func GuidanceMessage(guidance string) string { return "factoryd's check-in: " + guidance }
+
+// message sends the supervisor's text, a check-in's guidance or answer or
+// a push rule's refusal, into the running session and records it on the
+// timeline.
 func (r *session) message(ctx context.Context, t kernel.Task, s sessionSpec, ns, pod, text string) error {
 	p, err := prompts.Build("supervisor-guidance", text)
 	if err == nil {

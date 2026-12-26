@@ -677,12 +677,13 @@ func agentDocMomentBrief(id, moment string, v policy.Version, card ContextFixtur
 // after-checkin moment: the check-in's guidance, as the supervisor's
 // message composer wraps it.
 func agentDocGuidanceMessage(guidance string) (prompts.Prompt, []agentdoc.Span, error) {
-	p, err := prompts.Build("supervisor-guidance", guidance)
+	text := factoryd.GuidanceMessage(guidance)
+	p, err := prompts.Build("supervisor-guidance", text)
 	if err != nil {
 		return p, nil, err
 	}
 	return p, []agentdoc.Span{{Name: "the check-in's guidance", Symbol: "factoryd.(*session).message", Kind: agentdoc.KindFixture,
-		Place: agentdoc.PlaceUser, PerCard: true, Text: guidance}}, nil
+		Place: agentdoc.PlaceUser, PerCard: true, Text: text}}, nil
 }
 
 // LoopMoment captures one moment of a loop agent's session from a

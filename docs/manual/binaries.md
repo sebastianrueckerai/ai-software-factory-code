@@ -149,11 +149,21 @@
   interim push would and, when the sync with main refuses it or
   `git merge-tree --write-tree` finds it in conflict with main at the
   session's start, adds the refusal, the conflicting files and the
-  merge queue's way on (`worker.MergeMainAction`); a refusal is the
+  merge queue's way on (`worker.MergeMainAction`); when neither refuses
+  and a file `check` sits at the clone's root, the worker runs `bash check
+  fix`, where the script's `# modes:` line names `fix`, and then `bash
+  check changed`, 840 s for both: a failure's output, at most 2000 lines
+  and 51200 bytes of it, is the refusal, with "The repository's check
+  failed (exit N after Ns). Fix the cause and end again.", a check at its
+  limit refuses nothing, and a work tree that the last check left as it is
+  runs no check again; the run is a `tool_running` and a `command` event
+  of the tool `check`; a refusal is the
   session's next message, so the session answers and merges main while
   its context holds the work, and no refusal, or the same refusal as at
   the idle before, lets the session end (a factoryd that does not answer
-  within 30 s refuses nothing); `buildOpencodeConfig`, its golden file and
+  within 30 s refuses nothing); the hand-in runs beside the event stream,
+  and a message that reaches the session meanwhile ends it: the agent has
+  its turn, and its next idle asks the hand-in again; `buildOpencodeConfig`, its golden file and
   the fixture `TestRecordOpencodeFixture` records from the pinned binary
   with `OPENCODE_RECORD_BIN` set, on every version bump), kills
   and reaps every other process when the agent is done, then fetches

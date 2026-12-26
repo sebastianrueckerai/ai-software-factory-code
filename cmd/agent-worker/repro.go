@@ -523,25 +523,44 @@ func reproduce(e reproEnv, dir string) harness.Repro {
 // group at timeout, when late ends the output, and timedOut is true. Exit
 // -1: it could not run or ran out of time.
 func runBounded(dir string, env []string, timeout time.Duration, late, name string, args ...string) (rep harness.Repro, timedOut bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
 	out := &tailBuffer{max: maxReproOutput}
-	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- the task's reproduction command or a proof's check test, run on purpose in the agent-less sandbox
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, out, out
-	procgroup.Own(cmd)
-	cmd.Cancel = func() error { return procgroup.Kill(cmd) }
-	cmd.WaitDelay = 5 * time.Second
-	err := cmd.Run()
-	var exit *exec.ExitError
+	exit, err := runGroup(context.Background(), dir, env, timeout, out, name, args...)
 	switch {
-	case ctx.Err() != nil:
+	case errors.Is(err, context.DeadlineExceeded):
 		return harness.Repro{Exit: -1, Output: out.String() + "\n(" + late + ")"}, true
-	case errors.As(err, &exit):
-		return harness.Repro{Exit: exit.ExitCode(), Output: out.String()}, false
 	case err != nil:
 		return harness.Repro{Exit: -1, Output: fmt.Sprintf("run: %v", err)}, false
 	}
-	return harness.Repro{Exit: 0, Output: out.String()}, false
+	return harness.Repro{Exit: exit, Output: out.String()}, false
+}
+
+// killGrace is a process group's time to end by itself at its limit.
+const killGrace = 3 * time.Second
+
+// runGroup runs name with args in dir, under env (nil: the worker's own),
+// its output (stdout and stderr) on out, in a process group of its own: at
+// limit the group gets SIGTERM, and SIGKILL killGrace later, and when ctx
+// ends SIGKILL at once. err is the context's at either, or why the command
+// could not run.
+func runGroup(ctx context.Context, dir string, env []string, limit time.Duration, out io.Writer, name string, args ...string) (exit int, err error) {
+	runCtx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, name, args...) // #nosec G204 -- the task's reproduction command, a proof's check test or the repository's check, run on purpose in the sandbox
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, out, out
+	procgroup.Own(cmd)
+	cmd.Cancel = func() error { return procgroup.End(cmd, killGrace, ctx.Done()) }
+	cmd.WaitDelay = 5 * time.Second
+	err = cmd.Run()
+	var failed *exec.ExitError
+	switch {
+	case err == nil:
+		return 0, nil
+	case runCtx.Err() != nil:
+		return -1, runCtx.Err()
+	case errors.As(err, &failed):
+		return failed.ExitCode(), nil
+	}
+	return -1, err
 }
 
 // proofsFailed is the closing envelope of a run that ran no entry, and why.

@@ -93,6 +93,7 @@ func Serve(fixture string) int {
 	prompted := make(chan struct{})
 	release := make(chan struct{})
 	var released sync.Once
+	messages := make(chan struct{}, 64) // the messages after the first prompt that no turn read
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /event", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -151,12 +152,20 @@ func Serve(fixture string) int {
 			// at its output limit and the turn with it, a think too, after
 			// 1 output and 24575 reasoning tokens, a put stores an item, a
 			// write a file and a read reads one, an end finishes the turn,
-			// a compact is the end of a compaction; the session ends on
-			// the idle the worker does not hold
+			// a compact is the end of a compaction, an error fails the turn
+			// before a step; a turn that ended goes on at the next message
 			for i, step := range strings.Split(os.Getenv("FAKE_SERVE_STEPS"), ",") {
 				if step == "compact" {
 					fmt.Fprintf(w, "data: {\"type\":\"session.compacted\",\"properties\":{\"sessionID\":%q}}\n\n", session)
 					continue
+				}
+				if step == "error" {
+					fmt.Fprintf(w, "data: {\"type\":\"session.error\",\"properties\":{\"sessionID\":%q,\"error\":{\"name\":\"APIError\",\"data\":{\"message\":\"refused\",\"statusCode\":400}}}}\n\n", session)
+					fmt.Fprintf(w, "data: {\"type\":\"session.status\",\"properties\":{\"sessionID\":%q,\"status\":{\"type\":\"idle\"}}}\n\n", session)
+					break
+				}
+				for len(messages) > 0 {
+					<-messages
 				}
 				fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_start\",\"sessionID\":%q,\"type\":\"step-start\"}}}\n\n", i, session)
 				reason := map[string]string{"end": "stop"}[step]
@@ -174,6 +183,12 @@ func Serve(fixture string) int {
 				fmt.Fprintf(w, "data: {\"type\":\"message.part.updated\",\"properties\":{\"part\":{\"id\":\"prt_%d_finish\",\"sessionID\":%q,\"type\":\"step-finish\",\"reason\":%q,\"tokens\":%s}}}\n\n", i, session, reason, usage)
 				if step == "cut" || step == "think" || step == "end" {
 					fmt.Fprintf(w, "data: {\"type\":\"session.status\",\"properties\":{\"sessionID\":%q,\"status\":{\"type\":\"idle\"}}}\n\n", session)
+					w.(http.Flusher).Flush()
+					select {
+					case <-messages:
+					case <-r.Context().Done():
+						return
+					}
 				}
 			}
 			w.(http.Flusher).Flush()
@@ -207,6 +222,7 @@ func Serve(fixture string) int {
 			w.WriteHeader(http.StatusNoContent)
 			select {
 			case <-prompted:
+				messages <- struct{}{}
 				released.Do(func() { close(release) })
 			default:
 				close(prompted)

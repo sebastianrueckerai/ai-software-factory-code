@@ -533,6 +533,90 @@ func TestACutCodingStepIsSentOnUntilTwoCutsInARow(t *testing.T) {
 	}
 }
 
+// A message that reaches the session while its hand-in runs gets its turn:
+// the turn's start ends the hand-in, whose answer counts no more, and the
+// next idle asks again and ends the session.
+func TestAMessageDuringTheHandInKeepsTheSessionOpen(t *testing.T) {
+	for name, answer := range map[string]string{"a hand-in that refuses nothing": "", "a refusal the turn made stale": "stale"} {
+		t.Run(name, func(t *testing.T) {
+			oc, dir := fakeOpencode(t, "cuts")
+			t.Setenv("FAKE_SERVE_STEPS", "end,end,end")
+			oc.Budget = worker.LoopBudget
+			asked, ended := 0, false
+			oc.HandIn = func(ctx context.Context) string {
+				if asked++; asked > 1 {
+					return ""
+				}
+				p, err := prompts.Build("supervisor-guidance", "Look at the counter.")
+				if err == nil {
+					err = oc.Message(ctx, p)
+				}
+				if err != nil {
+					t.Error(err)
+				}
+				select {
+				case <-ctx.Done():
+					ended = true
+				case <-time.After(10 * time.Second):
+				}
+				return answer
+			}
+			p, err := oc.Text(harness.TaskBrief{Step: "coding", Objective: "x"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			res := oc.Run(context.Background(), p, func(harness.Event) {})
+			if !res.Success || asked != 2 || !ended {
+				t.Fatalf("Run = %+v after %d hand-ins, the first ended by the turn: %v; want success after 2, true", res, asked, ended)
+			}
+			if said := prompted(t, dir)[1:]; !slices.Equal(said, []string{"Look at the counter."}) {
+				t.Fatalf("messages after the brief %q, want the one guidance", said)
+			}
+		})
+	}
+}
+
+// A hand-in that refuses nothing and answers before the message's turn
+// starts ends no session either.
+func TestAMessageDuringTheHandInIsNotLostWhenTheHandInEndsFirst(t *testing.T) {
+	oc, _ := fakeOpencode(t, "cuts")
+	t.Setenv("FAKE_SERVE_STEPS", "end,end")
+	oc.Budget = worker.LoopBudget
+	asked := 0
+	oc.HandIn = func(ctx context.Context) string {
+		if asked++; asked == 1 {
+			p, _ := prompts.Build("supervisor-guidance", "Look at the counter.")
+			if err := oc.Message(ctx, p); err != nil {
+				t.Error(err)
+			}
+		}
+		return ""
+	}
+	p, err := oc.Text(harness.TaskBrief{Step: "coding", Objective: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := oc.Run(context.Background(), p, func(harness.Event) {}); !res.Success || asked != 2 {
+		t.Fatalf("Run = %+v after %d hand-ins, want success after 2", res, asked)
+	}
+}
+
+// A run the provider refused is over: its idle asks no hand-in.
+func TestAFailedRunAsksNoHandIn(t *testing.T) {
+	oc, _ := fakeOpencode(t, "cuts")
+	t.Setenv("FAKE_SERVE_STEPS", "error")
+	oc.Budget = worker.LoopBudget
+	asked := 0
+	oc.HandIn = func(context.Context) string { asked++; return "" }
+	p, err := oc.Text(harness.TaskBrief{Step: "coding", Objective: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := oc.Run(context.Background(), p, func(harness.Event) {}); res.Success || res.Summary != "APIError: refused (status 400)" || asked != 0 {
+		t.Fatalf("Run = %+v after %d hand-ins, want the provider's error after none", res, asked)
+	}
+}
+
 // Each idle of a session asks its hand-in: a refusal is the session's
 // next message and it runs on to its next idle; no refusal, or the
 // refusal the idle before got, ends it.

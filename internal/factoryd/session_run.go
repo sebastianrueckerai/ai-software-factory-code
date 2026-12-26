@@ -788,7 +788,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				note = fmt.Sprintf("The switch to the stronger model failed (%v): the session stopped, and the next one starts on it.", err)
 			}
 		case d.Action == sessionfacts.ActionMessage:
-			err := r.message(ctx, t, s, ns, podName, d.Guidance)
+			err := r.message(ctx, t, s, ns, podName, GuidanceMessage(d.Guidance))
 			if err == nil || errors.Is(err, harness.ErrNotRunning) {
 				sup.Messaged(time.Now())
 				r.commentDecision(ctx, t, s, trip, d, out.digest, "")
