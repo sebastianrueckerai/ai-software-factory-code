@@ -1135,6 +1135,42 @@ func TestChatRefusesAnotherProjectsCard(t *testing.T) {
 	}
 }
 
+// An answer that names no card is refused 400 with the id to pass: the
+// fault's call left out `task_id` and named a case. An id that matches no
+// card keeps the lookup's 404; the chat reads an issue number (cardID)
+// before the lookup, so the lookup is called as the actions call it.
+func TestChatAnswerNamesNoCard(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	before := r.events.count()
+	g.replies = [][]string{{fetchCall(1, "answer", `{"case_id":13361,"text":"I take it."}`)}, {say("I stop.")}}
+	_, events, _ := chatPost(t, r, ck, s, chatPath, url.Values{"message": {"answer the case's ask"}})
+	refused := "Refused: The call names no card. Pass the card's id or number as `task_id`."
+	equal(t, "stream", events, []string{
+		schemaEvent(t, r, "ai-software-factory-code", "answer"),
+		`tool {"arguments":{"case_id":13361,"text":"I take it."},"duration_ms":0,"name":"answer","result":"` + refused + `"}`,
+		`text {"text":"I stop."}`, `done {}`})
+	chatRows(t, r.events, before, "sebastian")
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var statuses []int
+	for _, m := range rows {
+		for _, tc := range m.ToolCalls {
+			if tc.Name == "answer" {
+				statuses = append(statuses, tc.Status)
+			}
+		}
+	}
+	equal(t, "the answer's status", statuses, []int{http.StatusBadRequest})
+	var no *refusal
+	if _, err := r.c.cardIn(t.Context(), actor{s: s}, "#99999"); !errors.As(err, &no) || no.status != http.StatusNotFound ||
+		no.msg != "There is no card #99999 in this project." {
+		t.Fatalf("card #99999 = %v, want 404 There is no card #99999 in this project.", err)
+	}
+}
+
 // A proposal is its human's: another writer's Do it is refused 403 and
 // leaves it, an expired or unknown one is 404, and an undo token goes the
 // same way.
