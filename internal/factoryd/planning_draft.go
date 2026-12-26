@@ -884,7 +884,7 @@ func humanAtFullAuto(step string) string {
 		out += fmt.Sprintf(", and name it in %s's not_done", policy.ToolFileReplan)
 	}
 	return fmt.Sprintf("%s: kind human: this project runs at full auto, where no human checks a criterion. "+
-		"State what a test in the sandbox can show as kind test or judgement. "+
+		"State what a test in the sandbox can show, under another kind. "+
 		"What only a browser, a device or an outside service could show is no criterion of this plan: %s", policy.ToolPutCriterion, out)
 }
 

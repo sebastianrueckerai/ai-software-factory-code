@@ -1360,14 +1360,17 @@ none), counting the criteria stamped with it and the new ones, and
 At full auto, read at the call, `put_criterion` also refuses, storing
 nothing, a call that sets the kind `human`, for a new criterion or one
 that holds that kind already. No human checks a criterion there. The
-refusal asks for what a test in the sandbox can show, as kind `test` or
-`judgement`, and to leave out what only a browser, a device or an
+refusal asks for what a test in the sandbox can show, under another
+kind, and to leave out what only a browser, a device or an
 outside service could show. At the replan it names `file_replan`'s
 `not_done` as the place to say so. A put that sets no kind leaves a
 human criterion the draft holds as it is, so the human criteria of a
 revision filed below full auto stay. At full auto the guide of the
-criteria step and of the replan opens with the fact "This project runs
-at full auto: no human checks a criterion."
+criteria step and of the replan says who checks a claim no test in the
+sandbox can check. Below full auto: "A claim no test in the sandbox can check
+is a human criterion." At full auto: "This project runs at full auto: no
+human checks a criterion. A claim no test in the sandbox can check is no
+criterion of this plan."
 `put_card` refuses acceptance items on an integration card: factoryd
 writes them at the hand-in, one per criterion the stage brought in, its
 text the criterion's names, and a started integration card whose items

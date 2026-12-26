@@ -1238,8 +1238,11 @@ func againLine(k kernel.Task) string {
 // project's images a card may name, autonomy the project's autonomy state.
 func PlanGuide(step string, shape policy.PlanShape, pins map[string]policy.ImagePin, autonomy string) string {
 	g := ""
-	if (step == stepPlanCriteria || step == StepPlanReplan) && autonomy == policy.AutonomyFullAuto {
-		g = fullAutoLine
+	if step == stepPlanCriteria || step == StepPlanReplan {
+		g = humanClaimLine
+		if autonomy == policy.AutonomyFullAuto {
+			g = fullAutoLine
+		}
 	}
 	if step == stepPlanCards || step == StepPlanReplan {
 		g += cardGuide(shape, pins)
@@ -1247,8 +1250,12 @@ func PlanGuide(step string, shape policy.PlanShape, pins map[string]policy.Image
 	return strings.TrimSpace(g)
 }
 
-// fullAutoLine is the fact a step that puts criteria reads at full auto.
-const fullAutoLine = "This project runs at full auto: no human checks a criterion. "
+// The two lines say who checks a claim no test in the sandbox can check, as
+// a step that puts criteria reads them by the project's autonomy level.
+const (
+	humanClaimLine = "A claim no test in the sandbox can check is a human criterion. "
+	fullAutoLine   = "This project runs at full auto: no human checks a criterion. A claim no test in the sandbox can check is no criterion of this plan. "
+)
 
 // cardGuide is what a step that files cards needs of the process's shape.
 func cardGuide(shape policy.PlanShape, pins map[string]policy.ImagePin) string {

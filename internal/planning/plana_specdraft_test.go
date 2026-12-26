@@ -231,7 +231,7 @@ func TestAKindChangeNamesEveryFieldOfTheOldKind(t *testing.T) {
 // the criteria step and with the replan's way to say what it leaves out.
 const (
 	humanRefused = "put_criterion: kind human: this project runs at full auto, where no human checks a criterion. " +
-		"State what a test in the sandbox can show as kind test or judgement. " +
+		"State what a test in the sandbox can show, under another kind. " +
 		"What only a browser, a device or an outside service could show is no criterion of this plan: leave it out"
 	humanRefusedReplan = humanRefused + ", and name it in file_replan's not_done"
 )
@@ -277,17 +277,21 @@ func TestAtFullAutoTheReplanLeavesAHumanClaimToItsNotDone(t *testing.T) {
 	}
 }
 
-// A step that puts criteria reads at full auto that no human checks one,
-// the replan before its cards' guide; below full auto and at the spec
-// and cards steps it reads nothing of it.
+// A step that puts criteria reads who checks a claim no test can check,
+// the replan before its cards' guide, by the project's level; the spec
+// and cards steps read nothing of it.
 func TestAStepThatPutsCriteriaReadsFullAuto(t *testing.T) {
-	const fact = "This project runs at full auto: no human checks a criterion."
+	const (
+		fact  = "This project runs at full auto: no human checks a criterion. A claim no test in the sandbox can check is no criterion of this plan."
+		human = "A claim no test in the sandbox can check is a human criterion."
+	)
 	shape := policy.PlanShape{MinCards: 1, MaxCards: 20}
-	cards := factoryd.PlanGuide(factoryd.StepPlanReplan, shape, nil, policy.AutonomyAutonomous)
+	cards := factoryd.PlanGuide("planner-cards", shape, nil, policy.AutonomyAutonomous)
 	for _, c := range []struct{ step, autonomy, want string }{
 		{"planner-criteria", policy.AutonomyFullAuto, fact},
-		{"planner-criteria", policy.AutonomyAutonomous, ""},
+		{"planner-criteria", policy.AutonomyAutonomous, human},
 		{factoryd.StepPlanReplan, policy.AutonomyFullAuto, fact + " " + cards},
+		{factoryd.StepPlanReplan, policy.AutonomyAutonomous, human + " " + cards},
 		{factoryd.StepPlanSpec, policy.AutonomyFullAuto, ""},
 		{"planner-cards", policy.AutonomyFullAuto, cards},
 	} {
