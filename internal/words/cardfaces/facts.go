@@ -113,11 +113,13 @@ const StepProviderRefused = "provider_refused"
 // CardRows are the rows a card's digest is read from: the task, its
 // events oldest first, its dependencies, its cases, the steps of its
 // live cases, its criteria verdicts, its helper tasks and its timeline
-// object, nil when it has none; a plan task's proofs (planProofCounts) and since when
-// its prover is due: its foundation card's end done, or for a plan
-// without a foundation card its first card's filing, at its
-// confirmation; zero while the foundation is not done, no card is filed
-// or the plan owes no proof.
+// object, nil when it has none; a plan task's proofs (planProofCounts),
+// whether its prover ended for good (ended, and the prover pass does not
+// run it again) and since when its prover is due: the foundation card's
+// end done of the stage its newest revision cuts, or for a stage without
+// a foundation card the first filing of that stage's cards; zero while
+// the foundation is not done, no card of the stage is filed or the plan
+// owes no proof.
 type CardRows struct {
 	Task         kernel.Task                      `json:"-"`
 	Events       []kernel.Event                   `json:"-"`
@@ -129,6 +131,7 @@ type CardRows struct {
 	Timeline     []byte                           `json:"-"`
 	ProofsStored int                              `json:"-"`
 	ProofsWanted int                              `json:"-"`
+	ProverEnded  bool                             `json:"-"`
 	ProverDue    time.Time                        `json:"-"`
 	Judged       map[string]gateresults.PlanProof `json:"-"` // CardDigest.judged
 	Criteria     []plans.PlanCriterion            `json:"-"`

@@ -10,6 +10,7 @@ import (
 	"path"
 	"reflect"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -773,6 +774,7 @@ func (r *ladder) architect(ctx context.Context, caseID, stepID int64) {
 	}
 	defer func() {
 		if p := recover(); p != nil {
+			log.Printf("case %d: the architect panicked: %s\n%s", caseID, r.scrub(fmt.Sprint(p)), debug.Stack())
 			r.rungUp(ctx, t, c, cases.CaseFacts{}, stepID, RungOutcome{}, "", "", "the architect stopped on an internal error: "+r.scrub(fmt.Sprint(p)), nil)
 		}
 	}()

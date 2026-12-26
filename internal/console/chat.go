@@ -1526,7 +1526,10 @@ func (t *turn) run(id, notice string) {
 			}
 			// the model spent its output on reasoning: say so instead of an
 			// empty row
-			cut := fmt.Sprintf("The answer stopped at the model's output limit of %d tokens before it wrote anything; send a message to try again.", limit)
+			cut := fmt.Sprintf("The answer stopped at the model's output limit of %d tokens before it wrote anything.", limit)
+			if !t.a.wake {
+				cut += " Send a message to try again."
+			}
 			if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Content: cut}); ok {
 				t.send("text", map[string]string{"text": cut})
 				t.send("done", struct{}{})

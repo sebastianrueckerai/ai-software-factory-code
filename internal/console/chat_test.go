@@ -884,6 +884,37 @@ func TestAWakesTurnEndsOnItsRowAndTheProjectNow(t *testing.T) {
 	}
 }
 
+// A call cut at its output limit before it wrote anything ends the turn with
+// a row that names the limit of that call. A human's turn asks to send a
+// message again; a wake's turn has no human to ask.
+func TestACutCallWithNothingWrittenEndsWithARowThatFitsWhoStartedTheTurn(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	ck, s := r.loggedIn(t)
+	g.replies = [][]string{{cutReply()}}
+	if _, _, _, err := postStream(r, ck, s, chatPath, url.Values{"message": {"what is open?"}}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "the human turn's last row", rows[len(rows)-1].Content, "The answer stopped at the model's output limit of 16384 tokens before it wrote anything. Send a message to try again.")
+
+	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.replies = [][]string{{cutReply()}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits.", nil); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	rows, err = chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "the wake's last row", rows[len(rows)-1].Content, "The answer stopped at the model's output limit of 16384 tokens before it wrote anything.")
+}
+
 // A call its own timeout cuts while the model streams its thinking is tried
 // again at low thinking depth, and the answer of that call stands.
 func TestAChatCallCutByItsTimeoutIsTriedAgainAtLowDepth(t *testing.T) {

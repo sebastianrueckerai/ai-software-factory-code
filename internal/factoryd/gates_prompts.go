@@ -74,7 +74,7 @@ func init() {
 		sessionFixture("coding-card", harness.TaskBrief{Tools: coder, CardRole: kernel.RoleFeature}))
 	for _, step := range plannerSteps {
 		prompts.RegisterStep(step, []string{"factoryd.(*planning).planStep"},
-			sessionFixture(step, harness.TaskBrief{ReportMode: true, Report: PlanGuide(step, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, policy.AutonomyAutonomous)}))
+			sessionFixture(step, harness.TaskBrief{ReportMode: true, Report: PlanGuide(step, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, policy.AutonomyFullAuto)}))
 	}
 	prompts.RegisterStep("prover", []string{"factoryd.(*session).RunReport"},
 		sessionFixture("prover", harness.TaskBrief{ReportMode: true, Report: ProverGuide(SamplePlan(), nil, nil)}))
