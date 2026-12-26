@@ -39,7 +39,7 @@ the base's copy of that script, so a pull request cannot pick its own tests.
 Main's CI runs the whole suite. For a project, a `check` file at the root
 with a mode `changed` is the contract: `changed` must end well inside 840
 seconds, the worker's limit, at which the worker pushes with no verdict and
-the gate decides, and its last line says what it ran.
+the gate decides.
 `CHECK_REPORT=<file> bash check test
 <suite> [<name>]` runs one package, or the one named test in it, under
 `scripts/pg-test.sh`, and writes a JUnit XML report to the file: the

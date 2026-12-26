@@ -46,7 +46,7 @@ func (f SessionFacts) Line() string {
 		line += fmt.Sprintf("; session %d of the %d the policy allows before a human is asked.", f.Attempt, f.Sessions)
 		line += " " + lineBoundFact("This card's", f.LineBound)
 		if f.Attempt >= f.Sessions {
-			line += " It is the last one: push your work before it ends."
+			line += " It is the last one: no session continues after it."
 		}
 	}
 	if f.Carries != 0 {
