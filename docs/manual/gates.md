@@ -852,7 +852,13 @@ record keeps a stop's failure and steps. The wall
 clock, the cheap cap (a start-rung session's first attempt climbs in
 place when it has not pushed after 8 minutes, the time its commands of
 the project's check classes and the worker's check at the hand-in ran,
-ended or still running, left out), the
+ended or still running, left out; it waits out the turn's end as the
+check-in does, until the next model step starts, where the worker's
+check and push run, and a session that hangs there trips the stall
+first; a session reattached after a restart runs on the model its
+task's row names (`tasks.model_alias`), so a climb in place the stopped
+factoryd made arms the cap no second time and records no second
+`model_switched`), the
 end on a cut (`ended_on_cut`), a
 loop (three nudges) and the agent's own asks decide in code. A coding
 session that ends on a model call cut at its output limit, whatever tool

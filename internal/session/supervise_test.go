@@ -1,6 +1,7 @@
 package session_test
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -287,6 +288,14 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 		wantTrip(t, "at 16: 8 minutes ran", s.Tick(supAt(16)), sessionfacts.TripCheapCap)
 	})
 
+	t.Run("cheap cap: the turn's end holds it until the next model step starts", func(t *testing.T) {
+		s := supervisor(t, func(c *factoryd.SupervisorConfig) { c.CheapCap = 8 * time.Minute })
+		wantQuiet(t, "the step's start at 7.9", s.Event(harness.Event{Kind: harness.EventModelRunning}, supAt(7.9)))
+		wantQuiet(t, "the step's end on stop at the cap", s.Event(harness.Event{Kind: harness.EventModelCall, Detail: map[string]any{"reason": "stop"}}, supAt(8)))
+		wantQuiet(t, "at 30, the cap due and the turn ended: the worker's check and push run", s.Tick(supAt(30)))
+		wantTrip(t, "the next step's start", s.Event(harness.Event{Kind: harness.EventModelRunning}, supAt(30)), sessionfacts.TripCheapCap)
+	})
+
 	t.Run("a trip is sticky until a continue", func(t *testing.T) {
 		s := supervisor(t, func(c *factoryd.SupervisorConfig) { c.NoProgressAfter = time.Minute })
 		first := s.Tick(supAt(1))
@@ -512,5 +521,56 @@ func TestASessionThatEndedOnACutClimbsOrAsks(t *testing.T) {
 				t.Fatalf("model_switched %s (%v), want %s", switched, err, want)
 			}
 		})
+	}
+}
+
+// reattachActivity is the RunSession the test environment runs, by its
+// workflow run and activity id: the one a retry of it takes over.
+const reattachActivity = "default-test-run-id/0"
+
+// A session the stopped factoryd detached from had climbed in place: the
+// switch set the card's row to the stronger rung's alias. The retry
+// reattaches to the pod on the model the row names, not the start model
+// the activity's input still holds: no cheap cap arms again, so the
+// session records no second model_switched however long it runs without a
+// push, and its result and its end name the stronger model. The log ends
+// without a result, so the session runs on without a push until the
+// wall clock ends it, eight minutes in: the cheap cap's own mark.
+func TestAReattachedSessionRunsOnTheModelItsRowNames(t *testing.T) {
+	w := newWorld(t)
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "write the board parser", Repository: repo, SHA: "abc123", BudgetEUR: 5, Track: "direct"})
+	// the stopped factoryd's session: its row on the start rung, the
+	// switch to the stronger one, its record, its pod and the live row
+	ctx := context.Background()
+	if err := w.pg.InsertSession(ctx, kernel.Session{ID: "s1", TaskID: "t1", Model: "small"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pg.SetTaskModelAlias(ctx, "t1", "big"); err != nil {
+		t.Fatal(err)
+	}
+	seedRecord(t, w, "s1")
+	const pod = "/api/v1/namespaces/factory-agents-t1/pods/worker-s1"
+	w.kube.Put(pod, `{"spec":{"containers":[{"name":"worker","env":[{"name":"REPO_SHA","value":"abc123"}]}]}}`)
+	w.kube.SetPodStatus(pod, "Running", "127.0.0.1")
+	began := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := w.pg.PutLiveSession(ctx, sessionfacts.LiveSession{TaskID: "t1", SessionID: "s1", Namespace: "factory-agents-t1", Pod: "worker-s1",
+		MessageToken: "s1-token", Owner: "stopped-factoryd", Activity: reattachActivity, StartedAt: began, Deadline: began.Add(10 * time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, changeLine()+commands(0, 3))
+	if err != nil {
+		t.Fatalf("RunSession: %v", err)
+	}
+	if res.SessionID != "s1" || res.Outcome != activityio.OutcomeWallClock || res.Model != "factory/big" {
+		t.Fatalf("session %s ended %s on %s, want the reattached s1 ending on the wall clock on factory/big: %+v", res.SessionID, res.Outcome, res.Model, res)
+	}
+	var switched int
+	if err := w.pg.DB().QueryRow(`SELECT count(*) FROM events WHERE task_id = 't1' AND kind = 'model_switched'`).Scan(&switched); err != nil {
+		t.Fatal(err)
+	}
+	timeline, _ := w.store.Object("sessions/t1/timeline.jsonl")
+	if switched != 0 || !strings.Contains(string(timeline), `"model":"factory/big"`) || strings.Contains(string(timeline), "factory/small") {
+		t.Fatalf("%d model_switched rows and the timeline %s, want none and the end on factory/big", switched, timeline)
 	}
 }

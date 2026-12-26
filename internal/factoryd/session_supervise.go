@@ -44,8 +44,8 @@ type Supervisor struct {
 	step, streamedAt time.Time
 	arguments        bool
 	// turnEnded: a model step finished on "stop" and the next has not
-	// started; the scheduled check-in waits it out, guidance there has no
-	// agent to take
+	// started; the scheduled check-in and the cheap cap wait it out,
+	// guidance there has no agent to take
 	turnEnded bool
 
 	sinceChange int
@@ -377,9 +377,12 @@ func (s *Supervisor) limits(at time.Time) *sessionfacts.Trip {
 
 // cheapCap trips once the start rung's first attempt ran CheapCap without
 // a push, the time its checks ran, ended or open, left out: the decision
-// is the climb, no supervisor call.
+// is the climb, no supervisor call. The turn's end holds it, as it holds
+// the check-in: the worker's check and push run there, and no model runs
+// that a stronger one could replace. A failed check starts the next model
+// step, and the cap trips then when it is due.
 func (s *Supervisor) cheapCap(at time.Time) *sessionfacts.Trip {
-	if s.cfg.CheapCap <= 0 || s.pushed {
+	if s.cfg.CheapCap <= 0 || s.pushed || s.turnEnded {
 		return nil
 	}
 	ran := at.Sub(s.started) - s.checked
