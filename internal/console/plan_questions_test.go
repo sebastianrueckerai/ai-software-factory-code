@@ -867,7 +867,7 @@ func TestAPlanQuestionsWakeCutAtItsOutputLimitHandsTheCaseUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "the turn's last row", rows[len(rows)-1].Content, fmt.Sprintf("Case %d went to a human. %s", ids[0], found))
-	if slices.ContainsFunc(rows, func(m messenger.ChatMessage) bool { return strings.Contains(m.Content, "send a message to try again") }) {
+	if slices.ContainsFunc(rows, func(m messenger.ChatMessage) bool { return strings.Contains(m.Content, "a message to try again") }) {
 		t.Fatal("a row asks a human to send a message, which no human of a wake reads")
 	}
 }

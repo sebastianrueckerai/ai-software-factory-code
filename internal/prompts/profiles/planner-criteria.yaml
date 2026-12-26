@@ -12,7 +12,7 @@ tools:
   gateway: [manual, put_criterion, put_stage, plan_list, plan_read, plan_drop, file_criteria, analyze_image, digest, web_scrape, web_search]
   chat: []
 agents_md: false
-budget_words: 419
+budget_words: 432
 size: small
 reasoning: low
 output_tokens: 16384

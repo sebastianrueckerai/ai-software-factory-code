@@ -131,7 +131,7 @@ func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from s
 		}
 		f, err := r.forkOwner(fork)
 		if err != nil {
-			return activityio.SyncResult{}, activityio.TerminalError("pull request #%d's head is on %s, %v: main cannot be merged into it", pr, st.HeadRepo, err)
+			return activityio.SyncResult{}, activityio.TerminalError("pull request #%d's head is on %s, %v: main cannot be merged into it. Its author updates the branch from the pull request's page", pr, st.HeadRepo, err)
 		}
 		err = f.UpdatePullRequest(ctx, repo.Owner, repo.Name, pr)
 		if errors.Is(err, forge.ErrUpdateConflict) {
