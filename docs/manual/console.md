@@ -275,7 +275,9 @@ resources page, a period that recurs and no instant.
   stages as ghosts at the foot of their columns, a view of the newest
   revision with no button: a stage ahead under Queued with its summary and
   `not planned yet`, the running stage under In progress with `building`
-  and its cards done, and a done stage under Done with its cards and
+  and its cards done (`the factory judges its promises` or `promises met or
+  waived` in place of `building` while the stage ends, `StageEnd` in
+  gates.md, which the plan read's line of the stage says too), and a done stage under Done with its cards and
   `promises met or waived`, each only while its column's menu shows all.
   The running stage is planned while the newest `stage_started` row names
   the stage after the revision's own, or while the plan's planner runs; it then has
@@ -436,7 +438,8 @@ resources page, a period that recurs and no instant.
   alone. “It is not met” sends
   the card back with the human's words. “Merge it” stays off until every
   human row stands. The drawer shows an
-  opened proof's original beside the pull request's version. “Merge it”
+  opened proof's test as the plan holds it (`PlanTest`) beside the pull
+  request's version. “Merge it”
   submits an APPROVED review at the gated head as the human, and only once
   Forgejo took it calls `factoryd.ApproveMerge`. “Send it back” with a
   reason submits a REQUEST_CHANGES review (the changes-requested path
@@ -909,7 +912,9 @@ resources page, a period that recurs and no instant.
   and a stop on a human reaches the human by its own ask.
   `watch_card` and `set_timer` refuse a card
   that has ended and name its status: an ended card moves no more, and
-  its end takes the thread's watches and timers of it. A timer that names
+  its end takes the thread's watches and timers of it. A done plan without
+  its `plan_closed` row has not ended: its next stage, a replan or its close
+  moves it, so both take it. A timer that names
   a card in `task_id` ends with the card, and a thread holds one timer per
   card: a new timer on the card replaces the earlier one, and the result
   names the replaced note. A timer's note holds 1 to 200 characters,

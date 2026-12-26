@@ -96,6 +96,7 @@ type fakeForgejo struct {
 
 	statuses map[string]string // commit sha -> its combined status as Forgejo answers it
 	pullHead string            // PR 9's current head; empty answers no pull read
+	pullBase string            // its merge base
 	pullDiff string            // PR 9's diff; empty answers the short fixture
 	// posted are the comment bodies per path, in the order they came
 	posted map[string][]string
@@ -288,7 +289,7 @@ func (f *fakeForgejo) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(files)
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/sf/code/pulls/9" && f.pullHead != "":
-		json.NewEncoder(w).Encode(map[string]any{"head": map[string]any{"sha": f.pullHead}})
+		json.NewEncoder(w).Encode(map[string]any{"head": map[string]any{"sha": f.pullHead}, "merge_base": f.pullBase})
 	case r.Method == http.MethodGet && f.pullFiles[r.URL.Path] != "":
 		page := "[]"
 		if r.URL.Query().Get("page") == "1" {
@@ -668,6 +669,8 @@ type rig struct {
 	// roomFacts are the room facts RoomFacts answers by card, in place of
 	// its live ask's stored facts, else its record's
 	roomFacts map[string]cases.CaseFacts
+	// stageEnd is what StageEnd answers of every plan
+	stageEnd factoryd.StageEnd
 	// briefs are the texts each card's sessions got, by task id
 	briefs map[string][]factoryd.SessionBrief
 	// web is the chat's fake web door; the gateway is the lab's scripted
@@ -907,6 +910,7 @@ func newRig(t *testing.T) *rig {
 			v, _, err := r.ledger.CurrentPolicy(ctx)
 			return factoryd.CardFacts(t, v, ""), err
 		},
+		StageEnd:  func(context.Context, kernel.Task) (factoryd.StageEnd, error) { return r.stageEnd, nil },
 		CaseSteps: r.pg.CaseSteps,
 		ChatToken: func(kernel.Project) string { return r.chatToken },
 		GitHubSync: func(_ context.Context, project, by string) (string, error) {

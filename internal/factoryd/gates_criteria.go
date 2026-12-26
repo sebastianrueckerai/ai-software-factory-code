@@ -257,7 +257,7 @@ type gateResult struct {
 	output    string                  // the check's output as the worker sent it; an opening keeps its tail
 	ran       bool                    // check test started for it: a blind proof it never started had no try
 	absent    bool                    // an opened proof whose path holds no file at the head: no run
-	changed   string                  // an opened proof whose file at the head is not its code: the two contents (changedContents)
+	changed   string                  // an opened proof whose file at the head is not the plan's test: the two contents (changedContents)
 	artifacts map[string][]byte       // the run's files under CHECK_ARTIFACTS
 	dropped   []string                // the artifacts its line had no room for
 	checks    activityio.ChecksResult // an invariant's: the required checks of checked
@@ -614,15 +614,57 @@ func (r *gates) droppedOpened(ctx context.Context, t kernel.Task, p plans.Plan) 
 	return dropped, nil
 }
 
-// changedContents are the contents of a proof's stored code and of its
-// file at the head as GateProof.Contents records them, "" when they are
-// the same.
-func changedContents(stored string, head []byte) string {
-	if string(head) == stored {
+// changedContents are the contents of a proof's test in the plan
+// (PlanTest) and of its file at the head as GateProof.Contents records
+// them, "" when they are the same.
+func changedContents(test string, head []byte) string {
+	if string(head) == test {
 		return ""
 	}
 	hash := func(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:6]) }
-	return hash([]byte(stored)) + ".." + hash(head)
+	return hash([]byte(test)) + ".." + hash(head)
+}
+
+// openedRead bounds the proof_opened events PlanTest reads of a card.
+const openedRead = 500
+
+// PlanTest is the code opened proof pp holds card t's pull request to: its
+// stored code when t's own gate opened it, else its file at the pull
+// request's merge base, which an earlier card merged and which atBase
+// reads; the stored code while the base holds none. So a change of the
+// test is the pull request's that makes it, and no later one's.
+func PlanTest(ctx context.Context, events interface {
+	TaskEventsOfKind(ctx context.Context, id, kind string, limit int) ([]kernel.Event, error)
+}, t kernel.Task, pp gateresults.PlanProof, atBase func(path string) ([]byte, bool, error)) (string, error) {
+	opened, err := events.TaskEventsOfKind(ctx, t.ID, kernel.EventProofOpened, openedRead)
+	if err != nil {
+		return "", err
+	}
+	if slices.ContainsFunc(opened, func(e kernel.Event) bool {
+		return e.Detail["criterion"] == cmp.Or(pp.Criterion, pp.ID) && e.Detail["path"] == pp.Path
+	}) {
+		return pp.Code, nil
+	}
+	content, present, err := atBase(pp.Path)
+	if err != nil || !present {
+		return pp.Code, err
+	}
+	return string(content), nil
+}
+
+// planTest is PlanTest on the merge base base, "" for one Forgejo does not
+// name.
+func (r *gates) planTest(ctx context.Context, t kernel.Task, repo kernel.Repo, base string, pp gateresults.PlanProof) (string, error) {
+	test, err := PlanTest(ctx, r.store, t, pp, func(path string) ([]byte, bool, error) {
+		if base == "" {
+			return nil, false, nil
+		}
+		return r.proofAtHead(ctx, repo, base, path)
+	})
+	if err != nil {
+		return "", fmt.Errorf("the plan's test %s at the merge base: %w", pp.Path, err)
+	}
+	return test, nil
 }
 
 // proofAtHead reads path at commit: present false when the path holds no
@@ -732,6 +774,14 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 	var checks *gateResult
 	clock := &podClock{}
 	var sandbox time.Duration
+	base := ""
+	if pr != 0 && slices.ContainsFunc(runs, func(c criterionRun) bool { return c.state() == proofOpen }) {
+		st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
+		if err != nil {
+			return gateresults.CriteriaResult{}, err
+		}
+		base = st.MergeBase
+	}
 	for _, c := range runs {
 		switch {
 		case c.held != "" || c.noTry() != "":
@@ -748,6 +798,11 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 			results[c.id] = *checks
 			continue
 		case c.state() == proofOpen:
+			if pr != 0 {
+				if c.stored.Code, err = r.planTest(ctx, t, repo, base, *c.stored); err != nil {
+					return gateresults.CriteriaResult{}, err
+				}
+			}
 			content, present, err := r.proofAtHead(ctx, repo, commit, c.stored.Path)
 			if err != nil {
 				return gateresults.CriteriaResult{}, fmt.Errorf("read %s at the head: %w", c.stored.Path, err)
@@ -756,7 +811,12 @@ func (r *gates) GateCriteria(ctx context.Context, taskID string, pr int64, commi
 				results[c.id] = gateResult{absent: true}
 				continue
 			}
-			results[c.id] = gateResult{changed: changedContents(c.stored.Code, content)}
+			g := gateResult{}
+			if pr != 0 {
+				// a run at main's head judges no pull request's change
+				g.changed = changedContents(c.stored.Code, content)
+			}
+			results[c.id] = g
 		}
 		entries = append(entries, c.proof())
 	}

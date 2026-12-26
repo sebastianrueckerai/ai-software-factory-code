@@ -194,6 +194,27 @@ func TestATimerNoteOverItsBoundIsRefusedWithItsLength(t *testing.T) {
 		[]any{http.StatusBadRequest, "The note is 0 characters; a note holds 1 to 200."})
 }
 
+// A done plan moves again until it closes, so a timer that names it is set;
+// once its plan_closed row stands it is refused as any ended card is.
+func TestATimerNamesADonePlanUntilItCloses(t *testing.T) {
+	r, _ := newWritesRig(t)
+	_, s := r.loggedIn(t)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
+	tool, _ := r.c.chatTool("set_timer")
+	in := toolInput{TaskID: "t-pl", Minutes: 5, Note: "Read the plan.", WaitsFor: "time"}
+	said, _, err := runWriteOn(tool, &turn{c: r.c, r: req, a: actor{s: s, repository: "sf/code", via: kernel.ViaChat}, owner: "sebastian", conv: 1,
+		p: kernel.Project{Name: "ai-software-factory-code", Repository: "sf/code"}}, in)
+	if want := `Timer set, 5 minutes from now: Read the plan. It ends with #30 t-pl "Plan the links.".`; err != nil || said != want {
+		t.Fatalf("the timer on a done plan: %q, %v; want %q", said, err, want)
+	}
+	r.sql(t, `INSERT INTO events (repository, task_id, issue_number, kind, actor, via, detail) VALUES ('sf/code', 't-pl', 30, $1, 'factory', 'factoryd', '{}')`,
+		nil, kernel.EventPlanClosed)
+	code, msg := refused(t, r, "set_timer", in)
+	equal(t, "a timer on a closed plan", []any{code, msg},
+		[]any{http.StatusConflict, "Card #30 is done, so it moves no more and wakes no thread. Read it with `card`, or name a card that has not ended."})
+}
+
 func TestClosingAMergedCard(t *testing.T) {
 	r, g := newWritesRig(t)
 	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-mg", Kind: "agent", Status: "merged", Repository: "sf/code",

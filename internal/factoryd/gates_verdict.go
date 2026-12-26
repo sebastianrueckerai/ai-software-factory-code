@@ -1523,6 +1523,7 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 		return
 	case wanted:
 		r.queueGate(parent)
+		r.wakePass(PassCriteriaGate)
 		return
 	case r.gateRunning(parent):
 		// its run started since the check above: the record read holds
@@ -1911,6 +1912,20 @@ func (r *gates) queueGate(id string) {
 	defer r.gateMu.Unlock()
 	if !slices.Contains(r.gateQueue, id) {
 		r.gateQueue = append(r.gateQueue, id)
+	}
+}
+
+// The minute passes that carry a stage's end: the criteria pass finds it,
+// the gate pass judges it.
+const (
+	PassCriteria     = "criteria"
+	PassCriteriaGate = "criteria_gate"
+)
+
+// wakePass is WakePass where it is wired.
+func (r *runnerBase) wakePass(name string) {
+	if r.WakePass != nil {
+		r.WakePass(name)
 	}
 }
 

@@ -518,6 +518,14 @@ func TestTheAgentSendsATestOfTheAskBackToItsProver(t *testing.T) {
 	if err != nil || !factoryd.StatementOffers(statement, cases.ActReturnTest) || !strings.Contains(statement, offer) {
 		t.Fatalf("the statement = %q, %v; want it to offer return_test with %q", statement, err, offer)
 	}
+	for _, effect := range []string{
+		"\n- settle, which ends the ask and changes nothing: every test of the ask stays as it is, and none goes back to the prover\n",
+		"\n- drop_promise, which takes the extra promises its `holdouts` lists off the plan for good, each with its test\n",
+	} {
+		if !strings.Contains(statement, effect) {
+			t.Fatalf("the statement = %q, want the offer %q", statement, effect)
+		}
+	}
 	face := factoryd.FaceOf(found[0], cases.Facts{CaseFacts: cases.FactsOf(found[0])})
 	if !slices.ContainsFunc(slices.Concat(face.Answers, face.More), func(a cases.Answer) bool { return a.Label == "Send the tests back" }) {
 		t.Fatalf("the face offers %+v, want Send the tests back among them", slices.Concat(face.Answers, face.More))

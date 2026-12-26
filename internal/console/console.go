@@ -358,6 +358,9 @@ type Config struct {
 	// and answers the note for the person; a card or plan that takes no
 	// replan answers factoryd.ErrNoReplan.
 	Replan func(ctx context.Context, taskID, by, comment string, offMain bool) (string, error)
+	// StageEnd is how the running stage of plan t ends while the factory's
+	// own next step on it is still to come (factoryd's Runner.StageEnd).
+	StageEnd func(ctx context.Context, t kernel.Task) (factoryd.StageEnd, error)
 	// Hold is what holds repository's production now (factoryd's
 	// ReleaseKeeper.Hold); nil shows no hold line.
 	Hold func(ctx context.Context, repository string) (roll.Hold, error)
@@ -839,6 +842,8 @@ func New(cfg Config) (*Console, error) {
 		return nil, errors.New("console: no FollowFlight")
 	case cfg.Replan == nil:
 		return nil, errors.New("console: no Replan")
+	case cfg.StageEnd == nil:
+		return nil, errors.New("console: no StageEnd")
 	case cfg.DeployNow == nil:
 		return nil, errors.New("console: no DeployNow")
 	case cfg.CheckProject == nil:

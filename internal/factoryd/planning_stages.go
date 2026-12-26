@@ -117,10 +117,98 @@ func StageNames(p plans.Plan) []string {
 	return names
 }
 
+// The phases of a stage's end: the factory judges its criteria, or every
+// one is settled and the factory starts the next stage or closes the plan.
+const (
+	StageJudging = "judging"
+	StageSettled = "settled"
+)
+
+// StageEnd is a plan whose running stage's cards all ended while the
+// factory's own next step on that end is still to come: Phase says which,
+// "" for a plan in any other state. The rest names the plan and the stage.
+type StageEnd struct {
+	Phase string
+	Plan  int64 // the plan's issue
+	At    int   // the stage's place among Of, from 1
+	Of    int
+}
+
+// StageEnd reads how the running stage of plan t ends, by the rules the
+// close check acts on (planCloseCheck): the criteria gate runs, or is to
+// run, on cards that all ended, or every criterion is settled. A plan the
+// check asks about, one with a granted card still to draft, one whose
+// cards all closed without a merge, and one with a replan pending are in no
+// such state.
+func (r *planning) StageEnd(ctx context.Context, t kernel.Task) (StageEnd, error) {
+	if !kernel.Final(t.Status) || t.Status == "closed" {
+		return StageEnd{}, nil
+	}
+	p, _, err := r.planAt(ctx, t.ID, 0)
+	if err != nil || p == nil || len(p.Criteria) == 0 {
+		return StageEnd{}, err
+	}
+	if _, closed, err := r.store.PlanClosed(ctx, t.ID); err != nil || closed {
+		return StageEnd{}, err
+	}
+	filed, err := r.store.PlanCards(ctx, t.ID)
+	if err != nil {
+		return StageEnd{}, err
+	}
+	integration, ok := integrationCardOf(filed, *p)
+	if !ok {
+		return StageEnd{}, nil
+	}
+	g, err := planGateOf(ctx, r.store, t.ID, integration)
+	if err != nil || !closesItself(g.cards) || deliveredNothing(g.cards) {
+		return StageEnd{}, err
+	}
+	rows, err := r.store.CriteriaVerdicts(ctx, integration.ID)
+	if err != nil {
+		return StageEnd{}, err
+	}
+	rows = g.settling(rows)
+	end := StageEnd{Phase: StageSettled, Plan: t.IssueNumber, At: stageIndex(*p, p.Stage) + 1, Of: len(stageList(*p))}
+	if len(openCriteria(*p, rows)) > 0 {
+		end.Phase = StageJudging
+		if due, err := r.undraftedDues(ctx, t.ID); err != nil || len(due) > 0 {
+			return StageEnd{}, err
+		}
+		if wanted, err := r.gateWanted(ctx, t, *p, rows, g); err != nil || !wanted && !r.gateBusy(t.ID) {
+			return StageEnd{}, err
+		}
+	}
+	if _, pending, err := r.pendingReplan(ctx, t); err != nil || pending {
+		return StageEnd{}, err
+	}
+	return end, nil
+}
+
+// Refusal is the refusal of a person's replan or restart of the plan while
+// its stage ends (plans.ErrNoReplan), nil in any other state.
+func (e StageEnd) Refusal() error {
+	what, criteria, next := fmt.Sprintf("plan #%d", e.Plan), "its criteria", "closes the plan"
+	if e.Of > 1 {
+		what, criteria = fmt.Sprintf("stage %d of plan #%d", e.At, e.Plan), "the stage's criteria"
+	}
+	if e.At < e.Of {
+		next = fmt.Sprintf("starts stage %d", e.At+1)
+	}
+	switch e.Phase {
+	case StageJudging:
+		return plans.ErrNoReplan(fmt.Sprintf("Every card of %s has ended, and the factory judges %s now. It %s by itself once every criterion is met or waived, and asks about a criterion that is not met. Read the plan again in a few minutes.",
+			what, criteria, next))
+	case StageSettled:
+		return plans.ErrNoReplan(fmt.Sprintf("Every criterion of %s is met or waived, and the factory %s by itself now. Read the plan again in a few minutes.", what, next))
+	}
+	return nil
+}
+
 // StageItem is one stage of a plan as a reader of its work shows it: its
 // id, title and summary, its state (done, running or ahead), the phase of
-// the running stage (planning while its turn's planner runs, else
-// building), and its cards and how many of them are done.
+// the running stage (planning while its turn's planner runs, a StageEnd's
+// while the stage ends, else building), and its cards and how many of them
+// are done.
 type StageItem struct {
 	ID, Title, Summary string
 	State, Phase       string

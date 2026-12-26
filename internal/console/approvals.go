@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -110,8 +111,8 @@ type approvalCard struct {
 	OpenedUnread bool
 }
 
-// proofView is an opened proof as the drawer shows it: the original
-// code, and the pull request's version at the request's head when it
+// proofView is an opened proof as the drawer shows it: the plan's test
+// (factoryd.PlanTest), and the pull request's version at the request's head when it
 // differs. Missing: the pull request holds no file at the path. AtMain
 // (PlanProof.AtMain) and AtMainOutput are its run at main when the prover
 // filed it, Judged the review model's judgment of it (PlanProof.JudgedLine).
@@ -204,7 +205,7 @@ func (c *Console) approvalCard(ctx context.Context, a kernel.ApprovalRequest, ac
 		}
 		if !face {
 			var oerr error
-			if k.Opened, oerr = c.openedProofsOf(ctx, act, t, a.Project, k.Merge.HeadSHA); oerr != nil {
+			if k.Opened, oerr = c.openedProofsOf(ctx, act, t, a.Project, a.PRNumber, k.Merge.HeadSHA); oerr != nil {
 				log.Printf("console: approval request %d: %v", a.ID, oerr)
 				k.OpenedUnread = true
 			}
@@ -264,8 +265,9 @@ type requestReads struct {
 
 // openedProofsOf are the opened proofs of plan card t's plan (Task.PlanCard) when t is its
 // integration card or a delta card, each read at head in project as a's
-// human; nil for any other card.
-func (c *Console) openedProofsOf(ctx context.Context, a actor, t kernel.Task, project, head string) ([]proofView, error) {
+// human beside the test the plan holds pull request pr to
+// (factoryd.PlanTest); nil for any other card.
+func (c *Console) openedProofsOf(ctx context.Context, a actor, t kernel.Task, project string, pr int64, head string) ([]proofView, error) {
 	if !kernel.IsPlanCard(t) || head == "" {
 		return nil, nil
 	}
@@ -277,27 +279,60 @@ func (c *Console) openedProofsOf(ctx context.Context, a actor, t kernel.Task, pr
 	if err != nil {
 		return nil, fmt.Errorf("proofs of %s: %w", t.Parent, err)
 	}
-	var out []proofView
-	for _, pp := range rows {
-		if pp.State != gateresults.ProofOpened {
-			continue
-		}
-		if a.s == nil {
-			return nil, errors.New("the actor carries no session, so the pull request's files were not read")
-		}
-		route, err := rawRoute(project, pp.Path, head)
+	rows = slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool { return pp.State != gateresults.ProofOpened })
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	if a.s == nil {
+		return nil, errors.New("the actor carries no session, so the pull request's files were not read")
+	}
+	repo, err := kernel.SplitRepo(project)
+	if err != nil {
+		return nil, err
+	}
+	fileAt := func(path, ref string) ([]byte, bool, error) {
+		route, err := rawRoute(project, path, ref)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		v := proofView{Criterion: cmp.Or(pp.Criterion, pp.ID), Path: pp.Path, Original: pp.Code, AtMain: pp.AtMain(), AtMainOutput: pp.Output, Judged: pp.JudgedLine()}
 		var raw []byte
 		err = c.as(ctx, a.s, http.MethodGet, route, nil, http.StatusOK, &raw)
 		switch ae := (*apiError)(nil); {
 		case errors.As(err, &ae) && ae.status == http.StatusNotFound:
-			v.Missing = true
+			return nil, false, nil
 		case err != nil:
-			return nil, &forgejoRefusal{what: "read " + pp.Path + " at " + head, err: err}
-		case string(raw) != pp.Code:
+			return nil, false, &forgejoRefusal{what: "read " + path + " at " + ref, err: err}
+		}
+		return raw, true, nil
+	}
+	var pull struct {
+		MergeBase string `json:"merge_base"`
+	}
+	atBase := func(path string) ([]byte, bool, error) {
+		if pull.MergeBase == "" {
+			route := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), pr)
+			if err := c.as(ctx, a.s, http.MethodGet, route, nil, http.StatusOK, &pull); err != nil {
+				return nil, false, &forgejoRefusal{what: fmt.Sprintf("read pull request #%d", pr), err: err}
+			}
+			if pull.MergeBase == "" {
+				return nil, false, nil
+			}
+		}
+		return fileAt(path, pull.MergeBase)
+	}
+	var out []proofView
+	for _, pp := range rows {
+		test, err := factoryd.PlanTest(ctx, c.cfg.Events, t, pp, atBase)
+		if err != nil {
+			return nil, err
+		}
+		v := proofView{Criterion: cmp.Or(pp.Criterion, pp.ID), Path: pp.Path, Original: test, AtMain: pp.AtMain(), AtMainOutput: pp.Output, Judged: pp.JudgedLine()}
+		raw, present, err := fileAt(pp.Path, head)
+		if err != nil {
+			return nil, err
+		}
+		v.Missing = !present
+		if present && string(raw) != test {
 			v.Changed, v.Repository = true, string(raw)
 		}
 		out = append(out, v)

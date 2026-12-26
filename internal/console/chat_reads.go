@@ -450,7 +450,14 @@ func (t *turn) planText(in toolInput) (string, error) {
 	if len(items) > 0 {
 		b.WriteString("\nstages:")
 		for _, item := range items {
-			fmt.Fprintf(&b, "\n- %s, %s: %s (%s, %d done).", cmp.Or(item.ID, "cards before stages"), item.State, item.Title, textutil.Plural(item.Cards, "card", "cards"), item.Done)
+			state := item.State
+			switch item.Phase {
+			case factoryd.StageJudging:
+				state = "every card has ended and the factory judges the stage's criteria now"
+			case factoryd.StageSettled:
+				state = "every criterion is met or waived and the factory goes on by itself now"
+			}
+			fmt.Fprintf(&b, "\n- %s, %s: %s (%s, %d done).", cmp.Or(item.ID, "cards before stages"), state, item.Title, textutil.Plural(item.Cards, "card", "cards"), item.Done)
 		}
 	}
 	account, err := t.c.cfg.Costs.PlanAccount(ctx, plan.ID, p)

@@ -565,3 +565,45 @@ func TestAQueuedProversCloseStandsOnItsPlansDrawer(t *testing.T) {
 		t.Errorf("pressing it = %d, closed %v; want a redirect and the prover closed as the human", rec.Code, r.closed)
 	}
 }
+
+// While the running stage ends, the plan read's line of it and its ghost
+// say so in place of running and building, and a restart of the plan is
+// refused with nothing closed or filed.
+func TestAStagesEndStandsOnTheReadTheBoardAndTheRestart(t *testing.T) {
+	r, g := newReadsRig(t)
+	stagedPlan(t, r)
+	r.patch(t, "t-sp", `status = 'done', finished_at = $2`, stagedT0.Add(25*time.Hour))
+	ck, s := r.loggedIn(t)
+	for _, tc := range []struct{ phase, read, foot, refusal string }{
+		{"", "running", "building", ""},
+		{factoryd.StageJudging, "every card has ended and the factory judges the stage's criteria now", "the factory judges its promises",
+			"Every card of stage 2 of plan #30 has ended, and the factory judges the stage's criteria now. It starts stage 3 by itself once every criterion is met or waived, and asks about a criterion that is not met. Read the plan again in a few minutes."},
+		{factoryd.StageSettled, "every criterion is met or waived and the factory goes on by itself now", "promises met or waived",
+			"Every criterion of stage 2 of plan #30 is met or waived, and the factory starts stage 3 by itself now. Read the plan again in a few minutes."},
+	} {
+		r.stageEnd = factoryd.StageEnd{Phase: tc.phase, Plan: 30, At: 2, Of: 3}
+		got := reads(t, r, g, "plan", `{"task_id":"t-sp"}`)[0]
+		if want := "\n- polish, " + tc.read + ": Polish the toolbar (2 cards, 0 done)."; !strings.Contains(got, want) {
+			t.Errorf("phase %q: the plan read lacks %q:\n%s", tc.phase, want, got)
+		}
+		body := r.do(httptest.NewRequest(http.MethodGet, "/?project="+labCodeProject.Name, nil), ck).Body.String()
+		if got, want := col(t, body, "In progress"), `<i class="dot" aria-hidden="true"></i>`+tc.foot+`</span>`; !strings.Contains(got, want) {
+			t.Errorf("phase %q: In progress lacks %q:\n%s", tc.phase, want, got)
+		}
+		if tc.refusal == "" {
+			continue
+		}
+		plan, _, err := r.pg.Task(t.Context(), "t-sp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = r.c.restartPlan(t.Context(), actor{s: s, repository: "sf/code", via: kernel.ViaConsole}, plan, "one card per page")
+		var no *refusal
+		if !errors.As(err, &no) || no.status != http.StatusConflict || no.msg != tc.refusal {
+			t.Errorf("phase %q: the restart: %v, want %q", tc.phase, err, tc.refusal)
+		}
+	}
+	if got := writesOf(r.fg); len(got) != 0 {
+		t.Errorf("Forgejo writes %q, want none", got)
+	}
+}

@@ -2671,7 +2671,7 @@ func (c *Console) placeStages(ctx context.Context, v *boardView, d *boardData, f
 				continue
 			default:
 				col, ghost.Stage.Running = colProgress, true
-				ghost.Stage.Items = []template.HTML{"building", escaped(fmt.Sprintf("%d of %s done", it.Done, textutil.Plural(it.Cards, "card", "cards"))), chip}
+				ghost.Stage.Items = []template.HTML{stagePhases[it.Phase], escaped(fmt.Sprintf("%d of %s done", it.Done, textutil.Plural(it.Cards, "card", "cards"))), chip}
 			}
 			if all(col) {
 				d.Columns[col].Ghosts = append(d.Columns[col].Ghosts, ghost)
@@ -2679,6 +2679,10 @@ func (c *Console) placeStages(ctx context.Context, v *boardView, d *boardData, f
 		}
 	}
 }
+
+// stagePhases are a running stage's phases as its ghost's foot says them.
+var stagePhases = map[string]template.HTML{"building": "building", factoryd.StageJudging: "the factory judges its promises",
+	factoryd.StageSettled: "promises met or waived"}
 
 // boardStages are plan t's stages on the board (stagesOf), none for a
 // plan without a revision or without stages.
@@ -2698,7 +2702,8 @@ func (c *Console) boardStages(ctx context.Context, v *boardView, t kernel.Task) 
 // revision, and its cards (factoryd.PlanWaits), as the board and the plan
 // read show them: the stage after p's own, once the newest stage_started
 // row names it, is the running one, in planning, and so is p's own while
-// the plan's planner runs; none for a plan of one stage.
+// the plan's planner runs; p's own takes the phase of its end
+// (factoryd.StageEnd); none for a plan of one stage.
 func (c *Console) stagesOf(ctx context.Context, t kernel.Task, p plans.Plan, cards []kernel.Task) ([]factoryd.StageItem, error) {
 	started, err := c.cfg.Events.TaskEventsOfKind(ctx, t.ID, kernel.EventStageStarted, 1)
 	if err != nil {
@@ -2713,8 +2718,16 @@ func (c *Console) stagesOf(ctx context.Context, t kernel.Task, p plans.Plan, car
 		items = factoryd.StageItems(p, cards, true)
 	}
 	for i := range items {
-		if items[i].State == "running" && t.Status == "running" {
+		switch {
+		case items[i].State != "running":
+		case t.Status == "running":
 			items[i].Phase = "planning"
+		case items[i].ID == p.Stage:
+			end, err := c.cfg.StageEnd(ctx, t)
+			if err != nil {
+				return nil, err
+			}
+			items[i].Phase = cmp.Or(end.Phase, items[i].Phase)
 		}
 	}
 	return items, nil

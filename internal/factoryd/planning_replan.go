@@ -811,7 +811,8 @@ func ReplanRefusal(t kernel.Task) error {
 
 // replanPlan sends plan planID back to its planner: the replan step with
 // the plan's started open cards as its stops, then completeReplan; it
-// revises the stage that runs. With off
+// revises the stage that runs, so an ask not factoryd's own is refused
+// while that stage ends (StageEnd). With off
 // main the step waits for the revert of the plan's merged cards still on
 // main (takeOffMain), and the revert's end completes it.
 func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk) (string, error) {
@@ -865,6 +866,15 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 		return "", plans.ErrNoReplan(plan + " failed before it filed its cards, so there is nothing to replan. Retry on the plan's card starts its last step again; Close ends the plan.")
 	case !replannable:
 		return "", plans.ErrNoReplan(plan + " is " + p.Status + ": it has not filed its cards yet. Comment on its issue to change the plan.")
+	}
+	if ask.By != kernel.FactoryDecider {
+		end, err := r.StageEnd(ctx, p)
+		if err != nil {
+			return "", err
+		}
+		if err := end.Refusal(); err != nil {
+			return "", err
+		}
 	}
 	_, revision, err := r.planAt(ctx, p.ID, 0)
 	if err != nil {

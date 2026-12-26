@@ -3542,6 +3542,9 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	// after the final state, never ahead of an end that may not come; a
 	// crash between the two loses only this record
 	TaskEnded(ctx, r.timeline, r.store, r.forgejo, r.cfg.Workflows, t, final, why)
+	if kernel.IsPlanCard(t) {
+		r.wakePass(PassCriteria)
+	}
 	if err := r.rulesEndOf(ctx, t, final); err != nil {
 		return err
 	}

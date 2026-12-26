@@ -3,6 +3,7 @@ package gates_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -155,5 +156,116 @@ func TestAStageTurnWhoseRequeueFailedIsRequeued(t *testing.T) {
 	tl, _ := g.objects.Get(t.Context(), "sessions/"+g4Plan+"/timeline.jsonl")
 	if n := strings.Count(string(tl), `"origin":"stage"`); n != 1 || g.count(kernel.EventStageStarted) != 1 {
 		t.Fatalf("the timeline holds %d stage turns and %d stage_started rows, want one of each:\n%s", n, g.count(kernel.EventStageStarted), tl)
+	}
+}
+
+// A replan a human or the project agent asks for is refused from the end
+// of a stage's last card until the factory acted on it: while the gate is
+// due, and while every criterion is met and stage two's start is next. It
+// is taken while a card is open and once the gate left a criterion unmet,
+// which the factory asks about. A replan of factoryd's own is never held.
+func TestAReplanWaitsWhileThePlansStageEnds(t *testing.T) {
+	const (
+		judging = "Every card of stage 1 of plan #N has ended, and the factory judges the stage's criteria now. It starts stage 2 by itself once every criterion is met or waived, and asks about a criterion that is not met. Read the plan again in a few minutes."
+		settled = "Every criterion of stage 1 of plan #N is met or waived, and the factory starts stage 2 by itself now. Read the plan again in a few minutes."
+	)
+	judged := func(g *g4Rig) { g.pass(); g.gatePass() }
+	for _, c := range []struct {
+		name, last, checks string
+		by                 string
+		before             func(*g4Rig)
+		phase, want        string
+	}{
+		{"a card is open", "running", "success", kernel.ChatUser, func(*g4Rig) {}, "", ""},
+		{"the gate is due", "done", "success", kernel.ChatUser, func(*g4Rig) {}, factoryd.StageJudging, judging},
+		{"the gate is due and a human asks", "done", "success", "sebastian", func(*g4Rig) {}, factoryd.StageJudging, judging},
+		{"the gate is due and factoryd asks", "done", "success", kernel.FactoryDecider, func(*g4Rig) {}, factoryd.StageJudging, ""},
+		{"a granted card is still to draft", "done", "success", kernel.ChatUser, func(g *g4Rig) {
+			if n, err := factoryd.GrantCriteria(g.t.Context(), g.pg, g4Plan, "sebastian", 7); err != nil || n != 2 {
+				g.t.Fatalf("the grant covers %d criteria (%v), want 2", n, err)
+			}
+		}, "", ""},
+		{"every criterion is met", "done", "success", kernel.ChatUser, judged, factoryd.StageSettled, settled},
+		{"a criterion is not met", "done", "failure", kernel.ChatUser, judged, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := g4New(t)
+			g.cfg.Workflows = &reopens{}
+			g.build()
+			g.filePlan(g4Staged("one"))
+			g.card("card-foundation", "foundation", "done", g4At(9, 0))
+			g.merged("card-foundation", "h1", g4At(9, 0))
+			g.integ(c.last, true)
+			g.checks(c.checks)
+			c.before(g)
+			issue := g.fj.AddIssue(repoFull, "alice", "the plan", "")
+			exec(t, g.pg, `UPDATE tasks SET issue_number = $2 WHERE id = $1`, g4Plan, issue.Number)
+			plan, _, err := g.pg.Task(t.Context(), g4Plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := strings.ReplaceAll(c.want, "#N", fmt.Sprintf("#%d", issue.Number))
+			end, err := g.runner.StageEnd(t.Context(), plan)
+			if err != nil || end.Phase != c.phase {
+				t.Fatalf("the stage's end is %+v (%v), want phase %q", end, err, c.phase)
+			}
+			_, err = g.runner.Replan(t.Context(), g4Plan, factoryd.ReplanAsk{By: c.by, Comment: "go on"})
+			tl, _ := g.objects.Get(t.Context(), "sessions/"+g4Plan+"/timeline.jsonl")
+			steps := strings.Count(string(tl), `"origin":"person"`)
+			if c.want == "" {
+				if err != nil || steps != 1 {
+					t.Fatalf("the replan: %v with %d replan steps, want it taken with one", err, steps)
+				}
+				return
+			}
+			var no plans.ErrNoReplan
+			if !errors.As(err, &no) || string(no) != want || steps != 0 {
+				t.Fatalf("the replan: %v with %d replan steps, want no step and %q", err, steps, want)
+			}
+		})
+	}
+}
+
+// Once stage two's revision filed its cards, stage one's end is handled:
+// a replan in the middle of stage two is taken. The end of the last stage
+// names the plan's close.
+func TestAReplanIsTakenAgainInTheNextStage(t *testing.T) {
+	g := g4New(t)
+	g.cfg.Workflows = &reopens{}
+	g.build()
+	g.filePlan(g4Staged("two"))
+	g.card("card-foundation", "foundation", "done", g4At(9, 0))
+	g.merged("card-foundation", "h1", g4At(9, 0))
+	g.integ("done", true)
+	g.card("t-int2", "integ2", "running", g4At(11, 0))
+	plan, _, _ := g.pg.Task(t.Context(), g4Plan)
+	if end, err := g.runner.StageEnd(t.Context(), plan); err != nil || end.Phase != "" {
+		t.Fatalf("the end of stage two with its card open is %+v (%v), want none", end, err)
+	}
+	if _, err := g.runner.Replan(t.Context(), g4Plan, factoryd.ReplanAsk{By: kernel.ChatUser, Comment: "cut it smaller"}); err != nil {
+		t.Fatalf("a replan in the middle of stage two: %v", err)
+	}
+	last := factoryd.StageEnd{Phase: factoryd.StageSettled, Plan: 41, At: 2, Of: 2}.Refusal()
+	if want := "Every criterion of stage 2 of plan #41 is met or waived, and the factory closes the plan by itself now. Read the plan again in a few minutes."; last == nil || last.Error() != want {
+		t.Fatalf("the refusal at the last stage: %v, want %q", last, want)
+	}
+}
+
+// The criteria pass that finds the gate due starts the gate pass at once,
+// and wakes it no more once the gate ran.
+func TestTheCloseCheckWakesTheGatePass(t *testing.T) {
+	g := g4New(t)
+	g.base("done", true)
+	g.checks("failure")
+	var woken []string
+	g.runner.WakePass = func(name string) { woken = append(woken, name) }
+	g.pass()
+	if !slices.Equal(woken, []string{factoryd.PassCriteriaGate}) {
+		t.Fatalf("passes woken %q, want the gate pass once", woken)
+	}
+	g.gatePass()
+	g.pass()
+	if !slices.Equal(woken, []string{factoryd.PassCriteriaGate}) {
+		t.Fatalf("passes woken after the gate ran %q, want no further one", woken)
 	}
 }
