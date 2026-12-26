@@ -404,6 +404,53 @@ func TestTheScheduledCheckInWaitsForAStepInFlight(t *testing.T) {
 	})
 }
 
+// The scheduled check-in also waits out the turn's end: the last model
+// step finished on "stop", so guidance sent before the next model step
+// starts has no agent to take. A step that ends on another reason holds
+// nothing, and a session that hangs after its turn ended still trips the
+// stall.
+func TestTheScheduledCheckInWaitsOutTheTurnsEnd(t *testing.T) {
+	every45 := func(c *factoryd.SupervisorConfig) { c.CheckIn = 45 * time.Minute }
+	modelRunning := harness.Event{Kind: harness.EventModelRunning}
+	stop := harness.Event{Kind: harness.EventModelCall, Detail: map[string]any{"reason": "stop"}}
+	toolCalls := harness.Event{Kind: harness.EventModelCall, Detail: map[string]any{"reason": "tool-calls"}}
+	turnEnd := func(t *testing.T, s *factoryd.Supervisor, at float64) {
+		t.Helper()
+		wantQuiet(t, "the step's start", s.Event(modelRunning, supAt(at-1)))
+		wantQuiet(t, "the step's end on stop", s.Event(stop, supAt(at)))
+	}
+
+	t.Run("a due check-in trips nothing between the turn's end and the next step", func(t *testing.T) {
+		s := supervisor(t, every45)
+		turnEnd(t, s, 40)
+		wantQuiet(t, "45 minutes in, the turn has ended", s.Tick(supAt(45)))
+		wantQuiet(t, "60 minutes in, still nothing to guide", s.Tick(supAt(60)))
+	})
+
+	t.Run("a session that hangs after its turn ended trips the stall", func(t *testing.T) {
+		s := supervisor(t, func(c *factoryd.SupervisorConfig) { every45(c); c.NoProgressAfter = 5 * time.Minute })
+		turnEnd(t, s, 42)
+		wantQuiet(t, "45 minutes in, the turn has ended", s.Tick(supAt(45)))
+		wantTrip(t, "47 minutes in, five silent minutes", s.Tick(supAt(47)), sessionfacts.TripNoProgress)
+	})
+
+	t.Run("the turn runs again: the due check-in trips", func(t *testing.T) {
+		s := supervisor(t, every45)
+		turnEnd(t, s, 40)
+		wantQuiet(t, "45 minutes in, the turn has ended", s.Tick(supAt(45)))
+		wantQuiet(t, "the next step's start at 46", s.Event(modelRunning, supAt(46)))
+		wantTrip(t, "its end on tool-calls with nothing in flight", s.Event(toolCalls, supAt(47)), sessionfacts.TripCheckIn)
+		wantTrip(t, "the next tick", s.Tick(supAt(48)), sessionfacts.TripCheckIn)
+	})
+
+	t.Run("a step that ended on tool-calls holds nothing, as today", func(t *testing.T) {
+		s := supervisor(t, every45)
+		wantQuiet(t, "the step's start at 40", s.Event(modelRunning, supAt(40)))
+		wantQuiet(t, "the step's end on tool-calls at 44", s.Event(toolCalls, supAt(44)))
+		wantTrip(t, "45 minutes in", s.Tick(supAt(45)), sessionfacts.TripCheckIn)
+	})
+}
+
 // A coding session that ended on a model call cut at its output limit,
 // as the measured sessions' calls were after 1 output and 24575 reasoning
 // tokens, trips whatever tool calls came before. The second measured
