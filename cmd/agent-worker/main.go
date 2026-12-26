@@ -1197,12 +1197,18 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 	if err != nil {
 		return "", err
 	}
-	if tree == baseTree && !e.startWip {
-		return "", nil
-	}
 	agent, err := e.git(own, "rev-parse", "refs/heads/agent")
 	if err != nil {
 		return "", err
+	}
+	bases := worker.ReadMainBases(pushRulesGit{context.Background(), e}, own, base, mainHead, agent)
+	// a session that leaves its start's tree has nothing to push, unless it
+	// merged main's newer commits onto the branch's own: that merge commit
+	// is what lets the pull request merge, also when its tree is the start's
+	start, tip := pulledMain(pushRulesGit{context.Background(), e}, own, bases)
+	idle := !e.startWip && (tip == "" || start == base)
+	if tree == baseTree && idle {
+		return "", nil
 	}
 	if err := killAgent(); err != nil {
 		return "", fmt.Errorf("stop agent processes: %w", err)
@@ -1224,11 +1230,10 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 	if err := os.WriteFile(filepath.Join(send, ".git", "objects", "info", "alternates"), []byte(filepath.Join(own, ".git", "objects")+"\n"), 0o600); err != nil {
 		return "", err
 	}
-	bases := worker.ReadMainBases(pushRulesGit{context.Background(), e}, send, base, mainHead, agent)
 	if tree, err = worker.SyncOnMain(pushRulesGit{context.Background(), e}, send, bases, base, agent, tree); err != nil {
 		return "", err
 	}
-	if tree == baseTree && !e.startWip {
+	if tree == baseTree && idle {
 		return "", nil
 	}
 	parents, guard := sessionParents(e, send, base, bases)
@@ -1238,9 +1243,8 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 	}
 	// a session that only pulled main has nothing of its own to push. One
 	// that merged main onto this branch's own commits pushes the merge even
-	// when its resolution leaves the tree identical to main's: the merge
-	// commit is what lets the pull request merge — the branch's history
-	// stays the task's while its content is main's.
+	// when its resolution leaves the tree identical to main's: the branch's
+	// history stays the task's while its content is main's.
 	if tree == guardTree && !slices.Contains(parents, base) {
 		return "", nil
 	}
@@ -1262,7 +1266,6 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 	if err := worker.RefuseRemovingMigrations(pushRulesGit{context.Background(), e}, send, guard, head); err != nil {
 		return "", err
 	}
-	_, tip := pulledMain(pushRulesGit{context.Background(), e}, send, bases)
 	if err := worker.RefusePinChange(pushRulesGit{context.Background(), e}, e.pinFiles, send, base, tip, head); err != nil {
 		return "", err
 	}

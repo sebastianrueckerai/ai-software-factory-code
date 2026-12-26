@@ -511,7 +511,7 @@ resources page, a period that recurs and no instant.
   and its card says that the factory agent did not answer. A case's wake
   runs for `limits.case_turn_time` (10m when absent), which its first
   line states ("This turn has 10m; past it, its last call may only end
-  the case."). Past it, and as well after a call cut at its output limit
+  the case."). Past it, and as well after a second call cut at its output limit
   before it wrote anything or a reply in text while a case it holds at
   rung 2 stays open, the turn makes one last call: on the system prompt
   and one message, the wake's text, why the turn ends and the start of
@@ -524,17 +524,19 @@ resources page, a period that recurs and no instant.
   a timeout of 200 s at 10m), so the turn holds two whole calls and its
   last; a human's turn asks 16384 in 7m54s. Once a call of a turn is cut at its output limit, or
   by its own timeout while it streamed, every later call of the turn asks
-  `reasoning_effort` low. A last call whose tool calls leave the case
-  open gets one more last call with the same tools that reads those
-  calls and their results: once after a call that held an answer for its
-  `confirm`, so its call with `confirm` still ends the case in the turn,
-  and once after any other, such as a refused `hand_up`. So a turn makes
-  three last calls at most. A
-  case the last of them leaves open, cut, failed or ended by
-  no call, goes to the human at once, its card reading "The factory agent
-  did not answer:" with why the turn ended and how its last call went
-  ("ended no case", then ", nor did the one call after it" or ", nor did
-  the two calls after it");
+  `reasoning_effort` low. A call cut at its output limit before it wrote
+  anything, while the turn still has its time, is made again at once with
+  the turn's whole tool list, at low depth if it ran at full depth. When
+  a call that already ran at low depth is cut, the turn makes its last
+  call. A last call whose tool calls leave the case open gets another
+  last call with the same tools that reads those calls and their
+  results, such as a refused `hand_up` or an answer held for its
+  `confirm`. It gets up to 5 more (`refusedRounds`), so a turn makes six
+  last calls at most. A case the last of them leaves open, cut, failed or
+  ended by no call, goes to the human at once, its card reading "The
+  factory agent did not answer:" with why the turn ended and how its last
+  call went ("ended no case", then ", nor did the one call after it" or
+  ", nor did the two calls after it" and so on up to five calls");
   no row asks a human of a wake to send a message. A case's wake on a
   plan's question or confirmation runs the profile `plan-question`: the
   reads of the plan, its card and the planner's sessions (`card`,

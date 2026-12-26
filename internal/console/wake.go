@@ -262,31 +262,27 @@ func (t *turn) lastCall(system factoryd.OperatorMessage, why string) []factoryd.
 }
 
 // againAfter says whether a last call whose calls left a case open gets
-// one more last call: once after a call Act held, and once after any
-// other. called says the call made tool calls, held that Act held one.
-func (t *turn) againAfter(called, held bool) bool {
-	switch {
-	case !called || len(t.heldCases()) == 0:
-		return false
-	case held && !t.endHeld:
-		t.endHeld = true
-	case !t.endAgain:
-		t.endAgain = true
-	default:
+// another last call, until refusedRounds of them followed the first.
+// called says the call made tool calls.
+func (t *turn) againAfter(called bool) bool {
+	if !called || len(t.heldCases()) == 0 || t.endMore == refusedRounds {
 		return false
 	}
+	t.endMore++
 	return true
 }
 
-// endCalls counts the last calls the turn made after its first.
-func (t *turn) endCalls() int {
-	n := 0
-	for _, again := range []bool{t.endAgain, t.endHeld} {
-		if again {
-			n++
-		}
+// endMoreText says how many last calls followed the first, to finish "ended
+// no case".
+func (t *turn) endMoreText() string {
+	if t.endMore == 0 {
+		return ""
 	}
-	return n
+	words := [...]string{"", "one", "two", "three", "four", "five"}
+	if t.endMore == 1 {
+		return ", nor did the one call after it"
+	}
+	return ", nor did the " + words[t.endMore] + " calls after it"
 }
 
 // endLast ends the turn after its last call, which went how: a case it left

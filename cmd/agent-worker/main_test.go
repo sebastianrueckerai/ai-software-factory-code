@@ -458,6 +458,14 @@ func TestCommitAndPushKeepsPulledMainOutOfTheChange(t *testing.T) {
 	wip := run("-C", seed, "rev-parse", "HEAD")
 	run("-C", seed, "push", "-q", fork, "wip:factory/resumed-merged-main")
 	run("-C", seed, "push", "-q", fork, "wip:factory/resumed-merged-main-resolved-to-main's-tree")
+	// ahead holds what main's next commit brings, written on the branch
+	// itself: a merge of that main leaves its tree as it is
+	os.WriteFile(filepath.Join(seed, ".forgejo", "workflows", "pr.yml"), []byte("v2\n"), 0o644)
+	os.WriteFile(filepath.Join(seed, "main.txt"), []byte("main\n"), 0o644)
+	run("-C", seed, "add", "-A")
+	run(append([]string{"-C", seed}, append(human, "commit", "-q", "-m", "factory task t1: work in progress")...)...)
+	ahead := run("-C", seed, "rev-parse", "HEAD")
+	run("-C", seed, "push", "-q", fork, "HEAD:factory/resumed-merged-main-resolved-to-its-own-tree")
 	run("-C", seed, "checkout", "-q", "main")
 	os.WriteFile(filepath.Join(seed, ".forgejo", "workflows", "pr.yml"), []byte("v2\n"), 0o644)
 	os.WriteFile(filepath.Join(seed, "main.txt"), []byte("main\n"), 0o644)
@@ -493,6 +501,7 @@ func TestCommitAndPushKeepsPulledMainOutOfTheChange(t *testing.T) {
 			pull(dir)
 			os.Remove(filepath.Join(dir, "wip.txt"))
 		}},
+		{name: "resumed merged main resolved to its own tree", start: ahead, parents: ahead + " " + m1, diff: "wip.txt", agent: pull},
 		{name: "only pulled main", start: m0, agent: pull},
 		{name: "pulled main and undid its workflow", start: m0, refused: true, agent: func(dir string) {
 			pull(dir)

@@ -179,13 +179,11 @@ type turn struct {
 	// case's two ends alone (endTools), and endWhy says why the turn came to
 	// it. trace is the turn's tool calls with their results' starts, which
 	// that call reads instead of the turn's whole context. A last call's
-	// calls that leave the case open get one more last call, which reads
-	// their results: once after a call Act held (endHeld), once after any
-	// other (endAgain).
+	// calls that leave the case open get another last call, which reads
+	// their results, up to refusedRounds of them (endMore counts them).
 	caseTime time.Duration
 	ending   bool
-	endAgain bool
-	endHeld  bool
+	endMore  int
 	endWhy   string
 	trace    []string
 	// held are the answers Act held this turn for their confirm: only a
@@ -1433,6 +1431,7 @@ func (t *turn) run(id, notice string) {
 		var out *unstamper
 		var answer factoryd.OperatorMessage
 		var err error
+		wasLow := t.low
 		for tries := 1; ; tries++ {
 			out = &unstamper{send: func(s string) { t.send("text", map[string]string{"text": s}) }}
 			if t.ending {
@@ -1516,6 +1515,11 @@ func (t *turn) run(id, notice string) {
 				return
 			}
 			if len(t.heldCases()) > 0 {
+				if !wasLow {
+					// the call thought all its output away: the same call
+					// again, at low depth
+					continue
+				}
 				// no human reads a case wake's row: the case gets its last call
 				msgs = t.lastCall(msgs[0], fmt.Sprintf("a call was cut at its output limit of %d tokens before it wrote anything", limit))
 				continue
@@ -1533,7 +1537,7 @@ func (t *turn) run(id, notice string) {
 		if answer.Content != "" {
 			t.traced("you wrote: " + answer.Content)
 		}
-		proposed, held := false, len(t.held)
+		proposed := false
 		refused++
 		var results []factoryd.OperatorMessage
 		for i, call := range answer.ToolCalls {
@@ -1568,11 +1572,11 @@ func (t *turn) run(id, notice string) {
 			return
 		}
 		if t.ending {
-			if t.againAfter(len(answer.ToolCalls) > 0, len(t.held) > held) {
+			if t.againAfter(len(answer.ToolCalls) > 0) {
 				msgs = append(append(msgs, answer), results...)
 				continue
 			}
-			t.endLast("ended no case" + map[int]string{1: ", nor did the one call after it", 2: ", nor did the two calls after it"}[t.endCalls()])
+			t.endLast("ended no case" + t.endMoreText())
 			return
 		}
 		refusal := t.wakeText(answer)

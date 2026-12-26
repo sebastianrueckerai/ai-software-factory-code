@@ -154,16 +154,11 @@ type Recommendation struct {
 
 // factoryNames are the names of the factory's own machinery, which no face
 // shows: a card's id, the chat's and the check-in's names as deciders, an
-// activity's name, and an action's or a case kind's key. factoryd names a
-// service a card may deploy or watch, so it is no such name.
+// activity's name, and a case kind's key. factoryd names a service a card
+// may deploy or watch, so it is no such name.
 var factoryNames = func() *regexp.Regexp {
 	names := []string{kernel.ChatUser, kernel.CheckinDecider, stepnames.ActivityRunSession, stepnames.ActivityWaitChecks, stepnames.ActivityGateReproduction,
 		stepnames.ActivityGateCriteria, stepnames.ActivityModelReview, stepnames.ActivityGateAudit}
-	for _, a := range Actions {
-		if strings.Contains(a.Name, "_") {
-			names = append(names, a.Name)
-		}
-	}
 	for _, k := range CaseKinds() {
 		if strings.Contains(string(k), "_") {
 			names = append(names, string(k))
@@ -176,8 +171,16 @@ var factoryNames = func() *regexp.Regexp {
 }()
 
 // FactoryName is the first name of the factory's own machinery s shows,
-// "" for none.
-func FactoryName(s string) string { return factoryNames.FindString(s) }
+// "" for none. A name inside a path is none: a card's branch carries its
+// id, and a human who acts on the branch needs its name.
+func FactoryName(s string) string {
+	for _, m := range factoryNames.FindAllStringIndex(s, -1) {
+		if m[0] == 0 || s[m[0]-1] != '/' {
+			return s[m[0]:m[1]]
+		}
+	}
+	return ""
+}
 
 // notHuman are the words no text a human reads calls a human, each with
 // its article: a human is a human, or named. The word counts where a
