@@ -91,3 +91,74 @@ func TestAnOpenProofRunsFromTheTreeAtTheHead(t *testing.T) {
 		}
 	})
 }
+
+// openedOnMain is the gate's rig with group_open's test v2 merged on main,
+// where the plan stores v1, and the card's pull request opened off that
+// main with files.
+func openedOnMain(t *testing.T, files map[string]string) *gateRig {
+	t.Helper()
+	r := newGateRig(t, gateRigCriteria(g5BlindPlan().Criteria[1]), g5BlindRows()[1:2]...)
+	r.fj.Commit(repoFull, "main", "an earlier card", map[string]string{"acceptance/group_open_test.go": "package acceptance // group_open v2"})
+	r.head = r.fj.Commit(repoFull, "later", "the later card's work", files)
+	r.pr = r.fj.AddPull(repoFull, repoFull, "later", "main", r.fj.BotUser, "the later card").Number
+	r.card("integ", "in-review")
+	r.cluster.script(podRuns(proofLog(passCriterion(t, "group_open", "TestGroupOpen"))))
+	return r
+}
+
+// A change of an opened test is the pull request's that makes it: once a
+// card merged v2 of the test, a later card's gate and review compare with
+// v2, and only the card whose own gate opened the test with the stored v1.
+func TestAChangedOpenProofIsThePullRequestsThatChangesIt(t *testing.T) {
+	// the first 12 hex of the sha256 of each version of the file
+	const v1, v2, v3 = "ebb2d07f6dd8", "ce47b90eaa71", "c7d7c41950fd"
+	const test = "acceptance/group_open_test.go"
+	for _, tc := range []struct {
+		name     string
+		files    map[string]string
+		opener   bool
+		contents any
+		original string
+	}{
+		{"a later card that holds the merged change", map[string]string{"y.go": "package x\n"}, false, nil, ""},
+		{"a later card that changes it again", map[string]string{test: "package acceptance // group_open v3"}, false, v2 + ".." + v3, "package acceptance // group_open v2"},
+		{"the card whose gate opened it", map[string]string{"y.go": "package x\n"}, true, v1 + ".." + v2, "package acceptance // group_open v1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := openedOnMain(t, tc.files)
+			if tc.opener {
+				if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: r.task, Kind: kernel.EventProofOpened, Actor: kernel.FactoryDecider,
+					Via: kernel.ViaFactoryd, Detail: map[string]any{"criterion": "group_open", "path": test}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := r.gate(); err != nil {
+				t.Fatal(err)
+			}
+			if p := r.g5proofsOf(); len(p) != 1 || p[0]["met"] != true || p[0]["contents"] != tc.contents || (p[0]["changed"] == true) != (tc.contents != nil) {
+				t.Fatalf("the line's proofs = %v; want group_open met with contents %v", p, tc.contents)
+			}
+
+			r.gateway.answer(g1Approve)
+			if _, err := g1Review(r.rig, gateresults.GateResults{}); err != nil {
+				t.Fatal(err)
+			}
+			var in struct {
+				OpenedProofs []struct {
+					Changed  bool   `json:"changed"`
+					Original string `json:"original"`
+				} `json:"opened_proofs"`
+			}
+			asked := r.gateway.asked()
+			if len(asked) == 0 {
+				t.Fatal("the review asked no model")
+			}
+			if err := jsonUnmarshal(asked[0].user, &in); err != nil {
+				t.Fatalf("the review's input: %v: %s", err, asked[0].user)
+			}
+			if o := in.OpenedProofs; len(o) != 1 || o[0].Changed != (tc.contents != nil) || o[0].Original != tc.original {
+				t.Fatalf("the review's opened proofs = %+v, want original %q", o, tc.original)
+			}
+		})
+	}
+}

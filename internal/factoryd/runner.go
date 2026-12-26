@@ -191,6 +191,9 @@ type runnerBase struct {
 	// the planner's plan filing by its plan, an agent's escalate and its
 	// delegate by its card; a new session starts them anew
 	briefs brief.Tally
+	// WakePass starts the next run of the minute pass name at once
+	// (metrics.Passes.Wake); nil leaves it to its tick.
+	WakePass func(name string)
 	// Scrub scrubs every session record. NewRunner's knows no secret
 	// value; factoryd sets the one built from its boot secrets before the
 	// worker starts.

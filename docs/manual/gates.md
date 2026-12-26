@@ -173,7 +173,8 @@ activities, each with a timeline step and a comment on the pull request:
    judges no criterion, since `GateCriteria` settles the test, invariant
    and judgement criteria, and the approver the human ones below full
    auto (at full auto the gate settles those too). The first
-   call reads each opened proof's original code beside the diff, and a
+   call reads each opened proof beside the diff, with the plan's test
+   (`PlanTest`, below) where the pull request changed it, and a
    change that weakens what an opened proof checks, or removes it, is a
    finding, which the agent answers as any finding. The review is the one
    place that decides whether a finding of its last round still stands.
@@ -358,9 +359,16 @@ the card's findings-repeated cases). A plain
    beside the opened proof's code, with the review model's judgment of
    it in one sentence. An opened proof
    that runs red, or whose file is gone or not at its path in the head,
-   is a finding. One whose file at the head is not its stored code is
+   is a finding. One whose file at the head is not the plan's test is
    `changed` on the line, with both contents (`contents`: the first 12
-   hex of the sha256 of the stored code, then of the head's file). The
+   hex of the sha256 of the plan's test, then of the head's file). The
+   plan's test (`PlanTest`) is the stored code for the card whose gate
+   opened the proof, and for any later card the file at its pull request's
+   merge base, which an earlier card merged; the stored code while the
+   base holds none. So a change belongs to the pull request that makes it,
+   and a later one that leaves the merged file as it is raises nothing. A
+   run at main's head marks none changed. The review's input and the merge
+   card compare with the same test. The
    monitor's flag `opened_proof_changed` keys its case on them, not on
    the head: a settled flag stays settled across pushes that leave the
    file as it is, and comes again once the file changes.
@@ -1538,7 +1546,17 @@ finds a stage finished: once every criterion is met or waived on that
 card and every card is final, it starts the next stage (`nextStage`:
 the replan step of origin `stage` that names it, a `stage_started` row,
 and the plan card back to `queued`) or, with no stage ahead, closes the
-plan. A stage's turn runs the criteria step, which adds criteria,
+plan. It runs in the criteria pass, every minute and at once when a plan's
+card ends (`Passes.Wake`), and a gate it finds due starts the gate's pass
+at once. From the end of the stage's last card until the factory's next
+step the stage ends (`StageEnd`): `judging` while its gate is due or runs,
+`settled` once every criterion is met or waived. A replan a human or the
+project agent asks for, by any door, and `restart_plan` are refused in that
+time with the state and what the factory does next, since a revision filed
+then would put the next stage's cards in this one. factoryd's own replans
+pass, and so does any replan while a card of the plan is open or merged and
+not yet done with a criterion open, or once the gate left a criterion
+unmet. A stage's turn runs the criteria step, which adds criteria,
 replaces some under a new id or retires some, then the cards step, on
 the code as it is then; the criteria step's brief names the stage, its
 place, title and summary. The turn's draft copies the newest revision
@@ -2045,7 +2063,10 @@ settles. What follows:
   line for each proof that climbs, also on a done plan. The case skips
   rung 1 and goes to the project agent, whose statement carries each
   promise, an extra one with its number (`holdout <idx>`), its run at
-  main, the judgment, the recommendation and the end of the output. It may replan the plan, which a done plan takes for
+  main, the judgment, the recommendation and the end of the output. Its
+  offers say what each action does to the tests: `settle` ends the ask and
+  every test stays as it is, `return_test` sends tests back to the prover,
+  and `drop_promise` takes promises off the plan, each with its test. It may replan the plan, which a done plan takes for
   this flag alone, or drop a promise the cards cannot make pass. The
   human's face states "The plan's cards cannot make one of its tests
   pass.", counting the tests, and asks "Send the plan back to the

@@ -478,6 +478,7 @@ func main() {
 	jobs.Health = codehealth.NewStore(store.DB())
 	rollout := &factoryd.RolloutChecks{Alerts: store}
 	runner.Rollout = rollout
+	runner.WakePass = passes.Wake
 	jobs.Follow = &upkeep.FollowDeps{Moves: &inner, Cards: store, Rollout: rollout}
 	// BootSweep took every copy namespace: the tokens of those runs go now
 	begin.Do(func() { upstream.Sweep(ctx, true) })
@@ -521,7 +522,7 @@ func main() {
 			return nil
 		})
 	}
-	passes.Run(ctx, "criteria", time.Minute, 4*time.Minute, func(ctx context.Context) error {
+	passes.Run(ctx, factoryd.PassCriteria, time.Minute, 4*time.Minute, func(ctx context.Context) error {
 		runner.CriteriaPass(ctx)
 		return nil
 	})
@@ -529,7 +530,7 @@ func main() {
 		runner.DeltaPass(ctx)
 		return nil
 	})
-	passes.Run(ctx, "criteria_gate", time.Minute, factoryd.CriteriaGatePassBound, func(ctx context.Context) error {
+	passes.Run(ctx, factoryd.PassCriteriaGate, time.Minute, factoryd.CriteriaGatePassBound, func(ctx context.Context) error {
 		runner.CriteriaGatePass(ctx)
 		return nil
 	})
@@ -727,6 +728,7 @@ func main() {
 		Replan: func(ctx context.Context, taskID, by, comment string, offMain bool) (string, error) {
 			return runner.Replan(ctx, taskID, factoryd.ReplanAsk{By: by, Comment: comment, OffMain: offMain})
 		},
+		StageEnd:   runner.StageEnd,
 		Hold:       releases.Hold,
 		MainCommit: releases.MainCommit,
 		DeployNow:  releases.DeployNow,

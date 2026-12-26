@@ -138,3 +138,40 @@ func TestARunPastItsBoundIsCancelledLoggedAndFlaggedLate(t *testing.T) {
 		t.Fatalf("factory.pass.late after a quick run = %v, want heal 0", third.late)
 	}
 }
+
+// A wake runs its pass again long before its tick, one during a run right
+// after it, and a wake of a pass not started is none.
+func TestAWakeRunsAPassBeforeItsTick(t *testing.T) {
+	p := &metrics.Passes{}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	ran, goOn := make(chan int), make(chan struct{})
+	n := 0
+	p.Wake("criteria")
+	p.Run(ctx, "criteria", time.Hour, time.Minute, func(context.Context) error {
+		n++
+		ran <- n
+		<-goOn
+		return nil
+	})
+	if got := nextValue(t, ran); got != 1 {
+		t.Fatalf("run %d at the start, want 1", got)
+	}
+	p.Wake("criteria")
+	p.Wake("criteria")
+	goOn <- struct{}{}
+	if got := nextValue(t, ran); got != 2 {
+		t.Fatalf("run %d after the wakes in the first run, want 2", got)
+	}
+	goOn <- struct{}{}
+	select {
+	case got := <-ran:
+		t.Fatalf("run %d with no wake left and an hour to the tick", got)
+	case <-time.After(50 * time.Millisecond):
+	}
+	p.Wake("criteria")
+	if got := nextValue(t, ran); got != 3 {
+		t.Fatalf("run %d after a wake at rest, want 3", got)
+	}
+	goOn <- struct{}{}
+}

@@ -191,6 +191,10 @@ func (r *ladder) statementOf(c cases.Case, f cases.CaseFacts, digest string, ste
 			line("- %s: not offered: %s", a.Name, why)
 		case drawn:
 			line("- %s, with a draw of 1 session's worth and money %t: the cap is reached", a.Name, room.Money)
+		case a.Name == cases.ActSettle && f.Flag == "proof_cannot_pass":
+			line("- %s, which ends the ask and changes nothing: every test of the ask stays as it is, and none goes back to the prover", a.Name)
+		case a.Name == cases.ActDropPromise:
+			line("- %s, which takes the extra promises its `holdouts` lists off the plan for good, each with its test", a.Name)
 		case a.Name == cases.ActReturnTest:
 			line("- %s, which sends the tests of the extra promises its `holdouts` lists back to the prover with your note, once for each test: "+
 				"the prover writes it again and the review model judges it again", a.Name)

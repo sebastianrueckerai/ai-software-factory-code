@@ -1542,7 +1542,7 @@ type reviewFindingAnswer struct {
 type reviewProof struct {
 	Criterion string `json:"criterion"`
 	Path      string `json:"path"`
-	Original  string `json:"original,omitempty"` // the original's code when Changed
+	Original  string `json:"original,omitempty"` // the plan's test (PlanTest) when Changed
 	Changed   bool   `json:"changed"`            // the pull request's file at the path is not the original, or there is none
 }
 
@@ -2019,10 +2019,14 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		if err != nil {
 			return gateresults.Review{}, fmt.Errorf("read %s at the head: %w", pp.Path, err)
 		}
+		test, err := r.planTest(ctx, t, repo, st.MergeBase, pp)
+		if err != nil {
+			return gateresults.Review{}, err
+		}
 		// an unchanged proof is in the diff, or on the base, as it stands
-		rp := reviewProof{Criterion: cmp.Or(pp.Criterion, pp.ID), Path: pp.Path, Changed: !present || string(content) != pp.Code}
+		rp := reviewProof{Criterion: cmp.Or(pp.Criterion, pp.ID), Path: pp.Path, Changed: !present || string(content) != test}
 		if rp.Changed {
-			rp.Original = pp.Code
+			rp.Original = test
 		}
 		first.OpenedProofs = append(first.OpenedProofs, rp)
 	}

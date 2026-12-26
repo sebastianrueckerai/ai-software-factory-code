@@ -193,6 +193,7 @@ func (c *Console) fileFromCase(ctx context.Context, a actor, t kernel.Task, k ca
 // restartPlan ends the plan of card t as its Close does and files its
 // brief anew as a plan that continues it, with note the shape to take:
 // the old plan's text, which no writer corrects now, files as it stands.
+// It is refused while the plan's stage ends, as a replan is.
 func (c *Console) restartPlan(ctx context.Context, a actor, t kernel.Task, note string) (string, error) {
 	plan := t
 	if gateresults.InPlan(t) && t.Track != policy.TrackPlan {
@@ -200,6 +201,13 @@ func (c *Console) restartPlan(ctx context.Context, a actor, t kernel.Task, note 
 		if plan, err = c.cardIn(ctx, a, gateresults.GroupOf(t)); err != nil {
 			return "", err
 		}
+	}
+	end, err := c.cfg.StageEnd(ctx, plan)
+	if err != nil {
+		return "", err
+	}
+	if no := end.Refusal(); no != nil {
+		return "", refuse(http.StatusConflict, no.Error())
 	}
 	if err := c.planCloseCheck(ctx, a, plan, note); err != nil {
 		return "", err

@@ -237,6 +237,7 @@ func cardReads(cfg *console.Config, tasks console.Tasks) {
 	cfg.Act = func(context.Context, factoryd.ActInput) (factoryd.ActResult, error) {
 		return factoryd.ActResult{}, factoryd.ErrActRefused("this rig answers no case")
 	}
+	cfg.StageEnd = func(context.Context, kernel.Task) (factoryd.StageEnd, error) { return factoryd.StageEnd{}, nil }
 	cfg.PoolDrawn = func(context.Context, string, time.Time) (policy.Draw, error) { return policy.Draw{}, nil }
 	cfg.RoomFacts = func(context.Context, kernel.Task) (cases.CaseFacts, error) { return cases.CaseFacts{}, nil }
 	// the rigs keep no review or audit rows: every approval passes the gate

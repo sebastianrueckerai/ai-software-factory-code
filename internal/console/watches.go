@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 )
 
@@ -31,9 +32,20 @@ func (t *turn) watchNamed(in toolInput) (kernel.Task, string, error) {
 }
 
 // liveNamed is watchNamed for a card that has not ended: an ended card
-// moves no more, and its end took the thread's watches and timers of it.
+// moves no more, and its end took the thread's watches and timers of it. A
+// done plan that is not closed moves again with its next stage, its next
+// replan or its close, so it is live.
 func (t *turn) liveNamed(in toolInput) (kernel.Task, string, error) {
 	task, name, err := t.watchNamed(in)
+	if err == nil && task.Track == policy.TrackPlan && task.Status == "done" {
+		_, closed, err := t.c.cfg.Tasks.PlanClosed(t.r.Context(), task.ID)
+		if err != nil {
+			return task, "", refuse(http.StatusInternalServerError, "cannot read whether the plan is closed")
+		}
+		if !closed {
+			return task, name, nil
+		}
+	}
 	if err == nil && kernel.Final(task.Status) {
 		err = refuse(http.StatusConflict, fmt.Sprintf("Card #%d %s, so it moves no more and wakes no thread. Read it with `card`, or name a card that has not ended.",
 			task.IssueNumber, cardfaces.StatusMeaning(task.Status)))
