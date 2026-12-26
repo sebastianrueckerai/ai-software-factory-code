@@ -933,8 +933,10 @@ func (c *Console) planIn(ctx context.Context, a actor, id string) (kernel.Task, 
 	return t, err
 }
 
-// maxPlanAnswer bounds a human's answer to a plan's question, one line.
-const maxPlanAnswer = 1000
+// maxPlanAnswer bounds an answer to a plan's question. It holds the few
+// paragraphs the project agent writes with a confirmation: a writer that
+// cannot count its characters cannot cut to a tight bound.
+const maxPlanAnswer = 4000
 
 // maxCriterionReason bounds a human's reason beside a criterion's verdict.
 const maxCriterionReason = 2000

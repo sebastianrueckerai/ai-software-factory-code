@@ -274,7 +274,7 @@ func TestAHumanDropsAKeptExtraPromiseOnThePlansCard(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/holdout", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	var no *refusal
-	const bare = "Dropping a kept extra promise takes your reason in the note, 1 to 1000 characters."
+	const bare = "Dropping a kept extra promise takes your reason in the note, 1 to 4000 characters."
 	if err := r.c.doDecideHoldout(t.Context(), button(req), "t-p", 1, 1, "drop", " ", nil); !errors.As(err, &no) || no.status != http.StatusBadRequest || no.msg != bare {
 		t.Fatalf("a drop with no note = %v, want 400 %q", err, bare)
 	}
@@ -1027,17 +1027,22 @@ func TestAPlanConfirmationIsTheDecisionThatNamesNoQuestion(t *testing.T) {
 }
 
 // A plan answer past its length is refused with the length it has, so its
-// writer knows how far to cut: 1001 characters against the 1000 allowed.
+// writer knows how far to cut: 4001 characters against the 4000 allowed.
+// The 1383 characters of an agent's confirmation pass the length check.
 func TestAPlanAnswerPastItsLengthIsRefusedWithItsLength(t *testing.T) {
 	r, _ := newReadsRig(t)
 	_, s := r.loggedIn(t)
 	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/answer", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
-	_, err := r.c.doAnswerPlanQuestion(t.Context(), button(req), "t-p", 1, 1, "", strings.Repeat("a", 1001))
-	const want = "an answer of 1 to 1000 characters is required, and this one has 1001"
+	_, err := r.c.doAnswerPlanQuestion(t.Context(), button(req), "t-p", 1, 1, "", strings.Repeat("a", 4001))
+	const want = "an answer of 1 to 4000 characters is required, and this one has 4001"
 	var no *refusal
 	if !errors.As(err, &no) || no.status != http.StatusBadRequest || no.msg != want {
 		t.Fatalf("the long answer = %v, want 400 %q", err, want)
+	}
+	_, err = r.c.doAnswerPlanQuestion(t.Context(), button(req), "t-p", 1, 1, "", strings.Repeat("a", 1383))
+	if err != nil && strings.HasPrefix(err.Error(), "an answer of 1 to") {
+		t.Fatalf("an answer of 1383 characters is refused for its length: %v", err)
 	}
 }
 
