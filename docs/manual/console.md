@@ -537,7 +537,10 @@ resources page, a period that recurs and no instant.
   factory agent did not answer:" with why the turn ended and how its last
   call went ("ended no case", then ", nor did the one call after it" or
   ", nor did the two calls after it" and so on up to five calls");
-  no row asks a human of a wake to send a message. A case's wake on a
+  none of these rows asks for a message. While a turn holds no case, a
+  call cut before it wrote anything ends it on a row that says so, which
+  ends "Send a message to try again." unless a wake started the turn and
+  no human's message joined it. A case's wake on a
   plan's question or confirmation runs the profile `plan-question`: the
   reads of the plan, its card and the planner's sessions (`card`,
   `history`, `card_step`, `plan`, `session`, `session_steps`,
