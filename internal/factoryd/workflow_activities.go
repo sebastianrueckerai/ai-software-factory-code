@@ -1073,6 +1073,13 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 			} else if taken {
 				live = &l
 				s.id, s.parent, s.parentStop, s.parentOutcome, s.parentTrip, s.parentDeadEnd, s.findings = l.SessionID, in.ParentSessionID, in.ParentStop, in.ParentOutcome, in.ParentTrip, in.ParentDeadEnd, in.Findings
+				// the row holds the session's model: a climb in place moved
+				// the worker and the row, and the activity's input still
+				// names the start model, so the retry takes it from the row:
+				// no climb or cheap cap arms again
+				if alias := t.ModelAlias; alias != "" && alias != policy.AliasOf(s.model) {
+					s.model = policy.OnAlias(s.model, alias)
+				}
 				if s.startRef, s.landed, err = r.reattachStart(ctx, t, repo, l); err != nil {
 					return activityio.SessionResult{}, named("reattach start", err)
 				}
