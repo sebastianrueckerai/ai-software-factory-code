@@ -21,7 +21,7 @@ import (
 // stageWords words the pipeline's stages for the flow. Every name in
 // policy.StageNames must appear here.
 var stageWords = map[string]string{
-	policy.StageChecks:       "the check tool runs the repository's own checks on the card's head",
+	policy.StageChecks:       "the checks stage runs the repository's own checks on the card's head",
 	policy.StageScreening:    "the intake screen reads an outsider issue before any session runs",
 	policy.StageReproduction: "a session tries to reproduce the issue before code moves",
 	policy.StagePolicy:       "the policy step reads the change against the project's rules",

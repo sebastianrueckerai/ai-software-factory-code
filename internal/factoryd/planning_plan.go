@@ -1280,7 +1280,7 @@ func cardGuide(shape policy.PlanShape, pins map[string]policy.ImagePin) string {
 	if shape.Foundation || shape.Integration {
 		g += "factoryd adds the foundation and integration edges itself: list in depends_on only the dependencies among feature cards. "
 	}
-	return g + "Every card's agent and CI run bash check; do not ask a card to verify with a tool the check does not run."
+	return g + "The factory and CI run bash check; do not ask a card to verify with a tool the check does not run."
 }
 
 // imagesLine is the planner's line of the project's pinned images with
