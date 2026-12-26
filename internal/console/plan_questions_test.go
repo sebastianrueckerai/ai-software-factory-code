@@ -835,8 +835,9 @@ func TestAPlanQuestionsWakeAtItsTimeEndsTheCaseInItsLastCall(t *testing.T) {
 // 16831's turn of 2026-12-24 thought its last call's whole limit away at
 // big's own depth. Each call of the 10 minute turn asks (200 s - 19 s) ×
 // 36 = 6516 tokens, a third of it at the slowest rate, and the cuts name
-// that limit. When that call is cut too the case goes to a human at once,
-// with why.
+// that limit. A first cut call goes again at low depth, and when that call
+// is cut too the case gets its last call. When that call is cut too the case
+// goes to a human at once, with why.
 func TestAPlanQuestionsWakeCutAtItsOutputLimitHandsTheCaseUp(t *testing.T) {
 	r, g, conv, ids := planWakeRig(t, measuredQuestions()...)
 	var handed []string
@@ -844,18 +845,19 @@ func TestAPlanQuestionsWakeCutAtItsOutputLimitHandsTheCaseUp(t *testing.T) {
 		handed = append(handed, fmt.Sprintf("%d %s", id, found))
 		return id, nil
 	}
-	g.replies = [][]string{{call(1, "card", `{"task_id":"t-p"}`)}, {cutReply()}, {cutReply()}}
+	g.replies = [][]string{{call(1, "card", `{"task_id":"t-p"}`)}, {cutReply()}, {cutReply()}, {cutReply()}}
 	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
 		t.Fatalf("StartWake: %v", err)
 	}
 	calls := g.calls()
-	if len(calls) != 3 {
-		t.Fatalf("%d model calls, want 3", len(calls))
+	if len(calls) != 4 {
+		t.Fatalf("%d model calls, want 4", len(calls))
 	}
-	equal(t, "the last call's tools", toolNames(calls[2]), []string{"answer", "hand_up"})
-	equal(t, "the calls' thinking depth", []any{calls[0]["reasoning_effort"], calls[1]["reasoning_effort"], calls[2]["reasoning_effort"]}, []any{nil, nil, "low"})
-	equal(t, "the calls' output limits", []any{calls[0]["max_tokens"], calls[1]["max_tokens"], calls[2]["max_tokens"]}, []any{6516.0, 6516.0, 6516.0})
-	if content := lastCallContent(t, calls[2]); !strings.Contains(content, "\nThis turn ends here, as a call was cut at its output limit of 6516 tokens before it wrote anything: this is its last call.\n") {
+	equal(t, "the repeat's tools", toolNames(calls[2]), toolNames(calls[1]))
+	equal(t, "the last call's tools", toolNames(calls[3]), []string{"answer", "hand_up"})
+	equal(t, "the calls' thinking depth", []any{calls[0]["reasoning_effort"], calls[1]["reasoning_effort"], calls[2]["reasoning_effort"], calls[3]["reasoning_effort"]}, []any{nil, nil, "low", "low"})
+	equal(t, "the calls' output limits", []any{calls[0]["max_tokens"], calls[1]["max_tokens"], calls[2]["max_tokens"], calls[3]["max_tokens"]}, []any{6516.0, 6516.0, 6516.0, 6516.0})
+	if content := lastCallContent(t, calls[3]); !strings.Contains(content, "\nThis turn ends here, as a call was cut at its output limit of 6516 tokens before it wrote anything: this is its last call.\n") {
 		t.Fatalf("the last call reads %q; want why the turn ends", content)
 	}
 	const found = "The factory agent did not answer: a call was cut at its output limit of 6516 tokens before it wrote anything, and its last call was cut at its output limit of 6516 tokens."
@@ -867,6 +869,49 @@ func TestAPlanQuestionsWakeCutAtItsOutputLimitHandsTheCaseUp(t *testing.T) {
 	equal(t, "the turn's last row", rows[len(rows)-1].Content, fmt.Sprintf("Case %d went to a human. %s", ids[0], found))
 	if slices.ContainsFunc(rows, func(m messenger.ChatMessage) bool { return strings.Contains(m.Content, "send a message to try again") }) {
 		t.Fatal("a row asks a human to send a message, which no human of a wake reads")
+	}
+}
+
+// A case wake's first call cut with nothing written goes again with the
+// turn's full tool list at low depth, no last call in its request, and its
+// answer ends the case.
+func TestACaseWakesFirstCutCallGoesAgainAtLowDepth(t *testing.T) {
+	r, g, conv, ids := planWakeRig(t, measuredQuestions()...)
+	g.replies = [][]string{{cutReply()}, {call(1, "answer", measuredAnswers)}, {say("Answered revision 1.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	calls := g.calls()
+	if len(calls) != 3 {
+		t.Fatalf("%d model calls, want 3", len(calls))
+	}
+	equal(t, "the repeat's tools", toolNames(calls[1]), toolNames(calls[0]))
+	if slices.Equal(toolNames(calls[1]), []string{"answer", "hand_up"}) {
+		t.Fatal("the repeat offers the last call's two tools")
+	}
+	equal(t, "the calls' thinking depth", []any{calls[0]["reasoning_effort"], calls[1]["reasoning_effort"]}, []any{nil, "low"})
+	if b, _ := json.Marshal(calls[1]["messages"]); strings.Contains(string(b), "this is its last call") {
+		t.Fatalf("the repeat's messages carry a last call: %s", b)
+	}
+	if k, err := r.pg.CaseByID(t.Context(), ids[0]); err != nil || k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Rung != 2 {
+		t.Fatalf("case %d = %+v, %v; want it resolved by the agent at rung 2", ids[0], k, err)
+	}
+}
+
+// Two cut calls in a row send the turn to its last call after the second.
+func TestACaseWakesSecondCutCallGoesToItsLastCall(t *testing.T) {
+	r, g, conv, ids := planWakeRig(t, measuredQuestions()...)
+	g.replies = [][]string{{cutReply()}, {cutReply()}, {call(1, "answer", measuredAnswers)}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	calls := g.calls()
+	if len(calls) != 3 {
+		t.Fatalf("%d model calls, want 3", len(calls))
+	}
+	equal(t, "the last call's tools", toolNames(calls[2]), []string{"answer", "hand_up"})
+	if !strings.Contains(lastCallContent(t, calls[2]), "this is its last call") {
+		t.Fatal("the third call is not the last call")
 	}
 }
 

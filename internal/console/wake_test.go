@@ -832,11 +832,10 @@ func TestALastCallRunsTheToolsItsRequestCarries(t *testing.T) {
 	}
 }
 
-// A refusal in a last call leaves the agent one more last call, with the
+// A refusal in a last call leaves the agent another last call, with the
 // same two tools, that reads the refused call and its result: its answer
-// ends the case. A refusal in that call too hands the case up unjudged,
-// with no third call.
-func TestARefusedLastCallGetsOneMoreThatReadsTheRefusal(t *testing.T) {
+// ends the case, after one refusal or after two.
+func TestARefusedLastCallGetsAnotherThatReadsTheRefusal(t *testing.T) {
 	const refusal = "Refused: `approve_merge` is yours to take at full auto: end the case with `answer` and that action."
 	k, calls, handed, _ := lastCallWake(t, 1, handUpCall(1), answerCall(2))
 	if len(calls) != 3 || k.Status != cases.CaseResolved || len(handed) != 0 {
@@ -848,10 +847,23 @@ func TestARefusedLastCallGetsOneMoreThatReadsTheRefusal(t *testing.T) {
 		t.Fatalf("the repeat's messages = %v; want the last call's two, its hand_up and the refusal", msgs)
 	}
 	k, calls, handed, _ = lastCallWake(t, 2, handUpCall(1), handUpCall(2), answerCall(3))
+	if len(calls) != 4 || k.Status != cases.CaseResolved || len(handed) != 0 {
+		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 4 calls and the case resolved", len(calls), k, handed)
+	}
+}
+
+// A case that stays open through the first last call and refusedRounds
+// more goes to a human, the text naming the count.
+func TestALastCallsRepeatsAreBounded(t *testing.T) {
+	var replies []func(int64) string
+	for n := 1; n <= refusedRounds+1; n++ {
+		replies = append(replies, handUpCall(n))
+	}
+	k, calls, handed, _ := lastCallWake(t, refusedRounds+1, replies...)
 	want := fmt.Sprintf("%d true The factory agent did not answer: the turn ended in text with the case still open, and its last call ended no case, "+
-		"nor did the one call after it.", k.ID)
-	if len(calls) != 3 || k.OwnerRung != 3 || !slices.Equal(handed, []string{want}) {
-		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 3 calls and %q", len(calls), k, handed, want)
+		"nor did the five calls after it.", k.ID)
+	if len(calls) != refusedRounds+2 || k.OwnerRung != 3 || !slices.Equal(handed, []string{want}) {
+		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want %d calls and %q", len(calls), k, handed, refusedRounds+2, want)
 	}
 }
 
@@ -877,18 +889,16 @@ func TestAConfirmRunsOnlyTheArgumentsTheTurnHeld(t *testing.T) {
 
 // A refused hand_up's repeat and a held answer's repeat are two: the
 // answer held in the repeat after the refusal ends the case with confirm
-// in a third last call. A fourth never comes: a case that third call
-// leaves open goes to a human.
+// in a third last call, and one more refusal still leaves a call for the
+// answer.
 func TestAHeldAnswerAfterARefusalGetsItsOwnLastCall(t *testing.T) {
 	k, calls, handed, _ := lastCallWake(t, 1, handUpCall(1), closeCall(2, false), closeCall(3, true))
 	if len(calls) != 4 || k.Status != cases.CaseResolved || len(handed) != 0 {
 		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 4 calls and the case resolved", len(calls), k, handed)
 	}
 	k, calls, handed, _ = lastCallWake(t, 2, handUpCall(1), closeCall(2, false), handUpCall(3), answerCall(4))
-	want := fmt.Sprintf("%d true The factory agent did not answer: the turn ended in text with the case still open, and its last call ended no case, "+
-		"nor did the two calls after it.", k.ID)
-	if len(calls) != 4 || k.OwnerRung != 3 || !slices.Equal(handed, []string{want}) {
-		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 4 calls and %q", len(calls), k, handed, want)
+	if len(calls) != 5 || k.Status != cases.CaseResolved || len(handed) != 0 {
+		t.Fatalf("%d calls, the case %+v, the hand-ups %q; want 5 calls and the case resolved", len(calls), k, handed)
 	}
 }
 
