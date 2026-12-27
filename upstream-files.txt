@@ -28,7 +28,7 @@
 
 # Dockerfile.runner's downloads; the buildkit tarball also runs the
 # build VMs (internal/chain/chain_buildvm.go)
-buildkit v0.35.1 buildkit-v0.35.1.linux-amd64.tar.gz https://github.com/moby/buildkit/releases/download/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz b248c2b91698aafef11818fe8b681dc5e341581f7d5676709ff45ca1f29b0408 group buildkit
+buildkit v0.35.2 buildkit-v0.35.2.linux-amd64.tar.gz https://github.com/moby/buildkit/releases/download/v0.35.2/buildkit-v0.35.2.linux-amd64.tar.gz 4c4f173e211d644cc02b04f6af5701d570888edcc28509e2b2835fa1cff49b67 group buildkit
 crane v0.22.1 go-containerregistry_Linux_x86_64.tar.gz https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
 gosec v2.30.0 gosec_2.30.0_linux_amd64.tar.gz https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_linux_amd64.tar.gz 3fcce2c4e802ff4169217874602a7df355e9a37bcb6ffaa34b08f3d5f336cdfb
 cosign v3.1.6 cosign-linux-amd64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6

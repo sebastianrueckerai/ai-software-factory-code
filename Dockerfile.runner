@@ -1,5 +1,5 @@
 ARG FORGEJO_RUNNER_VERSION=13.3.0
-ARG BUILDKIT_VERSION=0.35.1
+ARG BUILDKIT_VERSION=0.35.2
 ARG NODE_VERSION=24.23.0
 ARG GOSEC_VERSION=2.30.0
 ARG CRANE_VERSION=0.22.1
@@ -55,7 +55,7 @@ ARG OSV_SCANNER_VERSION
 ARG SHELLCHECK_VERSION
 ARG HADOLINT_VERSION
 ARG SQUAWK_VERSION
-ADD --checksum=sha256:b248c2b91698aafef11818fe8b681dc5e341581f7d5676709ff45ca1f29b0408 https://git.aisoftwarefactory.world/api/packages/upstream/generic/buildkit/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz /buildkit.tar.gz
+ADD --checksum=sha256:4c4f173e211d644cc02b04f6af5701d570888edcc28509e2b2835fa1cff49b67 https://git.aisoftwarefactory.world/api/packages/upstream/generic/buildkit/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz /buildkit.tar.gz
 ADD --checksum=sha256:0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0 https://git.aisoftwarefactory.world/api/packages/upstream/generic/crane/v${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz /crane.tar.gz
 ADD --checksum=sha256:2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369 https://git.aisoftwarefactory.world/api/packages/upstream/generic/node/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz /node.tar.xz
 ADD --checksum=sha256:3fcce2c4e802ff4169217874602a7df355e9a37bcb6ffaa34b08f3d5f336cdfb https://git.aisoftwarefactory.world/api/packages/upstream/generic/gosec/v${GOSEC_VERSION}/gosec_${GOSEC_VERSION}_linux_amd64.tar.gz /gosec.tar.gz
