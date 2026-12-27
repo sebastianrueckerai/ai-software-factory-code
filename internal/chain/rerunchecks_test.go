@@ -2,6 +2,7 @@ package chain_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -100,5 +101,17 @@ func TestRerunChecksMakesAnEmptyCommitWithNoRedJobToRunAgain(t *testing.T) {
 	head := r.rerunChecks()
 	if head == r.head || r.fj.Branch(r.fj.BotUser+"/repo", "factory/"+r.task) != head || r.reruns(audit.ID) != 0 {
 		t.Fatalf("RerunChecks answered %s, re-runs %d; want a new head on the branch and no re-run", head, r.reruns(audit.ID))
+	}
+}
+
+// A re-run that ends green between the read of the statuses and the read of its
+// run is no red: the wait reads the head again.
+func TestAReRunThatEndedAfterTheStatusWasReadIsNoRed(t *testing.T) {
+	r := newGateRig(t, true)
+	r.status("failure", check, jobPath)
+	run := r.run(7, forgetest.Job{ID: 11, Name: "check", Status: "success", Attempt: 2, Logs: map[string]string{}})
+	r.after(1, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/actions/runs/%d/jobs", r.repo, run.ID), func() { r.status("success", check, jobPath) })
+	if res := r.waitChecks(); res.State != activityio.ChecksSuccess || r.reruns(11) != 0 {
+		t.Fatalf("result = %+v after %d more re-runs, want success and none", res, r.reruns(11))
 	}
 }

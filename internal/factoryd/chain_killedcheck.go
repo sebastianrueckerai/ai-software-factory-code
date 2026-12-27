@@ -87,7 +87,7 @@ const runnerDiedMarker = "the runner died: its log holds no closing line and no 
 // attempt only (the attempt is the once-marker, whoever re-ran it), and a
 // run the platform turned red runs its red jobs again (RerunPlatformRed);
 // unsettled answers true while a re-run is queued or running, or one was just
-// asked for, and while Forgejo or the database is away; a sibling job that
+// asked for, or ended green since the read of cs, and while Forgejo or the database is away; a sibling job that
 // merely runs holds nothing back. notes name, for the red verdict, each kill
 // and the re-run or the missing one, and a job that failed again at its re-run.
 // Anything Forgejo refuses to show leaves the check red as it stands.
@@ -134,6 +134,9 @@ func (r *chain) killedChecks(ctx context.Context, t kernel.Task, repo kernel.Rep
 			case j.Status == "failure":
 				red = append(red, j)
 			}
+		}
+		if !wait && len(forge.RedJobs(jobs)) == 0 && slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return j.Attempt > 1 }) {
+			wait = true // the re-run ended green after the read of the status
 		}
 		if wait {
 			unsettled = true
