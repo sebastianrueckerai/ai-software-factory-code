@@ -77,8 +77,8 @@ type SeveralAnswer struct {
 // fields and the review's record.
 type ReviewAnswer struct {
 	Summary           string              `json:"summary" max:"maxReviewSummary" desc:"what the change does and what you found"`
-	Findings          []string            `json:"findings" max:"maxReviewFindings" item:"maxReviewFinding" desc:"every concrete fault that you can show and hold against the merge, each naming the file: any finding sends the change back to its agent to fix, and a later review holds only what that fix breaks, so name them all now; empty when you would merge it as it is"`
-	FollowUps         []string            `json:"follow_ups,omitempty" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one point, naming the file, that does not hold the merge: the review comment lists it, and no agent works on it"`
+	Findings          []string            `json:"findings" max:"maxReviewFindings" item:"maxReviewFinding" desc:"The faults that hold the merge. Name the file in each. Any finding sends the change back to its agent. A later review can hold only what the fix breaks, so name every fault now. Leave it empty when you would merge the change as it is."`
+	FollowUps         []string            `json:"follow_ups,omitempty" max:"maxReviewFindings" item:"maxReviewFinding" desc:"The points that do not hold the merge. Name the file in each. The review comment lists them. When the input holds fix, the factory also files them as one card after the merge."`
 	StrictImprovement bool                `json:"strict_improvement" desc:"true only when the change fixes a real fault and is a strict improvement with no drawback (nothing anyone could rely on gets worse)"`
 	Claims            []gateresults.Claim `json:"claims,omitempty" desc:"one per finding that says a name is absent, undefined, never called or not implemented, or that a named Go test passes or fails at the base or the head; the factory searches the repository at the head and at main for a symbol, runs a test at its ref, and drops a finding the search or run contradicts; none for other findings"`
 	FixLines          []FixLine           `json:"fix_lines,omitempty" desc:"only when the input holds fix: one per finding, the line of fix that makes the fault"`
@@ -118,7 +118,7 @@ func (a ReviewAnswer) Faults(input any) []prompts.Fault {
 	var out []prompts.Fault
 	for i := range a.Findings {
 		if fix != nil && !slices.ContainsFunc(a.FixLines, func(l FixLine) bool { return l.Finding == i && fix.changes(l.Line) }) {
-			out = append(out, prompts.Fault{Line: fmt.Sprintf("findings[%d]: fix_lines quotes no line for it that fix adds or removes. If a line of fix makes the fault, copy that line into fix_lines. If the code was there at %s, move the finding to follow_ups", i, textutil.ShortSHA(fix.Since))})
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("findings[%d]: fix_lines holds no changed line of fix for this finding. If a line of fix makes the fault, copy that line into fix_lines. If the code was there at %s, move the finding to follow_ups", i, textutil.ShortSHA(fix.Since))})
 		}
 	}
 	ruled := map[string]bool{}

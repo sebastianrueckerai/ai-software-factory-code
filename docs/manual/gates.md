@@ -190,13 +190,21 @@ activities, each with a timeline step and a comment on the pull request:
    ladder refuses. A kept finding stands among the findings in its own
    words, so its id holds across rounds, and the answer's `findings` hold
    only new faults. Each call of a re-review also reads `fix`, the diff of
-   its files from the head the last review judged to this head
-   (`fixesSince`). A new finding quotes in `fix_lines` the line of that diff
-   that makes the fault. A finding that quotes none is refused with the ways
-   on: quote the line, or move the finding to the follow-ups, which hold
-   nothing. When the earlier head cannot be read there is no `fix`, and the
-   review judges the whole diff as a first one does. A head whose findings were answered since its review
-   is reviewed again, not answered from the earlier verdict. A finding the
+   the pull request's files, and of those it took back to the base, from
+   the head the last review judged to this head (`fixSince`). Every part
+   reads the whole of it, since a change in one part can break the code of
+   another. A new finding quotes in `fix_lines` the line of that diff that
+   makes the fault. A finding that quotes none is refused with the ways on:
+   quote the line, or move the finding to the follow-ups, which hold
+   nothing. The `model_review` step of such a round names the earlier head
+   as `since`. Once the card's pull request merged, `Finish` files one
+   direct card, label `bug`, with every follow-up of those rounds
+   (`fileLateFindings`), each once. A first round's follow-ups stay a list
+   on the pull request, and a project with no direct track gets no card.
+   When the earlier head cannot be read, or the change since is larger than
+   `review_diff_kib`, there is no `fix`, and the review judges the whole
+   diff as a first one does. An answer holds at most fifty findings. A head
+   whose findings were answered since its review is reviewed again, not answered from the earlier verdict. A finding the
    review keeps against a refutation whose evidence code read is
    disputed: the review and the refutation disagree, and the `model_review`
    step names it under `disputed`. The run asks a human about each such

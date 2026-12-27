@@ -20,8 +20,12 @@ import (
 type Review struct {
 	// Commit is the head the review judged, set by the model review: a
 	// retried review reuses an earlier verdict only of its own head.
-	Commit            string                  `json:"commit,omitempty"`
-	Verdict           string                  `json:"verdict"`
+	Commit  string `json:"commit,omitempty"`
+	Verdict string `json:"verdict"`
+	// Since is the head the review before judged when this one could hold
+	// only what changed after it (fixSince), "" for one that judged the
+	// whole diff (never an answer field)
+	Since             string                  `json:"since,omitempty"`
 	Summary           string                  `json:"summary"`
 	Findings          []string                `json:"findings"`
 	FollowUps         []string                `json:"follow_ups,omitempty"`
