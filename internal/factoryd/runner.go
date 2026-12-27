@@ -1025,7 +1025,7 @@ func gatewayRefused(h http.Header, body []byte) error {
 		return nil
 	}
 	until, _ := time.Parse(time.RFC3339, refused.Reset)
-	return fmt.Errorf("gateway %s: %w", d, &policy.Refusal{Decision: d, Reason: refused.Error.Message, Until: until})
+	return fmt.Errorf("gateway %s: %w", d, &policy.Refusal{Decision: d, Reason: refused.Error.Message, Until: until, Unsent: h.Get(gateway.HeaderUnsent) != ""})
 }
 
 // CheckinRequest is one call of the check-in's conversation: the system
@@ -1185,18 +1185,10 @@ func postDoor(ctx context.Context, client *http.Client, target, token, taskID, p
 		if err := gatewayRefused(res.Header, body); err != nil {
 			return nil, nil, err
 		}
-		return nil, nil, doorStatus{res.StatusCode, textutil.Truncate(string(bytes.TrimSpace(body)), 300)}
+		return nil, nil, fmt.Errorf("status %d: %s", res.StatusCode, textutil.Truncate(string(bytes.TrimSpace(body)), 300))
 	}
 	return body, res.Header, nil
 }
-
-// doorStatus is a gateway door's answer that is no 200 and names no decision.
-type doorStatus struct {
-	code int
-	body string
-}
-
-func (s doorStatus) Error() string { return fmt.Sprintf("status %d: %s", s.code, s.body) }
 
 // answerTimeout is a model call its timeout cut; it is a
 // context.DeadlineExceeded to the callers that read one.

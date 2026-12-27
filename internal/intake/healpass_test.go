@@ -365,6 +365,7 @@ func TestTheHealPassFindsTheCommentsOnQueuedAndRunningCards(t *testing.T) {
 		eventsSay(r, issue, arrived, writer, "use tabs", eventsAt(10, 0))
 		eventsDeliver(t, r, "issue_comment", eventsComment("created", issue, writer, arrived, "use tabs", false))
 		eventsSay(r, issue, lost, writer, "and no emoji", eventsAt(10, 5))
+		r.fj.Edit(func() { r.fj.Issue(codeRepo, issue).UpdatedAt = eventsAt(10, 5) })
 		want := []string{fmt.Sprintf("%s human_comment sebastian #0 c%d: use tabs", id, arrived), fmt.Sprintf("%s human_comment sebastian #0 c%d: and no emoji", id, lost)}
 		for pass := range 2 {
 			eventsHeal(r)
@@ -372,5 +373,36 @@ func TestTheHealPassFindsTheCommentsOnQueuedAndRunningCards(t *testing.T) {
 				t.Fatalf("%s, pass %d: signals %q, want %q", status, pass+1, got, want)
 			}
 		}
+	}
+}
+
+// Fifty quiet cards, each with a pull request, cost the pass the list of their
+// repository's pull requests beside what a pass without a card asks: the
+// second pass reads no card, and a new comment on one has that one read.
+func TestTheHealPassReadsNoQuietCardAgain(t *testing.T) {
+	r := newRig(t)
+	passes := func() int {
+		before := len(r.fj.Requests())
+		eventsHeal(r)
+		return len(r.fj.Requests()) - before
+	}
+	none := passes()
+	var issue int64
+	for i := range 50 {
+		id := fmt.Sprintf("q%d", i)
+		issue = eventsIssue(r)
+		eventsCard(t, r, kernel.Task{ID: id, Status: "running", IssueNumber: issue, PRNumber: eventsPull(t, r, "factory/"+id)})
+	}
+	passes()
+	// the fifty issues and fifty pull requests fill a page of 50 each, and the
+	// empty page after each ends its list
+	if got, want := passes(), none+1+2; got != want {
+		t.Fatalf("a pass over 50 quiet cards made %d calls, want %d: %d without a card, one more page of issues and two of pull requests", got, want, none)
+	}
+	eventsSay(r, issue, 990, writer, "one more thing", eventsAt(12, 0))
+	r.fj.Edit(func() { r.fj.Issue(codeRepo, issue).UpdatedAt = eventsAt(12, 0) })
+	passes()
+	if got, want := eventsSignals(r), []string{"q49 human_comment sebastian #0 c990: one more thing"}; !slices.Equal(got, want) {
+		t.Fatalf("signals %q, want %q", got, want)
 	}
 }

@@ -101,7 +101,7 @@ func (r *chain) killedChecks(ctx context.Context, t kernel.Task, repo kernel.Rep
 	seen := map[int64]bool{}
 	records := recordWait{by: time.Now().Add(ciRecordWait), waited: waited}
 	for _, s := range cs.Statuses {
-		n, ok := runNumberOf(s, repo)
+		n, ok := RunNumberOf(s, repo)
 		if !ok || seen[n] {
 			continue
 		}
@@ -272,9 +272,9 @@ func runnerOfJob(ctx context.Context, f *forge.Forgejo, token string, repo kerne
 	return runnerUUIDOfLog([]byte(first)), nil
 }
 
-// runNumberOf is the number of the actions run of repo that failing status
+// RunNumberOf is the number of the actions run of repo that failing status
 // s points at.
-func runNumberOf(s forge.CommitStatus, repo kernel.Repo) (int64, bool) {
+func RunNumberOf(s forge.CommitStatus, repo kernel.Repo) (int64, bool) {
 	prefix := "/" + repo.Owner + "/" + repo.Name + "/actions/runs/"
 	if s.State != "failure" && s.State != "error" || !strings.HasPrefix(s.TargetURL, prefix) {
 		return 0, false
@@ -340,7 +340,7 @@ func (r *chain) rerunRedChecks(ctx context.Context, t kernel.Task, repo kernel.R
 	}
 	seen := map[int64]bool{}
 	for _, s := range cs.Statuses {
-		n, ok := runNumberOf(s, repo)
+		n, ok := RunNumberOf(s, repo)
 		if !ok || seen[n] {
 			continue
 		}

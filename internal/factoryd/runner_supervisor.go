@@ -10,7 +10,6 @@ import (
 	"log"
 	"maps"
 	"net/http"
-	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -38,9 +37,9 @@ import (
 // answer cut at its limit thinks at low depth with the input alone, and
 // every call thinksLow names thinks low. A first call its timeout cuts
 // counts as a cut answer. The first call that
-// fails with neither a gateway refusal nor its timeout is made once more
+// fails with neither a refusal of the policy nor its timeout is made once more
 // on its rung, as a transport error or an upstream 5xx passes, and again and
-// again within the ctx's patience while the model is away (modelAway). Past
+// again within the ctx's patience while no try was sent (modelAway). Past
 // the rungs, or when a rung finds no time or its call fails, a text over its cap is
 // cut at it; otherwise a rung with no time is a context.DeadlineExceeded,
 // a failed call is the error, and any other fault is rung 4: a
@@ -92,9 +91,12 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 		}
 		c, dep, err := m.call(ctx, taskID, model, purpose, wait, p.Text(), user, limit, low, tool, more...)
 		var refusal *policy.Refusal
-		if err != nil && !retried && ctx.Err() == nil && (modelAway(err) || !errors.As(err, &refusal) && !errors.Is(err, context.DeadlineExceeded)) {
+		if err != nil && !retried && ctx.Err() == nil && (modelAway(err) || errors.As(err, &refusal) && strings.HasPrefix(refusal.Decision, "error_") || refusal == nil && !errors.Is(err, context.DeadlineExceeded)) {
 			retried = true
 			patience, _ := ctx.Value(patienceKey{}).(time.Duration)
+			if !modelAway(err) {
+				patience = 0 // it may have run, and each try is paid
+			}
 			failed := maps.Clone(step)
 			failed["outcome"] = "the call failed, asked once more: " + err.Error()
 			if patience > 0 {
@@ -169,20 +171,12 @@ type patienceKey struct{}
 // ModelPatience is the Patience of the running factory.
 const ModelPatience = 6 * time.Minute
 
-// modelAway says that err ended a call the gateway, LiteLLM or the database
-// did not serve: no answer, a passing status, or the gateway's own error, as
-// opposed to its refusal.
+// modelAway says that err ended a call that was never sent, so nothing ran
+// and nothing was booked: no connection to the gateway, or the gateway's word
+// that LiteLLM or the database was away.
 func modelAway(err error) bool {
 	var refusal *policy.Refusal
-	if errors.As(err, &refusal) {
-		return strings.HasPrefix(refusal.Decision, "error_")
-	}
-	var status doorStatus
-	if errors.As(err, &status) {
-		return status.code >= 500 || status.code == http.StatusTooManyRequests
-	}
-	var sent *url.Error
-	return errors.As(err, &sent) && !errors.Is(err, context.DeadlineExceeded)
+	return retry.Unsent(err) || errors.As(err, &refusal) && refusal.Unsent
 }
 
 // fieldTries bounds the field repair's calls on one text.

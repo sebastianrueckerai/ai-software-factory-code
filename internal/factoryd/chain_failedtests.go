@@ -41,7 +41,7 @@ func (r *chain) failedTests(ctx context.Context, t kernel.Task, repo kernel.Repo
 	token := r.forgejo.Access(p).Actions
 	seen := map[int64]bool{}
 	for _, s := range cs.Statuses {
-		n, ok := runNumberOf(s, repo)
+		n, ok := RunNumberOf(s, repo)
 		if !ok || seen[n] {
 			continue
 		}

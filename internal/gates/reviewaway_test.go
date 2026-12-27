@@ -20,18 +20,22 @@ type door func(*http.Request) (*http.Response, error)
 
 func (d door) RoundTrip(r *http.Request) (*http.Response, error) { return d(r) }
 
-func answered(status int, decision, body string) *http.Response {
+func answered(status int, decision, body string, unsent bool) *http.Response {
 	h := http.Header{}
+	if unsent {
+		h.Set(gateway.HeaderUnsent, "1")
+	}
 	if decision != "" {
 		h.Set(gateway.HeaderDecision, decision)
 	}
 	return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(strings.NewReader(body))}
 }
 
-// A review's call whose model is away, however the gateway says so, is asked
+// A review's call that was never sent, by the gateway's word or by none, is asked
 // again after 0, 10, 30, 70, 130, 190, 250 and 310 s, and 5 minutes later its
 // answer is the call's. A model away for good ends the call at 6 minutes, 9
-// tries after the first. A refusal is no gap: it ends the call at once.
+// tries after the first. A call that may have run is paid, so it goes once
+// more alone, and so does one LiteLLM answered. A refusal ends the call.
 func TestAReviewCallWaitsForAModelThatIsAway(t *testing.T) {
 	const met = `{"choices":[{"message":{"tool_calls":[{"type":"function","function":{"name":"answer","arguments":"{\"verdict\":\"met\",\"reason\":\"calm\"}"}}]}}]}`
 	const down = `{"error":{"message":"down"}}`
@@ -46,10 +50,12 @@ func TestAReviewCallWaitsForAModelThatIsAway(t *testing.T) {
 		err   string
 	}{
 		"no gateway":              {refused, 5 * time.Minute, 9, 310 * time.Second, ""},
-		"no LiteLLM":              {func() (*http.Response, error) { return answered(502, "error_upstream", down), nil }, 5 * time.Minute, 9, 310 * time.Second, ""},
-		"no provider":             {func() (*http.Response, error) { return answered(503, "", down), nil }, 5 * time.Minute, 9, 310 * time.Second, ""},
+		"no LiteLLM":              {func() (*http.Response, error) { return answered(502, "error_upstream", down, true), nil }, 5 * time.Minute, 9, 310 * time.Second, ""},
+		"sent and cut":            {func() (*http.Response, error) { return answered(502, "error_upstream", down, false), nil }, time.Hour, 2, 0, "error_upstream"},
+		"no price in the table":   {func() (*http.Response, error) { return answered(503, "error_price", down, false), nil }, time.Hour, 2, 0, "error_price"},
+		"the provider's 503":      {func() (*http.Response, error) { return answered(503, "", down, false), nil }, time.Hour, 2, 0, "status 503"},
 		"no gateway for good":     {refused, time.Hour, 10, 6 * time.Minute, "connection refused"},
-		"a refusal of the policy": {func() (*http.Response, error) { return answered(403, policy.RefusedPremiumCap, down), nil }, time.Hour, 1, 0, policy.RefusedPremiumCap},
+		"a refusal of the policy": {func() (*http.Response, error) { return answered(403, policy.RefusedPremiumCap, down, false), nil }, time.Hour, 1, 0, policy.RefusedPremiumCap},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, nil)
@@ -69,7 +75,7 @@ func TestAReviewCallWaitsForAModelThatIsAway(t *testing.T) {
 					if calls++; time.Since(began) < tc.back {
 						return tc.away()
 					}
-					return answered(200, "", met), nil
+					return answered(200, "", met, false), nil
 				})}
 				res, err := runner.CallAll(t.Context(), r.task, policy.Big, time.Minute, time.Time{}, []factoryd.ReviewCall{call})
 				if err != nil {

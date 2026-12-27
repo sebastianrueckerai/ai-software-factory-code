@@ -310,12 +310,12 @@ func (f *Forgejo) doLimit(ctx context.Context, method, path string, payload []by
 	}
 	res, err := client.Do(req) // #nosec G704 -- the request built above; see the note there
 	if err != nil {
-		return nil, fmt.Errorf("forgejo %s %s: %w", method, path, err)
+		return nil, awayError{fmt.Errorf("forgejo %s %s: %w", method, path, err)}
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
 	if err != nil {
-		return nil, fmt.Errorf("forgejo %s %s: %w", method, path, err)
+		return nil, awayError{fmt.Errorf("forgejo %s %s: %w", method, path, err)}
 	}
 	var tooLong error
 	if len(body) > limit {
@@ -347,7 +347,11 @@ func (f *Forgejo) doLimit(ctx context.Context, method, path string, payload []by
 				return nil, fmt.Errorf("forgejo %s %s: %w: status %d: %s", method, path, refused, res.StatusCode, quoted)
 			}
 		}
-		return nil, fmt.Errorf("forgejo %s %s: status %d: %s", method, path, res.StatusCode, quoted)
+		err := fmt.Errorf("forgejo %s %s: status %d: %s", method, path, res.StatusCode, quoted)
+		if res.StatusCode != http.StatusConflict {
+			err = awayError{err}
+		}
+		return nil, err
 	}
 	return body, tooLong
 }
@@ -2143,6 +2147,11 @@ func (f *Forgejo) LabelAdder(ctx context.Context, owner, repo string, number int
 // OpenIssues lists owner/repo's open issues, not pull requests.
 func (f *Forgejo) OpenIssues(ctx context.Context, owner, repo string) ([]WebhookIssue, error) {
 	return GetPages[WebhookIssue](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/issues?state=open&type=issues&", owner, repo))
+}
+
+// OpenPulls lists owner/repo's open pull requests as issues.
+func (f *Forgejo) OpenPulls(ctx context.Context, owner, repo string) ([]WebhookIssue, error) {
+	return GetPages[WebhookIssue](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/issues?state=open&type=pulls&", owner, repo))
 }
 
 // SearchPages bounds SearchOpenIssues: the exact-title issues are the

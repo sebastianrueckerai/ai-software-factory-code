@@ -212,7 +212,7 @@ func newFollowRig(t *testing.T, files map[string]string, edit ...func(parts []po
 	fj.AddToken("gate-tok", factoryd.GateUser)
 	fj.AddUser("ci-registrar", "ci-pw")
 	fj.AddToken("actions-tok", "ci-registrar")
-	fj.Grant(followRepo, "ci-registrar", "read")
+	fj.Grant(followRepo, "ci-registrar", "write")
 	fj.Grant(followRepo, factoryd.GateUser, "write")
 	repo := fj.Repo(followRepo)
 	repo.Labels = append(repo.Labels, forgetest.Label{ID: 1, Name: "routine"})
@@ -257,7 +257,7 @@ func newFollowRig(t *testing.T, files map[string]string, edit ...func(parts []po
 			defer r.mu.Unlock()
 			return r.busy(), nil
 		},
-		Chain: &chain.ChainPoller{Forgejo: r.f, Projects: pg, Policy: runner.Policy},
+		Chain: &chain.ChainPoller{Forgejo: r.f, Store: pg, Projects: pg, Policy: runner.Policy},
 		Rollout: &factoryd.RolloutChecks{Alerts: r.alerts, Probe: func(context.Context) []string {
 			r.mu.Lock()
 			defer r.mu.Unlock()

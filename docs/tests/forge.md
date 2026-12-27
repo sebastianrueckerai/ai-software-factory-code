@@ -20,7 +20,7 @@ or no end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 | RepoWriters, Access | only code writers steer a card; a seed project reads only the secrets it names | 4 | writers_test.go |
 | EnsureFork | the bot's fork is private with Actions off, made once; any other repository of the name is refused | 4 | forks_test.go |
 | MergePullRequestAsBot | a merge lands the head it was given with the attribution trailers; a moved head, a closed or conflicting pull request is a refusal; a token merge needs an approval of that head | 1 | merges_test.go |
-| LandPullRequest | nothing merges on the vet's reason, on a failed check or while a check is pending; the reads and the merge wait through a Forgejo that is away 5 minutes, with one merge | 1 | land_test.go |
+| LandPullRequest | nothing merges on the vet's reason, on a failed check or while a check is pending; the reads and the merge wait through a Forgejo that is away 5 minutes, with one merge, and a merge whose answer was lost is found | 1 | land_test.go |
 | CombinedStatus | the status is the worst of the latest per context | 1 | statuses_test.go |
 | SaveProjectBranchProtection | the protection saved is the protection read back, and an edit sends absent lists empty | 4 | projectrepos_test.go |
 | FindOpenPullRequestForBranch | a stranger's fork with the branch's name is not the factory's pull request | 4 | pulls_test.go |

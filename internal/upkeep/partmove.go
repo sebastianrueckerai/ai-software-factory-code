@@ -51,7 +51,8 @@ type PartDeps struct {
 // The ConfigMaps of a part's move. The factory writes partMoveMap in its own
 // namespace: id, the card, part, phase and deadline. The CronJob part-guard,
 // which alone has rights on the platform, answers in its map state: id,
-// phase, why, and the deadline of the ask it answers. The job node-update writes its own map state: done_<part>
+// phase, why, and the deadline of the ask it answers, and in touched the id of
+// the move whose part it began to put back, past any later ask. The job node-update writes its own map state: done_<part>
 // and failed_<part>, the version every node runs and the one that failed.
 const (
 	partMoveMap         = "part-move"
@@ -374,7 +375,7 @@ func (r *Jobs) PartLand(ctx context.Context, taskID string) (taskflow.PartLanded
 		return taskflow.PartLanded{}, err
 	}
 	if pr.Merged {
-		return taskflow.PartLanded{Commit: pr.MergeCommit, At: pr.MergedAt, Settles: pr.MergedAt}, nil
+		return taskflow.PartLanded{Commit: pr.MergeCommit, At: pr.MergedAt, Settles: pr.MergedAt}, r.mergedStep(ctx, m, pr)
 	}
 	head := m.filed.Head
 	if pr.HeadSHA != head {
@@ -413,8 +414,22 @@ func (r *Jobs) PartLand(ctx context.Context, taskID string) (taskflow.PartLanded
 			log.Printf("part %s: the deadline of the verdict: %v", m.part.Name, err)
 		}
 	}
-	r.partStep(ctx, m, kernel.PartMerged+textutil.ShortSHA(pr.MergeCommit)+".")
+	if err := r.mergedStep(ctx, m, pr); err != nil {
+		log.Printf("part %s: the step of the merge: %v", m.part.Name, err)
+	}
 	return taskflow.PartLanded{Commit: pr.MergeCommit, At: at, Settles: at, Down: down}, nil
+}
+
+// mergedStep records the merge of m's pull request pr on its card, once: the
+// window of the move opens with it (ClusterMoved).
+func (r *Jobs) mergedStep(ctx context.Context, m partRun, pr forge.PullRequestRef) error {
+	step := kernel.PartMerged + textutil.ShortSHA(pr.MergeCommit) + "."
+	steps, err := r.Store.TaskEventsOfKind(ctx, m.ID, kernel.EventPartStep, 50)
+	if err != nil || slices.ContainsFunc(steps, func(e kernel.Event) bool { return e.Detail["step"] == step }) {
+		return err
+	}
+	r.partStep(ctx, m, step)
+	return nil
 }
 
 // sameTree reports whether commits a and b of the bot's fork of repo hold the
@@ -492,6 +507,9 @@ func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.Par
 	if len(marks) > 0 || phase == phaseRestore || phase == phaseReverted {
 		return fault("the factory took this move back already, and a restore started its run again", nil)
 	}
+	if phase == phaseEnded { // an earlier attempt judged the move and broke off
+		return fault(r.restoreBegan(ctx, m))
+	}
 	if why, err := r.judgePart(ctx, m, landed); err != nil || why != "" {
 		return fault(why, err)
 	}
@@ -511,7 +529,24 @@ func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.Par
 	if !time.Now().Before(landed.At.Add(partVerdict)) {
 		return fault(fmt.Sprintf("the test took longer than %d hours, so %s restores the backup", int(partVerdict.Hours()), guardNamespace), nil)
 	}
-	return fault("", r.setPhase(ctx, m, phaseEnded, time.Now()))
+	if err := r.setPhase(ctx, m, phaseEnded, time.Now()); err != nil {
+		return fault("", err)
+	}
+	return fault(r.restoreBegan(ctx, m))
+}
+
+// restoreBegan is why m's move, judged good, goes back all the same: the
+// guard's deadline ran out before the ask ended was written, and the guard is
+// past the point where it reads the ask. "" says that no restore comes.
+func (r *Jobs) restoreBegan(ctx context.Context, m partRun) (string, error) {
+	state, err := r.Parts.Kube.ConfigMapData(ctx, guardNamespace, stateMap)
+	if err != nil {
+		return "", fmt.Errorf("the state of %s: %w", guardNamespace, err)
+	}
+	if state["touched"] != m.ID {
+		return "", nil
+	}
+	return guardNamespace + " began to restore the backup before the factory had judged the move, so the old version comes back", nil
 }
 
 // phaseOf is the phase of m's move that the guard reads now, "" when it
@@ -718,8 +753,9 @@ func (r *Jobs) followCommits(ctx context.Context, repo kernel.Repo, commit strin
 // followChain waits for the project's chain to be green on the merge commit
 // or on a later commit of main that contains it, by the rule the chain poller
 // holds a head to (ChainPoller.CommitVerdict: the CI runs of the push and the
-// contexts chain.requires). It answers why not: a red commit at once, with
-// the run's name and link or the context and its text, and a chain that is
+// contexts chain.requires). It answers why not: a red commit, with the run's
+// name and link or the context and its text, at once unless its red CI runs
+// have a re-run to come, and a chain that is
 // not green RolloutCap after the merge.
 func (r *Jobs) followChain(ctx context.Context, repo kernel.Repo, landed taskflow.PartLanded) (string, error) {
 	until := landed.At.Add(alerts.RolloutCap)

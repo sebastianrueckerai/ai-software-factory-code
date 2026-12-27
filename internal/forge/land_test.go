@@ -3,6 +3,7 @@ package forge_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -188,3 +189,45 @@ func TestTheGraceForAFirstStatusStartsAgainAfterARestart(t *testing.T) {
 		}
 	})
 }
+
+// The answer of the merge is lost at 15 s while Forgejo merges on until 40 s,
+// and it refuses the second merge at 16 s. The pull request reads as open at
+// 16, 21 and 31 s and as merged at 46 s, so no human is asked.
+func TestLandFindsAMergeWhoseAnswerWasLost(t *testing.T) {
+	t.Parallel()
+	f, c, head, n := landRig(t, nil)
+	f.AddStatus("sf/r", head, "ci/build", "success")
+	synctest.Test(t, func(t *testing.T) {
+		began, merges := time.Now(), 0
+		c.HTTP = &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+			if !strings.HasSuffix(req.URL.Path, "/merge") {
+				return http.DefaultTransport.RoundTrip(req)
+			}
+			if merges++; merges > 1 {
+				return &http.Response{StatusCode: http.StatusMethodNotAllowed, Body: io.NopCloser(strings.NewReader(`{"message":"the merge runs"}`))}, nil
+			}
+			late := req.Clone(context.WithoutCancel(req.Context()))
+			late.Body, _ = req.GetBody()
+			go func() {
+				time.Sleep(40 * time.Second)
+				if res, err := http.DefaultTransport.RoundTrip(late); err != nil {
+					t.Error(err)
+				} else {
+					res.Body.Close()
+				}
+			}()
+			time.Sleep(15 * time.Second)
+			return nil, context.DeadlineExceeded
+		})}
+		if why := c.LandPullRequest(t.Context(), sfr, n, landAttr, "s", nil); why != "" {
+			t.Fatalf("why = %q, want the merge found", why)
+		}
+		if took := time.Since(began); took != 46*time.Second || merges != 2 {
+			t.Errorf("landed after %s and %d merge calls, want 46 s and 2", took, merges)
+		}
+	})
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

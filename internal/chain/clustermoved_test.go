@@ -39,6 +39,15 @@ func moved(t *testing.T, s *factoryd.PGStore, source string, merged, ended time.
 	exec(`UPDATE events SET at = $1 WHERE task_id = $2`, time.Now().Add(-merged), k.ID)
 }
 
+// asked opens a case on card id ago.
+func asked(t *testing.T, s *factoryd.PGStore, id string, ago time.Duration) {
+	t.Helper()
+	if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO cases (task_id, kind, state_key, status, problem, opened_at) VALUES ($1, 'roll_revert', 'k', 'at_human', 'p', $2)`,
+		id, time.Now().Add(-ago)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // ranRed is a job that failed on its own words between 10 and 5 minutes ago.
 func ranRed(id int64) forgetest.Job {
 	j := red(id, "check", "failure", testRed)
@@ -61,7 +70,15 @@ func TestACheckThatFailedWhileTheClusterMovedRunsAgainOnce(t *testing.T) {
 		"a part judged before it":     {func(t *testing.T, s *factoryd.PGStore) { moved(t, s, kernel.SourcePart, 30*m, 11*m) }, false},
 		"a roll that merged after it": {func(t *testing.T, s *factoryd.PGStore) { moved(t, s, kernel.SourceRoll, 4*m, 0) }, false},
 		"another card's merge":        {func(t *testing.T, s *factoryd.PGStore) { moved(t, s, kernel.SourceBump, 20*m, 0) }, false},
-		"nothing":                     {func(*testing.T, *factoryd.PGStore) {}, false},
+		"a roll that asks a human since 11": {func(t *testing.T, s *factoryd.PGStore) {
+			moved(t, s, kernel.SourceRoll, 30*m, 0)
+			asked(t, s, "t-move", 11*m)
+		}, false},
+		"a roll that asked before its merge": {func(t *testing.T, s *factoryd.PGStore) {
+			moved(t, s, kernel.SourceRoll, 30*m, 0)
+			asked(t, s, "t-move", 40*m)
+		}, true},
+		"nothing": {func(*testing.T, *factoryd.PGStore) {}, false},
 		"a pause": {func(t *testing.T, s *factoryd.PGStore) {
 			file(t, s, kernel.Task{ID: "t-pause", Kind: "agent", Track: "direct", Status: "in-review", Source: kernel.SourcePart, Repository: codeRepo, IssueNumber: 901})
 			if _, err := s.StartPause(t.Context(), "t-pause", "postgres", time.Now().Add(-6*m)); err != nil {
@@ -128,5 +145,18 @@ func TestTheChecksWaitReadsAgainWhileForgejoIsAway(t *testing.T) {
 	r.fj.FailTimes("GET /api/v1/repos/"+r.repo+"/actions/runs", 3, http.StatusServiceUnavailable, down)
 	if res := r.waitChecks(); res.State != activityio.ChecksSuccess || r.reruns(11) != 1 {
 		t.Fatalf("result = %+v after %d re-runs, want success after one", res, r.reruns(11))
+	}
+}
+
+// A red run beside one that still runs on the same head is no platform's
+// business: the repair files at once.
+func TestARedHeadWithARunStillRunningFilesItsCard(t *testing.T) {
+	r := newVerdictRig(t, demoProject())
+	sha := r.push(verdictDemo)
+	r.run(verdictDemo, sha, "failure", ranRed(0))
+	r.run(verdictDemo, sha, "running", forgetest.Job{Name: "slow", Status: "running", Attempt: 1})
+	r.tick()
+	if cards := r.repairCards(verdictDemo); len(cards) != 1 || len(r.reruns()) != 0 {
+		t.Fatalf("repair cards %+v, reruns %q; want one card and no re-run", cards, r.reruns())
 	}
 }

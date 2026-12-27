@@ -281,3 +281,57 @@ func TestTheCommitThatRanTheChecksAgainMerges(t *testing.T) {
 	r.fj.Commit(followFork, sessionfacts.TaskBranch(c), "Run the checks again", nil)
 	r.land(c)
 }
+
+// The guard's deadline ran out as the factory judged the move as good. A guard
+// that touched this move's part is past any ask: the move fails, the pause
+// stands, and the return asks for the restore and waits for it. One that
+// touched nothing, or another move's part, leaves the move and lifts the
+// pause with the card's end. An attempt taken up after the ask ended reads the
+// same answer.
+func TestAMoveJudgedGoodGoesBackOnceTheGuardBeganToRestore(t *testing.T) {
+	for name, touched := range map[string]string{"this move": "", "nothing": "none", "another move": "t-other"} {
+		t.Run(name, func(t *testing.T) {
+			r, id, landed := partLanded(t, followFluxGreen, provenData)
+			if _, err := r.pg.StartPause(context.Background(), id, "litellm", time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			paused := func() bool {
+				p, err := r.pg.Pause(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p.CardID == id
+			}
+			state := map[string]string{"touched": touched}
+			switch name {
+			case "this move":
+				state["touched"] = id
+			case "nothing":
+				state["touched"] = ""
+			}
+			r.maps.put("part-guard/state", state)
+			r.maps.writes = nil
+			first, again := r.fault(id, landed), r.fault(id, landed)
+			if !slices.Equal(r.maps.writes, []string{"ended"}) || first != again {
+				t.Fatalf("phases %v, faults %+v and %+v; want one end and one answer", r.maps.writes, first, again)
+			}
+			if name != "this move" {
+				if first.Why != "" {
+					t.Fatalf("the move fails: %s", first.Why)
+				}
+				r.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, id)
+				if paused() {
+					t.Fatal("the pause stands after the end")
+				}
+				return
+			}
+			if !strings.Contains(first.Why, "began to restore the backup") || first.Again || !paused() {
+				t.Fatalf("fault %+v, paused %v; want the move's own failure under the pause", first, paused())
+			}
+			r.maps.answer = guard(map[string]string{"restore": "restored"})
+			if got := r.back(id, landed, first.Why); got.Said != "The factory put 1.102.4 back" || !r.pull(got.PR).Merged || !slices.Equal(r.maps.writes, []string{"ended", "restore", "reverted"}) {
+				t.Fatalf("returned = %+v with phases %v, want the restore and the revert", got, r.maps.writes)
+			}
+		})
+	}
+}

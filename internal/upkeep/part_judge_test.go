@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -211,5 +213,59 @@ func TestANodesMoveWaitsForItsJob(t *testing.T) {
 	}
 	if cards, err := r.pg.ProjectTasks(context.Background(), canaryRepo); err != nil || len(cards) != 0 {
 		t.Fatalf("canary cards %v, %v, want none beside the job's own", cards, err)
+	}
+}
+
+// The infra repository's check runs on the merge while the part restarts, and
+// fails. The judgment waits for its re-run: green, the move stands; red again,
+// it fails with the run's name.
+func TestTheJudgmentWaitsForTheReRunOfARedCheck(t *testing.T) {
+	for name, tc := range map[string]struct{ again, want string }{
+		"green at its re-run": {"success", ""},
+		"red at its re-run":   {"failure", "the chain is red on the merge commit "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, id, landed := partLanded(t, followFluxGreen)
+			ran := time.Now()
+			run := r.fj.AddRun(followRepo, forgetest.Run{CommitSHA: landed.Commit, PrettyRef: "main", Event: "push", Status: "failure"},
+				forgetest.Job{Name: "config-check", Status: "failure", Attempt: 1, Started: ran, Stopped: ran.Add(time.Minute), Logs: map[string]string{"1": "connection refused\n"}})
+			reruns := 0
+			r.fj.After("POST /api/v1/repos/"+followRepo+"/actions/jobs/{id}/rerun", func(*http.Request, int) {
+				reruns++
+				r.fj.Edit(func() { run.Status, run.Jobs[0].Status = tc.again, tc.again })
+			})
+			got := r.judge(id, landed)
+			if !strings.HasPrefix(got, tc.want) || tc.want == "" && got != "" || reruns != 1 {
+				t.Fatalf("the judgment = %q after %d re-runs, want %q after one", got, reruns, tc.want)
+			}
+		})
+	}
+}
+
+// A required context fails the judgment at once, whatever CI has to re-run.
+func TestTheJudgmentWaitsForNoReRunBesideARedContext(t *testing.T) {
+	r, id, landed := partLanded(t, followFluxRed)
+	ran := time.Now()
+	r.fj.AddRun(followRepo, forgetest.Run{CommitSHA: landed.Commit, PrettyRef: "main", Event: "push", Status: "failure"},
+		forgetest.Job{Name: "config-check", Status: "failure", Attempt: 1, Started: ran, Stopped: ran.Add(time.Minute)})
+	if got := r.judge(id, landed); !strings.Contains(got, "required context flux/flux-system: failure") {
+		t.Fatalf("the judgment = %q, want the red context", got)
+	}
+}
+
+// A merge step that broke off after the merge writes the merge on the card at
+// its next attempt, and once: the window in which a red check runs again opens
+// with it.
+func TestALandingTakenUpAgainRecordsItsMergeOnce(t *testing.T) {
+	r := newFollowRig(t, followBehind())
+	c, _ := r.open("litellm")
+	landed := r.land(c)
+	want := []string{"merged as " + textutil.ShortSHA(landed.Commit) + "."}
+	r.exec(`DELETE FROM events WHERE task_id = $1 AND kind = $2`, c.ID, kernel.EventPartStep)
+	for range 2 {
+		r.land(c)
+		if got := r.steps(c.ID); !slices.Equal(got, want) {
+			t.Fatalf("steps %q, want %q", got, want)
+		}
 	}
 }

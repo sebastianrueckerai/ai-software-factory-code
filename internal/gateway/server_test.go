@@ -1565,23 +1565,34 @@ func TestABrokenClientIsACallerThatLeft(t *testing.T) {
 
 // A LiteLLM that refuses the connection ran nothing, so the call books 0.
 // One that took the request and answered nothing may have run it: the hold
-// is booked, 199 input tokens at 1e-6 and 32768 output tokens at 4e-6.
+// is booked, 199 input tokens at 1e-6 and 32768 output tokens at 4e-6, and
+// the request goes no second time. The answer says which of the two it was.
 func TestACallThatNeverReachedLiteLLMBooksNothing(t *testing.T) {
-	aborts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	var asked atomic.Int32
+	aborts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		asked.Add(1)
+		panic(http.ErrAbortHandler)
+	}))
 	t.Cleanup(aborts.Close)
 	closed := httptest.NewServer(nil)
 	closed.Close()
 	for name, tc := range map[string]struct {
 		url       string
 		wantSpent float64
+		unsent    string
+		asked     int32
 	}{
-		"refused":        {closed.URL, 2},
-		"sent, then cut": {aborts.URL, 2.131271},
+		"refused":        {closed.URL, 2, "1", 0},
+		"sent, then cut": {aborts.URL, 2.131271, "", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
+			asked.Store(0)
 			store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
 			s := taskServer(fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}}, store, &fakeMinter{}, tc.url)
 			rr := doChat(t, s.Routes("test"), chatBody("small"))
+			if got := rr.Header().Get(gateway.HeaderUnsent); got != tc.unsent || asked.Load() != tc.asked {
+				t.Fatalf("%s = %q after %d requests to LiteLLM, want %q after %d", gateway.HeaderUnsent, got, asked.Load(), tc.unsent, tc.asked)
+			}
 			audits := store.auditRows()
 			if rr.Code != http.StatusBadGateway || audits[len(audits)-1].Decision != "error_upstream" {
 				t.Fatalf("answered %d %s, audited %q, want 502 error_upstream", rr.Code, rr.Body, audits[len(audits)-1].Decision)
@@ -2060,5 +2071,25 @@ func TestAFactorydCallHoldsUnderTheCaseAndTheCardItNames(t *testing.T) {
 	}
 	if want := []string{`13310 "t-card"`, `0 ""`, `13310 ""`}; !slices.Equal(got, want) {
 		t.Fatalf("the holds = %q, want %q: the check-in's case and card, none of the sandbox's, no card of the call's own task", got, want)
+	}
+}
+
+// A price that LiteLLM did not answer for may come once it is back; a table
+// that names no price for the model stands until a human mends it.
+func TestAPriceErrorSaysWhetherLiteLLMWasAway(t *testing.T) {
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	noModel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"data":[]}`) }))
+	t.Cleanup(noModel.Close)
+	for name, tc := range map[string]struct{ url, unsent string }{"away": {closed.URL, "1"}, "no price": {noModel.URL, ""}} {
+		t.Run(name, func(t *testing.T) {
+			store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, Status: "running"})
+			h := gateway.NewServer(gateway.ServerOptions{Auth: fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}}, Store: store, Minter: &fakeMinter{},
+				Prices: &policy.PriceBook{BaseURL: tc.url, MasterKey: "mk"}, LiteLLMURL: tc.url, UnreachedWait: 20 * time.Millisecond, UnreachedEvery: 5 * time.Millisecond})
+			rr := doChat(t, h.Routes("test"), chatBody("small"))
+			if d, u := rr.Header().Get(gateway.HeaderDecision), rr.Header().Get(gateway.HeaderUnsent); d != "error_price" || u != tc.unsent {
+				t.Fatalf("decision %q, unsent %q; want error_price and %q", d, u, tc.unsent)
+			}
+		})
 	}
 }

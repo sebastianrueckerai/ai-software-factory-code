@@ -89,7 +89,8 @@ func providerStatus(reason string) int {
 // that escapes names an object gone for good. A kube, S3 or store
 // not-found keeps retrying. Temporal reads the non-retryable type off the
 // returned error itself, never off one it wraps, so the classification
-// sits at the activity boundary.
+// sits at the activity boundary, and so does the end of an activity's own
+// tries (activityio.OwnTries).
 type TerminalForgejoErrors struct {
 	interceptor.WorkerInterceptorBase
 	Scrub *redact.Scrubber
@@ -115,7 +116,33 @@ func (i *terminalForgejoInbound) ExecuteActivity(ctx context.Context, in *interc
 	if ForgejoTerminal(err) && !activityio.IsTerminal(err) {
 		err = temporal.NewNonRetryableApplicationError(err.Error(), activityio.TerminalErrType, nil)
 	}
+	info := activity.GetInfo(ctx)
+	if tries := activityio.OwnTries(info.ActivityType.Name); tries > 0 && info.Attempt >= tries && ctx.Err() == nil && !gapEnded(err) {
+		err = lastTry(err)
+	}
 	return out, scrubActivityError(err, i.scrub)
+}
+
+// gapEnded says that err ended an attempt by no fault of its own: Forgejo, the
+// gateway, the database or the cluster's API was away, factoryd stops, or the
+// gate supervisor asked for the retry.
+func gapEnded(err error) bool {
+	var app *temporal.ApplicationError
+	return forge.Away(err) || modelAway(err) || gateway.StoreAway(err) || errors.Is(err, errStopping) ||
+		errors.As(err, &app) && app.Type() == gateRetryError
+}
+
+// lastTry is err with no attempt after it, its type kept for the workflow.
+func lastTry(err error) error {
+	kind := ""
+	var app *temporal.ApplicationError
+	if errors.As(err, &app) {
+		if app.NonRetryable() {
+			return err
+		}
+		kind = app.Type()
+	}
+	return temporal.NewNonRetryableApplicationError(err.Error(), kind, nil)
 }
 
 // scrubActivityError is err with every secret s knows replaced, crossing

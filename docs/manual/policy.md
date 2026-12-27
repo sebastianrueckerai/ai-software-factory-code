@@ -151,7 +151,9 @@ minute for the supervisor's reads, the pinned `limits.supervisor_timeout` and
 two minutes (59m at the shipped policy's 6m `supervisor_timeout`), and its poll ends one minute before that.
 The poll goes on while Forgejo is away. An activity of a gate, of a plan's
 request or of a roll's revert that fails runs again after 30 s, 1, 2 and 4
-minutes, so it survives a part of the cluster that is away for 6 minutes.
+minutes, so it survives a part of the cluster that is away for 6 minutes. For
+a failure of its own a screening, a reproduction or a proof run has two
+attempts, and a review, an audit or a plan's request three.
 An explicit `bounds: WaitChecks` still overrides the field.
 
 The policy's other sections, schema v1: `budget` (`task_default_eur`, `task_max_eur`,
@@ -1370,7 +1372,8 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    version, and failed when `failed_<part>` equals it. The parts are `talos` and
    `kubernetes`. Other keys of the ConfigMap mean nothing here.
 7. It tests the cluster. The project's chain must be green on the merge commit, or on a
-   later commit of main that holds it, within 30 minutes. The dependencies must answer
+   later commit of main that holds it, within 30 minutes. A CI run that failed while the
+   part restarted runs again once first. A red context fails the move at once. The dependencies must answer
    (object storage, provider API, Forgejo, Postgres, Temporal, OpenBao). The canary must
    merge within an hour. A part with `node_job` files none here, since the job has a
    canary for each node. After 10 more minutes the dependencies must answer again, no alert
@@ -1406,7 +1409,10 @@ The card stays in review until the test is over, also after its merge. Each step
 `part-guard` is a CronJob of the infra repository, since factoryd has no rights on the
 platform. The two talk through ConfigMaps. factoryd writes `factory/part-move`: `id` (the
 card), `part`, `phase` and `deadline` (UTC). The guard answers in `part-guard/state`: `id`,
-`deadline` (of the ask that it answers), `phase` and `why`.
+`deadline` (of the ask that it answers), `phase` and `why`. In `touched` it writes the id
+of the move whose part it began to put back; from there on it follows no later ask. After
+factoryd wrote `ended` for a move it judged as good, it reads `touched`. When that is the
+move's own id, the pause stands and the move goes back like any failed one.
 
 | `phase` of the ask | What the guard does | Its answer | At the deadline |
 |---|---|---|---|

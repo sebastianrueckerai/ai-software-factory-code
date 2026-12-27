@@ -160,6 +160,7 @@ type ChainPoller struct {
 	episodes   map[headKey]chainEpisode     // the head rows watched between polls
 	ends       map[string]map[string]string // repository -> covered card -> the end failure it last logged
 	woken      map[string]bool              // the held cards already woken on a landed companion pin
+	rerunMu    sync.Mutex                   // held by platformRerun, which a part's judgment calls beside the poll; guards judged
 	judged     map[string]bool              // repository, run, attempt -> a cancelled run no platform death explains
 
 	pollMu sync.Mutex
@@ -259,7 +260,6 @@ func (p *ChainPoller) once() {
 		p.pollMu.Unlock()
 		p.ends = map[string]map[string]string{}
 		p.woken = map[string]bool{}
-		p.judged = map[string]bool{}
 	}
 }
 
@@ -1071,7 +1071,9 @@ func (p *ChainPoller) headVerdict(ctx context.Context, repo kernel.Repo, cfg pol
 // of a head, headVerdict: the CI runs of the push on the commit and the
 // contexts the project's chain requires. verdict is success, failure or
 // pending; findings name each red or pending run with its link, and each
-// required context with its state and the text of the status.
+// required context with its state and the text of the status. A commit that
+// only CI runs fail is pending while their re-run stands that platformRerun
+// asks for, the poll's own rule.
 func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string) (verdict string, findings []string, err error) {
 	proj, ok, err := p.projectOf(ctx, repository)
 	if err != nil || !ok {
@@ -1083,7 +1085,7 @@ func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string)
 	}
 	_, cfg, _ := p.Policy().ProjectOf(repository)
 	repo := proj.Repo()
-	verdict, findings, _, err = p.headVerdict(ctx, repo, cfg.Chain.Resolved(), seen, head, sha)
+	verdict, findings, stuck, err := p.headVerdict(ctx, repo, cfg.Chain.Resolved(), seen, head, sha)
 	if err != nil || verdict == "success" {
 		return verdict, findings, err
 	}
@@ -1102,6 +1104,15 @@ func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string)
 				findings[i] = f + " (" + s.Description + ")"
 			}
 		}
+	}
+	ofRun := func(s forge.CommitStatus) bool {
+		n, ok := factoryd.RunNumberOf(s, repo)
+		return ok && slices.ContainsFunc(stuck, func(r forge.ActionRun) bool { return r.Index == n })
+	}
+	if verdict == "failure" && !slices.ContainsFunc(combined.Statuses, func(s forge.CommitStatus) bool {
+		return (s.State == "failure" || s.State == "error") && slices.Contains(cfg.Chain.Resolved().Requires, s.Context) && !ofRun(s)
+	}) && p.platformRerun(ctx, repository, stuck) {
+		return "pending", findings, nil
 	}
 	if verdict == "failure" {
 		for _, s := range combined.Statuses {
@@ -1346,6 +1357,8 @@ func (p *ChainPoller) repair(ctx context.Context, repository string, run forge.A
 // run it judged on what it read is judged once per attempt: its death
 // records were stored before its cancel.
 func (p *ChainPoller) platformRerun(ctx context.Context, repository string, stuck []forge.ActionRun) bool {
+	p.rerunMu.Lock()
+	defer p.rerunMu.Unlock()
 	proj, ok, err := p.projectOf(ctx, repository)
 	if err != nil {
 		log.Printf("chain poller: %s: read the projects: %v", repository, err)
@@ -1356,7 +1369,7 @@ func (p *ChainPoller) platformRerun(ctx context.Context, repository string, stuc
 	}
 	repo, token := proj.Repo(), p.Forgejo.Access(proj).Actions
 	for _, r := range stuck {
-		if r.Status != "cancelled" && repository == p.Own.String() {
+		if r.Status != "cancelled" && (r.Status != "failure" || repository == p.Own.String()) {
 			continue
 		}
 		jobs, err := p.Forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, r.ID)
@@ -1386,8 +1399,8 @@ func (p *ChainPoller) platformRerun(ctx context.Context, repository string, stuc
 			log.Printf("chain poller: %s: the platform took run %d down at %s or moved a part of the cluster while it ran: its red jobs run again", repository, r.Index, r.CommitSHA)
 			return true
 		default:
-			if len(p.judged) >= chainRangesKept {
-				clear(p.judged)
+			if p.judged == nil || len(p.judged) >= chainRangesKept {
+				p.judged = map[string]bool{}
 			}
 			p.judged[key] = true
 		}

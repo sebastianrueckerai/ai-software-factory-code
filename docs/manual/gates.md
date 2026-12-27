@@ -109,9 +109,12 @@ activities, each with a timeline step and a comment on the pull request:
    cap) is made again after the others, one at a time, and a call that
    failed without a refusal (a transport EOF, a 502) once more on the same
    part and the same model, its cost booked to the card like the first
-   call. A call of a review or an audit that the gateway, LiteLLM or the
-   database did not serve is asked again after 10 s at first and a minute at
-   most, for 6 minutes; then the head has no verdict and a human judges it. Every typed answer of factoryd takes the answer ladder, the
+   call. A call of a review or an audit that was never sent, since the
+   gateway, LiteLLM or the database was away, is asked again after 10 s at
+   first and a minute at most, for 6 minutes; then the head has no verdict and
+   a human judges it. The gateway marks such an error with the header
+   `X-Gateway-Unsent`. A call that may have run goes once more alone, since
+   each try is paid. Every typed answer of factoryd takes the answer ladder, the
    review's inside its round: the answer is checked against its tool's
    schema (every required field, enum, cap and no unknown field, a text
    or list a tenth over its cap passing as it is, a plan's name of up to
@@ -741,8 +744,9 @@ spawner records when a job's build machine is gone — runs those jobs
 again once first, with no repair card and no red alert; the checks gate
 does the same for a pull request's run, with no red verdict. Both also run
 a job once more that failed while the cluster moved: the job ran at a time
-when the card of a part's move or of a roll stood between its merge and its
-end, or when the pause of a part's move held. A job that failed outside
+between the merge of a part's move or of a roll and the end of its card, or
+while the pause of a part's move held. A card that opens a case, which may wait
+for a human, ends that time. A job that failed outside
 every such time is an ordinary red. A read that
 fails on the way (a job log, a log that names no runner yet, a death
 record, the moves of the cluster) holds the red head, or the verdict, for the next read, up to 10

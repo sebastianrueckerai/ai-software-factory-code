@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -29,11 +28,18 @@ var (
 // away.
 const AwayBound = 6 * time.Minute
 
+// awayError is a call that Forgejo did not answer.
+type awayError struct{ error }
+
+func (e awayError) Unwrap() error { return e.error }
+
 // Away says that err is no answer of Forgejo to the request: no connection, a
 // late or cut answer, or a status that passes, as while it restarts.
-func Away(err error) bool {
-	return err != nil && !errors.Is(err, kube.ErrRefused) && !errors.Is(err, kernel.ErrNotFound) && !errors.Is(err, ErrAnswerTooLong)
-}
+func Away(err error) bool { return errors.As(err, new(awayError)) }
+
+// landSettle bounds the wait for a merge whose answer was lost to show on the
+// pull request, once Forgejo refused to merge it again.
+const landSettle = 2 * time.Minute
 
 // untilBack runs ask again while Forgejo is away, for AwayBound.
 func untilBack(ctx context.Context, ask func() error) error {
@@ -80,16 +86,27 @@ func (f *Forgejo) LandPullRequest(ctx context.Context, repo kernel.Repo, number 
 	if why := f.AwaitChecks(ctx, repo, pr.HeadSHA); why != "" {
 		return why
 	}
-	head, tried := pr.HeadSHA, false
-	if err := untilBack(ctx, func() error {
-		if tried { // the try with no answer may have merged
+	head, lost := pr.HeadSHA, false // lost: a try with no answer may have merged, or still merges
+	err = untilBack(ctx, func() error {
+		if lost {
 			if err := read(); err != nil || pr.State != "open" {
 				return err
 			}
 		}
-		tried = true
-		return f.MergePullRequestAsBot(ctx, repo.Owner, repo.Name, number, head, a, subject)
-	}); err != nil {
+		err := f.MergePullRequestAsBot(ctx, repo.Owner, repo.Name, number, head, a, subject)
+		lost = lost || Away(err)
+		return err
+	})
+	if err != nil && lost {
+		refused := err
+		err = retry.Do(ctx, retry.Waits{By: time.Now().Add(landSettle), First: 5 * time.Second, Most: landChecksPoll}, func(error) bool { return true }, func() error {
+			if read() == nil && pr.State != "open" {
+				return nil
+			}
+			return refused
+		})
+	}
+	if err != nil {
 		return "the bot's merge failed: " + err.Error()
 	}
 	log.Printf("land %s: merged pull request #%d at %s", repo, number, textutil.ShortSHA(pr.HeadSHA))

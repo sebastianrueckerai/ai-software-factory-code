@@ -66,15 +66,19 @@ func (s *cardStore) StartPause(ctx context.Context, cardID, part string, at time
 	return since, err
 }
 
-// ClusterMoved reports whether, at some time from from to to, a card of a
-// part's move or of a roll stood between its merge and its end, or the pause
-// of a part's move held.
+// ClusterMoved reports whether, at some time from from to to, a part of the
+// cluster moved or was put back, or the factory rolled: from the merge of the
+// move's card until the card ends or opens a case, which a human may leave
+// waiting for days. The pause of a part's move counts from its start, to the
+// same end.
 func (s *cardStore) ClusterMoved(ctx context.Context, from, to time.Time) (moved bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM tasks t JOIN events e ON e.task_id = t.id
-			WHERE t.source IN ($3, $4) AND COALESCE(t.finished_at, 'infinity') >= $1 AND e.at <= $2
-			AND (e.kind = $5 OR e.kind = $6 AND starts_with(e.detail->>'step', $7)))
-		OR EXISTS (SELECT FROM factory_pause p JOIN tasks t ON t.id = p.card_id
-			WHERE COALESCE(t.finished_at, 'infinity') >= $1 AND p.since <= $2)`,
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM (
+			SELECT t.id, min(e.at) AS since, t.finished_at FROM tasks t JOIN events e ON e.task_id = t.id
+			WHERE t.source IN ($3, $4) AND COALESCE(t.finished_at, 'infinity') >= $1
+			AND (e.kind = $5 OR e.kind = $6 AND starts_with(e.detail->>'step', $7)) GROUP BY t.id
+			UNION ALL SELECT t.id, p.since, t.finished_at FROM factory_pause p JOIN tasks t ON t.id = p.card_id) m
+		WHERE m.since <= $2 AND COALESCE(LEAST(m.finished_at,
+			(SELECT min(c.opened_at) FROM cases c WHERE c.task_id = m.id AND c.opened_at >= m.since)), 'infinity') >= $1)`,
 		from, to, kernel.SourcePart, kernel.SourceRoll, kernel.EventPullRequestMerged, kernel.EventPartStep, kernel.PartMerged).Scan(&moved)
 	return moved, err
 }
