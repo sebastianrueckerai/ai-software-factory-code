@@ -440,6 +440,7 @@ func main() {
 	// pokes through its routine_ran event and the Poker; policy.yaml's
 	// template pass runs the registrar's pass
 	jobs.Routines, jobs.TemplatePass = upkeepStore, registrar.TemplateUpdates
+	jobs.Seen = upkeep.SeenVersions{DB: store.DB()}
 	// SigNoz's webhook channel factoryd (the signoz-objects job creates it),
 	// and the alerts of the factory projects' Kustomizations (roadmap 259)
 	alertIntake := &intake.AlertIntake{User: "signoz", Password: signozWebhookPassword,

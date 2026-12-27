@@ -29,14 +29,14 @@ import (
 // updateRun is what one run of the finder did: the moves it filed a card
 // for, the open cards it moved to a newer version, the cards it closed, and
 // the units that stay at their version: the listed moves the update
-// dropped, the moves the list could not make, and the moves of parts that
-// sessions put off.
+// dropped, the moves the list could not make, and the moves that wait: of
+// parts that sessions or checks put off, and to versions that are too new.
 type updateRun struct {
 	filed, moved []Move
 	closed       []string
 	drops        []BumpDrop
 	kept         []Move
-	putOff       []Move
+	waiting      []Move
 }
 
 // openBump is an open update card with what it moves.
@@ -54,8 +54,10 @@ func waits(t kernel.Task) bool { return t.Status == "queued" && t.AdmittedAt == 
 // listed move (kernel.SourceBump). A move without a card gets one, which
 // queues with no pull request. A card no session worked on goes to a newer
 // version of its unit (retarget). A queued card whose unit is no longer
-// listed closes. A version the update dropped gets no card. The units the
-// daily scan names in in come first among the project's update cards. It
+// listed closes. A version the update dropped gets no card, and one it does not
+// know for versionAge gets none yet. The units the daily scan names in in do
+// not wait, and come first among the project's update cards. The versions of
+// parts waited before they came on the lists. It
 // files the held card too (heldCard). A second run over the same list
 // changes nothing.
 func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routine, n int, in activityio.RoutineRunInput) (updateRun, error) {
@@ -117,8 +119,8 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 			}
 			if nights > 0 {
 				late := m
-				late.Why = "put off " + textutil.Plural(nights, "time", "times") + ", since sessions still ran"
-				did.putOff = append(did.putOff, late)
+				late.Why = "put off " + textutil.Plural(nights, "time", "times") + ", since sessions or checks still ran"
+				did.waiting = append(did.waiting, late)
 			}
 		}
 		f, priority := BumpFiled{Routine: rt.Name, Run: n, Move: m}, 0
@@ -126,6 +128,16 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 			f.Found, priority = in.Found, priorityFound
 		}
 		o, ok := open[m.Group]
+		if source == kernel.SourceBump && !found(m) && (!ok || o.filed.Move.To != m.To) {
+			late := m
+			if late.Why, err = r.young(ctx, p.Name, m); err != nil {
+				return updateRun{}, err
+			}
+			if late.Why != "" {
+				did.waiting = append(did.waiting, late)
+				continue
+			}
+		}
 		switch {
 		case !ok:
 			filed, err := r.fileBump(ctx, p, rt, f, source, priority)
@@ -231,7 +243,7 @@ func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine
 	case waits(o.Task):
 	case o.Source == kernel.SourceBump && o.Status == "in-review" && o.PRNumber != 0 && o.Usage.Attempts == 0:
 		l, err := r.updateLookup(ctx, p, head, f.Move.Group)
-		if err != nil || len(l.moves) == 0 {
+		if err != nil || len(l.moves) == 0 || l.moves[0].To != f.Move.To {
 			return false, err
 		}
 		// the lookup takes minutes, in which a session may have started
@@ -242,7 +254,7 @@ func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine
 		if red, err := r.Store.TaskEventsOfKind(ctx, o.ID, kernel.EventBumpRed, 1); err != nil || len(red) > 0 {
 			return false, err
 		}
-		f.Move, report = l.moves[0], l.text()
+		report = l.text()
 		if _, err := r.commitMove(ctx, r.Forgejo.Fork(p.Repo()), sessionfacts.TaskBranch(t), o.ID, moveTitle(f.Move), l); err != nil {
 			return false, err
 		}
@@ -287,7 +299,7 @@ func (u updateRun) note() string {
 	}
 	add("not tried: ", stay)
 	var late []string
-	for _, m := range u.putOff {
+	for _, m := range u.waiting {
 		late = append(late, moveText(m)+" ("+m.Why+")")
 	}
 	add("not started yet: ", late)
@@ -297,7 +309,7 @@ func (u updateRun) note() string {
 // weekly is the report of the units that stay at their version, "" when
 // there are none, under title, the routine's.
 func (u updateRun) weekly(title string) string {
-	if len(u.drops)+len(u.kept)+len(u.putOff) == 0 {
+	if len(u.drops)+len(u.kept)+len(u.waiting) == 0 {
 		return ""
 	}
 	var b strings.Builder
@@ -314,9 +326,9 @@ func (u updateRun) weekly(title string) string {
 			fmt.Fprintf(&b, "- %s: %s\n", moveText(m), m.Why)
 		}
 	}
-	if len(u.putOff) > 0 {
+	if len(u.waiting) > 0 {
 		b.WriteString("\nThe update did not start these moves yet. It tries them again each run:\n")
-		for _, m := range u.putOff {
+		for _, m := range u.waiting {
 			fmt.Fprintf(&b, "- %s: %s\n", moveText(m), m.Why)
 		}
 	}

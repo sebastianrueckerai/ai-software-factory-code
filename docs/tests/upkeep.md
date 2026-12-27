@@ -39,6 +39,7 @@ later agent session in what it reads.
 | `bumpMove`, `bumpRed` | Green checks merge a move with no session. Red ones run once more, are recorded once and start a session with the log. A session's own red push is handled as any card's. Red on main too, the card fails with no session. | 4 and 1: a session works on a green move or on main's own fault, or a red move waits for no one. | `internal/taskflow/bump_test.go` |
 | `BumpDrop`, `finish` | A version drops only for a cause of the move's own: a close, a gate's refusal or a human's close of the pull request. A step's error, also after a session, and a close marked as another cause's drop nothing. | 4 and 1: the same red version is paid for each night, or a fault of the platform ends a unit's move. | `bump_pass_test.go`, `internal/taskflow/bump_test.go` |
 | `updatePass`, `BumpMove` (failed lookup) | `list` names a unit whose lookup failed. Its queued card stays with its priority, and a card that starts then fails and drops nothing. | 1: one night of a registry's outage closes the cards or ends them done with nothing moved. | `bump_pass_test.go`, `cmd/upstream-bump/main_test.go` |
+| `updatePass`, `BumpMove` (`young`) | A version that the finder first saw less than 3 days ago gets no card, no open card moves to it, and a card that starts does not take it. The note and Monday's report name it with its day. A unit that the vulnerability scan names does not wait. | 4: a stolen release reaches main in its first night. | `bump_pass_test.go` |
 
 ## The move of a part
 

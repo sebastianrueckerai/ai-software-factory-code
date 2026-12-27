@@ -383,9 +383,20 @@ red:
   |---|---|
   | The version is dropped (`bump_drops`) | It files no card. |
   | The unit has no open card | It files one, queued, with no pull request. |
+  | The version is new: the finder saw it first less than 3 days ago (`update_seen`) | It files no card and moves none to it. |
   | The open card moves to the same version | Nothing. |
   | The open card moves to an older version, and no session worked on it | It moves the card to the new version (`retarget`). |
   | A session worked on the open card | Nothing. The next version waits for the card's end. |
+
+  A new version waits because a maker often withdraws a bad or a stolen
+  release within days (`versionAge`, `internal/upkeep/seen.go`). The note
+  and Monday's report name each version that waits, and until when. A unit
+  that the vulnerability scan names does not wait. The list offers only the
+  newest version of a unit, so a unit whose maker releases more often than
+  every 3 days waits until the maker pauses. The versions of a project with
+  `parts` do not wait again: they come from the lists of the code
+  repository, where they waited. When a card starts and the list offers a
+  newer version that is too new, the card ends with nothing moved.
 
   A queued card whose unit the list no longer names closes. A unit that
   the list names with `failed`, so a failed lookup too, keeps its card. The new version of a card in

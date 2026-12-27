@@ -234,6 +234,11 @@ func (r *Jobs) BumpMove(ctx context.Context, taskID string) (taskflow.BumpMoved,
 		}
 		return taskflow.BumpMoved{Current: current}, nil
 	}
+	if m := l.moves[0]; f.Found == "" && m.To != f.Move.To {
+		if why, err := r.young(ctx, p.Name, m); err != nil || why != "" {
+			return taskflow.BumpMoved{Current: fmt.Sprintf("the maker of %s replaced %s by %s, and %s", m.name(), f.Move.To, m.To, why)}, err
+		}
+	}
 	f.Move = l.moves[0]
 	b, objective := r.bumpFace(t.Repository, rt, f, kernel.SourceBump, l.text())
 	branch := sessionfacts.TaskBranch(t)
