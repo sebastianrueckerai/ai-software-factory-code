@@ -170,7 +170,7 @@ func TestAFullAutoConfirmationSaysWhoseItIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	const want = "Revision 1's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change of the spec's outcome past what was asked.\n" +
-		"`plan` with a card's `key` reads the card's brief, a draft's too.\n" +
+		"To read a card's brief, call `plan` with its `key`. This works for a draft too.\n" +
 		"This revision's extra promises wait to be kept or dropped before its confirmation. " +
 		"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text). A kept one: The prover writes its hidden test, which no card's brief carries, and the gate on the stage's last card runs it. A red one opens to that card's builder.\n" +
 		"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409\n" +
@@ -322,7 +322,7 @@ func TestAPlanQuestionsWakeListsEveryOpenQuestionOfItsRevision(t *testing.T) {
 		"It climbs to its own wake once this turn ends, where `hand_up` hands it up.\n" +
 		"Question 4: Confirmation of revision 2\n" +
 		"Revision 2's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change of the spec's outcome past what was asked.\n" +
-		"`plan` with a card's `key` reads the card's brief, a draft's too.\n" +
+		"To read a card's brief, call `plan` with its `key`. This works for a draft too.\n" +
 		"You may confirm this plan with the answer tool (revision 2, question 4, decision confirm), or request changes (decision revise, with your words). " +
 		"Requesting changes sends the plan back to the planner with your words.\n"
 	if !strings.HasSuffix(got, want) {
@@ -368,7 +368,7 @@ func TestAConfirmationNamesTheRequestItsRevisionAnswers(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := tc.want + fmt.Sprintf("Revision %d's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change of the spec's outcome past what was asked.\n"+
-				"`plan` with a card's `key` reads the card's brief, a draft's too.\n", tc.revision) +
+				"To read a card's brief, call `plan` with its `key`. This works for a draft too.\n", tc.revision) +
 				fmt.Sprintf("You may confirm this plan with the answer tool (revision %d, question 1, decision confirm), or request changes (decision revise, with your words). ", tc.revision) +
 				"Requesting changes sends the plan back to the planner with your words.\n"
 			if !strings.HasSuffix(got, want) {

@@ -279,11 +279,18 @@ func TestThePlanReadWithAKeyIsThatCardsBrief(t *testing.T) {
 		"# Prove the shortener\n\nTurn the spec's checks into tests under acceptance/.\n\n"+
 		"Acceptance:\n- go test ./acceptance passes against a fresh server")
 	list := reads(t, r, g, "plan", `{"task_id":"t-p"}`)[0]
-	if want := "\nA card with no issue is a draft whose brief is written. The factory files the drafts as issues when the plan is confirmed. `plan` with `key` reads a draft's brief." +
+	if want := "\nA card with no issue is a draft whose brief is written. The factory files the drafts as issues once this revision has no open question. To read a draft's brief, call `plan` with its `key`." +
 		"\napi foundation \"API layer\" depends on none issue #21" +
 		"\nweb feature \"Web UI\" depends on api issue #22" +
 		"\naccept integration \"Acceptance tests\" depends on api, web draft\n"; !strings.Contains(list, want) {
 		t.Errorf("the plan read lacks%s\nin\n%s", want, list)
+	}
+	// a closed plan files no draft, so its read promises none
+	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE tasks SET status = 'closed' WHERE id = 't-p'`); err != nil {
+		t.Fatal(err)
+	}
+	if closed := reads(t, r, g, "plan", `{"task_id":"t-p"}`)[0]; !strings.Contains(closed, "\nA card with no issue is a draft whose brief is written. To read a draft's brief, call `plan` with its `key`.\n") {
+		t.Errorf("the closed plan's read\n%s", closed)
 	}
 	equal(t, "the refusal", got[1], "Refused: Revision 1 of plan #20 has no card apl: its cards are api, web, accept.")
 }

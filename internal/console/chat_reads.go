@@ -509,7 +509,11 @@ func (t *turn) planText(in toolInput) (string, error) {
 	}
 	rows := factoryd.PlanRows(p)
 	if slices.ContainsFunc(rows, func(row factoryd.PlanRow) bool { return issues[row.Key] == 0 }) {
-		b.WriteString("\n" + factoryd.DraftCards + " `plan` with `key` reads a draft's brief.")
+		b.WriteString("\n" + factoryd.DraftCards)
+		if plan.Status != "closed" && plan.Status != "failed" {
+			b.WriteString(" The factory files the drafts as issues once this revision has no open question.")
+		}
+		b.WriteString(" To read a draft's brief, call `plan` with its `key`.")
 	}
 	for _, row := range rows {
 		issue := "draft"
