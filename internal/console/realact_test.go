@@ -305,7 +305,7 @@ func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 			keeps := value == cases.AnswerPark || value == factoryd.AnswerKeepWaiting
 			switch {
 			case caller == "agent" && level == policy.AutonomyFullAuto && value == offMain:
-				if err == nil || !strings.HasSuffix(err.Error(), "takes merged work off main, so only a human takes it: hand the case up (`hand_up`) with `"+offMain+"` as the recommendation") || work != 0 || k.Status != cases.CaseAtHuman {
+				if err == nil || !strings.HasSuffix(err.Error(), fmt.Sprintf("takes merged work off main. Only a human can take it. Call `hand_up` with `case_id` %d and `%s` as the recommended answer.", ra.caseID, offMain)) || work != 0 || k.Status != cases.CaseAtHuman {
 					t.Fatalf("err %v, work %d, case %s; want the agent's take-off refused at full auto and no work", err, work, k.Status)
 				}
 			case caller == "agent" && level != policy.AutonomyFullAuto:
@@ -552,17 +552,25 @@ func TestAHumanCardsQuestionTakesAChoiceAndANote(t *testing.T) {
 }
 
 // A plan's work card for a human offers "I did it" and "I cannot do this":
-// the factory checks neither, so both stay with a human. The tool offers
+// the factory checks neither, so both stay with a human, and so does the
+// card's end. The tool offers
 // the agent the third choice alone, the refusal of each names hand_up, and
 // at full auto the hand-up that recommends it passes.
 func TestOnlyAHumanSaysThatAHumansWorkIsDone(t *testing.T) {
 	for choice, why := range map[string]string{
-		cases.AnswerDone:  "card #52 is work a human does, and the factory does not check it, so only a human says that it is done: hand the case up (`hand_up`) with `done` as the recommendation",
-		cases.ActHandBack: "card #52 is work a human does, so only a human returns it to its planner: hand the case up (`hand_up`) with `hand_back` as the recommendation",
+		cases.AnswerDone:  "Card #52 is work for a human, and the factory does not check it. Only a human can say that it is done.",
+		cases.ActHandBack: "Card #52 is work for a human. Only a human can return it to its planner.",
+		cases.ActClose:    "Card #52 is a plan's work for a human. Only a human can end it.",
 	} {
 		t.Run(choice, func(t *testing.T) {
 			r := newRig(t)
 			ra := newRealAct(t, "t-work", 52, kernel.SourcePlan, factoryd.PlanHumanAsk(kernel.Task{ID: "t-pl", IssueNumber: 12}, "Add the deploy job to the workflow").Q, policy.AutonomyFullAuto)
+			if err := ra.pg.CreateTask(t.Context(), kernel.Task{ID: "t-pl", Kind: "agent", Status: "done", Track: policy.TrackPlan, Repository: raRepo, IssueNumber: 12, Objective: "A plan."}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ra.pg.DB().ExecContext(t.Context(), `UPDATE tasks SET parent_task = 't-pl' WHERE id = 't-work'`); err != nil {
+				t.Fatal(err)
+			}
 			ra.wire(r, "t-work", false)
 			_, s := r.loggedIn(t)
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -574,6 +582,7 @@ func TestOnlyAHumanSaysThatAHumansWorkIsDone(t *testing.T) {
 			if got := props["choice"].(map[string]any)["enum"]; !reflect.DeepEqual(got, []string{cases.AnswerPark}) {
 				t.Fatalf("the tool offers %v, want park alone", got)
 			}
+			why += fmt.Sprintf(" Call `hand_up` with `case_id` %d and `%s` as the recommended answer.", ra.caseID, choice)
 			if _, _, err := runWriteOn(tool, wake, toolInput{TaskID: "t-work", CaseID: ra.caseID, Choice: choice, Text: "The job is on main."}); err == nil || err.Error() != why {
 				t.Fatalf("the choice: %v\nwant %s", err, why)
 			}
@@ -626,6 +635,71 @@ func TestAChoiceOutOfPlaceIsRefusedWithTheFieldThatFits(t *testing.T) {
 	} {
 		if _, err := tu.answerChoice(t.Context(), in); err == nil || err.Error() != want {
 			t.Errorf("%+v: %v, want %q", in, err, want)
+		}
+	}
+}
+
+// The project agent may not end the card of the factory's own pull request,
+// which no gate checked, and may end another human card.
+func TestOnlyAHumanEndsTheCardOfTheFactorysPullRequest(t *testing.T) {
+	for _, pr := range []int64{0, 9} {
+		t.Run(fmt.Sprint(pr), func(t *testing.T) {
+			r := newRig(t)
+			ra := newRealAct(t, "t-sync", 52, kernel.SourceGitHubSync, cases.HumanQuestion{Ask: "Merge the sync?", Choices: []cases.QuestionChoice{
+				{Value: cases.ActApproveMerge, Label: "Merge it"}, {Value: cases.ActDenyMerge, Label: "Reject and close it"}}}, policy.AutonomyFullAuto)
+			ra.wire(r, "t-sync", false)
+			if _, err := ra.pg.DB().ExecContext(t.Context(), `UPDATE tasks SET pr_number = $1 WHERE id = 't-sync'`, pr); err != nil {
+				t.Fatal(err)
+			}
+			_, s := r.loggedIn(t)
+			a := actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}
+			_, err := r.c.doAnswerCase(t.Context(), a, "t-sync", ra.caseID, "Main holds it.", cases.ActClose, nil)
+			want := fmt.Sprintf("The factory opened pull request #9 of card #52, and no gate checked it. Only a human can merge it or end the card. Call `hand_up` with `case_id` %d and `close` as the recommended answer.", ra.caseID)
+			if pr == 0 && err != nil || pr != 0 && (err == nil || err.Error() != want) {
+				t.Errorf("pull request %d: %v", pr, err)
+			}
+		})
+	}
+}
+
+// A wake on several human cards offers the choices of them all, one with a
+// human's choices alone among them, and no action. A wake with such cards
+// alone is told to hand up. A case with no such question gets the whole
+// tool. Each case's choices are read once a turn.
+func TestAWakeOnSeveralHumanCardsOffersTheirChoices(t *testing.T) {
+	r := newRig(t)
+	reads := 0
+	r.c.cfg.RungTwoChoices = func(_ context.Context, id int64) (takes, humans []cases.QuestionChoice, err error) {
+		reads++
+		switch id {
+		case 1:
+			return []cases.QuestionChoice{{Value: "noted", Label: "Noted"}}, nil, nil
+		case 2:
+			return nil, []cases.QuestionChoice{{Value: cases.AnswerPark, Label: "Not now"}}, nil
+		}
+		return nil, nil, nil
+	}
+	_, s := r.loggedIn(t)
+	tool, _ := r.c.chatTool("answer")
+	for _, tc := range []struct {
+		cases  []int64
+		enum   any
+		action bool
+		says   string
+	}{
+		{[]int64{1, 2}, []string{"noted"}, false, "Answer the question of a human card's case with one of its choices and your note."},
+		{[]int64{2}, nil, false, "Only a human takes the choices of this case. Call `hand_up` with its `case_id` and the choice you recommend."},
+		{[]int64{1, 3}, nil, true, tool.def(false).Description},
+	} {
+		wake := &turn{c: r.c, r: httptest.NewRequest(http.MethodGet, "/", nil), p: kernel.Project{Name: "linkshort", Repository: raRepo}, wakeCases: tc.cases,
+			a: actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}}
+		reads = 0
+		wake.def(tool)
+		d := wake.def(tool)
+		props := d.Parameters.(map[string]any)["properties"].(map[string]any)
+		_, action := props["action"]
+		if enum := props["choice"].(map[string]any)["enum"]; !reflect.DeepEqual(enum, tc.enum) || action != tc.action || d.Description != tc.says || reads != len(tc.cases) {
+			t.Errorf("cases %v: choices %v, action %v, %q after %d reads", tc.cases, enum, action, d.Description, reads)
 		}
 	}
 }

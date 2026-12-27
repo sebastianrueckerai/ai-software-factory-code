@@ -268,12 +268,15 @@ func (r *ladder) rungTwoAnswers(ctx context.Context, t kernel.Task, c cases.Case
 		a.says = quoted(a.takes)
 	case answersByChoices(c):
 		ask, _ := r.CaseAsk(ctx, c)
-		takes, humans := r.splitChoices(ctx, t, cases.AskOffers(ask.Detail))
+		takes, humans := r.splitChoices(ctx, t, c.ID, cases.AskOffers(ask.Detail))
 		for _, o := range takes {
 			a.says = append(a.says, "`"+o.Value+"`")
 		}
 		for _, o := range humans {
 			a.humans = append(a.humans, o.Value)
+		}
+		if r.rungTwoChoiceRefusal(ctx, t, c.ID, cases.ActClose) != "" {
+			a.humans = append(a.humans, cases.ActClose)
 		}
 	default:
 		a.takes = slices.DeleteFunc(rungTwoOffers(c, f), func(n string) bool { return n == cases.ActNote })
@@ -396,16 +399,16 @@ func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 // rungTwoRecommends refuses rung 2's recommendation rec on case c of card
 // t unless the human can take it there: a plan's question one of its
 // choices, any answer where it offers none, its confirmation confirm or
-// revise, a human card's case one of its question's choices, by value or by
-// label, any answer where it offers none, every other case an action the
+// revise, a human card's case close or one of its question's choices, by
+// value or by label, any answer where it offers none, every other case an action the
 // human may take. It answers the recommendation as the case takes it: a
 // choice's value.
 func (r *ladder) rungTwoRecommends(ctx context.Context, t kernel.Task, c cases.Case, rec string) (string, error) {
 	if cases.ChoiceKind(c.Kind) {
 		ask, _ := r.CaseAsk(ctx, c)
 		offers := cases.AskOffers(ask.Detail)
-		if len(offers) == 0 {
-			return rec, nil
+		if len(offers) == 0 || rec == cases.ActClose {
+			return rec, nil // a human may end any human card
 		}
 		if i := slices.IndexFunc(offers, func(o cases.QuestionChoice) bool { return o.Value == rec || strings.EqualFold(o.Label, rec) }); i >= 0 {
 			return offers[i].Value, nil
