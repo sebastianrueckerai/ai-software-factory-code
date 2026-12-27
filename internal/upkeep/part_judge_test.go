@@ -38,9 +38,14 @@ func partLanded(t *testing.T, statuses []followStatus, edit ...func([]policy.Par
 	return r, c.ID, r.land(c)
 }
 
+func (r *followRig) fault(id string, landed taskflow.PartLanded) taskflow.PartFault {
+	r.t.Helper()
+	return must[taskflow.PartFault](r.t)(step[taskflow.PartFault](r.t, r, taskflow.ActivityPartJudge, id, landed))
+}
+
 func (r *followRig) judge(id string, landed taskflow.PartLanded) string {
 	r.t.Helper()
-	return must[string](r.t)(step[string](r.t, r, taskflow.ActivityPartJudge, id, landed))
+	return r.fault(id, landed).Why
 }
 
 // A move passes when the chain is green, the dependencies answer, its canary
@@ -109,8 +114,13 @@ func TestAJudgmentThatFindsAFaultNamesWhatFailed(t *testing.T) {
 				tc.setup(r, landed)
 			}
 			want := tc.want(textutil.ShortSHA(landed.Commit))
-			if why := r.judge(id, landed); !strings.HasPrefix(why, want) || want == "" && why != "" {
-				t.Fatalf("why = %q, want %q", why, want)
+			got := r.fault(id, landed)
+			if !strings.HasPrefix(got.Why, want) || want == "" && got.Why != "" {
+				t.Fatalf("why = %q, want %q", got.Why, want)
+			}
+			// a dead session may have another cause; every other fault is the move's
+			if dead := strings.HasPrefix(want, "the platform ended"); got.Again != dead {
+				t.Fatalf("again = %v, want %v", got.Again, dead)
 			}
 		})
 	}
@@ -189,6 +199,13 @@ func TestANodesMoveWaitsForItsJob(t *testing.T) {
 	if got.Why != "" || !got.Settles.After(landed.At) {
 		t.Fatalf("a done job: %+v, want alerts to count from now on", got)
 	}
+	// both keys hold the version after a node that failed once: every node
+	// runs it now
+	if both := nodes(map[string]string{"done_litellm": "1.108.17", "failed_litellm": "1.108.17", "id": "x"}); both.Why != "" {
+		t.Fatalf("a job that got there on its second try: %+v", both)
+	}
+	// a session that the job's own restarts ended counts for nothing
+	r.exec(`INSERT INTO pod_deaths (key, kind, task_id, session_id, class, at, record) VALUES ('session/s-1', 'session', $1, 's-1', 'platform', $2, '{}')`, id, got.Settles.Add(-time.Minute))
 	if why := r.judge(id, got); why != "" {
 		t.Fatalf("why = %q", why)
 	}

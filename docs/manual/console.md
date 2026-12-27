@@ -323,7 +323,7 @@ resources page, a period that recurs and no instant.
   per activity and `default`; without it RunSession 1260, WaitChecks 3000,
   GateReproduction, GateCriteria, ProofsAtMain and RunFiledProofs 900, ModelReview 180,
   Merge 90, SuperviseGate 360, RoutineRun and the
-  steps of a part's move, PartOpen to PartReturn, a
+  steps of a part's move, PartOpen to PartEnd, a
   minute under their timeouts, every other activity 120).
   `supervisor_trip` is every detector trip the supervisor decided;
   `continue` is `noise`, any other action `real`. The

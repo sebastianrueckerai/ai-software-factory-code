@@ -32,12 +32,15 @@ type partRig struct {
 	judgeErr error
 	during   map[string]func() // run in a step
 	returns  []taskflow.PartReturned
-	whys     []string // what each return was asked for
+	faults   []taskflow.PartFault // what each return was asked for
+	landings []taskflow.PartLanded
+	landErr  error
+	again    bool
 }
 
 func newPartRig(t *testing.T, change func(*partRig)) *partRig {
 	t.Helper()
-	p := &partRig{during: map[string]func(){}, returns: []taskflow.PartReturned{{PR: 10, Said: "The factory put 1.0 back"}}}
+	p := &partRig{during: map[string]func(){}, returns: []taskflow.PartReturned{{PR: 10, Took: true, Said: "The factory put 1.0 back"}}}
 	p.opened = taskflow.PartOpened{PR: gateresults.PullRequest{Number: 9}}
 	p.rig = newRig(t, func(h *rig) {
 		h.state = activityio.RunState{Status: "queued", Source: kernel.SourcePart, Part: true}
@@ -61,21 +64,25 @@ func newPartRig(t *testing.T, change func(*partRig)) *partRig {
 		taskflow.ActivityPartBackup: func(context.Context, string) (string, error) { step("backup"); return p.backup, nil },
 		taskflow.ActivityPartLand: func(context.Context, string) (taskflow.PartLanded, error) {
 			step("land")
-			return taskflow.PartLanded{Commit: "m1", Why: p.landWhy}, nil
+			if p.landWhy != "" || p.landErr != nil {
+				return taskflow.PartLanded{Why: p.landWhy}, p.landErr
+			}
+			return taskflow.PartLanded{Commit: "m1"}, nil
 		},
 		taskflow.ActivityPartNodes: func(_ context.Context, _ string, l taskflow.PartLanded) (taskflow.PartLanded, error) {
 			step("nodes")
 			return l, nil
 		},
-		taskflow.ActivityPartJudge: func(context.Context, string, taskflow.PartLanded) (string, error) {
+		taskflow.ActivityPartJudge: func(context.Context, string, taskflow.PartLanded) (taskflow.PartFault, error) {
 			step("judge")
-			return p.judgeWhy, p.judgeErr
+			return taskflow.PartFault{Why: p.judgeWhy, Again: p.again}, p.judgeErr
 		},
-		taskflow.ActivityPartReturn: func(_ context.Context, _, why string) (taskflow.PartReturned, error) {
+		taskflow.ActivityPartReturn: func(_ context.Context, _ string, l taskflow.PartLanded, f taskflow.PartFault) (taskflow.PartReturned, error) {
 			step("return")
-			p.whys = append(p.whys, why)
-			return p.returns[min(len(p.whys), len(p.returns))-1], nil
+			p.faults, p.landings = append(p.faults, f), append(p.landings, l)
+			return p.returns[min(len(p.faults), len(p.returns))-1], nil
 		},
+		taskflow.ActivityPartEnd: func(context.Context, string) error { step("end"); return nil },
 	} {
 		p.env.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
 	}
@@ -102,7 +109,7 @@ const partDone = "the cluster runs the new versions, and its test passed"
 // before the judgment.
 func TestAPartsMoveMergesAndIsJudged(t *testing.T) {
 	newPartRig(t, nil).want(t, "done", partDone, nil, "open", "land", "judge")
-	newPartRig(t, func(p *partRig) { p.opened.Data = true }).want(t, "done", partDone, nil, "open", "pause", "backup", "land", "judge")
+	newPartRig(t, func(p *partRig) { p.opened.Data = true }).want(t, "done", partDone, nil, "open", "pause", "backup", "land", "judge", "end")
 	newPartRig(t, func(p *partRig) { p.opened.Nodes = true }).want(t, "done", partDone, nil, "open", "land", "nodes", "judge")
 	newPartRig(t, func(p *partRig) { p.opened = taskflow.PartOpened{Current: "nothing left"} }).want(t, "done", "nothing left", nil, "open")
 }
@@ -111,21 +118,95 @@ func TestAPartsMoveMergesAndIsJudged(t *testing.T) {
 // own mark says that nothing is dropped (upkeep's BumpDrop).
 func TestAPutOffMoveClosesBeforeItsMerge(t *testing.T) {
 	newPartRig(t, func(p *partRig) { p.opened.Data, p.putOff = true, "Sessions still ran" }).
-		want(t, "closed", "Sessions still ran", []bool{true}, "open", "pause")
+		want(t, "closed", "Sessions still ran", []bool{true}, "open", "pause", "end")
 }
 
-// Only a judgment that found a fault makes the cause the move's own. Every
-// other failure leaves the version to the next run, and each one returns
-// what the cluster took.
+// Every failure after the merge is the move's own and returns it, a test
+// that broke off too: the broken part may be what the test reads. Only a
+// fault that says so leaves the version to the next run. A move that did not
+// merge has nothing to return and drops nothing.
 func TestAFailedMoveIsReturned(t *testing.T) {
 	newPartRig(t, func(p *partRig) { p.judgeWhy = "the canary did not merge" }).
 		want(t, "failed", "the canary did not merge. The factory put 1.0 back", []bool{true}, "open", "land", "judge", "return")
 	newPartRig(t, func(p *partRig) { p.landWhy = "not mergeable" }).
-		want(t, "failed", "not mergeable. The factory put 1.0 back", []bool{false}, "open", "land", "return")
+		want(t, "failed", "not mergeable", []bool{false}, "open", "land")
 	newPartRig(t, func(p *partRig) { p.opened.Data, p.backup = true, "no space" }).
-		want(t, "failed", "no space. The factory put 1.0 back", []bool{false}, "open", "pause", "backup", "return")
+		want(t, "failed", "no space", []bool{false}, "open", "pause", "backup", "end")
 	newPartRig(t, func(p *partRig) { p.judgeErr = activityio.TerminalError("the store is away") }).
-		want(t, "failed", "the judgment did not run: the store is away. The factory put 1.0 back", []bool{false}, "open", "land", "judge", "return")
+		want(t, "failed", "the test of the cluster did not run: the store is away. The factory put 1.0 back", []bool{true}, "open", "land", "judge", "return")
+	newPartRig(t, func(p *partRig) { p.judgeWhy, p.again = "a session died", true }).
+		want(t, "failed", "a session died. The factory put 1.0 back", []bool{false}, "open", "land", "judge", "return")
+	// the merge step broke off after its merge: the return finds what the
+	// cluster took
+	newPartRig(t, func(p *partRig) { p.landErr = activityio.TerminalError("Forgejo is away") }).
+		want(t, "failed", "the merge did not run: Forgejo is away. The factory put 1.0 back", []bool{true}, "open", "land", "return")
+	newPartRig(t, func(p *partRig) {
+		p.landErr, p.returns = activityio.TerminalError("Forgejo is away"), []taskflow.PartReturned{{Said: "Nothing merged"}}
+	}).want(t, "failed", "the merge did not run: Forgejo is away. Nothing merged", []bool{false}, "open", "land", "return")
+	p := newPartRig(t, func(p *partRig) { p.judgeWhy = "the chain is red" })
+	p.run()
+	if len(p.landings) != 1 || p.landings[0].Commit != "m1" {
+		t.Errorf("the return was asked with %+v, want the merge commit m1", p.landings)
+	}
+}
+
+// Checks run before the pause. Red ones run once more; red again, the move
+// is their cause and its version drops, unless they are red on main too.
+// Neither pauses the factory.
+func TestRedChecksEndADataMoveBeforeThePause(t *testing.T) {
+	red := func(onMain bool) activityio.ChecksResult {
+		return activityio.ChecksResult{State: activityio.ChecksFailure, Failed: []activityio.FailedCheck{{Name: "validate", OnMain: onMain}}}
+	}
+	green := activityio.ChecksResult{State: activityio.ChecksSuccess}
+	for name, tc := range map[string]struct {
+		checks        []activityio.ChecksResult
+		final, reason string
+		drops         []bool
+		steps         []string
+	}{
+		"red twice":                 {[]activityio.ChecksResult{red(false), red(false)}, "failed", `the checks "validate" fail on the move`, []bool{true}, []string{"open", "end"}},
+		"red on main too":           {[]activityio.ChecksResult{red(true), red(true)}, "failed", `the checks "validate" (it fails on main too) fail on main too, so the move is not their cause. The update's next run tries the move again`, []bool{false}, []string{"open", "end"}},
+		"green on the second run":   {[]activityio.ChecksResult{red(false), green}, "done", partDone, nil, []string{"open", "pause", "backup", "land", "judge", "end"}},
+		"no check on pull requests": {[]activityio.ChecksResult{{State: activityio.ChecksNoRun}}, "done", partDone, nil, []string{"open", "pause", "backup", "land", "judge", "end"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPartRig(t, func(p *partRig) { p.opened.Data, p.checksResults = true, tc.checks })
+			p.want(t, tc.final, tc.reason, tc.drops, tc.steps...)
+			if len(p.checksRead) != len(tc.checks) {
+				t.Errorf("%d reads of the checks, want %d", len(p.checksRead), len(tc.checks))
+			}
+		})
+	}
+}
+
+// A close by a human ends the wait for quiet at once, not when the sessions
+// drain.
+func TestACloseEndsThePauseAtOnce(t *testing.T) {
+	p := newPartRig(t, func(p *partRig) { p.opened.Data = true })
+	p.env.RegisterActivityWithOptions(func(ctx context.Context, _ string) (string, error) {
+		p.env.SignalWorkflow(stepnames.SignalIssueClosed, activityio.TaskSignal{Author: "sebastian"})
+		for ctx.Err() == nil { // sessions run on until the cancel
+			activity.RecordHeartbeat(ctx)
+			time.Sleep(time.Millisecond)
+		}
+		return "", ctx.Err()
+	}, activity.RegisterOptions{Name: taskflow.ActivityPartPause, DisableAlreadyRegisteredCheck: true})
+	p.want(t, "closed", "issue closed without merge", []bool{true}, "open", "end")
+}
+
+// While a return of a data move does not hold, the question says that the
+// pause stands.
+func TestAStuckDataMoveSaysThatThePauseStands(t *testing.T) {
+	p := newPartRig(t, func(p *partRig) {
+		p.opened.Data, p.judgeWhy = true, "the chain is red"
+		p.returns = []taskflow.PartReturned{{Took: true, Why: "The restore of the part's data failed: no space left"}}
+	})
+	p.answerRevertAfter(3*time.Hour, 701, cases.ActKeepRoll)
+	const asked = "The move failed: the chain is red. The restore of the part's data failed: no space left. No session of any project starts until this card is answered or closed, since a later restore would undo new work"
+	p.want(t, "done", asked+"; a human kept the change, so it stays live", nil, "open", "pause", "backup", "land", "judge", "return", "end")
+	if len(p.tripInputs) != 1 || p.tripInputs[0].Reason != asked {
+		t.Errorf("asks %+v, want %q", p.tripInputs, asked)
+	}
 }
 
 // A human's close of the card before the merge ends it, and a backup that
@@ -139,9 +220,9 @@ func TestACloseBeforeTheMergeEndsTheMove(t *testing.T) {
 			}
 		}
 	}
-	newPartRig(t, closeIn("pause")).want(t, "closed", "issue closed without merge", []bool{true}, "open", "pause")
-	newPartRig(t, closeIn("backup")).want(t, "closed", "issue closed without merge", []bool{true}, "open", "pause", "backup", "return")
-	newPartRig(t, closeIn("judge")).want(t, "done", partDone, nil, "open", "pause", "backup", "land", "judge")
+	newPartRig(t, closeIn("pause")).want(t, "closed", "issue closed without merge", []bool{true}, "open", "pause", "end")
+	newPartRig(t, closeIn("backup")).want(t, "closed", "issue closed without merge", []bool{true}, "open", "pause", "backup", "end")
+	newPartRig(t, closeIn("judge")).want(t, "done", partDone, nil, "open", "pause", "backup", "land", "judge", "end")
 }
 
 // A run that starts again after the merge judges it, and does not take the

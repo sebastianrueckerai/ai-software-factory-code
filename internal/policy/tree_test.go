@@ -469,3 +469,44 @@ func TestArchitectSettingParsesAndRefusesEachFault(t *testing.T) {
 		t.Fatalf("schema entries = %+v", a)
 	}
 }
+
+// The pause and the ConfigMap of a part's move name no project, so one
+// project has parts, and it needs the project whose cards test each move.
+func TestPartsNeedTheCanaryProjectAndOneProjectAlone(t *testing.T) {
+	const infra, demo = "projects/ai-software-factory-infra.yaml", "projects/demo-app.yaml"
+	const parts = "parts: [{name: cache, paths: [k8s/cache]}]\n"
+	canary := func(repository, agents string) []byte {
+		return []byte(policy.Header("projects/canary.yaml") + "\nrepository: " + repository + "\nmerge_rule: human\nobjects: factory\nagents: " + agents + "\nprocess: maintenance\n")
+	}
+	missing := func(file string) string {
+		return file + ": parts: a card of the project canary tests the cluster after each move, and there is no such project: add projects/canary.yaml with the repository canary/canary and agents that work"
+	}
+	for name, tc := range map[string]struct {
+		canary []byte
+		second bool
+		want   string
+	}{
+		"with the canary":          {canary: canary("canary/canary", "coder")},
+		"without it":               {want: missing(infra)},
+		"a canary without agents":  {canary: canary("canary/canary", "none"), want: missing(infra)},
+		"a second project's parts": {canary: canary("canary/canary", "coder"), second: true, want: demo + ": parts: project ai-software-factory-infra has parts already, and the factory moves the parts of one project: leave parts out here"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files, err := policy.ReadDir("testdata/tree")
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[infra] = append(files[infra], parts...)
+			if tc.canary != nil {
+				files["projects/canary.yaml"] = tc.canary
+			}
+			if tc.second {
+				files[demo] = append(files[demo], parts...)
+			}
+			_, err = policy.ParseTree(files)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

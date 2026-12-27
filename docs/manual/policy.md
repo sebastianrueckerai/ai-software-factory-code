@@ -1293,9 +1293,9 @@ The project file's `parts:` lists the parts in the order of their moves. The key
 | `paths` | files or directories; every marker under them belongs to the part. Needed unless `by_hand` is set |
 | `notes` | the https address of the maker's release notes, which the card links |
 | `needs` | a part above it that moves first: while that part is behind, this one waits |
-| `data` | the smallest version step that can change the part's stored data, `minor` or `major`. Leave it out for a part that stores none. A digest or a tag that is no version counts as such a step |
+| `data` | the smallest version step that can change the part's stored data, `minor` or `major`. Leave it out for a part that stores none. A digest or a tag that is no version counts as such a step. The step is read from the pins that move: a chart's patch that carries a new minor of its app counts as a patch, unless the app's image has a pin of its own in the part |
 | `restore` | `proven` once a restore of the part's data was proven on a trial cluster. Without it, the factory makes no move that `data` names |
-| `node_job` | `true`: the job `node-update` carries the version to the nodes. The part's name is the job's name of it, `talos` or `kubernetes` |
+| `node_job` | `true`: the job `node-update` carries the version to the nodes. The part's name is `talos` or `kubernetes`, and all its pins move to one version |
 | `by_hand` | `true`: a human moves the part by the runbook. Its paths may hold digests with no marker, and they may overlap |
 
 `factoryd follow [-w] <dir>` prints for each part what is behind and which files it
@@ -1330,33 +1330,55 @@ The finder files no card for two kinds of part, and its report names both: one w
 `needs` is behind, and one whose move can change stored data while `restore: proven` is
 missing ("waits for its restore proof").
 
+One project at most may have `parts`, since the pause and the ConfigMaps name no project,
+and the configuration is refused without the project `canary`.
+
 The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does this:
 
 1. It opens the pull request on the main of that moment. The card fails when the store
-   lacks a reference, or when no project `canary` is ready.
-2. For a move that can change stored data, it starts the pause and waits until no session
+   lacks a reference, or when the project `canary` is not ready.
+2. It waits for the checks of the pull request. Red ones run once more. When they are red
+   again, the version is dropped, unless they are red on main too.
+3. For a move that can change stored data, it starts the pause and waits until no session
    runs. After 4 hours the move is put off: the card closes, and the next run files it
    again. After three put-off nights in a row the wait is 8 hours. The pause ends no
-   session.
-3. For such a move it then asks `part-guard` for a backup and waits an hour at most.
-4. It merges as the bot, at the head that the factory pushed and at no other.
-5. For a part with `node_job` it waits, up to 7 days, until the job `node-update` reports
-   the version as done on every node, or as failed.
-6. It tests the cluster. The project's chain must be green on the merge commit, or on a
+   session. A human who closes the card ends the wait and the pause at once.
+4. For such a move it then asks `part-guard` for a backup and waits an hour at most.
+5. It merges as the bot, at the files that the factory pushed and no others.
+6. For a part with `node_job` it waits, up to 7 days, for the job `node-update`. The move is
+   done when `done_<part>` in the ConfigMap `node-update/state` equals the card's target
+   version, and failed when `failed_<part>` equals it. The parts are `talos` and
+   `kubernetes`. Other keys of the ConfigMap mean nothing here.
+7. It tests the cluster. The project's chain must be green on the merge commit, or on a
    later commit of main that holds it, within 30 minutes. The dependencies must answer
    (object storage, provider API, Forgejo, Postgres, Temporal, OpenBao). The canary must
-   merge within an hour. A part with `node_job` files none here, since the job has a canary for each
-   node. After 10 more minutes the dependencies must answer again, no alert of the project's
-   namespaces may be new since the merge, and the platform may have ended no session.
-   An alert that was open before the merge does not count, and neither does a dependency
-   that did not answer just before it, nor an alert with the label `provider: "true"`.
-7. When a test fails, the factory puts the old versions back. It has `part-guard` restore the backup
-   if it made one, reverts the merge on main and waits until the chain is green. The card
-   ends failed, and the version is dropped: the update waits for the part's next one. A
-   move that never merged drops nothing.
-8. When the return fails, a human decides on the card: "Merge the revert" tries the return
-   again, and "Keep the change" ends the card. Until then no other part moves, and a pause
-   stays.
+   merge within an hour. A part with `node_job` files none here, since the job has a
+   canary for each node. After 10 more minutes the dependencies must answer again, no alert
+   of the project's namespaces may be new, and the platform may have ended no session. The
+   time counts from the merge, for a part with `node_job` from the end of the job.
+   An alert that was open before does not count, and neither does a dependency
+   that did not answer just before the merge, nor an alert with the label `provider: "true"`.
+8. When anything fails after the merge, the factory puts the old versions back. It has
+   `part-guard` restore the backup if it made one, before it reads Forgejo, which may be the
+   broken part. Then it reverts the merge on main and waits until the chain is green. The
+   card ends failed, and the version is dropped: the update waits for the part's next one.
+   A move that never merged drops nothing. A session that the platform ended returns the
+   move and drops nothing either, since the cause may be another one: the next run tries it
+   again.
+9. When the return fails, a human decides on the card: "Merge the revert" tries the return
+   again, and "Keep the change" ends the card. Until the card ends, no other part moves, and
+   the pause of a data move stays: a later restore would undo new work. The question says so.
+   "Keep the change" and a close of the card lift the pause at once.
+
+The pause holds each merge at the merge itself (`gates.Merge`), so a roll and a card that has
+its turn wait too. It does not hold the factory's own small pull requests that no card's gates
+merge, such as an image pin.
+
+To roll out a release that changes the keys of `parts`, and to go back from it:
+
+- Out: first commit the new keys and `projects/canary.yaml` to the infra repository. The old factoryd refuses them and keeps its version. Then roll the code: the new factoryd starts on that commit.
+- Back: first revert that commit in the infra repository. The new factoryd refuses it and keeps its version. Then roll the code back: the old factoryd starts on the revert.
+- A factoryd that refuses the stored version and the head does not start, and its last log line names the file and the key.
 
 The card stays in review until the test is over, also after its merge. Each step is a
 `part_step` event on it.
@@ -1372,7 +1394,7 @@ card), `part`, `phase` and `deadline` (UTC). The guard answers in `part-guard/st
 | `merge` | lets Flux apply the new version | none | it restores the backup, since no verdict came (3 hours after the merge) |
 | `restore` | restores the backup now | `restored` or `failed` | the factory asks a human (1 hour) |
 | `reverted` | starts Flux again: main holds the old version | none | |
-| `ended` | starts Flux again and cleans up: the move is over | none | |
+| `ended` | starts Flux again and cleans up, and restores nothing: the move is over. Each data move ends with it | none | |
 
 The job `node-update` asks for its canary the same way. It writes `id`, `node` and `target`
 into `factory/node-canary-request`. factoryd files one canary card for each `id`, pinned to

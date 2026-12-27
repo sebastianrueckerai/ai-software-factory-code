@@ -1,6 +1,7 @@
 package taskflow
 
 import (
+	"fmt"
 	"time"
 
 	"go.temporal.io/sdk/temporal"
@@ -23,13 +24,15 @@ const (
 	ActivityPartNodes  = "PartNodes"
 	ActivityPartJudge  = "PartJudge"
 	ActivityPartReturn = "PartReturn"
+	ActivityPartEnd    = "PartEnd"
 )
 
-// PartOpened is the open pull request of a part's move, or Current, why
-// there is nothing to move. Data says that the move can change stored data,
+// PartOpened is the open pull request of a part's move at Head, or Current,
+// why there is nothing to move. Data says that the move can change stored data,
 // and Nodes that the job node-update carries it to the nodes.
 type PartOpened struct {
 	PR          gateresults.PullRequest
+	Head        string
 	Current     string
 	Data, Nodes bool
 }
@@ -44,11 +47,19 @@ type PartLanded struct {
 	Why         string
 }
 
+// PartFault is why a part's move goes back. Again says that no version is to
+// blame, so the update's next run tries the move again.
+type PartFault struct {
+	Why   string
+	Again bool `json:",omitempty"`
+}
+
 // PartReturned is the return of a part's move: Said tells what the cluster
 // runs again, or Why it did not hold, with the pull request PR that reverts
-// the merge, 0 for none.
+// the merge, 0 for none. Took says that the cluster took the new version.
 type PartReturned struct {
 	PR        int64
+	Took      bool
 	Said, Why string
 }
 
@@ -72,118 +83,177 @@ const (
 // settling, the intake's judgment of a held firing and the slack.
 const partJudgeTimeout = alerts.RolloutCap + CanaryBound + alerts.RolloutSettle + alerts.HeldJudged + 2*partSlack
 
-// part runs the card of a part's move: it opens the pull request, for a move
-// that can change stored data pauses the sessions and waits for a backup,
-// merges, and judges the cluster. A move that fails its judgment is
-// returned. The run ends only once the old versions stand again: a return
-// that does not hold asks a human, and the card stays in flight until the
-// answer.
+// part runs the card of a part's move to its end. A move that can change
+// stored data tells part-guard first that it is over.
 func (t *taskRun) part(st activityio.RunState) (string, error) {
+	var opened PartOpened
+	final, why := t.movePart(st, &opened)
+	if opened.Data {
+		if err := t.partStep(ActivityPartEnd, partSlack, nil); err != nil {
+			workflow.GetLogger(t.ctx).Error("tell part-guard the end of a move", "task", t.taskID, "error", err)
+		}
+	}
+	return t.finish(final, why)
+}
+
+// partStep runs a step of the card's move that takes at most bound.
+func (t *taskRun) partStep(activity string, bound time.Duration, out any, args ...any) error {
+	return workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, partOptions(bound)), activity, append([]any{t.taskID}, args...)...).Get(t.ctx, out)
+}
+
+// partWait runs a wait of the card's move before its merge, which a human's
+// close of the card ends at once, with the card's end final. A human's merge
+// ends the wait too, with none: the test of the cluster follows.
+func (t *taskRun) partWait(opts workflow.ActivityOptions, activity string, out any, args ...any) (final, why string, err error) {
+	v, decided, err := t.race(opts, out, activity, args...)
+	switch {
+	case !decided || v.final == "done":
+		return "", "", err
+	case v.final == "":
+		return "failed", v.escalate.Reason, nil
+	}
+	return v.final, v.reason, nil
+}
+
+// movePart opens the card's pull request and waits for its checks, for a
+// move that can change stored data pauses the sessions and waits for a
+// backup, merges, and tests the cluster. A move that fails after its merge
+// is returned, and the cause is its own unless the step says otherwise. The
+// card ends only once the old versions stand again: a return that does not
+// hold asks a human, and the card stays in flight until the answer.
+func (t *taskRun) movePart(st activityio.RunState, opened *PartOpened) (final, why string) {
 	if st.PRClosed {
 		t.moveFailed = true
-		return t.finish("failed", "pull request closed without merge")
+		return "failed", "pull request closed without merge"
 	}
-	// closed is the end a human's close of the card or of its pull request
-	// makes before the merge; after it the move is judged to its end
-	closed := func() (final, why string) {
-		if st.Merged {
-			return "", ""
-		}
-		if st.IssueClosed {
-			return "closed", alerts.ReasonIssueClosed + " without merge"
-		}
-		if final, why, _ = t.decided(); final == "done" {
-			// a human merged the pull request: the judgment follows
-			return "", ""
-		}
-		return final, why
-	}
-	do := func(activity string, bound time.Duration, out any, args ...any) error {
-		return workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, partOptions(bound)), activity, append([]any{t.taskID}, args...)...).Get(t.ctx, out)
-	}
-	if final, why := closed(); final != "" {
-		return t.finish(final, why)
+	if st.IssueClosed && !st.Merged {
+		return "closed", alerts.ReasonIssueClosed + " without merge"
 	}
 	if st.Status == "queued" {
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "running").Get(t.ctx, nil); err != nil {
-			return t.finish("failed", "set running: "+activityio.ErrMessage(err))
+			return "failed", "set running: " + activityio.ErrMessage(err)
 		}
 	}
-	var opened PartOpened
-	if err := do(ActivityPartOpen, 15*time.Minute, &opened); err != nil {
-		return t.finish("failed", "the move did not start: "+FailureWords(err))
+	if err := t.partStep(ActivityPartOpen, 15*time.Minute, opened); err != nil {
+		return "failed", "the move did not start: " + FailureWords(err)
 	}
 	if opened.Current != "" {
-		return t.finish("done", opened.Current)
+		return "done", opened.Current
 	}
 	t.pr = opened.PR
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "in-review").Get(t.ctx, nil); err != nil {
-		return t.finish("failed", "set in-review: "+activityio.ErrMessage(err))
+		return "failed", "set in-review: " + activityio.ErrMessage(err)
+	}
+	if !st.Merged {
+		if final, why := t.partChecks(opened.Head); final != "" {
+			return final, why
+		}
 	}
 	if opened.Data {
 		var putOff string
-		if err := do(ActivityPartPause, PartPauseLong+partSlack, &putOff); err != nil {
-			return t.finish("failed", "the pause of the sessions did not start: "+FailureWords(err))
+		final, why, err := t.partWait(partOptions(PartPauseLong+partSlack), ActivityPartPause, &putOff)
+		switch {
+		case err != nil:
+			return "failed", "the pause of the sessions did not start: " + FailureWords(err)
+		case final != "":
+			return final, why
+		case putOff != "":
+			return "closed", putOff
 		}
-		if putOff != "" {
-			return t.finish("closed", putOff)
-		}
-		if final, why := closed(); final != "" {
-			return t.finish(final, why)
-		}
-		var why string
-		if err := do(ActivityPartBackup, PartBackupBound+partSlack, &why); err != nil {
-			why = "the backup did not run: " + FailureWords(err)
-		}
-		if why != "" {
-			return t.returnPart(do, why)
+		var failed string
+		final, why, err = t.partWait(partOptions(PartBackupBound+partSlack), ActivityPartBackup, &failed)
+		switch {
+		case err != nil:
+			return "failed", "the backup did not run: " + FailureWords(err)
+		case final != "":
+			return final, why
+		case failed != "":
+			return "failed", failed
 		}
 	}
-	if final, why := closed(); final != "" {
-		if opened.Data {
-			// nothing merged: the return only ends the part's backup
-			if err := do(ActivityPartReturn, partSlack, nil, why); err != nil {
-				workflow.GetLogger(t.ctx).Warn("end the backup of a part's move", "task", t.taskID, "error", err)
-			}
-		}
-		return t.finish(final, why)
+	if final, why, _ := t.decided(); final != "" && final != "done" {
+		return final, why
 	}
 	var landed PartLanded
-	if err := do(ActivityPartLand, landTimeout(), &landed); err != nil {
-		return t.returnPart(do, "the merge did not run: "+FailureWords(err))
+	if err := t.partStep(ActivityPartLand, landTimeout(), &landed); err != nil {
+		return t.returnPart(opened.Data, PartLanded{}, PartFault{Why: "the merge did not run: " + FailureWords(err)})
 	}
 	if landed.Why != "" {
-		return t.returnPart(do, landed.Why)
+		return "failed", landed.Why
 	}
 	if opened.Nodes {
-		if err := do(ActivityPartNodes, PartNodesBound+partSlack, &landed, landed); err != nil {
-			return t.returnPart(do, "the job node-update did not read: "+FailureWords(err))
+		if err := t.partStep(ActivityPartNodes, PartNodesBound+partSlack, &landed, landed); err != nil {
+			landed.Why = "the job node-update did not read: " + FailureWords(err)
 		}
 	}
-	why := landed.Why
-	if why == "" {
-		if err := do(ActivityPartJudge, partJudgeTimeout, &why, landed); err != nil {
-			return t.returnPart(do, "the judgment did not run: "+FailureWords(err))
+	fault := PartFault{Why: landed.Why}
+	if fault.Why == "" {
+		if err := t.partStep(ActivityPartJudge, partJudgeTimeout, &fault, landed); err != nil {
+			fault.Why = "the test of the cluster did not run: " + FailureWords(err)
 		}
 	}
-	if why != "" {
-		t.moveFailed = true
-		return t.returnPart(do, why)
+	if fault.Why != "" {
+		return t.returnPart(opened.Data, landed, fault)
 	}
-	return t.finish("done", "the cluster runs the new versions, and its test passed")
+	return "done", "the cluster runs the new versions, and its test passed"
 }
 
-// returnPart puts the old versions back for why and ends the card failed. A
-// return that does not hold asks a human: Merge the revert tries it again,
-// and Keep the change ends the card done.
-func (t *taskRun) returnPart(do func(string, time.Duration, any, ...any) error, why string) (string, error) {
+// partChecks waits for the checks of the move's head, before the move
+// pauses anything. Red ones run once more. Red again, the move is their
+// cause, unless each fails on main too. A repository without checks on pull
+// requests has none to wait for. final ends the card.
+func (t *taskRun) partChecks(head string) (final, why string) {
+	rerun := false
+	for range maxHeadHolds + 1 {
+		var checks activityio.ChecksResult
+		final, why, err := t.partWait(t.checksOptions(), stepnames.ActivityWaitChecks, &checks, t.waitChecksArgs(head, true)...)
+		switch {
+		case err != nil:
+			return "failed", "wait for checks: " + activityio.ErrMessage(err)
+		case final != "":
+			return final, why
+		}
+		switch checks.State {
+		case activityio.ChecksMoved: // PartLand judges the new head
+			head = checks.Head
+			continue
+		case activityio.ChecksTimeout:
+			return "failed", fmt.Sprintf("checks did not finish within %s", t.checksBound())
+		case activityio.ChecksFailure:
+		default:
+			return "", ""
+		}
+		if !rerun {
+			rerun = true
+			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, head).Get(t.ctx, &head); err != nil {
+				return "failed", "re-run the checks: " + activityio.ErrMessage(err)
+			}
+			continue
+		}
+		if v, stop := t.bumpRed(checks.Failed); stop {
+			return v.final, v.reason
+		}
+		t.moveFailed = true
+		return "failed", "the checks " + CheckNames(checks.Failed) + " fail on the move"
+	}
+	return "failed", "the head of the pull request moved again and again, and the factory merges only its own"
+}
+
+// returnPart puts the old versions back for fault and is the card's end,
+// failed. A return that does not hold asks a human: Merge the revert tries
+// it again, and Keep the change ends the card done. After a move of stored
+// data the pause stands until the card ends.
+func (t *taskRun) returnPart(data bool, landed PartLanded, fault PartFault) (final, why string) {
 	for {
 		var back PartReturned
-		if err := do(ActivityPartReturn, PartBackupBound+landTimeout()+alerts.RolloutCap+partSlack, &back, why); err != nil {
+		if err := t.partStep(ActivityPartReturn, PartBackupBound+landTimeout()+alerts.RolloutCap+partSlack, &back, landed, fault); err != nil {
 			back.Why = "the return did not run: " + FailureWords(err)
 		}
+		if landed.Commit != "" || back.Took {
+			t.moveFailed = !fault.Again
+		}
 		if back.Why == "" {
-			return t.finish("failed", why+". "+back.Said)
+			return "failed", fault.Why + ". " + back.Said
 		}
 		// the move's own merge and a close of the card before now are no
 		// answers
@@ -191,8 +261,12 @@ func (t *taskRun) returnPart(do func(string, time.Duration, any, ...any) error, 
 			for workflow.GetSignalChannel(t.ctx, name).ReceiveAsync(nil) {
 			}
 		}
-		if final, end, decided := t.askRevert("The move failed: "+why+". "+back.Why, back.PR); decided {
-			return t.finish(final, end)
+		said := "The move failed: " + fault.Why + ". " + back.Why
+		if data {
+			said += ". No session of any project starts until this card is answered or closed, since a later restore would undo new work"
+		}
+		if final, end, decided := t.askRevert(said, back.PR); decided {
+			return final, end
 		}
 	}
 }

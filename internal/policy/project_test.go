@@ -145,7 +145,8 @@ func TestProjectPartsValidate(t *testing.T) {
 		"data at a patch":                 {[]policy.Part{{Name: "db", Paths: paths, Data: "patch"}}, `part db: data "patch": write minor or major`},
 		"a restore that is not proven":    {[]policy.Part{{Name: "db", Paths: paths, Data: policy.DataMinor, Restore: "planned"}}, `part db: restore "planned": write proven, or leave it out while no restore was proven`},
 		"a restore without data":          {[]policy.Part{{Name: "db", Paths: paths, Restore: policy.RestoreProven}}, "part db: restore says that the part's data comes back, and the part names no data"},
-		"a node job with data":            {[]policy.Part{{Name: "db", Paths: paths, NodeJob: true, Data: policy.DataMinor}}, "part db: node_job moves the nodes, which hold no part's data: leave data out"},
+		"a node job with data":            {[]policy.Part{{Name: "talos", Paths: paths, NodeJob: true, Data: policy.DataMinor}}, "part talos: node_job moves the nodes, which hold no part's data: leave data out"},
+		"a node job of another part":      {[]policy.Part{{Name: "db", Paths: paths, NodeJob: true}}, "part db: node_job: the job node-update moves only talos and kubernetes"},
 		"needs a part that a human moves": {[]policy.Part{{Name: "runner", ByHand: true}, {Name: "db", Paths: paths, Needs: "runner"}}, `part db: needs "runner", which is no part above it that the factory moves`},
 	} {
 		t.Run(name, func(t *testing.T) {

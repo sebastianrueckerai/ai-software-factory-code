@@ -873,7 +873,7 @@ const BoundDefault = "default"
 
 // DefaultBounds are the bounds a policy without them gets: a merge attempt is one API call under a 2-minute timeout, its
 // retries on workflow timers. RevertRoll, WatchRoll, RoutineRun, BumpMove
-// and the steps of a part's move, PartOpen to PartReturn,
+// and the steps of a part's move, PartOpen to PartEnd,
 // are bound a minute under the timeouts factoryd's workflows give them, so
 // the watcher fires before the deadline ends the run.
 // RunSession, RunReport, Screen, SuperviseGate, ModelReview and GateAudit
@@ -882,7 +882,7 @@ const BoundDefault = "default"
 var DefaultBounds = map[string]int{
 	"GateReproduction": 900, "GateCriteria": 900, "ProofsAtMain": 900, "RunFiledProofs": 900, "Merge": 90,
 	"RevertRoll": 1450, "WatchRoll": 840, "RoutineRun": 5520, "BumpMove": 7140,
-	"PartOpen": 840, "PartPause": 29340, "PartBackup": 4140, "PartLand": 1450, "PartNodes": 605340, "PartJudge": 9060, "PartReturn": 7450,
+	"PartOpen": 840, "PartPause": 29340, "PartBackup": 4140, "PartLand": 1450, "PartNodes": 605340, "PartJudge": 9060, "PartReturn": 7450, "PartEnd": 540,
 	BoundDefault: 120,
 }
 

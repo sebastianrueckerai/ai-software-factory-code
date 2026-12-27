@@ -486,6 +486,8 @@ func (p Part) validate() error {
 		return fmt.Errorf("part %s: restore %q: write %s, or leave it out while no restore was proven", p.Name, p.Restore, RestoreProven)
 	case p.Restore != "" && p.Data == "":
 		return fmt.Errorf("part %s: restore says that the part's data comes back, and the part names no data: add data, or leave restore out", p.Name)
+	case p.NodeJob && p.Name != "talos" && p.Name != "kubernetes":
+		return fmt.Errorf("part %s: node_job: the job node-update moves only talos and kubernetes: name the part one of them, or leave node_job out", p.Name)
 	case p.NodeJob && p.Data != "":
 		return fmt.Errorf("part %s: node_job moves the nodes, which hold no part's data: leave data out", p.Name)
 	}
@@ -1221,10 +1223,17 @@ func quantityValue(q string) float64 {
 	return n * quantityUnits[m[2]]
 }
 
+// canaryProject is the project whose cards test the cluster after a part's
+// move (kernel.CanaryProject).
+const canaryProject = "canary"
+
 // checkProjects: a repository and a namespace belong to one project each.
+// One project at most has parts, since the pause of a part's move and its
+// ConfigMap name no project, and it needs the project canary.
 func checkProjects(projects map[string]ProjectConfig) error {
 	var errs []error
 	repos, namespaces := map[string]string{}, map[string]string{}
+	parted := ""
 	for _, name := range slices.Sorted(maps.Keys(projects)) {
 		p := projects[name]
 		if other, ok := repos[p.Repository]; ok {
@@ -1236,6 +1245,16 @@ func checkProjects(projects map[string]ProjectConfig) error {
 				errs = append(errs, fmt.Errorf("project %s: namespace %s is project %s's", name, ns, other))
 			}
 			namespaces[ns] = name
+		}
+		if len(p.Parts) == 0 {
+			continue
+		}
+		if parted != "" {
+			errs = append(errs, InFile(ProjectFile(name), fmt.Errorf("parts: project %s has parts already, and the factory moves the parts of one project: leave parts out here", parted)))
+		}
+		parted = name
+		if c, ok := projects[canaryProject]; !ok || c.Repository != canaryProject+"/"+canaryProject || c.Agents == AgentsNone {
+			errs = append(errs, InFile(ProjectFile(name), fmt.Errorf("parts: a card of the project %[1]s tests the cluster after each move, and there is no such project: add %[2]s with the repository %[1]s/%[1]s and agents that work", canaryProject, ProjectFile(canaryProject))))
 		}
 	}
 	return errors.Join(errs...)

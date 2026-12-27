@@ -8,18 +8,20 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 func provenData(parts []policy.Part) {
 	parts[0].Data, parts[0].Restore = policy.DataMinor, policy.RestoreProven
 }
 
-func (r *followRig) back(id, why string) taskflow.PartReturned {
+func (r *followRig) back(id string, landed taskflow.PartLanded, why string) taskflow.PartReturned {
 	r.t.Helper()
-	return must[taskflow.PartReturned](r.t)(step[taskflow.PartReturned](r.t, r, taskflow.ActivityPartReturn, id, why))
+	return must[taskflow.PartReturned](r.t)(step[taskflow.PartReturned](r.t, r, taskflow.ActivityPartReturn, id, landed, taskflow.PartFault{Why: why}))
 }
 
 // A failed move is reverted on main by a pull request of the bot, and the
@@ -27,7 +29,7 @@ func (r *followRig) back(id, why string) taskflow.PartReturned {
 func TestAFailedMoveIsRevertedOnMain(t *testing.T) {
 	r, id, landed := partLanded(t, followFluxRed)
 	const said = "The factory put 1.102.4 back"
-	got := r.back(id, "the chain is red")
+	got := r.back(id, landed, "the chain is red")
 	if got.Said != said || got.Why != "" {
 		t.Fatalf("returned = %+v, want %q", got, said)
 	}
@@ -38,7 +40,7 @@ func TestAFailedMoveIsRevertedOnMain(t *testing.T) {
 	if file, _ := r.fj.File(followRepo, "main", followLitellm); file != followLitellmAt("1.102.4", "0") {
 		t.Fatalf("main holds %q after the return", file)
 	}
-	if again := r.back(id, "the chain is red"); again.PR != got.PR {
+	if again := r.back(id, landed, "the chain is red"); again.PR != got.PR {
 		t.Fatalf("a second attempt = %+v, want the same revert", again)
 	}
 	if err := r.runner.BumpDrop(context.Background(), id, true); err != nil {
@@ -54,11 +56,11 @@ func TestAFailedMoveIsRevertedOnMain(t *testing.T) {
 func TestAMoveThatNeverMergedReturnsNothing(t *testing.T) {
 	r := newFollowRig(t, followBehind(), provenData)
 	c, _ := r.open("litellm")
-	if got := r.back(c.ID, "the backup failed"); got.Said != "Nothing merged, so the cluster keeps 1.102.4" || got.PR != 0 {
+	if got := r.back(c.ID, taskflow.PartLanded{}, "the backup failed"); got.Said != "Nothing merged, so the cluster keeps 1.102.4" || got.PR != 0 {
 		t.Fatalf("returned = %+v", got)
 	}
-	if !slices.Equal(r.maps.writes, []string{"ended"}) {
-		t.Fatalf("phases %v, want the backup ended", r.maps.writes)
+	if got := r.back(c.ID, taskflow.PartLanded{}, "the backup failed"); got.Took || len(r.maps.writes) != 0 {
+		t.Fatalf("returned = %+v and phases %v, want no version taken and the guard asked for nothing", got, r.maps.writes)
 	}
 }
 
@@ -77,7 +79,7 @@ func TestTheRevertCarriesTheGatesApprovalExactlyWhenMainAsksForOne(t *testing.T)
 			", so pull request #4 cannot be approved: its project file names none, or its registration has not run. Approve and merge it by hand"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r, id, _ := partLanded(t, followFluxRed)
+			r, id, landed := partLanded(t, followFluxRed)
 			repo := r.fj.Repo(followRepo)
 			r.fj.Edit(func() {
 				repo.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{r.fj.BotUser},
@@ -86,7 +88,7 @@ func TestTheRevertCarriesTheGatesApprovalExactlyWhenMainAsksForOne(t *testing.T)
 			if !tc.gate {
 				delete(r.f.Seeded, policy.SecretGate)
 			}
-			got := r.back(id, "the chain is red")
+			got := r.back(id, landed, "the chain is red")
 			if got.Why != tc.why || got.PR != 4 || r.pull(4).Merged != (tc.why == "") {
 				t.Fatalf("returned = %+v, want why %q", got, tc.why)
 			}
@@ -143,19 +145,19 @@ func TestADataMoveNeedsItsBackup(t *testing.T) {
 // A failed data move restores first, then reverts main, then lets Flux go
 // on, and only then waits for the chain.
 func TestAFailedDataMoveRestoresItsBackup(t *testing.T) {
-	r, id, _ := partLanded(t, followFluxRed, provenData)
+	r, id, landed := partLanded(t, followFluxRed, provenData)
 	r.maps.writes = nil
 	r.maps.answer = guard(map[string]string{"restore": "failed"})
-	if got := r.back(id, "the chain is red"); got.Why != "The restore of the part's data failed: no space left" || got.PR != 0 {
+	if got := r.back(id, landed, "the chain is red"); got.Why != "The restore of the part's data failed: no space left" || got.PR != 0 {
 		t.Fatalf("returned = %+v, want the failed restore and no revert", got)
 	}
 	// a human's Merge the revert asks the guard again
 	r.maps.answer = guard(map[string]string{"restore": "restored"})
-	if got := r.back(id, "the chain is red"); got.Said != "The factory put 1.102.4 back" || !r.pull(got.PR).Merged {
+	if got := r.back(id, landed, "the chain is red"); got.Said != "The factory put 1.102.4 back" || !r.pull(got.PR).Merged {
 		t.Fatalf("returned = %+v, want the move reverted", got)
 	}
 	// a third return comes past the restore, which would lose new data
-	r.back(id, "the chain is red")
+	r.back(id, landed, "the chain is red")
 	if want := []string{"restore", "restore", "reverted", "reverted"}; !slices.Equal(r.maps.writes, want) {
 		t.Fatalf("phases %v, want %v", r.maps.writes, want)
 	}
@@ -169,10 +171,10 @@ func TestARestoredForgejoNeedsNoRevert(t *testing.T) {
 	c, _ := r.open("litellm")
 	before := r.fj.Branch(followRepo, "main")
 	r.report(before, followFluxGreen...)
-	r.land(c)
+	landed := r.land(c)
 	r.fj.SetBranch(followRepo, "main", before)
 	r.maps.answer = guard(map[string]string{"restore": "restored"})
-	got := r.back(c.ID, "Forgejo does not answer")
+	got := r.back(c.ID, landed, "Forgejo does not answer")
 	if got.PR != 0 || got.Said != "The factory put 1.102.4 back" {
 		t.Fatalf("returned = %+v, want no revert", got)
 	}
@@ -186,4 +188,96 @@ func TestALateVerdictOfADataMoveFails(t *testing.T) {
 	if why := r.judge(id, landed); !strings.HasPrefix(why, "the test took longer than 3 hours, so part-guard restores the backup") {
 		t.Fatalf("why = %q", why)
 	}
+}
+
+// Forgejo may be the part that broke: the restore is asked for before any
+// read of it, so a Forgejo that answers nothing does not hold it back.
+func TestARestoreIsAskedForWhileForgejoIsDown(t *testing.T) {
+	r, id, landed := partLanded(t, followFluxRed, provenData)
+	r.maps.writes = nil
+	r.maps.answer = guard(map[string]string{"restore": "restored"})
+	r.f.BaseURL = "http://127.0.0.1:1"
+	if _, err := step[taskflow.PartReturned](t, r, taskflow.ActivityPartReturn, id, landed, taskflow.PartFault{Why: "Forgejo does not answer"}); err == nil {
+		t.Fatal("a return over a dead Forgejo ended, want its next try to go on")
+	}
+	if !slices.Equal(r.maps.writes, []string{"restore"}) {
+		t.Fatalf("phases %v, want the restore", r.maps.writes)
+	}
+	drop, err := r.pg.TaskEventsOfKind(context.Background(), id, kernel.EventBumpClosed, 5)
+	if err != nil || len(drop) != 1 {
+		t.Fatalf("causes %v, %v; want one on record", drop, err)
+	}
+	r.f.BaseURL = r.fj.URL
+	if got := r.back(id, landed, "Forgejo does not answer"); !got.Took || got.Why != "" || !r.pull(got.PR).Merged {
+		t.Fatalf("returned = %+v, want the next try to end the return", got)
+	}
+}
+
+// A merge step that broke off after its merge leaves no commit: the guard's
+// phase says that the new version may run, so the data is restored first and
+// the merge is found and reverted after it.
+func TestAReturnFindsTheMergeOfAStepThatBrokeOff(t *testing.T) {
+	r, id, _ := partLanded(t, followFluxRed, provenData)
+	r.maps.writes = nil
+	r.maps.answer = guard(map[string]string{"restore": "restored"})
+	got := r.back(id, taskflow.PartLanded{}, "the merge did not run")
+	if !got.Took || got.Said != "The factory put 1.102.4 back" || !r.pull(got.PR).Merged || !slices.Equal(r.maps.writes, []string{"restore", "reverted"}) {
+		t.Fatalf("returned = %+v with phases %v, want the restore, then the revert", got, r.maps.writes)
+	}
+}
+
+// A restored Temporal starts the card's run again before its merge. The
+// cluster it would test is the restored one, so the move stays failed.
+func TestAJudgmentAfterARestoreFails(t *testing.T) {
+	const want = "the factory took this move back already, and a restore started its run again"
+	for _, phase := range []string{"restore", "reverted"} {
+		r, id, landed := partLanded(t, followFluxGreen, provenData)
+		r.maps.put("factory/part-move", map[string]string{"id": id, "phase": phase})
+		if why := r.judge(id, landed); why != want {
+			t.Errorf("phase %s: why = %q, want %q", phase, why, want)
+		}
+	}
+	r, id, landed := partLanded(t, followFluxGreen)
+	r.back(id, landed, "the canary did not merge")
+	if why := r.judge(id, landed); why != want {
+		t.Errorf("a recorded return: why = %q, want %q", why, want)
+	}
+	// another card's phase says nothing about this one
+	r, id, landed = partLanded(t, followFluxGreen, provenData)
+	r.maps.put("factory/part-move", map[string]string{"id": "t-other", "phase": "restore"})
+	if why := r.judge(id, landed); why != "" {
+		t.Errorf("another card's restore: why = %q, want none", why)
+	}
+}
+
+// The end of a card takes back whatever it last asked of the guard, so a late
+// guard restores over nothing. Another card's ask stays.
+func TestTheEndOfADataMoveTellsTheGuard(t *testing.T) {
+	r := newFollowRig(t, followBehind(), provenData)
+	c, _ := r.open("litellm")
+	end := func(id, phase string) string {
+		t.Helper()
+		r.maps.put("factory/part-move", map[string]string{"id": id, "phase": phase})
+		if err := r.runner.PartEnd(context.Background(), c.ID); err != nil {
+			t.Fatal(err)
+		}
+		return r.maps.data["factory/part-move"]["phase"]
+	}
+	for _, phase := range []string{"backup", "merge", "restore", "reverted", "ended"} {
+		if got := end(c.ID, phase); got != "ended" {
+			t.Errorf("after %s: %q, want ended", phase, got)
+		}
+	}
+	if got := end("t-other", "restore"); got != "restore" {
+		t.Errorf("another card's ask became %q", got)
+	}
+}
+
+// The empty commit that runs the checks again holds the factory's files, so
+// it merges.
+func TestTheCommitThatRanTheChecksAgainMerges(t *testing.T) {
+	r := newFollowRig(t, followBehind())
+	c, _ := r.open("litellm")
+	r.fj.Commit(followFork, sessionfacts.TaskBranch(c), "Run the checks again", nil)
+	r.land(c)
 }

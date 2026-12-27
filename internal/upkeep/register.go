@@ -88,6 +88,7 @@ func Register(w interface {
 		taskflow.ActivityPartNodes:  j.PartNodes,
 		taskflow.ActivityPartJudge:  j.PartJudge,
 		taskflow.ActivityPartReturn: j.PartReturn,
+		taskflow.ActivityPartEnd:    j.PartEnd,
 	} {
 		w.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
 	}
