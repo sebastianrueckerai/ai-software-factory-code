@@ -172,6 +172,7 @@ func TestRedChecksEndADataMoveBeforeThePause(t *testing.T) {
 		"red twice":                 {[]activityio.ChecksResult{red(false), red(false)}, "failed", `the checks "validate" fail on the move`, []bool{true}, []string{"open", "end"}},
 		"red on main too":           {[]activityio.ChecksResult{red(true), red(true)}, "failed", `the checks "validate" (it fails on main too) fail on main too, so the move is not their cause. The update's next run tries the move again`, []bool{false}, []string{"open", "end"}},
 		"green on the second run":   {[]activityio.ChecksResult{red(false), green}, "done", partDone, nil, []string{"open", "pause", "backup", "land", "judge", "end"}},
+		"held back by a pause, then red twice": {[]activityio.ChecksResult{{State: activityio.ChecksHeld}, red(false), {State: activityio.ChecksHeld}, red(false)}, "failed", `the checks "validate" fail on the move`, []bool{true}, []string{"open", "end"}},
 		"no check on pull requests": {[]activityio.ChecksResult{{State: activityio.ChecksNoRun}}, "done", partDone, nil, []string{"open", "pause", "backup", "land", "judge", "end"}},
 	} {
 		t.Run(name, func(t *testing.T) {

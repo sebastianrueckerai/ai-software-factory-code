@@ -207,7 +207,7 @@ const PlatformReadWait = 10 * time.Minute
 // pause of a part's move held them back (CIFacts.PauseHeld), never ran: Forgejo
 // cancels a job that waits a day. While the pause stands hold is true, and once
 // it ended they run again, whatever their attempt. A human's cancel of such a job
-// looks the same.
+// looks the same until heldCancel after the pause.
 func RerunPlatformRed(ctx context.Context, f *forge.Forgejo, facts CIFacts, rollout *RolloutChecks, token string, repo kernel.Repo, runID int64, jobs []forge.ActionJob, now time.Time) (again []forge.ActionJob, hold bool, err error) {
 	red := forge.RedJobs(jobs)
 	if facts == nil || len(red) == 0 {
@@ -262,8 +262,14 @@ func RerunPlatformRed(ctx context.Context, f *forge.Forgejo, facts CIFacts, roll
 	return red, false, nil
 }
 
+// heldCancel is how long after a pause Forgejo's cancel of a job still counts as
+// the pause's: the job had waited nearly its day when the pause ended. A re-run
+// that no runner takes for a day after the pause is cancelled for another cause.
+const heldCancel = time.Hour
+
 // neverRan reports whether run runID of jobs ended with its red jobs cancelled
-// that no runner took, while a pause held them back.
+// that no runner took, while a pause held them back or at most heldCancel after
+// it.
 func neverRan(ctx context.Context, f *forge.Forgejo, facts CIFacts, token string, repo kernel.Repo, runID int64, jobs, red []forge.ActionJob) (bool, error) {
 	ended := time.Time{}
 	for _, j := range red {
@@ -281,7 +287,11 @@ func neverRan(ctx context.Context, f *forge.Forgejo, facts CIFacts, token string
 	if err != nil {
 		return false, fmt.Errorf("run %d: %w", runID, err)
 	}
-	held, err := facts.PauseHeld(ctx, repo.String(), run.Created, ended)
+	from := ended.Add(-heldCancel)
+	if run.Created.After(from) {
+		from = run.Created
+	}
+	held, err := facts.PauseHeld(ctx, repo.String(), from, ended)
 	if err != nil {
 		return false, fmt.Errorf("the pauses for the moves of the cluster's parts: %w", err)
 	}

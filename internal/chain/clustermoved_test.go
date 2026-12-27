@@ -282,7 +282,8 @@ func waited(id, attempt int64) forgetest.Job {
 // A check that Forgejo cancelled because the pause of a part's move held it for
 // a day never ran: it runs again once the pause ended, whatever its attempt,
 // also when the pause waited for a human. A job that a runner took, one that
-// waited with no pause, and one whose run began after the pause are red.
+// waited with no pause, one whose run began after the pause, and one cancelled
+// more than an hour after the pause are red: it would run again without end.
 func TestACheckCancelledUnderAPauseRunsAgain(t *testing.T) {
 	const h = time.Hour
 	for name, tc := range map[string]struct {
@@ -297,9 +298,10 @@ func TestACheckCancelledUnderAPauseRunsAgain(t *testing.T) {
 			asked(t, s, "t-pause", 50*h)
 			resumed(t, s, h/2)
 		}, true},
-		"a pause that ended before the cancel": {waited(11, 1), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 30*h); resumed(t, s, 3*h) }, true},
-		"no pause":                             {waited(11, 1), func(*testing.T, *factoryd.PGStore) {}, false},
-		"a pause before the run":               {waited(11, 1), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 40*h); resumed(t, s, 26*h) }, false},
+		"a pause that ended right before the cancel": {waited(11, 1), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 30*h); resumed(t, s, 3*h/2) }, true},
+		"a re-run no runner took after the pause":    {waited(11, 2), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 60*h); resumed(t, s, 5*h/2) }, false},
+		"no pause":               {waited(11, 1), func(*testing.T, *factoryd.PGStore) {}, false},
+		"a pause before the run": {waited(11, 1), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 40*h); resumed(t, s, 26*h) }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newGateRig(t, true)

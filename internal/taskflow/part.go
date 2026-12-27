@@ -224,18 +224,22 @@ func (t *taskRun) movePart(st activityio.RunState, opened *PartOpened) (final, w
 
 // partChecks waits for the checks of the move's head, before the move
 // pauses anything. Red ones run once more. Red again, the move is their
-// cause, unless each fails on main too. A repository without checks on pull
+// cause, unless each fails on main too. Checks that another move's pause held
+// back are waited for again. A repository without checks on pull
 // requests has none to wait for. final ends the card.
 func (t *taskRun) partChecks(head string) (final, why string) {
 	rerun := false
 	for range maxHeadHolds + 1 {
 		var checks activityio.ChecksResult
-		final, why, err := t.partWait(t.checksOptions(), stepnames.ActivityWaitChecks, &checks, t.waitChecksArgs(head, true)...)
-		switch {
-		case err != nil:
-			return "failed", "wait for checks: " + activityio.ErrMessage(err)
-		case final != "":
-			return final, why
+		for held := true; held; held = checks.State == activityio.ChecksHeld {
+			checks = activityio.ChecksResult{}
+			final, why, err := t.partWait(t.checksOptions(), stepnames.ActivityWaitChecks, &checks, t.waitChecksArgs(head, true)...)
+			switch {
+			case err != nil:
+				return "failed", "wait for checks: " + activityio.ErrMessage(err)
+			case final != "":
+				return final, why
+			}
 		}
 		switch checks.State {
 		case activityio.ChecksMoved: // PartLand judges the new head
