@@ -63,31 +63,8 @@ func (t *taskRun) turn(head string) (sync activityio.SyncResult, v verdict, stop
 			t.turnLost = false
 			break
 		}
-		timerCtx, cancel := workflow.WithCancel(t.ctx)
-		sel := workflow.NewSelector(t.ctx)
-		for _, n := range []string{stepnames.SignalQueueTurn, stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalIssueClosed, stepnames.SignalChangesRequested} {
-			sel.AddReceive(workflow.GetSignalChannel(t.ctx, n), func(workflow.ReceiveChannel, bool) {})
-		}
-		if t.replans() {
-			sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalToPlan), func(workflow.ReceiveChannel, bool) {})
-		}
-		sel.AddFuture(workflow.NewTimer(timerCtx, queueRecheck), func(workflow.Future) {})
-		sel.Select(t.ctx)
-		cancel()
-		for workflow.GetSignalChannel(t.ctx, stepnames.SignalQueueTurn).ReceiveAsync(nil) {
-		}
-		if final, why, ok := t.decided(); ok {
-			return sync, verdict{final: final, reason: why}, true
-		}
-		if changes := t.drainChanges(); len(changes) > 0 {
-			return sync, verdict{findings: changes, reason: "changes requested", requested: true, by: t.changesBy}, true
-		}
-		if t.replans() {
-			if sw, step, ok := t.takeToPlan(); ok {
-				if final, why, done := t.switchFromWait(sw, step, "in-review"); done {
-					return sync, verdict{final: final, reason: why}, true
-				}
-			}
+		if v, stop := t.awaitWake(); stop {
+			return sync, v, true
 		}
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySyncWithMain, t.taskID, t.pr.Number, head).Get(t.ctx, &sync); err != nil {
@@ -97,6 +74,39 @@ func (t *taskRun) turn(head string) (sync activityio.SyncResult, v verdict, stop
 		return sync, conflictVerdict(sync.Conflict), true
 	}
 	return sync, verdict{}, false
+}
+
+// awaitWake waits until the queue's turn may have come: the signal of it,
+// a signal that decides the card, or queueRecheck. stop ends the stages with
+// v (a terminal signal, a change request, a person's replan).
+func (t *taskRun) awaitWake() (v verdict, stop bool) {
+	timerCtx, cancel := workflow.WithCancel(t.ctx)
+	sel := workflow.NewSelector(t.ctx)
+	for _, n := range []string{stepnames.SignalQueueTurn, stepnames.SignalPRMerged, stepnames.SignalPRClosed, stepnames.SignalIssueClosed, stepnames.SignalChangesRequested} {
+		sel.AddReceive(workflow.GetSignalChannel(t.ctx, n), func(workflow.ReceiveChannel, bool) {})
+	}
+	if t.replans() {
+		sel.AddReceive(workflow.GetSignalChannel(t.ctx, stepnames.SignalToPlan), func(workflow.ReceiveChannel, bool) {})
+	}
+	sel.AddFuture(workflow.NewTimer(timerCtx, queueRecheck), func(workflow.Future) {})
+	sel.Select(t.ctx)
+	cancel()
+	for workflow.GetSignalChannel(t.ctx, stepnames.SignalQueueTurn).ReceiveAsync(nil) {
+	}
+	if final, why, ok := t.decided(); ok {
+		return verdict{final: final, reason: why}, true
+	}
+	if changes := t.drainChanges(); len(changes) > 0 {
+		return verdict{findings: changes, reason: "changes requested", requested: true, by: t.changesBy}, true
+	}
+	if t.replans() {
+		if sw, step, ok := t.takeToPlan(); ok {
+			if final, why, done := t.switchFromWait(sw, step, "in-review"); done {
+				return verdict{final: final, reason: why}, true
+			}
+		}
+	}
+	return verdict{}, false
 }
 
 // holdTurn takes the turn again for a merge after the card left the

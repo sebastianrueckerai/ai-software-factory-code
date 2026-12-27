@@ -226,3 +226,40 @@ func TestTheCheapTurnOfAHeadWithRedChecksRunsTheSyncedHeadsChecks(t *testing.T) 
 		t.Fatalf("the approval requests = %+v, want one on synced with its own green checks", asked)
 	}
 }
+
+// A merge that the move of a part holds waits and is asked for again, for a
+// card in its turn and for a roll alike. A human's close ends the wait.
+func TestAMergeHeldByThePauseIsAskedForAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		roll, close bool
+		final       string
+		merges      int
+	}{
+		"a card in its turn": {final: "done", merges: 3},
+		"a roll":             {roll: true, final: "done", merges: 3},
+		"a close":            {close: true, final: "closed", merges: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			merges := 0
+			h := newRig(t, func(h *rig) {
+				if h.state.Roll = tc.roll; !tc.roll {
+					h.taskCfg = queueConfig()
+				}
+			})
+			h.env.OnActivity(stepnames.ActivityMerge, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+				func(context.Context, string, int64, string, string, string, []string) (gateresults.MergeResult, error) {
+					if merges++; merges < 3 {
+						return gateresults.MergeResult{Paused: "waits for the move of part forgejo"}, nil
+					}
+					return gateresults.MergeResult{Merged: true}, nil
+				})
+			h.signalAfter(2*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+			if tc.close {
+				h.signalAfter(2*time.Hour+time.Minute, stepnames.SignalIssueClosed, activityio.TaskSignal{Author: "sebastian"})
+			}
+			if final := h.run(); final != tc.final || merges != tc.merges {
+				t.Fatalf("final %q after %d merges, want %s after %d", final, merges, tc.final, tc.merges)
+			}
+		})
+	}
+}

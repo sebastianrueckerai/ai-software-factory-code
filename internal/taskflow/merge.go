@@ -710,7 +710,8 @@ func (t *taskRun) mergeArgs(commit, approver string, met []string) []any {
 // mergeAtTurn runs Merge into res at a turn the card holds: holdTurn
 // before it, and again after a human answered the merge's stop, which
 // left the queue (verdict.retake); commit becomes the head the turn
-// merges. decided: v is the task's, the turn's or the merge's. A roll
+// merges. A merge that the move of a part holds waits and is asked for
+// again. decided: v is the task's, the turn's or the merge's. A roll
 // that newer images were folded into merges nothing: the roll loop cuts
 // again (versionFoldBeforeMerge).
 func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, approver string, met []string) (verdict, bool, error) {
@@ -723,7 +724,14 @@ func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, appr
 		if t.rolling && workflow.GetVersion(t.ctx, "fold-before-merge", workflow.DefaultVersion, versionFoldBeforeMerge) >= versionFoldBeforeMerge && t.drainFolds() {
 			return verdict{reason: "newer images folded in"}, true, nil
 		}
+		*res = gateresults.MergeResult{}
 		v, decided, err := t.gateActivity(false, mergeOptions(), res, stepnames.ActivityMerge, t.mergeArgs(head, approver, met)...)
+		if !decided && err == nil && res.Paused != "" {
+			if v, stop := t.awaitWake(); stop {
+				return v, true, nil
+			}
+			continue
+		}
 		if decided || err != nil || !v.retake {
 			return v, decided, err
 		}

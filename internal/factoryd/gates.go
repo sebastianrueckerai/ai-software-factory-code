@@ -2442,6 +2442,17 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	if st.Merged {
 		return r.mergedAlready(ctx, t, pr, commit, approver, st), nil
 	}
+	// a part's move that can change stored data holds every merge, a roll's
+	// too: a deploy would change the cluster while it runs
+	if why, err := r.Placer.paused(ctx, t.ID); err != nil {
+		return gateresults.MergeResult{}, err
+	} else if why != "" {
+		if t.Gate == gateresults.GateMergeQueue {
+			return gateresults.MergeResult{Paused: why}, nil
+		}
+		r.record(ctx, t.ID, "queue_paused", map[string]any{"project": t.Repository, "why": why})
+		return gateresults.MergeResult{Paused: why}, r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
+	}
 	if err := r.refuseWip(ctx, repo, commit); activityio.IsWipHead(err) {
 		return r.refuseMerge(ctx, t, repo, pr, commit, approver, activityio.ErrMessage(err)), nil
 	} else if err != nil {

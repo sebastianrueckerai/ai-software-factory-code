@@ -14,7 +14,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 const pausedFor = "waits for the move of part forgejo, card #40: no session starts until it ends"
@@ -91,26 +90,6 @@ func TestAPartsPauseStartsNoSession(t *testing.T) {
 	}
 	if ok, why := take("t-run"); !ok {
 		t.Errorf("the running card still gets no room: %q", why)
-	}
-}
-
-// A green card keeps its place in the merge queue under the pause, and takes
-// its turn after it.
-func TestAPartsPauseHoldsTheMergeQueue(t *testing.T) {
-	ctx := context.Background()
-	w, _ := pausedWorld(t)
-	w.task(kernel.Task{ID: "t-green", Kind: "agent", Status: "in-review", Objective: "green", Repository: repo, Source: kernel.SourceBump, Track: "direct", IssueNumber: 1})
-	if ahead, err := w.runner.EnterQueue(ctx, "t-green"); err != nil || ahead != 1 {
-		t.Fatalf("%d ahead, %v; want the pause as the one entry ahead", ahead, err)
-	}
-	if c, _, err := w.pg.Task(ctx, "t-green"); err != nil || c.Gate != gateresults.GateMergeQueue {
-		t.Fatalf("gate %q, %v; want the merge queue", c.Gate, err)
-	}
-	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET status = 'done', finished_at = now() WHERE id = 't-part'`); err != nil {
-		t.Fatal(err)
-	}
-	if ahead, err := w.runner.EnterQueue(ctx, "t-green"); err != nil || ahead != 0 {
-		t.Fatalf("%d ahead, %v; want its turn once the move ended", ahead, err)
 	}
 }
 

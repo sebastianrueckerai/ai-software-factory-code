@@ -17,7 +17,7 @@ import (
 
 // PartPause is the pause of every project for the move of a part whose
 // stored data the move can change: while it holds, no session starts and no
-// card takes its merge turn. It holds while its card is open.
+// card merges its pull request. It holds while its card is open.
 type PartPause struct {
 	CardID string
 	Issue  int64
