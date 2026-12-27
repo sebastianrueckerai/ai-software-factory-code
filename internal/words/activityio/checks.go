@@ -16,6 +16,9 @@ const (
 	// ChecksMoved is the checks stage's wait's answer once the pull
 	// request's head is no longer the head it waits on: Head names it.
 	ChecksMoved gateresults.ChecksState = "moved"
+	// ChecksHeld is the checks wait's answer when the pause of a part's move
+	// held the checks back: the wait starts again with its whole time.
+	ChecksHeld gateresults.ChecksState = "held"
 )
 
 type ChecksResult struct {

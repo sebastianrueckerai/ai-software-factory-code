@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
 // pinned is the node the runner pod of job id is pinned to.
@@ -403,6 +404,70 @@ func TestARunnerPodRefusedOnANodeTheReadGaveRoomGoesElsewhere(t *testing.T) {
 		r.poll()
 		if got := r.pinned(1); got != "n2" {
 			t.Fatalf("job 1 pinned to %q after the refusal, want n2:\n%s", got, r.logs)
+		}
+	})
+}
+
+// movePause is the pause of a part's move, none while its card is "".
+type movePause struct {
+	mu sync.Mutex
+	p  factoryd.PartPause
+}
+
+func (m *movePause) Pause(context.Context) (factoryd.PartPause, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.p, nil
+}
+
+func (m *movePause) StartPause(context.Context, string, string, time.Time) (time.Time, error) {
+	return time.Time{}, nil
+}
+
+func (m *movePause) EndPause(context.Context, string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.p = factoryd.PartPause{}
+	return nil
+}
+
+// Under the pause of a part's move a CI job gets no runner pod and stays queued
+// in Forgejo. Its wait raises no alert and is logged once, and it keeps no room
+// from a session that began to wait after it. Once the pause ends it gets its
+// pod, and its queue time counts from there.
+func TestThePauseOfAPartsMoveHoldsTheCIJobs(t *testing.T) {
+	r := newCIRig(t)
+	var x raises
+	x.hook(r)
+	r.setRepos(codeCIRepo(0, nil))
+	pause := &movePause{p: factoryd.PartPause{CardID: "t-part", Issue: 40, Part: "the nodes (talos)", Repository: "sf/infra"}}
+	r.placer = func(p *factoryd.Placer) { p.Pauses = pause }
+	r.cfg.Queue = factoryd.NewCIQueue(telemetry.Noop(), nil)
+	job := r.job(1, "check", "pr-untrusted")
+	r.run(func() {
+		r.wait(30 * time.Minute)
+		if r.namespace(1) != nil {
+			t.Fatal("the job got a runner under the pause")
+		}
+		if h := x.last().holds; len(h) != 0 {
+			t.Errorf("a held job raises %+v", h)
+		}
+		if w := r.cfg.Queue.RoomWaits(); len(w) != 0 {
+			t.Errorf("the held job stands in line for a node: %+v", w)
+		}
+		if n := strings.Count(r.logs.String(), "job 1 (pr-untrusted, check) stays queued: waits for the update of the nodes (talos), card #40: no session, check or merge starts until it ends"); n != 1 {
+			t.Errorf("the log names the pause %d times, want once:\n%s", n, r.logs)
+		}
+		_ = pause.EndPause(t.Context(), "t-part")
+		r.poll()
+		if r.pod(1) == nil {
+			t.Error("the job got no runner after the pause")
+		}
+		r.setJob(job, "running", 7)
+		r.poll()
+		// the poll that held it last, the one that placed it, and this one
+		if s, ok := r.cfg.Queue.Seconds(7); !ok || s != 120 {
+			t.Errorf("the job's queue time is %v s, %v; want the 2 minutes since the pause", s, ok)
 		}
 	})
 }

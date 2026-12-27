@@ -308,7 +308,7 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 		return verdict{final: "failed", reason: what + ": " + activityio.ErrMessage(err)}, true
 	}
 	var checks activityio.ChecksResult
-	v, decided, err := t.gateActivity(true, t.checksOptions(), &checks, stepnames.ActivityWaitChecks, t.waitChecksArgs(commit, true)...)
+	v, decided, err := t.waitChecks(commit, true, &checks)
 	if decided {
 		return nil, v, true
 	}
@@ -915,7 +915,7 @@ func (t *taskRun) headGreen(commit string, g gateresults.GateResults, card *[]st
 		return verdict{final: final, reason: why}, true, false
 	}
 	if checks.State == activityio.ChecksPending {
-		v, decided, err := t.gateActivity(true, t.checksOptions(), &checks, stepnames.ActivityWaitChecks, t.waitChecksArgs(commit, false)...)
+		v, decided, err := t.waitChecks(commit, false, &checks)
 		if decided {
 			return v, true, false
 		}

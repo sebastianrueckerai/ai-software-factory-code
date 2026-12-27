@@ -102,6 +102,7 @@ const infraRisk = `risk:
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
     - {class: architecture, paths: ["architecture/**"]}
     - {class: high, paths: ["k8s/platform/node-update/versions-talos.env", "k8s/platform/node-update/versions-kubernetes.env", "k8s/platform/node-update/versions-job.env"]}
+    - {class: high, paths: ["k8s/platform/part-guard/versions.env"]}
     - {class: policy, paths: ["k8s/platform/node-update/**", "k8s/platform/part-guard/**", "k8s/platform/kustomization.yaml", "clusters/**", "talos/**", "scripts/guarded-check", "scripts/config-check", ".githooks/**"]}
     - class: high
       paths: ["k8s/**", "deploy/**", "**/Dockerfile*",

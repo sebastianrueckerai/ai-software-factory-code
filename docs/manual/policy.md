@@ -1345,8 +1345,13 @@ Three terms:
 - The **canary** is a small card on the project `canary` (repository `canary/canary`).
   An agent writes one line into `canary.txt`, and the pull request goes through every
   gate. Its merge proves that the cluster still runs sessions, checks and merges.
-- The **pause** stops every project: no session starts and no card merges. Running
-  sessions end by themselves. Only the cards of the project `canary` go on.
+- The **pause** stops every project: no session, no CI job and no gate's pod starts, and
+  no card merges. What runs ends by itself. Two things go on: the cards and CI jobs of the
+  project `canary`, and the CI jobs of the project that owns the parts, since the move
+  waits for the checks of its main. A card that waits says "waits for the update of
+  forgejo, card #40: no session, check or merge starts until it ends". A card whose checks
+  the pause holds back loses no time of its checks' bound. Forgejo keeps a job that waits
+  for a runner for its own `ABANDONED_JOB_TIMEOUT`, 24 hours when it is not set.
 
 The finder files no card for two kinds of part, and its report names both: one whose
 `needs` is behind, and one whose move can change stored data while `restore: proven` is
@@ -1361,13 +1366,14 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    lacks a reference, or when the project `canary` is not ready.
 2. It waits for the checks of the pull request. Red ones run once more. When they are red
    again, the version is dropped, unless they are red on main too.
-3. For a move that can change stored data, it starts the pause and waits until no session
+3. For a move that can change stored data, and for a part with `node_job`, whose nodes
+   restart, it starts the pause and waits until no session, no CI job and no gate's pod
    runs. After 4 hours the move is put off: the card closes, and the next run files it
-   again. After three put-off nights in a row the wait is 8 hours. The pause ends no
-   session. A human who closes the card ends the wait and the pause at once.
-4. For such a move it then asks `part-guard` for a backup and waits an hour at most.
+   again. After three put-off nights in a row the wait is 8 hours. The pause ends
+   none of them. A human who closes the card ends the wait and the pause at once.
+4. For a move that can change stored data it then asks `part-guard` for a backup and waits an hour at most.
 5. It merges as the bot, at the files that the factory pushed and no others.
-6. For a part with `node_job` it waits, up to 7 days, for the job `node-update`. The move is
+6. For a part with `node_job` it waits, up to 2 days, for the job `node-update`. The move is
    done when `done_<part>` in the ConfigMap `node-update/state` equals the card's target
    version, and failed when `failed_<part>` equals it. The parts are `talos` and
    `kubernetes`. Other keys of the ConfigMap mean nothing here.
@@ -1393,7 +1399,10 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
 9. When the return fails, a human decides on the card: "Merge the revert" tries the return
    again, and "Keep the change" ends the card. Until the card ends, no other part moves, and
    the pause of a data move stays: a later restore would undo new work. The question says so.
-   "Keep the change" and a close of the card lift the pause at once.
+   "Keep the change" and a close of the card lift the pause at once, unless `part-guard` is
+   in the middle of a restore: then the card ends, and the pause with it, once the guard
+   ended it, after 6 hours at most. The pause of a part with `node_job` ends before the
+   question, since nothing restores data there.
 
 The pause holds each merge at the merge itself (`gates.Merge`), so a roll and a card that has
 its turn wait too. It does not hold the factory's own small pull requests that no card's gates
@@ -1414,7 +1423,9 @@ card), `part`, `phase` and `deadline` (UTC). The guard answers in `part-guard/st
 `deadline` (of the ask that it answers), `phase` and `why`. In `touched` it writes the id
 of the move whose part it began to put back; from there on it follows no later ask. After
 factoryd wrote `ended` for a move it judged as good, it reads `touched`. When that is the
-move's own id, the pause stands and the move goes back like any failed one.
+move's own id, the pause stands and the move goes back like any failed one. The end of a
+card reads it the same way, and waits until the guard has emptied it or answered `failed`
+to the ask `ended`.
 
 | `phase` of the ask | What the guard does | Its answer | At the deadline |
 |---|---|---|---|

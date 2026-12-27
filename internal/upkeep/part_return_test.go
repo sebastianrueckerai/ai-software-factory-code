@@ -1,6 +1,7 @@
 package upkeep_test
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -274,6 +275,65 @@ func TestTheEndOfADataMoveTellsTheGuard(t *testing.T) {
 	}
 	if got := end("t-other", "restore"); got != "restore" {
 		t.Errorf("another card's ask became %q", got)
+	}
+}
+
+// A restore that began runs to its end, so the end of the card, which lifts the
+// pause, waits for the guard: until it takes its mark back, until it answers
+// that it stopped, or for 6 hours. A restarted factoryd waits on. The mark of
+// another move is not waited for.
+func TestTheEndOfADataMoveWaitsForTheRestoreThatBegan(t *testing.T) {
+	for name, tc := range map[string]struct {
+		touched string // "" is the card's own mark
+		phase   string // the ask as the end finds it
+		guard   func(state, ask map[string]string)
+		wait    time.Duration
+		step    string
+	}{
+		"the guard ends the restore": {phase: "restore", wait: 40 * time.Minute, step: "the pause stands until part-guard ends the restore that it began.",
+			guard: func(state, _ map[string]string) { state["touched"] = "" }},
+		"factoryd restarted after it wrote ended": {phase: "ended", wait: 40 * time.Minute, step: "the pause stands until part-guard ends the restore that it began.",
+			guard: func(state, _ map[string]string) { state["touched"] = "" }},
+		"the guard cannot go on": {phase: "restore", wait: 40 * time.Minute, step: "part-guard stopped: say reverted.",
+			guard: func(state, ask map[string]string) {
+				state["deadline"], state["phase"], state["why"] = ask["deadline"], "failed", "say reverted"
+			}},
+		"the guard is silent":                    {phase: "restore", wait: 6 * time.Hour, step: "part-guard did not end the restore within 6 hours, and the pause ends all the same."},
+		"the guard restores another move's part": {touched: "t-other", phase: "restore"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newFollowRig(t, followBehind(), provenData)
+			c, _ := r.open("litellm")
+			// a bubble's clock starts here
+			start := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+			r.maps.put("factory/part-move", map[string]string{"id": c.ID, "phase": tc.phase, "deadline": start.Format(time.RFC3339)})
+			// an answer to the ask before it: the guard did not restore then
+			r.maps.put("part-guard/state", map[string]string{"id": c.ID, "touched": cmp.Or(tc.touched, c.ID), "deadline": "1999-12-31T22:00:00Z", "phase": "failed", "why": "an old answer"})
+			var ended time.Duration // at the last read
+			r.maps.read = func(all map[string]map[string]string) {
+				if ended = time.Since(start); tc.guard != nil && ended >= tc.wait {
+					tc.guard(all["part-guard/state"], all["factory/part-move"])
+				}
+			}
+			must[struct{}](t)(step[struct{}](t, r, taskflow.ActivityPartEnd, c.ID))
+			if ended < tc.wait || ended > tc.wait+2*factoryd.RollPoll {
+				t.Errorf("the end came after %s, want %s", ended, tc.wait)
+			}
+			if phase := r.maps.data["factory/part-move"]["phase"]; phase != "ended" {
+				t.Errorf("the ask is %q, want ended", phase)
+			}
+			steps, err := r.pg.TaskEventsOfKind(t.Context(), c.ID, kernel.EventPartStep, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			if len(steps) > 0 {
+				got, _ = steps[0].Detail["step"].(string)
+			}
+			if got != tc.step {
+				t.Errorf("the last step says %q, want %q", got, tc.step)
+			}
+		})
 	}
 }
 

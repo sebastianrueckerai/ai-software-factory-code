@@ -9,14 +9,17 @@ import (
 	"testing"
 	"time"
 
+	"go.temporal.io/sdk/worker"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
-const pausedFor = "waits for the move of part forgejo, card #40: no session starts until it ends"
+const pausedFor = "waits for the update of forgejo, card #40: no session, check or merge starts until it ends"
 
 // pausedWorld is a world whose move of the part forgejo, card #40, pauses
 // the sessions.
@@ -31,10 +34,11 @@ func pausedWorld(t *testing.T) (*world, factoryd.BoundedWorkflows) {
 	return w, factoryd.BoundedWorkflows{Workflows: w.flows, Store: w.pg, Policy: func() policy.Tree { return policyVersion().Tree }, Placer: w.runner.Placer}
 }
 
-// Under the pause no card starts, no resumed card takes its slot and no
-// session of a running card gets room, whatever the nodes have free. A card
-// of the project canary does. Once the move's card ends, however it ends,
-// the pause holds nothing.
+// Under the pause no card starts, no resumed card takes its slot, and no
+// session, no gate's runner pod and no CI job gets room, whatever the nodes have
+// free. A card and a job of the project canary do, and so does a job of the
+// move's own repository, whose checks the move waits for. Once the move's card
+// ends, however it ends, the pause holds nothing.
 func TestAPartsPauseStartsNoSession(t *testing.T) {
 	ctx := context.Background()
 	w, b := pausedWorld(t)
@@ -43,16 +47,29 @@ func TestAPartsPauseStartsNoSession(t *testing.T) {
 	w.task(kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Objective: "run", Repository: repo, Track: "direct", IssueNumber: 3})
 	w.task(kernel.Task{ID: "t-canary", Kind: "agent", Status: "queued", Objective: "canary", Repository: "canary/canary", Source: kernel.SourceCanary, Track: "direct", IssueNumber: 1})
 	need := kube.PodNeed{Memory: 1 << 30}
-	take := func(id string) (bool, string) {
+	took := func(_ string, release func(), why string, queued bool, err error) (bool, string) {
 		t.Helper()
-		_, release, why, _, err := w.runner.Placer.Take(ctx, "factory-agents-"+id+"/worker-s-2", need, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
 		if release != nil {
 			release()
+		} else if !queued {
+			t.Error("a held pod does not count as queued, so its wait raises an alert")
 		}
 		return release != nil, why
+	}
+	take := func(id string) (bool, string) {
+		t.Helper()
+		return took(w.runner.Placer.Take(ctx, "factory-agents-"+id+"/worker-s-2", need, time.Now()))
+	}
+	gate := func(id string) (bool, string) {
+		t.Helper()
+		return took(w.runner.Placer.Take(ctx, "factory-agents-"+id+"/repro-1", need, time.Now()))
+	}
+	job := func(repository string) (bool, string) {
+		t.Helper()
+		return took(w.runner.Placer.TakeJob(ctx, repository, "factory-agents-ci-7/ci-runner", need, time.Now()))
 	}
 	reason := func(id string) string {
 		t.Helper()
@@ -79,6 +96,20 @@ func TestAPartsPauseStartsNoSession(t *testing.T) {
 	if ok, why := take("t-canary"); !ok {
 		t.Errorf("the canary's session got no room: %q", why)
 	}
+	if ok, why := gate("t-run"); ok || why != pausedFor {
+		t.Errorf("the gate's pod got room %v, %q; want none for %q", ok, why, pausedFor)
+	}
+	if ok, why := gate("t-canary"); !ok {
+		t.Errorf("the canary's gate got no room: %q", why)
+	}
+	if ok, why := job(repo); ok || why != pausedFor {
+		t.Errorf("the CI job got room %v, %q; want none for %q", ok, why, pausedFor)
+	}
+	for _, free := range []string{"canary/canary", "sf/infra"} {
+		if ok, why := job(free); !ok {
+			t.Errorf("a CI job of %s got no room: %q", free, why)
+		}
+	}
 	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = 't-part'`); err != nil {
 		t.Fatal(err)
 	}
@@ -91,11 +122,46 @@ func TestAPartsPauseStartsNoSession(t *testing.T) {
 	if ok, why := take("t-run"); !ok {
 		t.Errorf("the running card still gets no room: %q", why)
 	}
+	if ok, why := job(repo); !ok {
+		t.Errorf("the CI job still gets no room: %q", why)
+	}
 }
 
-// A session is busy from the promise of its room on, and while its pod waits
-// for a node, so a quiet read under the pause means that none starts.
-func TestBusyCountsPromisedAndPendingSessions(t *testing.T) {
+// A session that the pause holds back keeps no room from one of the project
+// canary, though it began to wait earlier: the node has room for one of them. The
+// factory's own canary is first in line anyway, so the card here is another's.
+func TestAHeldSessionKeepsNoRoomFromTheCanary(t *testing.T) {
+	w, _ := pausedWorld(t)
+	w.kube.Put("/api/v1/nodes/sf-1", nodeOfMemory("5Gi"))
+	w.task(kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Objective: "run", Repository: repo, Track: "direct", IssueNumber: 3})
+	w.task(kernel.Task{ID: "t-canary", Kind: "agent", Status: "running", Objective: "canary", Repository: "canary/canary", Source: kernel.SourceWebhook, Track: "direct", IssueNumber: 1})
+	awaitRoom := func(ctx context.Context, id string) error {
+		env := w.actEnv()
+		env.SetWorkerOptions(worker.Options{BackgroundActivityContext: ctx})
+		_, err := env.ExecuteActivity(stepnames.ActivityAwaitRoom, id, time.Time{})
+		return err
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	held := make(chan error, 1)
+	go func() { held <- awaitRoom(ctx, "t-run") }()
+	defer func() { stop(); <-held }()
+	short, end := context.WithTimeout(t.Context(), 15*time.Second)
+	defer end()
+	if !pollFor(short.Done(), func() bool {
+		c, _, err := w.pg.Task(t.Context(), "t-run")
+		return err == nil && c.QueueReason == pausedFor
+	}) {
+		t.Fatal("the held card never showed the pause")
+	}
+	if err := awaitRoom(short, "t-canary"); err != nil {
+		t.Fatalf("the canary's session waits behind the held one: %v", err)
+	}
+}
+
+// A session, a gate's runner pod and a CI job are busy from the promise of their
+// room on, and while their pod waits for a node, so a quiet read under the pause
+// means that none starts. Another pod is not.
+func TestBusyCountsPromisedAndPendingPods(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
 	busy := func() []string {
@@ -120,6 +186,16 @@ func TestBusyCountsPromisedAndPendingSessions(t *testing.T) {
 	w.kube.Put("/api/v1/namespaces/factory-agents-t2/pods/worker-s-1", `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"worker-s-1","namespace":"factory-agents-t2"},"spec":{"containers":[{"name":"w"}]},"status":{"phase":"Pending"}}`)
 	if b := busy(); !slices.Equal(b, []string{"factory-agents-t2"}) {
 		t.Fatalf("busy %v, want the session whose pod no node holds yet", b)
+	}
+	for _, pod := range []string{"factory-agents-t3/repro-1", "factory-agents-ci-7/ci-runner", "platform/litellm-0"} {
+		ns, name, _ := strings.Cut(pod, "/")
+		w.kube.Put("/api/v1/namespaces/"+ns+"/pods/"+name, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"`+name+`","namespace":"`+ns+`"},"spec":{"nodeName":"sf-1","containers":[{"name":"w"}]},"status":{"phase":"Running"}}`)
+	}
+	if _, release, _, _, err := w.runner.Placer.TakeJob(ctx, repo, "factory-agents-ci-8/ci-runner", kube.PodNeed{Memory: 1 << 20}, time.Now()); err != nil || release == nil {
+		t.Fatal(err)
+	}
+	if b := busy(); !slices.Equal(b, []string{"factory-agents-ci-7", "factory-agents-ci-8", "factory-agents-t2", "factory-agents-t3"}) {
+		t.Fatalf("busy %v, want the session, the gate's pod and both CI jobs", b)
 	}
 }
 

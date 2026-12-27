@@ -105,13 +105,14 @@ func (p *partRig) want(t *testing.T, final, reason string, drops []bool, steps .
 
 const partDone = "the cluster runs the new versions, and its test passed"
 
-// A move that changes no stored data pauses nothing. One that can waits for
-// quiet and a backup before its merge, and the nodes' job is waited for
-// before the judgment.
+// A move that changes no stored data and restarts no node pauses nothing. The
+// other two wait for quiet before the merge. A move of stored data makes a
+// backup too and tells the guard its end. For a move of the nodes their job is
+// waited for before the judgment.
 func TestAPartsMoveMergesAndIsJudged(t *testing.T) {
 	newPartRig(t, nil).want(t, "done", partDone, nil, "open", "land", "judge")
 	newPartRig(t, func(p *partRig) { p.opened.Data = true }).want(t, "done", partDone, nil, "open", "pause", "backup", "land", "judge", "end")
-	newPartRig(t, func(p *partRig) { p.opened.Nodes = true }).want(t, "done", partDone, nil, "open", "land", "nodes", "judge")
+	newPartRig(t, func(p *partRig) { p.opened.Nodes = true }).want(t, "done", partDone, nil, "open", "pause", "land", "nodes", "judge")
 	newPartRig(t, func(p *partRig) { p.opened = taskflow.PartOpened{Current: "nothing left"} }).want(t, "done", "nothing left", nil, "open")
 }
 
@@ -203,8 +204,23 @@ func TestAStuckDataMoveSaysThatThePauseStands(t *testing.T) {
 		p.returns = []taskflow.PartReturned{{Took: true, Why: "The restore of the part's data failed: no space left"}}
 	})
 	p.answerRevertAfter(3*time.Hour, 701, cases.ActKeepRoll)
-	const asked = "The move failed: the chain is red. The restore of the part's data failed: no space left. No session of any project starts until this card is answered or closed, since a later restore would undo new work"
+	const asked = "The move failed: the chain is red. The restore of the part's data failed: no space left. No session, check or merge of any project starts until this card is answered or closed, since a later restore would undo new work"
 	p.want(t, "done", asked+"; a human kept the change, so it stays live", nil, "open", "pause", "backup", "land", "judge", "return", "end")
+	if len(p.tripInputs) != 1 || p.tripInputs[0].Reason != asked {
+		t.Errorf("asks %+v, want %q", p.tripInputs, asked)
+	}
+}
+
+// The pause of a move of the nodes ends with its judgment and its return: when a
+// human must decide, the factory works on, and the question names no pause.
+func TestAStuckMoveOfTheNodesLiftsThePause(t *testing.T) {
+	p := newPartRig(t, func(p *partRig) {
+		p.opened.Nodes, p.judgeWhy = true, "the chain is red"
+		p.returns = []taskflow.PartReturned{{PR: 10, Took: true, Why: "The revert did not merge: a conflict"}}
+	})
+	p.answerRevertAfter(3*time.Hour, 701, cases.ActKeepRoll)
+	const asked = "The move failed: the chain is red. The revert did not merge: a conflict"
+	p.want(t, "done", asked+"; a human kept the change, so it stays live and pull request #10 is closed", nil, "open", "pause", "land", "nodes", "judge", "return", "end")
 	if len(p.tripInputs) != 1 || p.tripInputs[0].Reason != asked {
 		t.Errorf("asks %+v, want %q", p.tripInputs, asked)
 	}

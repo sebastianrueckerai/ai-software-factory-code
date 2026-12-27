@@ -3,6 +3,7 @@ package upkeep
 import (
 	"context"
 	"sync"
+	"time"
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/workflow"
@@ -25,6 +26,10 @@ type Jobs struct {
 	// Routines keeps the routines' runs and reads the project a run files
 	// on.
 	Routines RoutineRunStore
+	// Seen keeps when the update first saw a version (SeenVersions).
+	Seen interface {
+		FirstSeen(ctx context.Context, project, unit, version string, at time.Time) (time.Time, error)
+	}
 	Forgejo  *forge.Forgejo
 	Timeline *factoryd.Timeline
 	// ConfigRepo is the configuration repository, where the failure card

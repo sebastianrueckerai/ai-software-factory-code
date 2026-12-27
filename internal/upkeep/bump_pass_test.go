@@ -291,6 +291,83 @@ func TestTheScansUnitsComeFirst(t *testing.T) {
 	}
 }
 
+// A new version waits three days from the first run that listed it: it files no
+// card, no open card moves to it, and the note and Monday's report name it with
+// its day. The runs of three nights later may come minutes earlier. A newer
+// version starts its own three days.
+func TestANewVersionWaitsThreeDays(t *testing.T) {
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove}}, bumpUpdated{units: []upkeep.Move{bumpGoMove}}, bumpUpdated{units: []upkeep.Move{bumpGoNext}})
+	b.runner.Seen = upkeep.SeenVersions{DB: b.store.DB()}
+	seenAgo := func(version string, ago time.Duration) (waits string) {
+		t.Helper()
+		first := time.Now().Add(-ago).Truncate(time.Second)
+		b.exec(`UPDATE update_seen SET first_seen = $3 WHERE project = $1 AND unit = 'go' AND version = $2`, bumpProject, version, first)
+		return first.Add(3 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	}
+	if res, err := b.run(); err != nil || res.Outcome != "no change" || len(updateCards(t, b)) != 0 {
+		t.Fatalf("the first sight: %+v, %v with %d cards; want none", res, err, len(updateCards(t, b)))
+	}
+	until := seenAgo("1.26.11", 2*24*time.Hour)
+	why := "go 1.26.10 → 1.26.11 (a new version waits 3 days, this one until " + until + ")"
+	res, err := b.runAt(bumpDue.Add(5 * 24 * time.Hour)) // a Monday
+	if err != nil || res.Outcome != "reported" || res.Note != "no new move; not started yet: "+why || len(updateCards(t, b)) != 0 {
+		t.Fatalf("after two days: %+v, %v; want the note to say %q", res, err, why)
+	}
+	ran, err := b.store.QueryEvents(t.Context(), `SELECT `+factoryd.EventColumns+` FROM events WHERE kind = $1 ORDER BY id DESC LIMIT 1`, kernel.EventRoutineRan)
+	if err != nil || len(ran) != 1 {
+		t.Fatal(ran, err)
+	}
+	if poke, _ := ran[0].Detail["poke"].(string); !strings.HasSuffix(poke, "- go 1.26.10 → 1.26.11: a new version waits 3 days, this one until "+until) {
+		t.Errorf("Monday told %q", poke)
+	}
+
+	b.mu.Lock()
+	b.results = []bumpUpdated{{units: []upkeep.Move{bumpGoMove}}, {units: []upkeep.Move{bumpGoNext}}}
+	b.mu.Unlock()
+	seenAgo("1.26.11", 3*24*time.Hour-10*time.Minute)
+	if res, err := b.runAt(bumpDue.Add(6 * 24 * time.Hour)); err != nil || res.Note != "filed go 1.26.10 → 1.26.11" {
+		t.Fatalf("after three days: %+v, %v; want the card", res, err)
+	}
+	card := updateCards(t, b)[0]
+	res, err = b.runAt(bumpDue.Add(7 * 24 * time.Hour))
+	if err != nil || !strings.HasPrefix(res.Note, "no new move; not started yet: go 1.26.10 → 1.26.12 (a new version waits 3 days") || filedMove(t, b, card.ID) != bumpGoMove {
+		t.Fatalf("a newer version: %+v, %v, the card moves %+v; want it at 1.26.11", res, err, filedMove(t, b, card.ID))
+	}
+
+	// at its start the update offers the newer version alone
+	b.exec(`UPDATE tasks SET status = 'running', admitted_at = now() WHERE id = $1`, card.ID)
+	b.bumpAtMove(bumpUpdated{}, bumpUpdated{units: []upkeep.Move{bumpGoNext}, files: map[string]string{"go.mod": "module m\n\ntoolchain go1.26.12\n"}})
+	until = seenAgo("1.26.12", time.Hour)
+	moved, err := b.runner.BumpMove(t.Context(), card.ID)
+	if want := "the maker of go replaced 1.26.11 by 1.26.12, and a new version waits 3 days, this one until " + until; err != nil || moved.Commit != "" || moved.Current != want {
+		t.Fatalf("moved %+v, %v; want %q", moved, err, want)
+	}
+	seenAgo("1.26.12", 4*24*time.Hour)
+	if moved, err := b.runner.BumpMove(t.Context(), card.ID); err != nil || moved.Commit == "" {
+		t.Fatalf("moved %+v, %v; want 1.26.12 once it is old enough", moved, err)
+	}
+}
+
+// A unit that the vulnerability scan asks for does not wait, neither for its
+// card nor at the card's start. The other units of the same run do.
+func TestTheScansUnitsDoNotWait(t *testing.T) {
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove, bumpSlimA}})
+	b.runner.Seen = upkeep.SeenVersions{DB: b.store.DB()}
+	if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: upkeep.TriggerScan, Due: bumpDue,
+		Units: []string{"go"}, Found: "The daily scan of main abc found:\n- GO-2026-1 in Go stdlib 1.26.10"}); err != nil {
+		t.Fatal(err)
+	}
+	cards := updateCards(t, b)
+	if len(cards) != 1 || filedMove(t, b, cards[0].ID) != bumpGoMove {
+		t.Fatalf("cards %q, want the scan's unit alone", titles(cards))
+	}
+	b.exec(`UPDATE tasks SET status = 'running', admitted_at = now() WHERE id = $1`, cards[0].ID)
+	b.bumpAtMove(bumpUpdated{}, bumpUpdated{units: []upkeep.Move{bumpGoNext}, files: map[string]string{"go.mod": "module m\n\ntoolchain go1.26.12\n"}})
+	if moved, err := b.runner.BumpMove(t.Context(), cards[0].ID); err != nil || moved.Commit == "" {
+		t.Fatalf("moved %+v, %v; want the newer version at once", moved, err)
+	}
+}
+
 // A card's start makes its move from the main of that moment, not of its
 // filing: the copy into the store, one commit on the card's branch cut from
 // that main, and the card's text with what the update printed.

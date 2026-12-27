@@ -36,9 +36,9 @@ type PartDeps struct {
 		CommitVerdict(ctx context.Context, repository, sha string) (verdict string, findings []string, err error)
 	}
 	Rollout *factoryd.RolloutChecks
-	// Pauses starts the pause of a move that can change stored data, and
-	// Busy are the namespaces where a session runs or is about to
-	// (Placer.Busy).
+	// Pauses starts the pause of a move that can change stored data or
+	// restarts the nodes, and Busy are the namespaces where a session or a
+	// check runs or is about to (Placer.Busy).
 	Pauses factoryd.Pauses
 	Busy   func(ctx context.Context) ([]string, error)
 	// Kube reads and writes the ConfigMaps the factory shares with the
@@ -84,10 +84,10 @@ const (
 	guardFailed   = "failed"
 )
 
-// The bounds of a move that can change stored data: how long the factory
-// waits until no session runs, the longer wait from the fourth night on
-// after partShortNights nights that put the move off, and how long after the
-// merge the guard restores without a verdict.
+// The bounds of a move: how long the factory waits until no session and no
+// check runs, the longer wait from the fourth night on after partShortNights
+// nights that put the move off, and how long after the merge of a move that can
+// change stored data the guard restores without a verdict.
 const (
 	partPauseShort  = 4 * time.Hour
 	partShortNights = 3
@@ -178,7 +178,7 @@ func (r *Jobs) PartOpen(ctx context.Context, taskID string) (taskflow.PartOpened
 	if line, err := r.storeLacks(ctx, tree, res); err != nil || line != "" {
 		return taskflow.PartOpened{}, cmp.Or(err, activityio.TerminalError("%s", line))
 	}
-	m.filed.Move, m.filed.Data = list.Units[i], partData(res)
+	m.filed.Move, m.filed.Data, m.filed.Nodes = list.Units[i], partData(res), m.part.NodeJob
 	b, objective := r.bumpFace(m.Repository, m.rt, m.filed, kernel.SourcePart, "The references that move:\n- "+strings.Join(movesText(res.Moves), "\n- "))
 	if m.part.Notes != "" { // the project file's own link
 		b.Body += "\n\nThe maker's release notes: " + m.part.Notes
@@ -228,10 +228,10 @@ func (r *Jobs) openPart(ctx context.Context, m *partRun, head string, changes ma
 }
 
 // PartPause pauses every project for the move of card taskID's part, which
-// can change stored data, and waits until no session runs. It answers "", or
-// why the move is put off: sessions still ran after partPauseShort, and
-// after taskflow.PartPauseLong once partShortNights nights put it off. It
-// ends no session. The next run tries the move again.
+// can change stored data or restarts the nodes, and waits until no session and
+// no check runs. It answers "", or why the move is put off: some still ran
+// after partPauseShort, and after taskflow.PartPauseLong once partShortNights
+// nights put it off. It ends none of them. The next run tries the move again.
 func (r *Jobs) PartPause(ctx context.Context, taskID string) (string, error) {
 	defer beat(ctx)()
 	m, pr, err := r.partPull(ctx, taskID)
@@ -246,18 +246,22 @@ func (r *Jobs) PartPause(ctx context.Context, taskID string) (string, error) {
 	if nights >= partShortNights {
 		bound = taskflow.PartPauseLong
 	}
-	since, err := r.Parts.Pauses.StartPause(ctx, taskID, m.part.Name, time.Now())
+	moves := m.part.Name
+	if m.part.NodeJob {
+		moves = "the nodes (" + moves + ")"
+	}
+	since, err := r.Parts.Pauses.StartPause(ctx, taskID, moves, time.Now())
 	if err != nil {
 		return "", err
 	}
-	r.partStep(ctx, m, "no new session starts, and the move waits for the running ones.")
+	r.partStep(ctx, m, "no new session and no new check starts, and the move waits for the running ones.")
 	for {
 		busy, err := r.Parts.Busy(ctx)
 		if err == nil && len(busy) == 0 {
 			return "", nil
 		}
 		if err != nil {
-			log.Printf("part %s: the sessions that run: %v", m.part.Name, err)
+			log.Printf("part %s: the sessions and checks that run: %v", m.part.Name, err)
 		}
 		if !time.Now().Before(since.Add(bound)) {
 			if err := r.markClosed(ctx, taskID, factoryd.UpdateClose{Again: true, PutOff: m.part.Name}); err != nil {
@@ -273,7 +277,7 @@ func (r *Jobs) PartPause(ctx context.Context, taskID string) (string, error) {
 
 // partPutOff is the end of a card whose move did not start within bound.
 func partPutOff(bound time.Duration) string {
-	return fmt.Sprintf("Sessions still ran after %d hours, so the factory did not start the move. The next run tries it again", int(bound.Hours()))
+	return fmt.Sprintf("Sessions or checks still ran after %d hours, so the factory did not start the move. The next run tries it again", int(bound.Hours()))
 }
 
 // markClosed records end, how the factory ends update card taskID, once.
@@ -534,16 +538,13 @@ func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.Par
 	return fault(r.restoreBegan(ctx, m))
 }
 
-// restoreBegan is why m's move, judged good, goes back all the same: the
-// guard's deadline ran out before the ask ended was written, and the guard is
-// past the point where it reads the ask. "" says that no restore comes.
+// restoreBegan ends the ask of m's move, judged good, and is why the move goes
+// back all the same: the guard's deadline ran out before the ask ended was
+// written, and the guard is past the point where it reads the ask. "" says that
+// no restore comes.
 func (r *Jobs) restoreBegan(ctx context.Context, m partRun) (string, error) {
-	state, err := r.Parts.Kube.ConfigMapData(ctx, guardNamespace, stateMap)
-	if err != nil {
-		return "", fmt.Errorf("the state of %s: %w", guardNamespace, err)
-	}
-	if state["touched"] != m.ID {
-		return "", nil
+	if touched, err := r.endAsk(ctx, m); err != nil || !touched {
+		return "", err
 	}
 	return guardNamespace + " began to restore the backup before the factory had judged the move, so the old version comes back", nil
 }
@@ -564,18 +565,72 @@ func (r *Jobs) phaseOf(ctx context.Context, m partRun) (string, error) {
 	return ask["phase"], nil
 }
 
+// endAsk tells the guard that m's move is over, and only then reads whether the
+// guard touched the move's part. The guard writes touched before its last read
+// of the ask, so one of the two sees the other.
+func (r *Jobs) endAsk(ctx context.Context, m partRun) (touched bool, err error) {
+	phase, err := r.phaseOf(ctx, m)
+	if err != nil {
+		return false, err
+	}
+	if phase != phaseEnded {
+		if err := r.setPhase(ctx, m, phaseEnded, time.Now()); err != nil {
+			return false, err
+		}
+	}
+	state, err := r.Parts.Kube.ConfigMapData(ctx, guardNamespace, stateMap)
+	if err != nil {
+		return false, fmt.Errorf("the state of %s: %w", guardNamespace, err)
+	}
+	return state["touched"] == m.ID, nil
+}
+
 // PartEnd tells the guard that the move of card taskID is over, however it
-// ended, so no ask of it restores a backup later.
+// ended, so no ask of it restores a backup later. A restore that began runs to
+// its end: PartEnd waits until the guard takes its mark back or answers that it
+// cannot, taskflow.PartEndBound at most, since the card's end lifts the pause. A
+// move that changes no stored data ends its pause alone.
 func (r *Jobs) PartEnd(ctx context.Context, taskID string) error {
 	defer beat(ctx)()
 	m, err := r.partOf(ctx, taskID)
 	if err != nil {
 		return err
 	}
-	if phase, err := r.phaseOf(ctx, m); err != nil || phase == "" || phase == phaseEnded {
+	if !m.filed.Data {
+		return r.Parts.Pauses.EndPause(ctx, taskID)
+	}
+	if phase, err := r.phaseOf(ctx, m); err != nil || phase == "" {
 		return err
 	}
-	return r.setPhase(ctx, m, phaseEnded, time.Now())
+	for said := false; ; {
+		touched, err := r.endAsk(ctx, m)
+		if err != nil || !touched {
+			return err
+		}
+		ask, err := r.Parts.Kube.ConfigMapData(ctx, r.Parts.Namespace, partMoveMap)
+		if err != nil {
+			return fmt.Errorf("the ConfigMap %s: %w", partMoveMap, err)
+		}
+		ended, err := time.Parse(time.RFC3339, ask["deadline"])
+		if err != nil {
+			return fmt.Errorf("the ConfigMap %s: %w", partMoveMap, err)
+		}
+		if state := r.guardState(ctx, m, ended); state["phase"] == guardFailed {
+			r.partStep(ctx, m, guardNamespace+" stopped: "+cmp.Or(state["why"], "it gave no reason")+".")
+			return nil
+		}
+		if !time.Now().Before(ended.Add(taskflow.PartEndBound)) {
+			r.partStep(ctx, m, fmt.Sprintf("%s did not end the restore within %d hours, and the pause ends all the same.", guardNamespace, int(taskflow.PartEndBound.Hours())))
+			return nil
+		}
+		if !said {
+			said = true
+			r.partStep(ctx, m, "the pause stands until "+guardNamespace+" ends the restore that it began.")
+		}
+		if err := factoryd.Pause(ctx, factoryd.RollPoll); err != nil {
+			return err
+		}
+	}
 }
 
 func (r *Jobs) judgePart(ctx context.Context, m partRun, landed taskflow.PartLanded) (string, error) {

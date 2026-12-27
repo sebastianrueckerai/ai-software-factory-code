@@ -2707,6 +2707,9 @@ type rerunNote struct {
 // follow, the checks stage's wait (versionChecksFollow), also ends at a
 // head no check reported on within checksNoRunAfter (ChecksNoRun) and at a
 // pull request whose head is no longer sha (ChecksMoved).
+// Checks that the pause of a part's move holds back lose no time: the card
+// shows the pause, and the wait ends as ChecksHeld once the pause ended, or
+// after a quarter of its time, before its gate watch trips.
 func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) (activityio.ChecksResult, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -2717,6 +2720,15 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 	}
 	deadline := activity.GetInfo(ctx).Deadline.Add(-activityio.ChecksPollMargin)
 	started := time.Now()
+	quarter, held := started.Add(time.Until(deadline)/4), ""
+	show := func(ctx context.Context, line string) {
+		if line != held {
+			if err := r.gateWait.SetGateWait(ctx, t.ID, line); err != nil {
+				log.Printf("task %s: show the pause of a part's move: %v", t.ID, err)
+			}
+		}
+	}
+	defer func() { show(context.WithoutCancel(ctx), "") }()
 	var reran []rerunNote
 	waited := map[[2]int64]bool{}
 	for {
@@ -2751,6 +2763,17 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 				res.State = ""
 			}
 		}
+		var pause string
+		if res.State == "" {
+			if pause, err = r.Placer.pausedJob(ctx, t.Repository); err != nil {
+				log.Printf("task %s: the pause of a part's move: %s", t.ID, r.Scrub.String(err.Error()))
+			}
+		}
+		if held != "" && res.State == "" && pause == "" || pause != "" && !time.Now().Before(quarter) {
+			return activityio.ChecksResult{State: activityio.ChecksHeld}, nil
+		}
+		show(ctx, pause)
+		held = pause
 		if res.State == "" && !time.Now().Before(deadline) {
 			res.State = activityio.ChecksTimeout
 		}

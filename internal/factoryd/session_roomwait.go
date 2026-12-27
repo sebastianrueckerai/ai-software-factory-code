@@ -93,6 +93,9 @@ type roomWaiter struct {
 	since   time.Time
 	pod     string
 	need    kube.PodNeed
+	// paused says that the pause of a part's move held it at its last try:
+	// it keeps no room from the others, such as the canary's session
+	paused bool
 }
 
 // markResumed notes that card id came back from a wait and starts a
@@ -148,13 +151,16 @@ func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (node 
 	defer q.mu.Unlock()
 	var ahead []kube.PodNeed
 	for _, o := range q.waiters[:slices.Index(q.waiters, w)] {
-		ahead = append(ahead, o.need)
+		if !o.paused {
+			ahead = append(ahead, o.need)
+		}
 	}
 	node, release, why, _, err := room.Take(ctx, w.pod, w.need, w.since, ahead...)
+	w.paused = strings.HasPrefix(why, sessionfacts.PartWaitReason)
 	if err != nil {
 		return "", nil, "the nodes cannot be read"
 	}
-	if release == nil && room.Never(ctx, w.need) {
+	if release == nil && !w.paused && room.Never(ctx, w.need) {
 		release = func() {}
 	}
 	if release != nil {
@@ -261,8 +267,8 @@ func roomWaitLine(why string) string {
 	return sessionfacts.NodeWaitReason + why
 }
 
-// gateWaitLine shows a node wait on the card of a gate's runner pod: the
-// store's gates part answers it.
+// gateWaitLine shows on a card what its gate waits for: the store's gates part
+// answers it.
 type gateWaitLine interface {
 	SetGateWait(ctx context.Context, id, line string) error
 }

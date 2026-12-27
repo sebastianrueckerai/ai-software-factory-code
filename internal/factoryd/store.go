@@ -3932,6 +3932,7 @@ type CIQueue struct {
 type waitingJob struct {
 	label, name string
 	since       time.Time
+	held        time.Time // when a pause last held it back (Held)
 	// room is what the job's runner pod requests while the spawner's last
 	// poll found no room for it, nil else
 	room *kube.PodNeed
@@ -4017,7 +4018,11 @@ func (q *CIQueue) Observe(ctx context.Context, label string, jobs []forge.CIJob)
 		}
 		delete(q.waiting, j.ID)
 		dropped = true
-		s := now.Sub(w.since).Seconds()
+		from := w.since
+		if w.held.After(from) {
+			from = w.held
+		}
+		s := now.Sub(from).Seconds()
 		q.metrics.CIJobQueue.Record(ctx, s, metric.WithAttributes(attribute.String("label", label), attribute.String("job", w.name)))
 		if j.TaskID != 0 {
 			q.byTask[j.TaskID] = queued{seconds: s, at: now}
@@ -4067,6 +4072,17 @@ func (q *CIQueue) SetRoomless(needs map[int64]kube.PodNeed) {
 		if need, ok := needs[id]; ok {
 			w.room = &need
 		}
+		q.waiting[id] = w
+	}
+}
+
+// Held notes that the pause of a part's move holds waiting job id back now: the
+// queue time that is measured, and that the alert on it reads, starts again.
+func (q *CIQueue) Held(id int64) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if w, ok := q.waiting[id]; ok {
+		w.held = q.now()
 		q.waiting[id] = w
 	}
 }

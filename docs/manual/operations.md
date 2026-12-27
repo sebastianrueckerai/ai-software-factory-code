@@ -20,8 +20,9 @@ branch may change. `.forgejo/lint.sh` beside it runs the programs for what
 is no Go code, one for each call, the one way `bash check`, `ci.yml` and
 `pr.yml` run them: shellcheck and shfmt over the shell scripts, hadolint
 over the Dockerfiles, squawk over the migrations a change adds, gitleaks
-over the commits of a change, and biome and tsc over the scripts of the
-console, the lab and the plugin. A biome or a tsc of another version than
+over the commits of a change, biome and tsc over the scripts of the
+console, the lab and the plugin, and `guarded`, which refuses an object of
+`k8s/` in a namespace that the infra repository guards. A biome or a tsc of another version than
 `Dockerfile.runner` and the plugin's `package.json` name fails by name. `bash check changed` is the session's check. The worker runs it when a
 coding agent ends, before the push. It runs the static programs, compiles
 everything (`go vet ./...`) and tests, without the race detector and two at
@@ -65,8 +66,8 @@ URL's user must be allowed to create databases.
 
 `pr.yml` checks a pull request in one job, `check`, on one runner pod.
 Its steps run in this order: gofmt, `go vet`, gosec, staticcheck,
-deadcode, the layers program, the seven programs of `.forgejo/lint.sh`
-(shellcheck, shfmt, hadolint, squawk, gitleaks, biome, tsc), the
+deadcode, the layers program, the eight programs of `.forgejo/lint.sh`
+(shellcheck, shfmt, hadolint, squawk, gitleaks, biome, tsc, guarded), the
 tests of the selected packages, and the store tests of the rolled
 release. Each step after gofmt runs when a step before it failed, so one
 run names every fault. The steps share one checkout, one module download
@@ -382,9 +383,20 @@ red:
   |---|---|
   | The version is dropped (`bump_drops`) | It files no card. |
   | The unit has no open card | It files one, queued, with no pull request. |
+  | The version is new: the finder saw it first less than 3 days ago (`update_seen`) | It files no card and moves none to it. |
   | The open card moves to the same version | Nothing. |
   | The open card moves to an older version, and no session worked on it | It moves the card to the new version (`retarget`). |
   | A session worked on the open card | Nothing. The next version waits for the card's end. |
+
+  A new version waits because a maker often withdraws a bad or a stolen
+  release within days (`versionAge`, `internal/upkeep/seen.go`). The note
+  and Monday's report name each version that waits, and until when. A unit
+  that the vulnerability scan names does not wait. The list offers only the
+  newest version of a unit, so a unit whose maker releases more often than
+  every 3 days waits until the maker pauses. The versions of a project with
+  `parts` do not wait again: they come from the lists of the code
+  repository, where they waited. When a card starts and the list offers a
+  newer version that is too new, the card ends with nothing moved.
 
   A queued card whose unit the list no longer names closes. A unit that
   the list names with `failed`, so a failed lookup too, keeps its card. The new version of a card in

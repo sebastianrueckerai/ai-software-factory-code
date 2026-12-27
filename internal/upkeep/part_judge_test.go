@@ -196,7 +196,7 @@ func TestANodesMoveWaitsForItsJob(t *testing.T) {
 	if got := nodes(map[string]string{"failed_litellm": "1.108.17"}); got.Why != "the job node-update reports that litellm 1.108.17 failed on a node" {
 		t.Fatalf("a failed node: %+v", got)
 	}
-	if got := nodes(map[string]string{"done_litellm": "1.102.4", "failed_litellm": "1.100.0"}); got.Why != "the job node-update did not report litellm 1.108.17 as done within 7 days" {
+	if got := nodes(map[string]string{"done_litellm": "1.102.4", "failed_litellm": "1.100.0"}); got.Why != "the job node-update did not report litellm 1.108.17 as done within 2 days" {
 		t.Fatalf("another version's report: %+v", got)
 	}
 	got := nodes(map[string]string{"done_litellm": "1.108.17"})

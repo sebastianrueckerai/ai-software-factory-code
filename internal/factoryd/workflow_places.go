@@ -76,8 +76,9 @@ type Placer struct {
 	// Nil reads none.
 	Cards func(ctx context.Context) ([]kernel.Task, error)
 	Jobs  func() []RoomWait
-	// Pauses reads the pause of a part's move, under which a session pod
-	// gets no room; nil reads none (tests).
+	// Pauses reads the pause of a part's move, under which no pod gets room
+	// but the canary's and those of the move's own repository; nil reads
+	// none (tests).
 	Pauses Pauses
 
 	mu       sync.Mutex
@@ -139,8 +140,8 @@ type nodeRoom struct {
 	// running holds the namespaces of the session pods on a node and of
 	// the promises
 	running map[string]bool
-	// busy are the namespaces of running and of the session pods on no
-	// node yet
+	// busy are the namespaces with a pod or a promise that a pause holds back
+	// (heldBack)
 	busy      []string
 	need      func(track string) kube.PodNeed
 	namespace func(taskID string) string
@@ -177,12 +178,13 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 		room.jobs = r.Jobs()
 	}
 	// held are the pods this read counts: on a node, or on none yet
-	held := map[string]bool{}
+	held, busy := map[string]bool{}, map[string]bool{}
 	for _, n := range nodes {
 		var ci kube.PodNeed
 		var sessions []kube.PodNeed
 		for _, pod := range n.Pods {
 			held[pod.Pod] = true
+			heldBack(busy, pod.Pod)
 			switch ns, name, _ := strings.Cut(pod.Pod, "/"); {
 			case strings.HasPrefix(name, gateway.SessionPod):
 				room.running[ns] = true
@@ -207,6 +209,7 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 	withPod := maps.Clone(room.running)
 	for _, u := range unplaced {
 		held[u.Pod] = true
+		heldBack(busy, u.Pod)
 		if ns, name, _ := strings.Cut(u.Pod, "/"); strings.HasPrefix(name, gateway.SessionPod) {
 			withPod[ns] = true
 		}
@@ -221,12 +224,12 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 		if i := slices.Index(room.names, p.node); i >= 0 {
 			room.free[i] = minus(room.free[i], p.need)
 		}
+		heldBack(busy, pod)
 		if strings.HasPrefix(pod, admittedPod(ns)) {
 			room.running[ns] = true
 		}
 	}
-	maps.Copy(withPod, room.running)
-	room.busy = slices.Sorted(maps.Keys(withPod))
+	room.busy = slices.Sorted(maps.Keys(busy))
 	for node, f := range r.refused {
 		i := slices.Index(room.names, node)
 		switch {
@@ -252,6 +255,15 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 	}
 	room.place(needs)
 	return room, nil
+}
+
+// heldBack adds to busy the namespace of pod (namespace/name) when the pause of
+// a part's move holds back such a pod: a session's, a CI job's or a gate's.
+func heldBack(busy map[string]bool, pod string) {
+	ns, name, _ := strings.Cut(pod, "/")
+	if name == CIRunnerPod || strings.HasPrefix(name, gateway.SessionPod) || strings.HasPrefix(name, runnerPodPrefix) {
+		busy[ns] = true
+	}
 }
 
 // Read reads the room for an admission.
@@ -296,9 +308,19 @@ func (r *Placer) FreeLine(ctx context.Context) string {
 // in review as a CI job is, both. Each that fits a node now keeps the room, as
 // does each that fits none now unless no node could ever hold it or this
 // pod goes to a node where it takes none of the room it waits for (pick);
-// why counts those that keep it, and the pod waits in a queue. A session's
+// why counts those that keep it, and the pod waits in a queue. A card's
 // pod gets no room while the pause of a part's move holds its card.
 func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since time.Time, ahead ...kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
+	ns, _, _ := strings.Cut(pod, "/")
+	return r.take(ctx, func() (string, error) { return r.pausedIn(ctx, ns) }, pod, need, since, ahead...)
+}
+
+// TakeJob is Take for the runner pod of a CI job of repository.
+func (r *Placer) TakeJob(ctx context.Context, repository, pod string, need kube.PodNeed, since time.Time) (node string, release func(), why string, queued bool, err error) {
+	return r.take(ctx, func() (string, error) { return r.pausedJob(ctx, repository) }, pod, need, since)
+}
+
+func (r *Placer) take(ctx context.Context, paused func() (string, error), pod string, need kube.PodNeed, since time.Time, ahead ...kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
 	ns, name, _ := strings.Cut(pod, "/")
 	var cards []kernel.Task
 	if (name == CIRunnerPod || strings.HasPrefix(name, runnerPodPrefix)) && r.Cards != nil {
@@ -309,11 +331,11 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if why, err := paused(); err != nil || why != "" {
+		return "", nil, why, true, err
+	}
 	old := r.promised[pod]
 	if strings.HasPrefix(name, gateway.SessionPod) {
-		if why, err := r.pausedIn(ctx, ns); err != nil || why != "" {
-			return "", nil, why, true, err
-		}
 		old = cmp.Or(old, r.promised[admittedPod(ns)])
 		delete(r.promised, admittedPod(ns))
 	}

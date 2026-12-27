@@ -9,6 +9,19 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
+// Checks that the pause of a part's move held back are waited for again, as
+// often as it takes, and the card does not end.
+func TestChecksHeldByAPauseAreWaitedForAgain(t *testing.T) {
+	held := activityio.ChecksResult{State: activityio.ChecksHeld}
+	h := newRig(t, func(h *rig) {
+		h.checksResults = []activityio.ChecksResult{held, held, held, {State: activityio.ChecksSuccess}}
+	})
+	h.signalAfter(time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" || len(h.checksRead) != 4 || len(h.sessions) != 1 {
+		t.Fatalf("final %q after %d waits and %d sessions; want done after 4 waits and one session", final, len(h.checksRead), len(h.sessions))
+	}
+}
+
 // A red head's checks are the findings for the agent: the failed check is
 // named with its log tail, and no merge is tried.
 func TestARedHeadChecksAreFindingsForTheAgent(t *testing.T) {

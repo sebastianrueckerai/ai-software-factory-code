@@ -73,7 +73,7 @@ func TestADataMoveWaitsForItsRestoreProof(t *testing.T) {
 	if !opened.Data || opened.Nodes {
 		t.Fatalf("opened = %+v, want a move that can change data", opened)
 	}
-	followWant(t, c.Objective, "This version can change stored data. The factory first starts no new session, waits for the running ones and makes a backup.")
+	followWant(t, c.Objective, "This version can change stored data. The factory first starts no new session and no new check, waits for the running ones and makes a backup.")
 }
 
 func TestAPartWaitsForThePartItNeeds(t *testing.T) {
@@ -161,7 +161,7 @@ func TestSessionsPutADataMoveOff(t *testing.T) {
 		r.mu.Unlock()
 		return must[string](t)(step[string](t, r, taskflow.ActivityPartPause, c.ID))
 	}
-	const late = "Sessions still ran after 4 hours, so the factory did not start the move. The next run tries it again"
+	const late = "Sessions or checks still ran after 4 hours, so the factory did not start the move. The next run tries it again"
 	if why := pause(4*time.Hour - time.Minute); why != "" {
 		t.Fatalf("a night that is quiet before 4 hours: %q, want the move to start", why)
 	}
@@ -188,12 +188,39 @@ func TestSessionsPutADataMoveOff(t *testing.T) {
 	if n, err := r.pg.PutOffs(context.Background(), followRepo, "litellm"); err != nil || n != 3 {
 		t.Fatalf("%d nights, %v; want 3", n, err)
 	}
-	if res := r.mustRun("cron"); !strings.Contains(res.Note, "not started yet: litellm 1.102.4 → 1.108.17 (put off 3 times, since sessions still ran)") {
+	if res := r.mustRun("cron"); !strings.Contains(res.Note, "not started yet: litellm 1.102.4 → 1.108.17 (put off 3 times, since sessions or checks still ran)") {
 		t.Fatalf("note = %q, want the nights counted", res.Note)
 	}
 	r.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, c.ID)
 	if n, err := r.pg.PutOffs(context.Background(), followRepo, "litellm"); err != nil || n != 0 {
 		t.Fatalf("%d nights after a move that passed, %v; want 0", n, err)
+	}
+}
+
+// A move of the nodes pauses every project as a data move does, and its card
+// and the pause name the nodes. The end of the move lifts the pause while the
+// card still waits for a human.
+func TestAMoveOfTheNodesPausesTheFactory(t *testing.T) {
+	r := newFollowRig(t, followBehind(), func(parts []policy.Part) { parts[0].NodeJob = true })
+	c, opened := r.open("litellm")
+	if !opened.Nodes || opened.Data {
+		t.Fatalf("opened = %+v, want a move of the nodes", opened)
+	}
+	followWant(t, c.Objective, "This move restarts the nodes. The factory first starts no new session and no new check, and waits for the running ones.")
+	if why := must[string](t)(step[string](t, r, taskflow.ActivityPartPause, c.ID)); why != "" {
+		t.Fatalf("the pause on an idle cluster: %q", why)
+	}
+	if p, err := r.pg.Pause(t.Context()); err != nil || p.CardID != c.ID || p.Part != "the nodes (litellm)" || p.Repository != followRepo {
+		t.Fatalf("pause %+v, %v; want the card's for the nodes", p, err)
+	}
+	if err := r.runner.PartEnd(t.Context(), c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := r.pg.Pause(t.Context()); err != nil || p.CardID != "" {
+		t.Fatalf("pause %+v, %v; want none while the card is open", p, err)
+	}
+	if len(r.maps.writes) != 0 {
+		t.Fatalf("part-guard was asked %v for a move with no stored data", r.maps.writes)
 	}
 }
 
