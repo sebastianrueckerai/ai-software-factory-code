@@ -213,8 +213,9 @@ func TestAMoveOfTheNodesPausesTheFactory(t *testing.T) {
 	if p, err := r.pg.Pause(t.Context()); err != nil || p.CardID != c.ID || p.Part != "the nodes (litellm)" || p.Repository != followRepo {
 		t.Fatalf("pause %+v, %v; want the card's for the nodes", p, err)
 	}
-	if err := r.runner.PartEnd(t.Context(), c.ID); err != nil {
-		t.Fatal(err)
+	r.maps.put("node-update/state", map[string]string{"phase": "idle"})
+	if ended := must[taskflow.PartEnded](t)(step[taskflow.PartEnded](t, r, taskflow.ActivityPartEnd, c.ID)); ended.Why != "" {
+		t.Fatalf("the end over an idle job: %s", ended.Why)
 	}
 	if p, err := r.pg.Pause(t.Context()); err != nil || p.CardID != "" {
 		t.Fatalf("pause %+v, %v; want none while the card is open", p, err)

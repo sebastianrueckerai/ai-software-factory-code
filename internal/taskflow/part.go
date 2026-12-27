@@ -1,6 +1,7 @@
 package taskflow
 
 import (
+	"cmp"
 	"fmt"
 	"time"
 
@@ -46,6 +47,7 @@ type PartLanded struct {
 	At, Settles time.Time
 	Down        []string
 	Why         string
+	Again       bool `json:",omitempty"` // PartFault's, for Why
 }
 
 // PartFault is why a part's move goes back. Again says that no version is to
@@ -62,6 +64,12 @@ type PartReturned struct {
 	PR        int64
 	Took      bool
 	Said, Why string
+}
+
+// PartEnded is the end of a move's pause. Why says what still goes on in the
+// cluster after the bound of that wait.
+type PartEnded struct {
+	Why string `json:",omitempty"`
 }
 
 // The bounds of the steps of a part's move.
@@ -82,6 +90,10 @@ const (
 	// PartReleaseBound is how long part-guard, which runs every 2 minutes, may
 	// take to let Flux go on once main holds the old version again.
 	PartReleaseBound = 30 * time.Minute
+	// PartIdleBound is how long the job node-update may take to end its work on
+	// a node after the revert: the two hours of the night without a restart,
+	// and the way back of the node.
+	PartIdleBound = 4 * time.Hour
 	// CanaryBound is how long the canary of a part's move may take to merge.
 	CanaryBound = time.Hour
 	partSlack   = 10 * time.Minute
@@ -197,7 +209,7 @@ func (t *taskRun) movePart(st activityio.RunState, opened *PartOpened) (final, w
 			landed.Why = "the job node-update did not read: " + FailureWords(err)
 		}
 	}
-	fault := PartFault{Why: landed.Why}
+	fault := PartFault{Why: landed.Why, Again: landed.Again}
 	if fault.Why == "" {
 		if err := t.partStep(ActivityPartJudge, partJudgeTimeout, &fault, landed); err != nil {
 			fault.Why = "the test of the cluster did not run: " + FailureWords(err)
@@ -254,7 +266,7 @@ func (t *taskRun) partChecks(head string) (final, why string) {
 // failed. A return that does not hold asks a human: Merge the revert tries
 // it again, and Keep the change ends the card done. After a move of stored
 // data the pause stands until the card ends. After a move of the nodes it ends
-// before the question.
+// with the return, once the job node-update works on no node.
 func (t *taskRun) returnPart(opened PartOpened, landed PartLanded, fault PartFault) (final, why string) {
 	for {
 		var back PartReturned
@@ -263,6 +275,15 @@ func (t *taskRun) returnPart(opened PartOpened, landed PartLanded, fault PartFau
 		}
 		if landed.Commit != "" || back.Took {
 			t.moveFailed = !fault.Again
+		}
+		if opened.Nodes && (back.Took || back.Why != "") {
+			var ended PartEnded
+			if err := t.partStep(ActivityPartEnd, PartIdleBound+partSlack, &ended); err != nil {
+				ended.Why = "The pause did not end: " + FailureWords(err)
+			}
+			if ended.Why != "" {
+				back.Why = cmp.Or(back.Why, back.Said) + ". " + ended.Why
+			}
 		}
 		if back.Why == "" {
 			return "failed", fault.Why + ". " + back.Said
@@ -276,10 +297,6 @@ func (t *taskRun) returnPart(opened PartOpened, landed PartLanded, fault PartFau
 		said := "The move failed: " + fault.Why + ". " + back.Why
 		if opened.Data {
 			said += ". No session, check or merge of any project starts until this card is answered or closed, since a later restore would undo new work"
-		} else if opened.Nodes {
-			if err := t.partStep(ActivityPartEnd, partSlack, nil); err != nil {
-				workflow.GetLogger(t.ctx).Error("end the pause of a move", "task", t.taskID, "error", err)
-			}
 		}
 		if final, end, decided := t.askRevert(said, back.PR); decided {
 			return final, end

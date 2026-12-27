@@ -196,7 +196,7 @@ func TestANodesMoveWaitsForItsJob(t *testing.T) {
 	if got := nodes(map[string]string{"failed_litellm": "1.108.17"}); got.Why != "the job node-update reports that litellm 1.108.17 failed on a node" {
 		t.Fatalf("a failed node: %+v", got)
 	}
-	if got := nodes(map[string]string{"done_litellm": "1.102.4", "failed_litellm": "1.100.0"}); got.Why != "the job node-update did not report litellm 1.108.17 as done within 6 hours" {
+	if got := nodes(map[string]string{"done_litellm": "1.102.4", "failed_litellm": "1.100.0"}); got.Why != "the nodes did not all reach litellm 1.108.17 within 6 hours. The log of the job node-update names the node that waits" || got.Again {
 		t.Fatalf("another version's report: %+v", got)
 	}
 	got := nodes(map[string]string{"done_litellm": "1.108.17"})
@@ -215,6 +215,36 @@ func TestANodesMoveWaitsForItsJob(t *testing.T) {
 	}
 	if cards, err := r.pg.ProjectTasks(context.Background(), canaryRepo); err != nil || len(cards) != 0 {
 		t.Fatalf("canary cards %v, %v, want none beside the job's own", cards, err)
+	}
+}
+
+// The job gives up on a node that it cannot drain and tries again a day later.
+// The wait for it ends at once when that lies past its 6 hours, and the version
+// is not to blame. A pause of an older try that ends in time is waited for.
+func TestANodesMoveEndsWhenItsJobGivesUp(t *testing.T) {
+	r, id, landed := partLanded(t, followFluxGreen, func(parts []policy.Part) { parts[0].NodeJob = true })
+	// the bubble's clock starts here
+	landed.At = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		after time.Duration
+		took  time.Duration
+		again bool
+		why   string
+	}{
+		"it gave up": {after: 24 * time.Hour, again: true,
+			why: "the job node-update gave up on the node sf-2 and starts nothing before 2000-01-02T00:00:00Z. Its log in the namespace node-update names what held the node"},
+		"an older try": {after: 5 * time.Hour, took: 6 * time.Hour,
+			why: "the nodes did not all reach litellm 1.108.17 within 6 hours. The log of the job node-update names the node that waits"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r.maps.put("node-update/state", map[string]string{"phase": "idle", "node": "sf-2", "retry_after": strconv.FormatInt(landed.At.Add(tc.after).Unix(), 10)})
+			var last time.Duration
+			r.maps.read = func(map[string]map[string]string) { last = time.Since(landed.At) }
+			got := must[taskflow.PartLanded](t)(step[taskflow.PartLanded](t, r, taskflow.ActivityPartNodes, id, landed))
+			if got.Why != tc.why || got.Again != tc.again || last < tc.took || last > tc.took+time.Minute {
+				t.Fatalf("%+v after %s, want %q after %s, again %v", got, last, tc.why, tc.took, tc.again)
+			}
+		})
 	}
 }
 

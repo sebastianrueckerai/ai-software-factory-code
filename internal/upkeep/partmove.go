@@ -9,6 +9,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -453,7 +454,8 @@ func (r *Jobs) sameTree(ctx context.Context, repo kernel.Repo, a, b string) (boo
 // PartNodes waits until the job node-update moved every node to the version
 // that landed brings, once Flux applied it, and answers landed with the time
 // from which alerts count, since the job restarts the nodes, or with Why the
-// move failed.
+// move failed. A job that gave up on a node starts nothing before retry_after,
+// so the wait ends once that lies past its bound, and no version is to blame.
 func (r *Jobs) PartNodes(ctx context.Context, taskID string, landed taskflow.PartLanded) (taskflow.PartLanded, error) {
 	defer beat(ctx)()
 	m, err := r.partOf(ctx, taskID)
@@ -477,8 +479,12 @@ func (r *Jobs) PartNodes(ctx context.Context, taskID string, landed taskflow.Par
 			landed.Why = fmt.Sprintf("the job node-update reports that %s %s failed on a node", m.part.Name, version)
 			return landed, nil
 		}
+		if after, err := strconv.ParseInt(state["retry_after"], 10, 64); err == nil && !time.Unix(after, 0).Before(until) {
+			landed.Again, landed.Why = true, fmt.Sprintf("the job node-update gave up on the node %s and starts nothing before %s. Its log in the namespace %s names what held the node", state["node"], alerts.Stamp(time.Unix(after, 0)), nodeUpdateNamespace)
+			return landed, nil
+		}
 		if !time.Now().Before(until) {
-			landed.Why = fmt.Sprintf("the job node-update did not report %s %s as done within %d hours", m.part.Name, version, int(taskflow.PartNodesBound.Hours()))
+			landed.Why = fmt.Sprintf("the nodes did not all reach %s %s within %d hours. The log of the job node-update names the node that waits", m.part.Name, version, int(taskflow.PartNodesBound.Hours()))
 			return landed, nil
 		}
 		if err := factoryd.Pause(ctx, factoryd.RollPoll); err != nil {
@@ -587,16 +593,65 @@ func (r *Jobs) endAsk(ctx context.Context, m partRun) (touched bool, err error) 
 // ended, so no ask of it restores a backup later. A restore that began runs to
 // its end: PartEnd waits until the guard takes its mark back or answers that it
 // cannot, taskflow.PartEndBound at most, since the card's end lifts the pause. A
-// move that changes no stored data ends its pause alone.
-func (r *Jobs) PartEnd(ctx context.Context, taskID string) error {
+// move of the nodes ends its pause here, once their job is idle.
+func (r *Jobs) PartEnd(ctx context.Context, taskID string) (taskflow.PartEnded, error) {
 	defer beat(ctx)()
 	m, err := r.partOf(ctx, taskID)
 	if err != nil {
-		return err
+		return taskflow.PartEnded{}, err
 	}
-	if !m.filed.Data {
-		return r.Parts.Pauses.EndPause(ctx, taskID)
+	if !m.part.NodeJob {
+		return taskflow.PartEnded{}, r.endRestore(ctx, m)
 	}
+	why, err := r.awaitNodeJob(ctx, m)
+	if err != nil {
+		return taskflow.PartEnded{}, err
+	}
+	return taskflow.PartEnded{Why: why}, r.Parts.Pauses.EndPause(ctx, taskID)
+}
+
+// nodeJobRun is longer than the 2 minutes between two runs of the job
+// node-update and a run's look at the cluster: a job idle for so long starts on
+// no version that an older run still read, and it is not between two nodes.
+const nodeJobRun = 5 * time.Minute
+
+// awaitNodeJob waits until the job node-update has worked on no node for
+// nodeJobRun, since it drains and restarts a node also after it reported the
+// version as failed. It is why the job still works after
+// taskflow.PartIdleBound, "" when it is idle.
+func (r *Jobs) awaitNodeJob(ctx context.Context, m partRun) (string, error) {
+	var idle time.Time
+	said := false
+	for until := time.Now().Add(taskflow.PartIdleBound); ; {
+		state, err := r.Parts.Kube.ConfigMapData(ctx, nodeUpdateNamespace, stateMap)
+		now, busy := time.Now(), "the job node-update works on the node "+state["node"]+" ("+state["phase"]+")"
+		if err != nil {
+			busy = "the state of the job node-update cannot be read: " + err.Error()
+		}
+		switch {
+		case err != nil || state["phase"] != "" && state["phase"] != "idle":
+			idle = time.Time{}
+			if !said {
+				said = true
+				r.partStep(ctx, m, "the pause stands until the nodes are free: "+busy+".")
+			}
+		case idle.IsZero():
+			idle = now
+		case now.Sub(idle) >= nodeJobRun:
+			return "", nil
+		}
+		if !now.Before(until) && idle.IsZero() {
+			return fmt.Sprintf("After %d hours %s. The pause ends now, so a restart of a node can end sessions and checks. The log of the job, in the namespace %s, names what it waits for",
+				int(taskflow.PartIdleBound.Hours()), busy, nodeUpdateNamespace), nil
+		}
+		if err := factoryd.Pause(ctx, factoryd.RollPoll); err != nil {
+			return "", err
+		}
+	}
+}
+
+// endRestore is PartEnd for a move that can change stored data.
+func (r *Jobs) endRestore(ctx context.Context, m partRun) error {
 	if phase, err := r.phaseOf(ctx, m); err != nil || phase == "" {
 		return err
 	}

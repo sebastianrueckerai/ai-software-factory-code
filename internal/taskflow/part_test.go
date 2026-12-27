@@ -29,7 +29,9 @@ type partRig struct {
 	putOff   string
 	backup   string
 	landWhy  string
+	nodesWhy string
 	judgeWhy string
+	ended    taskflow.PartEnded
 	judgeErr error
 	during   map[string]func() // run in a step
 	returns  []taskflow.PartReturned
@@ -72,6 +74,7 @@ func newPartRig(t *testing.T, change func(*partRig)) *partRig {
 		},
 		taskflow.ActivityPartNodes: func(_ context.Context, _ string, l taskflow.PartLanded) (taskflow.PartLanded, error) {
 			step("nodes")
+			l.Why, l.Again = p.nodesWhy, p.again
 			return l, nil
 		},
 		taskflow.ActivityPartJudge: func(context.Context, string, taskflow.PartLanded) (taskflow.PartFault, error) {
@@ -83,7 +86,7 @@ func newPartRig(t *testing.T, change func(*partRig)) *partRig {
 			p.faults, p.landings = append(p.faults, f), append(p.landings, l)
 			return p.returns[min(len(p.faults), len(p.returns))-1], nil
 		},
-		taskflow.ActivityPartEnd: func(context.Context, string) error { step("end"); return nil },
+		taskflow.ActivityPartEnd: func(context.Context, string) (taskflow.PartEnded, error) { step("end"); return p.ended, nil },
 	} {
 		p.env.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
 	}
@@ -206,6 +209,26 @@ func TestAStuckDataMoveSaysThatThePauseStands(t *testing.T) {
 	p.answerRevertAfter(3*time.Hour, 701, cases.ActKeepRoll)
 	const asked = "The move failed: the chain is red. The restore of the part's data failed: no space left. No session, check or merge of any project starts until this card is answered or closed, since a later restore would undo new work"
 	p.want(t, "done", asked+"; a human kept the change, so it stays live", nil, "open", "pause", "backup", "land", "judge", "return", "end")
+	if len(p.tripInputs) != 1 || p.tripInputs[0].Reason != asked {
+		t.Errorf("asks %+v, want %q", p.tripInputs, asked)
+	}
+}
+
+// A failed move of the nodes ends its pause after its return, once the job works
+// on no node. A job that gave up drops no version. A node that the job still
+// works on is a question for a human.
+func TestAFailedMoveOfTheNodesEndsItsPauseAfterTheReturn(t *testing.T) {
+	steps := []string{"open", "pause", "land", "nodes", "return", "end"}
+	newPartRig(t, func(p *partRig) { p.opened.Nodes, p.nodesWhy = true, "a node failed" }).
+		want(t, "failed", "a node failed. The factory put 1.0 back", []bool{true}, steps...)
+	newPartRig(t, func(p *partRig) { p.opened.Nodes, p.nodesWhy, p.again = true, "the job gave up", true }).
+		want(t, "failed", "the job gave up. The factory put 1.0 back", []bool{false}, steps...)
+	p := newPartRig(t, func(p *partRig) {
+		p.opened.Nodes, p.nodesWhy, p.ended.Why = true, "a node failed", "The job works on the node sf-2"
+	})
+	p.answerRevertAfter(3*time.Hour, 701, cases.ActKeepRoll)
+	const asked = "The move failed: a node failed. The factory put 1.0 back. The job works on the node sf-2"
+	p.want(t, "done", asked+"; a human kept the change, so it stays live and pull request #10 is closed", nil, steps...)
 	if len(p.tripInputs) != 1 || p.tripInputs[0].Reason != asked {
 		t.Errorf("asks %+v, want %q", p.tripInputs, asked)
 	}

@@ -1373,10 +1373,12 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    none of them. A human who closes the card ends the wait and the pause at once.
 4. For a move that can change stored data it then asks `part-guard` for a backup and waits an hour at most.
 5. It merges as the bot, at the files that the factory pushed and no others.
-6. For a part with `node_job` it waits, up to 2 days, for the job `node-update`. The move is
+6. For a part with `node_job` it waits, up to 6 hours, for the job `node-update`. The move is
    done when `done_<part>` in the ConfigMap `node-update/state` equals the card's target
    version, and failed when `failed_<part>` equals it. The parts are `talos` and
-   `kubernetes`. Other keys of the ConfigMap mean nothing here.
+   `kubernetes`. The job gives up on a node that it cannot drain and writes into
+   `retry_after` when it tries again. When that lies past the 6 hours, the wait ends at once
+   and drops no version: the next run tries the move again.
 7. It tests the cluster. The project's chain must be green on the merge commit, or on a
    later commit of main that holds it, within 30 minutes. A CI run that failed while the
    part restarted runs again once first, when the dependencies answer or 10 minutes after its
@@ -1403,7 +1405,10 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    "Keep the change" and a close of the card lift the pause at once, unless `part-guard` is
    in the middle of a restore: then the card ends, and the pause with it, once the guard
    ended it, after 6 hours at most. The pause of a part with `node_job` ends before the
-   question, since nothing restores data there.
+   question, since nothing restores data there. The job drains and restarts a node also
+   after it wrote `failed_<part>`, so the pause ends only once `phase` was empty or `idle`
+   for 5 minutes. After 4 hours it ends all the same, and a human reads on the card which
+   node the job works on.
 
 The pause holds each merge at the merge itself (`gates.Merge`), so a roll and a card that has
 its turn wait too. It does not hold the factory's own small pull requests that no card's gates

@@ -327,7 +327,7 @@ func TestTheEndOfADataMoveTellsTheGuard(t *testing.T) {
 	end := func(id, phase string) string {
 		t.Helper()
 		r.maps.put("factory/part-move", map[string]string{"id": id, "phase": phase})
-		if err := r.runner.PartEnd(context.Background(), c.ID); err != nil {
+		if _, err := r.runner.PartEnd(context.Background(), c.ID); err != nil {
 			t.Fatal(err)
 		}
 		return r.maps.data["factory/part-move"]["phase"]
@@ -396,6 +396,63 @@ func TestTheEndOfADataMoveWaitsForTheRestoreThatBegan(t *testing.T) {
 			}
 			if got != tc.step {
 				t.Errorf("the last step says %q, want %q", got, tc.step)
+			}
+		})
+	}
+}
+
+// The job node-update writes failed_talos before it drains and restarts the node
+// on its way back, so the pause of a move of the nodes stands until the job is
+// idle, and for 5 minutes more: between two nodes it is idle too. After 4 hours
+// the pause ends and the card names the node.
+func TestThePauseOfTheNodesStandsWhileTheirJobWorks(t *testing.T) {
+	type span struct {
+		until time.Duration
+		phase string
+	}
+	for name, tc := range map[string]struct {
+		spans []span // the last phase stays
+		end   time.Duration
+		why   string
+	}{
+		"the job is idle":        {spans: []span{{0, "idle"}}, end: 5 * time.Minute},
+		"the job never ran":      {spans: []span{{0, ""}}, end: 5 * time.Minute},
+		"a node still goes back": {spans: []span{{20 * time.Minute, "waiting"}, {40 * time.Minute, "booting"}, {0, "idle"}}, end: 45 * time.Minute},
+		"idle between two nodes": {spans: []span{{10 * time.Minute, "canary"}, {12 * time.Minute, "idle"}, {30 * time.Minute, "waiting"}, {0, "idle"}}, end: 35 * time.Minute},
+		"a node that never settles": {spans: []span{{0, "settling"}}, end: 4 * time.Hour,
+			why: "After 4 hours the job node-update works on the node sf-2 (settling). The pause ends now, so a restart of a node can end sessions and checks. The log of the job, in the namespace node-update, names what it waits for"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newFollowRig(t, followBehind(), func(parts []policy.Part) { parts[0].NodeJob = true })
+			c, _ := r.open("litellm")
+			if _, err := r.pg.StartPause(t.Context(), c.ID, "the nodes", time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			paused := func() bool {
+				p, err := r.pg.Pause(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p.CardID == c.ID
+			}
+			start := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC) // the bubble's
+			var last time.Duration
+			stood := true
+			r.maps.put("node-update/state", map[string]string{"node": "sf-2", "failed_litellm": "1.108.17"})
+			r.maps.read = func(all map[string]map[string]string) {
+				last, stood = time.Since(start), stood && paused()
+				i := slices.IndexFunc(tc.spans, func(s span) bool { return s.until == 0 || last < s.until })
+				all["node-update/state"]["phase"] = tc.spans[i].phase
+			}
+			ended := must[taskflow.PartEnded](t)(step[taskflow.PartEnded](t, r, taskflow.ActivityPartEnd, c.ID))
+			if ended.Why != tc.why {
+				t.Errorf("why = %q, want %q", ended.Why, tc.why)
+			}
+			if last < tc.end || last > tc.end+2*factoryd.RollPoll {
+				t.Errorf("the pause ended after %s, want %s", last, tc.end)
+			}
+			if !stood || paused() {
+				t.Errorf("the pause stood until the end: %v, and stands after it: %v", stood, paused())
 			}
 		})
 	}
