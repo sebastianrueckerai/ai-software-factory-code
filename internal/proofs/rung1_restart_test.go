@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -179,5 +180,47 @@ func TestAShutdownEndsRung1BeforeTheNextFactorydRunsIt(t *testing.T) {
 	}
 	if again, ok := factoryd.InProgress(steps, 1); !ok || again.ID != first.ID || c.Status != cases.CaseOpen {
 		t.Fatalf("after the stop: rung 1's step %+v (%v), case %s; want step %d in progress on the open case", again, ok, c.Status, first.ID)
+	}
+}
+
+// A pause of the work, as when the database is away, ends the rung 1 conversations that an activity
+// started: the cut one writes nothing, and the work that starts again runs the same step to its answer.
+func TestAPauseEndsRung1AndTheNextStartRunsItsStep(t *testing.T) {
+	g := newCheckinRig(t, &chat{})
+	held := heldChat{called: make(chan struct{}, 1), release: make(chan struct{})}
+	g.runner.Checkin = held
+	t.Cleanup(func() { close(held.release) })
+	ctx := context.Background()
+	work := &metrics.WorkStarts{}
+	work.Open()
+	in := cases.Stop{Reason: "the session cap", Kind: casekinds.CaseSessionCap}.Input()
+	in.TaskID, in.Head = g.id, g.head
+	val, err := g.activity(work.Context(ctx), stepnames.ActivityOpenTrip, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out cases.TripOutcome
+	if err := val.Get(&out); err != nil {
+		t.Fatal(err)
+	}
+	<-held.called
+	work.Pause()
+	g.runner.WaitRungs()
+	steps, err := g.pg.CaseSteps(ctx, out.CaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, ok := factoryd.InProgress(steps, 1)
+	if !ok {
+		t.Fatalf("after the pause rung 1's steps are %+v, want one in progress", steps)
+	}
+	g.runner.Checkin = &chat{answers: []factoryd.CheckinResponse{extendWith()}}
+	g.runner.ResumeRungs(work.Context(ctx), g.pg)
+	g.runner.WaitRungs()
+	if steps, err = g.pg.CaseSteps(ctx, out.CaseID); err != nil {
+		t.Fatal(err)
+	}
+	if last := steps[len(steps)-1]; last.ID != first.ID || last.Outcome != cases.StepResolved {
+		t.Fatalf("rung 1's last step after the start = %+v, want step %d resolved", last, first.ID)
 	}
 }

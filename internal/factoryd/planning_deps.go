@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -337,7 +338,7 @@ func (r *planning) retryPlan(ctx context.Context, p kernel.Task, by string) erro
 	if err := r.timeline.Append(ctx, p.ID, plans.StepPlanRetried, map[string]any{"by": by, "request": strings.HasPrefix(reason, plans.FailedRequest)}); err != nil {
 		return fmt.Errorf("record %s: %w", plans.StepPlanRetried, err)
 	}
-	return r.requeuePlan(context.WithoutCancel(ctx), p, true)
+	return r.requeuePlan(metrics.Detached(ctx), p, true)
 }
 
 // RetryCard files failed work card taskID again for by (item 119): a
@@ -423,7 +424,7 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		}
 	}
 	// past the commit, a request whose client left must not stop the retry half done
-	ctx = context.WithoutCancel(ctx)
+	ctx = metrics.Detached(ctx)
 	stopped := func(step string, err error) error {
 		return fmt.Errorf("the retry of %s as %s stopped at %s (Retry finishes it): %w", old.ID, t.ID, step, err)
 	}
@@ -591,7 +592,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 		return 0, err
 	}
 	// past the filing, a request whose client left must not leave the run on the card the close ends
-	ctx = context.WithoutCancel(ctx)
+	ctx = metrics.Detached(ctx)
 	if inPlace {
 		r.showTakeOver(ctx, t, n)
 	}

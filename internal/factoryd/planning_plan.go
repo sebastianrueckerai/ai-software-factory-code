@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go.temporal.io/sdk/activity"
 	"log"
 	"maps"
 	"path"
@@ -1564,6 +1565,9 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 	if err != nil {
 		return plans.PlanResult{}, err
 	}
+	if res, ok, err := r.handedInBefore(ctx, t, last); err != nil || ok {
+		return res, err
+	}
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+taskID+"/timeline.jsonl")
 	if err != nil {
 		return plans.PlanResult{}, fmt.Errorf("the timeline of %s: %w", taskID, err)
@@ -1622,6 +1626,27 @@ func (r *planning) RunPlan(ctx context.Context, taskID, model string, pin int64,
 		}
 	}
 	return plans.PlanResult{}, activityio.TerminalError("task %s: the planner's path %v ends with no planner step", taskID, path)
+}
+
+// handedInBefore is the run's answer when its session handed the plan in
+// while no attempt of the activity watched it: newest, the newest
+// revision, came after the activity's schedule, and only a run's last
+// hand-in stores one. The session's pod goes.
+func (r *planning) handedInBefore(ctx context.Context, t kernel.Task, newest *plans.Plan) (plans.PlanResult, bool, error) {
+	info := activity.GetInfo(ctx)
+	if info.Attempt <= 1 || newest == nil {
+		return plans.PlanResult{}, false, nil
+	}
+	rev, ok, err := r.store.PlanRevision(ctx, t.ID, 0)
+	if err != nil || !ok || !rev.CreatedAt.After(info.ScheduledTime) {
+		return plans.PlanResult{}, false, err
+	}
+	gate, _, err := r.confirms(ctx, t, *newest)
+	if err != nil {
+		return plans.PlanResult{}, false, err
+	}
+	r.takeFiled(t.ID)
+	return plans.PlanResult{Revision: rev.Revision, SHA256: rev.SHA256, Gate: gate}, true, r.dropLive(ctx, t.ID)
 }
 
 // planStep is one planner step's session: filed tells whether the session
@@ -1910,7 +1935,7 @@ func (r *planning) filed(ctx context.Context, f planFiling, p plans.Plan, n int,
 	t, st, taskID := f.t, f.st, f.t.ID
 	if n > st.revision {
 		if r.Namer != nil && t.PlanName == "" {
-			go r.namePlan(context.WithoutCancel(ctx), t, p)
+			go r.namePlan(metrics.Detached(ctx), t, p)
 		}
 		if st.newest != nil {
 			r.recordCriteria(ctx, taskID, n, *st.newest, p)

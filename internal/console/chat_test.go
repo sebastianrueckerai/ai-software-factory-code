@@ -30,6 +30,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
@@ -935,6 +936,34 @@ func TestACutCallWithNothingWrittenEndsWithARowThatFitsWhoStartedTheTurn(t *test
 		t.Fatal(err)
 	}
 	equal(t, "the joined wake's last row", rows[0].Content, "The answer stopped at the model's output limit of 16384 tokens before it wrote anything. Send a message to try again.")
+}
+
+// A pause of factoryd's work ends the turns in flight and writes no row
+// for them. The wake returns an error, so its Waker sends it again.
+func TestAPauseOfTheWorkEndsTheTurnsInFlight(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := &metrics.WorkStarts{}
+	work.Open()
+	g.replies = [][]string{{cutReply()}}
+	g.hold, g.arrived = make(chan struct{}), make(chan struct{}, 2)
+	defer close(g.hold)
+	done := make(chan error, 1)
+	go func() {
+		done <- r.c.StartWake(work.Context(context.Background()), "ai-software-factory-code", "sebastian", conv, "wake_ask", "Wake: 1 ask waits.", nil)
+	}()
+	<-g.arrived
+	work.Pause()
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "paused under the wake's turn") {
+		t.Fatalf("StartWake across the pause = %v, want the pause", err)
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 10)
+	if err != nil || len(rows) != 1 || rows[0].Role != "user" {
+		t.Fatalf("the thread holds %+v (%v), want the wake's own row alone", rows, err)
+	}
 }
 
 // A turn that resumes a human's thread after a budget stop is read by that human.

@@ -341,3 +341,23 @@ func TestBriefAndRecordsWriteOnlyInsideTheWorkspace(t *testing.T) {
 		t.Errorf("the dropped test is still in the clone: %v", err)
 	}
 }
+
+// factoryd asks whether the start still waits before it buys a check-in:
+// 204 until a brief came, 409 from then on.
+func TestTheWorkerSaysWhetherItsStartWaitsForTheBrief(t *testing.T) {
+	ck := newCheckinServe(t.TempDir(), nolog)
+	h := checkinHandler(t, ck)
+	post := func(h http.Handler, path string, body any) int {
+		b, _ := json.Marshal(body)
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(b))
+		req.Header.Set("Authorization", "Bearer session-secret")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	codes := []int{post(h, harness.BriefDuePath, struct{}{}), post(h, "/brief", harness.BriefPush{Handover: "note"}), post(h, harness.BriefDuePath, struct{}{})}
+	ck.waitBrief(nolog)
+	if codes = append(codes, post(h, harness.BriefDuePath, struct{}{})); !slices.Equal(codes, []int{204, 204, 409, 409}) {
+		t.Fatalf("answers %v, want 204, the brief's 204, then 409 twice", codes)
+	}
+}

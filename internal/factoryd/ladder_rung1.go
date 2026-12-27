@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -784,9 +785,9 @@ func (r *ladder) startRung1(ctx context.Context, t kernel.Task, c cases.Case, li
 }
 
 // rungContext is ctx for a rung 1 conversation off its caller's path: it
-// outlives ctx, and StopRungs ends it.
+// outlives ctx, and StopRungs or a pause of the work ends it.
 func (r *ladder) rungContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	c, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	c, cancel := context.WithCancel(metrics.Detached(ctx))
 	stop := context.AfterFunc(r.rungStop, cancel)
 	return c, func() { stop(); cancel() }
 }
@@ -814,7 +815,7 @@ func (r *ladder) StopRungs(wait time.Duration) {
 // architect's, that a factoryd which stopped left in progress within its due on an open
 // case, as store reads them (the ladder's store, RungOneSteps), each on
 // its own step: the step is the count the card's limit of rung 1 runs
-// reads, so the run counts once. Main runs it once when the work starts,
+// reads, so the run counts once. Main runs it each time the work starts,
 // under the work lock that one factoryd holds at a time, so no runner of
 // this process or of another runs such a step yet.
 func (r *ladder) ResumeRungs(ctx context.Context, store interface {

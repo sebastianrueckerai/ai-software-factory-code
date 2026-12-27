@@ -1048,64 +1048,29 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 				"session %s stopped after %d events without finishing; continue from the branch as it is", dead.SessionID, dead.Events)})
 		}
 	}
-	// a session the stopped factoryd detached from runs on in its pod:
-	// this activity's retry reattaches to it; a dead pod's row goes and the
-	// attempt starts over from the branch; a pod that finished while
-	// factoryd was away still holds the result line the old factoryd had
-	// not read. Another activity's row, a session that ended without its
-	// release or a pod whose delete is pending, is no session of this one:
-	// it goes, and its pod with the fresh start's namespace, unread
-	var live *sessionfacts.LiveSession
-	if l, ok, err := r.store.LiveSession(ctx, t.ID); err != nil {
-		return activityio.SessionResult{}, named("live session", err)
-	} else if ok {
-		phase, _, _, perr := r.kube.PodStatus(ctx, l.Namespace, l.Pod)
-		switch {
-		case perr != nil && !errors.Is(perr, kernel.ErrNotFound):
-			// an unknown status is no dead pod: nothing is deleted or
-			// revoked, and the activity runs again
-			return activityio.SessionResult{}, named("pod status", perr)
-		case perr == nil && l.Activity == s.activity && (phase == "Running" || phase == "Pending" || phase == "Succeeded" || phase == "Failed"):
-			// the takeover is a compare-and-set: a row another attempt took
-			// since the read is theirs, and this attempt starts fresh
-			if taken, err := r.store.TakeLiveSession(ctx, t.ID, l.Owner, s.owner); err != nil {
-				return activityio.SessionResult{}, named("live session", err)
-			} else if taken {
-				live = &l
-				s.id, s.parent, s.parentStop, s.parentOutcome, s.parentTrip, s.parentDeadEnd, s.findings = l.SessionID, in.ParentSessionID, in.ParentStop, in.ParentOutcome, in.ParentTrip, in.ParentDeadEnd, in.Findings
-				// the row holds the session's model: a climb in place moved
-				// the worker and the row, and the activity's input still
-				// names the start model, so the retry takes it from the row:
-				// no climb or cheap cap arms again
-				if alias := t.ModelAlias; alias != "" && alias != policy.AliasOf(s.model) {
-					s.model = policy.OnAlias(s.model, alias)
-				}
-				if s.startRef, s.landed, err = r.reattachStart(ctx, t, repo, l); err != nil {
-					return activityio.SessionResult{}, named("reattach start", err)
-				}
-			}
-		case perr == nil && l.Activity == s.activity:
-			// the phase Unknown, or none: the node may be lost while the
-			// pod runs, so it is no dead pod either
-			return activityio.SessionResult{}, named("pod status", fmt.Errorf("pod %s is in phase %q", l.Pod, phase))
-		default:
-			if errors.Is(perr, kernel.ErrNotFound) && l.Activity == s.activity {
-				// the pod this activity ran went while factoryd was away
-				last := ""
-				if s.startRef != s.base {
-					last = s.startRef
-				}
-				death := r.deathOf(ctx, sessionfacts.DeathInput{Ns: l.Namespace, Pod: l.Pod, Uid: l.PodUID, Node: l.Node, Boot: l.BootID,
-					Started: l.StartedAt, Ended: time.Now(), StoppedByFactory: l.StoppingAt != nil, AfterRestart: true})
-				// a fresh session replaces it: its end went free
-				death.Lines = kube.GateLines(death, last, true)
-				r.putDeath(ctx, t.ID, l.SessionID, death)
-				s.findings = slices.Concat(s.findings, death.Lines)
-			}
-			if err := r.store.DeleteLiveSession(ctx, t.ID); err != nil {
-				return activityio.SessionResult{}, named("live session", err)
-			}
+	live, gone, err := r.takeLive(ctx, t.ID, &s)
+	if err != nil {
+		return activityio.SessionResult{}, err
+	}
+	switch {
+	case live != nil:
+		s.id, s.parent, s.parentStop, s.parentOutcome, s.parentTrip, s.parentDeadEnd, s.findings = live.SessionID, in.ParentSessionID, in.ParentStop, in.ParentOutcome, in.ParentTrip, in.ParentDeadEnd, in.Findings
+		s.model = rowModel(t, s.model)
+		if s.startRef, s.landed, err = r.reattachStart(ctx, t, repo, *live); err != nil {
+			return activityio.SessionResult{}, named("reattach start", err)
 		}
+	case gone != nil:
+		// the pod this activity ran went while factoryd was away
+		last := ""
+		if s.startRef != s.base {
+			last = s.startRef
+		}
+		death := r.deathOf(ctx, sessionfacts.DeathInput{Ns: gone.Namespace, Pod: gone.Pod, Uid: gone.PodUID, Node: gone.Node, Boot: gone.BootID,
+			Started: gone.StartedAt, Ended: time.Now(), StoppedByFactory: gone.StoppingAt != nil, AfterRestart: true})
+		// a fresh session replaces it: its end went free
+		death.Lines = kube.GateLines(death, last, true)
+		r.putDeath(ctx, t.ID, gone.SessionID, death)
+		s.findings = slices.Concat(s.findings, death.Lines)
 	}
 	hb := startHeartbeat(ctx, s.id)
 	defer hb.stop()
@@ -1121,8 +1086,8 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 		}
 	}
 	cleanup := context.WithoutCancel(ctx)
-	// detached: factoryd is stopping and the session runs on for the
-	// retry; its sandbox and credentials stay
+	// detached: factoryd is stopping, or Temporal lost this attempt, and the
+	// session runs on for the retry; its sandbox and credentials stay
 	detached, superseded := false, false
 	defer func() {
 		if detached || superseded {
@@ -1188,6 +1153,9 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 			"poster_info": s.posterInfo, "session_step": s.step})
 	} else {
 		left, startedAt = live.Deadline.Sub(live.StartedAt), live.StartedAt
+		if !live.Briefed {
+			s.images = r.issueImages(ctx, t, s.policy, in.AnswerComments)
+		}
 		r.record(ctx, t.ID, "session_reattached", map[string]any{"session": s.id, "pod": live.Pod, "lines": live.Lines, "attempt": in.Attempt})
 	}
 	if s.checkinExtra > 0 || in.RoomExtra > 0 {
@@ -1208,16 +1176,15 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 	}
 	began := textutil.RFC3339(startedAt)
 	out, err := r.runSession(ctx, t, r.agentNamespace(t.ID), s, left, hb.update, activity.GetWorkerStopChannel(ctx), live)
-	superseded = out.superseded
+	superseded, detached = out.superseded, out.detached
 	if out.superseded {
 		// the newer attempt records the session's end: this one writes
 		// nothing more
 		return activityio.SessionResult{}, errSuperseded
 	}
 	if err != nil {
-		if errors.Is(err, errWorkerStop) {
+		if detached {
 			// the row and the last heartbeat are what the retry resumes from
-			detached = true
 			activity.RecordHeartbeat(ctx, hb.snapshot())
 			r.record(cleanup, t.ID, "session_detached", map[string]any{"session": s.id, "attempt": in.Attempt, "started": began})
 			return activityio.SessionResult{}, err

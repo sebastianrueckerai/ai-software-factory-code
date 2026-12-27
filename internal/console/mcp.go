@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -240,7 +241,7 @@ func (c *Console) ownThread(ctx context.Context, call tokenCall) (int64, error) 
 	got, claim := c.cfg.ChatTokens.ClaimChatTokenConversation(ctx, call.row.ID, n)
 	if claim != nil || got != n {
 		// a client that left mid-claim must not leave the thread behind
-		if _, _, err := c.cfg.Chat.DeleteConversation(context.WithoutCancel(ctx), call.row.Repository, call.row.Login, n); err != nil {
+		if _, _, err := c.cfg.Chat.DeleteConversation(metrics.Detached(ctx), call.row.Repository, call.row.Login, n); err != nil {
 			log.Printf("console: drop thread %d of chat token %d: %v", n, call.row.ID, err)
 		}
 	}

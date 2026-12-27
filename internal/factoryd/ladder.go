@@ -20,6 +20,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -590,7 +591,7 @@ func (r *ladder) Climb(ctx context.Context, t kernel.Task, c cases.Case, f cases
 		r.rungs.Add(1)
 		go func() {
 			defer r.rungs.Done()
-			r.signalFaced(context.WithoutCancel(ctx), t.ID, live, out.Comment)
+			r.signalFaced(metrics.Detached(ctx), t.ID, live, out.Comment)
 		}()
 	}
 	return out, err

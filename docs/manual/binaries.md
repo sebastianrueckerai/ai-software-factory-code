@@ -31,6 +31,19 @@
   becomes ready and starts no work until the old pod released the work lock in
   the database (Postgres frees it when the old pod's connection ends, so a crash
   frees it too); a new pod that never becomes ready leaves the old one running.
+  factoryd proves every 2 s that it holds the lock. When its connection to
+  the database fails, it first takes the lock again at once; the work runs on
+  when that succeeds. Otherwise it answers 503 and ends its loops, its
+  passes, the requests in flight, the chat turns and the rung 1
+  conversations. Its Temporal worker's sessions detach from pods that run on,
+  and its other activities have 120 s to return. It proves the lock on
+  meanwhile. It starts the work again once it holds the lock: the rung 1
+  conversations and the wakes run again from their rows, and a human sends a
+  new message after a stopped chat turn. It exits when another factoryd holds
+  the lock, when 10 minutes pass, or when its database pool answers nothing
+  for 10 minutes.
+  `/readyz` reads the database; the liveness probe reads `/versionz`, which
+  does not.
   A restart loses
   nothing: a stopping pod starts no session, stops its running sessions gracefully (the
   worker pushes its work in progress, within the Temporal worker's 120 s
@@ -177,8 +190,11 @@
   under a fresh name (`task-<id>-push-own-<own>`), and posts it with the
   name to the worker's `POST /push {token, name}` on port 8091 (same
   bearer; 409 until the worker asks, one token per ask); the worker waits
-  30 s at most and pushes `factory/<id>` to the fork
-  `factory-agent/<repo>`. A push git refuses as a dead credential — a
+  6 minutes at most and pushes `factory/<id>` to the fork
+  `factory-agent/<repo>`. A push that fails on the way to Forgejo, by a
+  refused connection, a 5xx or a minute of silence, is tried again for
+  6 minutes, after 2 s at first and 30 s at most. Once factoryd stopped the
+  session, both waits end 30 s later, inside the pod's 60 s grace. A push git refuses as a dead credential — a
   concurrent cleanup's revoke, which Git renders as "Repository not
   found" — re-asks at the next ordinal, up to 3 fresh tokens, then fails
   naming the refused credential; a genuinely missing repository still

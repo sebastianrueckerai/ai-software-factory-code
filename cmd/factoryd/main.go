@@ -53,6 +53,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -368,17 +369,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("ci spawner: %v", err)
 	}
-	taskWorker := worker.New(temporal, factoryd.TaskQueue, workerOptions(scrub, gates, openActivities,
-		&metrics.ActivitySpans{Tracer: otelProviders.Tracer.Tracer("factoryd")}))
-	taskWorker.RegisterWorkflowWithOptions(taskflow.TaskWorkflow{Config: runner.WorkflowConfig}.Run,
-		workflow.RegisterOptions{Name: "TaskWorkflow"})
-	runner.RegisterActivities(taskWorker)
 	// the scheduled jobs: a routine's run, the moves of the update cards, the
 	// canary and the copy of a head's build inputs; the rest of their
 	// wiring is set below, before the worker starts
 	jobs := &upkeep.Jobs{Store: store, Forgejo: forgejo, Timeline: runner.Timeline(), Policy: policyLoader.Current, Workflows: &workflows,
 		GitBaseURL: gitBase, TaskImage: runner.TaskImage, ConfigRepo: configRepo}
-	upkeep.Register(taskWorker, jobs)
 
 	webhookIntake := &intake.Intake{
 		Store: store, Forgejo: forgejo, Workflows: workflows, BotUser: forgejo.BotUser,
@@ -403,6 +398,17 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	activitySpans := &metrics.ActivitySpans{Tracer: otelProviders.Tracer.Tracer("factoryd")}
+	taskWorker := &restartWorker{ctx: ctx, build: func() worker.Worker {
+		opts := workerOptions(scrub, gates, openActivities, activitySpans)
+		opts.BackgroundActivityContext = begin.Context(context.Background())
+		w := worker.New(temporal, factoryd.TaskQueue, opts)
+		w.RegisterWorkflowWithOptions(taskflow.TaskWorkflow{Config: runner.WorkflowConfig}.Run,
+			workflow.RegisterOptions{Name: "TaskWorkflow"})
+		runner.RegisterActivities(w)
+		upkeep.Register(w, jobs)
+		return w
+	}}
 	schemas, err := policy.Schemas()
 	if err != nil {
 		log.Fatalf("schemas: %v", err)
@@ -410,13 +416,13 @@ func main() {
 	schemaCopier := &projects.SchemaCopier{Forgejo: forgejo, Config: configSource, Build: policy.SchemaContentHash(schemas),
 		Commit: commit, Code: own.Repo(),
 		Store: store, Workflows: workflows, Timeline: runner.Timeline(), Budget: policyLoader.Budget, Cards: webhookIntake}
-	begin.Go(func() {
+	begin.Loop(ctx, func(ctx context.Context) {
 		if err := schemaCopier.SyncOnce(ctx, 3, time.Minute); err != nil && !errors.Is(err, context.Canceled) {
 			log.Printf("schema copies: %v", err)
 		}
 	})
 	begin.Do(func() { runner.BootSweep(ctx) })
-	begin.Do(func() { runner.ResumeRungs(ctx, store) })
+	begin.Do(func() { runner.ResumeRungs(begin.Context(ctx), store) })
 	registrar := newRegistrar(projectsStore, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
 	registrar.Cards, registrar.Infra = projectsStore, configSource
 	// a Sync from GitHub files its card through Tasks, as the template pass
@@ -448,7 +454,7 @@ func main() {
 	registrar.FluxAlerts = alertIntake.FluxPass
 	// runner pods that do not start raise their causes as alerts
 	ciSpawner.RaiseStarts(alertIntake.RunnerPass)
-	begin.Go(func() {
+	begin.Loop(ctx, func(ctx context.Context) {
 		registrar.ReconcileLoop(ctx, func() int64 { return policyLoader.Current().ID }, time.Minute, time.Hour)
 	})
 	// the store's images, read with a read:package token that can overwrite
@@ -483,11 +489,11 @@ func main() {
 	// BootSweep took every copy namespace: the tokens of those runs go now
 	begin.Do(func() { upstream.Sweep(ctx, true) })
 	ciSpawner.SweepEachPass(func(ctx context.Context) { upstream.Sweep(ctx, false) })
-	begin.Go(func() { imager.Run(ctx, time.Minute) })
+	begin.Loop(ctx, func(ctx context.Context) { imager.Run(ctx, time.Minute) })
 	// a plan is named when its first revision files; the open plans this
 	// build inherits are named once now, off the startup path
 	runner.Namer = &factoryd.Namer{Store: store, Model: supervisorModel(gatewayURL, gatewayToken, timeline), Current: policyLoader.Current}
-	begin.Go(func() {
+	begin.Loop(ctx, func(ctx context.Context) {
 		sweepCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
 		runner.Namer.NameOpenPlans(sweepCtx)
@@ -504,7 +510,7 @@ func main() {
 			log.Fatalf("temporal worker: %v", err)
 		}
 	})
-	begin.Go(func() { routines.Loop(ctx, 10*time.Second) })
+	begin.Loop(ctx, func(ctx context.Context) { routines.Loop(ctx, 10*time.Second) })
 	releases := &roll.ReleaseKeeper{Store: store, Forgejo: forgejo, Timeline: runner.Timeline(), Own: own.Repo(), Now: time.Now}
 	runner.DeployNow = releases.DeployNow
 	monitor := &monitor.Monitor{Store: store, Runner: runner, Forgejo: forgejo, Policy: func() policy.Tree { return policyLoader.Current().Tree }, Now: time.Now}
@@ -569,23 +575,23 @@ func main() {
 	passes.Run(ctx, "rollout", time.Minute, 2*time.Minute, func(ctx context.Context) error {
 		return alertIntake.RolloutPass(ctx, time.Now())
 	})
-	begin.Go(func() { completion.SettleLoop(ctx, time.Minute) })
+	begin.Loop(ctx, func(ctx context.Context) { completion.SettleLoop(ctx, time.Minute) })
 	capWaits := &freeze.CapWaits{Store: store, Signal: func(ctx context.Context, taskID string) error {
 		return inner.SignalRunning(ctx, taskID, stepnames.SignalPolicyLoaded)
 	}}
 	policyLoader.Wake = capWaits.Wake
-	begin.Go(func() { policyLoader.Watch(ctx, 30*time.Second) })
-	begin.Go(func() { projects.SweepLoop(ctx, projectsStore, time.Minute) })
+	begin.Loop(ctx, func(ctx context.Context) { policyLoader.Watch(ctx, 30*time.Second) })
+	begin.Loop(ctx, func(ctx context.Context) { projects.SweepLoop(ctx, projectsStore, time.Minute) })
 	monthAlarm := &freeze.MonthAlarm{Store: &freeze.Store{PGStore: store}, Forgejo: forgejo, Repo: configRepo, Dir: configDir, Config: configSource, Current: policyLoader.Current,
 		Timeline: runner.Timeline(), Metrics: meters, Scrub: scrub}
-	begin.Go(func() { monthAlarm.Loop(ctx, time.Minute) })
-	begin.Go(func() { freezeCards.Loop(ctx, time.Minute) })
-	begin.Go(func() { chatBudgetCards.Loop(ctx, time.Minute) })
+	begin.Loop(ctx, func(ctx context.Context) { monthAlarm.Loop(ctx, time.Minute) })
+	begin.Loop(ctx, func(ctx context.Context) { freezeCards.Loop(ctx, time.Minute) })
+	begin.Loop(ctx, func(ctx context.Context) { chatBudgetCards.Loop(ctx, time.Minute) })
 	ciRuns := &chain.CIRuns{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Token: forgejo.Access(own).Actions, Metrics: meters, Runs: store}
-	begin.Go(func() { ciRuns.Run(ctx) })
+	begin.Loop(ctx, func(ctx context.Context) { ciRuns.Run(ctx) })
 	rolls := &roll.RollWatcher{Forgejo: forgejo, Owner: own.Repo().Owner, Repo: own.Repo().Name, Branch: "main",
 		Namespace: kubeClient.Namespace(), Kube: kubeClient, Store: store, Metrics: meters, Poll: 15 * time.Second, Timeout: 30 * time.Minute}
-	begin.Go(func() { rolls.Run(ctx) })
+	begin.Loop(ctx, func(ctx context.Context) { rolls.Run(ctx) })
 	// the roll as a factory task: main CI's images of a green
 	// commit, read with a read:package token, open the roll's pull request
 	log.Printf("roller: reads main CI's images as %s (read:package)", imageRegistry.User)
@@ -593,14 +599,14 @@ func main() {
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
 		Registry:  imageRegistry, SigningKey: factoryKey, Scrub: scrub, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	runner.RepairMain = roller.RepairMain
-	begin.Go(func() { roller.Run(ctx) })
+	begin.Loop(ctx, func(ctx context.Context) { roller.Run(ctx) })
 	chainPoller := newChainPoller(forgejo, store, policyLoader.Current, workflows, runner.Timeline(), own.Repo(), runner.EndCovered)
 	if err := chainPoller.RegisterPollAge(meters.Meter); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
 	jobs.Parts.Chain = chainPoller
 	webhookIntake.Nudge = chainPoller.Nudge
-	begin.Go(func() { chainPoller.Run(ctx) })
+	begin.Loop(ctx, func(ctx context.Context) { chainPoller.Run(ctx) })
 	// the factory's own dependency health (roadmap 299): the provider seam
 	// is the control-plane probe alone, so a cloud switch stays one value
 	depStates := &dephealth.Store{DB: store.DB()}
@@ -620,13 +626,13 @@ func main() {
 		},
 		Interval: envDuration("DEPENDENCY_HEALTH_INTERVAL", time.Minute)}
 	rollout.Probe = depProber.Check
-	begin.Go(func() { depProber.Run(ctx) })
+	begin.Loop(ctx, func(ctx context.Context) { depProber.Run(ctx) })
 	revertPass := &roll.RevertPass{Book: store, Forgejo: forgejo, Workflows: workflows, Timeline: runner.Timeline(), Metrics: meters, Now: time.Now}
-	begin.Go(func() { revertPass.Loop(ctx) })
+	begin.Loop(ctx, func(ctx context.Context) { revertPass.Loop(ctx) })
 	if ciCollector != nil {
-		begin.Go(func() { ciCollector.Run(ctx) })
+		begin.Loop(ctx, func(ctx context.Context) { ciCollector.Run(ctx) })
 	}
-	begin.Go(func() { runner.LeaseLoop(ctx, 10*time.Second) })
+	begin.Loop(ctx, func(ctx context.Context) { runner.LeaseLoop(ctx, 10*time.Second) })
 
 	mux := http.NewServeMux()
 	mux.Handle("/", health.Handler("factoryd", version))
@@ -685,7 +691,7 @@ func main() {
 	}
 	if telegram != nil || discord != nil {
 		sender := &messenger.Sender{Store: messengerStore, Telegram: telegram, Discord: discord, PublicURL: publicURL, Writes: webhookIntake.Writes}
-		begin.Go(func() { sender.Loop(ctx, 5*time.Second) })
+		begin.Loop(ctx, func(ctx context.Context) { sender.Loop(ctx, 5*time.Second) })
 	} else {
 		// no venue configured: the panel still shows, naming what is
 		// missing, instead of the console dropping it outright
@@ -875,30 +881,33 @@ func main() {
 	}
 	// the wakes and reads a stopped factoryd left unfinished start from their
 	// own rows again, before the Waker's first pass
-	begin.Do(func() {
+	resumeWakes := func(ctx context.Context) {
 		if n, err := messengerStore.DropQueuedWakes(ctx); err != nil {
 			log.Printf("wake: the queued wakes a restart left: %v", err)
 		} else if n > 0 {
 			log.Printf("wake: %d queued wake rows of the previous factoryd dropped; the Waker sends them again", n)
 		}
 		consoleHandler.ResumeReads(ctx)
-	})
-	begin.Go(func() {
+	}
+	begin.Do(func() { resumeWakes(begin.Context(ctx)) })
+	begin.Loop(ctx, func(ctx context.Context) {
 		(&messenger.Poker{Store: messengerStore, Current: policyLoader.Current, Line: consoleHandler}).Loop(ctx, 5*time.Second)
 	})
 	// the monitor: every board event recomputes its card's flags at once,
 	// and a flag new for its state opens a case
-	begin.Go(func() { monitor.Loop(ctx, 5*time.Second) })
+	begin.Loop(ctx, func(ctx context.Context) { monitor.Loop(ctx, 5*time.Second) })
 	// the wake: an ask the project agent did not file wakes one turn of
 	// its own on the venue human's inbox; a queue under its refill mark
 	// pulls the roadmap
-	begin.Go(func() {
-		(&messenger.Waker{Store: messengerStore, Current: policyLoader.Current, Start: consoleHandler,
-			RoadmapHead: consoleHandler.RoadmapHead, Statement: func(ctx context.Context, id int64) (string, error) { return runner.RungTwoStatement(ctx, id, store) }, Board: runner.BoardText}).Loop(ctx, 5*time.Second)
+	begin.Loop(ctx, func(ctx context.Context) {
+		waker := &messenger.Waker{Store: messengerStore, Current: policyLoader.Current, Start: consoleHandler,
+			RoadmapHead: consoleHandler.RoadmapHead, Statement: func(ctx context.Context, id int64) (string, error) { return runner.RungTwoStatement(ctx, id, store) }, Board: runner.BoardText}
+		waker.Loop(ctx, 5*time.Second)
+		waker.Drain()
 	})
 	// the text of each card that needs a human: one model call each, a pass
 	// after the card asks, so filing never waits on the editor
-	begin.Go(func() {
+	begin.Loop(ctx, func(ctx context.Context) {
 		(&digest.CardEditor{Store: &digest.Store{PGStore: store}, Current: policyLoader.Current, Model: supervisorModel(gatewayURL, gatewayToken, timeline),
 			CardDigest: runner.CardDigest, Scrub: runner.Scrub}).Loop(ctx, 5*time.Second)
 	})
@@ -935,20 +944,72 @@ func main() {
 		server.Shutdown(shutdown)        // #nosec G104 -- as above
 		return
 	}
-	go func() {
-		if err := lock.Keep(ctx, 5*time.Second); err != nil {
-			log.Fatalf("factoryd: %v; the work stops here, as the next factoryd may have the lock", err)
-		}
-	}()
-	ciRunCtx, ciRunCancel := context.WithCancelCause(ctx)
-	spawnerDone := make(chan struct{})
-	begin.Go(func() {
-		defer close(spawnerDone)
-		ciSpawner.Run(ciRunCtx)
+	// the spawner holds spawning while it runs, so a stop can wait for its end
+	var spawning sync.Mutex
+	begin.Loop(ctx, func(ctx context.Context) {
+		spawning.Lock()
+		defer spawning.Unlock()
+		ciSpawner.Run(ctx)
 	})
 	begin.Open()
 	log.Printf("factoryd %s holds the work lock and started its work", version)
-	runShutdown(ciRunCtx, ciRunCancel, spawnerDone, taskWorker, runner, lock, consoleServer, server)
+	go func() {
+		// the pause ends what runs under the lock. The loops, the requests in
+		// flight, the chat turns and the rung 1 conversations end at once;
+		// the Temporal worker's sessions detach from pods that run on, and its
+		// other activities have WorkerStopTimeout to return
+		pause := func() {
+			var ended sync.WaitGroup
+			ended.Go(begin.Pause)
+			ended.Go(taskWorker.Stop)
+			ended.Wait()
+			runner.WaitRungs()
+		}
+		// what a pause ended starts from its rows, before anything new can
+		// write the same rows
+		resume := func() error {
+			ctx := begin.Context(ctx)
+			runner.ResumeRungs(ctx, store)
+			resumeWakes(ctx)
+			if err := taskWorker.Start(); err != nil {
+				pause()
+				return fmt.Errorf("temporal worker: %w", err)
+			}
+			begin.Open()
+			return nil
+		}
+		if err := lock.Keep(ctx, 2*time.Second, bootWait, pause, resume); err != nil {
+			log.Fatalf("factoryd: %v; the work stops here", err)
+		}
+	}()
+	runShutdown(ctx, &spawning, taskWorker, begin, runner, lock, consoleServer, server)
+}
+
+// restartWorker is the Temporal worker, built anew at each start: the SDK
+// starts none twice. Once ctx has ended no start does anything.
+type restartWorker struct {
+	ctx   context.Context
+	build func() worker.Worker
+	mu    sync.Mutex
+	w     worker.Worker
+}
+
+func (r *restartWorker) Start() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ctx.Err() != nil {
+		return nil
+	}
+	r.w = r.build()
+	return r.w.Start()
+}
+
+func (r *restartWorker) Stop() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.w != nil {
+		r.w.Stop()
+	}
 }
 
 // workerStopper is the temporal worker's shutdown slice: what runShutdown
@@ -956,6 +1017,14 @@ func main() {
 type workerStopper interface {
 	Stop()
 }
+
+// workEnder is the work's shutdown slice; *metrics.WorkStarts.
+type workEnder interface {
+	End(wait time.Duration)
+}
+
+// workEndWait bounds the wait for the loops to return once ended.
+const workEndWait = 5 * time.Second
 
 // rungStopper is the rung conversations' shutdown slice; *factoryd.Runner.
 type rungStopper interface {
@@ -991,30 +1060,26 @@ func buildMachines(machines string, hetznerCI *hcloud.Client, secrets map[string
 		chain.BuildVMConfig{Max: 1, ServerType: "local", Locations: []string{"local"}}
 }
 
-// errShutdown is the CI spawner context's cancel cause: the process shuts
-// down.
-var errShutdown = errors.New("factoryd is shutting down")
-
 // runShutdown waits for the process context to end (SIGTERM) and shuts
-// the process down in this order: first the CI spawner's own cancellable
-// context is cancelled, and the shutdown waits on spawnerDone until the
-// spawner's loop has returned, so no provision or teardown of a build
-// machine stops halfway; then the temporal worker stops gracefully (a
+// the process down in this order: first it waits on spawning until the CI
+// spawner's loop, whose context ended with it, has returned, so no
+// provision or teardown of a build machine stops halfway; then the temporal worker stops gracefully (a
 // running session pushes its work in progress and Temporal retries it on
-// the next factoryd from its heartbeat); then the rung 1 conversations end,
+// the next factoryd from its heartbeat); then the requests in flight and the
+// chat turns end and no request is admitted, so no wake the next factoryd
+// sends again still runs here; then the rung 1 conversations end,
 // so none writes once the next factoryd runs their steps again; then the
 // work lock goes to the next factoryd, whose pod waits for it, before the
 // servers close and the process exits. A build machine outlives the stop:
 // its job's runner pod runs on, and the next factoryd's collector ends the
 // machine once the job is done, its lease ends, or the registry knows it
 // not.
-func runShutdown(ciRunCtx context.Context, ciRunCancel context.CancelCauseFunc, spawnerDone <-chan struct{},
-	taskWorker workerStopper, rungs rungStopper, lock workReleaser, consoleServer *http.Server, server *http.Server) {
-	<-ciRunCtx.Done()
+func runShutdown(ctx context.Context, spawning sync.Locker, taskWorker workerStopper, work workEnder, rungs rungStopper, lock workReleaser, consoleServer *http.Server, server *http.Server) {
+	<-ctx.Done()
 	log.Printf("factoryd: shutting down, stopping the ci spawner")
-	ciRunCancel(errShutdown)
-	<-spawnerDone
+	spawning.Lock()
 	taskWorker.Stop()
+	work.End(workEndWait)
 	rungs.StopRungs(rungStopWait)
 	if err := lock.Release(); err != nil {
 		log.Printf("factoryd: the work lock: %v; the next factoryd takes it when this connection ends", err)
@@ -1104,21 +1169,15 @@ func bootStore(ctx context.Context, dsn string, open func(context.Context, strin
 // deadline, has passed, then the last error answers and main exits fatally
 // as before. sleep and now are seams for the test.
 func bootRetry(what string, try func() error, sleep func(time.Duration), now func() time.Time, by time.Time) error {
-	for {
-		err := try()
-		if err == nil {
-			return nil
-		}
-		if !now().Before(by) {
-			return err
-		}
-		log.Printf("%s: %v; retrying in 5s until %s", what, err, by.UTC().Format(time.RFC3339))
-		sleep(5 * time.Second)
-	}
+	return retry.Do(context.Background(), retry.Waits{By: by, First: 5 * time.Second, Most: 5 * time.Second, Now: now, Sleep: sleep}, func(err error) bool {
+		log.Printf("%s: %v; retrying every 5s until %s", what, err, by.UTC().Format(time.RFC3339))
+		return true
+	}, try)
 }
 
-// answersHeld is what a factoryd that waits for the previous one answers
-// besides its health: it is ready and runs no work yet, so a request it
+// answersHeld is what a factoryd whose work does not run answers besides
+// its health. One that lost the work lock runs none until it holds the lock
+// again, and the requests it had admitted end. One that waits for the previous factoryd is ready and runs no work yet, so a request it
 // cannot serve is refused with the state and the time to try again. The
 // pod must report itself ready, or Kubernetes never stops the old pod and
 // the lock it waits for is never released, so the Service sends it its
@@ -1129,14 +1188,22 @@ func bootRetry(what string, try func() error, sleep func(time.Duration), now fun
 // the chain poller reads the runs. It is passed on to nobody, because a
 // passed request could start work, a chat turn for one, before the
 // previous factoryd ended its sessions.
+// The gateway reads Retry-After as the word that no handler saw the
+// request, and sends it again; no handler sets it.
 func answersHeld(starts *metrics.WorkStarts, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/readyz" && r.URL.Path != "/versionz" && !starts.Opened() {
-			w.Header().Set("Retry-After", "5")
-			http.Error(w, "factoryd is waiting for the previous factoryd to end its sessions and has not started its work: send the request again in a few seconds", http.StatusServiceUnavailable)
+		if r.URL.Path == "/readyz" || r.URL.Path == "/versionz" {
+			next.ServeHTTP(w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		ctx, end, ok := starts.Admit(r.Context())
+		if !ok {
+			w.Header().Set("Retry-After", "5")
+			http.Error(w, "factoryd runs no work now: it is waiting for the previous factoryd to end its sessions, or for the database. Send the request again in a few seconds", http.StatusServiceUnavailable)
+			return
+		}
+		defer end()
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

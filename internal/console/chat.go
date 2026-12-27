@@ -31,6 +31,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -83,7 +84,7 @@ func (t *turn) keep(kind, tool string, args json.RawMessage, description string)
 // store puts row p, which answers its token; "" when the store fails. A
 // row with no ExpiresAt, an ask's binding, never expires.
 func (t *turn) store(p messenger.ChatProposal) string {
-	ctx := context.WithoutCancel(t.r.Context())
+	ctx := metrics.Detached(t.r.Context())
 	if _, err := t.c.cfg.Chat.PurgeProposals(ctx, time.Now()); err != nil {
 		log.Printf("console: the chat's proposals: %v", err)
 	}
@@ -377,7 +378,7 @@ func (t *turn) fail(msg string) {
 		return
 	}
 	m := messenger.ChatMessage{Role: "assistant", Content: turnFailed + msg, Conversation: t.conv}
-	if _, err := t.c.cfg.Chat.AddChatMessage(context.WithoutCancel(t.r.Context()), t.p.Repository, t.owner, m); err != nil {
+	if _, err := t.c.cfg.Chat.AddChatMessage(metrics.Detached(t.r.Context()), t.p.Repository, t.owner, m); err != nil {
 		log.Printf("console: the failure of thread %d of %s on %s: %v", t.conv, t.owner, t.p.Repository, err)
 	}
 }
@@ -394,7 +395,7 @@ func (t *turn) quiet() {
 // the thread's human as an escalation does: its messenger copy is queued
 // with it.
 func (t *turn) save(m messenger.ChatMessage) (int64, bool) {
-	ctx := context.WithoutCancel(t.r.Context())
+	ctx := metrics.Detached(t.r.Context())
 	m.Conversation = t.conv
 	var id int64
 	var err error
@@ -1065,7 +1066,7 @@ func (t *turn) say(th messenger.ChatConversation, in turnInput, open func()) err
 	// the thread's first message names the thread once the message and
 	// its attachments are in
 	if in.Names {
-		go c.nameThread(context.WithoutCancel(ctx), t.p.Repository, t.owner, t.conv, task.ID, in.Message)
+		go c.nameThread(metrics.Detached(ctx), t.p.Repository, t.owner, t.conv, task.ID, in.Message)
 	}
 	// a listening turn in flight reads the message at its next model call
 	// and answers it in its own stream
@@ -1148,7 +1149,7 @@ func (c *Console) chatStopPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.stops.cancel(t.key(), t.a.s.user) {
-		c.event(context.WithoutCancel(r.Context()), kernel.Event{Repository: t.p.Repository, Kind: kernel.EventChatStopped,
+		c.event(metrics.Detached(r.Context()), kernel.Event{Repository: t.p.Repository, Kind: kernel.EventChatStopped,
 			Actor: t.a.s.user, Via: kernel.ViaButton, Detail: map[string]any{"thread": t.conv}})
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -1159,12 +1160,21 @@ type stopEvent struct {
 	Message messenger.ChatMessage `json:"message"`
 }
 
+// turnPaused is what a human reads whose turn a pause of the work ended.
+const turnPaused = "The factory paused its work and stopped this turn. Your message is stored. Send a new message to go on."
+
 // stopEnd ends the turn a human stopped: the answer that had arrived
 // stays as a row marked cut (none when it had said nothing), the stop row
 // names the human who pressed, and the stream answers stopped and ends.
 // A stopped turn settles no open question and leaves the messages that
 // joined it unread: the next turn of any kind reads them first.
+// A turn that a pause of factoryd's work ended writes no row: the wake is
+// sent again, and a human reads what to do.
 func (t *turn) stopEnd(partial string) {
+	if t.r.Context().Err() != nil {
+		t.fail(turnPaused)
+		return
+	}
 	if strings.TrimSpace(partial) != "" {
 		if _, ok := t.save(messenger.ChatMessage{Role: "assistant", Content: partial, Cut: true}); !ok {
 			return
@@ -1364,7 +1374,7 @@ func (t *turn) run(id, notice string) {
 		if !t.failed {
 			return
 		}
-		ctx := context.WithoutCancel(t.r.Context())
+		ctx := metrics.Detached(t.r.Context())
 		for _, id := range t.landed {
 			if err := t.c.cfg.Chat.RequeueChatMessage(ctx, t.p.Repository, t.owner, id); err != nil {
 				log.Printf("console: requeue the message %d of %s on %s: %v", id, t.owner, t.p.Repository, err)
@@ -1654,7 +1664,7 @@ func (t *turn) wakeCasesGone() string {
 	if !t.a.caseWake() || len(t.wakeCases) == 0 {
 		return ""
 	}
-	ctx := context.WithoutCancel(t.r.Context())
+	ctx := metrics.Detached(t.r.Context())
 	var gone []string
 	for _, id := range t.wakeCases {
 		k, err := t.c.cfg.CaseByID(ctx, id)
@@ -1683,7 +1693,7 @@ func (t *turn) staleAsk(answer factoryd.OperatorMessage) string {
 	if t.staleRefused || len(answer.ToolCalls) > 0 || t.c.cfg.CasesOf == nil {
 		return ""
 	}
-	ctx := context.WithoutCancel(t.r.Context())
+	ctx := metrics.Detached(t.r.Context())
 	prose := brief.CodeSpan.ReplaceAllString(brief.FencedBlock.ReplaceAllString(answer.Content, ""), " ")
 	seen := map[int64]bool{}
 	for _, m := range cardMention.FindAllStringSubmatch(prose, staleCards) {
@@ -1791,7 +1801,7 @@ func (t *turn) carryQuestion() { t.settleQuestion(false) }
 // settleQuestion carries the thread's open question, and clears it first
 // when it was carried and the turn's reply answers it.
 func (t *turn) settleQuestion(answers bool) {
-	ctx := context.WithoutCancel(t.r.Context())
+	ctx := metrics.Detached(t.r.Context())
 	q, passed, err := t.c.cfg.Chat.ChatOpenQuestion(ctx, t.p.Repository, t.owner, t.conv)
 	if err != nil {
 		log.Printf("console: the open question of %s on %s: %v", t.owner, t.p.Repository, err)
@@ -1816,7 +1826,7 @@ func (t *turn) settleQuestion(answers bool) {
 // lands nowhere: its id comes back 0 and the turn did not read it.
 func (t *turn) land(ids []int64) {
 	for _, id := range ids {
-		landed, err := t.c.cfg.Chat.StartQueued(context.WithoutCancel(t.r.Context()), t.p.Repository, t.owner, id)
+		landed, err := t.c.cfg.Chat.StartQueued(metrics.Detached(t.r.Context()), t.p.Repository, t.owner, id)
 		if err != nil {
 			log.Printf("console: land the joined message %d of %s on %s: %v", id, t.owner, t.p.Repository, err)
 			continue
@@ -1832,7 +1842,7 @@ func (t *turn) land(ids []int64) {
 // landUnread starts the thread's rows still queued — a stop left them
 // unread — so this turn, of any kind, reads them first.
 func (t *turn) landUnread() {
-	ctx := context.WithoutCancel(t.r.Context())
+	ctx := metrics.Detached(t.r.Context())
 	rows, err := t.c.cfg.Chat.ChatMessages(ctx, t.p.Repository, t.owner, t.conv, compactRead)
 	if err != nil {
 		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)
@@ -1850,7 +1860,7 @@ func (t *turn) landUnread() {
 // queuedRows says the thread still holds rows in the queue; a read that
 // fails says yes, so its caller's turn rather than a skip settles them.
 func (t *turn) queuedRows() bool {
-	ctx := context.WithoutCancel(t.r.Context())
+	ctx := metrics.Detached(t.r.Context())
 	rows, err := t.c.cfg.Chat.ChatMessages(ctx, t.p.Repository, t.owner, t.conv, compactRead)
 	if err != nil {
 		log.Printf("console: the chat of %s on %s: %v", t.owner, t.p.Repository, err)

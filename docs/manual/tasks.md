@@ -573,7 +573,12 @@ heartbeats at that interval too) and the worker holds none back longer
 under the 2-minute heartbeat timeout) a closed issue's session ran on
 for 56 s in the Stage 7 exit test. Measured after the fix: the signal
 delivered 11:14:11, the session's activity cancelled 9.4 s later, its
-pod gone 12.7 s after the close. They are
+pod gone 12.7 s after the close. The SDK cancels an activity in the same
+way when Temporal took no heartbeat for 10 s, or gave the attempt up
+meanwhile: a session then detaches, its pod runs on, and the activity's next
+attempt reattaches to it, and sends its brief when the pod still waits for
+one. A report's and a planner's session does the same. With no attempt to
+come the pod is deleted. The signals are
 drained before every attempt, before a PR is opened and after the
 checks; green checks wait for them at no cost. `human_comment` (a new
 comment on the task's issue) answers an escalation, except one that only

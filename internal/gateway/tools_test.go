@@ -7,13 +7,18 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
@@ -142,7 +147,10 @@ type fakeEscalator struct {
 	err     error
 }
 
-func (f *fakeEscalator) Escalate(_ context.Context, taskID string, e gateway.Escalation) error {
+func (f *fakeEscalator) Escalate(ctx context.Context, taskID string, e gateway.Escalation) error {
+	if by, ok := ctx.Deadline(); ok && time.Until(by) < 2*time.Minute {
+		return fmt.Errorf("the hand-over has %s, less than the 2 minutes it waits for a restart of factoryd", time.Until(by))
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, strings.Join([]string{taskID, e.Kind, e.Question, e.Reason, e.Recommendation, e.Tried, e.Needs}, "|"))
@@ -1114,6 +1122,163 @@ func TestEveryHandOverEndsBeforeTheHarnessGivesUp(t *testing.T) {
 	if policy.DigestBudget >= gateway.FactorydTimeout || gateway.FactorydTimeout >= policy.ToolCallLimit {
 		t.Errorf("digest budget %s, hand-over bound %s, harness limit %s: want each under the next", policy.DigestBudget, gateway.FactorydTimeout, policy.ToolCallLimit)
 	}
+}
+
+// away is factoryd's side of a client while it restarts: until up it
+// answers by down, then 200 with body.
+type away struct {
+	up    time.Time
+	down  func(*http.Request) (*http.Response, error)
+	body  string
+	tries []time.Duration
+	began time.Time
+}
+
+func (a *away) RoundTrip(r *http.Request) (*http.Response, error) {
+	a.tries = append(a.tries, time.Since(a.began))
+	if time.Now().Before(a.up) {
+		return a.down(r)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(a.body)), Request: r}, nil
+}
+
+func refusedDial(*http.Request) (*http.Response, error) {
+	return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+}
+
+// An escalation reaches a factoryd that comes back after 4 minutes. On one
+// that stays away it gives up after 260 s: the 290 s of a hand-over less the
+// 30 s of its last try.
+func TestAnEscalationWaitsForARestartOfFactoryd(t *testing.T) {
+	for gone, wantErr := range map[time.Duration]bool{4 * time.Minute: false, time.Hour: true} {
+		synctest.Test(t, func(t *testing.T) {
+			fd := &away{began: time.Now(), up: time.Now().Add(gone), down: refusedDial}
+			f := &gateway.Factoryd{BaseURL: "http://factoryd", Token: "shared", HTTP: &http.Client{Transport: fd}}
+			err := f.Escalate(t.Context(), "42", gateway.Escalation{Kind: gateway.KindEscalation})
+			took := time.Since(fd.began)
+			if wantErr && (err == nil || took != 260*time.Second) || !wantErr && (err != nil || took < gone || took > gone+5*time.Second) {
+				t.Errorf("gone %s: Escalate = %v after %s", gone, err, took)
+			}
+		})
+	}
+}
+
+// The gateway's wait counts what the sandbox's proxy waited: after 270 s
+// there, a call has one try with the 20 s left of its 290. A caller that
+// leaves ends the wait.
+func TestAToolCallsWaitCountsTheProxysAndEndsWithItsCaller(t *testing.T) {
+	var began time.Time
+	var tries atomic.Int32
+	var gaveUp atomic.Int64
+	fd := roundTrip(func(r *http.Request) (*http.Response, error) {
+		tries.Add(1)
+		if by, ok := r.Context().Deadline(); ok {
+			gaveUp.Store(int64(by.Sub(began)))
+		}
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	})
+	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	s := gateway.NewServer(gateway.ServerOptions{Auth: fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "u"}}, Store: e.store, Minter: &fakeMinter{},
+		Briefs: &gateway.Factoryd{BaseURL: "http://factoryd", HTTP: &http.Client{Transport: fd}, RetryEvery: 5 * time.Millisecond}})
+	ctx, leave := context.WithCancel(t.Context())
+	req := httptest.NewRequest(http.MethodGet, "/worker/hand-in", nil).WithContext(ctx)
+	req.Header.Set(policy.HeaderWaited, "270s")
+	began = time.Now()
+	s.Routes("test").ServeHTTP(httptest.NewRecorder(), req)
+	if n := tries.Load(); n != 1 || time.Duration(gaveUp.Load()).Round(time.Second) != 20*time.Second {
+		t.Fatalf("%d tries, the last with %s left, want one with the 20 s left of 290 after a wait of 270", n, time.Duration(gaveUp.Load()))
+	}
+	req = httptest.NewRequest(http.MethodGet, "/worker/hand-in", nil).WithContext(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.Routes("test").ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	for tries.Load() < 4 {
+		runtime.Gosched()
+	}
+	leave()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the wait went on without its caller")
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// held is factoryd's 503 before any handler while its work does not run.
+func held(r *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{"Retry-After": {"5"}}, Body: io.NopCloser(strings.NewReader("no work now")), Request: r}, nil
+}
+
+// Every call waits out a restart of factoryd of 4 minutes, since no handler saw the refused tries. A failure after factoryd
+// took the call is final: a write may have happened.
+func TestEveryCallWaitsOutARestartOfFactoryd(t *testing.T) {
+	calls := map[string]func(context.Context, *gateway.Factoryd) error{
+		"brief":   func(ctx context.Context, f *gateway.Factoryd) error { _, err := f.Brief(ctx, "42"); return err },
+		"hand-in": func(ctx context.Context, f *gateway.Factoryd) error { _, err := f.HandIn(ctx, "42"); return err },
+		"text": func(ctx context.Context, f *gateway.Factoryd) error {
+			return f.StoreSessionBrief(ctx, "42", "s", "text")
+		},
+		"delegate": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, err := f.Delegate(ctx, "42", gateway.Delegation{})
+			return err
+		},
+		"proofs": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, err := f.FileProofs(ctx, "42", nil)
+			return err
+		},
+		"answer": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, err := f.FileAnswer(ctx, "42", "file_repro", nil)
+			return err
+		},
+		"health": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, err := f.DeploymentHealth(ctx, "42", "d", "")
+			return err
+		},
+		"ci log": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, err := f.CILog(ctx, "42", gateway.CILogIn{})
+			return err
+		},
+		"image": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, err := f.LookAtImage(ctx, "42", gateway.AnalyzeImageIn{})
+			return err
+		},
+		"digest": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, _, err := f.Digest(ctx, "42", gateway.DigestIn{})
+			return err
+		},
+	}
+	broken := func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusInternalServerError, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+	}
+	cut := func(*http.Request) (*http.Response, error) { return nil, io.ErrUnexpectedEOF }
+	for name, ask := range calls {
+		const gone = 4 * time.Minute
+		for how, tc := range map[string]struct {
+			down func(*http.Request) (*http.Response, error)
+			ok   bool
+		}{"refused": {refusedDial, true}, "held": {held, true}, "a 500": {broken, false}, "cut": {cut, false}} {
+			synctest.Test(t, func(t *testing.T) {
+				fd := &away{began: time.Now(), up: time.Now().Add(gone), down: tc.down, body: "{}"}
+				err := ask(t.Context(), &gateway.Factoryd{BaseURL: "http://factoryd", Token: "shared", HTTP: &http.Client{Transport: fd}})
+				if tc.ok && err != nil || !tc.ok && (err == nil || len(fd.tries) != 1) {
+					t.Errorf("%s, factoryd %s: %v after tries at %v", name, how, err, fd.tries)
+				}
+			})
+		}
+	}
+	// a factoryd that stays away ends the ask inside the harness's limit
+	synctest.Test(t, func(t *testing.T) {
+		fd := &away{began: time.Now(), up: time.Now().Add(time.Hour), down: refusedDial}
+		_, err := (&gateway.Factoryd{BaseURL: "http://factoryd", HTTP: &http.Client{Transport: fd}}).CILog(t.Context(), "42", gateway.CILogIn{})
+		if took := time.Since(fd.began); err == nil || took != 260*time.Second {
+			t.Errorf("CILog = %v after %s, want its error after 260 s: 30 s are left for a last try", err, took)
+		}
+	})
 }
 
 func hex64(c string) string { return strings.Repeat(c, 64) }

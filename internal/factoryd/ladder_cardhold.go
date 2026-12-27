@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -102,7 +103,7 @@ func (r *ladder) HoldCard(ctx context.Context, id, release, reason, by string) (
 	if t.Status != "running" {
 		return HoldResult{Held: true}, nil
 	}
-	ctx = context.WithoutCancel(ctx)
+	ctx = metrics.Detached(ctx)
 	ask, cancel := context.WithTimeout(ctx, HoldAskWait)
 	defer cancel()
 	switch err := r.EscalateSession(ask, id, holdAsk(h)); {

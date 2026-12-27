@@ -58,8 +58,8 @@ docker.io/library/registry:3@sha256:95c869e56b878d8b286aaac5ae39772c9ce0bb4fbfff
 # kubectl and the k8s tools stay in the cluster's minor
 docker.io/alpine/kubectl:1.36.4@sha256:8c43e5a81f279abdcb795516afd0c4f6012fdf41e92568b04fa2b08b14be00e5 patch
 docker.io/alpine/k8s:1.36.8@sha256:6517c2369898a966adf83ec99f44099b88963db7695759ff15dd57266f85b7a2 patch
-docker.io/amazon/aws-cli:2.43.5@sha256:a477f3b8652e42b846ef76636e4f2aa492c974e685952dba2b1060adb619fc45 major
-quay.io/openbao/openbao:2.7.3@sha256:b9418c63e2185157d8ee8689a8a93265d5aadad677d6320156172bd42ad3b10b
+docker.io/amazon/aws-cli:2.44.8@sha256:ea66c04a3b2a582a8d78774e32b3f8a6771ca9dee68ada94d2ce17ba29c7295d major
+quay.io/openbao/openbao:2.7.4@sha256:e4041d79e8d97bb94101afcaf3aee114717f4173ca2c68576ef6c815aaa5475f
 # the factory's Go module proxy (k8s/platform/athens): sandboxes and the
 # CI runner fetch every Go module from its store copy
 docker.io/gomods/athens:v0.20.0@sha256:c5f8bf703716a603d65c71ec03c426a1466c91c4d061ec8f84e93cb2f963f6ba

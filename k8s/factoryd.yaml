@@ -730,7 +730,7 @@ spec:
       containers:
       - name: factoryd
         # same image as the gateway; the deployment picks the other binary
-        image: git.aisoftwarefactory.world/sf/factory-gateway@sha256:196ce2c4e093a15916f4575dd6f2810e0c9c1ee3bda75a76e9a6bfe69e00a38c
+        image: git.aisoftwarefactory.world/sf/factory-gateway@sha256:f8df3809966cb61682b253e506f157ed073458b3693c44221e071e6b130400aa
         command: [factoryd]
         ports: [{name: http, containerPort: 8080}, {name: console, containerPort: 8090}]
         env:
@@ -873,9 +873,9 @@ spec:
         # the commit factoryd's image comes from, which a roll writes with
         # its digest: the schema copier orders main's copies by it
         - name: FACTORY_COMMIT
-          value: "b093111441dbab899f6f86d976d08825d268a72b"
+          value: "a42d3946356fde8af159d957e1e5a8ae873d3d41"
         - name: WORKER_IMAGE
-          value: git.aisoftwarefactory.world/sf/opencode-worker@sha256:49255e28e88092ab6febfb818f0b04621802397881451743935464293b65dfdd
+          value: git.aisoftwarefactory.world/sf/opencode-worker@sha256:66efe78dccdd0874874fbaa4cd0d7d76bea984b1692d20986ad8a7ed0c873e73
         - name: SANDBOX_BASE_IMAGE
           value: git.aisoftwarefactory.world/sf/sandbox-base@sha256:20fffd84393620e55fb4308ea6f989d84f7cf874155a92116b4250b34dc1cc20
         - name: GATE_IMAGE
@@ -914,10 +914,12 @@ spec:
         # gate three refused connections, 30s, kill the waiting boot and
         # restart the outage away. 130 tries every 5s cover that one wait
         # and the margin of its last try; the steps' waits added up would
-        # outrun them. /readyz, as liveness below: a factoryd that waits
-        # for the work lock answers nothing else
+        # outrun them
         startupProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 5, failureThreshold: 130}
-        livenessProbe: {httpGet: {path: /readyz, port: http}}
+        # /versionz reads no database: a database that is away for minutes
+        # takes the pod out of its Services by readiness, and a restart
+        # would only lose the work factoryd has in hand
+        livenessProbe: {httpGet: {path: /versionz, port: http}}
         securityContext:
           runAsNonRoot: true
           allowPrivilegeEscalation: false

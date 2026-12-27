@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -182,5 +186,71 @@ func TestTheProxyPassesEveryOtherRequestAsItCame(t *testing.T) {
 		if !bytes.Equal(got.body, []byte(c.body)) {
 			t.Errorf("%s: the gateway got %d bytes, want the %d sent", name, len(got.body), len(c.body))
 		}
+	}
+}
+
+// The gateway restarts: its port refuses, and answers 100 ms later. The
+// caller sees one answer to one request with its whole body, signed with
+// the token the kubelet wrote meanwhile. A request the gateway took and
+// cut is not sent again.
+func TestTheProxyWaitsOutARestartOfTheGateway(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	token := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(token, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var seen []string
+	gw := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		seen = append(seen, r.Header.Get("Authorization")+" "+string(body))
+		if waited, err := time.ParseDuration(r.Header.Get(policy.HeaderWaited)); err != nil || r.URL.Path == "/v1/chat/completions" && waited < 90*time.Millisecond {
+			t.Errorf("%s says the proxy waited %s (%v), want the restart's 100 ms", r.URL.Path, waited, err)
+		}
+		mu.Unlock()
+		if r.URL.Path == "/cut" {
+			io.WriteString(w, "half")
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		}
+		io.WriteString(w, "answered")
+	})}
+	defer gw.Close()
+	srv := httptest.NewServer(&worker.IdentityProxy{GatewayURL: "http://" + addr, TokenFile: token, RetryFor: 10 * time.Second, RetryEvery: 10 * time.Millisecond})
+	defer srv.Close()
+	time.AfterFunc(100*time.Millisecond, func() {
+		os.WriteFile(token, []byte("new"), 0o600)
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		gw.Serve(ln)
+	})
+	post := func(path string) (string, error) {
+		res, err := http.Post(srv.URL+path, "application/json", strings.NewReader("hello"))
+		if err != nil {
+			return "", err
+		}
+		defer res.Body.Close()
+		b, err := io.ReadAll(res.Body)
+		return string(b), err
+	}
+	if got, err := post("/v1/chat/completions"); err != nil || got != "answered" {
+		t.Fatalf("the call across the restart answered %q, %v", got, err)
+	}
+	if got, err := post("/cut"); err == nil || got != "half" {
+		t.Fatalf("the cut call answered %q, %v, want its half and the cut", got, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"Bearer new hello", "Bearer new hello"}; !slices.Equal(seen, want) {
+		t.Fatalf("the gateway saw %q, want %q", seen, want)
 	}
 }

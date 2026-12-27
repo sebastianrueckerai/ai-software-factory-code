@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 
@@ -85,6 +86,36 @@ func (e *chatDoorEnv) toolRows() (int, float64) {
 		}
 	}
 	return n, eur
+}
+
+// Postgres moves to another node under a search held at 2 credits, 0.01 EUR,
+// that costs 1. The search runs once and books its 0.005 EUR in one row: the
+// hold of the unanswered commit is no request of the tool.
+func TestAPaidToolCallWaitsOutASwitchoverOfTheDatabase(t *testing.T) {
+	mem := newMemStore(chatTask("running"))
+	mem.setPolicy(chatDoorPolicy(bothWebTools))
+	providers := newFakeProviders(t)
+	providers.bodies["POST /v2/search"] = strings.Replace(providerResponses["POST /v2/search"], `"creditsUsed":2`, `"creditsUsed":1`, 1)
+	s := gateway.NewServer(gateway.ServerOptions{
+		Auth: fakeAuth{}, Store: &awayStore{memStore: mem, left: map[string]int{"policy": 1, "task": 1, "hold": 1, "release": 3}}, Minter: &fakeMinter{}, Prices: testPrices,
+		Firecrawl:     &gateway.Firecrawl{BaseURL: providers.URL, Key: "fc-key", HTTP: providers.Client()},
+		FactorydToken: "fd-token", UnreachedWait: 10 * time.Second, UnreachedEvery: time.Millisecond,
+	})
+	srv := httptest.NewServer(s.Routes("test"))
+	t.Cleanup(srv.Close)
+	e := &chatDoorEnv{srv: srv, store: mem, providers: providers}
+	res, text := e.call(t, "fd-token", chatTask("running").ID, policy.ToolWebSearch, `{"query":"example domains"}`)
+	if res.StatusCode != http.StatusOK || providers.called("POST /v2/search") != 1 {
+		t.Fatalf("answered %d %s after %d searches, want the one search's answer", res.StatusCode, text, providers.called("POST /v2/search"))
+	}
+	for end := time.Now().Add(10 * time.Second); mem.openHolds() > 0 || len(mem.auditRows()) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d holds open and %d audit rows 10 s after the answer", mem.openHolds(), len(mem.auditRows()))
+		}
+	}
+	if n, eur := e.toolRows(); n != 1 || !near6(eur, 0.005) {
+		t.Fatalf("%d tool rows of %v EUR, want one of 0.005", n, eur)
+	}
 }
 
 // The happy path: both web tools answer with the provider's text and the

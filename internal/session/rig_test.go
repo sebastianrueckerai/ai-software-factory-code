@@ -124,6 +124,7 @@ stages:
 // flowBook answers the runner's workflow calls with their record alone.
 type flowBook struct {
 	starts []string
+	alive  bool
 }
 
 func (b *flowBook) Start(_ context.Context, taskID string) error {
@@ -141,7 +142,7 @@ func (b *flowBook) Terminate(context.Context, string, string, string) error { re
 
 func (b *flowBook) RunningRuns(context.Context) ([]activityio.RunningRun, error) { return nil, nil }
 
-func (b *flowBook) Alive(context.Context, string) (bool, error) { return false, nil }
+func (b *flowBook) Alive(context.Context, string) (bool, error) { return b.alive, nil }
 
 // rigStore is the Postgres store with the project the sessions run on:
 // no project part registers one in a session test.
