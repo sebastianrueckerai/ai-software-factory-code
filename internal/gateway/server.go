@@ -64,12 +64,12 @@ var (
 // cheaperThan: alias costs less per token than session, the session's
 // alias, on some rate and more on none, so a call on it is bounded by the
 // session's hold. An alias without a price, or priced the same, is not.
-func (s *Server) cheaperThan(ctx context.Context, alias, session string) bool {
-	a, err := s.opts.Prices.Price(ctx, alias)
+func (s *Server) cheaperThan(ctx context.Context, waits retry.Waits, alias, session string) bool {
+	a, err := s.listPrice(ctx, waits, alias)
 	if err != nil {
 		return false
 	}
-	b, err := s.opts.Prices.Price(ctx, session)
+	b, err := s.listPrice(ctx, waits, session)
 	if err != nil {
 		return false
 	}
@@ -137,6 +137,10 @@ type ServerOptions struct {
 	Spend       SpendLog
 	SettleWait  time.Duration
 	SettleEvery time.Duration
+	// UnreachedWait (4m) is how long a model call waits for a LiteLLM that
+	// takes no connection, UnreachedEvery (1s) its first wait.
+	UnreachedWait  time.Duration
+	UnreachedEvery time.Duration
 }
 
 // factoryd names the task and the purpose of its model calls in these
@@ -466,7 +470,7 @@ const bodySlack = 64
 // reasoning model spends tokens thinking before it answers, so a call that
 // cannot fit policy.MinCallTokens is refused.
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx, waits := r.Context(), s.unreached()
 
 	pv, polErr := s.currentPolicy(ctx)
 	var pid *int64
@@ -540,7 +544,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	// a stronger model comes only by the climb; a cheaper alias of the
 	// class runs on the session's key
-	if purpose == "" && chatReq.Model != task.ModelAlias && !s.cheaperThan(ctx, chatReq.Model, task.ModelAlias) {
+	if purpose == "" && chatReq.Model != task.ModelAlias && !s.cheaperThan(ctx, waits, chatReq.Model, task.ModelAlias) {
 		s.refuse(w, pid, id.TaskID, purpose, "refused_capability",
 			fmt.Sprintf("model %q is not the model %q of the task's session (`tasks.model_alias`). A stronger model comes only by the climb", chatReq.Model, task.ModelAlias),
 			chatReq.Model, http.StatusForbidden, "permission_error")
@@ -554,7 +558,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	served := chatReq.Model
 	chatReq.fields["model"] = json.RawMessage(strconv.Quote(served))
-	price, err := s.price(ctx, pv, task, served)
+	price, err := s.price(ctx, waits, pv, task, served)
 	if err != nil {
 		s.refuse(w, pid, id.TaskID, purpose, "error_price", s.scrub.String(err.Error()), chatReq.Model, http.StatusServiceUnavailable, "server_error")
 		return
@@ -609,7 +613,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		chatReq.Model = policy.Big
 		served = policy.Big
 		chatReq.fields["model"] = json.RawMessage(strconv.Quote(served))
-		if req.Price, err = s.price(ctx, pv, task, served); err != nil {
+		if req.Price, err = s.price(ctx, waits, pv, task, served); err != nil {
 			s.refuse(w, pid, id.TaskID, purpose, "error_price", s.scrub.String(err.Error()), chatReq.Model, http.StatusServiceUnavailable, "server_error")
 			return
 		}
@@ -630,7 +634,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	call := &modelCall{pid: pid, task: task, hold: hold, alias: served, kind: purpose, held: held, heldLimit: heldLimit,
 		slot: slot, saUID: id.SAUID, models: models, pv: pv, started: s.now(), imgStripped: chatReq.image.stripped, note: note,
-		inFlight: req.Price.InFlight}
+		inFlight: req.Price.InFlight, waits: waits}
 	if purpose != "" && purpose != auditFactoryd {
 		// read only behind factoryd's token: a sandbox names no thread
 		if th := r.Header.Get(HeaderFactoryThread); len(th) <= maxThread {
@@ -643,7 +647,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, pid, id.TaskID, purpose, "refused_body", err.Error(), chatReq.Model, http.StatusBadRequest, "invalid_request_error")
 		return
 	}
-	key, err := s.keyFor(ctx, slot, task, id.SAUID, models, pv)
+	key, err := s.keyFor(ctx, waits, slot, task, id.SAUID, models, pv)
 	if err != nil {
 		s.finish(call, zeroCost, "")
 		if r.Context().Err() != nil {
@@ -801,8 +805,8 @@ func (s *Server) handleHoldClear(w http.ResponseWriter, r *http.Request) {
 
 // price is alias's LiteLLM price under the version's output limit; a
 // missing price refuses every call of the alias.
-func (s *Server) price(ctx context.Context, pv *policy.Version, task Task, alias string) (policy.Price, error) {
-	price, err := s.opts.Prices.Price(ctx, alias)
+func (s *Server) price(ctx context.Context, waits retry.Waits, pv *policy.Version, task Task, alias string) (policy.Price, error) {
+	price, err := s.listPrice(ctx, waits, alias)
 	if err == nil {
 		price, err = pv.Document.Limited(alias, price)
 	}
@@ -810,6 +814,37 @@ func (s *Server) price(ctx context.Context, pv *policy.Version, task Task, alias
 		log.Printf("PRICE MISSING: task %s, model %s: %s; every call of this alias is refused", task.ID, alias, s.scrub.String(err.Error()))
 	}
 	return price, err
+}
+
+// listPrice is alias's price in LiteLLM's table, read within waits.
+func (s *Server) listPrice(ctx context.Context, waits retry.Waits, alias string) (price policy.Price, err error) {
+	err = reach(ctx, waits, func() error {
+		price, err = s.opts.Prices.Price(ctx, alias)
+		return err
+	})
+	return price, err
+}
+
+// unreachedWait bounds a model call's whole wait for a LiteLLM that takes
+// no connection. opencode's runtime ends a request that reads no byte for 5
+// minutes (policy.ToolCallLimit), so the rest is the answer's start.
+const unreachedWait = policy.ToolCallLimit - time.Minute
+
+// unreached is the waits of one model call that starts now.
+func (s *Server) unreached() retry.Waits {
+	return retry.Waits{By: time.Now().Add(cmp.Or(s.opts.UnreachedWait, unreachedWait)), First: cmp.Or(s.opts.UnreachedEvery, time.Second), Most: 10 * time.Second}
+}
+
+// reach runs ask, one question of a model call to LiteLLM, again within
+// waits while LiteLLM takes no connection: such a question never arrived.
+func reach(ctx context.Context, waits retry.Waits, ask func() error) error {
+	return retry.Do(ctx, waits, func(err error) bool {
+		if !retry.Unsent(err) {
+			return false
+		}
+		log.Printf("a model call waits for LiteLLM until %s: %v", waits.By.UTC().Format(time.RFC3339), err)
+		return true
+	}, ask)
 }
 
 // identify is the caller: factoryd by the gateway-factoryd token, with
@@ -1207,7 +1242,7 @@ func withStreamUsage(req map[string]json.RawMessage) error {
 // (so LiteLLM refuses any other target), every alias served by the model
 // the task's project names in model_alias_target when it names one. The
 // key counts the call as in flight until doneWith.
-func (s *Server) keyFor(ctx context.Context, slot string, task Task, saUID string, models []string, pv *policy.Version) (*liveKey, error) {
+func (s *Server) keyFor(ctx context.Context, waits retry.Waits, slot string, task Task, saUID string, models []string, pv *policy.Version) (*liveKey, error) {
 	want := liveKey{saUID: saUID, version: pv.ID}
 	// a key minted here and superseded before this call takes it is rare
 	// (a version change within the mint); three rounds cover it
@@ -1216,7 +1251,7 @@ func (s *Server) keyFor(ctx context.Context, slot string, task Task, saUID strin
 			return k, nil
 		}
 		// one mint per run at a time, and no task waits on another's mint
-		_, err, _ := s.mints.Do(fmt.Sprintf("%s\x00%s\x00%d", slot, saUID, pv.ID), func() (any, error) {
+		mint := func() (any, error) {
 			s.mu.Lock()
 			fresh := s.matches(s.keysByTask[slot], want)
 			s.mu.Unlock()
@@ -1242,6 +1277,10 @@ func (s *Server) keyFor(ctx context.Context, slot string, task Task, saUID strin
 				s.block(slot, old)
 			}
 			return nil, nil
+		}
+		err := reach(ctx, waits, func() error {
+			_, err, _ := s.mints.Do(fmt.Sprintf("%s\x00%s\x00%d", slot, saUID, pv.ID), mint)
+			return err
 		})
 		if err != nil {
 			return nil, err
@@ -1297,6 +1336,7 @@ func (s *Server) block(slot string, k *liveKey) {
 
 // modelCall is one admitted call: its hold is released exactly once.
 type modelCall struct {
+	waits  retry.Waits // the call's waits for a LiteLLM that takes no connection
 	pid    *int64
 	task   Task
 	hold   policy.Hold
@@ -1463,8 +1503,13 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 		up.asked = true
 		// a request that got no connection reached no provider
 		var connected atomic.Bool
+		var res *http.Response
 		upReq = upReq.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}))
-		res, err := s.http.Do(upReq) // #nosec G704 -- the URL is the server's configured LiteLLM address and the tainted body is the payload the proxy forwards; the probe's dispute, stood 2026-10-19
+		err = reach(ctx, c.waits, func() error {
+			upReq.Body, _ = upReq.GetBody() // #nosec G104 -- a bytes.Reader's GetBody returns no error
+			res, err = s.http.Do(upReq)     // #nosec G704 -- the URL is the server's configured LiteLLM address and the tainted body is the payload the proxy forwards; the probe's dispute, stood 2026-10-19
+			return err
+		})
 		if err != nil {
 			unsent := !connected.Load() || retry.Unsent(err)
 			if r.Context().Err() != nil {
@@ -1705,7 +1750,7 @@ func (s *Server) rekey(ctx context.Context, c *modelCall) error {
 	s.dropKey(c.slot, old)
 	s.doneWith(c.slot, old)
 	c.key = nil
-	key, err := s.keyFor(ctx, c.slot, c.task, c.saUID, c.models, c.pv)
+	key, err := s.keyFor(ctx, c.waits, c.slot, c.task, c.saUID, c.models, c.pv)
 	if err != nil {
 		return err
 	}

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -308,7 +309,8 @@ var _ gateway.Store = (*memStore)(nil)
 // taskServer is a gateway that knows a caller by auth, on the price book
 // testPrices and LiteLLM at url.
 func taskServer(auth gateway.Authenticator, store gateway.Store, minter gateway.KeyMinter, url string) *gateway.Server {
-	return gateway.NewServer(gateway.ServerOptions{Auth: auth, Store: store, Minter: minter, LiteLLMURL: url, Prices: testPrices})
+	return gateway.NewServer(gateway.ServerOptions{Auth: auth, Store: store, Minter: minter, LiteLLMURL: url, Prices: testPrices,
+		UnreachedWait: 200 * time.Millisecond, UnreachedEvery: 10 * time.Millisecond})
 }
 
 type fakeAuth struct {
@@ -1584,6 +1586,66 @@ func TestACallThatNeverReachedLiteLLMBooksNothing(t *testing.T) {
 			}
 			if task, _, _ := store.Task(context.Background(), "42"); task.SpentEUR != tc.wantSpent || store.openHolds() != 0 {
 				t.Fatalf("spent %v, %d holds open; want %v, none", task.SpentEUR, store.openHolds(), tc.wantSpent)
+			}
+		})
+	}
+}
+
+// LiteLLM restarts: its port refuses while the call reads the price, mints
+// its key and asks the model, and comes back 100 ms later. The caller sees
+// one answer, the model one request, and the ledger the answer's cost.
+func TestAModelCallWaitsOutARestartOfLiteLLM(t *testing.T) {
+	for _, warm := range []bool{false, true} {
+		t.Run(fmt.Sprintf("key cached %v", warm), func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			addr := ln.Addr().String()
+			var asked atomic.Int32
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/model/info":
+					io.WriteString(w, `{"data":[{"model_name":"small","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":4e-6}}]}`)
+				case "/key/generate":
+					io.WriteString(w, `{"key":"sk-1"}`)
+				default:
+					asked.Add(1)
+					w.Header().Set("x-litellm-response-cost", "0.1")
+					io.WriteString(w, `{"choices":[]}`)
+				}
+			})
+			up := &http.Server{Handler: handler}
+			go up.Serve(ln)
+			store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+			lite := &gateway.LiteLLM{BaseURL: "http://" + addr, MasterKey: "mk"}
+			h := gateway.NewServer(gateway.ServerOptions{Auth: fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}}, Store: store, Minter: lite,
+				Prices: &policy.PriceBook{BaseURL: lite.BaseURL, MasterKey: "mk"}, LiteLLMURL: lite.BaseURL,
+				UnreachedWait: 10 * time.Second, UnreachedEvery: 10 * time.Millisecond}).Routes("test")
+			wantAsked, wantSpent := int32(1), 2.1
+			if warm {
+				if rr := doChat(t, h, chatBody("small")); rr.Code != http.StatusOK {
+					t.Fatalf("the call before the restart answered %d %s", rr.Code, rr.Body)
+				}
+				wantAsked, wantSpent = 2, 2.2
+			}
+			up.Close()
+			back := &http.Server{Handler: handler}
+			defer back.Close()
+			time.AfterFunc(100*time.Millisecond, func() {
+				ln, err := net.Listen("tcp", addr)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				back.Serve(ln)
+			})
+			rr := doChat(t, h, chatBody("small"))
+			if rr.Code != http.StatusOK || rr.Body.String() != `{"choices":[]}` || asked.Load() != wantAsked {
+				t.Fatalf("answered %d %s after %d model requests, want the model's one answer", rr.Code, rr.Body, asked.Load())
+			}
+			if task, _, _ := store.Task(context.Background(), "42"); math.Abs(task.SpentEUR-wantSpent) > 1e-9 || store.openHolds() != 0 {
+				t.Fatalf("spent %v, %d holds open; want %v, none", task.SpentEUR, store.openHolds(), wantSpent)
 			}
 		})
 	}
