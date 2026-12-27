@@ -145,7 +145,7 @@ type Refusal struct {
 	Decision string // refused_budget, refused_day_cap, refused_month_cap, refused_project_cap, refused_premium_cap, refused_tool_requests, refused_tool_eur or refused_task_status
 	Reason   string
 	Until    time.Time
-	// Unsent: no refusal but a gap, the gateway never sent the call
+	// Unsent: no refusal but a gap, nothing is booked for the call
 	// (gateway.HeaderUnsent).
 	Unsent bool
 }

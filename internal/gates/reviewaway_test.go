@@ -34,8 +34,9 @@ func answered(status int, decision, body string, unsent bool) *http.Response {
 // A review's call that was never sent, by the gateway's word or by none, is asked
 // again after 0, 10, 30, 70, 130, 190, 250 and 310 s, and 5 minutes later its
 // answer is the call's. A model away for good ends the call at 6 minutes, 9
-// tries after the first. A call that may have run is paid, so it goes once
-// more alone, and so does one LiteLLM answered. A refusal ends the call.
+// tries after the first. So does a provider's error that nothing is booked for.
+// A call that may have run is paid, so it goes once more alone. A refusal ends
+// the call.
 func TestAReviewCallWaitsForAModelThatIsAway(t *testing.T) {
 	const met = `{"choices":[{"message":{"tool_calls":[{"type":"function","function":{"name":"answer","arguments":"{\"verdict\":\"met\",\"reason\":\"calm\"}"}}]}}]}`
 	const down = `{"error":{"message":"down"}}`
@@ -53,7 +54,9 @@ func TestAReviewCallWaitsForAModelThatIsAway(t *testing.T) {
 		"no LiteLLM":              {func() (*http.Response, error) { return answered(502, "error_upstream", down, true), nil }, 5 * time.Minute, 9, 310 * time.Second, ""},
 		"sent and cut":            {func() (*http.Response, error) { return answered(502, "error_upstream", down, false), nil }, time.Hour, 2, 0, "error_upstream"},
 		"no price in the table":   {func() (*http.Response, error) { return answered(503, "error_price", down, false), nil }, time.Hour, 2, 0, "error_price"},
-		"the provider's 503":      {func() (*http.Response, error) { return answered(503, "", down, false), nil }, time.Hour, 2, 0, "status 503"},
+		"the provider's 503":      {func() (*http.Response, error) { return answered(503, "", down, true), nil }, 5 * time.Minute, 9, 310 * time.Second, ""},
+		"no price and no JSON":    {func() (*http.Response, error) { return answered(502, "", "Bad Gateway", true), nil }, time.Hour, 10, 6 * time.Minute, "Bad Gateway"},
+		"a priced 503":            {func() (*http.Response, error) { return answered(503, "", down, false), nil }, time.Hour, 2, 0, "status 503"},
 		"no gateway for good":     {refused, time.Hour, 10, 6 * time.Minute, "connection refused"},
 		"a refusal of the policy": {func() (*http.Response, error) { return answered(403, policy.RefusedPremiumCap, down, false), nil }, time.Hour, 1, 0, policy.RefusedPremiumCap},
 	} {

@@ -75,6 +75,6 @@ a change could merge unjudged.
 | Entry point | Behaviour | Damage | Test |
 |---|---|---|---|
 | SuperviseGate | the bundle the supervisor model reads is scrubbed of secrets, and withheld whole when the task's tokens are unreadable | 4 | gatesupervisor_test.go, gatebundlewithheld_test.go |
-| CallAll | a review's or an audit's call that was never sent is asked again for 6 minutes, one that may have run once, a refusal never | 1,6 | reviewaway_test.go |
-| TerminalForgejoErrors | an activity whose attempt is a pod or a model call gets the attempts past its own two or three for a gap alone | 1 | owntries_test.go |
+| CallAll | a review's or an audit's call that nothing is booked for (never sent, or an unpriced 5xx of the provider) is asked again for 6 minutes, one that may have run once, a refusal never | 1,6 | reviewaway_test.go |
+| TerminalForgejoErrors | an activity whose attempt is a pod or a model call gets the attempts past its own two or three for a gap alone: a service away, a pod the platform took, a start that met a passing fault | 1 | owntries_test.go |
 | DecideTrack | the track step sends a plan card to the plan loop once, naming who answered | 1 | trackstep_test.go |

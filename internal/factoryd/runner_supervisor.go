@@ -171,9 +171,8 @@ type patienceKey struct{}
 // ModelPatience is the Patience of the running factory.
 const ModelPatience = 6 * time.Minute
 
-// modelAway says that err ended a call that was never sent, so nothing ran
-// and nothing was booked: no connection to the gateway, or the gateway's word
-// that LiteLLM or the database was away.
+// modelAway says that err ended a call that nothing is booked for: no
+// connection to the gateway, or the gateway's word (gateway.HeaderUnsent).
 func modelAway(err error) bool {
 	var refusal *policy.Refusal
 	return retry.Unsent(err) || errors.As(err, &refusal) && refusal.Unsent

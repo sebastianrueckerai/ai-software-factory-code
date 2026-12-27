@@ -153,9 +153,10 @@ const (
 	HeaderFactoryTask    = "X-Factory-Task"
 	HeaderFactoryPurpose = "X-Factory-Purpose"
 	HeaderDecision       = "X-Gateway-Decision"
-	// HeaderUnsent marks the gateway's error for a model call that it never
-	// sent, since LiteLLM or the database was away: nothing ran and nothing
-	// is booked, so the same call may go again.
+	// HeaderUnsent marks the gateway's error for a model call that nothing is
+	// booked for, so the same call may go again: it was never sent, since
+	// LiteLLM or the database was away, or LiteLLM answered it with a 5xx
+	// and no price.
 	HeaderUnsent = "X-Gateway-Unsent"
 	// HeaderFactoryThread names the chat thread a factoryd call serves
 	// (roadmap 239): its audit row carries it, the thread's token read.
@@ -1702,6 +1703,9 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 				}
 			}
 			s.auditCall(c, "error_upstream", fmt.Sprintf("upstream %d: %s", res.StatusCode, cmp.Or(s.upstreamMessage(respBody), "(empty body)")), &c.task.SpentEUR)
+			if res.StatusCode >= 500 && *cost == 0 {
+				w.Header().Set(HeaderUnsent, "1")
+			}
 			w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
 			w.WriteHeader(res.StatusCode)
 			w.Write(respBody) // #nosec G104 -- best-effort response write, client disconnect is the only failure mode

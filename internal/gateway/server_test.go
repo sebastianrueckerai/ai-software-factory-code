@@ -2093,3 +2093,37 @@ func TestAPriceErrorSaysWhetherLiteLLMWasAway(t *testing.T) {
 		})
 	}
 }
+
+// LiteLLM's 5xx without a price books nothing, so the answer says that the
+// call may go again. One with a price is paid, and a 4xx refuses the call.
+func TestAnUnpricedProviderErrorSaysThatNothingIsBooked(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		price  string
+		unsent string
+		spent  float64
+	}{
+		"503 without a price": {http.StatusServiceUnavailable, "", "1", 2},
+		"503 with a price":    {http.StatusServiceUnavailable, "0.25", "", 2.25},
+		"400":                 {http.StatusBadRequest, "", "", 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.price != "" {
+					w.Header().Set("x-litellm-response-cost", tc.price)
+				}
+				w.WriteHeader(tc.status)
+				io.WriteString(w, `{"error":{"message":"down"}}`)
+			}))
+			t.Cleanup(up.Close)
+			store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+			rr := doChat(t, taskServer(fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}}, store, &fakeMinter{}, up.URL).Routes("test"), chatBody("small"))
+			if u := rr.Header().Get(gateway.HeaderUnsent); rr.Code != tc.status || u != tc.unsent {
+				t.Fatalf("answered %d with %s = %q; want %d with %q", rr.Code, gateway.HeaderUnsent, u, tc.status, tc.unsent)
+			}
+			if task, _, _ := store.Task(context.Background(), "42"); task.SpentEUR != tc.spent {
+				t.Fatalf("spent %v, want %v", task.SpentEUR, tc.spent)
+			}
+		})
+	}
+}

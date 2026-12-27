@@ -1012,7 +1012,9 @@ func (t OperatorTool) MarshalJSON() ([]byte, error) {
 // gatewayRefused is the gateway's refusal of a call as a *policy.Refusal
 // in the chain: the decision its header names, its body's message, and the
 // reset a refused_provider_limit names (server.go's writeProviderLimit),
-// which a caller holds its retry to. nil when no decision names one.
+// which a caller holds its retry to. A provider's error that the gateway
+// passes on names no decision: it is error_upstream when nothing is booked for
+// it, else nil.
 func gatewayRefused(h http.Header, body []byte) error {
 	var refused struct {
 		Error struct {
@@ -1020,12 +1022,15 @@ func gatewayRefused(h http.Header, body []byte) error {
 		} `json:"error"`
 		Reset string `json:"reset"`
 	}
-	d := h.Get(gateway.HeaderDecision)
-	if d == "" || json.Unmarshal(body, &refused) != nil {
+	d, unsent := h.Get(gateway.HeaderDecision), h.Get(gateway.HeaderUnsent) != ""
+	if d == "" && unsent {
+		d = "error_upstream"
+	}
+	if err := json.Unmarshal(body, &refused); d == "" || err != nil && !unsent {
 		return nil
 	}
 	until, _ := time.Parse(time.RFC3339, refused.Reset)
-	return fmt.Errorf("gateway %s: %w", d, &policy.Refusal{Decision: d, Reason: refused.Error.Message, Until: until, Unsent: h.Get(gateway.HeaderUnsent) != ""})
+	return fmt.Errorf("gateway %s: %w", d, &policy.Refusal{Decision: d, Reason: cmp.Or(refused.Error.Message, textutil.Truncate(string(body), 300)), Until: until, Unsent: unsent})
 }
 
 // CheckinRequest is one call of the check-in's conversation: the system
