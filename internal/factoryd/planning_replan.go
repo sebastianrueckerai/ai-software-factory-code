@@ -938,6 +938,19 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 // and stops it; every other stop is a machine stop, which spares the
 // trigger.
 func (r *planning) replanStops(ctx context.Context, p kernel.Task, cards []kernel.Task, ask ReplanAsk) (stops, spared []kernel.Task, err error) {
+	if ask.Card != "" {
+		named, _, err := r.store.Task(ctx, ask.Card)
+		if err != nil {
+			return nil, nil, err
+		}
+		end, ok, err := ThroughSuccessors(ctx, r.store, named)
+		if err != nil {
+			return nil, nil, err
+		}
+		if ok {
+			ask.Card = end.ID // a card cut into a successor stops as it
+		}
+	}
 	for _, k := range cards {
 		if k.PlanRevision <= 0 || !Stoppable(k) || ask.Card != k.ID && !ask.OffMain {
 			continue
@@ -1287,7 +1300,8 @@ func (r *planning) oldCardsOf(ctx context.Context, p kernel.Task, step plans.Rep
 // a merge commit, those of them taken off main, and those that are the
 // integration card of the revision they ran against, by id; met holds,
 // by key, the criteria each merged card's acceptance items cited in the
-// revision it ran against; read holds
+// revision it ran against; asked holds, by id, what the session of a card
+// that stopped under the pending replan asked of the planner; read holds
 // the revisions it read, by number, so a later read of the plan's
 // history reads each revision once; verdicts the criteria's verdicts as
 // a criteria row shows them (criteriaVerdicts).
@@ -1305,6 +1319,7 @@ type replanState struct {
 	reverted    map[string]bool
 	integration map[string]bool
 	met         map[string][]string
+	asked       map[string]string
 	read        map[int]*plans.Plan
 	verdicts    map[string]string
 }
@@ -1315,7 +1330,7 @@ type replanState struct {
 // step's: a revision refused at its filing holds nothing a later one is
 // judged by. A plan that never wrote one has the newest stored before of.
 func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of int) (replanState, error) {
-	st := replanState{plan: p, started: map[string]plans.PlanCard{}, merged: map[string]bool{}, reverted: map[string]bool{}, integration: map[string]bool{}, met: map[string][]string{}}
+	st := replanState{plan: p, started: map[string]plans.PlanCard{}, merged: map[string]bool{}, reverted: map[string]bool{}, integration: map[string]bool{}, met: map[string][]string{}, asked: map[string]string{}}
 	var err error
 	if st.newest, st.revision, err = r.planAt(ctx, p.ID, 0); err != nil {
 		return replanState{}, err
@@ -1377,6 +1392,15 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 		}
 		if k.RevertedAt != nil {
 			st.reverted[k.ID] = true
+		}
+		if pending && k.Status == "closed" && k.FinishedAt != nil && k.FinishedAt.After(step.Time) {
+			ktl, err := r.timeline.Objects.Get(ctx, "sessions/"+k.ID+"/timeline.jsonl")
+			if err != nil {
+				return replanState{}, fmt.Errorf("the timeline of %s: %w", k.ID, err)
+			}
+			if work, _ := alerts.LastStep(ktl, "replan_stop")["work"].(string); strings.TrimSpace(work) != "" {
+				st.asked[k.ID] = textutil.Truncate(sanitize.Inbound(strings.TrimSpace(work)), recordFileBytes)
+			}
 		}
 		if k.PlanKey == "" || k.PlanRevision == 0 || !Stoppable(k) {
 			continue
@@ -1545,13 +1569,53 @@ func recordFindings(st replanState, next plans.Plan) []string {
 		case ended != "" && k.PlanRevision == 0:
 			found = append(found, fmt.Sprintf("card %s ended %s before it started, so its key is spent: %s %s if the draft holds it, and put its work under a new key", c.Key, ended, policy.ToolPlanDrop, c.Key))
 		case ended != "":
-			found = append(found, fmt.Sprintf(`card %s ended %s, so its key is spent: %s %s if the draft holds it, and put a new card under a new key with "from": "%s" to go on from its work`, c.Key, ended, policy.ToolPlanDrop, c.Key, c.Key))
+			line := fmt.Sprintf(`card %s ended %s, so its key is spent: %s %s if the draft holds it, and put a new card under a new key with "from": "%s" to go on from its work`, c.Key, ended, policy.ToolPlanDrop, c.Key, c.Key)
+			if st.asked[k.ID] != "" {
+				line += fmt.Sprintf(". Its session asked for a change of the plan: %s of the card shows it after the drop", policy.ToolPlanRead)
+			}
+			found = append(found, line)
 		}
 		if entry, ok := st.started[c.Key]; ok && !sameEntry(c, entry) {
-			found = append(found, fmt.Sprintf("card %s started against revision %d, so its entry stays as revision %d has it: put it with that entry again, or %s it to stop it", c.Key, k.PlanRevision, k.PlanRevision, policy.ToolPlanDrop))
+			found = append(found, fmt.Sprintf("card %s started against revision %d, so its entry stays as revision %d has it: put it with that entry again, or %s it with %s true to stop it", c.Key, k.PlanRevision, k.PlanRevision, policy.ToolPlanDrop, policy.ArgStopsRunning))
 		}
 	}
+	for _, c := range st.lost(next) {
+		found = append(found, fmt.Sprintf("card %s merged and is on main, so it stays in the plan: %s with key %s alone puts it back", c.Key, policy.ToolPutCard, c.Key))
+	}
 	return found
+}
+
+// lost are the cards of the plan's last filed revision and of its newest
+// that are merged and on main and that next neither holds nor takes off
+// main: a card may merge after its drop. The integration card is none, as
+// a revision that adds cards replaces it.
+func (st replanState) lost(next plans.Plan) []plans.PlanCard {
+	var out []plans.PlanCard
+	has := func(cards []plans.PlanCard, key string) bool {
+		return slices.ContainsFunc(cards, func(c plans.PlanCard) bool { return c.Key == key })
+	}
+	for _, p := range []*plans.Plan{st.newest, st.prev} {
+		if p == nil {
+			continue
+		}
+		for _, c := range p.Cards {
+			if c.Role == kernel.RoleIntegration || rowState(st, c.Key) != rowDone || has(next.Cards, c.Key) || has(out, c.Key) ||
+				slices.Contains(next.TakeOffMain, c.Key) || st.newest != nil && slices.Contains(st.newest.TakeOffMain, c.Key) {
+				continue
+			}
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// filedCards are the cards of the plan's newest revision as a run's draft
+// copies them, with those it lost.
+func (st replanState) filedCards() []plans.PlanCard {
+	if st.newest == nil {
+		return nil
+	}
+	return slices.Concat(st.newest.Cards, st.lost(*st.newest))
 }
 
 // citedFindings are the findings on card c of revision next whose items
@@ -1577,8 +1641,8 @@ func citedFindings(st replanState, next plans.Plan, c plans.PlanCard) []string {
 		}
 		if state == rowInWork {
 			k, _ := st.recordCard(c.Key)
-			found = append(found, fmt.Sprintf("card %s: acceptance item %d cites %s, and %s. The card started against revision %d, so its entry stays: %s %s to stop it, and put its work under a new key citing %s",
-				c.Key, i+1, it.Criterion, left, k.PlanRevision, policy.ToolPlanDrop, c.Key, cite))
+			found = append(found, fmt.Sprintf("card %s: acceptance item %d cites %s, and %s. The card started against revision %d, so its entry stays: %s %s with %s true to stop it, and put its work under a new key citing %s",
+				c.Key, i+1, it.Criterion, left, k.PlanRevision, policy.ToolPlanDrop, c.Key, policy.ArgStopsRunning, cite))
 			continue
 		}
 		found = append(found, fmt.Sprintf("card %s: acceptance item %d cites %s, and %s. Put card %s again with that item citing %s", c.Key, i+1, it.Criterion, left, c.Key, cite))
@@ -1969,7 +2033,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 		case k.PlanRevision == 0:
 			state = "never started" + onBranch
 		default:
-			state = "in work" + onBranch + ", and runs on unless you drop it"
+			state = "in work" + onBranch + ". It runs on. To stop it, call " + policy.ToolPlanDrop + " with " + policy.ArgStopsRunning + " true"
 		}
 		if k.Held() {
 			v, err := holdView(ctx, r.store, k)

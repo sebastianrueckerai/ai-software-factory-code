@@ -220,7 +220,7 @@ type PlanDrop struct {
 	Of           string `json:"of" enum:"stage,criterion,card"`
 	ID           string `json:"id" desc:"the item's id: a stage's or a criterion's id or a card's key"`
 	Reason       string `json:"reason" max:"maxDropReason" desc:"one line: what makes the item needless"`
-	StopsRunning bool   `json:"stops_running,omitempty" desc:"true only for a card in work whose running session you stop on purpose; a card in work is not dropped without it"`
+	StopsRunning bool   `json:"stops_running,omitempty" desc:"A card in work has a running session, and a drop stops it. Set true to stop it on purpose. Without it, the drop is refused."`
 }
 
 // Card is one card's row of a plan, as the planner writes it: one pull

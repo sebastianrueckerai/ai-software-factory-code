@@ -1463,7 +1463,11 @@ card leaves the plan only by `plan_drop` with its reason, never by
 omission, and `plan_drop` refuses a card a human holds. It refuses the drop
 of a card in work unless the call sets `stops_running`: the refusal names the
 card, the revision it started against and the two ways on, to leave the card
-under its key or to stop it on purpose. `put_card`
+under its key or to stop it on purpose. A card that merges after its drop
+stays in the plan: the hand-in and the filing refuse a revision without it,
+and `put_card` with its key alone puts it back. Only the integration card may
+leave merged. A card that stopped during the replan with a request for the
+planner shows that request in `plan_read` once it is dropped. `put_card`
 refuses, storing nothing, a change of a done or in-work card (and so do
 `write_brief` and `edit_brief` for its brief), a spent
 key, a `from` that names no card of the record, a merged card, a card
@@ -1701,7 +1705,10 @@ action (message the planner's session, or wait for the revision; on a
 failed plan, Retry or Close on its card). A done plan's stalled reopen is healed first.
 A replan's step names the cards it stops, and the planner waits for them,
 ten minutes at most, before its session and before its revision files. A
-replan stops the card it names. An off-main replan stops every started open
+replan stops the card it names, or the open successor its work was cut into.
+While a replan is pending, a card of the plan that never started stays queued
+(`replanWait`), its reason "waits on #N, the plan, whose planner writes a new
+revision", and the filing pulls the queue. An off-main replan stops every started open
 card, since main loses the work they build on. Any other started card runs
 on: the draft shows it `in work`, and the planner alone drops it. A
 card a human's replan names stops whatever it holds. Every other card a

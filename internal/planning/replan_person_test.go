@@ -1,6 +1,7 @@
 package planning_test
 
 import (
+	"context"
 	"reflect"
 	"slices"
 
@@ -8,6 +9,8 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -85,6 +88,65 @@ func TestAReplanStopsOnlyTheCardItNames(t *testing.T) {
 				if queued < 0 || moved < 0 || queued > moved {
 					t.Errorf("the plan's state label at call %d, #3's wait on #1 at %d; want the reopen first", queued, moved)
 				}
+			}
+		})
+	}
+}
+
+// An off-main replan stops every started open card, for main loses the work
+// they build on: its step names both before the revert of the merged one.
+func TestAnOffMainReplanStopsEveryStartedCard(t *testing.T) {
+	x := replanWorld(t, "done", 2)
+	x.startCards()
+	x.exec(`UPDATE tasks SET merge_commit = $1 WHERE id = 'm'`, x.f.Commit(repo, "main", "docs", map[string]string{"docs.md": "d\n"}))
+	if _, err := x.replan("p", factoryd.ReplanAsk{By: "ana", Comment: "start again", OffMain: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.steps("p"); len(got) != 1 || !got[0].OffMain || !slices.Equal(got[0].Stops, []string{"c", "w"}) {
+		t.Fatalf("the plan's replan steps %+v, want one off main that stops c and w", got)
+	}
+}
+
+// A replan that names a card cut into a successor stops the successor,
+// which carries the card's key on.
+func TestAReplanOfACutCardStopsItsSuccessor(t *testing.T) {
+	x := replanWorld(t, "done", 2)
+	x.startCards()
+	next := activityio.SuccessorID("c")
+	x.world.create(kernel.Task{ID: next, Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourceSuccessor, Parent: "p", Repository: repo,
+		PlanKey: "api", IssueNumber: 8, Status: "queued", PlanRevision: 1})
+	x.setStatus(next, "running")
+	x.putTimeline(next, "")
+	x.setStatus("c", "closed")
+	if _, err := x.replan("c", factoryd.ReplanAsk{By: "ana", Comment: "too wide"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.steps("p"); len(got) != 1 || !slices.Equal(got[0].Stops, []string{next}) || x.task(next).Status != "closed" {
+		t.Fatalf("the plan's replan steps %+v, the successor %s; want it stopped", got, x.task(next).Status)
+	}
+}
+
+// A plan's card that never started waits while its plan's replan is
+// pending, so the planner may still change it, and starts once the revision
+// filed. A plan that failed there keeps it until its own case is answered.
+// A card that started before passes.
+func TestACardWaitsForItsPlansPendingReplan(t *testing.T) {
+	const step = `{"step":"replan","origin":"person","by":"ana","comment":"too wide","revision":1,"time":"2026-12-24T07:12:31Z"}` + "\n"
+	for _, tc := range []struct{ name, plan, timeline, want string }{
+		{"pending", "running", step, "waits on #1, the plan, whose planner writes a new revision"},
+		{"failed", "failed", step, "waits on #1, the plan, which failed: the plan's card asks"},
+		{"filed", "done", step + `{"step":"replanned","revision":2}` + "\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := replanWorld(t, tc.plan, 1)
+			x.putTimeline("p", tc.timeline)
+			x.card("new", "db", 5, "queued", 0)
+			b := factoryd.BoundedWorkflows{Workflows: x.wf, Store: x.pg, Timelines: x.objects, Policy: func() policy.Tree { return policy.Tree{} }}
+			if err := b.Start(context.Background(), "new"); err != nil {
+				t.Fatal(err)
+			}
+			if k := x.task("new"); k.QueueReason != tc.want || (k.AdmittedAt != nil) != (tc.want == "") {
+				t.Fatalf("new: reason %q, admitted %v; want reason %q", k.QueueReason, k.AdmittedAt, tc.want)
 			}
 		})
 	}

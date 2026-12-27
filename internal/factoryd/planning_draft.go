@@ -184,7 +184,7 @@ func (r *planning) copyDraft(ctx context.Context, f planFiling) error {
 			}
 			d.Items = append(d.Items, DraftItem{Kind: draftCriterion, ID: c.ID, Pos: i + 1, Body: body})
 		}
-		for _, c := range newest.Cards {
+		for _, c := range st.filedCards() {
 			if body, text, pos := filedItem(st, draftCard, c.Key); body != nil {
 				d.Items = append(d.Items, DraftItem{Kind: draftCard, ID: c.Key, Pos: pos, Body: body}, DraftItem{Kind: draftBrief, ID: c.Key, Pos: pos, Body: text})
 			}
@@ -234,7 +234,7 @@ func filedItem(st replanState, kind, id string) (body, brief json.RawMessage, po
 			}
 		}
 	case draftCard:
-		for _, c := range st.newest.Cards {
+		for _, c := range st.filedCards() {
 			if k, ok := st.recordCard(c.Key); ok && stoppedState(st, k) != "" {
 				continue
 			}
@@ -1216,6 +1216,9 @@ func putRefusal(tool string, st replanState, d PlanDraft, c plans.PlanCard, held
 	case row && slices.Contains(off, c.Key):
 		return fmt.Sprintf("%s: card %s comes off main with this replan, so the draft holds it no more and its key is spent. Put new work under a new key", tool, c.Key)
 	case row && st.merged[k.ID] && !st.reverted[k.ID]:
+		if held == nil && slices.ContainsFunc(st.filedCards(), func(f plans.PlanCard) bool { return sameEntry(f, c) }) {
+			return "" // the merged card back in the draft as filed
+		}
 		return fmt.Sprintf("%s: card %s is merged and on main, so its entry stays as it is. Put a new card under a new key that changes its work", tool, c.Key)
 	case row && ended == "taken off main":
 		return fmt.Sprintf(`%s: card %s was taken off main, so its key is spent. Put a new card under a new key with "from": "%s" to land it again from salvage`, tool, c.Key, c.Key)
@@ -1296,7 +1299,7 @@ func readItem(f planFiling, d PlanDraft, p plans.Plan, step string, holdouts []g
 	if i < 0 {
 		if k, ok := st.recordCard(a.ID); ok && k.PlanKey != "" {
 			if ended := stoppedState(st, k); ended != "" {
-				return AnswerFiled{Text: fmt.Sprintf("card %s (#%d) is a row of the plan's record, no card of the draft: it %s. Its key is spent; its record is card-%d.md in your clone.\n", a.ID, k.IssueNumber, endedLine(ended), k.IssueNumber)}
+				return AnswerFiled{Text: fmt.Sprintf("card %s (#%d) is a row of the plan's record, no card of the draft: it %s. Its key is spent; its record is card-%d.md in your clone.\n", a.ID, k.IssueNumber, endedLine(ended), k.IssueNumber) + askedBlock(st, k)}
 			}
 		}
 		if filed != nil {
@@ -1397,6 +1400,15 @@ func readSpec(st replanState, d PlanDraft) AnswerFiled {
 		}
 	}
 	return AnswerFiled{Text: b.String()}
+}
+
+// askedBlock is what the session of ended card k asked of the planner under
+// the pending replan, in a fence; "" for none.
+func askedBlock(st replanState, k kernel.Task) string {
+	if st.asked[k.ID] == "" {
+		return ""
+	}
+	return "Its session stopped and asked the planner for this:\n" + gateresults.Fenced(st.asked[k.ID]) + "\n"
 }
 
 // readStages answers plan_read of stage id of draft d of plan f at step,
@@ -1672,7 +1684,7 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 		text = fmt.Sprintf("dropped card %s. Cards whose depends_on names it: %s.", a.ID, strings.Join(needs, ", "))
 	}
 	if rowState(f.st, a.ID) == rowInWork {
-		text += " Its card stops when the plan is filed."
+		text += " Its card stops when the hand-in passes, before the plan is confirmed."
 	}
 	return AnswerFiled{Text: text + putBack(f.st, a.Of, a.ID)}, nil
 }

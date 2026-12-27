@@ -2912,6 +2912,8 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 		if err := r.recordReplan(ctx, t, repo, revision, p, step, byKey); err != nil {
 			return ChildrenResult{}, err
 		}
+		// the pending replan kept the cards from starting (replanWait)
+		PullQueued(ctx, r.store, r.cfg.Workflows)
 	}
 	if err := r.revertTakenOff(ctx, t, repo, revision, p); err != nil {
 		return ChildrenResult{}, err
