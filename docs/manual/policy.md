@@ -426,7 +426,12 @@ steps of the cases it served, its own wake's and those of the wake rows it
 read, shared evenly; a wake queued behind it books its own turn's. A LiteLLM that takes no connection, as while it restarts,
 holds a model call for up to 4 minutes: the gateway asks it again after 1 s
 at first and 10 s at most, for its price, its key and its answer. The sandbox's
-identity proxy waits as long for a gateway that takes no connection. opencode
+identity proxy waits as long for a gateway that takes no connection.
+The gateway's own calls to factoryd wait too, all inside 290 s: 2 minutes
+for an agent's ask that stops its session, 30 s for a digest, between 145 s
+and 270 s for every other. They send a request again only when factoryd took no
+connection or refused it with 503 and `Retry-After`, before any handler
+read it; an ask that stops the session also after another 5xx or a 409. opencode
 ends a request that reads no byte for 5 minutes. A call that got no
 connection books 0. A call with no cost whose caller left, or whose upstream answer
 ended before its end (a stream before its `[DONE]` line, a JSON answer

@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
@@ -215,38 +216,56 @@ type Factoryd struct {
 	BaseURL string // http://factoryd.factory.svc.cluster.local:8080
 	Token   string // the shared bearer (secret factory/gateway-factoryd)
 	HTTP    *http.Client
-	// RetryFor and RetryEvery bound Escalate's retries while factoryd
-	// restarts (0: the defaults below)
+	// RetryFor and RetryEvery bound the retries while factoryd restarts (0:
+	// each call's own bound, and factorydRetryEvery)
 	RetryFor, RetryEvery time.Duration
+}
+
+const (
+	factorydRetryEvery = time.Second
+	factorydRetryMost  = 5 * time.Second
+	// workerReadWait is how long a worker's read or its session's text
+	// waits for factoryd, inside the worker's own bound.
+	workerReadWait = 4 * time.Minute
+)
+
+// ask posts body to path at factoryd, each try under timeout and all of
+// them under FactorydTimeout. A try that again takes is made again until
+// wait has passed.
+func (f *Factoryd) ask(ctx context.Context, path string, timeout, wait time.Duration, again func(error) bool, body any) (b []byte, err error) {
+	ctx, cancel := context.WithTimeout(ctx, FactorydTimeout)
+	defer cancel()
+	waits := retry.Waits{By: time.Now().Add(cmp.Or(f.RetryFor, wait)), First: cmp.Or(f.RetryEvery, factorydRetryEvery), Most: factorydRetryMost}
+	err = retry.Do(ctx, waits, again, func() error {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		b, err = call(ctx, f.HTTP, http.MethodPost, f.BaseURL+path, http.Header{"Authorization": {"Bearer " + f.Token}}, body)
+		return err
+	})
+	return b, err
+}
+
+// unserved: no handler of factoryd saw the request, so a write too is safe
+// to send again. The connection was refused, or factoryd, whose work does
+// not run, answered 503 with Retry-After before any handler. Another 5xx
+// and a cut answer are none of these: the write may have happened.
+func unserved(err error) bool {
+	var pe *providerError
+	return retry.Unsent(err) || errors.As(err, &pe) && pe.status == http.StatusServiceUnavailable && pe.retryAfter
 }
 
 // A restarting factoryd (a roll) is unreachable or has no live session for
 // a minute or two, within which the retried session reattaches (roadmap
 // 222, item 2): an escalation raised meanwhile waits for it, inside the
 // MCP tool's timeout.
-const (
-	escalateRetryFor   = 2 * time.Minute
-	escalateRetryEvery = 5 * time.Second
-)
+const escalateRetryFor = 2 * time.Minute
 
 func (f *Factoryd) Escalate(ctx context.Context, taskID string, e Escalation) error {
-	deadline := time.Now().Add(cmp.Or(f.RetryFor, escalateRetryFor))
-	for {
-		_, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/escalations",
-			http.Header{"Authorization": {"Bearer " + f.Token}},
-			struct {
-				TaskID string `json:"task_id"`
-				Escalation
-			}{taskID, e})
-		if err == nil || !escalateRetries(err) || !time.Now().Before(deadline) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(cmp.Or(f.RetryEvery, escalateRetryEvery)):
-		}
-	}
+	_, err := f.ask(ctx, "/internal/escalations", FactorydTimeout-escalateRetryFor, escalateRetryFor, escalateRetries, struct {
+		TaskID string `json:"task_id"`
+		Escalation
+	}{taskID, e})
+	return err
 }
 
 // escalateRetries: a factoryd unreachable, erring or without the live
@@ -261,8 +280,7 @@ func escalateRetries(err error) bool {
 
 func (f *Factoryd) Delegate(ctx context.Context, taskID string, d Delegation) (Delegated, error) {
 	var res Delegated
-	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/delegations",
-		http.Header{"Authorization": {"Bearer " + f.Token}},
+	b, err := f.ask(ctx, "/internal/delegations", escalationTimeout, FactorydTimeout-escalationTimeout, unserved,
 		struct {
 			TaskID string `json:"task_id"`
 			Delegation
@@ -276,8 +294,7 @@ func (f *Factoryd) Delegate(ctx context.Context, taskID string, d Delegation) (D
 
 func (f *Factoryd) FileProofs(ctx context.Context, taskID string, proofs []ProofIn) (ProofsFiled, error) {
 	var res ProofsFiled
-	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/proofs",
-		http.Header{"Authorization": {"Bearer " + f.Token}},
+	b, err := f.ask(ctx, "/internal/proofs", escalationTimeout, FactorydTimeout-escalationTimeout, unserved,
 		struct {
 			TaskID string    `json:"task_id"`
 			Proofs []ProofIn `json:"proofs"`
@@ -291,8 +308,7 @@ func (f *Factoryd) FileProofs(ctx context.Context, taskID string, proofs []Proof
 
 func (f *Factoryd) FileAnswer(ctx context.Context, taskID, tool string, answer json.RawMessage) (AnswerFiled, error) {
 	var res AnswerFiled
-	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/answers",
-		http.Header{"Authorization": {"Bearer " + f.Token}},
+	b, err := f.ask(ctx, "/internal/answers", escalationTimeout, FactorydTimeout-escalationTimeout, unserved,
 		struct {
 			TaskID string          `json:"task_id"`
 			Tool   string          `json:"tool"`
@@ -309,8 +325,7 @@ func (f *Factoryd) FileAnswer(ctx context.Context, taskID, tool string, answer j
 // back as an error that is factoryd's one sentence, for the agent to
 // correct its call by.
 func (f *Factoryd) DeploymentHealth(ctx context.Context, taskID, deployment, namespace string) (string, error) {
-	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/deployment-health",
-		http.Header{"Authorization": {"Bearer " + f.Token}},
+	b, err := f.ask(ctx, "/internal/deployment-health", deploymentHealthTimeout, FactorydTimeout-deploymentHealthTimeout, unserved,
 		struct {
 			TaskID     string `json:"task_id"`
 			Deployment string `json:"deployment"`
@@ -322,8 +337,7 @@ func (f *Factoryd) DeploymentHealth(ctx context.Context, taskID, deployment, nam
 // CILog returns factoryd's part of the job's log, as DeploymentHealth its
 // report.
 func (f *Factoryd) CILog(ctx context.Context, taskID string, in CILogIn) (string, error) {
-	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/ci-log",
-		http.Header{"Authorization": {"Bearer " + f.Token}},
+	b, err := f.ask(ctx, "/internal/ci-log", ciLogTimeout, FactorydTimeout-ciLogTimeout, unserved,
 		struct {
 			TaskID string `json:"task_id"`
 			CILogIn
@@ -334,8 +348,7 @@ func (f *Factoryd) CILog(ctx context.Context, taskID string, in CILogIn) (string
 // LookAtImage returns the vision model's answer on the image in names, as
 // DeploymentHealth its report.
 func (f *Factoryd) LookAtImage(ctx context.Context, taskID string, in AnalyzeImageIn) (string, error) {
-	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/image-look",
-		http.Header{"Authorization": {"Bearer " + f.Token}},
+	b, err := f.ask(ctx, "/internal/image-look", imageLookTimeout, FactorydTimeout-imageLookTimeout, unserved,
 		struct {
 			TaskID string `json:"task_id"`
 			AnalyzeImageIn
@@ -346,8 +359,7 @@ func (f *Factoryd) LookAtImage(ctx context.Context, taskID string, in AnalyzeIma
 // Digest returns the Small model's answer over the workspace file in in,
 // as LookAtImage its look.
 func (f *Factoryd) Digest(ctx context.Context, taskID string, in DigestIn) (string, int, error) {
-	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/digest",
-		http.Header{"Authorization": {"Bearer " + f.Token}},
+	b, err := f.ask(ctx, "/internal/digest", FactorydTimeout, FactorydTimeout-policy.DigestBudget, unserved,
 		struct {
 			TaskID string `json:"task_id"`
 			DigestIn
@@ -368,8 +380,7 @@ func (f *Factoryd) Digest(ctx context.Context, taskID string, in DigestIn) (stri
 // Brief returns factoryd's text of task taskID's card brief, which its
 // session's worker reads.
 func (f *Factoryd) Brief(ctx context.Context, taskID string) (string, error) {
-	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/brief",
-		http.Header{"Authorization": {"Bearer " + f.Token}},
+	b, err := f.ask(ctx, "/internal/brief", FactorydTimeout, workerReadWait, unserved,
 		struct {
 			TaskID string `json:"task_id"`
 		}{taskID})
@@ -379,8 +390,7 @@ func (f *Factoryd) Brief(ctx context.Context, taskID string) (string, error) {
 // HandIn reads factoryd's refusal of the hand-in of task taskID's
 // session, "" for none.
 func (f *Factoryd) HandIn(ctx context.Context, taskID string) (string, error) {
-	b, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/hand-in",
-		http.Header{"Authorization": {"Bearer " + f.Token}},
+	b, err := f.ask(ctx, "/internal/hand-in", FactorydTimeout, workerReadWait, unserved,
 		struct {
 			TaskID string `json:"task_id"`
 		}{taskID})
@@ -390,8 +400,7 @@ func (f *Factoryd) HandIn(ctx context.Context, taskID string) (string, error) {
 // StoreSessionBrief stores at factoryd text, the first message of task
 // taskID's session session, which its worker built.
 func (f *Factoryd) StoreSessionBrief(ctx context.Context, taskID, session, text string) error {
-	_, err := call(ctx, f.HTTP, http.MethodPost, f.BaseURL+"/internal/session-brief",
-		http.Header{"Authorization": {"Bearer " + f.Token}},
+	_, err := f.ask(ctx, "/internal/session-brief", FactorydTimeout, workerReadWait, unserved,
 		struct {
 			TaskID  string `json:"task_id"`
 			Session string `json:"session"`
@@ -1429,23 +1438,23 @@ func (s *Server) fal(c *toolCaller, in FalIn) paidCall {
 	}
 }
 
-// escalationTimeout bounds the hand-over to factoryd.
+// escalationTimeout bounds one try of a filing at factoryd.
 const escalationTimeout = 30 * time.Second
 
-// deploymentHealthTimeout bounds the read at factoryd.
+// deploymentHealthTimeout bounds one try of the read at factoryd.
 const deploymentHealthTimeout = 20 * time.Second
 
-// ciLogTimeout bounds the read of a job's log at factoryd, which reads it
+// ciLogTimeout bounds one try of the read of a job's log at factoryd, which reads it
 // from Forgejo whole.
 const ciLogTimeout = 30 * time.Second
 
-// imageLookTimeout bounds an image look at factoryd: the image's read and
+// imageLookTimeout bounds one try of an image look at factoryd: the image's read and
 // the vision call, whose answer the policy holds at 4096 tokens, inside
 // opencode's MCP timeout.
 const imageLookTimeout = 145 * time.Second
 
 // FactorydTimeout bounds every hand-over to factoryd (the gateway's
-// Factoryd client), so each answer reaches the harness inside
+// Factoryd client) with its retries, so each answer reaches the harness inside
 // policy.ToolCallLimit; the longest is a digest, whose reads and parts
 // factoryd keeps within policy.DigestBudget.
 const FactorydTimeout = policy.ToolCallLimit - 10*time.Second
@@ -1757,8 +1766,6 @@ func (s *Server) deploymentHealth(ctx context.Context, c *toolCaller, in Deploym
 	if ns != "" && (len(ns) > 63 || !dnsLabel.MatchString(ns)) {
 		return s.refuseTool(c, tool, "refused_arguments", "namespace must be omitted or a DNS-1123 label of at most 63 bytes (lowercase letters, digits and '-', starting and ending alphanumeric)")
 	}
-	ctx, cancel := context.WithTimeout(ctx, deploymentHealthTimeout)
-	defer cancel()
 	text, err := s.opts.DeploymentReader.DeploymentHealth(ctx, c.task.ID, dep, ns)
 	if err != nil {
 		s.auditTool(c, tool, "error_deployment_health", textutil.Truncate(err.Error(), 500), &c.task.SpentEUR, nil)
@@ -1799,8 +1806,6 @@ func (s *Server) ciLog(ctx context.Context, c *toolCaller, in CILogIn) *mcp.Call
 	case in.FromLine < 0:
 		return s.refuseTool(c, tool, "refused_arguments", "`from_line` must be 1 or more, or be left out to read from the start")
 	}
-	ctx, cancel := context.WithTimeout(ctx, ciLogTimeout)
-	defer cancel()
 	text, err := s.opts.CILogReader.CILog(ctx, c.task.ID, in)
 	if err != nil {
 		s.auditTool(c, tool, "error_ci_log", textutil.Truncate(err.Error(), 500), &c.task.SpentEUR, nil)
@@ -1832,8 +1837,7 @@ func (s *Server) analyzeImage(ctx context.Context, c *toolCaller, in AnalyzeImag
 	case utf8.RuneCountInString(in.Ask) > maxImageAsk:
 		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("ask is longer than %d characters", maxImageAsk))
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), imageLookTimeout)
-	defer cancel()
+	ctx = context.WithoutCancel(ctx)
 	text, err := s.opts.ImageLooker.LookAtImage(ctx, c.task.ID, in)
 	if err != nil {
 		s.auditTool(c, tool, "error_image_look", textutil.Truncate(err.Error(), 500), &c.task.SpentEUR, nil)
@@ -1899,8 +1903,7 @@ func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mc
 	case s.opts.ProofsFiler == nil:
 		return s.refuseTool(c, tool, "refused_capability", "no proofs hand-over is wired")
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), escalationTimeout)
-	defer cancel()
+	ctx = context.WithoutCancel(ctx)
 	res, err := s.opts.ProofsFiler.FileProofs(ctx, c.task.ID, in.Proofs)
 	if err != nil {
 		s.auditTool(c, tool, "error_proofs", textutil.Truncate(err.Error(), 500), &c.task.SpentEUR, nil)
@@ -2011,8 +2014,7 @@ func (s *Server) fileAnswer(ctx context.Context, c *toolCaller, tool string, ans
 	if err != nil {
 		return s.refuseTool(c, tool, "refused_arguments", err.Error())
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), escalationTimeout)
-	defer cancel()
+	ctx = context.WithoutCancel(ctx)
 	res, err := s.opts.AnswerFiler.FileAnswer(ctx, c.task.ID, tool, raw)
 	if err != nil {
 		s.auditTool(c, tool, "error_answer", textutil.Truncate(err.Error(), 500), &c.task.SpentEUR, nil)
@@ -2058,8 +2060,7 @@ func (s *Server) delegate(ctx context.Context, c *toolCaller, in DelegateIn) *mc
 	if s.opts.Delegator == nil {
 		return s.refuseTool(c, tool, "refused_capability", "no delegation hand-over is wired")
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), escalationTimeout)
-	defer cancel()
+	ctx = context.WithoutCancel(ctx)
 	res, err := s.opts.Delegator.Delegate(ctx, c.task.ID, Delegation{Title: in.Title, Why: in.Why, Summary: in.Summary, Brief: brief, Acceptance: acceptance})
 	var pe *providerError
 	if errors.As(err, &pe) && pe.decision == RefusedBrief {
@@ -2077,8 +2078,7 @@ func (s *Server) delegate(ctx context.Context, c *toolCaller, in DelegateIn) *mc
 // handOver gives factoryd what the agent asks, which stops the session,
 // or for a cut asks the check-in.
 func (s *Server) handOver(ctx context.Context, c *toolCaller, tool string, e Escalation, decision, answer string) *mcp.CallToolResult {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), FactorydTimeout)
-	defer cancel()
+	ctx = context.WithoutCancel(ctx)
 	if err := s.opts.Escalator.Escalate(ctx, c.task.ID, e); err != nil {
 		// factoryd refuses what this session cannot ask, as a report
 		// session's request_tool or one whose card cannot park

@@ -389,10 +389,10 @@ func handIn(factory func(context.Context) (string, error), work, check func(cont
 const handInWait = 30 * time.Second
 
 // briefWait bounds the read of the card's brief and the store of the
-// session's text, each: past the 150 s the gateway's call to factoryd may
-// take, so a gateway that holds either fails the start as a service that
+// session's text, each: past the time the gateway waits for factoryd
+// (gateway.FactorydTimeout), so a gateway that holds either fails the start as a service that
 // may answer later does.
-const briefWait = 160 * time.Second
+const briefWait = policy.ToolCallLimit
 
 // maxCard bounds the card's brief in the session's text, as an
 // environment variable once bounded the issue's text: the rest is the

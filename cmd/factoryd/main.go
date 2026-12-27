@@ -1165,6 +1165,8 @@ func bootRetry(what string, try func() error, sleep func(time.Duration), now fun
 // the chain poller reads the runs. It is passed on to nobody, because a
 // passed request could start work, a chat turn for one, before the
 // previous factoryd ended its sessions.
+// The gateway reads Retry-After as the word that no handler saw the
+// request, and sends it again; no handler sets it.
 func answersHeld(starts *metrics.WorkStarts, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/readyz" && r.URL.Path != "/versionz" && !starts.Opened() {

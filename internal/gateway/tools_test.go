@@ -1160,6 +1160,82 @@ func TestAnEscalationWaitsTwoMinutesForFactoryd(t *testing.T) {
 	}
 }
 
+// held is factoryd's 503 before any handler while its work does not run.
+func held(r *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{"Retry-After": {"5"}}, Body: io.NopCloser(strings.NewReader("no work now")), Request: r}, nil
+}
+
+// Every call waits out a restart of factoryd of up to 2 minutes, a digest
+// 30 s, since no handler saw the refused tries. A failure after factoryd
+// took the call is final: a write may have happened.
+func TestEveryCallWaitsOutARestartOfFactoryd(t *testing.T) {
+	calls := map[string]func(context.Context, *gateway.Factoryd) error{
+		"brief":   func(ctx context.Context, f *gateway.Factoryd) error { _, err := f.Brief(ctx, "42"); return err },
+		"hand-in": func(ctx context.Context, f *gateway.Factoryd) error { _, err := f.HandIn(ctx, "42"); return err },
+		"text": func(ctx context.Context, f *gateway.Factoryd) error {
+			return f.StoreSessionBrief(ctx, "42", "s", "text")
+		},
+		"delegate": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, err := f.Delegate(ctx, "42", gateway.Delegation{})
+			return err
+		},
+		"proofs": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, err := f.FileProofs(ctx, "42", nil)
+			return err
+		},
+		"answer": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, err := f.FileAnswer(ctx, "42", "file_repro", nil)
+			return err
+		},
+		"health": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, err := f.DeploymentHealth(ctx, "42", "d", "")
+			return err
+		},
+		"ci log": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, err := f.CILog(ctx, "42", gateway.CILogIn{})
+			return err
+		},
+		"image": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, err := f.LookAtImage(ctx, "42", gateway.AnalyzeImageIn{})
+			return err
+		},
+		"digest": func(ctx context.Context, f *gateway.Factoryd) error {
+			_, _, err := f.Digest(ctx, "42", gateway.DigestIn{})
+			return err
+		},
+	}
+	broken := func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusInternalServerError, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+	}
+	cut := func(*http.Request) (*http.Response, error) { return nil, io.ErrUnexpectedEOF }
+	for name, ask := range calls {
+		gone := 2 * time.Minute
+		if name == "digest" {
+			gone = 30 * time.Second
+		}
+		for how, tc := range map[string]struct {
+			down func(*http.Request) (*http.Response, error)
+			ok   bool
+		}{"refused": {refusedDial, true}, "held": {held, true}, "a 500": {broken, false}, "cut": {cut, false}} {
+			synctest.Test(t, func(t *testing.T) {
+				fd := &away{began: time.Now(), up: time.Now().Add(gone), down: tc.down, body: "{}"}
+				err := ask(t.Context(), &gateway.Factoryd{BaseURL: "http://factoryd", Token: "shared", HTTP: &http.Client{Transport: fd}})
+				if tc.ok && err != nil || !tc.ok && (err == nil || len(fd.tries) != 1) {
+					t.Errorf("%s, factoryd %s: %v after tries at %v", name, how, err, fd.tries)
+				}
+			})
+		}
+	}
+	// a factoryd that stays away ends the ask inside the harness's limit
+	synctest.Test(t, func(t *testing.T) {
+		fd := &away{began: time.Now(), up: time.Now().Add(time.Hour), down: refusedDial}
+		_, err := (&gateway.Factoryd{BaseURL: "http://factoryd", HTTP: &http.Client{Transport: fd}}).CILog(t.Context(), "42", gateway.CILogIn{})
+		if took := time.Since(fd.began); err == nil || took != 260*time.Second {
+			t.Errorf("CILog = %v after %s, want its error after 260 s: 30 s are left for a last try", err, took)
+		}
+	})
+}
+
 func hex64(c string) string { return strings.Repeat(c, 64) }
 
 // storeList is the store's list of the tool tests: two golang lines, a node
