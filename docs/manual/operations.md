@@ -274,6 +274,13 @@ red:
   data, so its major is a human's decision. `round` keeps the minor too,
   and the update round moves it: Forgejo, Temporal and LiteLLM carry it,
   with their charts, since a newer minor may change their stored data.
+  Two words bound how far one move goes, on a line without a rule or with
+  `hold`. `step` goes at most to the next minor, at its newest patch:
+  Talos, Kubernetes and Cilium carry it, since their makers test an upgrade
+  between neighbouring minors alone. `minor-of <image>` goes at most to the
+  minor of that image's line: the k8s tools image and kubectl follow
+  `registry.k8s.io/kube-apiserver`, or stand at the newest minor below it
+  until their makers have that one.
   Then `group <name>` puts the line in a group. A line of
   `upstream-files.txt` takes the same words after its sha256. The lines of
   both lists that name one group move together: the lookup looks up each
@@ -284,7 +291,7 @@ red:
   takes the group's version in place of its own, so a vendored manifest of
   the infra repository (`local-path-provisioner`) moves with the image it
   runs. The lines of a group stand at one version, and its lines without
-  `hold` carry one rule, which a test of `internal/bump` holds. A held line
+  `hold` carry one rule and all of them one bound, or the group stays. A held line
   holds its whole group: the text names that group once, and each of its
   lines as a held line. The Go group is the Debian `golang`
   image, which every build stage uses, and go.dev's tarball, and go.mod's
@@ -327,9 +334,9 @@ red:
   is due, and the upgrade moves the line. The parts that run outside
   the cluster, on the runbook's machine, hold the same way: OpenTofu, its
   Hetzner provider, the flux and helm CLIs (`upstream-files.txt`) and the
-  Debian image of the local base's images (`upstream-images.txt`); talosctl
-  and the local base's Talos disk image take the Talos installer line's
-  version, kubectl group kubernetes'. The comment above each of these lines
+  Debian image of the local base's images (`upstream-images.txt`); the
+  runbook machine's talosctl and the local base's Talos disk image take the
+  version of group talos, its kubectl group kubernetes'. The comment above each of these lines
   names the infra file that holds its pin, or says that the line is the
   pin. The held lines of the nodes (kind `bootstrap`) and of the runbook's
   machine that are behind also go to `list` with `"held": true`, and the
@@ -340,8 +347,9 @@ red:
   minor goes to `list` and the same card the same way, `held at` its
   version with that minor as newest. The round moves those lines with
   `upstream-bump -held apply name...`, never by hand: a name, as `list`
-  prints it, moves its line to the newest version of its major, and
-  `name:tag` to that tag, of its major and no older, which a derived line
+  prints it, moves its line to the newest version of its major, with `step`
+  of the next minor, and `name:tag` to that tag, of its major, no older and
+  not past that minor, which a derived line
   takes: the coredns, etcd and pause a Talos release names, Kubernetes at
   a version that release supports, cilium-envoy at the tag Cilium's chart
   pins. A `round` line takes a newer minor of its major this way, never a

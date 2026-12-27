@@ -184,7 +184,7 @@ func TestPinsParseTheLists(t *testing.T) {
 	if !slices.Equal(files, want) {
 		t.Errorf("files %+v, want %+v", files, want)
 	}
-	shape := "want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch, major or hold, then nothing or group <name>"
+	shape := "want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch, round, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>"
 	store := "the store takes generic/<package>/<version>/<file>, the file its URL's name"
 	if got, wantErr := fmt.Sprint(err), `"short v1 tool.tar.gz https://example.org/tool.tar.gz": `+shape+"\n"+
 		`"plain v1 tool.tar.gz http://example.org/tool.tar.gz `+sum+`": `+shape+"\n"+
@@ -224,6 +224,10 @@ func TestPinsParseTheLists(t *testing.T) {
 		"example.org/j:6" + digest + " hold patch\n" +
 		"example.org/l:8" + digest + " bootstrap hold group g\n" +
 		"example.org/n:10" + digest + " patch group g\n" +
+		"example.org/p:12" + digest + " bootstrap hold step group g\n" +
+		"example.org/q:13" + digest + " minor-of example.org/a\n" +
+		"example.org/r:14" + digest + " major step\n" +
+		"example.org/s:15" + digest + " minor-of\n" +
 		"example.org/m:9" + digest + " hold group\n" +
 		"example.org/o:11" + digest + " group g patch\n" +
 		"example.org/k:7" + digest + " bootstrap with example.org/g\n")
@@ -237,14 +241,18 @@ func TestPinsParseTheLists(t *testing.T) {
 		{Ref: "https://example.org/i.bin" + digest, Kind: "onto", Onto: "example.org/a:1", Rule: "hold"},
 		{Ref: "example.org/l:8" + digest, Kind: "bootstrap", Rule: "hold", Group: "g"},
 		{Ref: "example.org/n:10" + digest, Rule: "patch", Group: "g"},
+		{Ref: "example.org/p:12" + digest, Kind: "bootstrap", Rule: "hold", Reach: "step", Group: "g"},
+		{Ref: "example.org/q:13" + digest, Reach: "minor-of example.org/a"},
 	}
 	if !slices.Equal(images, wantImages) {
 		t.Errorf("images %+v, want %+v", images, wantImages)
 	}
-	kinds := "want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, major or hold, then nothing or group <name>"
+	kinds := "want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, round, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>"
 	if got, wantErr := fmt.Sprint(err), `"example.org/e:3`+digest+` later": `+kinds+"\n"+
 		`"https://example.org/f.bin`+digest+` onto": `+kinds+"\n"+
 		`"example.org/j:6`+digest+` hold patch": `+kinds+"\n"+
+		`"example.org/r:14`+digest+` major step": `+kinds+"\n"+
+		`"example.org/s:15`+digest+` minor-of": `+kinds+"\n"+
 		`"example.org/m:9`+digest+` hold group": `+kinds+"\n"+
 		`"example.org/o:11`+digest+` group g patch": `+kinds+"\n"+
 		`"example.org/k:7`+digest+` bootstrap with example.org/g": `+kinds; got != wantErr {

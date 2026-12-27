@@ -59,14 +59,22 @@ func (v version) kin(o version) bool {
 // group's key.
 type line struct {
 	at map[string]string
+	// top is the newest major and minor one move of the member may reach
+	// (its Reach), nil without a bound.
+	top []int
+}
+
+// beyond reports whether nums, a version's numbers, is past l's top.
+func (l line) beyond(nums []int) bool {
+	return l.top != nil && slices.Compare(nums[:min(len(nums), len(l.top))], l.top) > 0
 }
 
 // lineOf is cur's line among tags, and the newest kin tag the line leaves
 // out, "" for none: a newer major, or with patch or round a newer minor. A
 // line is cur's first number, with patch or round its first two, with
-// major none: every newer
-// version. A tag that is no version is its own line.
-func lineOf(cur string, tags []string, release bool, rule string) (l line, newer string) {
+// major none: every newer version. top, when set, ends the line at that
+// major and minor. A tag that is no version is its own line.
+func lineOf(cur string, tags []string, release bool, rule string, top []int) (l line, newer string) {
 	c, ok := parseVersion(cur, release)
 	if !ok {
 		return line{at: map[string]string{cur: cur}}, ""
@@ -78,14 +86,14 @@ func lineOf(cur string, tags []string, release bool, rule string) (l line, newer
 	case pins.RuleMajor:
 		keep = 0
 	}
-	l = line{at: map[string]string{joinNums(c.nums): cur}}
+	l = line{at: map[string]string{joinNums(c.nums): cur}, top: top}
 	var other version
 	for _, tag := range tags {
 		v, ok := parseVersion(tag, release)
 		if !ok || !c.kin(v) {
 			continue
 		}
-		if slices.Equal(v.nums[:min(keep, len(v.nums))], c.nums[:min(keep, len(c.nums))]) {
+		if slices.Equal(v.nums[:min(keep, len(v.nums))], c.nums[:min(keep, len(c.nums))]) && !l.beyond(v.nums) {
 			if slices.Compare(v.nums, c.nums) > 0 {
 				l.at[joinNums(v.nums)] = tag
 			}
@@ -173,7 +181,7 @@ func joinNums(nums []int) string {
 // Newest is the newest tag of cur's major among tags, never older than
 // cur, and the newest kin tag of a newer major, as lineOf.
 func Newest(cur string, tags []string, release bool) (pick, newer string) {
-	l, newer := lineOf(cur, tags, release, "")
+	l, newer := lineOf(cur, tags, release, "", nil)
 	return l.at[l.newest()], newer
 }
 

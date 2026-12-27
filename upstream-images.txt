@@ -26,7 +26,10 @@
 # holds state never names major: a rollback of its image does not roll back
 # its data, so its major is a human's decision. A newer major of a part that
 # is stateless is a move like any other: when its checks fail, a session on
-# its card changes the code. Then
+# its card changes the code. After no word or hold, step lets one move
+# reach at most the next minor, for a part whose makers support no longer
+# jump, and minor-of <image> at most the minor of that image's line here, for
+# a tool of that part. Then
 # group <name> puts the line in a group: the lines of this list and of
 # upstream-files.txt that name one group move together, to the newest
 # version that every member has, or not at all. A held line holds its
@@ -55,9 +58,10 @@ docker.io/library/docker:29.5.2-dind@sha256:392437eb2d6e54f9ae2be9c0aac2cbca95e3
 
 # the platform
 docker.io/library/registry:3@sha256:95c869e56b878d8b286aaac5ae39772c9ce0bb4fbfff740ab105ed4e3495f78e
-# kubectl and the k8s tools stay in the cluster's minor
-docker.io/alpine/kubectl:1.36.4@sha256:8c43e5a81f279abdcb795516afd0c4f6012fdf41e92568b04fa2b08b14be00e5 patch
-docker.io/alpine/k8s:1.36.8@sha256:6517c2369898a966adf83ec99f44099b88963db7695759ff15dd57266f85b7a2 patch
+# kubectl and the k8s tools follow the cluster's minor, or stand at the newest
+# below it until the makers have that one
+docker.io/alpine/kubectl:1.36.4@sha256:8c43e5a81f279abdcb795516afd0c4f6012fdf41e92568b04fa2b08b14be00e5 minor-of registry.k8s.io/kube-apiserver group kubectl
+docker.io/alpine/k8s:1.36.8@sha256:6517c2369898a966adf83ec99f44099b88963db7695759ff15dd57266f85b7a2 minor-of registry.k8s.io/kube-apiserver
 docker.io/amazon/aws-cli:2.44.8@sha256:ea66c04a3b2a582a8d78774e32b3f8a6771ca9dee68ada94d2ce17ba29c7295d major
 quay.io/openbao/openbao:2.7.4@sha256:e4041d79e8d97bb94101afcaf3aee114717f4173ca2c68576ef6c815aaa5475f
 # the factory's Go module proxy (k8s/platform/athens): sandboxes and the
@@ -104,19 +108,24 @@ docker.io/curlimages/curl:8.23.0@sha256:3b8fde20978e330b401837f24b871ebe2c8d14ff
 # lines, so every line holds at the version the cluster runs and the bump's
 # text names a newer one. A Talos release
 # names its own coredns, etcd and pause, and Kubernetes's components and
-# kubelet form group kubernetes. cilium-envoy's tag is the one Cilium's
-# chart pins, and cilium and operator-generic form group cilium.
-registry.k8s.io/kube-apiserver:v1.38.0@sha256:7dd4229c6c460dda6997e9922e20f66f965903bd1a61a0ae07edb37c9376f48d bootstrap hold group kubernetes
-registry.k8s.io/kube-controller-manager:v1.38.0@sha256:8798e54ddffd7df73a91eac2daf5abae6612da3deb60b12191966e1ceee9837a bootstrap hold group kubernetes
-registry.k8s.io/kube-scheduler:v1.38.0@sha256:78bbaba1015fed8078dc9014e01b048f70c839aecfda7cab4fde1cab05700036 bootstrap hold group kubernetes
+# kubelet form group kubernetes. The installer and the talosctl that runs the
+# upgrade (infra k8s/platform/node-update) form group talos. cilium-envoy's
+# tag is the one Cilium's chart pins, and cilium, operator-generic and the
+# chart form group cilium. The makers of all three test an upgrade between
+# neighbouring minors alone, so these groups carry step.
+registry.k8s.io/kube-apiserver:v1.38.0@sha256:7dd4229c6c460dda6997e9922e20f66f965903bd1a61a0ae07edb37c9376f48d bootstrap hold step group kubernetes
+registry.k8s.io/kube-controller-manager:v1.38.0@sha256:8798e54ddffd7df73a91eac2daf5abae6612da3deb60b12191966e1ceee9837a bootstrap hold step group kubernetes
+registry.k8s.io/kube-scheduler:v1.38.0@sha256:78bbaba1015fed8078dc9014e01b048f70c839aecfda7cab4fde1cab05700036 bootstrap hold step group kubernetes
 registry.k8s.io/coredns/coredns:v1.15.0@sha256:3429e3bbffb1e839470c4a3541d4d78aca84a1394c75a539d0200c58c63196ac bootstrap hold
 registry.k8s.io/etcd:v3.7.5@sha256:b854c6de2e99a4c6997816f1a0dedb11fce7627fa6ca91734d1defe262e90f08 bootstrap hold
 registry.k8s.io/pause:3.10.2@sha256:412c4a7219cb8a299a37337f3d87810c5340095322e15594a1637785adad0f17 bootstrap hold
-ghcr.io/siderolabs/kubelet:v1.38.0@sha256:daf02d24b3bd0d6041b75a7c733aae5cac6e05fa358f0c72cd7919c532336836 bootstrap hold group kubernetes
-factory.talos.dev/installer/d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5:v1.15.0@sha256:dac5d4b7e363cd0a38174ddc43909fcc270b3593f8452a022e668dcccaa24100 bootstrap hold
-quay.io/cilium/cilium:v1.20.6@sha256:516fe85eea284bf84b52e164afe37dc867276c96153d9b532c6989ecf5cd8e37 bootstrap hold group cilium
+ghcr.io/siderolabs/kubelet:v1.38.0@sha256:daf02d24b3bd0d6041b75a7c733aae5cac6e05fa358f0c72cd7919c532336836 bootstrap hold step group kubernetes
+factory.talos.dev/installer/d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5:v1.15.0@sha256:dac5d4b7e363cd0a38174ddc43909fcc270b3593f8452a022e668dcccaa24100 bootstrap hold step group talos
+ghcr.io/siderolabs/talosctl:v1.15.0@sha256:e169f7e9e375d677977d44ff26d0bfa8d3659e835b3212e67d6dcfeb7a2beb93 bootstrap hold step group talos
+quay.io/cilium/cilium:v1.20.6@sha256:516fe85eea284bf84b52e164afe37dc867276c96153d9b532c6989ecf5cd8e37 bootstrap hold step group cilium
 quay.io/cilium/cilium-envoy:v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8@sha256:f51ff2a0451d9c57b566cb09a5b2f2df11489ee1b7ea0071432989279035bd9e bootstrap hold
-quay.io/cilium/operator-generic:v1.20.6@sha256:66918fc6d00fe7bf38ce7201ac0d77126c1469c379dbffd11f22ab718d514652 bootstrap hold group cilium
+quay.io/cilium/operator-generic:v1.20.6@sha256:66918fc6d00fe7bf38ce7201ac0d77126c1469c379dbffd11f22ab718d514652 bootstrap hold step group cilium
+quay.io/cilium/charts/cilium:1.20.6@sha256:f80f4a768cbf51123d989f9efcb3185143b8e372d5913a4c8ac70c090b414708 bootstrap hold step group cilium
 
 # the local base's nodes and tools images (infra bases/local/Dockerfile and
 # Dockerfile.tools), built on the runbook's machine from Docker Hub: the

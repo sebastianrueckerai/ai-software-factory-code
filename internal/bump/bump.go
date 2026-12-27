@@ -1,7 +1,6 @@
 package bump
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -274,6 +273,14 @@ func (m member) rule() string {
 	return m.img.Rule
 }
 
+// reach is how far one move of m goes, as its line words it.
+func (m member) reach() string {
+	if m.file != nil {
+		return m.file.Reach
+	}
+	return m.img.Reach
+}
+
 // round says the update round moves m: a held line, or a line of rule
 // round to a newer minor.
 func (m member) round() bool {
@@ -347,15 +354,19 @@ func (m member) keyOf(tag string) string {
 	return tag
 }
 
-// uniform is an error when g's members stand at different versions, or
-// when its members without hold carry different rules: a group moves whole
-// from one version, by one rule, and a held member holds it.
+// uniform is an error when g's members stand at different versions or bound
+// a move differently, or when its members without hold carry different
+// rules: a group moves whole from one version, by one rule, and a held
+// member holds it.
 func (g *group) uniform() error {
 	first := g.members[0]
 	var ruled *member
 	for i, m := range g.members {
 		if m.key() != first.key() {
 			return fmt.Errorf("%s stands at %s and %s at %s: the lines of a group stand at one version", first.label(), first.key(), m.label(), m.key())
+		}
+		if m.reach() != first.reach() {
+			return fmt.Errorf("%s carries the bound %q and %s the bound %q: the lines of a group carry one bound", first.label(), first.reach(), m.label(), m.reach())
 		}
 		switch {
 		case m.rule() == pins.RuleHold:
@@ -479,6 +490,32 @@ func (p *pass) group(g *group) {
 	}
 }
 
+// top is the newest major and minor that one move of m, at tag cur, may
+// reach, nil without a bound: for step the next minor, for minor-of the
+// minor that the images' list holds that image at.
+func (p *pass) top(m member, cur string, release bool) ([]int, error) {
+	of, minorOf := strings.CutPrefix(m.reach(), pins.ReachMinorOf)
+	if minorOf {
+		images, _ := pins.ParseImages(p.files[imagesList])
+		i := slices.IndexFunc(images, func(o pins.Image) bool { return member{img: &o}.label() == of })
+		if i < 0 {
+			return nil, fmt.Errorf("minor-of names %s, and no line of %s is that image", of, imagesList)
+		}
+		cur, release = member{img: &images[i]}.version(), false
+	}
+	if m.reach() == "" {
+		return nil, nil
+	}
+	v, ok := parseVersion(cur, release)
+	if !ok {
+		return nil, fmt.Errorf("%s: %s is no version, so it has no minor", m.reach(), cur)
+	}
+	if minorOf {
+		return v.nums[:2], nil
+	}
+	return []int{v.nums[0], v.nums[1] + 1}, nil
+}
+
 // look is member m's line, and names the newer line its rule leaves. A
 // line of rule round stands behind when its major has a newer minor, and
 // in a held move its line is its major.
@@ -513,12 +550,16 @@ func (p *pass) look(m member) (line, error) {
 	if rule == pins.RuleRound && p.targets != nil {
 		rule = ""
 	}
-	l, newer := lineOf(cur, tags, release, rule)
+	top, err := p.top(m, cur, release)
+	if err != nil {
+		return line{}, err
+	}
+	l, newer := lineOf(cur, tags, release, rule, top)
 	if newer != "" {
 		p.report.Newer = append(p.report.Newer, strings.TrimSpace(name+" "+newer))
 	}
 	if rule == pins.RuleRound {
-		if major, _ := lineOf(cur, tags, release, ""); compareKeys(major.newest(), l.newest()) > 0 {
+		if major, _ := lineOf(cur, tags, release, "", nil); compareKeys(major.newest(), l.newest()) > 0 {
 			p.report.Behind = append(p.report.Behind, Move{Group: m.label(), From: cur, To: major.at[major.newest()]})
 		}
 	}
@@ -573,6 +614,9 @@ func (p *pass) target(g *group, lines []line) (string, error) {
 		k, cur := m.keyOf(tag), m.key()
 		if n, c := keyNums(k), keyNums(cur); k != cur && (n == nil || c == nil || n[0] != c[0] || compareKeys(k, cur) < 0) {
 			return "", fmt.Errorf("%s: %s is no version of the major of %s, or older: name a tag of its major no older than %s", m.label(), tag, cur, cur)
+		}
+		if lines[i].beyond(keyNums(k)) {
+			return "", fmt.Errorf("%s: %s is past %s, the newest minor one move of its line may reach: name a tag of that minor first", m.label(), tag, joinNums(lines[i].top))
 		}
 		if key != "" && k != key {
 			return "", fmt.Errorf("the names give the group %s and %s: name one version", key, k)
@@ -758,8 +802,15 @@ func (p *pass) held(m member) {
 	line := strings.TrimSpace(name + " " + tag)
 	if find {
 		tags, err := src.tags(p.ctx, p.w)
-		pick, newer := Newest(tag, tags, release)
-		switch newest := cmp.Or(newer, pick); {
+		var top []int
+		if err == nil {
+			top, err = p.top(m, tag, release)
+		}
+		l, newest := lineOf(tag, tags, release, "", top)
+		if pick := l.at[l.newest()]; newest == "" || top != nil && pick != tag {
+			newest = pick // the version the next move goes to
+		}
+		switch {
 		case err != nil:
 			p.report.Held = append(p.report.Held, line+": not looked up: "+err.Error())
 			return
