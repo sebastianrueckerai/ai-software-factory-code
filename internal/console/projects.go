@@ -20,6 +20,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -1010,7 +1011,7 @@ func (c *Console) doGithubSync(ctx context.Context, a actor, p kernel.Project) (
 	if err := c.syncCheck(ctx, p); err != nil {
 		return "", err
 	}
-	ctx = context.WithoutCancel(ctx)
+	ctx = metrics.Detached(ctx)
 	go func() {
 		result, err := c.cfg.GitHubSync(ctx, p.Name, a.approver())
 		if err != nil {

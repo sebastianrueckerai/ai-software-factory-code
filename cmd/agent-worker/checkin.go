@@ -170,6 +170,18 @@ func (c *checkinServe) serve(mux *http.ServeMux, authorized func(http.ResponseWr
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST "+harness.BriefDuePath, func(w http.ResponseWriter, r *http.Request) {
+		if !authorized(w, r) {
+			return
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.closed || len(c.handover) > 0 {
+			http.Error(w, "the session has its brief, or started without one", http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /records", func(w http.ResponseWriter, r *http.Request) {
 		if !authorized(w, r) {
 			return

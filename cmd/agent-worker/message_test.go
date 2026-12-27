@@ -128,11 +128,11 @@ func TestPushTokenOnlyAfterTheAgentIsGone(t *testing.T) {
 	const bearer, tokW = "Bearer session-secret", `{"token":"tok-w"}`
 	codes := []int{post(bearer, tokW)}
 	var request, got string
-	commit, err := commitAndPush(dir, e, base, mainHead, func() error {
+	commit, err := commitAndPush(t.Context(), dir, e, base, mainHead, func() error {
 		codes = append(codes, post(bearer, tokW))
 		return nil
 	}, func(commit string) (pushCred, error) {
-		tok, err := gate.ask(commit, time.Second, writerFunc(func(p []byte) (int, error) {
+		tok, err := gate.ask(t.Context(), commit, time.Second, writerFunc(func(p []byte) (int, error) {
 			// factoryd reads the request and answers it
 			request = string(p)
 			codes = append(codes, post("Bearer session-secreT", tokW), post(bearer, `{"token":""}`), post(bearer, tokW), post(bearer, `{"token":"tok-x"}`))
@@ -164,7 +164,7 @@ func TestPushTokenOnlyAfterTheAgentIsGone(t *testing.T) {
 func TestEveryRouteRefusesARequestWithoutTheBearer(t *testing.T) {
 	h := messageHandler(mustHash(t, testMessageHash), newPushGate(), func(context.Context, prompts.Prompt, string) error { return nil },
 		newCheckinServe(t.TempDir(), nolog), newWipServe(workerEnv{}, t.TempDir(), "", "", nolog), &endGate{})
-	for _, route := range []string{"/message", "/push", "/tool", "/image", "/file", "/size", "/brief", "/records", "/wip", "/end"} {
+	for _, route := range []string{"/message", "/push", "/tool", "/image", "/file", "/size", "/brief", "/brief/due", "/records", "/wip", "/end"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, route, strings.NewReader("{}")))
 		if rec.Code != http.StatusUnauthorized {

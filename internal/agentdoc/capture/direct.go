@@ -1178,6 +1178,8 @@ func (agentDocCardStore) CheckinSpent(context.Context, string, time.Time) (float
 	return 0, nil
 }
 
+func (agentDocCardStore) SetLiveSessionBriefed(context.Context, string, string) error { return nil }
+
 func (agentDocCardStore) ProjectByRepository(context.Context, string) (kernel.Project, bool, error) {
 	return kernel.Project{}, false, nil
 }

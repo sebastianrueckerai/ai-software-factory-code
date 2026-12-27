@@ -694,15 +694,18 @@ func wipMessage(t kernel.Task, s sessionSpec) string {
 // pushBrief delivers the session's brief: its handover note, "" for none,
 // the parent's working state when carry holds one, the opened proofs the
 // worker writes into the clone and the issue's images. The worker holds
-// its conversation's start for it.
-func (r *session) pushBrief(ctx context.Context, workerStop <-chan struct{}, taskID, ns, pod, token, handover, digest string, carry *sessionfacts.CarryState, proofs, dropped []harness.ProofFile, images []harness.IssueImage) {
+// its conversation's start for it. It reports whether the brief is settled:
+// the worker has it, or answered that it takes none any more.
+func (r *session) pushBrief(ctx context.Context, workerStop <-chan struct{}, taskID, ns, pod, token, handover, digest string, carry *sessionfacts.CarryState, proofs, dropped []harness.ProofFile, images []harness.IssueImage) bool {
 	push := harness.BriefPush{Handover: handover, Digest: digest, Proofs: proofs, Dropped: dropped, Images: images}
 	if carry != nil {
 		push.Prior, push.Files = &carry.Prior, carry.Files
 	}
-	if err := r.postWorkerUntil(ctx, workerStop, ns, pod, token, "/brief", push, checkinBriefWait); err != nil && !errors.Is(err, errWorkerStop) {
+	err := r.postWorkerUntil(ctx, workerStop, ns, pod, token, "/brief", push, checkinBriefWait)
+	if err != nil && !errors.Is(err, errWorkerStop) {
 		log.Printf("task %s: deliver the brief: %v", taskID, err)
 	}
+	return err == nil || postFinal(err)
 }
 
 // postWorkerUntil posts to the worker's message endpoint until it answers:

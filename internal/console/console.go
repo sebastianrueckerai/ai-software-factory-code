@@ -28,6 +28,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -1028,7 +1029,7 @@ func (c *Console) openSession(row factoryd.ConsoleSession) (*session, error) {
 // drop ends the request's session (its row goes with it).
 func (c *Console) drop(r *http.Request) {
 	if ck, err := r.Cookie(sessionCookie); err == nil && ck.Value != "" {
-		c.deleteSession(context.WithoutCancel(r.Context()), sessionIDHash(ck.Value))
+		c.deleteSession(metrics.Detached(r.Context()), sessionIDHash(ck.Value))
 	}
 }
 
@@ -1067,7 +1068,7 @@ func (c *Console) readWriters(ctx context.Context) (writerLists, error) {
 		return lists, nil
 	}
 	v, err, _ := c.flight.Do("writers", func() (any, error) {
-		own, by, err := c.cfg.Writers(context.WithoutCancel(ctx))
+		own, by, err := c.cfg.Writers(metrics.Detached(ctx))
 		l := writerLists{own, by}
 		if err == nil {
 			c.mu.Lock()
@@ -1242,7 +1243,7 @@ func loginEnded(what string) string {
 // The login's other rows take its new token pair, the one Forgejo honours
 // now. The expired rows are purged on the way.
 func (c *Console) newSession(w http.ResponseWriter, r *http.Request, s *session) error {
-	ctx := context.WithoutCancel(r.Context())
+	ctx := metrics.Detached(r.Context())
 	c.purgeSessions(ctx)
 	id := randomToken()
 	now := time.Now()

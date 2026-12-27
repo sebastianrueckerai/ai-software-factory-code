@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -335,9 +336,10 @@ func (t *turn) takeTurn(pos int, wait <-chan struct{}) bool {
 }
 
 // detach lets the turn run to its end when the human leaves: the page
-// may close or switch threads, the turn finishes and marks the thread.
+// may close or switch threads, the turn finishes and marks the thread. A
+// pause of factoryd's work ends it.
 func (t *turn) detach() {
-	t.r = t.r.WithContext(context.WithoutCancel(t.r.Context()))
+	t.r = t.r.WithContext(metrics.Detached(t.r.Context()))
 }
 
 // thread resolves the thread the request names in field conversation,
@@ -521,7 +523,7 @@ func (c *Console) chatDelete(w http.ResponseWriter, r *http.Request) {
 			log.Printf("console: sweep an image of %s on %s: %v", t.a.s.user, t.p.Repository, err)
 		}
 	}
-	c.event(context.WithoutCancel(r.Context()), kernel.Event{Repository: t.p.Repository, Kind: kernel.EventChatThreadDeleted,
+	c.event(metrics.Detached(r.Context()), kernel.Event{Repository: t.p.Repository, Kind: kernel.EventChatThreadDeleted,
 		Actor: t.a.s.user, Via: kernel.ViaButton, Detail: map[string]any{"thread": t.conv, "messages": gone}})
 	log.Printf("console: %s deleted thread %d on %s (%d messages)", t.a.who(), t.conv, t.p.Repository, gone)
 	w.WriteHeader(http.StatusNoContent)

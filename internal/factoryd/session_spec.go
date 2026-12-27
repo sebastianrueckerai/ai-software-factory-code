@@ -2,9 +2,15 @@ package factoryd
 
 import (
 	"cmp"
+	"context"
 	"errors"
+	"math"
 	"strings"
 	"time"
+
+	"go.temporal.io/api/serviceerror"
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
@@ -182,6 +188,8 @@ type sessionSpec struct {
 	// images are the card's issue's images the brief push carries, as the
 	// vision model described them
 	images []harness.IssueImage
+	// briefed records that the session's brief is settled (pushBrief)
+	briefed func()
 	// holdStop is SessionInput.HoldStop
 	holdStop bool
 	// close is SessionInput.Close
@@ -215,6 +223,9 @@ type sessionOutcome struct {
 	// superseded: another attempt holds the session's row, so this one's
 	// cleanup left the pod, the namespace and the tokens alone
 	superseded bool
+	// detached: the session runs on in its pod, and the activity's next
+	// attempt reattaches to it
+	detached bool
 	// stopWork names where a stop took the session's work, or why it
 	// could not, for the next session
 	stopWork string
@@ -250,6 +261,48 @@ var errWorkerStop = errors.New("factoryd stopping; the session's work in progres
 // no brief, and the retry on the next factoryd starts the session afresh,
 // its start check-in from its start.
 var errStoppedBeforeBrief = errors.New("factoryd stopping before the session's brief; the next factoryd starts the session afresh")
+
+// errHeartbeatLost ends an attempt whose heartbeat Temporal did not take:
+// the session runs on in its pod, and the activity's next attempt
+// reattaches to it.
+var errHeartbeatLost = errors.New("Temporal took no heartbeat of this attempt; the session runs on for the next one")
+
+// heartbeatLost reports whether ctx, the activity's, was cancelled because
+// Temporal took no heartbeat for one interval, or gave the attempt up
+// meanwhile, and not because the workflow asked for it. The SDK cancels
+// for each alike and tells them apart in the cause alone. An attempt that
+// Temporal does not know has a next one only while the card's workflow
+// runs.
+func (r *session) heartbeatLost(ctx context.Context, taskID string) bool {
+	cause := context.Cause(ctx)
+	if !errors.Is(ctx.Err(), context.Canceled) || cause == context.Canceled || temporal.IsCanceledError(cause) {
+		return false
+	}
+	if !errors.As(cause, new(*serviceerror.NotFound)) {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	alive, err := r.cfg.Workflows.Alive(ctx, taskID)
+	return alive || err != nil
+}
+
+// nextAttempt says whether the activity of info gets another attempt after
+// one that fails now, with room for a session before its deadline: a
+// session that detaches with none coming would run with nobody watching.
+func nextAttempt(info activity.Info, now time.Time) bool {
+	var wait time.Duration
+	if p := info.RetryPolicy; p != nil {
+		if p.MaximumAttempts > 0 && info.Attempt >= p.MaximumAttempts {
+			return false
+		}
+		// Temporal's own wait: a zero field is the server's default
+		first := cmp.Or(p.InitialInterval, time.Second)
+		most := cmp.Or(p.MaximumInterval, 100*first)
+		wait = time.Duration(min(float64(first)*math.Pow(cmp.Or(p.BackoffCoefficient, 2), float64(info.Attempt-1)), float64(most)))
+	}
+	return now.Add(wait).Before(info.Deadline.Add(-activityio.SessionGrace))
+}
 
 // stopped reports whether workerStop is closed: factoryd is stopping.
 func stopped(workerStop <-chan struct{}) bool {

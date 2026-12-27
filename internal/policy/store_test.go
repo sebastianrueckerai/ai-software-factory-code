@@ -141,6 +141,32 @@ var testPrice = policy.Price{In: 1e-6, Out: 4e-6, MaxOutput: unbound}
 // unbound is an alias's output limit no test's headroom reaches.
 const unbound = 1 << 30
 
+// A release whose commit answer was lost is made again. The call cost 0.013
+// EUR against a hold of 0.01: the first release books 0.013, and the second
+// answers that booking and books nothing.
+func TestAReleaseMadeAgainBooksOnce(t *testing.T) {
+	db := testDB(t)
+	ctx := t.Context()
+	if _, err := db.ExecContext(ctx, `INSERT INTO tasks (id, budget_eur, spent_eur, status) VALUES ('a', 0.01, 0, 'running')`); err != nil {
+		t.Fatal(err)
+	}
+	h, err := policy.TakeHold(ctx, db, policy.HoldRequest{TaskID: "a", Kind: policy.KindModel, Ref: "small", Bytes: 1000, Price: testPrice, DayEUR: 20, MonthEUR: 50, ProjectEUR: inf}, time.Now())
+	if err != nil || !near(h.EUR, 0.01) {
+		t.Fatalf("hold = (%+v, %v), want 0.01 EUR", h, err)
+	}
+	cost := 0.013
+	for i := range 2 {
+		if b, err := policy.ReleaseHold(ctx, db, h, &cost, policy.Usage{}); err != nil || !near(b.Spent, 0.013) || !near(b.Booked, 0.013) || b.OverHold == "" {
+			t.Fatalf("release %d = (%+v, %v), want 0.013 spent and booked, flagged", i+1, b, err)
+		}
+	}
+	var rows int
+	var eur float64
+	if err := db.QueryRowContext(ctx, `SELECT count(*), sum(eur)::float8 FROM ledger`).Scan(&rows, &eur); err != nil || rows != 1 || !near(eur, 0.013) {
+		t.Fatalf("ledger = %d rows of %v EUR (%v), want one of 0.013", rows, eur, err)
+	}
+}
+
 func TestHolds(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
@@ -169,9 +195,9 @@ func TestHolds(t *testing.T) {
 	if err != nil || !near(b.Spent, 0.014) || !near(b.Booked, 0.004) || b.OverHold != "" {
 		t.Fatalf("release = (%+v, %v), want spent 0.014, booked 0.004, no flag", b, err)
 	}
-	// released once only
-	if b, err := policy.ReleaseHold(ctx, db, h, &cost, policy.Usage{}); err != nil || !near(b.Spent, 0.014) || b.Booked != 0 {
-		t.Fatalf("second release = (%+v, %v), want spent unchanged at 0.014, nothing booked", b, err)
+	// released once only: a second release answers the first one's booking
+	if b, err := policy.ReleaseHold(ctx, db, h, &cost, policy.Usage{}); err != nil || !near(b.Spent, 0.014) || !near(b.Booked, 0.004) {
+		t.Fatalf("second release = (%+v, %v), want spent unchanged at 0.014 and the booking of 0.004", b, err)
 	}
 	// 0.006 free: 0.005 after the input buys 1250 tokens
 	h2, err := policy.TakeHold(ctx, db, req, time.Now())

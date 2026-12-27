@@ -14,10 +14,12 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -30,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -61,12 +64,12 @@ var (
 // cheaperThan: alias costs less per token than session, the session's
 // alias, on some rate and more on none, so a call on it is bounded by the
 // session's hold. An alias without a price, or priced the same, is not.
-func (s *Server) cheaperThan(ctx context.Context, alias, session string) bool {
-	a, err := s.opts.Prices.Price(ctx, alias)
+func (s *Server) cheaperThan(ctx context.Context, waits retry.Waits, alias, session string) bool {
+	a, err := s.listPrice(ctx, waits, alias)
 	if err != nil {
 		return false
 	}
-	b, err := s.opts.Prices.Price(ctx, session)
+	b, err := s.listPrice(ctx, waits, session)
 	if err != nil {
 		return false
 	}
@@ -134,6 +137,10 @@ type ServerOptions struct {
 	Spend       SpendLog
 	SettleWait  time.Duration
 	SettleEvery time.Duration
+	// UnreachedWait (4m) is how long a model call waits for a LiteLLM that
+	// takes no connection, UnreachedEvery (1s) its first wait.
+	UnreachedWait  time.Duration
+	UnreachedEvery time.Duration
 }
 
 // factoryd names the task and the purpose of its model calls in these
@@ -449,7 +456,7 @@ func (s *Server) Routes(version string) http.Handler {
 	mux.Handle("POST /v1/hold/clear", http.HandlerFunc(s.handleHoldClear))
 	mux.Handle("/mcp", s.mcpHandler())
 	mux.Handle("/healthz", health.Handler("factory-gateway", version))
-	return telemetry.Handler(s.tel.tp, "factory-gateway", mux)
+	return fromCaller(telemetry.Handler(s.tel.tp, "factory-gateway", mux))
 }
 
 // bodySlack covers the bytes the output limit adds to the body after the
@@ -464,8 +471,9 @@ const bodySlack = 64
 // cannot fit policy.MinCallTokens is refused.
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	waits := s.unreached(ctx)
 
-	pv, polErr := s.currentPolicy(ctx)
+	pv, polErr := s.policyNow(ctx, waits)
 	var pid *int64
 	if pv != nil {
 		pid = &pv.ID
@@ -493,7 +501,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	orderTools(chatReq.fields, prompts.ToolOrder(r.Header.Get("X-Factory-Step")))
-	task, ok, err := s.opts.Store.Task(ctx, id.TaskID)
+	task, ok, err := s.taskNow(ctx, waits, id.TaskID)
 	if err != nil {
 		s.refuse(w, pid, id.TaskID, purpose, "error_store", err.Error(), chatReq.Model, http.StatusInternalServerError, "server_error")
 		return
@@ -537,7 +545,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	// a stronger model comes only by the climb; a cheaper alias of the
 	// class runs on the session's key
-	if purpose == "" && chatReq.Model != task.ModelAlias && !s.cheaperThan(ctx, chatReq.Model, task.ModelAlias) {
+	if purpose == "" && chatReq.Model != task.ModelAlias && !s.cheaperThan(ctx, waits, chatReq.Model, task.ModelAlias) {
 		s.refuse(w, pid, id.TaskID, purpose, "refused_capability",
 			fmt.Sprintf("model %q is not the model %q of the task's session (`tasks.model_alias`). A stronger model comes only by the climb", chatReq.Model, task.ModelAlias),
 			chatReq.Model, http.StatusForbidden, "permission_error")
@@ -551,7 +559,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	served := chatReq.Model
 	chatReq.fields["model"] = json.RawMessage(strconv.Quote(served))
-	price, err := s.price(ctx, pv, task, served)
+	price, err := s.price(ctx, waits, pv, task, served)
 	if err != nil {
 		s.refuse(w, pid, id.TaskID, purpose, "error_price", s.scrub.String(err.Error()), chatReq.Model, http.StatusServiceUnavailable, "server_error")
 		return
@@ -597,7 +605,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		// factoryd call keeps the full headroom
 		req.ReserveEUR = pv.Document.Limits.GateReserve()
 	}
-	hold, err := s.opts.Store.TakeHold(ctx, req, s.now())
+	hold, err := s.takeHold(ctx, waits, req)
 	var refusal *policy.Refusal
 	var note string
 	if errors.As(err, &refusal) && refusal.Decision == policy.RefusedPremiumCap {
@@ -606,12 +614,12 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		chatReq.Model = policy.Big
 		served = policy.Big
 		chatReq.fields["model"] = json.RawMessage(strconv.Quote(served))
-		if req.Price, err = s.price(ctx, pv, task, served); err != nil {
+		if req.Price, err = s.price(ctx, waits, pv, task, served); err != nil {
 			s.refuse(w, pid, id.TaskID, purpose, "error_price", s.scrub.String(err.Error()), chatReq.Model, http.StatusServiceUnavailable, "server_error")
 			return
 		}
 		req.Ref, req.PremiumEUR = policy.LedgerRef(purpose, policy.Big), 0
-		hold, err = s.opts.Store.TakeHold(ctx, req, s.now())
+		hold, err = s.takeHold(ctx, waits, req)
 	}
 	if errors.As(err, &refusal) {
 		reason := refusal.Reason
@@ -627,7 +635,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	call := &modelCall{pid: pid, task: task, hold: hold, alias: served, kind: purpose, held: held, heldLimit: heldLimit,
 		slot: slot, saUID: id.SAUID, models: models, pv: pv, started: s.now(), imgStripped: chatReq.image.stripped, note: note,
-		inFlight: req.Price.InFlight}
+		inFlight: req.Price.InFlight, waits: waits}
 	if purpose != "" && purpose != auditFactoryd {
 		// read only behind factoryd's token: a sandbox names no thread
 		if th := r.Header.Get(HeaderFactoryThread); len(th) <= maxThread {
@@ -640,7 +648,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, pid, id.TaskID, purpose, "refused_body", err.Error(), chatReq.Model, http.StatusBadRequest, "invalid_request_error")
 		return
 	}
-	key, err := s.keyFor(ctx, slot, task, id.SAUID, models, pv)
+	key, err := s.keyFor(ctx, waits, slot, task, id.SAUID, models, pv)
 	if err != nil {
 		s.finish(call, zeroCost, "")
 		if r.Context().Err() != nil {
@@ -798,8 +806,8 @@ func (s *Server) handleHoldClear(w http.ResponseWriter, r *http.Request) {
 
 // price is alias's LiteLLM price under the version's output limit; a
 // missing price refuses every call of the alias.
-func (s *Server) price(ctx context.Context, pv *policy.Version, task Task, alias string) (policy.Price, error) {
-	price, err := s.opts.Prices.Price(ctx, alias)
+func (s *Server) price(ctx context.Context, waits retry.Waits, pv *policy.Version, task Task, alias string) (policy.Price, error) {
+	price, err := s.listPrice(ctx, waits, alias)
 	if err == nil {
 		price, err = pv.Document.Limited(alias, price)
 	}
@@ -807,6 +815,108 @@ func (s *Server) price(ctx context.Context, pv *policy.Version, task Task, alias
 		log.Printf("PRICE MISSING: task %s, model %s: %s; every call of this alias is refused", task.ID, alias, s.scrub.String(err.Error()))
 	}
 	return price, err
+}
+
+// listPrice is alias's price in LiteLLM's table, read within waits.
+func (s *Server) listPrice(ctx context.Context, waits retry.Waits, alias string) (price policy.Price, err error) {
+	err = reach(ctx, waits, func() error {
+		price, err = s.opts.Prices.Price(ctx, alias)
+		return err
+	})
+	return price, err
+}
+
+// unreachedWait bounds a model call's whole wait for LiteLLM and the
+// database, from when its caller sent it. opencode's runtime ends a request
+// that reads no byte for 5 minutes (policy.ToolCallLimit), so the rest is
+// the answer's start.
+const unreachedWait = policy.ToolCallLimit - time.Minute
+
+// unreached is the waits of the request of ctx.
+func (s *Server) unreached(ctx context.Context) retry.Waits {
+	return retry.Waits{By: beganOf(ctx).Add(cmp.Or(s.opts.UnreachedWait, unreachedWait)), First: cmp.Or(s.opts.UnreachedEvery, time.Second), Most: 10 * time.Second}
+}
+
+// reach runs ask, one question of a call to LiteLLM or the database, again
+// within waits while the other side is away.
+func reach(ctx context.Context, waits retry.Waits, ask func() error) error {
+	return retry.Do(ctx, waits, func(err error) bool {
+		if !retry.Unsent(err) && !storeAway(err) {
+			return false
+		}
+		log.Printf("a call waits for LiteLLM or the database until %s: %v", waits.By.UTC().Format(time.RFC3339), err)
+		return true
+	}, ask)
+}
+
+// policyNow is currentPolicy within waits.
+func (s *Server) policyNow(ctx context.Context, waits retry.Waits) (v *policy.Version, err error) {
+	err = reach(ctx, waits, func() error {
+		v, err = s.currentPolicy(ctx)
+		return err
+	})
+	return v, err
+}
+
+// taskNow is the store's Task within waits.
+func (s *Server) taskNow(ctx context.Context, waits retry.Waits, id string) (t Task, ok bool, err error) {
+	err = reach(ctx, waits, func() error {
+		t, ok, err = s.opts.Store.Task(ctx, id)
+		return err
+	})
+	return t, ok, err
+}
+
+// takeHold is the store's TakeHold within waits. A try whose commit got no
+// answer may have left its hold, which goes at 0 EUR before the next try
+// counts the headroom.
+func (s *Server) takeHold(ctx context.Context, waits retry.Waits, req policy.HoldRequest) (h policy.Hold, err error) {
+	var unsure policy.Hold
+	err = reach(ctx, waits, func() error {
+		if unsure.ID != 0 {
+			if _, err := s.opts.Store.ReleaseHold(ctx, unsure, zeroCost, policy.Usage{}); err != nil {
+				return err
+			}
+			unsure = policy.Hold{}
+		}
+		h, err = s.opts.Store.TakeHold(ctx, req, s.now())
+		if err != nil && h.ID != 0 {
+			unsure = h
+			// no call ran: a tool's release books a row even at 0 EUR, which
+			// counts as a request
+			unsure.Kind = policy.KindModel
+		}
+		return err
+	})
+	if unsure.ID != 0 {
+		s.release(unsure, zeroCost, policy.Usage{}, func(policy.Booking, error, bool) {})
+	}
+	return h, err
+}
+
+// releaseFor bounds the tries of a hold's release while the database is
+// away: well inside policy.HoldTTL, after which the sweep books the hold in full.
+const releaseFor = 10 * time.Minute
+
+// release books h and runs then with what came of it. While the database is
+// away it goes on in the background, and then learns that it waited.
+func (s *Server) release(h policy.Hold, cost *float64, u policy.Usage, then func(b policy.Booking, err error, waited bool)) {
+	var b policy.Booking
+	book := func() (err error) {
+		b, err = s.opts.Store.ReleaseHold(context.Background(), h, cost, u)
+		return err
+	}
+	err := book()
+	if err == nil || !storeAway(err) {
+		then(b, err, false)
+		return
+	}
+	log.Printf("task %s: hold %d is released once the database answers: %v", h.TaskID, h.ID, err)
+	go func() {
+		waits := retry.Waits{By: time.Now().Add(releaseFor), First: cmp.Or(s.opts.UnreachedEvery, time.Second), Most: 10 * time.Second}
+		err := retry.Do(context.Background(), waits, storeAway, book)
+		then(b, err, true)
+	}()
 }
 
 // identify is the caller: factoryd by the gateway-factoryd token, with
@@ -1204,7 +1314,7 @@ func withStreamUsage(req map[string]json.RawMessage) error {
 // (so LiteLLM refuses any other target), every alias served by the model
 // the task's project names in model_alias_target when it names one. The
 // key counts the call as in flight until doneWith.
-func (s *Server) keyFor(ctx context.Context, slot string, task Task, saUID string, models []string, pv *policy.Version) (*liveKey, error) {
+func (s *Server) keyFor(ctx context.Context, waits retry.Waits, slot string, task Task, saUID string, models []string, pv *policy.Version) (*liveKey, error) {
 	want := liveKey{saUID: saUID, version: pv.ID}
 	// a key minted here and superseded before this call takes it is rare
 	// (a version change within the mint); three rounds cover it
@@ -1213,7 +1323,7 @@ func (s *Server) keyFor(ctx context.Context, slot string, task Task, saUID strin
 			return k, nil
 		}
 		// one mint per run at a time, and no task waits on another's mint
-		_, err, _ := s.mints.Do(fmt.Sprintf("%s\x00%s\x00%d", slot, saUID, pv.ID), func() (any, error) {
+		mint := func() (any, error) {
 			s.mu.Lock()
 			fresh := s.matches(s.keysByTask[slot], want)
 			s.mu.Unlock()
@@ -1239,6 +1349,10 @@ func (s *Server) keyFor(ctx context.Context, slot string, task Task, saUID strin
 				s.block(slot, old)
 			}
 			return nil, nil
+		}
+		err := reach(ctx, waits, func() error {
+			_, err, _ := s.mints.Do(fmt.Sprintf("%s\x00%s\x00%d", slot, saUID, pv.ID), mint)
+			return err
 		})
 		if err != nil {
 			return nil, err
@@ -1294,6 +1408,7 @@ func (s *Server) block(slot string, k *liveKey) {
 
 // modelCall is one admitted call: its hold is released exactly once.
 type modelCall struct {
+	waits  retry.Waits // the call's waits for a LiteLLM that takes no connection
 	pid    *int64
 	task   Task
 	hold   policy.Hold
@@ -1359,20 +1474,28 @@ func (s *Server) finish(c *modelCall, cost *float64, decision string) {
 			reason = c.note + ": " + reason
 		}
 	}
-	b, err := s.opts.Store.ReleaseHold(context.Background(), c.hold, cost, c.usage)
-	if err != nil {
-		reason = fmt.Sprintf("hold %d not released: %v", c.hold.ID, err)
-		log.Printf("task %s: %s", c.task.ID, reason)
-		b.Spent = c.task.SpentEUR
-	}
-	c.overHold = b.OverHold
-	if c.up != nil {
-		c.up.booked(b.Booked, b.OverHold)
-	}
-	if decision == "" {
-		return
-	}
-	s.auditCall(c, decision, reason, &b.Spent)
+	// a release that goes on in the background has its own copy: the caller
+	// goes on with c, and its span ends
+	late := *c
+	late.up = nil
+	s.release(c.hold, cost, c.usage, func(b policy.Booking, err error, waited bool) {
+		c, reason := c, reason
+		if waited {
+			c = &late
+		}
+		if err != nil {
+			reason = fmt.Sprintf("hold %d not released: %v", c.hold.ID, err)
+			log.Printf("task %s: %s", c.task.ID, reason)
+			b.Spent = c.task.SpentEUR
+		}
+		c.overHold = b.OverHold
+		if c.up != nil {
+			c.up.booked(b.Booked, b.OverHold)
+		}
+		if decision != "" {
+			s.auditCall(c, decision, reason, &b.Spent)
+		}
+	})
 }
 
 const (
@@ -1458,16 +1581,35 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 		upReq.Header.Set("X-LiteLLM-Spend-Logs-Metadata", fmt.Sprintf(`{"hold_id":%d}`, c.hold.ID))
 
 		up.asked = true
-		res, err := s.http.Do(upReq) // #nosec G704 -- the URL is the server's configured LiteLLM address and the tainted body is the payload the proxy forwards; the probe's dispute, stood 2026-10-19
+		// a request that got no connection reached no provider
+		var connected atomic.Bool
+		var res *http.Response
+		upReq = upReq.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}))
+		err = reach(ctx, c.waits, func() error {
+			upReq.Body, _ = upReq.GetBody() // #nosec G104 -- a bytes.Reader's GetBody returns no error
+			res, err = s.http.Do(upReq)     // #nosec G704 -- the URL is the server's configured LiteLLM address and the tainted body is the payload the proxy forwards; the probe's dispute, stood 2026-10-19
+			return err
+		})
 		if err != nil {
+			unsent := !connected.Load() || retry.Unsent(err)
 			if r.Context().Err() != nil {
-				s.settle(c, "client_canceled", "caller left")
+				if unsent {
+					c.addNote("caller left before LiteLLM was reached: booked 0 EUR")
+					s.finish(c, zeroCost, "client_canceled")
+				} else {
+					s.settle(c, "client_canceled", "caller left")
+				}
 				w.Header().Set(HeaderDecision, "client_canceled")
 				writeError(w, statusClientCanceled, "client_canceled", err.Error())
 				return
 			}
-			// the provider may have run part of the call: book the hold
-			s.finish(c, nil, "")
+			// once it was sent the provider may have run part of the call:
+			// book the hold
+			var cost *float64
+			if unsent {
+				cost = zeroCost
+			}
+			s.finish(c, cost, "")
 			s.refuse(w, c.pid, c.task.ID, c.kind, "error_upstream", err.Error(), c.alias, http.StatusBadGateway, "upstream_error")
 			return
 		}
@@ -1688,7 +1830,7 @@ func (s *Server) rekey(ctx context.Context, c *modelCall) error {
 	s.dropKey(c.slot, old)
 	s.doneWith(c.slot, old)
 	c.key = nil
-	key, err := s.keyFor(ctx, c.slot, c.task, c.saUID, c.models, c.pv)
+	key, err := s.keyFor(ctx, c.waits, c.slot, c.task, c.saUID, c.models, c.pv)
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package worker
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -9,13 +10,16 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 )
 
 // IdentityProxy is the localhost identity hop inside the sandbox: the harness
 // points its provider config at it, and it forwards every request to
-// factory-gateway under the task identity. The projected ServiceAccount JWT
+// factory-gateway under the task identity, and again while the gateway takes
+// no connection. The projected ServiceAccount JWT
 // is re-read from TokenFile on every request because the kubelet rotates that
 // file and harnesses have no way to attach it themselves (architecture 6.3).
 type IdentityProxy struct {
@@ -30,7 +34,23 @@ type IdentityProxy struct {
 	// names each test by its path there, and the proxy sends the file
 	// (fillProofs).
 	Workspace string
+	// RetryFor and RetryEvery bound the wait for a gateway that takes no
+	// connection (0: the defaults below).
+	RetryFor, RetryEvery time.Duration
 }
+
+// A gateway that restarts takes no connection for up to minutes, and a
+// request it never saw is safe to send again. opencode's runtime ends a
+// request that reads no byte for 5 minutes (policy.ToolCallLimit), so the
+// wait leaves a minute of them for the answer's start.
+const (
+	gatewayRetryFor   = policy.ToolCallLimit - time.Minute
+	gatewayRetryEvery = time.Second
+)
+
+// maxHeldBody bounds the request the proxy holds to send it again, the
+// gateway's own bound of a model call's body. A larger one is sent once.
+const maxHeldBody = 16 << 20
 
 // maxRPC bounds the JSON-RPC request the proxy reads to fill a
 // file_proofs call; a larger one passes as it came.
@@ -136,17 +156,17 @@ func (p *IdentityProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body := io.Reader(r.Body)
-	if r.Method == http.MethodPost && r.URL.Path == "/mcp" && p.Workspace != "" {
-		head, err := io.ReadAll(io.LimitReader(r.Body, maxRPC+1))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		body = io.MultiReader(bytes.NewReader(head), r.Body)
-		if len(head) <= maxRPC {
-			body = bytes.NewReader(fillProofs(head, p.Workspace))
-		}
+	head, err := io.ReadAll(io.LimitReader(r.Body, maxHeldBody+1))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == "/mcp" && p.Workspace != "" && len(head) <= maxRPC {
+		head = fillProofs(head, p.Workspace)
+	}
+	body, held := io.Reader(bytes.NewReader(head)), len(head) <= maxHeldBody
+	if !held {
+		body = io.MultiReader(body, r.Body)
 	}
 
 	// host is always the fixed GatewayURL above; only the path/query is
@@ -166,7 +186,6 @@ func (p *IdentityProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			req.Header.Add(k, v)
 		}
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
 	if p.Step != "" {
 		req.Header.Set("X-Factory-Step", p.Step)
 	}
@@ -175,7 +194,22 @@ func (p *IdentityProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if client == nil {
 		client = http.DefaultClient
 	}
-	res, err := client.Do(req) // #nosec G704 -- same fixed-host request built above
+	began := time.Now()
+	waits := retry.Waits{By: began.Add(cmp.Or(p.RetryFor, gatewayRetryFor)), First: cmp.Or(p.RetryEvery, gatewayRetryEvery), Most: 10 * time.Second}
+	var res *http.Response
+	err = retry.Do(r.Context(), waits, func(err error) bool { return held && retry.Unsent(err) }, func() error {
+		// the kubelet may have rotated the file during a wait
+		if fresh, err := readToken(p.TokenFile); err == nil {
+			token = fresh
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(policy.HeaderWaited, time.Since(began).String())
+		if req.GetBody != nil {
+			req.Body, _ = req.GetBody() // #nosec G104 -- a bytes.Reader's GetBody returns no error
+		}
+		res, err = client.Do(req) // #nosec G704 -- same fixed-host request built above
+		return err
+	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return

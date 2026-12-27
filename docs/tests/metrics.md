@@ -17,5 +17,11 @@ Before the list: helpers_test.go, report_seed_test.go
 | `HoldIntervalFact.Event` | A production hold is one events row, whichever retry records it first. | 2 — a retry records a hold twice and the wait doubles | `fact_events_test.go` |
 | `Passes.Run` | A pass run past its bound is cancelled, logged and flagged late. | 3 — a hung pass stops the loop with no flag | `passes_test.go` |
 | `AcquireWorkLock` | A second work lock waits until the first releases. | 1 — two factoryds run the work together | `worklock_test.go` |
-| `WorkLock.Keep` | A lost lock connection is reported. | 1 — a factoryd works on without the lock | `worklock_test.go` |
+| `WorkLock.Keep` | A lock whose connection was lost is taken again, and the work runs on when the first try takes it. | 3 — a blink of the database stops the work | `worklock_test.go` |
+| `WorkLock.Keep` | While the database is away the work is paused, and it starts again once the lock is held and the pause has ended. | 1 — a factoryd works on without the lock | `worklock_test.go` |
+| `WorkLock.Keep` | It ends when another factoryd holds the lock, also while the pause drains, or at its bound. | 1 — two factoryds run the work together | `worklock_test.go` |
+| `WorkLock.Keep` | It ends when the pool answers nothing for its bound. | 3 — nothing restarts a factoryd that reads no database | `worklock_test.go` |
+| `WorkStarts.Admit`, `Detached` | A pause ends the requests in flight and what they detached. | 1 — a request writes without the lock | `workstarts_test.go` |
+| `WorkStarts.Pause` | A pause waits for the loops to end, and the next Open starts each once. | 1 — a loop runs without the lock, or twice | `workstarts_test.go` |
+| `WorkStarts.End` | The end of the work waits for its bound at most, and no Open starts the work again. | 1 — a stopping factoryd works on beside the next | `workstarts_test.go` |
 | `WorkStarts` | Steps wait until the work opens, then run in order. | 1 — work starts before the lock is held | `workstarts_test.go` |

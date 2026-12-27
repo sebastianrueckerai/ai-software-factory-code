@@ -811,6 +811,11 @@ func (r *proofs) proverSessionDue(ctx context.Context, t kernel.Task) (due bool,
 	if err != nil || dueFiling(s) || s.stored >= s.wanted {
 		return false, "", err
 	}
+	// a session an earlier attempt left running goes on, however little
+	// time is left
+	if _, running, err := r.store.LiveSession(ctx, t.ID); err != nil || running {
+		return running, "", err
+	}
 	info := activity.GetInfo(ctx)
 	due, why = sessionDue(info.Attempt, info.Deadline)
 	return due, why, nil

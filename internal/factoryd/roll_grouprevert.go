@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -159,7 +160,7 @@ func (r *roll) RevertGroup(ctx context.Context, p kernel.Task, cards []kernel.Ta
 	if err != nil {
 		if Unfiled(ctx, r.store, id) {
 			CloseOpened(ctx, r.forgejo, repo, opened)
-			if cerr := r.store.ClearRevertPause(context.WithoutCancel(ctx), p.Repository, id); cerr != nil {
+			if cerr := r.store.ClearRevertPause(metrics.Detached(ctx), p.Repository, id); cerr != nil {
 				log.Printf("plan %s: lift the merge queue's pause of %s: %v", p.ID, p.Repository, cerr)
 			} else {
 				r.revertUnstarted(ctx, p, err)
@@ -180,7 +181,7 @@ func (r *roll) RevertGroup(ctx context.Context, p kernel.Task, cards []kernel.Ta
 // person can replan again. A failure is logged: the next press starts the
 // revert again (awaitOffMain).
 func (r *roll) revertUnstarted(ctx context.Context, p kernel.Task, cause error) {
-	ctx = context.WithoutCancel(ctx)
+	ctx = metrics.Detached(ctx)
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
 	if err != nil {
 		log.Printf("plan %s: the timeline: %v", p.ID, err)
@@ -212,7 +213,7 @@ func (r *roll) revertUnstarted(ctx context.Context, p kernel.Task, cause error) 
 func Unfiled(ctx context.Context, store interface {
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 }, id string) bool {
-	_, ok, err := store.Task(context.WithoutCancel(ctx), id)
+	_, ok, err := store.Task(metrics.Detached(ctx), id)
 	if err != nil {
 		log.Printf("card %s: read its row: %v: nothing is undone", id, err)
 	}
@@ -226,7 +227,7 @@ func CloseOpened(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, pr int
 	if pr == 0 {
 		return
 	}
-	if err := f.ClosePullRequest(context.WithoutCancel(ctx), repo.Owner, repo.Name, pr); err != nil {
+	if err := f.ClosePullRequest(metrics.Detached(ctx), repo.Owner, repo.Name, pr); err != nil {
 		log.Printf("close pull request #%d of %s: %v", pr, repo, err)
 	}
 }

@@ -873,10 +873,12 @@ spec:
         # gate three refused connections, 30s, kill the waiting boot and
         # restart the outage away. 130 tries every 5s cover that one wait
         # and the margin of its last try; the steps' waits added up would
-        # outrun them. /readyz, as liveness below: a factoryd that waits
-        # for the work lock answers nothing else
+        # outrun them
         startupProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 5, failureThreshold: 130}
-        livenessProbe: {httpGet: {path: /readyz, port: http}}
+        # /versionz reads no database: a database that is away for minutes
+        # takes the pod out of its Services by readiness, and a restart
+        # would only lose the work factoryd has in hand
+        livenessProbe: {httpGet: {path: /versionz, port: http}}
         securityContext:
           runAsNonRoot: true
           allowPrivilegeEscalation: false

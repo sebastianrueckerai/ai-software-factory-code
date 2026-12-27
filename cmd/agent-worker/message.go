@@ -240,10 +240,12 @@ func (g *pushGate) sent() string {
 
 // ask writes the push request for commit on w, the stdout factoryd reads,
 // its ordinal one past every ask factoryd answered, re-writing it every
-// pushRetryEvery until factoryd's POST /push arrives or wait runs out.
-func (g *pushGate) ask(commit string, wait time.Duration, w io.Writer) (pushCred, error) {
-	deadline := time.NewTimer(wait)
-	defer deadline.Stop()
+// pushRetryEvery until factoryd's POST /push arrives, wait runs out or ctx
+// ends.
+func (g *pushGate) ask(ctx context.Context, commit string, wait time.Duration, w io.Writer) (pushCred, error) {
+	began := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
 	g.mu.Lock()
 	line, _ := json.Marshal(harness.WorkerEnvelope{Type: "push", Push: &harness.PushRequest{Commit: commit, Own: g.asks + 1}})
 	g.mu.Unlock()
@@ -252,14 +254,14 @@ func (g *pushGate) ask(commit string, wait time.Duration, w io.Writer) (pushCred
 		g.asking = true
 		g.mu.Unlock()
 		fmt.Fprintln(w, string(line))
-		retry := time.NewTimer(pushRetryEvery)
+		again := time.NewTimer(pushRetryEvery)
 		select {
 		case cred := <-g.token:
-			retry.Stop()
+			again.Stop()
 			return cred, nil
-		case <-retry.C:
-		case <-deadline.C:
-			retry.Stop()
+		case <-again.C:
+		case <-ctx.Done():
+			again.Stop()
 			g.mu.Lock()
 			g.asking = false
 			g.mu.Unlock()
@@ -267,7 +269,7 @@ func (g *pushGate) ask(commit string, wait time.Duration, w io.Writer) (pushCred
 			case cred := <-g.token:
 				return cred, nil
 			default:
-				return pushCred{}, fmt.Errorf("no push token from factoryd within %s", wait)
+				return pushCred{}, fmt.Errorf("no push token from factoryd within %s", time.Since(began).Round(time.Second))
 			}
 		}
 	}

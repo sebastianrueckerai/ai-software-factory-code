@@ -2,16 +2,25 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 )
 
 // forgejoFake is a Forgejo git endpoint as the push sees it: a refused
@@ -111,7 +120,7 @@ func TestRefusedPushReasksAndLandsWithTheFreshToken(t *testing.T) {
 	e.pushURL, e.repoURL = fork, git.repo("sf", "x")
 
 	var names []string
-	commit, err := commitAndPush(dir, e, base, mainHead, func() error { return nil }, func(string) (pushCred, error) {
+	commit, err := commitAndPush(t.Context(), dir, e, base, mainHead, func() error { return nil }, func(string) (pushCred, error) {
 		cred := pushCred{token: "tok-old", name: "task-t1-push-own-1"}
 		if len(names) > 0 {
 			// the re-ask: factoryd answers each ask with a fresh mint
@@ -130,4 +139,119 @@ func TestRefusedPushReasksAndLandsWithTheFreshToken(t *testing.T) {
 	if got := forkHead(t, forkDir, e.branch); got != commit {
 		t.Fatalf("fork branch head = %q, want the pushed commit %s", got, commit)
 	}
+}
+
+// Forgejo restarts under the end push: it refuses the connection, then
+// answers 503, then takes the first push as an unknown repository, since
+// the token died meanwhile. The waits double from 2 s, so the tries come at
+// 0, 2 and 6 s, and the push on the fresh token lands at once.
+func TestTheEndPushWaitsOutARestartOfForgejo(t *testing.T) {
+	dir, e, base, mainHead, _ := changedSession(t)
+	git := newForgejoFake(t, "tok-old")
+	e.pushURL, e.repoURL = git.repo("factory-agent", "x"), git.repo("sf", "x")
+	up, err := url.Parse(e.pushURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	front, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := front.Addr().String()
+	front.Close()
+	e.pushURL = "http://" + addr + up.Path
+	var restarting atomic.Bool
+	restarting.Store(true)
+	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: up.Scheme, Host: up.Host})
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if restarting.Load() {
+			http.Error(w, "starting", http.StatusServiceUnavailable)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	})}
+	defer srv.Close()
+
+	var slept []time.Duration
+	now := time.Now()
+	old := pushWaits
+	defer func() { pushWaits = old }()
+	pushWaits = func() retry.Waits {
+		w := old()
+		w.By, w.Now = now.Add(pushWait), func() time.Time { return now }
+		w.Sleep = func(d time.Duration) {
+			now, slept = now.Add(d), append(slept, d)
+			switch len(slept) {
+			case 1:
+				ln, err := net.Listen("tcp", addr)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				go srv.Serve(ln)
+			case 2:
+				restarting.Store(false)
+			}
+		}
+		return w
+	}
+	asks := 0
+	commit, err := commitAndPush(t.Context(), dir, e, base, mainHead, func() error { return nil }, func(string) (pushCred, error) {
+		asks++
+		return pushCred{token: []string{"tok-old", "tok-fresh"}[asks-1]}, nil
+	})
+	if err != nil || commit == "" {
+		t.Fatalf("commitAndPush = (%q, %v), want the push landed", commit, err)
+	}
+	if want := []time.Duration{2 * time.Second, 4 * time.Second}; !slices.Equal(slept, want) || asks != 2 {
+		t.Fatalf("waited %v over %d asks, want %v and a second token for the refused one", slept, asks, want)
+	}
+	if got := forkHead(t, filepath.Join(git.root, "factory-agent", "x.git"), e.branch); got != commit {
+		t.Fatalf("fork branch head = %q, want the pushed commit %s", got, commit)
+	}
+}
+
+// A Forgejo that stays away ends the push at its bound: the waits of 2, 4,
+// 8 and 16 s, then eleven of 30 s, reach 360 s.
+func TestTheEndPushGivesUpAfterSixMinutes(t *testing.T) {
+	dir, e, base, mainHead, _ := changedSession(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.pushURL = "http://" + ln.Addr().String() + "/factory-agent/x.git"
+	ln.Close()
+	start := time.Now()
+	now := start
+	old := pushWaits
+	defer func() { pushWaits = old }()
+	pushWaits = func() retry.Waits {
+		w := old()
+		w.By, w.Now, w.Sleep = now.Add(pushWait), func() time.Time { return now }, func(d time.Duration) { now = now.Add(d) }
+		return w
+	}
+	if _, err := commitAndPush(t.Context(), dir, e, base, mainHead, func() error { return nil }, fixedToken("t")); err == nil || now.Sub(start) != 6*time.Minute {
+		t.Fatalf("commitAndPush = %v after %s, want the last error after 6 minutes", err, now.Sub(start))
+	}
+}
+
+// The token arrives 5 minutes after the first ask, as when factoryd
+// restarts. A stop leaves the ask 30 s, inside the pod's grace period.
+func TestThePushAskWaitsOutARestartOfFactoryd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stop, stopped := context.WithCancel(context.Background())
+		defer stopped()
+		ctx, cancel := endsAfter(stop, stoppedPushWait)
+		defer cancel()
+		gate := newPushGate()
+		time.AfterFunc(5*time.Minute, func() { gate.take(pushCred{token: "tok"}) })
+		if cred, err := gate.ask(ctx, "c1", pushWait, io.Discard); err != nil || cred.token != "tok" {
+			t.Fatalf("ask = %+v, %v, want the token that came after 5 minutes", cred, err)
+		}
+		time.AfterFunc(time.Minute, stopped)
+		began := time.Now()
+		if _, err := gate.ask(ctx, "c1", pushWait, io.Discard); err == nil || time.Since(began) != 90*time.Second {
+			t.Fatalf("ask = %v after %s, want it to end 30 s after the stop at 1 minute", err, time.Since(began))
+		}
+	})
 }

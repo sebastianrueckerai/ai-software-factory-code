@@ -389,13 +389,13 @@ func TestCommitAndPushSquashesOnTheStart(t *testing.T) {
 			}
 			tc.agent(dir)
 
-			commit, err := commitAndPush(dir, e, base, mainHead, func() error { return nil }, fixedToken("t"))
+			commit, err := commitAndPush(t.Context(), dir, e, base, mainHead, func() error { return nil }, fixedToken("t"))
 			if tc.refused != "" {
 				if err == nil || !strings.HasPrefix(err.Error(), tc.refused) || !strings.Contains(err.Error(), "`git reset --soft "+tc.start[:7]+"`") {
 					t.Fatalf("commitAndPush = %q, %v; want %q naming the reset onto the start", commit, err, tc.refused)
 				}
 				run("-C", dir, "reset", "-q", "--soft", tc.start[:7])
-				commit, err = commitAndPush(dir, e, base, mainHead, func() error { return nil }, fixedToken("t"))
+				commit, err = commitAndPush(t.Context(), dir, e, base, mainHead, func() error { return nil }, fixedToken("t"))
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -525,7 +525,7 @@ func TestCommitAndPushKeepsPulledMainOutOfTheChange(t *testing.T) {
 			}
 			tc.agent(dir)
 
-			commit, err := commitAndPush(dir, e, base, mainHead, func() error { return nil }, fixedToken("t"))
+			commit, err := commitAndPush(t.Context(), dir, e, base, mainHead, func() error { return nil }, fixedToken("t"))
 			if tc.refused {
 				if err == nil || !strings.Contains(err.Error(), "refusing to push: .forgejo/") {
 					t.Fatalf("commitAndPush = %q, %v; want the workflow refusal", commit, err)
@@ -624,7 +624,7 @@ func TestCommitAndPushRestoresMainAnAgentResetBehindTheStart(t *testing.T) {
 				func(dir string) { os.WriteFile(filepath.Join(dir, "a.txt"), []byte(tc.main), 0o644) })
 			os.WriteFile(filepath.Join(dir, "own.txt"), []byte(tc.own+tc.more), 0o644)
 
-			commit, err := commitAndPush(dir, e, s, m1, func() error { return nil }, fixedToken("t"))
+			commit, err := commitAndPush(t.Context(), dir, e, s, m1, func() error { return nil }, fixedToken("t"))
 			if tc.more == "" {
 				if err != nil || commit != "" || gitRun(t, "-C", e.pushURL, "rev-parse", "refs/heads/"+branch) != s {
 					t.Fatalf("commitAndPush = %q, %v; want nothing pushed, the branch kept at the start %s", commit, err, s)
@@ -692,7 +692,7 @@ func TestCommitAndPushLeavesScratchReproTestsOut(t *testing.T) {
 			}
 			tc.agent(dir)
 
-			commit, err := commitAndPush(dir, e, base, mainHead, func() error { return nil }, fixedToken("t"))
+			commit, err := commitAndPush(t.Context(), dir, e, base, mainHead, func() error { return nil }, fixedToken("t"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -823,7 +823,7 @@ func TestCommitAndPushIgnoresAgentPlantedGitPrograms(t *testing.T) {
 	t.Setenv("PATH", plantedBin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	killed := false
-	commit, err := commitAndPush(dir, e, base, mainHead, func() error {
+	commit, err := commitAndPush(t.Context(), dir, e, base, mainHead, func() error {
 		if pushes != 0 {
 			t.Error("push ran before the agent was killed")
 		}
@@ -992,13 +992,13 @@ func TestCommitAndPushAppliesThePushRules(t *testing.T) {
 		}
 		asked := false
 		token := func(string) (pushCred, error) { asked = true; return pushCred{token: "tok"}, nil }
-		if _, err := commitAndPush(dir, e, base, mainHead, func() error { return nil }, token); !errors.Is(err, worker.ErrPushRefused) || asked {
+		if _, err := commitAndPush(t.Context(), dir, e, base, mainHead, func() error { return nil }, token); !errors.Is(err, worker.ErrPushRefused) || asked {
 			t.Fatalf("%s: commitAndPush = %v, token asked %v, want the push refused unasked", file, err, asked)
 		}
 		if err := os.Remove(filepath.Join(dir, file)); err != nil {
 			t.Fatal(err)
 		}
-		if commit, err := commitAndPush(dir, e, base, mainHead, func() error { return nil }, token); err != nil || commit == "" {
+		if commit, err := commitAndPush(t.Context(), dir, e, base, mainHead, func() error { return nil }, token); err != nil || commit == "" {
 			t.Fatalf("%s removed: commitAndPush = (%q, %v), want the code alone pushed", file, commit, err)
 		}
 	}
