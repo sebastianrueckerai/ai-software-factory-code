@@ -309,8 +309,8 @@ func TestAnEscalationAboutCardsThatOnlyWaitForRoomIsRefusedWithTheCause(t *testi
 	card("t-full", 305, "queued", sessionfacts.NodeWaitReason+"a session needs 4Gi of memory, and no node has it free. "+sessionfacts.RoomStaysFull, nil)
 
 	refused := func(names, verb string) string {
-		return "Nothing was filed: " + names + " only " + verb + " for room on the nodes. The cause, as measured: " + cause +
-			" The wait ends by itself when a session or a check ends, so a human has nothing to decide. Do nothing: the factory goes on with the work then." +
+		return names + " " + verb + " only for room on the nodes: " + cause +
+			" The wait ends when a session or a check ends. A human has nothing to decide here, so the factory filed nothing. Do nothing: the factory starts the work then." +
 			" `board_digest` shows each node's memory and what waits. If the human of this thread asked, tell them this cause in your reply."
 	}
 	for _, tc := range []struct{ name, taskID, ask, want string }{

@@ -513,8 +513,8 @@ func (t *turn) roomWait(cards []kernel.Task) error {
 	if len(waiting) == 1 {
 		verb = "waits"
 	}
-	return refuse(http.StatusConflict, fmt.Sprintf("Nothing was filed: %s only %s for room on the nodes. The cause, as measured: %s "+
-		"The wait ends by itself when a session or a check ends, so a human has nothing to decide. Do nothing: the factory goes on with the work then. "+
+	return refuse(http.StatusConflict, fmt.Sprintf("%s %s only for room on the nodes: %s "+
+		"The wait ends when a session or a check ends. A human has nothing to decide here, so the factory filed nothing. Do nothing: the factory starts the work then. "+
 		"`board_digest` shows each node's memory and what waits. If the human of this thread asked, tell them this cause in your reply.",
 		textutil.AndList(waiting), verb, strings.TrimSuffix(cause, ".")+"."))
 }
