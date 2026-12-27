@@ -95,7 +95,7 @@ https://github.com/SigNoz/charts/releases/download/k8s-infra-0.18.0/k8s-infra-0.
 
 # a project's own manifests name these at their upstreams: demo-app's load
 # generator by its digest; the nodes' registry mirror serves them
-docker.io/curlimages/curl:8.23.0@sha256:3b8fde20978e330b401837f24b871ebe2c8d14ff7f07b87990bcd832588a1a75 bootstrap major
+docker.io/curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a bootstrap major
 
 # the nodes' own: Talos's Kubernetes, the installer of its node image, and
 # Cilium, installed by its CLI; the nodes pull them through their registry
