@@ -1567,6 +1567,33 @@ func (hr fluxHelmRelease) rollout() Rollout {
 	return r
 }
 
+// ConfigMapData is the data of ConfigMap namespace/name, nil for one
+// without data; ErrNotFound when it is gone.
+func (k *InClusterKube) ConfigMapData(ctx context.Context, namespace, name string) (map[string]string, error) {
+	var cm struct {
+		Data map[string]string `json:"data"`
+	}
+	err := k.getJSON(ctx, configMapPath(namespace, name), &cm)
+	return cm.Data, err
+}
+
+// SetConfigMapData replaces the data of ConfigMap namespace/name, which
+// must exist, and leaves the rest of it as it is. A write since its read is
+// ErrAlreadyExists.
+func (k *InClusterKube) SetConfigMapData(ctx context.Context, namespace, name string, data map[string]string) error {
+	var cm map[string]any
+	if err := k.getJSON(ctx, configMapPath(namespace, name), &cm); err != nil {
+		return err
+	}
+	cm["data"] = data
+	_, err := k.Call(ctx, http.MethodPut, configMapPath(namespace, name), cm, nil)
+	return err
+}
+
+func configMapPath(namespace, name string) string {
+	return "/api/v1/namespaces/" + namespace + "/configmaps/" + name
+}
+
 // getJSON is the GET whose body decodes into out: the read behind every
 // listing and single object of this client.
 func (k *InClusterKube) getJSON(ctx context.Context, path string, out any) error {
