@@ -1,7 +1,7 @@
 # The behaviours of upkeep that count
 
 The part keeps the platform current without a human: the vulnerability scan, the update pass
-with its trials and adapt cards, the follow pass and its moves, the one-shot upstream pods
+with its cards' moves and drops, the follow pass and its moves, the one-shot upstream pods
 with the copy of a pull request's new build inputs, and the imager. Rows grouped by pass; the
 damage cell names who notices within a week: a human on their screen, the factory in its own work, or a
 later agent session in what it reads.
@@ -17,18 +17,25 @@ later agent session in what it reads.
 
 | Entry point | Behaviour | What breaks when it is wrong | Test |
 |---|---|---|---|
-| `updatePass` (`fileBump`) | The run files one card under its deterministic ID, commits the update's files on the bot's fork branch and opens its pull request. | 1 and the human on the board: duplicate pull requests, or a pull request open with no card to answer it, which holds the merge queue. | `bump_pass_test.go` |
+| `updatePass` (`fileBump`) | Each listed move without a card files one queued card with no pull request, and the same list again files none. | 1 and the human on the board: a unit never moves, or each night files its card again. | `bump_pass_test.go` |
+| `updatePass` (`retarget`) | A card no session worked on takes a newer listed version in place: a queued one its text, one in review one more commit on its pull request. One a session worked on stays. | 1 and 3: the card merges a version already behind, or a session's work is lost under a new move. | `bump_pass_test.go` |
+| `updatePass` (`closeUnlisted`) | A queued card whose unit the list names no more closes, and one the list names as failed stays. | 3: the queue holds cards with nothing to do. | `bump_pass_test.go` |
+| `updatePass` (`dropped`) | A dropped version gets no card, and the unit's next version, a digest too, does. | 4: each night pays again for a version that cannot pass, or one failure ends a unit's updates for good. | `bump_pass_test.go` |
+| `updatePass` (scan units) | The units the scan names get priority 2 and what the scan found, on a new card or a queued one, and the nightly run lowers none. | 1: a known vulnerability waits behind every other update. | `bump_pass_test.go` |
+| `updateRoutine` (weekly report) | Monday's scheduled run tells the inbox which units stay and why, and another day's tells nothing. | 6: the human never learns that a unit stopped moving, or hears it each night. | `bump_pass_test.go` |
 | `updatePass` (`heldCard`) | Held lines and `round` lines the update round moves that are behind file one human card naming each, and none while it waits or within 60 days of its filing. | 6: the human never learns that the nodes or the tools stand behind, or is asked every week. | `bump_pass_test.go` |
 | `bump.Bump` (`moveSnapshot`) | `DEBIAN_SNAPSHOT` follows the Debian image the Dockerfiles build on, and a Debian line no Dockerfile names moves alone. | 1, noticed by the factory: the images install the packages of another Debian release's day. | `internal/bump/bump_test.go` |
 | `bump.MoveHeld` | The update round's move takes a `name:tag`'s tag exactly, with its group, and a bare name's newest of its major; a newer major and a line no name names stay. | 1 and 6: the round runs a version the lists do not hold, or one the Talos release does not support, and fails back. | `internal/bump/bump_test.go` |
 | `bump.Bump`, `bump.MoveHeld` (`round`) | A `round` line with a newer minor of its major stays in its minor in the update and is listed behind, the round's `name:tag` moves it to that minor with its group, and a newer major fails. | 1 and 6: Forgejo, Temporal or LiteLLM change their stored data in a weekly update that cannot roll it back, or never leave their minor. | `internal/bump/bump_test.go` |
 | `bump.MoveHeld` (refusals) | A tag of a newer major fails its group, a name of no held line fails the move before any lookup, and a bump that names a held group leaves it. | 1: a held line moves to a major nobody chose. | `internal/bump/bump_test.go` |
 | `upstream-bump -held apply` | Only the flag moves a held line: it writes the lines and prints each moved line and the round's arguments. The update file's `apply` names no flag, a flag among the units is refused, and `apply` that names a held group leaves it. | 1: the weekly update moves a node's image that the cluster does not run, and breaks the way to undo a change. | `cmd/upstream-bump/main_test.go` |
-| `updateLookup` | The store copies each new pin before the pull request opens; a pin it lacks holds its unit's group back. | 1, noticed by the factory: a pull request that merges without the store's copy breaks every build on main. | `bump_pass_test.go` |
-| `bumpLoop` | When the combined card closed on checks still red after their one re-run, the loop tries each unit alone on its own card, one after another from the current main, and files none past the run's budget. | 4 and 3: the run spends past its budget, or one unit's failure drops every other. | `bump_loop_test.go` |
-| `bumpLoop` (`adaptCard`) | A unit whose trial was dropped gets its adapt card when the run has adapt cards and money left. | 1: the unit is dropped though an adaptation could move it. | `bump_loop_test.go` |
-| `bumpRed` / `BumpRed` | A bump card whose checks stay red after their one re-run records them and closes. | 3: the pull request stays open holding the merge queue. | `bump_trial_test.go` |
-| `BumpReport` | The run ends exactly once, a failed loop too, with its outcome, its note, the spend and each dropped unit in the routine's memory. | 2 and 3: a run with no end holds every later update. | `bump_report_test.go`, `bump_trial_test.go` |
+| `BumpMove` | A card's start commits the move on its branch, cut from the main of that moment, with the card's text. Main that holds the version leaves nothing to move, and a changed workflow file is refused, but not the rule program's toolchain. | 1: the pull request takes other changes off main, or Go never moves. | `bump_pass_test.go` |
+| `updateLookup` | The store copies each new pin before the pull request opens, and a pin it lacks holds the unit back with why. | 1, noticed by the factory: a pull request that merges without the store's copy breaks every build on main. | `bump_pass_test.go` |
+| `UpdateTurn` | A project's update cards start one at a time, the higher priority first, then the older, a held one ahead of none, and none starts once those of the last 24 hours spent `budget_eur`. Queued ones count in no queue. | 4 and 3: moves collide in the merge queue, the updates spend past their budget, or they stop the refill of the board. | `internal/engine/updateturn_test.go` |
+| `closeUpdate`, `RequestInfo` | A stop that would face a human closes the update card instead, an agent's request for information too. A cause outside the card leaves the version to the next run. A monitor flag closes nothing. | 6: the human answers for a version nobody asked about, or a provider's bad night drops good versions. | `internal/ladder/updatecard_test.go` |
+| `GatePolicy` (pins) | The pin files of `factory/update.yaml` pass the architect's class on an update card, and no other file of it does. | 1: Go's move is refused at the gate, or a session changes the structure rules' program. | `internal/gates/architectgate_test.go` |
+| `bumpMove`, `bumpRed` | Green checks merge a move with no session. Red ones run once more, are recorded once and start a session with the log. Red on main too, the card fails with no session. | 4 and 1: a session works on a green move or on main's own fault, or a red move waits for no one. | `internal/taskflow/bump_test.go` |
+| `BumpDrop` | A closed card and one a session worked on drop their version with the pull request and the checks. A failure before any session, and a close marked as another cause's, drop nothing. | 4 and 1: the same red version is paid for each night, or a fault of the platform ends a unit's move. | `bump_pass_test.go` |
 
 ## The follow pass
 

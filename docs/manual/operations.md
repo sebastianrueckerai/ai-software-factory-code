@@ -200,12 +200,21 @@ the store lacks: `the store lacks <package> <version> <file>: the copy
 before the checks did not make it`. Debian
 packages come from snapshot.debian.org at one `DEBIAN_SNAPSHOT` and
 PostgreSQL's from apt-archive.postgresql.org at exact versions. Nothing
-moves on its own: the code project's routine `weekly-bump` runs the update
-pass every Sunday 06:00 (`files: pull-request`, `pass: update` in its
-project file; `internal/upkeep/bumppass.go`). A run that is still in
-flight holds the next one: the run, not a card (`OpenRoutineRun`). The
-project's own commands look up and write the new versions, the checks
-decide which unit lands, and no model works on the update:
+moves on its own: a routine of `pass: update` (`files: pull-request`)
+keeps a project's pins current. Its terms:
+
+- A **unit** is a set of pinned versions that move together, such as Go
+  with its images.
+- An **update card** moves one unit to one version. Its source is `bump`
+  and its title is "Move X from a to b".
+- The **finder** is the routine's run, each night at 01:00
+  (`internal/upkeep/bumppass.go`). It files the update cards.
+- A **dropped** version is one that did not pass. The update does not try
+  it again and waits for the unit's next version.
+
+The project's own commands look up and write the versions. The checks
+decide which move lands. A model works on a move only when its checks stay
+red:
 
 - **The update file.** Every project with a routine of `pass: update`
   keeps `factory/update.yaml` at the root of its repository, and its
@@ -219,14 +228,16 @@ decide which unit lands, and no model works on the update:
   which stands at `from` while `to` is its newest version. A line with
   `failed` is no unit either: a move the command could not make, which
   stays at `from`, and `failed` says why on one line. The daily scan puts
-  a finding its packages name on the scan card with that reason, and an
-  update run that moves nothing else files no card and names it in its
-  note. `apply
+  a finding its packages name on the scan card with that reason, and the
+  finder names the move in its note and in the weekly report. A move that
+  keeps the version and takes a new digest prints `to` as the version, `@`
+  and the digest's first 12 hex digits (`bookworm-slim@311f7a192fd9`), so
+  each digest is a version of its own. `apply
   <unit>...` writes the move of the named units, of every unit when it
   names none, with the lock files, and prints the pull request's text.
   `egress` lists the hosts both reach on 443, and a `*` stands inside one
-  label. `pins` lists the files whose lines hold the versions: an adapt
-  card's session may not change them. The factory names no language and no
+  label. `pins` lists the files whose lines hold the versions: the session
+  of an update card may not change them. The factory names no language and no
   package manager: the commands are the project's. A pull request that
   changes the file has it checked at its head by the policy gate
   (`policy.ParseUpdateFile`), as `factory/images.yaml` is.
@@ -240,7 +251,7 @@ decide which unit lands, and no model works on the update:
   `egress`, and nothing else; its env names the module proxy, Athens, as
   `GOPROXY` and its checksum database as `GOSUMDB` (`proxyEnv`). It hands back the listed units, the apply's
   text and the files apply changed or deleted. A file under a workflow
-  directory, a path outside the repository, a link or a malformed unit line
+  directory (but `.forgejo/layers`, whose toolchain line moves with Go), a path outside the repository, a link or a malformed unit line
   refuses the run for good with what to change. A main with no
   `factory/update.yaml`, or a broken one, refuses the run for good too.
   The file `UPDATE_REFUSED` names holds the pins the store could not copy,
@@ -282,7 +293,7 @@ decide which unit lands, and no model works on the update:
   it to the newest release of its major; a family moves whole, or stays
   and is named with its failed lookup. A family is one unit, named by its
   key (`go.opentelemetry.io`, `github.com/jackc/pgx`), and its list line
-  names its modules as packages, so the run tries it alone like any unit
+  names its modules as packages, so it moves on its own card like any unit
   and the daily scan starts it for a vulnerability in one of them. A newer
   major, a newer first number of the same path or the module path of a
   newer major (`github.com/jackc/pgx/v6`, gopkg.in's `.v4`), stands among
@@ -331,8 +342,8 @@ decide which unit lands, and no model works on the update:
   newer major. The line's group moves with it, as `apply` moves a unit, and the
   command prints each moved line, then the round's arguments (`round
   TALOS K8S`); a name of no held or `round` line writes nothing. The update pod names
-  its units after `apply`, where the program refuses a flag, so the weekly
-  update never moves a held line (`bump.MoveHeld`). An image's digest is
+  its units after `apply`, where the program refuses a flag, so an
+  update card never moves a held line (`bump.MoveHeld`). An image's digest is
   its linux/amd64 manifest's; a file's sha256 is the program's hash of its
   own download, made only when its version moves, since the store keeps a
   version's first upload. The program keeps every place in step: the list lines,
@@ -349,130 +360,79 @@ decide which unit lands, and no model works on the update:
   keeps its old sum too. A group it cannot move stays as it is and stands
   in the pull request's text with the error, beside the newer lines the
   rules leave (`opencode v2.4.1`).
-- **The pull request.** The pod hands the changed files and the text back
-  in its log. When main holds `upstream-images.txt`, factoryd copies what
-  they add into the store with the copy pod. It commits them on the bot's
-  fork at a new card's branch, opens the pull request and files the card
-  with the pull request on its row. The card's source is `bump`, a pull
-  request the factory opened, and its text is the apply's text, or the
-  list of moves when it printed none: the routine takes no brief. The
-  card's ID comes from the run and the unit (`bumpTaskID`), so a filing
-  that runs again finds its card. A unit moves only
-  when the store holds the copy of each of its new lines. After the copy
-  factoryd asks the store for each new line, as the follow routine asks
-  it. When the store lacks a new line, factoryd
-  runs the update again with that line refused, which holds its unit, and
-  copies again, two runs at most. The pull request's text names each
-  refused line with why, and the copy's findings. No pull request opens
-  when the copy pod fails as a whole or when the store does not answer.
-  An update that moves nothing files nothing, and the run's note in the
-  routine's history names each refused line with why. The run's note of an
-  update that files its card names each unit that moved and each version
-  tried again.
-- **A bump card.** No session starts on it: its row's source `bump` says
-  so from its filing on, and `RunSession` refuses a card of a pull request
-  the factory opened. Like every card of a pull request the factory
-  opened, it runs outside the work bound, which counts session pods, and it
-  takes no replan and no hold. CI has its own bound. Its run takes the pull
-  request's head through the checks and gates as a pull request the
-  factory opened itself (`RunState.Bump`). A red check runs once more at
-  once (`RerunChecks`: its red jobs again on the same head), so a CI pod that its node
-  killed does not count. Each head gets this one re-run, also a head that
-  the merge queue's sync made. A check still red after it closes the card:
-  factoryd records the red checks on the card (`bump_red`), and the card's
-  end closes the pull request, deletes its branch, leaves the merge queue
-  and withdraws an open approval, whose case retires. The factory's own
-  close of a pull request is no human's close on any path: the webhook and
-  the heal pass skip it. Green checks take the
-  card's merge path: the policy gate, the review, the audit, the approval
-  and the merge at the card's turn in the merge queue. The bump's pull
-  request never merges on the merge rule alone, since no reproduction
-  proves it, so its approval is asked; on the code project, at full auto,
-  the project agent decides it (rung 2), and a human only when rung 2
-  hands the case on.
-- **The run's loop.** The routine's run (`RoutineRunWorkflow`,
-  `internal/upkeep/bumptrial.go`) waits for the combined card to end
-  (`BumpCard`). When it closed on red checks and one of them does not fail
-  on main too, the run tries each unit of the combined card alone, one
-  after the other, each on its own card of source `bump`: `apply <unit>`
-  moves that unit from the current main and holds every other, the copy
-  into the store follows, and the trial's card and pull request open
-  (`BumpTrial`). The run files the next trial only when the
-  one before ended, so one trial runs the checks at a time and each is
-  checked on the main it merges into. Each trial card is an ordinary card
-  of a pull request the factory opened, as above: its own checks with
-  their re-run, gates, review, audit, approval, turn in the merge queue,
-  merge receipt and merge commit, and its own case when one opens. A
-  trial whose checks stay red is dropped, and main keeps the old version.
-  A trial whose only red checks fail on main too stops the run: main is
-  red, which no unit caused, and that unit is not remembered. When each
-  red check of the combined card fails on main too, the run tries no
-  unit.
-- **The adapt card.** A trial that is dropped gets an adapt card while the
-  run has filed fewer than the routine's `adapt_cards` (0, the default,
-  files none, and the unit stays dropped). The adapt card is an ordinary
-  card of source `adapt`, filed by `BumpAdapt` with the same move on its
-  branch as the trial had, with the trial's pull request and the failed
-  checks' logs in its text. Unlike a bump card it runs sessions: its pull
-  request's red checks go to a session as findings, with three sessions
-  and the stronger model class after returns, as for every card. A push of
-  a session that changes a pin file (the `pins` of `factory/update.yaml` at
-  main) is refused with the file named, in the worker's end push and
-  in the interim push (`RefusePinChange`), so no session moves a pin back
-  to pass; a pin file that main itself changed since the session's start is
-  left to the checks. At its cap, or at any stop of the card that no
-  session solves, the card goes to the project agent at the project's
-  autonomy level, as every card does. When that does not solve the stop,
-  the factory closes the card's issue as itself (`closeAdapt`), which
-  closes the pull request and deletes the branch, and main keeps the old
-  version. The unit stays remembered as dropped. An adapt card's spend
-  counts in the run's budget, and the run waits for each card to end
-  before it files the next trial.
-- **The bounds.** The run files no trial a day after it began, and none
-  once the spend of its cards reached the routine's `budget_eur`; the
-  units left are named as not tried, and the next update tries them. A
-  trial card's waits end at the same instant: then factoryd closes the
-  card as the factory (`BumpClose`), and its end closes the pull request,
-  deletes the branch and withdraws the approval. The report names that
-  unit as one with no decision within the run's day, and it is not
-  remembered as dropped, since it failed no check. The combined card's
-  waits end two hours before the routine's next scheduled run, the same
-  way, and a trial's never later. So every run ends before the next is
-  due, and `while_open: hold` holds no later week. The heal pass reads the execution that
-  runs each loop, which the run's activity names on the run, and starts it
-  again when it failed or was terminated without ending the run
-  (`healBumpRuns`): the loop's activities are safe to run twice, so the new
-  execution walks the cards the old one filed and goes on.
-- **The report.** When the loop ends, factoryd writes the run's end once
-  (`BumpReport`): its outcome (done when a move merged, else closed), its
-  note, the spend of its cards, and each dropped unit in `bump_drops`
-  (the unit, the version it did not take and the version main keeps, the
-  trial's pull request, the failed checks with their logs' last lines, and
-  the time), and then one inbox row for the routine's `tell`. The report
-  names what merged with each trial's pull request, what was dropped with
-  the failed check, what got no decision, what was not tried and why, and
-  the spend against the budget. A trial
-  card tells nothing itself, unless its own case climbs to a human. The
-  next update that moves a dropped unit to the same version tries it again
-  only by its checks, with no session, and its text says so. A run whose
-  loop failed ends failed with the error's words (`RoutineRunFailed`).
-- **The cost.** A green week costs one run of the checks and one review,
-  audit and approval. A red week adds one card for each moved unit:
-  one run of the checks of about 20 minutes, and its re-run when it is
-  red, and for a green trial one review and one audit by `big`, about
-  0.15 EUR from the card's budget (the combined cards of 25 and 26
-  November spent 0.14 and 0.18 EUR on them), and one decision of the
-  project agent at rung 2, about 0.07 EUR from the chat's month budget.
-  The run's `budget_eur` counts what the run's cards spent: 5 EUR on the
-  code project, about 25 trials. The eleven units of the week of 24
-  November take four to eight hours.
-- **The store.** A trial copies only its own unit's new lines. The copy
-  before the bump's pull request copied them already, and the store keeps
-  a version's first upload, so the trial's copy finds them in place and
-  uploads nothing. A trial of a version the bump's pull request did not
-  move, because main moved in between, copies that version once. A copy
-  only ever uploads the bytes of a pinned sha256, so the real move of the
-  same version later reads the same bytes.
+- **The finder.** It runs `list` alone over main's head (`updatePass`).
+  It then compares each listed move with the open update cards of the
+  project:
+
+  | Case | What the finder does |
+  |---|---|
+  | The version is dropped (`bump_drops`) | It files no card. |
+  | The unit has no open card | It files one, queued, with no pull request. |
+  | The open card moves to the same version | Nothing. |
+  | The open card moves to an older version, and no session worked on it | It moves the card to the new version (`retarget`). |
+  | A session worked on the open card | Nothing. The next version waits for the card's end. |
+
+  A queued card whose unit the list no longer names closes. A unit that
+  the list names with `failed` keeps its card. The new version of a card in
+  review is one more commit on its pull request, and its run takes the new
+  head through every gate. A second run over the same list changes nothing,
+  and the run ends itself. The routine's history names in a note what the
+  run filed, moved and closed, and which units stay, with why.
+- **The turn.** Update cards of one project run one at a time (`UpdateTurn`,
+  `internal/factoryd/bounded.go`). A queued one waits on the one in flight,
+  then on the queued ones ahead of it: the higher priority first, then the
+  older. Its card says "waits for #N". The units that the daily scan names
+  have priority 2, so a vulnerable unit goes first among the update cards,
+  not among all cards. A card is in flight from its admission to its merge
+  or its end. Queued update cards do not count for `queue_cap` and
+  `refill_below`.
+- **The budget.** `budget_eur` bounds what the project's update cards that
+  started in the last 24 hours spent. At the bound no further one starts,
+  and its card says so. 0 sets no bound.
+- **The start.** When its turn comes, the card's run makes the move
+  (`BumpMove`, `internal/upkeep/bumpcard.go`). It runs `list` and `apply`
+  for the one unit over main of that moment, copies what the move adds into
+  the store, commits the files on the card's branch and opens the pull
+  request. The store must hold the copy of each new line. When it lacks
+  one, factoryd runs the update again with that line refused, two runs at
+  most. When main holds the version already, the card ends done. When the
+  move cannot be made, it ends failed with why, and the next night tries
+  again.
+- **Green checks.** The card takes the merge path of every card: the policy
+  gate, the review, the audit, the approval and the merge at its turn in
+  the merge queue. No reproduction proves an update, so its approval is
+  asked. At full auto the project agent decides it.
+- **Red checks.** Red checks run once more at once, so a CI pod that its
+  node killed does not count. Red again, they are recorded (`bump_red`) and
+  go to a session on the same card, with the log's last lines. From there
+  the card is like any other: its sessions, its time and its money have the
+  usual limits. A push that changes a pin file is refused
+  (`RefusePinChange`). When every red check fails on main too, the move is
+  not the cause: the card ends failed with no session and drops nothing.
+- **No human.** No update card waits for a human. A stop goes through the
+  factory's own rungs, as for any card. When it would reach a human, the
+  factory closes the card with its pull request and its branch, and main
+  keeps the old version (`closeUpdate`, `internal/factoryd/ladder.go`):
+
+  | The stop | The version |
+  |---|---|
+  | The card's own, such as a session cap, an approval nobody gave or an agent's question | Dropped |
+  | From outside the card (`Outside` in the kind table): the provider refuses or does not answer, the pod does not start, the image does not come, the platform ends the sessions, a day, month or project cap, or no judgment budget | Tried again by the next run |
+
+  A project whose autonomy leaves merges to a human closes each update
+  card at its approval, so let the project agent decide there.
+- **The memory.** `BumpDrop` decides at the card's end. It writes the drop
+  (`bump_drops`: the unit, the version, the pull request and the failed
+  checks) when the card closed or a session worked on it. A failure before
+  any session drops nothing. A human who does not want a version closes its
+  card.
+- **The weekly report.** The finder's scheduled run on Monday tells the
+  inbox which units stay at their version: the dropped ones, each with its
+  checks and pull request, and the ones the list could not move, with why.
+  Any other run tells nothing.
+- **The cost.** A green card costs one run of the checks, a review and an
+  audit, about 0.15 EUR together, and the project agent's approval, about
+  0.07 EUR. A red one adds its sessions, up to the card's budget.
 Each build imports and exports (`mode=max`)
 its image's layer cache in the in-cluster build cache,
 `build-cache.forgejo.svc.cluster.local:5000/cache/<image>:main` (infra
@@ -516,20 +476,17 @@ database, and the scan carries the date.
   `list` command of `factory/update.yaml` alone, with no `apply`. When a
   listed unit names the finding's package in its `packages`, the scan
   starts a run of the project's routine of `pass: update` for those units
-  at once (trigger `scan`): the run moves the named units alone, and its
-  card and pull request say first what the scan found. The run follows the
-  update's loop as above, and `while_open: hold` holds it while the last
-  card of the routine is open. A project the console files from a
-  template gets such a routine, `update`, with no schedule: the scan
-  starts it, and the registrar starts it once, trigger `ready`, due at the
-  project's `ready_at`, after the first clean reconcile that finds the
+  at once (trigger `scan`). The finder gives the cards of these units
+  priority 2, and a card it files says first what the scan found. A
+  project the console files from a template gets such a routine, `update`,
+  each night at 01:00 with `budget_eur: 5`. The registrar starts it once
+  too, trigger `ready`, due at the project's `ready_at`, after the first clean reconcile that finds the
   project's `default` image pinned and the routine without a run
-  (`Routines.ProjectReady`). That run moves every unit, so the lock files
-  the seed copied from the template stand current before the first scan.
+  (`Routines.ProjectReady`), so the units the template left behind get
+  their cards at once.
   A second start before the run's row exists has the same workflow ID,
-  which Temporal refuses. The two starts share the hold: a run whose card,
-  or whose trial loop, is still open holds the other (`while_open: hold`,
-  `OpenRoutineRun`). The `ts-go` template's `factory/update.mjs` lists a
+  which Temporal refuses. Two runs at once go one after the other
+  (`updateMu`). The `ts-go` template's `factory/update.mjs` lists a
   unit for each npm package of the lock file that moves by its own name,
   its `packages` every package the move takes along, such as
   `@vitest/mocker`, which `vitest` pins, and a unit for each Go module

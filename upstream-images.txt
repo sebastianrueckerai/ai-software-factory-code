@@ -16,7 +16,7 @@
 # from their upstreams when it does not. An image's
 # copy is tagged twice: its tag and the digest's first 12 hex digits, which
 # never moves, and its upstream tag, which names the pinned digest for a
-# pull by tag through the mirror. The weekly bump's program
+# pull by tag through the mirror. The update's program
 # (cmd/upstream-bump) moves each line to the newest stable release of its
 # major unless the line names major, and a tag that is no version
 # (bookworm-slim, 22-bookworm-slim) to its digest now. A word after the
@@ -25,12 +25,12 @@
 # major lets it move to a newer major, and hold never moves it. A part that
 # holds state never names major: a rollback of its image does not roll back
 # its data, so its major is a human's decision. A newer major of a part that
-# is stateless is a trial like any other move: when its checks fail, an adapt
-# card changes the code. Then
+# is stateless is a move like any other: when its checks fail, a session on
+# its card changes the code. Then
 # group <name> puts the line in a group: the lines of this list and of
 # upstream-files.txt that name one group move together, to the newest
 # version that every member has, or not at all. A held line holds its
-# whole group, and the text names that group once. The bump looks a held
+# whole group, and the text names that group once. The update looks a held
 # line up too: its text names the line,
 # held at its version and the newest, when a newer one exists, and only
 # counts the others. A line

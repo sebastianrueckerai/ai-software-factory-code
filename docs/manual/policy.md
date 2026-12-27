@@ -1330,7 +1330,7 @@ of lane `human` waits for a human's merge. A run does this:
 5. The run checks that the store holds every reference the part moves to: an image or OCI
    chart by its digest, a chart archive and a file copy by their package paths, a file-derived
    image by its tag. A reference the store lacks ends the run with a line that names it and says
-   that the bump's copy did not run for it. Nothing is filed.
+   that the update's copy did not run for it. Nothing is filed.
 6. The run commits the changes on the bot's fork, opens the pull request with the
    versions and the `notes` link, and starts the Temporal workflow `FollowMove` (id
    `follow/<project>/<part>`). Its line names part, versions and pull request.
@@ -1388,8 +1388,8 @@ waits, and the card closes by itself once the lists carry another version of the
 card whose return did not hold, or whose judgment did not run, holds every run instead,
 since the cluster may still run that move.
 
-`hold` in the lists is a human's edit. A line with `hold` never moves, and the bump
-names its newer version in its pull request, so the follow routine and the bump leave it
+`hold` in the lists is a human's edit. A line with `hold` never moves, and the update
+names its newer version in its pull request, so the follow routine and the update leave it
 alone. A move that failed is never tried again by itself.
 
 ## Routines that run on demand
