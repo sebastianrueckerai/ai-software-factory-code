@@ -2241,7 +2241,7 @@ func init() {
 					"body":       map[string]any{"type": "string", "description": "file_card's text, left out with title to retry a kept one"},
 					"criterion":  map[string]any{"type": "string", "description": "answer_criteria's criterion"},
 					"verdict":    map[string]any{"type": "string", "enum": []string{"met", "not_met", "waive"}, "description": "answer_criteria's verdict"},
-					"holdouts":   map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "the extra promises drop_promise drops or return_test sends back, by number"}}},
+					"holdouts":   map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "extra promises by number: those drop_promise drops, those return_test sends back, or every one of the ask, which settle keeps"}}},
 			"decision": map[string]any{"type": "string", "enum": []string{plans.DecisionConfirm, factoryd.DecisionRevise, factoryd.DecisionKeep, factoryd.DecisionDrop},
 				"description": "confirm accepts the plan, revise asks for changes in text"},
 			"question":    map[string]any{"type": "integer", "description": "a plan question's number", "minimum": 1},

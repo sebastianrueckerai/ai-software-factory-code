@@ -658,6 +658,9 @@ func init() {
 			if f.Kind != casekinds.CaseMonitorFlag && f.Kind != casekinds.CasePlanHeld && argString(r.Args, "park") == "" {
 				return "settle ends a monitor flag's ask alone, a held plan's ask, or the ask a park settles, and this ask is none of them"
 			}
+			if f.Flag == "proof_cannot_pass" && len(f.Holdouts) > 0 {
+				return keepsRefusal(f, r)
+			}
 			return ""
 		}},
 		{Name: ActSalvage, Rungs: rungs(3), Applies: func(f CaseFacts, _ Resolution) string {
@@ -929,9 +932,9 @@ func CriteriaWordRefusal(k casekinds.CaseKind, autonomy string) string {
 	return human + "hand the case up (`hand_up`) with `" + ActAnswerCriteria + "` as the recommendation"
 }
 
-// DropHoldouts is the holdouts argument of drop_promise and return_test:
-// the numbers of the extra promises it takes; false for one that is no
-// list of numbers.
+// DropHoldouts is the holdouts argument of drop_promise, return_test and
+// settle: the numbers of the extra promises it takes; false for one that is
+// no list of numbers.
 func DropHoldouts(args map[string]any) ([]int, bool) {
 	var out []int
 	b, err := json.Marshal(args["holdouts"])
@@ -947,24 +950,13 @@ func HoldoutName(n int) string { return fmt.Sprintf("holdout %d", n) }
 // their tests back names them by number, those, and its refusal what the
 // ask's other answers do.
 func holdoutsRefusal(f CaseFacts, r Resolution, those string) string {
-	var on []string
-	for _, n := range f.Holdouts {
-		on = append(on, HoldoutName(n))
-	}
-	named, ok := DropHoldouts(r.Args)
-	i := slices.IndexFunc(named, func(n int) bool { return !slices.Contains(f.Holdouts, n) })
-	switch {
-	case !ok:
-		return fmt.Sprintf("this answer's `holdouts` is no list of integers: list in it the numbers of %s among %s, such as [%d] for %s",
-			those, textutil.AndList(on), f.Holdouts[0], on[0])
-	case i >= 0:
-		return fmt.Sprintf("this ask names no extra promise %s: list in `holdouts` the numbers of %s among %s", HoldoutName(named[i]), those, textutil.AndList(on))
-	case len(named) > 0:
-		return ""
+	named, why := askedHoldouts(f, r, those)
+	if why != "" || len(named) > 0 {
+		return why
 	}
 	others := []string{"`" + ActContinue + "` keeps them, and the card goes on with your note"}
 	if f.Kind == casekinds.CaseMonitorFlag {
-		others[0] = "`" + ActSettle + "` keeps them all and ends the ask"
+		others[0] = "`" + ActSettle + "` with all of them in `holdouts` keeps them and ends the ask"
 	}
 	replan, _ := ActionByName(ActReplan)
 	switch {
@@ -973,7 +965,59 @@ func holdoutsRefusal(f CaseFacts, r Resolution, those string) string {
 	case f.Planner:
 		others = append(others, "a replan is pending, so the plan is back at its planner already")
 	}
-	return fmt.Sprintf("this answer lists no extra promise in `holdouts`: list %s among %s; %s", those, textutil.AndList(on), strings.Join(others, "; "))
+	return fmt.Sprintf("this answer lists no extra promise in `holdouts`: list %s among %s; %s", those, holdoutNames(f.Holdouts), strings.Join(others, "; "))
+}
+
+// askedHoldouts are the extra promises r names by number, those, and why
+// they are no list of numbers of f's ask, "" when they are.
+func askedHoldouts(f CaseFacts, r Resolution, those string) (named []int, why string) {
+	named, ok := DropHoldouts(r.Args)
+	i := slices.IndexFunc(named, func(n int) bool { return !slices.Contains(f.Holdouts, n) })
+	switch {
+	case !ok:
+		return nil, fmt.Sprintf("this answer's `holdouts` is no list of integers: list in it the numbers of %s among %s, such as [%d] for %s",
+			those, holdoutNames(f.Holdouts), f.Holdouts[0], HoldoutName(f.Holdouts[0]))
+	case i >= 0:
+		return nil, fmt.Sprintf("this ask names no extra promise %s: list in `holdouts` the numbers of %s among %s", HoldoutName(named[i]), those, holdoutNames(f.Holdouts))
+	}
+	return named, ""
+}
+
+// holdoutNames are the extra promises ns by name, as one list.
+func holdoutNames(ns []int) string {
+	var names []string
+	for _, n := range ns {
+		names = append(names, HoldoutName(n))
+	}
+	return textutil.AndList(names)
+}
+
+// keepsRefusal is why settle r does not end the ask of f, whose tests it
+// keeps: its list must hold every extra promise of the ask, so an answer
+// that means to change one learns here which answer does.
+func keepsRefusal(f CaseFacts, r Resolution) string {
+	named, why := askedHoldouts(f, r, "the tests to keep")
+	if why != "" {
+		return why
+	}
+	out := slices.DeleteFunc(slices.Clone(f.Holdouts), func(n int) bool { return slices.Contains(named, n) })
+	if len(out) == 0 {
+		return ""
+	}
+	numbers := func(ns []int) string { return strings.ReplaceAll(fmt.Sprint(ns), " ", ", ") }
+	it, its, stay := "it", "its test", ""
+	if len(out) > 1 {
+		it, its = "them", "their tests"
+	}
+	if len(named) > 0 {
+		stay = ": the others stay"
+	}
+	why = fmt.Sprintf("`%s` keeps every test of this ask, and your list leaves out %s. To take %s off the plan, answer `%s` with `holdouts` %s%s. ",
+		ActSettle, holdoutNames(out), it, ActDropPromise, numbers(out), stay)
+	if !slices.ContainsFunc(out, func(n int) bool { return !slices.Contains(f.Returnable, n) }) {
+		why += fmt.Sprintf("To send %s back to the prover, answer `%s` with `holdouts` %s and a note. ", its, ActReturnTest, numbers(out))
+	}
+	return why + fmt.Sprintf("To keep %s, add %s to the list", it, it)
 }
 
 // argString is args' key as a string, "" for none.
@@ -1003,14 +1047,14 @@ var RequestEnds = []string{ActApproveMerge, ActDenyMerge}
 var mergeDecisions = append(slices.Clone(RequestEnds), ActGrantCriteria)
 
 // Probe is action a's smallest answer on facts f: its probe, the
-// clearing of the audit's first finding, and the drop of every extra
-// promise the ask names.
+// clearing of the audit's first finding, and every extra promise the ask
+// names for the actions that name them.
 func Probe(a Action, f CaseFacts) Resolution {
 	p := probes[a.Name]
 	if a.Name == ActConfirmAudit && len(f.AuditConfirmable) > 0 {
 		p.Args = map[string]any{"findings": f.AuditConfirmable[0]}
 	}
-	if a.Name == ActDropPromise || a.Name == ActReturnTest {
+	if (a.Name == ActDropPromise || a.Name == ActReturnTest || a.Name == ActSettle) && len(f.Holdouts) > 0 {
 		p.Args = map[string]any{"holdouts": f.Holdouts}
 	}
 	return p

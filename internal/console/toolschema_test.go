@@ -131,7 +131,7 @@ func TestTheDocumentToolsStandWhereTheProjectNamesADocumentRepository(t *testing
 }
 
 // The answer tool's action takes return_test beside drop_promise, and its
-// holdouts argument names the extra promises of both.
+// holdouts argument names the extra promises of both and of settle.
 func TestTheAnswerToolTakesTheSendBackOfATest(t *testing.T) {
 	i := slices.IndexFunc(tools, func(tool chatTool) bool { return tool.name == "answer" })
 	props := tools[i].def(false).Parameters.(map[string]any)["properties"].(map[string]any)
@@ -140,5 +140,5 @@ func TestTheAnswerToolTakesTheSendBackOfATest(t *testing.T) {
 	}
 	args := props["args"].(map[string]any)["properties"].(map[string]any)
 	equal(t, "holdouts", args["holdouts"], map[string]any{"type": "array", "items": map[string]any{"type": "integer"},
-		"description": "the extra promises drop_promise drops or return_test sends back, by number"})
+		"description": "extra promises by number: those drop_promise drops, those return_test sends back, or every one of the ask, which settle keeps"})
 }

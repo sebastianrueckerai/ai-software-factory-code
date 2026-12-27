@@ -92,6 +92,8 @@ var Vocabulary = []Answer{
 	{Action: ActRunCriteria, Label: "Run the tests now", Effect: "Runs the plan's tests on main and records each result."},
 	{Action: ActDeployNow, Label: "Deploy now", Effect: "Releases the held production deploy."},
 	{Action: ActSettle, Label: "It is fine, go on", Effect: "Ends this notice. Nothing else changes."},
+	{Action: ActSettle, Variant: VariantTests, Label: "It is fine, go on", Effect: "Keeps every test this notice names and ends the notice. No test changes.",
+		Fields: []Field{holdoutsField}},
 	{Action: ActSettle, Variant: VariantNoted, Label: "Noted", Effect: "Ends this notice. Nothing else changes."},
 	{Action: ActSettle, Variant: VariantOpen, Label: "Leave the issue open", Effect: "Ends this notice. The issue stays open."},
 	{Action: ActSalvage, Label: "Rescue the work into a new card", Effect: "Ends the card's run and starts a new card from its branch."},
