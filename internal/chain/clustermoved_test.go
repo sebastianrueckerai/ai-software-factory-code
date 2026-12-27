@@ -255,3 +255,122 @@ func TestAMoveRecordedAfterThePollStillRunsTheCheckAgain(t *testing.T) {
 		t.Fatalf("verdict %s, %v, reruns %q; want pending on one re-run", got, err, r.reruns())
 	}
 }
+
+// paused starts the pause of card t-pause of another repository, ago.
+func paused(t *testing.T, s *factoryd.PGStore, ago time.Duration) {
+	t.Helper()
+	file(t, s, kernel.Task{ID: "t-pause", Kind: "agent", Track: "direct", Status: "in-review", Source: kernel.SourcePart, Repository: "sf/infra", IssueNumber: 901})
+	if _, err := s.StartPause(t.Context(), "t-pause", "postgres", time.Now().Add(-ago)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// resumed ends the card of the pause, and with it the pause, ago.
+func resumed(t *testing.T, s *factoryd.PGStore, ago time.Duration) {
+	t.Helper()
+	if _, err := s.DB().ExecContext(t.Context(), `UPDATE tasks SET status = 'done', finished_at = $1 WHERE id = 't-pause'`, time.Now().Add(-ago)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// waited is a job at attempt that Forgejo cancelled an hour ago, after a day
+// with no runner.
+func waited(id, attempt int64) forgetest.Job {
+	return forgetest.Job{ID: id, Name: "check", Status: "cancelled", Attempt: attempt, Stopped: time.Now().Add(-time.Hour), Logs: map[string]string{}}
+}
+
+// A check that Forgejo cancelled because the pause of a part's move held it for
+// a day never ran: it runs again once the pause ended, whatever its attempt,
+// also when the pause waited for a human. A job that a runner took, one that
+// waited with no pause, and one whose run began after the pause are red.
+func TestACheckCancelledUnderAPauseRunsAgain(t *testing.T) {
+	const h = time.Hour
+	for name, tc := range map[string]struct {
+		job   forgetest.Job
+		pause func(t *testing.T, s *factoryd.PGStore)
+		again bool
+	}{
+		"its first attempt": {waited(11, 1), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 30*h); resumed(t, s, h/2) }, true},
+		"its re-run":        {waited(11, 2), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 30*h); resumed(t, s, h/2) }, true},
+		"a pause that waited for a human": {waited(11, 1), func(t *testing.T, s *factoryd.PGStore) {
+			paused(t, s, 60*h)
+			asked(t, s, "t-pause", 50*h)
+			resumed(t, s, h/2)
+		}, true},
+		"a pause that ended before the cancel": {waited(11, 1), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 30*h); resumed(t, s, 3*h) }, true},
+		"no pause":                             {waited(11, 1), func(*testing.T, *factoryd.PGStore) {}, false},
+		"a pause before the run":               {waited(11, 1), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 40*h); resumed(t, s, 26*h) }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newGateRig(t, true)
+			tc.pause(t, r.pg)
+			r.status("failure", check, jobPath)
+			run := r.run(7, tc.job)
+			r.fj.Edit(func() { run.Status, run.Created = "cancelled", time.Now().Add(-25*h) })
+			r.passes()
+			res := r.waitChecks()
+			if tc.again && (res.State != activityio.ChecksSuccess || r.reruns(11) != 1) {
+				t.Fatalf("result = %+v after %d re-runs, want success after one", res, r.reruns(11))
+			}
+			if !tc.again {
+				plainRed(t, r, res)
+			}
+		})
+	}
+}
+
+// While the pause still stands, the cancelled check is no verdict on the card
+// and gets no re-run. The card shows the pause, and its checks wait ends as held
+// once the pause ended. The check runs again then.
+func TestACheckCancelledUnderAStandingPauseWaitsForItsEnd(t *testing.T) {
+	r := newGateRig(t, true)
+	r.runner.Placer = &factoryd.Placer{Pauses: r.pg}
+	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE tasks SET status = 'in-review' WHERE id = $1`, r.task); err != nil {
+		t.Fatal(err)
+	}
+	paused(t, r.pg, 30*time.Hour)
+	r.status("failure", check, jobPath)
+	run := r.run(7, waited(11, 1))
+	r.fj.Edit(func() { run.Status, run.Created = "cancelled", time.Now().Add(-25*time.Hour) })
+	r.passes()
+	shown, early := make(chan string, 1), 0
+	go func() {
+		line := ""
+		for end := time.Now().Add(20 * time.Second); line == "" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			c, _, _ := r.pg.Task(context.Background(), r.task)
+			line = c.QueueReason
+		}
+		early = r.reruns(11)
+		_, _ = r.pg.DB().ExecContext(context.Background(), `UPDATE tasks SET status = 'done', finished_at = now() WHERE id = 't-pause'`)
+		shown <- line
+	}()
+	res := r.waitChecks()
+	if line := <-shown; line != "waits for the update of postgres, card #901: no session, check or merge starts until it ends" {
+		t.Errorf("the card says %q", line)
+	}
+	if res.State != activityio.ChecksHeld || early != 0 {
+		t.Fatalf("result = %+v, %d re-runs under the pause; want held and none", res, early)
+	}
+	if res = r.waitChecks(); res.State != activityio.ChecksSuccess || r.reruns(11) != 1 {
+		t.Fatalf("result = %+v after %d re-runs, want success after one", res, r.reruns(11))
+	}
+}
+
+// A project's main whose run was cancelled under the pause gets no repair card
+// and no alert, and its run goes on once the pause ended.
+func TestAMainRunCancelledUnderAPauseRunsAgainAfterIt(t *testing.T) {
+	r := newVerdictRig(t, demoProject())
+	paused(t, r.store, 30*time.Hour)
+	run := r.run(verdictDemo, r.push(verdictDemo), "cancelled", waited(0, 1))
+	r.forge.Edit(func() { run.Created = time.Now().Add(-25 * time.Hour) })
+	r.tick()
+	open, _ := r.alerts(alerts.AlertChainRed, verdictDemo)
+	if len(r.reruns()) != 0 || len(r.repairCards(verdictDemo)) != 0 || len(open) != 0 {
+		t.Fatalf("under the pause: reruns %q, repair cards %d, red alerts %d; want none", r.reruns(), len(r.repairCards(verdictDemo)), len(open))
+	}
+	resumed(t, r.store, 0)
+	r.tick()
+	if got := r.reruns(); !slices.Equal(got, []string{jobRerunPath(run.Jobs[0])}) || len(r.repairCards(verdictDemo)) != 0 {
+		t.Fatalf("after the pause: reruns %q, repair cards %d; want one re-run alone", got, len(r.repairCards(verdictDemo)))
+	}
+}

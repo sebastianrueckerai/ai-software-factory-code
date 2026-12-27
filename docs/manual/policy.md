@@ -1350,8 +1350,8 @@ Three terms:
   project `canary`, and the CI jobs of the project that owns the parts, since the move
   waits for the checks of its main. A card that waits says "waits for the update of
   forgejo, card #40: no session, check or merge starts until it ends". A card whose checks
-  the pause holds back loses no time of its checks' bound. Forgejo keeps a job that waits
-  for a runner for its own `ABANDONED_JOB_TIMEOUT`, 24 hours when it is not set.
+  the pause holds back loses no time of its checks' bound. Forgejo cancels a job that
+  waited for a runner for 24 hours. Such a job runs again once the pause ended.
 
 The finder files no card for two kinds of part, and its report names both: one whose
 `needs` is behind, and one whose move can change stored data while `restore: proven` is

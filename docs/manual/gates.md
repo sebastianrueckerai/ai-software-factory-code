@@ -748,7 +748,12 @@ a job once more that failed while the cluster moved: the job ran at a time
 between the merge of a part's move or of a roll and the end of its card, or
 while the pause of a part's move held. A card that opens a case, which may wait
 for a human, ends that time. A job that failed outside
-every such time is an ordinary red. A read that
+every such time is an ordinary red. A run whose red jobs were all cancelled
+before a runner took them, while a pause held them back, never ran: Forgejo
+cancels a job that waited for a day. It is no verdict. While the pause stands
+the check waits, and once it ended the jobs run again, whatever their attempt.
+Forgejo does not tell such a cancel from a human's, so a human's cancel of a
+held job is undone too. A read that
 fails on the way (a job log, a log that names no runner yet, a death
 record, the moves of the cluster) holds the red head, or the verdict, for the next read, up to 10
 minutes after the run's end; past them the run is judged on what was

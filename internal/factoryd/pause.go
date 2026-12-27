@@ -110,6 +110,15 @@ func (s *cardStore) ClusterMoved(ctx context.Context, from, to time.Time) (moved
 	return moved, err
 }
 
+// PauseHeld reports whether the pause of a part's move held back the CI jobs of
+// repository at some time from from to to. It holds until the move's card ends,
+// also while that card waits for a human.
+func (s *cardStore) PauseHeld(ctx context.Context, repository string, from, to time.Time) (held bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM factory_pause p JOIN tasks t ON t.id = p.card_id
+		WHERE t.repository <> $1 AND $1 <> $2 AND p.since <= $4 AND COALESCE(t.finished_at, 'infinity') >= $3)`, repository, canaryRepository, from, to).Scan(&held)
+	return held, err
+}
+
 // paused is why the pause of a part's move holds card id, "" for no pause or
 // no placer.
 func (r *Placer) paused(ctx context.Context, id string) (string, error) {

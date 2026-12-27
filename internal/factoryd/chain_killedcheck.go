@@ -177,6 +177,9 @@ type CIFacts interface {
 	// factory on its roll, or the work paused for one, at some time from from
 	// to to.
 	ClusterMoved(ctx context.Context, from, to time.Time) (bool, error)
+	// PauseHeld reports whether the pause of a part's move held back the CI
+	// jobs of repository at some time from from to to.
+	PauseHeld(ctx context.Context, repository string, from, to time.Time) (bool, error)
 }
 
 // PlatformReadWait is how long after a red run's end a read that fails holds
@@ -199,9 +202,29 @@ const PlatformReadWait = 10 * time.Minute
 // ended less than PlatformReadWait before now. So long the re-run also waits
 // for the dependencies that rollout probes, since it is the only one. A re-run
 // that Forgejo refuses (forge.ErrNoRerun) is an answer and holds nothing.
+//
+// A run whose red jobs were all cancelled before a runner took them, while the
+// pause of a part's move held them back (CIFacts.PauseHeld), never ran: Forgejo
+// cancels a job that waits a day. While the pause stands hold is true, and once
+// it ended they run again, whatever their attempt. A human's cancel of such a job
+// looks the same.
 func RerunPlatformRed(ctx context.Context, f *forge.Forgejo, facts CIFacts, rollout *RolloutChecks, token string, repo kernel.Repo, runID int64, jobs []forge.ActionJob, now time.Time) (again []forge.ActionJob, hold bool, err error) {
 	red := forge.RedJobs(jobs)
-	if facts == nil || len(red) == 0 || slices.ContainsFunc(red, func(j forge.ActionJob) bool { return j.Attempt > 1 }) {
+	if facts == nil || len(red) == 0 {
+		return nil, false, nil
+	}
+	if held, err := neverRan(ctx, f, facts, token, repo, runID, jobs, red); err != nil {
+		return nil, now.Sub(red[0].Stopped) < PlatformReadWait, err
+	} else if held {
+		if stands, err := facts.PauseHeld(ctx, repo.String(), now, now); err != nil || stands {
+			return nil, true, cmp.Or(err, errors.New("the pause of a part's move holds its jobs back, and they run again once it ends"))
+		}
+		if err := f.RerunRed(ctx, token, repo.Owner, repo.Name, runID, red); err != nil {
+			return nil, now.Sub(red[0].Stopped) < PlatformReadWait && !errors.Is(err, forge.ErrNoRerun), err
+		}
+		return red, false, nil
+	}
+	if slices.ContainsFunc(red, func(j forge.ActionJob) bool { return j.Attempt > 1 }) {
 		return nil, false, nil
 	}
 	ended := time.Time{}
@@ -237,6 +260,32 @@ func RerunPlatformRed(ctx context.Context, f *forge.Forgejo, facts CIFacts, roll
 		return nil, false, err
 	}
 	return red, false, nil
+}
+
+// neverRan reports whether run runID of jobs ended with its red jobs cancelled
+// that no runner took, while a pause held them back.
+func neverRan(ctx context.Context, f *forge.Forgejo, facts CIFacts, token string, repo kernel.Repo, runID int64, jobs, red []forge.ActionJob) (bool, error) {
+	ended := time.Time{}
+	for _, j := range red {
+		if j.Status != "cancelled" || j.Started.Unix() > 0 {
+			return false, nil
+		}
+		if j.Stopped.After(ended) {
+			ended = j.Stopped
+		}
+	}
+	if slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return !forge.DoneStatus(j.Status) }) {
+		return false, nil
+	}
+	run, err := f.ActionRunByID(ctx, token, repo.Owner, repo.Name, runID)
+	if err != nil {
+		return false, fmt.Errorf("run %d: %w", runID, err)
+	}
+	held, err := facts.PauseHeld(ctx, repo.String(), run.Created, ended)
+	if err != nil {
+		return false, fmt.Errorf("the pauses for the moves of the cluster's parts: %w", err)
+	}
+	return held, nil
 }
 
 // tookDown reports whether the platform took the run of jobs down, whose red

@@ -791,35 +791,40 @@ func RedJobs(jobs []ActionJob) []ActionJob {
 	return slices.DeleteFunc(slices.Clone(jobs), func(j ActionJob) bool { return j.Status != "failure" && j.Status != "cancelled" })
 }
 
-// RerunRedOnce re-runs red, the failed and cancelled jobs of run runID,
-// through RerunActionJob: false with no call when red is empty or holds a
-// re-run already (attempt 2 and up), the one re-run spent. A job's re-run
-// re-runs the jobs that need it, so a red job it queued is left to it.
-// The first refusal stops it, named by its job.
+// RerunRedOnce is RerunRed once: false with no call when red is empty or holds a
+// re-run already (attempt 2 and up), the one re-run spent.
 func (f *Forgejo) RerunRedOnce(ctx context.Context, token, owner, repo string, runID int64, red []ActionJob) (bool, error) {
 	if len(red) == 0 || slices.ContainsFunc(red, func(j ActionJob) bool { return j.Attempt > 1 }) {
 		return false, nil
 	}
+	err := f.RerunRed(ctx, token, owner, repo, runID, red)
+	return err == nil, err
+}
+
+// RerunRed re-runs red, the failed and cancelled jobs of run runID, through
+// RerunActionJob. A job's re-run re-runs the jobs that need it, so a red job it
+// queued is left to it. The first refusal stops it, named by its job.
+func (f *Forgejo) RerunRed(ctx context.Context, token, owner, repo string, runID int64, red []ActionJob) error {
 	queued := map[int64]bool{}
 	for i, j := range red {
 		if queued[j.ID] {
 			continue
 		}
 		if err := f.RerunActionJob(ctx, token, owner, repo, j.ID); err != nil {
-			return false, fmt.Errorf("re-run job %s: %w", j.Name, err)
+			return fmt.Errorf("re-run job %s: %w", j.Name, err)
 		}
 		if i == len(red)-1 {
 			break
 		}
 		jobs, err := f.ActionRunJobs(ctx, token, owner, repo, runID)
 		if err != nil {
-			return false, fmt.Errorf("the jobs of run %d after the re-run of job %s: %w", runID, j.Name, err)
+			return fmt.Errorf("the jobs of run %d after the re-run of job %s: %w", runID, j.Name, err)
 		}
 		for _, x := range jobs {
 			queued[x.ID] = queued[x.ID] || !DoneStatus(x.Status)
 		}
 	}
-	return true, nil
+	return nil
 }
 
 // ActionStep is one step of a job's latest attempt as Forgejo 17's
