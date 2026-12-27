@@ -147,10 +147,9 @@ CREATE INDEX IF NOT EXISTS ledger_card ON ledger (card) WHERE card <> '';
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                    WHERE table_name = 'ledger' AND column_name = 'hold_id' AND table_schema = current_schema()) THEN
-        ALTER TABLE ledger ADD COLUMN IF NOT EXISTS hold_id bigint;
+        ALTER TABLE ledger ADD COLUMN IF NOT EXISTS hold_id bigint UNIQUE;
     END IF;
 END $$;
-CREATE UNIQUE INDEX IF NOT EXISTS ledger_hold ON ledger (hold_id) WHERE hold_id IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS holds_task ON holds (task_id);
 
