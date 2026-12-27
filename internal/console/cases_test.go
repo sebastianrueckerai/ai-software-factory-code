@@ -62,3 +62,24 @@ func TestAHumansDropPressNamesTheAsksExtraPromises(t *testing.T) {
 		t.Fatalf("Act took %+v, want the drop of holdouts 15, 23 and 26 on case %d at rung 3", got, seated.ID)
 	}
 }
+
+// A human's one press of It is fine, go on on a proof_cannot_pass ask
+// names every extra promise the ask keeps, unseen, as the settle needs it.
+func TestAHumansSettlePressNamesTheTestsItKeeps(t *testing.T) {
+	r := newRig(t)
+	ck, _ := r.loggedIn(t)
+	r.set(t, "the plan's cards cannot make 2 of its tests pass", kernel.Task{ID: "t-plan", Kind: "agent", Status: "done", Repository: "sf/code", IssueNumber: 1, Objective: "Plan"})
+	r.seat(t, cases.Case{TaskID: "t-plan", Kind: casekinds.CaseMonitorFlag, StateKey: "proof_cannot_pass|holdout-15 holdout-23",
+		Facts: map[string]any{"flag": "proof_cannot_pass", "holdouts": []int{15, 23}}}, true)
+	settle := answerForm(t, drawer(t, r, ck, "t-plan", "overview"), cases.ActSettle+"/"+cases.VariantTests)
+	if settle.Label != "It is fine, go on" {
+		t.Fatalf("the settle's form is %+v, want It is fine, go on", settle)
+	}
+	if rec := r.do(htmxPost(settle.Action, settle.Values), ck); !pressRefreshes(rec) {
+		t.Fatalf("the settle by htmx = %d: %s", rec.Code, rec.Body)
+	}
+	got, _ := actedOnce(t, r)
+	if named, _ := cases.DropHoldouts(got.Res.Args); got.Rung != 3 || got.Res.Action != cases.ActSettle || !slices.Equal(named, []int{15, 23}) {
+		t.Fatalf("Act took %+v, want the settle with holdouts 15 and 23 at rung 3", got)
+	}
+}

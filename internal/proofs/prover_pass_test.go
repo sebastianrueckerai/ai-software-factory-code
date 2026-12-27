@@ -2,6 +2,7 @@ package proofs_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -392,5 +393,199 @@ func TestAnEndedProverWithNoMoneyRunsAgainAndAsks(t *testing.T) {
 	r.runner.CriteriaPass(ctx)
 	if tk, _, _ := r.pg.Task(ctx, r.prover()); tk.Status != "waiting-human" {
 		t.Fatalf("prover = %s after the next pass, want it waiting on its case", tk.Status)
+	}
+}
+
+// labelledRig is a plan at revision 2 whose judgment of revision 1 found
+// the stored tests of ids unable to pass, with its prover's run for
+// revision 1 done.
+func labelledRig(t *testing.T, ids ...string) *rig {
+	t.Helper()
+	r, _ := newProverRig(t)
+	ctx := context.Background()
+	r.watch()
+	var rows []gateresults.PlanProof
+	var judged []string
+	for i, id := range ids {
+		rows = append(rows, promise(i+1, id, true))
+		judged = append(judged, fmt.Sprintf(`{"proof":"holdout-%d","judgment":"cannot_pass","blocker":"outside_the_plan","reason":"No card changes it.","recommendation":"Add a card."}`, i+1))
+	}
+	r.seedPlan(stagePlan(), "done", rows...)
+	r.cardOf("c-integ-"+r.task, "integ", "queued")
+	r.proverTask()
+	if err := r.pg.TransitionTask(ctx, r.prover(), []string{"running"}, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.SetTaskPlanRevision(ctx, r.prover(), 1); err != nil {
+		t.Fatal(err)
+	}
+	r.gateway.answer(`{"proofs":[` + strings.Join(judged, ",") + `]}`)
+	r.pass()
+	if n := len(r.judgedEvents(t)); n != 1 {
+		t.Fatalf("proofs_judged = %d, want revision 1's", n)
+	}
+	if _, err := r.pg.AddPlanRevision(ctx, r.plan(), mustMarshal(stagePlan()), "sha2"); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// A replan that owes no new test runs the tests labelled cannot_pass in
+// revision 1 again before their labels count in revision 2: the pass
+// judges nothing and opens the prover, whose run starts no session. Of the
+// two tests holdout-1 now passes, so it climbs no more, and holdout-2 still
+// fails, so it is judged on its new output and climbs alone. One run
+// settles the revision.
+func TestAReplanRunsTheOldLabelsAgainWithNoFiling(t *testing.T) {
+	r := labelledRig(t, "add_node", "parse")
+	ctx := context.Background()
+	if got := r.flagCases(t, "proof_cannot_pass"); len(got) != 1 || got[0].StateKey != "proof_cannot_pass|holdout-1 holdout-2" {
+		t.Fatalf("cases of revision 1 = %+v, want one for both", got)
+	}
+	r.pass()
+	prover, _, err := r.pg.Task(ctx, r.prover())
+	if err != nil || prover.Status != "queued" || prover.PlanRevision != 2 || prover.SHA != r.mainHead() {
+		t.Fatalf("the prover = %s for revision %d at %s, %v; want it queued for revision 2 at main's head", prover.Status, prover.PlanRevision, prover.SHA, err)
+	}
+	if n, asked := len(r.judgedEvents(t)), len(r.gateway.asked()); n != 1 || asked != 1 {
+		t.Fatalf("before the run: %d proofs_judged and %d model calls, want revision 1's alone", n, asked)
+	}
+	if err := r.pg.TransitionTask(ctx, r.prover(), []string{"queued"}, "running"); err != nil {
+		t.Fatal(err)
+	}
+	val, err := r.activity(ctx, stepnames.ActivityRunReport, r.prover(), "factory/small")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report activityio.ReportResult
+	if err := val.Get(&report); err != nil || !report.Filed || len(r.cluster.created()) != 0 {
+		t.Fatalf("the report = %+v, %v with pods %v; want Filed and no session", report, err, r.cluster.created())
+	}
+	r.cluster.script(runs(proofLines(passedRun(t, "holdout-1", "TestAdd_node"), failedRun(t, "holdout-2", "TestParse", "want 3 nodes, got 2"))))
+	r.gateway.answer(`{"proofs":[{"proof":"holdout-1","judgment":"can_pass","asserts":"claim","reason":"The route takes the node."},` +
+		`{"proof":"holdout-2","judgment":"cannot_pass","blocker":"contradicts_the_plan","reason":"The parser drops the last node.","recommendation":"Keep the last node."}]}`)
+	if got := r.runFiled(); got != (activityio.FiledRun{}) {
+		t.Fatalf("the run at main = %+v, want it done", got)
+	}
+	if asked := r.gateway.asked(); len(asked) != 2 || !strings.Contains(asked[1], "want 3 nodes, got 2") {
+		t.Fatalf("model calls = %q, want a second on the new output", asked)
+	}
+	want := []string{"add_node stored 0 can_pass ", "parse stored 0 cannot_pass contradicts_the_plan"}
+	if got := r.rowStates(t); !slices.Equal(got, want) {
+		t.Fatalf("rows = %q, want %q", got, want)
+	}
+	judged := r.judgedEvents(t)
+	if len(judged) != 2 || detailJSON(judged[1]) != `{"climbs":["holdout-2"],"judged":[{"blocker":"","judgment":"can_pass","proof":"holdout-1"},`+
+		`{"blocker":"contradicts_the_plan","judgment":"cannot_pass","proof":"holdout-2"}],"revision":2}` {
+		t.Fatalf("proofs_judged = %+v, want a second that climbs holdout-2 alone", judged)
+	}
+	asks := r.flagCases(t, "proof_cannot_pass")
+	i := slices.IndexFunc(asks, func(c cases.Case) bool { return c.StateKey == "proof_cannot_pass|holdout-2" })
+	if len(asks) != 2 || i < 0 || !strings.Contains(asks[i].Facts["judgment"].(string), "want 3 nodes, got 2") {
+		t.Fatalf("cases = %+v, want a second for holdout-2 with its new output", asks)
+	}
+	if err := r.pg.TransitionTask(ctx, r.prover(), []string{"running"}, "done"); err != nil {
+		t.Fatal(err)
+	}
+	r.pass()
+	if got, _, _ := r.pg.Task(ctx, r.prover()); got.Status != "done" || len(r.judgedEvents(t)) != 2 {
+		t.Fatalf("after the run: the prover %s, %d proofs_judged; want it done and two", got.Status, len(r.judgedEvents(t)))
+	}
+}
+
+// A filing of revision 2 runs beside the test labelled in revision 1 in
+// one pod, and one call judges both: the old test passes now, so nothing
+// climbs and no flag rises.
+func TestAFilingRunsTheOldLabelsInItsPod(t *testing.T) {
+	r := labelledRig(t, "add_node")
+	ctx := context.Background()
+	if _, err := r.pg.PutPlanProofs(ctx, r.plan(), 2, []gateresults.PlanProof{promise(2, "parse", false)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.TransitionTask(ctx, r.prover(), []string{"done"}, "running"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.SetTaskPlanRevision(ctx, r.prover(), 2); err != nil {
+		t.Fatal(err)
+	}
+	r.file([]factoryd.FiledProof{filingEntry("parse", "TestParse")})
+	r.cluster.script(runs(proofLines(failedRun(t, "holdout-2", "TestParse", "want 3 nodes"), passedRun(t, "holdout-1", "TestAdd_node"))))
+	r.gateway.answer(`{"proofs":[{"proof":"holdout-1","judgment":"can_pass","asserts":"claim","reason":"The route takes the node."},` +
+		`{"proof":"holdout-2","judgment":"can_pass","reason":"The parse card reads three nodes."}]}`)
+	if got := r.runFiled(); got != (activityio.FiledRun{}) {
+		t.Fatalf("the run at main = %+v, want it done", got)
+	}
+	if pods, asked := r.cluster.created(), r.gateway.asked(); len(pods) != 1 || len(asked) != 2 {
+		t.Fatalf("pods %v and %d model calls, want one pod and one call for revision 2", pods, len(asked))
+	}
+	judged := r.judgedEvents(t)
+	if len(judged) != 2 || detailJSON(judged[1]) != `{"climbs":[],"judged":[{"blocker":"","judgment":"can_pass","proof":"holdout-1"},{"blocker":"","judgment":"can_pass","proof":"holdout-2"}],"revision":2}` {
+		t.Fatalf("proofs_judged = %+v, want a second that climbs nothing", judged)
+	}
+	if got := r.flagCases(t, "proof_cannot_pass"); len(got) != 0 {
+		t.Fatalf("cases = %+v, want none", got)
+	}
+}
+
+// A prover that started for revision 1 and files in revision 2 runs its
+// own test alone, as its commit may be older than the replan: the old
+// label neither runs nor climbs there, and the pass opens the prover again
+// for it. A row a gate opened meanwhile takes no new run.
+func TestAProverOfAnEarlierRevisionLeavesTheOldLabels(t *testing.T) {
+	r := labelledRig(t, "add_node")
+	ctx := context.Background()
+	if _, err := r.pg.PutPlanProofs(ctx, r.plan(), 2, []gateresults.PlanProof{promise(2, "parse", false)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.TransitionTask(ctx, r.prover(), []string{"done"}, "running"); err != nil {
+		t.Fatal(err)
+	}
+	r.file([]factoryd.FiledProof{filingEntry("parse", "TestParse")})
+	r.cluster.script(runs(proofLines(failedRun(t, "holdout-2", "TestParse", "want 3 nodes"))))
+	r.gateway.answer(`{"proofs":[{"proof":"holdout-2","judgment":"can_pass","reason":"The parse card reads three nodes."}]}`)
+	if got := r.runFiled(); got != (activityio.FiledRun{}) {
+		t.Fatalf("the run at main = %+v, want it done", got)
+	}
+	judged := r.judgedEvents(t)
+	if len(judged) != 2 || detailJSON(judged[1]) != `{"climbs":[],"judged":[{"blocker":"","judgment":"can_pass","proof":"holdout-2"}],"revision":2}` {
+		t.Fatalf("proofs_judged = %+v, want a second for holdout-2 alone", judged)
+	}
+	if err := r.pg.TransitionTask(ctx, r.prover(), []string{"running"}, "done"); err != nil {
+		t.Fatal(err)
+	}
+	r.pass()
+	if got, _, err := r.pg.Task(ctx, r.prover()); err != nil || got.Status != "queued" || got.PlanRevision != 2 {
+		t.Fatalf("the prover = %s for revision %d, %v; want it queued for revision 2", got.Status, got.PlanRevision, err)
+	}
+	if _, err := r.pg.OpenPlanProof(ctx, r.plan(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.RerunPlanProofs(ctx, r.plan(), []gateresults.PlanProof{{Idx: 1, Result: gateresults.ProofPassed}}); err != nil {
+		t.Fatal(err)
+	}
+	if pp := r.filedRows()["add_node"]; pp.State != gateresults.ProofOpened || pp.Result != "" || pp.Judgment != gateresults.JudgmentCannotPass {
+		t.Fatalf("the opened row = %s %q %s, want it as it was", pp.State, pp.Result, pp.Judgment)
+	}
+}
+
+// The run of a filing stores its tests before it judges them, and the
+// pass leaves them to it while the prover runs, so one filing costs one
+// call. Once the prover ended without that judgment, the pass makes it.
+func TestThePassLeavesTheJudgmentToARunningProver(t *testing.T) {
+	r, _ := newProverRig(t)
+	r.seedPlan(stagePlan(), "done", promise(1, "add_node", true))
+	r.cardOf("c-integ-"+r.task, "integ", "queued")
+	r.proverTask()
+	r.gateway.answer(`{"proofs":[{"proof":"holdout-1","judgment":"can_pass","reason":"The route takes the node."}]}`)
+	r.pass()
+	if n := len(r.gateway.asked()); n != 0 {
+		t.Fatalf("%d model calls while the prover runs, want none", n)
+	}
+	if err := r.pg.TransitionTask(context.Background(), r.prover(), []string{"running"}, "done"); err != nil {
+		t.Fatal(err)
+	}
+	r.pass()
+	if n := len(r.gateway.asked()); n != 1 || len(r.judgedEvents(t)) != 1 {
+		t.Fatalf("%d model calls once it ended, want one", n)
 	}
 }

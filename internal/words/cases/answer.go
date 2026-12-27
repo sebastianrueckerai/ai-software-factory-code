@@ -58,4 +58,5 @@ const (
 	VariantAgain    = "again"
 	VariantKept     = "kept"
 	VariantStarted  = "started"
+	VariantTests    = "tests"
 )
