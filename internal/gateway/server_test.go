@@ -1726,6 +1726,24 @@ func TestAModelCallWaitsOutASwitchoverOfTheDatabase(t *testing.T) {
 	}
 }
 
+// A call's hold takes all of a card's 0.05 EUR, and the answer to its commit
+// is lost. The next try finds the headroom free again: the call runs and
+// books its 0.01 EUR.
+func TestALostCommitCostsNoHeadroom(t *testing.T) {
+	stub := newStubUpstream(t)
+	stub.setResp(stubResp{status: http.StatusOK, body: `{"choices":[]}`, headers: map[string]string{"x-litellm-response-cost": "0.01"}})
+	mem := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 0.05, Status: "running"})
+	store := &awayStore{memStore: mem, left: map[string]int{"hold": 1, "release": 1}}
+	s := gateway.NewServer(gateway.ServerOptions{Auth: fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}}, Store: store, Minter: &fakeMinter{},
+		LiteLLMURL: stub.URL, Prices: testPrices, UnreachedWait: 10 * time.Second, UnreachedEvery: time.Millisecond})
+	if rr := doChat(t, s.Routes("test"), chatBody("small")); rr.Code != http.StatusOK {
+		t.Fatalf("answered %d %s, want the model's answer", rr.Code, rr.Body)
+	}
+	if task, _, _ := mem.Task(context.Background(), "42"); !near6(task.SpentEUR, 0.01) || mem.openHolds() != 0 {
+		t.Fatalf("spent %v, %d holds open; want 0.01, none", task.SpentEUR, mem.openHolds())
+	}
+}
+
 // An option the price book leaves out of its rates is refused before LiteLLM sees it: it
 // would bill what the hold never priced.
 func TestUnbilledOptionsAreRefused(t *testing.T) {

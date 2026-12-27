@@ -868,18 +868,28 @@ func (s *Server) taskNow(ctx context.Context, waits retry.Waits, id string) (t T
 }
 
 // takeHold is the store's TakeHold within waits. A try whose commit got no
-// answer may have left its hold, which goes at 0 EUR.
+// answer may have left its hold, which goes at 0 EUR before the next try
+// counts the headroom.
 func (s *Server) takeHold(ctx context.Context, waits retry.Waits, req policy.HoldRequest) (h policy.Hold, err error) {
-	var unsure []policy.Hold
+	var unsure policy.Hold
 	err = reach(ctx, waits, func() error {
+		if unsure.ID != 0 {
+			if _, err := s.opts.Store.ReleaseHold(ctx, unsure, zeroCost, policy.Usage{}); err != nil {
+				return err
+			}
+			unsure = policy.Hold{}
+		}
 		h, err = s.opts.Store.TakeHold(ctx, req, s.now())
 		if err != nil && h.ID != 0 {
-			unsure = append(unsure, h)
+			unsure = h
+			// no call ran: a tool's release books a row even at 0 EUR, which
+			// counts as a request
+			unsure.Kind = policy.KindModel
 		}
 		return err
 	})
-	for _, h := range unsure {
-		s.release(h, zeroCost, policy.Usage{}, func(policy.Booking, error, bool) {})
+	if unsure.ID != 0 {
+		s.release(unsure, zeroCost, policy.Usage{}, func(policy.Booking, error, bool) {})
 	}
 	return h, err
 }

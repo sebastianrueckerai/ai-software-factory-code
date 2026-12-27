@@ -1067,7 +1067,7 @@ func (s *Server) runHeld(ctx context.Context, c *toolCaller, tool string, toolCa
 		// callers with no session (the checkin) keep the full headroom
 		req.ReserveEUR = c.pv.Document.Limits.GateReserve()
 	}
-	hold, err := s.opts.Store.TakeHold(ctx, req, s.now())
+	hold, err := s.takeHold(ctx, s.unreached(ctx), req)
 	var refusal *policy.Refusal
 	if errors.As(err, &refusal) {
 		return "", &toolRefusal{refusal.Decision, refusal.Reason}
@@ -1087,22 +1087,26 @@ func (s *Server) runHeld(ctx context.Context, c *toolCaller, tool string, toolCa
 	if cost == nil {
 		note = fmt.Sprintf("; cost not reported, booked the hold %s EUR", textutil.EUR(hold.EUR))
 	}
+	if callErr != nil {
+		decision, note = "error_tool", callErr.Error()+note
+	}
 	// the provider billed whether or not the agent is still listening; a
 	// cost past the hold (the arguments were bounded to it) is booked in
 	// full, so the caps refuse the next call from the true headroom
-	b, err := s.opts.Store.ReleaseHold(context.Background(), hold, cost, policy.Usage{})
-	if err != nil {
-		note += fmt.Sprintf("; hold %d not released: %v", hold.ID, err)
-		log.Printf("task %s: tool %s: hold %d not released: %v", c.task.ID, tool, hold.ID, err) // #nosec G706 -- the task id is the stored row's, found by the verified caller; tool is one of the policy constants
-		b.Spent = c.task.SpentEUR
-	}
-	up.booked(b.Booked, b.OverHold)
-	spend := b.Spent
+	s.release(hold, cost, policy.Usage{}, func(b policy.Booking, err error, waited bool) {
+		if err != nil {
+			note += fmt.Sprintf("; hold %d not released: %v", hold.ID, err)
+			log.Printf("task %s: tool %s: hold %d not released: %v", c.task.ID, tool, hold.ID, err) // #nosec G706 -- the task id is the stored row's, found by the verified caller; tool is one of the policy constants
+			b.Spent = c.task.SpentEUR
+		}
+		if !waited {
+			up.booked(b.Booked, b.OverHold)
+		}
+		s.auditBooked(c, tool, decision, strings.TrimPrefix(note, "; "), &b.Spent, &hold.EUR, b.OverHold)
+	})
 	if callErr != nil {
-		s.auditBooked(c, tool, "error_tool", callErr.Error()+note, &spend, &hold.EUR, b.OverHold)
 		return "", fmt.Errorf("%s failed: %w", tool, callErr)
 	}
-	s.auditBooked(c, tool, decision, strings.TrimPrefix(note, "; "), &spend, &hold.EUR, b.OverHold)
 	return text, nil
 }
 
@@ -1123,7 +1127,8 @@ const maxDoorBody = maxURL + 1024
 // door at /mcp admits sandbox JWTs only; no sandbox opens this one.
 func (s *Server) handleChatTool(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	pv, polErr := s.currentPolicy(ctx)
+	waits := s.unreached(ctx)
+	pv, polErr := s.policyNow(ctx, waits)
 	var pid *int64
 	if pv != nil {
 		pid = &pv.ID
@@ -1143,7 +1148,7 @@ func (s *Server) handleChatTool(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, pid, taskID, auditFactoryd, "error_policy", polErr.Error(), "", http.StatusServiceUnavailable, "server_error")
 		return
 	}
-	task, ok, err := s.opts.Store.Task(ctx, taskID)
+	task, ok, err := s.taskNow(ctx, waits, taskID)
 	switch {
 	case err != nil:
 		s.refuse(w, pid, taskID, auditFactoryd, "error_store", err.Error(), "", http.StatusInternalServerError, "server_error")
