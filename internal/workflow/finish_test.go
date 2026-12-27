@@ -1,6 +1,7 @@
 package workflow_test
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -68,8 +69,9 @@ func cardStatus(t *testing.T, g *workflowWorld) string {
 // read hold no merge: the end of the merged card files one direct card
 // that lists each once, and a second Finish files no other. A first
 // round's follow-ups file nothing, and neither does a card that did not
-// merge. A project with no direct track takes no card, and the merged card
-// ends all the same.
+// merge. A project with no direct track takes no card, and a card of late
+// findings files no second one. An issue that a cut filing left is taken on,
+// and the merged card ends though Forgejo refuses the issue.
 func TestAMergedCardFilesItsLateFindings(t *testing.T) {
 	const late1, late2 = "internal/a.go: a bare id is swallowed", "internal/b.go: the error names no line"
 	first := `{"step":"model_review","round":1,"follow_ups":["internal/a.go: rename x"]}` + "\n"
@@ -84,6 +86,9 @@ func TestAMergedCardFilesItsLateFindings(t *testing.T) {
 		{"a first round alone", first, "done", "maintenance", true, nil},
 		{"not merged", rounds, "closed", "maintenance", false, nil},
 		{"a project with no direct track", rounds, "done", "", true, nil},
+		{"a card of late findings itself", `{"step":"late_findings","of":"t0"}` + "\n" + rounds, "done", "maintenance", true, nil},
+		{"an issue a cut filing left", rounds, "done", "maintenance", true, []string{late1, late2}},
+		{"an issue Forgejo refuses", rounds, "done", "maintenance", true, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := &workflowWorld{world: newWorld(t, func(tr *policy.Tree) {
@@ -105,8 +110,22 @@ func TestAMergedCardFilesItsLateFindings(t *testing.T) {
 			if err := g.objects.Put(t.Context(), "sessions/"+cardID+"/timeline.jsonl", []byte(tc.timeline)); err != nil {
 				t.Fatal(err)
 			}
+			left := int64(0)
+			switch tc.name {
+			case "an issue a cut filing left":
+				left = g.fj.AddIssue("sf/app", g.fj.BotUser, "Fix the faults that a later review of #2 found", "## Findings\n\n- "+late1+"\n- "+late2+"\n\n<!-- factoryd late findings of "+cardID+" -->").Number
+			case "an issue Forgejo refuses":
+				g.fj.Fail("POST /api/v1/repos/sf/app/issues", http.StatusForbidden, `{"message":"no right to file"}`)
+			}
 			g.runAct(stepnames.ActivityFinish, cardID, tc.final, "the end")
 			g.runAct(stepnames.ActivityFinish, cardID, tc.final, "the end")
+			end := tc.final
+			if tc.merged {
+				end = "merged" // it waits for its chain
+			}
+			if got := cardStatus(t, g); got != end {
+				t.Fatalf("the card ends %s, want %s", got, end)
+			}
 			var filed []kernel.Task
 			rows, err := g.pg.DB().QueryContext(t.Context(), `SELECT id FROM tasks WHERE source = $1`, kernel.SourceRework)
 			if err != nil {
@@ -135,6 +154,12 @@ func TestAMergedCardFilesItsLateFindings(t *testing.T) {
 			}
 			if !slices.Equal(g.starts.started, []string{filed[0].ID}) {
 				t.Errorf("started %v, want the filed card alone", g.starts.started)
+			}
+			if left != 0 && filed[0].IssueNumber != left {
+				t.Errorf("the card is on #%d, want #%d, which the cut filing left", filed[0].IssueNumber, left)
+			}
+			if tl, err := g.objects.Get(t.Context(), "sessions/"+filed[0].ID+"/timeline.jsonl"); err != nil || !strings.Contains(string(tl), `"step":"late_findings"`) {
+				t.Errorf("the filed card's timeline %s, %v; want it named a card of late findings", tl, err)
 			}
 			issue := g.fj.Issue("sf/app", filed[0].IssueNumber)
 			if want := "Fix the faults that a later review of #2 found"; issue.Title != want {

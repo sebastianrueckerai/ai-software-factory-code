@@ -482,6 +482,7 @@ func (r *gates) fixSince(ctx context.Context, repo kernel.Repo, pr forge.PullReq
 		return nil
 	}
 	if len(fix.Diff) > limit {
+		log.Printf("the change of pull request %d since its review at %s: %d KiB, over the %d KiB of a part, so the review judges the whole diff", pr.Number, fix.Since, kib(len(fix.Diff)), kib(limit))
 		return nil
 	}
 	return fix

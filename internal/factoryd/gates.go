@@ -1367,7 +1367,7 @@ const reviewFixNote = `fix is the diff from the head that your last review judge
 
 // reviewFixPart ends the note on a later part's call: fix is the whole
 // change, so a line of one part may break the code of another.
-const reviewFixPart = ` fix holds the change of every part. Raise only the faults that it makes in the code of your part.`
+const reviewFixPart = ` fix holds the change of the whole pull request. Raise a fault only when it shows in the code of your part. Other calls read the other parts.`
 
 // reviewCore is the review prompt's text that holds for every call on the
 // first part; reviewNotes add what only some inputs need.
@@ -1967,7 +1967,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	}
 	notRun := func(why string) (gateresults.Review, error) {
 		rv := gateresults.Review{Note: reviewNotStarted + why, GateCriteria: gate}
-		r.comment(ctx, t, repo, pr.Number, reviewComment(model, commit, rv, ""))
+		r.comment(ctx, t, repo, pr.Number, reviewComment(model, commit, rv, "", false))
 		r.record(ctx, t.ID, "model_review", reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "note": rv.Note, "round": round}))
 		if err := r.reviewFact(ctx, t, metrics.ReviewAttemptFact{PR: pr.Number, Commit: commit, Round: round, Model: model, Note: rv.Note}); err != nil {
 			return gateresults.Review{}, err
@@ -2138,7 +2138,13 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		rv.Findings = append(rv.Findings, findings...)
 		rv.Verdict = "concerns"
 	}
-	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr.Number, r.untrusted(t, reviewComment(by, commit, rv, read))); err != nil {
+	files := false
+	if rv.Since != "" && len(rv.FollowUps) > 0 {
+		if _, files, err = lateFindingsProject(ctx, r.store, t, tl); err != nil {
+			return gateresults.Review{}, err
+		}
+	}
+	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr.Number, r.untrusted(t, reviewComment(by, commit, rv, read, files))); err != nil {
 		log.Printf("task %s: comment the model review: %v", t.ID, err)
 	}
 	detail := reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "model": by,
@@ -2192,8 +2198,9 @@ func (r *gates) reviewFact(ctx context.Context, t kernel.Task, fact metrics.Revi
 }
 
 // reviewComment renders rv for the pull request; read says how much of
-// the diff the model read.
-func reviewComment(model, commit string, rv gateresults.Review, read string) string {
+// the diff the model read, and files that the merge files its follow-ups
+// as a card (fileLateFindings).
+func reviewComment(model, commit string, rv gateresults.Review, read string, files bool) string {
 	head := fmt.Sprintf("The model review (%s) of %s is evidence for the human who approves the merge, and one of the conditions of the merge rule auto.\n\n",
 		cmp.Or(model, "no review model named by the policy"), commit)
 	if rv.Verdict == "" {
@@ -2207,12 +2214,12 @@ func reviewComment(model, commit string, rv gateresults.Review, read string) str
 	for _, f := range rv.Findings {
 		fmt.Fprintf(&b, "\n- %s", f)
 	}
-	followUp := "Follow-up, which does not hold the merge"
-	if rv.Since != "" {
-		followUp += ". The factory files it as a card after the merge"
+	followUp := "Follow-up. It does not hold the merge."
+	if files {
+		followUp += " After the merge, the factory files all follow-ups as one card."
 	}
 	for _, f := range rv.FollowUps {
-		fmt.Fprintf(&b, "\n- %s: %s", followUp, f)
+		fmt.Fprintf(&b, "\n- %s\n\n  %s", followUp, f)
 	}
 	for _, d := range rv.Dropped {
 		line, output, fence := strings.Cut(d.Evidence, "\n")

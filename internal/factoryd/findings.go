@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"reflect"
 	"slices"
@@ -376,9 +375,36 @@ func lateFindingsID(id string) string {
 	return "t-" + hex.EncodeToString(sum[:6])
 }
 
+// lateFindingsMarker marks the issue of that card, so a filing that stopped
+// between the issue and its row finds it again.
+func lateFindingsMarker(id string) string {
+	return fmt.Sprintf("<!-- factoryd late findings of %s -->", id)
+}
+
+// stepLateFindings opens the timeline of a card of late findings and names
+// the merged card they are of.
+const stepLateFindings = "late_findings"
+
+// lateFindingsProject is the project that takes a card of card t's late
+// findings, timeline t's; false for a project with no direct track, and for
+// a t that is such a card itself, so one follows a merge and no second.
+func lateFindingsProject(ctx context.Context, store interface {
+	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
+}, t kernel.Task, timeline []byte) (kernel.Project, bool, error) {
+	if len(alerts.LastStep(timeline, stepLateFindings)) > 0 {
+		return kernel.Project{}, false, nil
+	}
+	p, ok, err := store.ProjectByRepository(ctx, t.Repository)
+	if err != nil {
+		return kernel.Project{}, false, err
+	}
+	_, tracked := plans.TrackClass(p, policy.TrackDirect)
+	return p, ok && tracked, nil
+}
+
 // fileLateFindings files one direct card in merged card t's project that
-// lists its late findings (lateFindings), none for none; a retry files
-// none twice.
+// lists its late findings (lateFindings), none for none and where the
+// project takes none (lateFindingsProject); a retry files none twice.
 func (r *flow) fileLateFindings(ctx context.Context, t kernel.Task) error {
 	tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
 	if err != nil {
@@ -388,22 +414,44 @@ func (r *flow) fileLateFindings(ctx context.Context, t kernel.Task) error {
 	if len(found) == 0 {
 		return nil
 	}
+	p, takes, err := lateFindingsProject(ctx, r.store, t, tl)
+	if err != nil || !takes {
+		return err
+	}
 	id := lateFindingsID(t.ID)
 	if _, ok, err := r.store.Task(ctx, id); err != nil || ok {
 		return err
 	}
-	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
+	b := lateFindingsBrief(t, found)
+	card, err := plans.FileEntry(p, kernel.Task{ID: id, RiskClass: "standard", Source: kernel.SourceRework, Objective: alerts.IssueObjective(b.Title, b.Body),
+		BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, policy.TrackDirect, 0)})
 	if err != nil {
 		return err
 	}
-	if _, tracked := plans.TrackClass(p, policy.TrackDirect); !ok || !tracked {
-		log.Printf("the late findings of %s get no card: the project of %s has no direct track", t.ID, t.Repository)
-		return nil
+	marker := lateFindingsMarker(t.ID)
+	all, err := r.forgejo.Issues(ctx, p.Repo().Owner, p.Repo().Name)
+	if err != nil {
+		return fmt.Errorf("search the issues: %w", err)
 	}
-	b := lateFindingsBrief(t, found)
-	_, _, err = FileAgentTask(brief.WithoutTry(ctx), r.store, r.forgejo, r.cfg.Workflows, r.timeline, p, b, []string{"bug"}, kernel.Task{
-		ID: id, RiskClass: "standard", Source: kernel.SourceRework, Objective: alerts.IssueObjective(b.Title, b.Body),
-		BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, policy.TrackDirect, 0)})
+	var stranded int64
+	for _, is := range all {
+		if is.Poster.UserName != r.forgejo.BotUser || !strings.Contains(is.Body, marker) {
+			continue
+		}
+		// a row the store refused closed its issue
+		closed, err := r.forgejo.IssueClosed(ctx, p.Repo().Owner, p.Repo().Name, is.Index)
+		if err != nil {
+			return err
+		}
+		if !closed {
+			stranded = is.Index
+		}
+	}
+	if _, err := r.timeline.AppendOnce(ctx, id, stepLateFindings, map[string]any{"of": t.ID}); err != nil {
+		return fmt.Errorf("record %s: %w", stepLateFindings, err)
+	}
+	b.Body += "\n" + marker
+	_, _, err = fileStarted(brief.WithoutTry(ctx), r.store, r.forgejo, r.cfg.Workflows, r.timeline, p, b, []string{"bug"}, card, stranded)
 	return err
 }
 
@@ -413,12 +461,13 @@ func lateFindingsBrief(t kernel.Task, found []string) brief.Text {
 	return brief.Text{
 		Title:   fmt.Sprintf("Fix the faults that a later review of #%d found", t.PRNumber),
 		Why:     "A later review found these faults in code that is on main now.",
-		Summary: fmt.Sprintf("It checks %s against main and fixes each one that stands. Each fix comes with a test.", textutil.Plural(len(found), "review finding", "review findings")),
+		Summary: fmt.Sprintf("It checks %s against main and fixes each one that stands. A fix comes with a test where a test can show the fault.", textutil.Plural(len(found), "review finding", "review findings")),
 		Body: fmt.Sprintf("Pull request #%d is merged. It got more than one model review. A later review found the faults below in code that an earlier one had read, so they did not hold the merge.\n\n"+
 			"Your goal: main holds none of these faults.\n\n"+
 			"1. Check each finding against the code on main. A finding can be wrong, or a later commit has fixed it.\n"+
-			"2. Fix each one that stands, with a test that fails without the fix.\n"+
-			"3. In your last message, say of each finding whether you fixed it or why it does not stand.\n\n"+
+			"2. Fix each one that stands. Add a test that fails without the fix, where a test can show it.\n"+
+			"3. In your last message, say of each finding whether you fixed it or why it does not stand.\n"+
+			"4. If no finding stands, call `request_close` with your evidence for each.\n\n"+
 			"## Findings\n\n- %s\n", t.PRNumber, strings.Join(found, "\n- ")),
 	}
 }

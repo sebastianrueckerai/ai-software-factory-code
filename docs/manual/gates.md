@@ -199,8 +199,12 @@ activities, each with a timeline step and a comment on the pull request:
    nothing. The `model_review` step of such a round names the earlier head
    as `since`. Once the card's pull request merged, `Finish` files one
    direct card, label `bug`, with every follow-up of those rounds
-   (`fileLateFindings`), each once. A first round's follow-ups stay a list
-   on the pull request, and a project with no direct track gets no card.
+   (`fileLateFindings`), each once. Its issue carries a marker, so a filing
+   that was cut finds it again, and a refusal by Forgejo is logged and the
+   merged card ends. A first round's follow-ups stay a list on the pull
+   request. A project with no direct track gets no card, and neither does the
+   merge of such a card itself (its timeline opens with `late_findings`); the
+   review's comment then promises none.
    When the earlier head cannot be read, or the change since is larger than
    `review_diff_kib`, there is no `fix`, and the review judges the whole
    diff as a first one does. An answer holds at most fifty findings. A head

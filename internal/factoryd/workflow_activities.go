@@ -3478,8 +3478,8 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 		return err
 	}
 	if merged && !afterMerge {
-		if err := r.fileLateFindings(ctx, t); err != nil {
-			return fmt.Errorf("file the late findings of %s: %w", taskID, err)
+		if err := cleanup(taskID, "file its late findings", r.fileLateFindings(ctx, t)); err != nil {
+			return err
 		}
 	}
 	v := alertVerdict(final, reason)

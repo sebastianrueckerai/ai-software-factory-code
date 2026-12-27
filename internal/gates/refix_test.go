@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -15,6 +16,9 @@ import (
 // a new finding holds the merge only on a line of that change. A finding
 // on code round 1 read is refused with the ways on, and the model's next
 // answer lists it as a follow-up.
+//
+// The review's comment promises the card of the follow-ups where the
+// project's process has a direct track.
 func TestAReReviewHoldsOnlyWhatTheFixChanges(t *testing.T) {
 	const (
 		label    = "parser.go: the label ends at the first |"
@@ -39,7 +43,11 @@ func TestAReReviewHoldsOnlyWhatTheFixChanges(t *testing.T) {
 		{"a fault the fix makes", "concerns", []string{answer(`"`+quoted+`"`, `"fix_lines":[{"finding":0,"line":"+\t`+changed+`"}],`)}, []string{quoted}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newRig(t, nil)
+			r := newRig(t, func(tr *policy.Tree) {
+				p := tr.Projects["repo"]
+				p.Agents, p.Process = policy.AgentsCoder, "maintenance"
+				tr.Projects["repo"] = p
+			})
 			first := r.fj.Commit(repoFull, "card", "the parser", map[string]string{"parser.go": before})
 			head := r.fj.Commit(repoFull, "card", "the fix", map[string]string{"parser.go": after})
 			round1 := gateresults.Review{Verdict: "concerns", Summary: "s", Findings: []string{label}, Commit: first}
@@ -67,7 +75,7 @@ func TestAReReviewHoldsOnlyWhatTheFixChanges(t *testing.T) {
 			if step := r.timelineStep("model_review"); step["since"] != first {
 				t.Errorf("the review's step names since %v, want %s", step["since"], first)
 			}
-			if c := r.comments(); tc.followUps != nil && !strings.Contains(c[0], "\n- Follow-up, which does not hold the merge. The factory files it as a card after the merge: "+unclosed) {
+			if c := r.comments(); tc.followUps != nil && !strings.Contains(c[0], "\n- Follow-up. It does not hold the merge. After the merge, the factory files all follow-ups as one card.\n\n  "+unclosed) {
 				t.Errorf("comments %q, want the follow-up with its card", c)
 			}
 		})
@@ -121,7 +129,7 @@ func TestEveryPartOfAReReviewReadsTheWholeFix(t *testing.T) {
 		if !strings.Contains(c.user, `"fix":{"since":"`+first+`","diff":"diff --git a/a.go b/a.go`) {
 			t.Errorf("call %d lacks the fix", i+1)
 		}
-		if strings.Contains(c.system, "Raise only the faults that it makes in the code of your part.") {
+		if strings.Contains(c.system, "Raise a fault only when it shows in the code of your part. Other calls read the other parts.") {
 			parts++
 		}
 	}
