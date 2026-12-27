@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -267,6 +268,9 @@ func (t *turn) def(tool chatTool) factoryd.OperatorTool {
 	if tool.name == "answer" && t.step() == planQuestionStep {
 		return planAnswerDef(d)
 	}
+	if choices := t.heldCardChoices(); tool.name == "answer" && len(choices) > 0 {
+		return choiceAnswerDef(d, choices)
+	}
 	if tool.name != handUpTool {
 		return d
 	}
@@ -304,6 +308,47 @@ func planAnswerDef(d factoryd.OperatorTool) factoryd.OperatorTool {
 	d.Parameters = params
 	d.Description = "Answer the open questions of a plan's revision, keep or drop its extra promises, or confirm it."
 	return d
+}
+
+// choiceAnswerKeys are the answer tool's parameters a human card's wake
+// offers: its question's choice and the note, no case's action.
+var choiceAnswerKeys = []string{"task_id", "case_id", "choice", "text"}
+
+// choiceAnswerDef is answer's schema d in a wake that holds human cards'
+// questions alone: choiceAnswerKeys, choice one of choices.
+func choiceAnswerDef(d factoryd.OperatorTool, choices []string) factoryd.OperatorTool {
+	params := maps.Clone(d.Parameters.(map[string]any))
+	props := maps.Clone(params["properties"].(map[string]any))
+	maps.DeleteFunc(props, func(k string, _ any) bool { return !slices.Contains(choiceAnswerKeys, k) })
+	props["choice"] = map[string]any{"type": "string", "enum": choices, "description": "the value of the choice you take"}
+	props["text"] = str("your note beside the choice: what you found")
+	params["properties"], params["required"] = props, []string{"task_id", "case_id", "choice"}
+	d.Parameters = params
+	d.Description = "Answer the question of a human card's case with one of its choices and your note."
+	return d
+}
+
+// heldCardChoices are the values of the choices of the human cards'
+// questions this turn's wakes hold, each once; none when a case holds no
+// such question.
+func (t *turn) heldCardChoices() []string {
+	var choices []string
+	for _, id := range t.wakeCases {
+		c, err := t.c.cfg.CaseByID(t.r.Context(), id)
+		if err != nil || !cases.ChoiceKind(c.Kind) {
+			return nil
+		}
+		offers := cases.AskOffers(c.Facts)
+		if len(offers) == 0 {
+			return nil
+		}
+		for _, o := range offers {
+			if !slices.Contains(choices, o.Value) {
+				choices = append(choices, o.Value)
+			}
+		}
+	}
+	return choices
 }
 
 // heldPlanChoices are the answers rung 2 may recommend on the cases this

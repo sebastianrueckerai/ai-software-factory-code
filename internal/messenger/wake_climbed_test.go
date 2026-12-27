@@ -3,6 +3,7 @@ package messenger_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -175,5 +176,27 @@ func TestACaseWakeStatesItsTurnsTime(t *testing.T) {
 		if !strings.HasPrefix(first, "Wake: 1 case waits for the factory agent: ") || !strings.HasSuffix(first, ". "+c.line) {
 			t.Errorf("the wake's first line = %q, want it to end on %q", first, c.line)
 		}
+	}
+}
+
+// The wake on a human card's question says how the answer tool takes one of
+// its choices with a note; a human card whose statement lists no choice gets
+// the common end.
+func TestTheWakeSaysHowACardsChoiceIsAnswered(t *testing.T) {
+	for name, tc := range map[string]struct{ statement, end string }{
+		"choices": {"An alert fires\nThe ask's choices:\n- noted: Noted\n- park: Not now\n",
+			"End case %d with answer, its case_id, the value of one of the ask's choices as choice and your note as text, or with hand_up, case_id %d and a choice's value as the recommended answer."},
+		"no choice": {"An alert fires\n- close\n", "End case %d with answer and its case_id, or with hand_up, its case_id and the recommended action."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := wakeNewRig(t, nil)
+			r.w.Statement = func(context.Context, int64) (string, error) { return tc.statement, nil }
+			_, id := wakeClimbCase(t, r.s, "sf/wake", "t-1", "An alert fires", casekinds.CaseHumanCard)
+			r.drain(t)
+			calls := r.starter.recorded()
+			if want := strings.ReplaceAll(tc.end, "%d", strconv.FormatInt(id, 10)); len(calls) != 1 || !strings.Contains(calls[0].text, "\n"+want) {
+				t.Fatalf("the wakes %+v, want one that ends %q", calls, want)
+			}
+		})
 	}
 }

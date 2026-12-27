@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -498,3 +499,53 @@ func (raWorkflows) ExecutionStatus(context.Context, string, string) (string, err
 	return factoryd.ExecutionRunning, nil
 }
 func (raWorkflows) RunningRuns(context.Context) ([]activityio.RunningRun, error) { return nil, nil }
+
+// The factory agent's wake on an alert's card with the choices Noted and Not
+// now: the answer tool takes a choice of the card and a note, and no action.
+// An action beside a text that starts with a choice's label takes no choice:
+// its refusal names the call that answers the case, with the choice rung 2
+// may take, and leaves Not now to a human, as it would keep the card out of
+// sight. That call ends the case with the choice and the note.
+func TestAHumanCardsQuestionTakesAChoiceAndANote(t *testing.T) {
+	r := newRig(t)
+	ra := newRealAct(t, "t-alert", 51, kernel.SourceAlert, cases.HumanQuestion{Ask: "SigNoz fires the alert “Chain poller stopped” on platform",
+		Choices: []cases.QuestionChoice{{Value: "noted", Label: "Noted"}, {Value: cases.AnswerPark, Label: "Not now"}}}, policy.AutonomyFullAuto)
+	ra.wire(r, "t-alert", false)
+	r.patch(t, "t-alert", `status = $2`, "waiting-agent")
+	_, s := r.loggedIn(t)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
+	wake := &turn{c: r.c, r: req, p: kernel.Project{Name: "linkshort", Repository: raRepo}, wakeCases: []int64{ra.caseID},
+		a: actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}}
+	tool, _ := r.c.chatTool("answer")
+
+	params := wake.def(tool).Parameters.(map[string]any)
+	props := params["properties"].(map[string]any)
+	var names []string
+	for name := range props {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	if want := []string{"case_id", "choice", "task_id", "text"}; !slices.Equal(names, want) || !reflect.DeepEqual(props["choice"].(map[string]any)["enum"], []string{"noted", "park"}) {
+		t.Fatalf("the tool takes %q, choice %v; want %q with the card's two choices", names, props["choice"], want)
+	}
+
+	const note = "The Forgejo pod restarted, and the poller's gap counts it."
+	_, _, err := runWriteOn(tool, wake, toolInput{TaskID: "t-alert", CaseID: ra.caseID, Action: cases.ActNote, Text: "Noted. " + note})
+	want := fmt.Sprintf("the question of card #51 takes one of its choices, and no action. Call `answer` with `task_id` t-alert, `case_id` %d, a value in brackets as `choice` and your note as `text`: Noted (noted). "+
+		"Only a human takes these: Not now (park). To recommend one, call `hand_up` with `case_id` %d and its value as the recommended `answer`.", ra.caseID, ra.caseID)
+	if err == nil || err.Error() != want {
+		t.Fatalf("the note: %v\nwant %s", err, want)
+	}
+	if k := ra.caseNow(t); k.Resolution != nil || len(r.fg.patched) != 0 {
+		t.Fatalf("after the refusal the case is %+v, patches %v; want nothing done", k, r.fg.patched)
+	}
+
+	if _, _, err := runWriteOn(tool, wake, toolInput{TaskID: "t-alert", CaseID: ra.caseID, Choice: "noted", Text: note}); err != nil {
+		t.Fatal(err)
+	}
+	k := ra.caseNow(t)
+	if k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Action != "noted" || k.Resolution.Reason != "Noted. "+note || len(r.fg.patched) == 0 {
+		t.Fatalf("case %s, resolution %+v, patches %v; want it ended with noted and the note, and the issue closed", k.Status, k.Resolution, r.fg.patched)
+	}
+}

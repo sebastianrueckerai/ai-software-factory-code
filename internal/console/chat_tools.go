@@ -145,7 +145,8 @@ type toolInput struct {
 	Confirm bool `json:"confirm,omitempty"`
 	// Choice is the ask's bound choice, Args the bound tool call's
 	// arguments, as the ask tool binds them; for escalate, the choice it
-	// would pick.
+	// would pick; for answer, the value of the choice a human card's
+	// question takes.
 	Choice string          `json:"choice,omitempty"`
 	Args   json.RawMessage `json:"args,omitempty"`
 	// Tool, Need and Image are request_image's ask: the tool, what for
@@ -820,6 +821,9 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 		parts = append(parts, fmt.Sprintf("revision %d", in.Revision))
 	}
 	if tool.name == "answer" {
+		if in.Choice != "" {
+			parts = append(parts, "choice "+in.Choice)
+		}
 		bt, _, err := t.c.cfg.Tasks.BoardTask(t.r.Context(), in.TaskID)
 		if err != nil {
 			return "", err
@@ -978,6 +982,9 @@ func (t *turn) answer(in toolInput) (string, error) {
 
 func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 	a := t.a
+	if in.Choice != "" {
+		return t.answerChoice(ctx, in)
+	}
 	// the one door whose action field names its act: its final act waits
 	// for a confirm of the call Act held
 	key := heldKey{in.TaskID, in.CaseID, in.Action, canonicalArgs(in.Args)}
@@ -1035,6 +1042,23 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 		return t.c.doAnswerAs(ctx, a, in.TaskID, in.Text, in.Action, in.Args)
 	}
 	return t.c.doAnswer(ctx, t.a, in.TaskID, in.Text)
+}
+
+// answerChoice answers the question of human card in, or its case, with the
+// choice in names by its value, in's text the note beside it.
+func (t *turn) answerChoice(ctx context.Context, in toolInput) (string, error) {
+	k, err := t.card(in)
+	switch {
+	case err != nil:
+		return "", err
+	case in.Action != "":
+		return "", refuseAgent(http.StatusBadRequest, "Pass either `choice` or `action`, never both. `choice` answers a human card's question, and `action` answers any other case.")
+	case k.Kind != "human":
+		return "", refuseAgent(http.StatusBadRequest, fmt.Sprintf("Card #%d is an agent card, and `choice` answers a human card's question. Pass `action`, or your words alone as `text`.", k.IssueNumber))
+	case in.CaseID != 0:
+		return t.c.doAnswerCase(ctx, t.a, k.ID, in.CaseID, in.Text, in.Choice, in.Args)
+	}
+	return t.c.doAnswerAs(ctx, t.a, k.ID, in.Text, in.Choice, in.Args)
 }
 
 // heldKey is an answer as the turn knows it held: its card, its case,
@@ -2248,6 +2272,7 @@ func init() {
 				"description": "a case's number, none for the card's own ask"},
 			"action": map[string]any{"type": "string", "enum": actionNames(),
 				"description": "the act this answer performs on the card's case, continue when none"},
+			"choice":  str("a human card's question: the value of the choice you take, with your note in text and no action"),
 			"confirm": map[string]any{"type": "boolean", "description": "true runs an answer whose earlier call was held"},
 			"args": map[string]any{"type": "object", "description": "action's arguments, none for retry and replan",
 				"properties": map[string]any{

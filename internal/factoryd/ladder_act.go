@@ -263,8 +263,8 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	// a hand-back is the table's, as a note is: it carries the human's words
 	choice := cases.ChoiceKind(c.Kind) && res.Action != cases.ActNote && res.Action != cases.ActHandBack
 	if cases.ChoiceKind(c.Kind) && res.Action == cases.ActNote && in.Rung != 0 {
-		if why := r.wordsRefusal(ctx, t, c); why != "" {
-			return ActResult{}, ErrActRefused(why)
+		if err := r.wordsRefusal(ctx, t, c, in); err != nil {
+			return ActResult{}, err
 		}
 	}
 	var f cases.CaseFacts
@@ -1137,7 +1137,7 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c cases.Case, i
 	case len(offers) == 0:
 		return fmt.Sprintf("card %s asks no question with choices: answer it with a note", cases.ShownName(t)), nil
 	case !slices.ContainsFunc(offers, func(o cases.QuestionChoice) bool { return o.Value == in.Res.Action }):
-		return choiceRefusal(t, offers), nil
+		return "", r.choiceRefusal(ctx, t, in, offers)
 	case in.Rung != 3 && (in.Res.Action == cases.ActApproveMerge || in.Res.Action == cases.ActDenyMerge):
 		return fmt.Sprintf("Pull request #%d of card %s was opened by the factory, and no gate checked it: a human must press Merge it or Reject and close it on the card.", t.PRNumber, cases.ShownName(t)) + plans.AgentStep(true), nil
 	case in.Res.Action != cases.AnswerDone:
@@ -1292,24 +1292,56 @@ func FiringSince(a alerts.Alert) (time.Time, bool) {
 	return start, err == nil && resolved < at
 }
 
-// choiceRefusal says card t takes one of offers, with a note beside it.
-func choiceRefusal(t kernel.Task, offers []cases.QuestionChoice) string {
+// choiceRefusal says card t takes one of offers, with a note beside it; the
+// project agent reads the calls that do it (choiceCalls).
+func (r *ladder) choiceRefusal(ctx context.Context, t kernel.Task, in ActInput, offers []cases.QuestionChoice) error {
+	if in.Rung == 2 && in.CaseID != 0 {
+		return agentRefused(r.choiceCalls(ctx, t, in, offers))
+	}
+	return ErrActRefused(fmt.Sprintf("answer card %s with one of its choices, with your note beside it: %s", cases.ShownName(t), choiceList(offers)))
+}
+
+// choiceList is each of offers by its label and its value.
+func choiceList(offers []cases.QuestionChoice) string {
 	choices := make([]string, 0, len(offers))
 	for _, o := range offers {
 		choices = append(choices, fmt.Sprintf("%s (%s)", o.Label, o.Value))
 	}
-	return fmt.Sprintf("answer card %s with one of its choices, with your note beside it: %s", cases.ShownName(t), strings.Join(choices, ", "))
+	return strings.Join(choices, ", ")
+}
+
+// choiceCalls names the call that answers the case of in with those of
+// offers rung 2 may take, and the one that hands up the others.
+func (r *ladder) choiceCalls(ctx context.Context, t kernel.Task, in ActInput, offers []cases.QuestionChoice) string {
+	var takes, up []cases.QuestionChoice
+	for _, o := range offers {
+		pick := in
+		pick.Res = cases.Resolution{Action: o.Value}
+		if o.Value == cases.ActApproveMerge || o.Value == cases.ActDenyMerge || r.heldRefusal(ctx, t, pick) != "" {
+			up = append(up, o)
+		} else {
+			takes = append(takes, o)
+		}
+	}
+	say := fmt.Sprintf("the question of card %s takes one of its choices, and no action.", cases.ShownName(t))
+	if len(takes) > 0 {
+		say += fmt.Sprintf(" Call `answer` with `task_id` %s, `case_id` %d, a value in brackets as `choice` and your note as `text`: %s.", t.ID, in.CaseID, choiceList(takes))
+	}
+	if len(up) > 0 {
+		say += fmt.Sprintf(" Only a human takes these: %s. To recommend one, call `hand_up` with `case_id` %d and its value as the recommended `answer`.", choiceList(up), in.CaseID)
+	}
+	return say
 }
 
 // wordsRefusal is why free words alone answer no human card whose question
 // offers choices: the answer is a choice, and a note rides with it.
-func (r *ladder) wordsRefusal(ctx context.Context, t kernel.Task, c cases.Case) string {
+func (r *ladder) wordsRefusal(ctx context.Context, t kernel.Task, c cases.Case, in ActInput) error {
 	ask, _ := r.CaseAsk(ctx, c)
 	offers := cases.AskOffers(ask.Detail)
 	if len(offers) == 0 {
-		return ""
+		return nil
 	}
-	return choiceRefusal(t, offers)
+	return r.choiceRefusal(ctx, t, in, offers)
 }
 
 // endFreeze ends the provider freeze that holds the card through the

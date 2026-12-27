@@ -1938,7 +1938,7 @@ func choiceCard(t kernel.Task) bool {
 // roller's next poll files the new roll. park and keep waiting record the
 // answer on the case, which stays open, nothing posted, and the card keeps
 // its wait; go hands the card to the factory; every other choice
-// closes the card on its label. The held-production ask's Deploy anyway is
+// closes the card on its label and the note beside it. The held-production ask's Deploy anyway is
 // Act's deploy_now, which the chat's agent may press too; its replans are
 // phase 4's doReplan of the plan the value names, and the card closes once
 // factoryd accepted. A factory pull request's card merges or closes its
@@ -1970,7 +1970,12 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	if err != nil {
 		return "", err
 	}
-	chosen := cases.Resolution{Action: value, Note: label}
+	// the note beside the choice stands after its label
+	said := label
+	if text != "" && q.ChoiceValue(text) == "" {
+		said = strings.TrimPrefix(label+". "+text, ". ")
+	}
+	chosen := cases.Resolution{Action: value, Note: said}
 	if typed != nil {
 		chosen.Args = typed.Args // Act refuses what a choice does not take
 	}
@@ -1981,7 +1986,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	closing := func(ctx context.Context) (int64, error) {
 		var posted int64
 		var err error
-		note, posted, err = c.closeHumanCard(ctx, a, t, label)
+		note, posted, err = c.closeHumanCard(ctx, a, t, said)
 		return posted, err
 	}
 	res, post, thaws := chosen, (func(context.Context) (int64, error))(nil), false
