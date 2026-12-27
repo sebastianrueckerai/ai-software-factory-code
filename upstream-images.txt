@@ -54,7 +54,7 @@ code.forgejo.org/forgejo/runner:12.7.3@sha256:4b0d1075b1ef22f9180776734d4a9f8f5f
 docker.io/library/docker:29.5.2-dind@sha256:392437eb2d6e54f9ae2be9c0aac2cbca95e3f5eb9854b0f0b1d664d473856633 hold
 
 # the platform
-docker.io/library/registry:3@sha256:0048f150f897f13caeb4874e7a9c581792c6a7a101f60b024ddec7d81835cf89
+docker.io/library/registry:3@sha256:95c869e56b878d8b286aaac5ae39772c9ce0bb4fbfff740ab105ed4e3495f78e
 # kubectl and the k8s tools stay in the cluster's minor
 docker.io/alpine/kubectl:1.36.4@sha256:8c43e5a81f279abdcb795516afd0c4f6012fdf41e92568b04fa2b08b14be00e5 patch
 docker.io/alpine/k8s:1.36.7@sha256:2df818e1b2979fec6ea70b8e68ab52e07fc2f31ec0968d07b85ac350ed14fbbc patch
