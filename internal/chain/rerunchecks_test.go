@@ -56,13 +56,14 @@ func TestRerunChecksRunsTheRedJobAgainOnTheSameHead(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r, audit := envAuditRed(t)
 			r.after(1, http.MethodPost, r.rerunPath(audit.ID), func() {
+				// the status first: a job that ended beside its old status reads red
+				if again == "success" {
+					r.statusAt(r.head, "success", envAudit, envAuditJob)
+				}
 				r.edit(audit.ID, func(j *forgetest.Job) {
 					j.Status = again
 					j.Logs["2"] = envAuditLog
 				})
-				if again == "success" {
-					r.statusAt(r.head, "success", envAudit, envAuditJob)
-				}
 			})
 			if head := r.rerunChecks(); head != r.head {
 				t.Fatalf("RerunChecks answered %s, want the head %s itself", head, r.head)
