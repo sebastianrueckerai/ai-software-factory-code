@@ -1936,6 +1936,8 @@ func tripNext(c cases.Case) string {
 	switch c.Kind {
 	case casekinds.CaseMonitorFlag:
 		return flagNext(c, cardfaces.OffersOfAnswers(FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c)}).Answers))
+	case casekinds.CaseRollRevert:
+		return "Choose an answer of this card on the board. A reply alone changes nothing."
 	case casekinds.CaseWakeReply:
 		return "No attempt starts: the project agent reads a wake's reply in the chat."
 	case casekinds.CaseSessionCap, casekinds.CaseAgentTimeCap, casekinds.CaseBudgetFloor:

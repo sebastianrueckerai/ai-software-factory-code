@@ -549,7 +549,7 @@ func init() {
 		}},
 		{Name: ActClose, Rungs: rungs(2, 3), Final: true, Applies: applyAlways},
 		{Name: ActMergeRevert, Rungs: rungs(3), InRun: true, Applies: rollRevertOnly(ActMergeRevert)},
-		{Name: ActKeepRoll, Rungs: rungs(3), InRun: true, Applies: rollRevertOnly(ActKeepRoll)},
+		{Name: ActKeepRoll, Rungs: rungs(3), InRun: true, Applies: keepRoll},
 		{Name: ActApproveMerge, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
 			switch {
 			case f.Kind != casekinds.CaseMergeApproval:
@@ -1156,6 +1156,15 @@ func EndedAlso(kind casekinds.CaseKind, planner bool, flag string) string {
 		return ActReplan
 	}
 	return ""
+}
+
+// keepRoll refuses Keep the change off a roll-revert case, and where the change
+// cannot stay.
+func keepRoll(f CaseFacts, r Resolution) string {
+	if f.NoKeep {
+		return "the old version or its data is back, so the change cannot stay. `" + ActMergeRevert + "` finishes the return"
+	}
+	return rollRevertOnly(ActKeepRoll)(f, r)
 }
 
 // rollRevertOnly is the refusal of action name off a roll-revert case,

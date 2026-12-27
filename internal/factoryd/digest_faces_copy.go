@@ -335,12 +335,29 @@ func init() {
 				}
 				return keys
 			}}),
-		casekinds.CaseRollRevert: {Ask: cases.Fixed("The change did not hold, and the factory could not take it back. Merge the revert, or keep the change?"),
-			Why: cases.Fixed("The cluster may still run versions that failed their test, and only a human decides whether they stay."),
-			Story: func(f cases.Facts) cardfaces.Story {
-				return cardfaces.Story{Reason: cardfaces.ReasonLine("The watch", cardfaces.ReasonText(f), false)}
+		casekinds.CaseRollRevert: {Ask: func(f cases.Facts) string {
+			if f.NoKeep {
+				return "The change did not hold, and its return did not end. Merge the revert once the cause is gone?"
+			}
+			return "The change did not hold, and the factory could not take it back. Merge the revert, or keep the change?"
+		},
+			Why: func(f cases.Facts) string {
+				if f.NoKeep {
+					return "The old version or its data is back, so the change cannot stay. A human removes what holds the return."
+				}
+				return "The cluster may still run versions that failed their test, and only a human decides whether they stay."
 			},
-			Answers: cardfaces.Keys(cases.ActMergeRevert, cases.ActKeepRoll, cases.ActNote)},
+			Story: func(f cases.Facts) cardfaces.Story {
+				// whole: its end is the human's way on
+				said, _, _ := strings.Cut(cmp.Or(cases.FactString(f.Case, "face"), cardfaces.ReasonText(f)), "\n\n")
+				return cardfaces.Story{Reason: cardfaces.ReasonLine("The watch", said, false)}
+			},
+			Answers: func(f cases.Facts) []string {
+				if f.NoKeep {
+					return []string{cases.ActMergeRevert, cases.ActNote}
+				}
+				return []string{cases.ActMergeRevert, cases.ActKeepRoll, cases.ActNote}
+			}},
 		casekinds.CaseMonitorFlag: {Ask: cases.Fixed("The factory flagged something odd on this card. Is that fine?"),
 			Why: cases.Fixed("The factory watches every card for signs that its work is stuck."), Answers: cardfaces.Keys(cases.ActSettle, cases.ActNote)},
 	}

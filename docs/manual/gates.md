@@ -747,8 +747,8 @@ again once first, with no repair card and no red alert; the checks gate
 does the same for a pull request's run, with no red verdict. Both also run
 a job once more that failed while the cluster moved: the job ran at a time
 between the merge of a part's move or of a roll and the end of its card, or
-while the pause of a part's move held. A card that opens a case, which may wait
-for a human, ends that time. A job that failed outside
+while the pause of a part's move held. The time in which a card's case about its
+revert waits for a human lies outside, unless the card's pause stands. A job that failed outside
 every such time is an ordinary red. A run whose red jobs were all cancelled
 before a runner took them, while a pause held them back, never ran: Forgejo
 cancels a job that waited for a day. It is no verdict. While the pause stands

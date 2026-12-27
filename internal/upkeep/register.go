@@ -82,19 +82,21 @@ func Register(w interface {
 }, j *Jobs) {
 	w.RegisterWorkflowWithOptions(RoutineRunWorkflow, workflow.RegisterOptions{Name: "RoutineRunWorkflow"})
 	for name, fn := range map[string]any{
-		ActivityRoutineRun:          j.RoutineRun,
-		ActivityRoutineRunFailed:    j.RoutineRunFailed,
-		taskflow.ActivityBumpMove:   j.BumpMove,
-		taskflow.ActivityBumpRed:    j.BumpRed,
-		taskflow.ActivityBumpDrop:   j.BumpDrop,
-		taskflow.ActivityPartOpen:   j.PartOpen,
-		taskflow.ActivityPartPause:  j.PartPause,
-		taskflow.ActivityPartBackup: j.PartBackup,
-		taskflow.ActivityPartLand:   j.PartLand,
-		taskflow.ActivityPartNodes:  j.PartNodes,
-		taskflow.ActivityPartJudge:  j.PartJudge,
-		taskflow.ActivityPartReturn: j.PartReturn,
-		taskflow.ActivityPartEnd:    j.PartEnd,
+		ActivityRoutineRun:           j.RoutineRun,
+		ActivityRoutineRunFailed:     j.RoutineRunFailed,
+		taskflow.ActivityBumpMove:    j.BumpMove,
+		taskflow.ActivityBumpRed:     j.BumpRed,
+		taskflow.ActivityBumpDrop:    j.BumpDrop,
+		taskflow.ActivityPartOpen:    j.PartOpen,
+		taskflow.ActivityPartPause:   j.PartPause,
+		taskflow.ActivityPartBackup:  j.PartBackup,
+		taskflow.ActivityPartLand:    j.PartLand,
+		taskflow.ActivityPartNodes:   j.PartNodes,
+		taskflow.ActivityPartJudge:   j.PartJudge,
+		taskflow.ActivityPartReturn:  j.PartReturn,
+		taskflow.ActivityPartEnd:     j.PartEnd,
+		taskflow.ActivityPartIdle:    j.PartIdle,
+		taskflow.ActivityPartUnpause: j.PartUnpause,
 	} {
 		w.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
 	}

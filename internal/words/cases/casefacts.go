@@ -215,6 +215,9 @@ type CaseFacts struct {
 	// OpenHoldouts are, on a plan's integration or delta card, the extra
 	// promises whose tests its criteria gate opened and no gate found met.
 	OpenHoldouts []int `json:"open_holdouts,omitempty"`
+	// NoKeep, on a roll-revert case alone: main or the data of before the
+	// change is back, so Keep the change is no answer.
+	NoKeep bool `json:"no_keep,omitempty"`
 	// Death is the death record of the session before the stop.
 	Death *kube.DeathRecord `json:"death,omitempty"`
 	// PosterGrant: the issue author's answer to an information request
@@ -371,6 +374,7 @@ func (f *CaseFacts) AtCase(c Case) {
 	}
 	f.RiskClass, _ = c.Facts["class"].(string)
 	f.Factory, _ = c.Facts["factory"].(bool)
+	f.NoKeep, _ = c.Facts[FactNoKeep].(bool)
 	if f.Death == nil && c.Facts["death"] != nil {
 		f.Death = RawFactsOf(c).Death
 	}

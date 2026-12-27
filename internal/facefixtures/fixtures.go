@@ -954,9 +954,9 @@ var caseStops = map[casekinds.CaseKind]caseStop{
 	casekinds.CaseRollRevert: {"Deploy the new images factoryd, gateway", "Roll main's images of factoryd and the gateway out to the factory.",
 		func(_ *builder, t *kernel.Task, f *cases.CaseFacts) cases.TripInput {
 			t.Source = kernel.SourceRoll
-			return taskflow.RollRevertStop("pull request merged by factory-merge after controller's approval; rollout live: factory-gateway, factoryd; " +
-				"the alert “5xx rate above 5 %” of namespace factory fired after the rollout: share of the service's requests that answered 5xx, in %; " +
-				"pull request #3105 reverts it and did not merge: the check “ci / check (pull_request)” of its head 6a1d6fe has the state failure").Input()
+			return taskflow.RollRevertStop("pull request merged by factory-merge after controller's approval; rollout live: factory-gateway, factoryd; "+
+				"the alert “5xx rate above 5 %” of namespace factory fired after the rollout: share of the service's requests that answered 5xx, in %; "+
+				"pull request #3105 reverts it and did not merge: the check “ci / check (pull_request)” of its head 6a1d6fe has the state failure", false).Input()
 		}},
 }
 

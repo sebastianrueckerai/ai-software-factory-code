@@ -1378,9 +1378,9 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
 6. For a part with `node_job` it waits, up to 6 hours, for the job `node-update`. The move is
    done when `done_<part>` in the ConfigMap `node-update/state` equals the card's target
    version, and failed when `failed_<part>` equals it. The parts are `talos` and
-   `kubernetes`. The job gives up on a node that it cannot drain and writes into
-   `retry_after` when it tries again. When that lies past the 6 hours, the wait ends at once
-   and drops no version: the next run tries the move again.
+   `kubernetes`. A job that stopped by itself, as on a node that it cannot drain or one that a
+   human cordoned, names the stop in `stopped`. When it works on no node and keeps that stop for
+   5 minutes, the wait ends and drops no version: the next run tries the move again.
 7. It tests the cluster. The project's chain must be green on the merge commit, or on a
    later commit of main that holds it, within 30 minutes. A CI run that failed while the
    part restarted runs again once first, when the dependencies answer or 10 minutes after its
@@ -1389,7 +1389,8 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    (object storage, provider API, Forgejo, Postgres, Temporal, OpenBao). The canary must
    merge within an hour. A part with `node_job` files none here, since the job has a
    canary for each node. After 10 more minutes the dependencies must answer again, no alert
-   that the project's namespaces raised since may still fire, and the platform may have ended
+   that the project's namespaces raised since may still fire (an event, such as "Job failed",
+   does not count, since it tells what happened and not what stands), and the platform may have ended
    no session. The time counts from the merge, for a part with `node_job` from the end of the
    job.
    An alert that was open before does not count, and neither does a dependency
@@ -1397,31 +1398,46 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
 8. When anything fails after the merge, the factory puts the old versions back. It has
    `part-guard` restore the backup if it made one, before it reads Forgejo, which may be the
    broken part. Then it reverts the merge on main, waits until `part-guard` has let Flux go
-   on, 30 minutes at most, and waits until the chain is green. The
+   on, 40 minutes at most, and waits until the chain is green. The
    card ends failed, and the version is dropped: the update waits for the part's next one.
    A move that never merged drops nothing. A session that the platform ended returns the
    move and drops nothing either, since the cause may be another one: the next run tries it
    again.
 9. When the return fails, a human decides on the card: "Merge the revert" tries the return
-   again, and "Keep the change" ends the card. Until the card ends, no other part moves, and
-   the pause of a data move stays: a later restore would undo new work. The question says so.
-   "Keep the change" and a close of the card lift the pause at once, unless `part-guard` is
-   in the middle of a restore: then the card ends, and the pause with it, once the guard
-   ended it, after 6 hours at most. The pause of a part with `node_job` ends before the
-   question, since nothing restores data there. The job drains and restarts a node also
-   after it wrote `failed_<part>`, so the pause ends only once `phase` was empty or `idle`
-   for 5 minutes. After 4 hours it ends all the same, and a human reads on the card which
-   node the job works on. Only the pin goes back: the job takes back at most the node that
-   failed, and Kubernetes never. So the end of the card names the nodes that run the new
-   version.
+   again, and "Keep the change" ends the card. Until the card ends, no other part moves.
+   "Keep the change" is no answer once main holds the old version or the old data is back:
+   then the return is the one way on, and the question says so.
 
-No alert reaches a human or an agent while a part moves. The alert intake holds each new
-alert of every namespace from the start of the pause, for a move without one from the merge,
-until 10 minutes after the card ended. An alert that cleared by then is noise, and one that
-still fires files its card. An event, such as "Job failed", ends by itself while its reason may
-stand, so its later fact decides: a later run of the CronJob, a HelmRelease that is Ready, a
-volume claim that is bound. An alert of the move is held by the code that holds the alerts of a
-rollout (`windowAt`). While a card without a pause waits for a human, nothing is held.
+How the pause ends:
+
+- **A move of stored data.** `part-guard` let the move go when neither `touched` nor `held` in its
+  state names the card. One function (`letGo`) reads that, and every end of the card asks it first:
+  a good judgment, a return, "Keep the change" and a close. While the answer is no, the pause
+  stands. Once the ask fits, the card waits 40 minutes at most for the guard: two of its runs, and
+  the 30 minutes that it gives Flux. Then it asks a human. So no card ends while Flux is stopped.
+- **A part with `node_job`.** Nothing restores data there, so the pause ends with the work on the
+  nodes, before any question to a human. The job drains and restarts a node also after it wrote
+  `failed_<part>`. The wait ends when `phase` was empty or `idle` for 5 minutes and one more thing
+  holds: main names the old version again, or the job wrote `done_<part>`, `failed_<part>` or
+  `stopped`. Without that, an idle job may start the next node later. 6 hours after the merge the
+  wait ends all the same, and a human reads on the card which node the job works on. The end of
+  the pause is a step of its own after the wait, whatever the wait came to. Only the pin goes
+  back: the job takes back at most the node that failed, and Kubernetes never. So the end of the
+  card names the nodes that run the new version.
+
+No alert on a condition reaches a human or an agent while a part moves. The alert intake holds
+each new one of every namespace from the start of the pause, for a move without one from the
+merge, until 10 minutes after the card or its pause ended. An alert that cleared by then is
+noise, and one that still fires files its card. The code that holds the alerts of a rollout does
+this too (`windowAt`). While a card without a pause waits for a human, nothing is held. One
+query (`movesSQL`) says when a part moved, for the alerts and for the checks that run again.
+
+An event, such as "Job failed", tells what happened, so it files its card at once, also during a
+move. There is one exception. A failed Job of the machinery that moves the parts, in the
+namespaces `part-guard` and `node-update` or with a name that starts with `part-guard-`, belongs
+to the move's card and files nothing in that time. Outside a move, such a Job files its card and
+the card stays open as long as `stopped` in the state of its namespace names a stop: each later run
+of a stopped job succeeds and does nothing, so it proves nothing.
 
 The pause holds each merge at the merge itself (`gates.Merge`), so a roll and a card that has
 its turn wait too. It does not hold the factory's own small pull requests that no card's gates
@@ -1439,21 +1455,21 @@ The card stays in review until the test is over, also after its merge. Each step
 `part-guard` is a CronJob of the infra repository, since factoryd has no rights on the
 platform. The two talk through ConfigMaps. factoryd writes `factory/part-move`: `id` (the
 card), `part`, `phase` and `deadline` (UTC). The guard answers in `part-guard/state`: `id`,
-`deadline` (of the ask that it answers), `phase` and `why`. In `touched` it writes the id
-of the move whose part it began to put back; from there on it follows no later ask. After
-factoryd wrote `ended` for a move it judged as good, it reads `touched`. When that is the
-move's own id, the pause stands and the move goes back like any failed one. The end of a
-card reads it the same way, and waits until the guard has emptied it or answered `failed`
-to the ask. After a restore only `reverted` lets Flux go on, so the end of a card never
-writes `ended` over it.
+`deadline` (of the ask that it answers), `phase` and `why`. It writes the id of a move into
+`held` before it stops Flux for the restore, into `touched` before it stops the part, and into
+`restored` once the old data is back. On an ask that ends the move it empties `touched`, and it
+empties `held` once Flux runs and applied main. After a restore only `reverted` fits, so the end
+of a card never writes `ended` over restored data. After factoryd wrote `ended` for a move it
+judged as good, a `touched` with the move's own id says that the guard's deadline came first: the
+pause stands and the move goes back like any failed one.
 
 | `phase` of the ask | What the guard does | Its answer | At the deadline |
 |---|---|---|---|
 | `backup` | stops Flux for the part and makes a backup | `backed-up` or `failed` | it ends by itself and starts Flux again (1 hour) |
 | `merge` | lets Flux apply the new version | none | it restores the backup, since no verdict came (3 hours after the merge) |
 | `restore` | restores the backup now | `restored` or `failed` | the factory asks a human (1 hour) |
-| `reverted` | starts Flux again and empties `touched`: main holds the old version | `failed` when the restore did not end | the factory asks a human (30 minutes) |
-| `ended` | starts Flux again and cleans up, and restores nothing: the move is over. Each data move ends with it or with `reverted` | none | |
+| `reverted` | empties `touched`, starts Flux again and empties `held` once Flux applied main: main holds the old version | `failed` when the restore did not end | the factory asks a human (40 minutes) |
+| `ended` | the same as `reverted`, and restores nothing: the move is over. Each data move ends with it or with `reverted` | `failed` when the old data is back | the factory asks a human (40 minutes) |
 
 The job `node-update` asks for its canary the same way. It writes `id`, `node` and `target`
 into `factory/node-canary-request`. factoryd files one canary card for each `id`, pinned to

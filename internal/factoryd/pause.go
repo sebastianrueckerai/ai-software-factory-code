@@ -36,6 +36,14 @@ type PartPause struct {
 	Free []string
 }
 
+// The jobs of the cluster that move a part run in namespaces of their own, and
+// each keeps its state in the ConfigMap JobStateMap there.
+const (
+	GuardNamespace      = "part-guard"
+	NodeUpdateNamespace = "node-update"
+	JobStateMap         = "state"
+)
+
 const canaryRepository = kernel.CanaryProject + "/" + kernel.CanaryProject
 
 // Pauses reads, starts and ends the pause of a part's move.
@@ -45,7 +53,7 @@ type Pauses interface {
 	// StartPause starts the pause for part's card cardID at at and is the
 	// time it started, the first one's for a card that started it already.
 	StartPause(ctx context.Context, cardID, part string, at time.Time) (time.Time, error)
-	// EndPause ends the pause of card cardID while the card stays open.
+	// EndPause ends the pause of card cardID, which its card's end does too.
 	EndPause(ctx context.Context, cardID string) error
 }
 
@@ -76,7 +84,7 @@ func (s *cardStore) Pause(ctx context.Context) (PartPause, error) {
 	var p PartPause
 	err := s.db.QueryRowContext(ctx, `SELECT p.card_id, t.issue_number, p.part, t.repository, p.since,
 			ARRAY(SELECT id FROM tasks WHERE repository = $1 AND status <> ALL($2) ORDER BY id)
-		FROM factory_pause p JOIN tasks t ON t.id = p.card_id WHERE t.status <> ALL($2)`, canaryRepository, cases.FinalStatuses).
+		FROM factory_pause p JOIN tasks t ON t.id = p.card_id WHERE p.ended IS NULL AND t.status <> ALL($2)`, canaryRepository, cases.FinalStatuses).
 		Scan(&p.CardID, &p.Issue, &p.Part, &p.Repository, &p.Since, pgtype.NewMap().SQLScanner(&p.Free))
 	if errors.Is(err, sql.ErrNoRows) {
 		return PartPause{}, nil
@@ -87,62 +95,58 @@ func (s *cardStore) Pause(ctx context.Context) (PartPause, error) {
 func (s *cardStore) StartPause(ctx context.Context, cardID, part string, at time.Time) (time.Time, error) {
 	var since time.Time
 	err := s.db.QueryRowContext(ctx, `INSERT INTO factory_pause (card_id, part, since) VALUES ($1, $2, $3)
-		ON CONFLICT (one) DO UPDATE SET card_id = EXCLUDED.card_id, part = EXCLUDED.part,
+		ON CONFLICT (one) DO UPDATE SET card_id = EXCLUDED.card_id, part = EXCLUDED.part, ended = NULL,
 			since = CASE WHEN factory_pause.card_id = EXCLUDED.card_id THEN factory_pause.since ELSE EXCLUDED.since END
 		RETURNING since`, cardID, part, at).Scan(&since)
 	return since, err
 }
 
 func (s *cardStore) EndPause(ctx context.Context, cardID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM factory_pause WHERE card_id = $1`, cardID)
+	_, err := s.db.ExecContext(ctx, `UPDATE factory_pause SET ended = now() WHERE card_id = $1 AND ended IS NULL`, cardID)
 	return err
 }
 
+// movesSQL are the times in which the factory changed the cluster, a row for each
+// card of a part's move and of a roll: during, from the merge to the card's end,
+// less the time its case about the revert waits for a human, maybe for days, and
+// for a move with a pause the whole pause, which stands through that wait. The
+// answer may merge the revert, which moves the part again. $1 is the first time
+// that counts.
+var movesSQL = fmt.Sprintf(`SELECT t.issue_number, t.source,
+		CASE WHEN m.since IS NULL THEN '{}' ELSE tstzmultirange(tstzrange(m.since, GREATEST(m.since, COALESCE(t.finished_at, 'infinity')), '[]')) END
+		- COALESCE((SELECT range_agg(tstzrange(c.opened_at, c.resolved_at)) FROM cases c WHERE c.task_id = t.id AND c.kind = '%s' AND c.opened_at >= m.since), '{}')
+		+ COALESCE((SELECT tstzmultirange(tstzrange(p.since, GREATEST(p.since, COALESCE(p.ended, t.finished_at, 'infinity')), '[]')) FROM factory_pause p WHERE p.card_id = t.id), '{}') AS during
+	FROM tasks t, LATERAL (SELECT min(COALESCE((e.detail->>'merged_at')::timestamptz, e.at)) AS since FROM events e
+		WHERE e.task_id = t.id AND (e.kind = '%s' OR e.kind = '%s' AND starts_with(e.detail->>'step', '%s'))) m
+	WHERE t.source IN ('%s', '%s') AND COALESCE(t.finished_at, 'infinity') >= $1`,
+	casekinds.CaseRollRevert, kernel.EventPullRequestMerged, kernel.EventPartStep, kernel.PartMerged, kernel.SourcePart, kernel.SourceRoll)
+
 // ClusterMoved reports whether, at some time from from to to, a part of the
-// cluster moved or was put back, or the factory rolled: from the merge of the
-// move's card until the card ends, less the time its case about the revert
-// (casekinds.CaseRollRevert) waits for a human, maybe for days. The answer may
-// merge the revert, which moves the part again. The pause of a part's move
-// counts from its start, to the same end.
+// cluster moved or was put back, or the factory rolled (movesSQL).
 func (s *cardStore) ClusterMoved(ctx context.Context, from, to time.Time) (moved bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM (
-			SELECT t.id, min(COALESCE((e.detail->>'merged_at')::timestamptz, e.at)) AS since, t.finished_at FROM tasks t JOIN events e ON e.task_id = t.id
-			WHERE t.source IN ($3, $4) AND COALESCE(t.finished_at, 'infinity') >= $1
-			AND (e.kind = $5 OR e.kind = $6 AND starts_with(e.detail->>'step', $7)) GROUP BY t.id
-			UNION ALL SELECT t.id, p.since, t.finished_at FROM factory_pause p JOIN tasks t ON t.id = p.card_id) m
-		WHERE NOT isempty(tstzmultirange(tstzrange(m.since, CASE WHEN m.finished_at < m.since THEN m.since ELSE m.finished_at END, '[]')
-				* tstzrange($1, GREATEST($1, $2), '[]'))
-			- COALESCE((SELECT range_agg(tstzrange(c.opened_at, c.resolved_at)) FROM cases c
-				WHERE c.task_id = m.id AND c.kind = $8 AND c.opened_at >= m.since), '{}')))`,
-		from, to, kernel.SourcePart, kernel.SourceRoll, kernel.EventPullRequestMerged, kernel.EventPartStep, kernel.PartMerged, casekinds.CaseRollRevert).Scan(&moved)
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM (`+movesSQL+`) m WHERE m.during && tstzrange($1::timestamptz, GREATEST($1::timestamptz, $2), '[]'))`, from, to).Scan(&moved) // #nosec G202 -- movesSQL is built from constants
 	return moved, err
 }
 
 // MovingPart is the issue of the card of a part's move whose window holds at, 0
-// for none: from the start of its pause, and from its merge, until
-// alerts.RolloutSettle after the card ended. A card whose return failed waits
-// for a human, maybe for days: once its pause ended, the window ends with it.
+// for none: while it moves (movesSQL), and alerts.RolloutSettle after that.
 func (s *cardStore) MovingPart(ctx context.Context, at time.Time) (int64, error) {
 	var issue int64
-	err := s.db.QueryRowContext(ctx, `SELECT t.issue_number FROM tasks t LEFT JOIN factory_pause p ON p.card_id = t.id
-		WHERE t.source = $3 AND COALESCE(t.finished_at, 'infinity') > $2 AND (p.since <= $1
-			OR EXISTS (SELECT FROM events e WHERE e.task_id = t.id AND e.kind = $4 AND (e.detail->>'merged_at')::timestamptz <= $1)
-			AND NOT EXISTS (SELECT FROM cases c WHERE c.task_id = t.id AND c.kind = $5 AND c.opened_at <= $2 AND COALESCE(c.resolved_at, 'infinity') > $1))
-		ORDER BY t.issue_number LIMIT 1`,
-		at, at.Add(-alerts.RolloutSettle), kernel.SourcePart, kernel.EventPartStep, casekinds.CaseRollRevert).Scan(&issue)
+	err := s.db.QueryRowContext(ctx, `SELECT m.issue_number FROM (`+movesSQL+`) m
+		WHERE m.source = $3 AND m.during && tstzrange($1, $2, '(]') ORDER BY m.issue_number LIMIT 1`, // #nosec G202 -- movesSQL is built from constants
+		at.Add(-alerts.RolloutSettle), at, kernel.SourcePart).Scan(&issue)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
 	return issue, err
 }
 
-// PauseHeld reports whether the pause of a part's move held back the CI jobs of
-// repository at some time from from to to. It holds until the move's card ends,
-// also while that card waits for a human.
+// PauseHeld reports whether the pause of a part's move, which may have ended
+// since, held back the CI jobs of repository at some time from from to to.
 func (s *cardStore) PauseHeld(ctx context.Context, repository string, from, to time.Time) (bool, error) {
 	var p PartPause
 	err := s.db.QueryRowContext(ctx, `SELECT p.card_id, t.repository FROM factory_pause p JOIN tasks t ON t.id = p.card_id
-		WHERE p.since <= $2 AND COALESCE(t.finished_at, 'infinity') >= $1`, from, to).Scan(&p.CardID, &p.Repository)
+		WHERE p.since <= $2 AND COALESCE(p.ended, t.finished_at, 'infinity') >= $1`, from, to).Scan(&p.CardID, &p.Repository)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}

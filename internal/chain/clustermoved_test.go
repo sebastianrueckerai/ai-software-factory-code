@@ -107,10 +107,15 @@ func TestACheckThatFailedWhileTheClusterMovedRunsAgainOnce(t *testing.T) {
 		}, true},
 		"nothing": {func(*testing.T, *factoryd.PGStore) {}, false},
 		"a pause": {func(t *testing.T, s *factoryd.PGStore) {
-			file(t, s, kernel.Task{ID: "t-pause", Kind: "agent", Track: "direct", Status: "in-review", Source: kernel.SourcePart, Repository: codeRepo, IssueNumber: 901})
-			if _, err := s.StartPause(t.Context(), "t-pause", "postgres", time.Now().Add(-6*m)); err != nil {
-				t.Fatal(err)
-			}
+			paused(t, s, 6*m)
+		}, true},
+		"a pause that ended before it": {func(t *testing.T, s *factoryd.PGStore) {
+			paused(t, s, 60*m)
+			lifted(t, s, 11*m)
+		}, false},
+		"a pause that waits for a human": {func(t *testing.T, s *factoryd.PGStore) {
+			paused(t, s, 60*m)
+			asked(t, s, "t-pause", 30*m)
 		}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -273,6 +278,17 @@ func resumed(t *testing.T, s *factoryd.PGStore, ago time.Duration) {
 	}
 }
 
+// lifted ends the pause ago, while its card goes on.
+func lifted(t *testing.T, s *factoryd.PGStore, ago time.Duration) {
+	t.Helper()
+	if err := s.EndPause(t.Context(), "t-pause"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().ExecContext(t.Context(), `UPDATE factory_pause SET ended = $1`, time.Now().Add(-ago)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // waited is a job at attempt that Forgejo cancelled an hour ago, after a day
 // with no runner.
 func waited(id, attempt int64) forgetest.Job {
@@ -299,6 +315,8 @@ func TestACheckCancelledUnderAPauseRunsAgain(t *testing.T) {
 			resumed(t, s, h/2)
 		}, true},
 		"a pause that ended right before the cancel": {waited(11, 1), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 30*h); resumed(t, s, 3*h/2) }, true},
+		"a pause that ended before its card":         {waited(11, 1), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 30*h); lifted(t, s, h/2) }, true},
+		"such a pause before the run":                {waited(11, 1), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 40*h); lifted(t, s, 26*h) }, false},
 		"a re-run no runner took after the pause":    {waited(11, 2), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 60*h); resumed(t, s, 5*h/2) }, false},
 		"no pause":               {waited(11, 1), func(*testing.T, *factoryd.PGStore) {}, false},
 		"a pause before the run": {waited(11, 1), func(t *testing.T, s *factoryd.PGStore) { paused(t, s, 40*h); resumed(t, s, 26*h) }, false},

@@ -130,7 +130,7 @@ func (t *taskRun) revertRoll(reason, why string) (string, string) {
 		case !asks:
 			return "failed", said + "; " + stuck + ". " + byHand
 		}
-		if final, end, decided := t.askRevert(said+"; "+stuck, rev.PR); decided {
+		if final, end, decided := t.askRevert(said+"; "+stuck, rev.PR, false); decided {
 			return final, end
 		}
 	}
@@ -142,13 +142,13 @@ func (t *taskRun) revertRoll(reason, why string) (string, string) {
 // decides it: decided false is a merge of the revert, which the caller
 // lands again; keep closes pr and ends the card done. Any other answer
 // asks again.
-func (t *taskRun) askRevert(said string, pr int64) (final, why string, decided bool) {
+func (t *taskRun) askRevert(said string, pr int64, noKeep bool) (final, why string, decided bool) {
 	for {
-		if final, why, _ := t.awaitHuman(RollRevertStop(said), nil); final != "" {
+		if final, why, _ := t.awaitHuman(RollRevertStop(said, noKeep), nil); final != "" {
 			return final, why, true
 		}
 		res := t.takeResolution()
-		if res == nil || res.Action != cases.ActMergeRevert && res.Action != cases.ActKeepRoll {
+		if res == nil || res.Action != cases.ActMergeRevert && (noKeep || res.Action != cases.ActKeepRoll) {
 			continue
 		}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "in-review").Get(t.ctx, nil); err != nil {
@@ -176,8 +176,9 @@ func (t *taskRun) askRevert(said string, pr int64) (final, why string, decided b
 // RollRevertStop is the stop of a roll or a part's move whose revert did not
 // hold: said
 // names what the watch found and what stands in the revert's way.
-func RollRevertStop(said string) cases.Stop {
-	return cases.Stop{Reason: said, Kind: casekinds.CaseRollRevert}
+// noKeep says that the change cannot stay, so Keep the change is no answer.
+func RollRevertStop(said string, noKeep bool) cases.Stop {
+	return cases.Stop{Reason: said, Kind: casekinds.CaseRollRevert, Facts: map[string]any{cases.FactNoKeep: noKeep}}
 }
 
 // watchRollOptions bound the watch time: its window, the longest a held

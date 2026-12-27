@@ -1,7 +1,6 @@
 package upkeep_test
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -76,7 +75,7 @@ func TestAFailedMoveOfTheNodesNamesWhatRunsNow(t *testing.T) {
 		"No node runs 1.108.17": {{Name: "sf-1", OS: old, Kubelet: "1.108.1"}},
 	} {
 		r.maps.nodes = nodes
-		if got := must[taskflow.PartEnded](t)(step[taskflow.PartEnded](t, r, taskflow.ActivityPartEnd, id)); got.Runs != want {
+		if got := must[taskflow.PartIdled](t)(step[taskflow.PartIdled](t, r, taskflow.ActivityPartIdle, id, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), true)); got.Runs != want {
 			t.Errorf("runs = %q, want %q", got.Runs, want)
 		}
 	}
@@ -210,43 +209,86 @@ func TestARestoredForgejoNeedsNoRevert(t *testing.T) {
 	}
 }
 
-// slowGuard restores at once and reads the ask reverted only after waits. It
-// refuses ended after a restore, as the guard's script does. started says that
-// Flux goes on.
-type slowGuard struct {
-	waits   time.Duration
-	started bool
+// scriptGuard is guard.sh as far as a move that is over reads it. It runs every
+// 2 minutes, one step per run: a restore suspends Flux (held) and stops the part
+// (touched) before the old data is back (restored). reverted, or ended without a
+// restore, takes touched back first (let_go). Flux reads main in the run after,
+// and held goes only once Flux applied that main. ended over restored data is
+// refused.
+type scriptGuard struct {
+	state map[string]string
+	next  time.Time
+	stuck bool // Flux never applies main
+	never bool // no run starts
+	runs  int
 }
 
-func (g *slowGuard) read(all map[string]map[string]string) {
-	ask, state := all["factory/part-move"], all["part-guard/state"]
+func (g *scriptGuard) read(all map[string]map[string]string) {
+	if g.never {
+		return
+	}
+	if g.next.IsZero() {
+		g.next = time.Now()
+	}
+	for !time.Now().Before(g.next) {
+		g.next = g.next.Add(2 * time.Minute)
+		g.runs++
+		g.run(all["factory/part-move"])
+	}
+	all["part-guard/state"] = maps.Clone(g.state)
+}
+
+func (g *scriptGuard) run(ask map[string]string) {
+	s := g.state
 	reply := func(phase, why string) {
-		state["id"], state["deadline"], state["phase"], state["why"] = ask["id"], ask["deadline"], phase, why
+		s["id"], s["deadline"], s["answered"], s["phase"], s["why"] = ask["id"], ask["deadline"], ask["phase"], phase, why
 	}
-	asked, _ := time.Parse(time.RFC3339, ask["deadline"])
+	answered := s["id"] == ask["id"] && s["deadline"] == ask["deadline"] && s["answered"] == ask["phase"]
 	switch {
-	case ask["phase"] == "restore" && state["phase"] != "restored":
-		state["touched"] = ask["id"]
+	case s["let_go"] == "yes" && s["held"] != "":
+		if s["fetch"] == "" {
+			s["fetch"] = "asked"
+		} else if !g.stuck {
+			s["held"], s["let_go"], s["fetch"] = "", "", ""
+		}
+	case answered:
+	case ask["phase"] == "backup":
+		reply("backed-up", "")
+	case ask["phase"] == "restore" && s["restored"] != ask["id"]:
+		s["held"], s["touched"], s["restored"], s["let_go"] = ask["id"], ask["id"], ask["id"], ""
 		reply("restored", "")
-	case ask["phase"] == "reverted" && time.Since(asked) >= g.waits:
-		state["touched"], g.started = "", true
-	case ask["phase"] == "ended" && !g.started && state["touched"] != "":
-		reply("failed", "say reverted")
+	case (ask["phase"] == "ended" || ask["phase"] == "reverted") && s["held"] != "":
+		if s["restored"] == s["held"] && ask["phase"] == "ended" {
+			reply("failed", "say reverted once main holds the old version of litellm")
+			return
+		}
+		s["let_go"], s["touched"] = "yes", ""
 	}
+}
+
+func (r *followRig) guardScript(state map[string]string) *scriptGuard {
+	if state == nil {
+		state = map[string]string{}
+	}
+	g := &scriptGuard{state: state}
+	r.maps.put("part-guard/state", maps.Clone(state))
+	r.maps.read = g.read
+	return g
 }
 
 // A restored Forgejo is green from before the move, so nothing but the guard
-// says when Flux goes on. The return waits for it, and the end of the card leaves
-// the ask as it is. When the guard does not come, a human is asked and reads what
-// stands still.
-func TestTheReturnOfARestoredForgejoLeavesFluxRunning(t *testing.T) {
+// says when Flux runs again: its mark touched goes first, and held only once Flux
+// applied main. The return waits for both. When Flux applies nothing, or the
+// guard does not run, a human is asked, and Keep is no answer.
+func TestTheReturnOfARestoredForgejoWaitsUntilFluxRuns(t *testing.T) {
+	const why = "Main holds 1.102.4 again, but Flux is stopped: the job part-guard does not let Flux go on. Read its log in the namespace part-guard"
 	for name, tc := range map[string]struct {
-		waits time.Duration
-		why   string
+		stuck, dies bool
+		why         string
 	}{
-		"the guard's next run is 4 minutes away": {waits: 4 * time.Minute},
-		"the guard does not run": {waits: 24 * time.Hour, why: "Main holds 1.102.4 again, but Flux is stopped, so no change of the platform reaches the cluster. " +
-			"The job part-guard, which stopped Flux for the restore, did not start it again within 30 minutes. Read its log in the namespace part-guard"},
+		"Flux applies main":            {},
+		"Flux never applies main":      {stuck: true, why: why},
+		"the guard runs no more after": {dies: true, why: why},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newFollowRig(t, followBehind(), provenData)
@@ -256,18 +298,70 @@ func TestTheReturnOfARestoredForgejoLeavesFluxRunning(t *testing.T) {
 			r.report(before, followFluxGreen...)
 			landed := r.land(c)
 			r.fj.SetBranch(followRepo, "main", before)
-			g := &slowGuard{waits: tc.waits}
-			r.maps.put("part-guard/state", map[string]string{})
-			r.maps.read = g.read
-			if got := r.back(c.ID, landed, "Forgejo does not answer"); got.Why != tc.why || !got.Took {
+			g := r.guardScript(nil)
+			g.stuck = tc.stuck
+			r.maps.answer = func(all map[string]map[string]string) {
+				g.never = tc.dies && all["factory/part-move"]["phase"] == "reverted"
+			}
+			if got := r.back(c.ID, landed, "Forgejo does not answer"); got.Why != tc.why || !got.Took || got.NoKeep != (tc.why != "") {
 				t.Fatalf("returned = %+v, want why %q", got, tc.why)
 			}
-			if tc.why != "" {
-				return
+			if tc.why == "" && g.state["held"] != "" {
+				t.Fatalf("the return ended while Flux is suspended: %v", g.state)
 			}
-			must[struct{}](t)(step[struct{}](t, r, taskflow.ActivityPartEnd, c.ID))
-			if ask, state := r.maps.data["factory/part-move"], r.maps.data["part-guard/state"]; !g.started || ask["phase"] != "reverted" || state["phase"] != "restored" {
-				t.Fatalf("Flux goes on: %v, the ask %v, the answer %v; want Flux started and nothing refused", g.started, ask, state)
+		})
+	}
+}
+
+// Every end of a data move asks the guard whether it let the move go, and the
+// card does not end before. The data of before the move is back: no end but the
+// return fits it, and the ask stays as it is.
+func TestNoCardOfADataMoveEndsOverASuspendedFlux(t *testing.T) {
+	const byHand = ". Flux is stopped, so no change of the platform reaches the cluster. Follow the section “By hand” of k8s/platform/part-guard/README.md in the infra repository"
+	const holds = "the job part-guard does not let Flux go on. Read its log in the namespace part-guard" + byHand
+	for name, tc := range map[string]struct {
+		ask    string
+		state  map[string]string // "id" stands for the card
+		stuck  bool
+		end    taskflow.PartEnded
+		phase  string // of the ask after it
+		within time.Duration
+	}{
+		"nothing was restored":          {ask: "merge", phase: "ended"},
+		"the revert is not merged yet":  {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true}, phase: "restore"},
+		"the old data took its place":   {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "swapped": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true}, phase: "restore"},
+		"main holds the old version":    {ask: "reverted", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, phase: "reverted", within: 8 * time.Minute},
+		"Flux applies nothing":          {ask: "reverted", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, stuck: true, end: taskflow.PartEnded{Why: holds, NoKeep: true}, phase: "reverted", within: 41 * time.Minute},
+		"the restore touched no data":   {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "id": "id", "deadline": "2000-01-01T01:00:00Z", "answered": "restore", "phase": "failed"}, phase: "ended", within: 8 * time.Minute},
+		"a human said ended by hand":    {ask: "ended", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true}, phase: "ended"},
+		"the guard holds another move":  {ask: "merge", state: map[string]string{"held": "t-other", "touched": "t-other", "restored": "t-other"}, phase: "ended"},
+		"the ask is another card's now": {ask: "", phase: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newFollowRig(t, followBehind(), provenData)
+			c, _ := r.open("litellm")
+			state := map[string]string{}
+			for k, v := range tc.state {
+				state[k] = strings.ReplaceAll(v, "id", c.ID)
+			}
+			r.guardScript(state).stuck = tc.stuck
+			start := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC) // a bubble's clock starts here
+			ask := map[string]string{"id": c.ID, "phase": tc.ask, "deadline": start.Add(time.Hour).Format(time.RFC3339)}
+			if tc.ask == "" {
+				ask = map[string]string{"id": "t-other", "phase": "restore"}
+			}
+			r.maps.put("factory/part-move", ask)
+			var last time.Duration
+			read := r.maps.read
+			r.maps.read = func(all map[string]map[string]string) { read(all); last = time.Since(start) }
+			if got := must[taskflow.PartEnded](t)(step[taskflow.PartEnded](t, r, taskflow.ActivityPartEnd, c.ID)); got != tc.end {
+				t.Errorf("end = %+v, want %+v", got, tc.end)
+			}
+			if got := r.maps.data["factory/part-move"]["phase"]; tc.phase != "" && got != tc.phase || tc.phase == "" && got != "restore" {
+				t.Errorf("the ask is %q, want %q", got, tc.phase)
+			}
+			if last > tc.within {
+				t.Errorf("the end took %s, want %s at most", last, tc.within)
 			}
 		})
 	}
@@ -281,7 +375,8 @@ func TestALateVerdictOfADataMoveFails(t *testing.T) {
 	if why := r.judge(id, landed); why != "" {
 		t.Fatalf("why = %q, want none: the guard touched nothing", why)
 	}
-	r.maps.put("part-guard/state", map[string]string{"touched": id})
+	r.maps.put("factory/part-move", map[string]string{"id": id, "phase": "merge"})
+	r.maps.put("part-guard/state", map[string]string{"touched": id, "held": id})
 	if why := r.judge(id, landed); !strings.HasPrefix(why, "part-guard began to restore the backup") {
 		t.Fatalf("why = %q", why)
 	}
@@ -347,143 +442,83 @@ func TestAJudgmentAfterARestoreFails(t *testing.T) {
 	}
 }
 
-// The end of a card takes back whatever it last asked of the guard, so a late
-// guard restores over nothing. The ask reverted stays, since it alone lets Flux
-// go on after a restore. Another card's ask stays.
-func TestTheEndOfADataMoveTellsTheGuard(t *testing.T) {
-	r := newFollowRig(t, followBehind(), provenData)
-	c, _ := r.open("litellm")
-	end := func(id, phase string) string {
-		t.Helper()
-		r.maps.put("factory/part-move", map[string]string{"id": id, "phase": phase})
-		if _, err := r.runner.PartEnd(context.Background(), c.ID); err != nil {
-			t.Fatal(err)
-		}
-		return r.maps.data["factory/part-move"]["phase"]
-	}
-	for phase, want := range map[string]string{"backup": "ended", "merge": "ended", "restore": "ended", "ended": "ended", "reverted": "reverted"} {
-		if got := end(c.ID, phase); got != want {
-			t.Errorf("after %s: %q, want %s", phase, got, want)
-		}
-	}
-	if got := end("t-other", "restore"); got != "restore" {
-		t.Errorf("another card's ask became %q", got)
-	}
-}
-
-// A restore that began runs to its end, so the end of the card, which lifts the
-// pause, waits for the guard: until it takes its mark back, until it answers
-// that it stopped, or for 6 hours. A restarted factoryd waits on. The mark of
-// another move is not waited for.
-func TestTheEndOfADataMoveWaitsForTheRestoreThatBegan(t *testing.T) {
-	for name, tc := range map[string]struct {
-		touched string // "" is the card's own mark
-		phase   string // the ask as the end finds it
-		guard   func(state, ask map[string]string)
-		wait    time.Duration
-		step    string
-	}{
-		"the guard ends the restore": {phase: "restore", wait: 40 * time.Minute, step: "the pause stands until part-guard ends the restore that it began.",
-			guard: func(state, _ map[string]string) { state["touched"] = "" }},
-		"factoryd restarted after it wrote ended": {phase: "ended", wait: 40 * time.Minute, step: "the pause stands until part-guard ends the restore that it began.",
-			guard: func(state, _ map[string]string) { state["touched"] = "" }},
-		"the guard cannot go on": {phase: "restore", wait: 40 * time.Minute, step: "the restore did not end: say reverted. The pause ends now. Follow k8s/platform/part-guard/README.md in the infra repository.",
-			guard: func(state, ask map[string]string) {
-				state["deadline"], state["phase"], state["why"] = ask["deadline"], "failed", "say reverted"
-			}},
-		"the guard is silent":                    {phase: "restore", wait: 6 * time.Hour, step: "the restore still runs after 6 hours. The pause ends now, so new work can be lost. Read the log of the job part-guard."},
-		"the guard restores another move's part": {touched: "t-other", phase: "restore"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newFollowRig(t, followBehind(), provenData)
-			c, _ := r.open("litellm")
-			// a bubble's clock starts here
-			start := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-			r.maps.put("factory/part-move", map[string]string{"id": c.ID, "phase": tc.phase, "deadline": start.Format(time.RFC3339)})
-			// an answer to the ask before it: the guard did not restore then
-			r.maps.put("part-guard/state", map[string]string{"id": c.ID, "touched": cmp.Or(tc.touched, c.ID), "deadline": "1999-12-31T22:00:00Z", "phase": "failed", "why": "an old answer"})
-			var ended time.Duration // at the last read
-			r.maps.read = func(all map[string]map[string]string) {
-				if ended = time.Since(start); tc.guard != nil && ended >= tc.wait {
-					tc.guard(all["part-guard/state"], all["factory/part-move"])
-				}
-			}
-			must[struct{}](t)(step[struct{}](t, r, taskflow.ActivityPartEnd, c.ID))
-			if ended < tc.wait || ended > tc.wait+2*factoryd.RollPoll {
-				t.Errorf("the end came after %s, want %s", ended, tc.wait)
-			}
-			if phase := r.maps.data["factory/part-move"]["phase"]; phase != "ended" {
-				t.Errorf("the ask is %q, want ended", phase)
-			}
-			steps, err := r.pg.TaskEventsOfKind(t.Context(), c.ID, kernel.EventPartStep, 1)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := ""
-			if len(steps) > 0 {
-				got, _ = steps[0].Detail["step"].(string)
-			}
-			if got != tc.step {
-				t.Errorf("the last step says %q, want %q", got, tc.step)
-			}
-		})
-	}
-}
-
 // The job node-update writes failed_talos before it drains and restarts the node
-// on its way back, so the pause of a move of the nodes stands until the job is
-// idle, and for 5 minutes more: between two nodes it is idle too. After 4 hours
-// the pause ends and the card names the node.
-func TestThePauseOfTheNodesStandsWhileTheirJobWorks(t *testing.T) {
+// on its way back, so the wait after a failed move ends only once the job rests
+// for 5 minutes. A job that is idle while main names the new version may start the
+// next node any time later, unless it is through with that version. The wait ends
+// 6 hours after the merge, whenever it began.
+func TestTheWaitForTheNodesEndsOnceTheirJobRests(t *testing.T) {
 	type span struct {
 		until time.Duration
-		phase string
+		state map[string]string
 	}
+	at := func(phase string, more ...string) map[string]string {
+		s := map[string]string{"phase": phase, "node": "sf-2"}
+		for i := 0; i < len(more); i += 2 {
+			s[more[i]] = more[i+1]
+		}
+		return s
+	}
+	const failed, v = "failed_litellm", "1.108.17"
+	const goes = ". The pause ends now, so a restart can end sessions and checks. Read the job's log in the namespace node-update and repair the node"
 	for name, tc := range map[string]struct {
-		spans []span // the last phase stays
+		spans []span // the last one stays
+		new   bool   // main names the new version still
+		ago   time.Duration
 		end   time.Duration
 		why   string
 	}{
-		"the job is idle":        {spans: []span{{0, "idle"}}, end: 5 * time.Minute},
-		"the job never ran":      {spans: []span{{0, ""}}, end: 5 * time.Minute},
-		"a node still goes back": {spans: []span{{20 * time.Minute, "waiting"}, {40 * time.Minute, "booting"}, {0, "idle"}}, end: 45 * time.Minute},
-		"idle between two nodes": {spans: []span{{10 * time.Minute, "canary"}, {12 * time.Minute, "idle"}, {30 * time.Minute, "waiting"}, {0, "idle"}}, end: 35 * time.Minute},
-		"a node that never settles": {spans: []span{{0, "settling"}}, end: 4 * time.Hour,
-			why: "After 4 hours the job node-update works on the node sf-2 (settling). The pause ends now, so a restart of a node can end sessions and checks. The log of the job, in the namespace node-update, names what it waits for"},
+		"the pin is back and the job idle": {spans: []span{{0, at("idle")}}, end: 5 * time.Minute},
+		"a node still goes back":           {spans: []span{{40 * time.Minute, at("waiting", failed, v)}, {0, at("idle", failed, v)}}, end: 45 * time.Minute},
+		"idle between two nodes":           {spans: []span{{3 * time.Hour, at("idle")}, {4 * time.Hour, at("booting")}, {0, at("idle", failed, v)}}, new: true, end: 4*time.Hour + 5*time.Minute},
+		"the job stopped by itself":        {spans: []span{{0, at("idle", "stopped", "cordoned:sf-2")}}, new: true, end: 5 * time.Minute},
+		"a node that never settles":        {spans: []span{{0, at("settling")}}, ago: 2 * time.Hour, end: 4 * time.Hour, why: "6 hours after the merge, the job node-update still works on sf-2 (settling)" + goes},
+		"the job is idle and goes on":      {spans: []span{{0, at("idle")}}, new: true, end: 6 * time.Hour, why: "6 hours after the merge, the job node-update may move the next node, since main names the new version" + goes},
+		"the 6 hours are over":             {spans: []span{{0, at("settling")}}, ago: 7 * time.Hour, why: "6 hours after the merge, the job node-update still works on sf-2 (settling)" + goes},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newFollowRig(t, followBehind(), func(parts []policy.Part) { parts[0].NodeJob = true })
 			c, _ := r.open("litellm")
-			if _, err := r.pg.StartPause(t.Context(), c.ID, "the nodes", time.Now()); err != nil {
-				t.Fatal(err)
-			}
-			paused := func() bool {
-				p, err := r.pg.Pause(context.Background())
-				if err != nil {
-					t.Fatal(err)
-				}
-				return p.CardID == c.ID
-			}
 			start := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC) // the bubble's
 			var last time.Duration
-			stood := true
-			r.maps.put("node-update/state", map[string]string{"node": "sf-2", "failed_litellm": "1.108.17"})
 			r.maps.read = func(all map[string]map[string]string) {
-				last, stood = time.Since(start), stood && paused()
+				last = time.Since(start)
 				i := slices.IndexFunc(tc.spans, func(s span) bool { return s.until == 0 || last < s.until })
-				all["node-update/state"]["phase"] = tc.spans[i].phase
+				all["node-update/state"] = tc.spans[i].state
 			}
-			ended := must[taskflow.PartEnded](t)(step[taskflow.PartEnded](t, r, taskflow.ActivityPartEnd, c.ID))
-			if ended.Why != tc.why {
-				t.Errorf("why = %q, want %q", ended.Why, tc.why)
+			idled := must[taskflow.PartIdled](t)(step[taskflow.PartIdled](t, r, taskflow.ActivityPartIdle, c.ID, start.Add(-tc.ago), !tc.new))
+			if idled.Why != tc.why {
+				t.Errorf("why = %q, want %q", idled.Why, tc.why)
 			}
 			if last < tc.end || last > tc.end+2*factoryd.RollPoll {
-				t.Errorf("the pause ended after %s, want %s", last, tc.end)
-			}
-			if !stood || paused() {
-				t.Errorf("the pause stood until the end: %v, and stands after it: %v", stood, paused())
+				t.Errorf("the wait ended after %s, want %s", last, tc.end)
 			}
 		})
+	}
+}
+
+// The end of a pause is an act of its own. It holds nothing back after that, and
+// what it held back until then stays known.
+func TestAPauseThatEndedIsStillKnown(t *testing.T) {
+	r := newFollowRig(t, followBehind(), func(parts []policy.Part) { parts[0].NodeJob = true })
+	c, _ := r.open("litellm")
+	began := time.Now().Add(-time.Hour)
+	if _, err := r.pg.StartPause(t.Context(), c.ID, "the nodes", began); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // a second attempt keeps the first one's time
+		must[struct{}](t)(step[struct{}](t, r, taskflow.ActivityPartUnpause, c.ID))
+	}
+	if p, err := r.pg.Pause(t.Context()); err != nil || p.CardID != "" {
+		t.Fatalf("pause %+v, %v; want none", p, err)
+	}
+	for want, at := range map[bool]time.Time{true: began.Add(time.Minute), false: time.Now().Add(time.Minute)} {
+		if held, err := r.pg.PauseHeld(t.Context(), "sf/other", at, at); err != nil || held != want {
+			t.Errorf("held at %s: %v, %v; want %v", at, held, err, want)
+		}
+	}
+	if held, err := r.pg.PauseHeld(t.Context(), followRepo, began, time.Now()); err != nil || held {
+		t.Errorf("the move's own repository was held: %v, %v", held, err)
 	}
 }
 

@@ -154,7 +154,8 @@ func TestTheJudgmentHoldsOnlyWhatAnsweredBeforeTheMerge(t *testing.T) {
 }
 
 // The intake holds each alert of the move until the card ends, so the judgment
-// reads which of them still fires, whatever the intake made of it.
+// reads which of them still fires, whatever the intake made of it. An event tells
+// what happened, not what stands.
 func TestTheJudgmentCountsTheAlertsThatStillFire(t *testing.T) {
 	const counts = "the alert “5xx rate above 5 %” of namespace platform fired after the merge and still fires: 5xx at 30 %"
 	for name, tc := range map[string]struct {
@@ -165,6 +166,7 @@ func TestTheJudgmentCountsTheAlertsThatStillFire(t *testing.T) {
 		"held and cleared":   {map[string]any{"roll_window": "the move of card #1", "part_move": 1, "resolved_at": "2100-01-01T00:00:00Z"}, ""},
 		"filed and firing":   {map[string]any{"issue": 41}, counts},
 		"filed, but cleared": {map[string]any{"issue": 41, "resolved_at": "2100-01-01T00:00:00Z"}, ""},
+		"an event":           {map[string]any{"issue": 41, "event": true}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, id, landed := partLanded(t, followFluxGreen)
@@ -188,7 +190,7 @@ func TestANodesMoveWaitsForItsJob(t *testing.T) {
 		r.maps.put("node-update/state", state)
 		return must[taskflow.PartLanded](t)(step[taskflow.PartLanded](t, r, taskflow.ActivityPartNodes, id, landed))
 	}
-	if got := nodes(map[string]string{"failed_litellm": "1.108.17"}); got.Why != "the job node-update reports that litellm 1.108.17 failed on a node" {
+	if got := nodes(map[string]string{"failed_litellm": "1.108.17"}); got.Why != "the job node-update refused litellm 1.108.17 or could not finish it. Its log in the namespace node-update says why" {
 		t.Fatalf("a failed node: %+v", got)
 	}
 	if got := nodes(map[string]string{"done_litellm": "1.102.4", "failed_litellm": "1.100.0"}); got.Why != "the nodes did not all reach litellm 1.108.17 within 6 hours. The log of the job node-update names the node that waits" || got.Again {
@@ -213,28 +215,36 @@ func TestANodesMoveWaitsForItsJob(t *testing.T) {
 	}
 }
 
-// The job gives up on a node that it cannot drain and tries again a day later.
-// The wait for it ends at once when that lies past its 6 hours, and the version
-// is not to blame. A pause of an older try that ends in time is waited for.
-func TestANodesMoveEndsWhenItsJobGivesUp(t *testing.T) {
+// The job stops by itself, as on a node that it cannot drain or one that a human
+// cordoned. While it works on no node, the wait ends after 5 minutes of that
+// stop, and the version is not to blame. The stop of an earlier try goes when the
+// job starts, and one in the middle of a node is waited out.
+func TestANodesMoveEndsWhenItsJobStops(t *testing.T) {
 	r, id, landed := partLanded(t, followFluxGreen, func(parts []policy.Part) { parts[0].NodeJob = true })
 	// the bubble's clock starts here
 	landed.At = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	const late = "the nodes did not all reach litellm 1.108.17 within 6 hours. The log of the job node-update names the node that waits"
 	for name, tc := range map[string]struct {
-		after time.Duration
+		state map[string]string
+		then  map[string]string // from the fourth minute on
 		took  time.Duration
 		again bool
 		why   string
 	}{
-		"it gave up": {after: 24 * time.Hour, again: true,
-			why: "the job node-update gave up on the node sf-2 and starts nothing before 2000-01-02T00:00:00Z. Its log in the namespace node-update names what held the node"},
-		"an older try": {after: 5 * time.Hour, took: 6 * time.Hour,
-			why: "the nodes did not all reach litellm 1.108.17 within 6 hours. The log of the job node-update names the node that waits"},
+		"it gave up": {state: map[string]string{"phase": "idle", "stopped": "gaveup:sf-2"}, took: 5 * time.Minute, again: true,
+			why: "the job node-update stopped by itself (gaveup:sf-2) and moves no node to litellm 1.108.17. Its log in the namespace node-update says why"},
+		"an earlier stop": {state: map[string]string{"phase": "idle", "stopped": "gaveup:sf-2"}, then: map[string]string{"phase": "waiting"}, took: 6 * time.Hour, why: late},
+		"a stop at work":  {state: map[string]string{"phase": "booting", "stopped": "gone:sf-2"}, took: 6 * time.Hour, why: late},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r.maps.put("node-update/state", map[string]string{"phase": "idle", "node": "sf-2", "retry_after": strconv.FormatInt(landed.At.Add(tc.after).Unix(), 10)})
 			var last time.Duration
-			r.maps.read = func(map[string]map[string]string) { last = time.Since(landed.At) }
+			r.maps.read = func(all map[string]map[string]string) {
+				last = time.Since(landed.At)
+				all["node-update/state"] = tc.state
+				if tc.then != nil && last >= 4*time.Minute {
+					all["node-update/state"] = tc.then
+				}
+			}
 			got := must[taskflow.PartLanded](t)(step[taskflow.PartLanded](t, r, taskflow.ActivityPartNodes, id, landed))
 			if got.Why != tc.why || got.Again != tc.again || last < tc.took || last > tc.took+time.Minute {
 				t.Fatalf("%+v after %s, want %q after %s, again %v", got, last, tc.why, tc.took, tc.again)
