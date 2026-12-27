@@ -711,7 +711,7 @@ func TestChatTextReply(t *testing.T) {
 	}
 	for _, want := range []string{
 		strings.Join(forms, "\n\n"),
-		"You are the project agent. You work for a human of the project through the console.",
+		"You are the project agent. You work for the humans who run this project. They write to you in the console.",
 	} {
 		if !strings.Contains(system, want) {
 			t.Errorf("the system message lacks %q:\n%s", want, system)
