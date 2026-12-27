@@ -20,6 +20,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -207,7 +208,7 @@ func (ra *realAct) wire(r *rig, id string, stale bool) {
 	if _, ok, _ := r.pg.Task(context.Background(), "t-pl"); ok {
 		r.patch(r.t, "t-pl", `repository = $2`, raRepo)
 	}
-	r.c.cfg.Act = ra.runner.Act
+	r.c.cfg.Act, r.c.cfg.RungTwoChoices = ra.runner.Act, ra.runner.RungTwoChoices
 	ra.runner.DeployNow = r.c.cfg.DeployNow
 	if stale {
 		r.c.cfg.OpenCasesOf = func(context.Context, string) ([]cases.Case, error) {
@@ -304,7 +305,7 @@ func TestEveryHumanCardChoiceMeetsTheRealAct(t *testing.T) {
 			keeps := value == cases.AnswerPark || value == factoryd.AnswerKeepWaiting
 			switch {
 			case caller == "agent" && level == policy.AutonomyFullAuto && value == offMain:
-				if err == nil || !strings.Contains(err.Error(), "Taking plan #12 off main is the human's, made with this card's choice \"Take plan #12 off main and replan\".") || work != 0 || k.Status != cases.CaseAtHuman {
+				if err == nil || !strings.HasSuffix(err.Error(), "takes merged work off main, so only a human takes it: hand the case up (`hand_up`) with `"+offMain+"` as the recommendation") || work != 0 || k.Status != cases.CaseAtHuman {
 					t.Fatalf("err %v, work %d, case %s; want the agent's take-off refused at full auto and no work", err, work, k.Status)
 				}
 			case caller == "agent" && level != policy.AutonomyFullAuto:
@@ -526,14 +527,14 @@ func TestAHumanCardsQuestionTakesAChoiceAndANote(t *testing.T) {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	if want := []string{"case_id", "choice", "task_id", "text"}; !slices.Equal(names, want) || !reflect.DeepEqual(props["choice"].(map[string]any)["enum"], []string{"noted", "park"}) {
-		t.Fatalf("the tool takes %q, choice %v; want %q with the card's two choices", names, props["choice"], want)
+	if want := []string{"case_id", "choice", "task_id", "text"}; !slices.Equal(names, want) || !reflect.DeepEqual(props["choice"].(map[string]any)["enum"], []string{"noted"}) {
+		t.Fatalf("the tool takes %q, choice %v; want %q with noted, the one choice rung 2 may take", names, props["choice"], want)
 	}
 
 	const note = "The Forgejo pod restarted, and the poller's gap counts it."
 	_, _, err := runWriteOn(tool, wake, toolInput{TaskID: "t-alert", CaseID: ra.caseID, Action: cases.ActNote, Text: "Noted. " + note})
-	want := fmt.Sprintf("the question of card #51 takes one of its choices, and no action. Call `answer` with `task_id` t-alert, `case_id` %d, a value in brackets as `choice` and your note as `text`: Noted (noted). "+
-		"Only a human takes these: Not now (park). To recommend one, call `hand_up` with `case_id` %d and its value as the recommended `answer`.", ra.caseID, ra.caseID)
+	want := fmt.Sprintf("the question of card #51 takes one of its choices, and no action. Call `answer` with `task_id` t-alert and `case_id` %d. Set `choice` to one of these values: `noted` (Noted). Put your note in `text`. "+
+		"Only a human takes these: `park` (Not now). To recommend one, call `hand_up` with `case_id` %d and its value as the recommended `answer`.", ra.caseID, ra.caseID)
 	if err == nil || err.Error() != want {
 		t.Fatalf("the note: %v\nwant %s", err, want)
 	}
@@ -547,5 +548,84 @@ func TestAHumanCardsQuestionTakesAChoiceAndANote(t *testing.T) {
 	k := ra.caseNow(t)
 	if k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Action != "noted" || k.Resolution.Reason != "Noted. "+note || len(r.fg.patched) == 0 {
 		t.Fatalf("case %s, resolution %+v, patches %v; want it ended with noted and the note, and the issue closed", k.Status, k.Resolution, r.fg.patched)
+	}
+}
+
+// A plan's work card for a human offers "I did it" and "I cannot do this":
+// the factory checks neither, so both stay with a human. The tool offers
+// the agent the third choice alone, the refusal of each names hand_up, and
+// at full auto the hand-up that recommends it passes.
+func TestOnlyAHumanSaysThatAHumansWorkIsDone(t *testing.T) {
+	for choice, why := range map[string]string{
+		cases.AnswerDone:  "card #52 is work a human does, and the factory does not check it, so only a human says that it is done: hand the case up (`hand_up`) with `done` as the recommendation",
+		cases.ActHandBack: "card #52 is work a human does, so only a human returns it to its planner: hand the case up (`hand_up`) with `hand_back` as the recommendation",
+	} {
+		t.Run(choice, func(t *testing.T) {
+			r := newRig(t)
+			ra := newRealAct(t, "t-work", 52, kernel.SourcePlan, factoryd.PlanHumanAsk(kernel.Task{ID: "t-pl", IssueNumber: 12}, "Add the deploy job to the workflow").Q, policy.AutonomyFullAuto)
+			ra.wire(r, "t-work", false)
+			_, s := r.loggedIn(t)
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
+			wake := &turn{c: r.c, r: req, p: kernel.Project{Name: "linkshort", Repository: raRepo}, wakeCases: []int64{ra.caseID},
+				a: actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}}
+			tool, _ := r.c.chatTool("answer")
+			props := wake.def(tool).Parameters.(map[string]any)["properties"].(map[string]any)
+			if got := props["choice"].(map[string]any)["enum"]; !reflect.DeepEqual(got, []string{cases.AnswerPark}) {
+				t.Fatalf("the tool offers %v, want park alone", got)
+			}
+			if _, _, err := runWriteOn(tool, wake, toolInput{TaskID: "t-work", CaseID: ra.caseID, Choice: choice, Text: "The job is on main."}); err == nil || err.Error() != why {
+				t.Fatalf("the choice: %v\nwant %s", err, why)
+			}
+			if k := ra.caseNow(t); k.Resolution != nil || len(r.fg.patched) != 0 {
+				t.Fatalf("after the refusal the case is %+v, patches %v; want nothing done", k, r.fg.patched)
+			}
+			if _, err := ra.pg.AppendCaseStep(t.Context(), cases.CaseStep{CaseID: ra.caseID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress}); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := ra.runner.HandUpRung2(t.Context(), "t-work", ra.caseID, "The job is on main.", factoryd.RungTwoRecommendation{Action: choice}, nil); err != nil || got != ra.caseID {
+				t.Fatalf("the hand-up = %d, %v; want case %d handed up", got, err, ra.caseID)
+			}
+		})
+	}
+}
+
+// The note beside a replan of held production reaches the planner with the
+// replan and the ask's issue with the choice. The project agent's choice at
+// full auto carries it as a human's press does.
+func TestTheReplanOfHeldProductionCarriesItsNote(t *testing.T) {
+	q := raHeldQuestion()
+	r, replans, _ := raHeldRig(t, q)
+	ra := newRealAct(t, "t-hq", 51, kernel.SourceProductionHeld, q, policy.AutonomyFullAuto)
+	ra.wire(r, "t-hq", false)
+	_, s := r.loggedIn(t)
+	a := actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}
+	const note = "Keep the old route until the new one serves."
+	if _, err := r.c.doAnswerCase(t.Context(), a, "t-hq", ra.caseID, note, factoryd.AnswerReplanOnTop+":t-pl", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(*replans) != 1 || (*replans)[0].comment != "Chosen on #51, the ask about held production. "+note {
+		t.Fatalf("the replans %+v, want one with the note", *replans)
+	}
+	if got := r.fg.commentBodies("/api/v1/repos/" + raRepo + "/issues/51/comments"); !strings.Contains(strings.Join(got, "\n"), "Replan plan #12 on top. "+note) {
+		t.Fatalf("the ask's comments %q, want the choice with its note", got)
+	}
+}
+
+// A choice beside an action, or on an agent's card, is refused with the
+// field that fits.
+func TestAChoiceOutOfPlaceIsRefusedWithTheFieldThatFits(t *testing.T) {
+	r := newRig(t)
+	r.replaceCards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-ag", Kind: "agent", Status: "running", Track: policy.TrackDirect, Repository: raRepo, IssueNumber: 53}})
+	_, s := r.loggedIn(t)
+	tu := &turn{c: r.c, r: httptest.NewRequest(http.MethodGet, "/", nil), p: kernel.Project{Name: "linkshort", Repository: raRepo},
+		a: actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto}}
+	for want, in := range map[string]toolInput{
+		"Pass either `choice` or `action`, never both. `choice` answers a human card's question, and `action` answers any other case.": {TaskID: "t-ag", Choice: "noted", Action: cases.ActRetry},
+		"Card #53 is an agent card, and `choice` answers a human card's question. Pass `action`, or your words alone as `text`.":       {TaskID: "t-ag", Choice: "noted", Text: "x"},
+	} {
+		if _, err := tu.answerChoice(t.Context(), in); err == nil || err.Error() != want {
+			t.Errorf("%+v: %v, want %q", in, err, want)
+		}
 	}
 }

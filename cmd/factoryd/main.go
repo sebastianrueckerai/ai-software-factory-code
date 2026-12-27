@@ -824,6 +824,7 @@ func main() {
 		CaseDesk:       store.CaseDesk,
 		CaseSteps:      store.CaseSteps,
 		CaseByID:       store.CaseByID,
+		RungTwoChoices: runner.RungTwoChoices,
 		NewestAskCase:  store.NewestAskCase,
 		GateReserve:    func() float64 { return policyLoader.Current().Document.Limits.GateReserve() },
 		Chat:           messengerStore,
@@ -901,7 +902,7 @@ func main() {
 	// pulls the roadmap
 	begin.Loop(ctx, func(ctx context.Context) {
 		waker := &messenger.Waker{Store: messengerStore, Current: policyLoader.Current, Start: consoleHandler,
-			RoadmapHead: consoleHandler.RoadmapHead, Statement: func(ctx context.Context, id int64) (string, error) { return runner.RungTwoStatement(ctx, id, store) }, Board: runner.BoardText}
+			RoadmapHead: consoleHandler.RoadmapHead, Statement: func(ctx context.Context, id int64) (string, error) { return runner.RungTwoStatement(ctx, id, store) }, Board: runner.BoardText, Choices: runner.RungTwoChoices}
 		waker.Loop(ctx, 5*time.Second)
 		waker.Drain()
 	})

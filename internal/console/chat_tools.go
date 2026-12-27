@@ -2272,7 +2272,7 @@ func init() {
 				"description": "a case's number, none for the card's own ask"},
 			"action": map[string]any{"type": "string", "enum": actionNames(),
 				"description": "the act this answer performs on the card's case, continue when none"},
-			"choice":  str("a human card's question: the value of the choice you take, with your note in text and no action"),
+			"choice":  str("The value of the choice you take on a human card's question. Put your note in `text`. Leave `action` out."),
 			"confirm": map[string]any{"type": "boolean", "description": "true runs an answer whose earlier call was held"},
 			"args": map[string]any{"type": "object", "description": "action's arguments, none for retry and replan",
 				"properties": map[string]any{

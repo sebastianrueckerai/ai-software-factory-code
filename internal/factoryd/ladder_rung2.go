@@ -268,8 +268,12 @@ func (r *ladder) rungTwoAnswers(ctx context.Context, t kernel.Task, c cases.Case
 		a.says = quoted(a.takes)
 	case answersByChoices(c):
 		ask, _ := r.CaseAsk(ctx, c)
-		for _, o := range cases.AskOffers(ask.Detail) {
+		takes, humans := r.splitChoices(ctx, t, cases.AskOffers(ask.Detail))
+		for _, o := range takes {
 			a.says = append(a.says, "`"+o.Value+"`")
+		}
+		for _, o := range humans {
+			a.humans = append(a.humans, o.Value)
 		}
 	default:
 		a.takes = slices.DeleteFunc(rungTwoOffers(c, f), func(n string) bool { return n == cases.ActNote })

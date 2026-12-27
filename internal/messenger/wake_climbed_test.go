@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // A case handed to rung 2 wakes one turn on the venue human's inbox, its
@@ -179,22 +180,31 @@ func TestACaseWakeStatesItsTurnsTime(t *testing.T) {
 	}
 }
 
-// The wake on a human card's question says how the answer tool takes one of
-// its choices with a note; a human card whose statement lists no choice gets
-// the common end.
+// The wake on a human card's question names the calls that end its case,
+// by the choices rung 2 may take and those a human alone takes; a card
+// with no choice gets the common end.
 func TestTheWakeSaysHowACardsChoiceIsAnswered(t *testing.T) {
-	for name, tc := range map[string]struct{ statement, end string }{
-		"choices": {"An alert fires\nThe ask's choices:\n- noted: Noted\n- park: Not now\n",
-			"End case %d with answer, its case_id, the value of one of the ask's choices as choice and your note as text, or with hand_up, case_id %d and a choice's value as the recommended answer."},
-		"no choice": {"An alert fires\n- close\n", "End case %d with answer and its case_id, or with hand_up, its case_id and the recommended action."},
+	noted, park := cases.QuestionChoice{Value: "noted", Label: "Noted"}, cases.QuestionChoice{Value: "park", Label: "Not now"}
+	for name, tc := range map[string]struct {
+		takes, humans []cases.QuestionChoice
+		end           string
+	}{
+		"both": {[]cases.QuestionChoice{noted}, []cases.QuestionChoice{park},
+			"End case %d in one of two ways. Call `answer` with `case_id` %d, a choice's value as `choice` and your note as `text`. Or call `hand_up` with `case_id` %d and a choice's value as the recommended answer. Only a human takes these choices: `park` (Not now).\n"},
+		"a human's alone": {nil, []cases.QuestionChoice{park},
+			"End case %d with one call: `hand_up` with `case_id` %d and a choice's value as the recommended answer. Only a human takes these choices: `park` (Not now).\n"},
+		"no choice": {nil, nil, "End case %d with answer and its case_id, or with hand_up, its case_id and the recommended action.\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := wakeNewRig(t, nil)
-			r.w.Statement = func(context.Context, int64) (string, error) { return tc.statement, nil }
+			r.w.Statement = func(context.Context, int64) (string, error) { return "An alert fires", nil }
+			r.w.Choices = func(context.Context, int64) (takes, humans []cases.QuestionChoice, err error) {
+				return tc.takes, tc.humans, nil
+			}
 			_, id := wakeClimbCase(t, r.s, "sf/wake", "t-1", "An alert fires", casekinds.CaseHumanCard)
 			r.drain(t)
 			calls := r.starter.recorded()
-			if want := strings.ReplaceAll(tc.end, "%d", strconv.FormatInt(id, 10)); len(calls) != 1 || !strings.Contains(calls[0].text, "\n"+want) {
+			if want := strings.ReplaceAll(tc.end, "%d", strconv.FormatInt(id, 10)); len(calls) != 1 || !strings.Contains(calls[0].text+"\n", "\n"+want) {
 				t.Fatalf("the wakes %+v, want one that ends %q", calls, want)
 			}
 		})

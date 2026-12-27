@@ -1079,7 +1079,11 @@ choice by its value in `answer`'s `choice` and a note in its `text`, which
 stands after the choice's label on the case and on the card's issue. A text
 that names a choice among other words takes none. The refusal of anything
 else names that call, with the choices rung 2 may take, and `hand_up` for
-the choices a human alone takes. While rung 2's step stays in progress on an open case, the retake pass reads
+the choices a human alone takes. `rungTwoChoiceRefusal` is the one place that
+sorts them, for the tool, the wake and the refusal: a human alone merges or
+closes the factory's own pull request, says that work the factory does not
+check is done, returns a plan's work card to its planner (`hand_back`), and
+takes merged work off main. While rung 2's step stays in progress on an open case, the retake pass reads
 the case's facts once a minute, and when an action is on offer that no
 row of the step offered (the checks of the head settled, a hold ended),
 it writes another row, which wakes rung 2 on the case again: a wake that

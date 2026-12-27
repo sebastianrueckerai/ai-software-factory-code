@@ -1971,9 +1971,9 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 		return "", err
 	}
 	// the note beside the choice stands after its label
-	said := label
+	said, beside := label, ""
 	if text != "" && q.ChoiceValue(text) == "" {
-		said = strings.TrimPrefix(label+". "+text, ". ")
+		said, beside = strings.TrimPrefix(label+". "+text, ". "), text
 	}
 	chosen := cases.Resolution{Action: value, Note: said}
 	if typed != nil {
@@ -2011,7 +2011,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 		work = func(ctx context.Context) (int64, error) {
 			var posted int64
 			var err error
-			note, posted, err = c.answerHoldReplan(ctx, a, t, plan, takeOff, label)
+			note, posted, err = c.answerHoldReplan(ctx, a, t, plan, takeOff, said, beside)
 			return posted, err
 		}
 	case value == cases.ActSuccessor && t.Source == kernel.SourceStillRed:
@@ -2183,11 +2183,12 @@ func isReplanChoice(value string) bool {
 }
 
 // answerHoldReplan replans plan on the held-production ask t's answer,
-// off main when takeOff, then closes the ask on label. A refusal closes
-// nothing. A close that fails after the replan went through is
-// named in the note, not answered as an error: a retry would meet ErrNoReplan. The note ends with factoryd's own answer, which says what
-// happens next.
-func (c *Console) answerHoldReplan(ctx context.Context, a actor, t kernel.Task, plan string, takeOff bool, label string) (string, int64, error) {
+// off main when takeOff, with beside, the note, for the planner, then
+// closes the ask on said. A refusal closes nothing. A close that fails
+// after the replan went through is named in the note, not answered as an
+// error: a retry would meet ErrNoReplan. The note ends with factoryd's own
+// answer, which says what happens next.
+func (c *Console) answerHoldReplan(ctx context.Context, a actor, t kernel.Task, plan string, takeOff bool, said, beside string) (string, int64, error) {
 	if err := c.admit(ctx, accessTable["replan"], a, t.Repository, "card "+cardRef(a, t)); err != nil {
 		return "", 0, err
 	}
@@ -2195,10 +2196,11 @@ func (c *Console) answerHoldReplan(ctx context.Context, a actor, t kernel.Task, 
 	if err != nil {
 		return "", 0, err
 	}
-	if why := factoryd.OffMainChoiceRefusal(a.rung(), pt.IssueNumber, a.caseWake()); takeOff && why != "" {
-		return "", 0, refuse(http.StatusConflict, why)
+	why := fmt.Sprintf("Chosen on #%d, the ask about held production.", t.IssueNumber)
+	if beside != "" {
+		why += " " + beside
 	}
-	said, err := c.doReplan(ctx, a, plan, fmt.Sprintf("Chosen on #%d, the ask about held production.", t.IssueNumber), takeOff)
+	next, err := c.doReplan(ctx, a, plan, why, takeOff)
 	if err != nil {
 		return "", 0, err
 	}
@@ -2206,12 +2208,12 @@ func (c *Console) answerHoldReplan(ctx context.Context, a actor, t kernel.Task, 
 	if takeOff {
 		what = fmt.Sprintf("Taking plan #%d off main and replanning", pt.IssueNumber)
 	}
-	_, posted, err := c.closeIssue(ctx, a, t, label)
+	_, posted, err := c.closeIssue(ctx, a, t, said)
 	if err != nil {
 		log.Printf("console: %s replanned %s on the ask %s, which stays open: %v", a.who(), plan, t.ID, err)
 		closed = fmt.Sprintf("#%d could not be closed, close it by hand", t.IssueNumber)
 	}
-	return fmt.Sprintf("%s; %s. %s", what, closed, said), posted, nil
+	return fmt.Sprintf("%s; %s. %s", what, closed, next), posted, nil
 }
 
 // answerInChatNote is doAnswerValue's note when the human's own words

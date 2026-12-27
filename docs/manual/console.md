@@ -552,7 +552,7 @@ resources page, a period that recurs and no instant.
   other call, as `inspect` or `web_search`, is refused with the case and
   how it ends. A wake that holds human cards' questions alone offers an
   `answer` of four parameters, `task_id`, `case_id`, `choice`, one of the
-  cards' choices, and `text`, the note. The plan wake's `answer` holds the plan's parameters alone (`task_id`,
+  cards' choices that rung 2 may take, and `text`, the note. The plan wake's `answer` holds the plan's parameters alone (`task_id`,
   `revision`, `answers`, `question`, `decision`, `holdout`, `text`, the
   reasons of a decision in `text`). In any turn a plan answer whose
   `decision` is confirm or revise and that names no `question` decides

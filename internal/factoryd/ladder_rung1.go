@@ -170,7 +170,7 @@ func (r *ladder) statementOf(c cases.Case, f cases.CaseFacts, digest string, ste
 		line("Rung %d, %s: outcome %s, decision %s, grounds %s, found %s", s.Rung, cut(s.Actor), cut(s.Outcome), cut(s.Decision), cut(s.Grounds), cut(s.Found))
 	}
 	if choices != nil {
-		line(choicesHead)
+		line("The ask's choices:")
 		for _, ch := range choices {
 			line("- %s: %s", cut(ch.Value), cut(ch.Label))
 		}
@@ -221,14 +221,6 @@ func StatementOffers(statement, action string) bool {
 		}
 	}
 	return false
-}
-
-// choicesHead is the statement's line over the ask's choices.
-const choicesHead = "The ask's choices:"
-
-// StatementChoices says statement, statementOf's, lists choices of its ask.
-func StatementChoices(statement string) bool {
-	return strings.Contains(statement, "\n"+choicesHead+"\n- ")
 }
 
 // answersByChoices says case c is answered by one of its ask's choices:

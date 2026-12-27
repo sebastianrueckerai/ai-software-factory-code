@@ -465,6 +465,7 @@ func agentDocWaking(ctx context.Context, op *factoryd.OperatorModel, v policy.Ve
 	chat := &agentDocChat{thread: messenger.ChatConversation{Number: 1, Login: agentDocUser, State: messenger.ThreadActive}}
 	c := agentDocConsole(op, chat, v)
 	c.cfg.ChatToken = func(kernel.Project) string { return "agentdoc" }
+	c.cfg.RungTwoChoices = func(context.Context, int64) (takes, humans []cases.QuestionChoice, err error) { return nil, nil, nil }
 	c.cfg.CaseByID = func(context.Context, int64) (cases.Case, error) {
 		got := k
 		if chat.replies() >= calls {

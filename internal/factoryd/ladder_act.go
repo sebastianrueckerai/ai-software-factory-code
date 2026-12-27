@@ -260,8 +260,8 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	// ownNote is the answer's note as its author wrote it, added what code puts
 	// beside it for the session: the issue's record names them apart
 	ownNote, added := res.Note, ""
-	// a hand-back is the table's, as a note is: it carries the human's words
-	choice := cases.ChoiceKind(c.Kind) && res.Action != cases.ActNote && res.Action != cases.ActHandBack
+	// a human's hand-back is the table's, as a note is: it carries their words
+	choice := cases.ChoiceKind(c.Kind) && res.Action != cases.ActNote && (res.Action != cases.ActHandBack || in.Rung == 2)
 	if cases.ChoiceKind(c.Kind) && res.Action == cases.ActNote && in.Rung != 0 {
 		if err := r.wordsRefusal(ctx, t, c, in); err != nil {
 			return ActResult{}, err
@@ -1125,21 +1125,22 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c cases.Case, i
 	case len(in.Res.Args) > 0:
 		return fmt.Sprintf("card %s is a human card, so its answer is one of its choices, with no args: answer it without them", cases.ShownName(t)), nil
 	}
-	if why := r.heldRefusal(ctx, t, in); why != "" {
-		return why, nil
+	ask, _ := r.CaseAsk(ctx, c)
+	offers := cases.AskOffers(ask.Detail)
+	offered := slices.ContainsFunc(offers, func(o cases.QuestionChoice) bool { return o.Value == in.Res.Action })
+	if in.Rung == 2 && (offered || in.Res.Action == cases.ActClose) {
+		if why := r.rungTwoChoiceRefusal(ctx, t, in.Res.Action); why != "" {
+			return "", agentRefused(why)
+		}
 	}
 	if in.Res.Action == cases.ActClose {
 		return "", nil // End the card ends any human card
 	}
-	ask, _ := r.CaseAsk(ctx, c)
-	offers := cases.AskOffers(ask.Detail)
 	switch {
 	case len(offers) == 0:
 		return fmt.Sprintf("card %s asks no question with choices: answer it with a note", cases.ShownName(t)), nil
-	case !slices.ContainsFunc(offers, func(o cases.QuestionChoice) bool { return o.Value == in.Res.Action }):
+	case !offered:
 		return "", r.choiceRefusal(ctx, t, in, offers)
-	case in.Rung != 3 && (in.Res.Action == cases.ActApproveMerge || in.Res.Action == cases.ActDenyMerge):
-		return fmt.Sprintf("Pull request #%d of card %s was opened by the factory, and no gate checked it: a human must press Merge it or Reject and close it on the card.", t.PRNumber, cases.ShownName(t)) + plans.AgentStep(true), nil
 	case in.Res.Action != cases.AnswerDone:
 		return "", nil
 	}
@@ -1200,34 +1201,72 @@ func humanEnd(action string) string {
 // they hold only once the card's condition is gone.
 var heldEnds = []string{AnswerClose, cases.AnswerCheckAgain, AnswerHoldWait, cases.AnswerDismiss}
 
-// heldRefusal is why rung 2 may not take in on factoryd's own human card t,
-// which waits out of sight for its face: a choice that ends the card while
-// factoryd finds its condition standing, or with no check of it, one that
-// leaves the card waiting where no human sees it, and a hand-over to an
-// agent of a card its filer routed to a human. "" when rung 2 may.
-func (r *ladder) heldRefusal(ctx context.Context, t kernel.Task, in ActInput) string {
-	choice := in.Res.Action
-	if t.Status != "waiting-agent" || in.Rung != 2 {
-		return ""
-	}
+// rungTwoChoiceRefusal is why rung 2 may not take choice on human card t,
+// "" when it may: the one place that says which choices stay with a human.
+// They are the merge or the close of the factory's own pull request, the
+// human's word that work the factory does not check is done, the return of
+// a plan's work card, and work that comes off main. On a card that waits
+// out of sight for its face they are also a choice that leaves it there,
+// a hand-over its filer kept from an agent, and an end while factoryd
+// finds the card's condition standing, or has no check of it.
+func (r *ladder) rungTwoChoiceRefusal(ctx context.Context, t kernel.Task, choice string) string {
+	card := cases.ShownName(t)
 	up := "hand the case up (`hand_up`) with `" + choice + "` as the recommendation"
-	switch choice {
-	case cases.AnswerPark, AnswerKeepWaiting:
-		return fmt.Sprintf("card %s waits out of sight until a human is asked, so `%s` would leave it there: %s", cases.ShownName(t), choice, up)
-	case cases.AnswerGo:
-		return fmt.Sprintf("card %s's filer routed it to a human, so only a human hands it to an agent: %s", cases.ShownName(t), up)
-	}
-	if !slices.Contains(heldEnds, choice) {
+	switch {
+	case choice == cases.ActApproveMerge || choice == cases.ActDenyMerge:
+		return fmt.Sprintf("Pull request #%d of card %s was opened by the factory, and no gate checked it: a human must press Merge it or Reject and close it on the card.", t.PRNumber, card) + plans.AgentStep(true)
+	case choice == cases.AnswerDone:
+		return fmt.Sprintf("card %s is work a human does, and the factory does not check it, so only a human says that it is done: %s", card, up)
+	case choice == cases.ActHandBack:
+		return fmt.Sprintf("card %s is work a human does, so only a human returns it to its planner: %s", card, up)
+	case strings.HasPrefix(choice, AnswerTakeOffMain+":"):
+		return fmt.Sprintf("the choice `%s` of card %s takes merged work off main, so only a human takes it: %s", choice, card, up)
+	case t.Status != "waiting-agent":
+		return ""
+	case choice == cases.AnswerPark || choice == AnswerKeepWaiting:
+		return fmt.Sprintf("card %s waits out of sight until a human is asked, so `%s` would leave it there: %s", card, choice, up)
+	case choice == cases.AnswerGo:
+		return fmt.Sprintf("card %s's filer routed it to a human, so only a human hands it to an agent: %s", card, up)
+	case !slices.Contains(heldEnds, choice):
 		return ""
 	}
 	gone, why, err := r.conditionGone(ctx, t)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("card %s's condition could not be read (%s), so `%s` ends nothing: %s", cases.ShownName(t), r.scrub(err.Error()), choice, up)
+		return fmt.Sprintf("card %s's condition could not be read (%s), so `%s` ends nothing: %s", card, r.scrub(err.Error()), choice, up)
 	case !gone:
 		return why + ": " + up
 	}
 	return ""
+}
+
+// splitChoices are those of offers, human card t's, that rung 2 may take
+// and those a human alone takes (rungTwoChoiceRefusal).
+func (r *ladder) splitChoices(ctx context.Context, t kernel.Task, offers []cases.QuestionChoice) (takes, humans []cases.QuestionChoice) {
+	for _, o := range offers {
+		if r.rungTwoChoiceRefusal(ctx, t, o.Value) == "" {
+			takes = append(takes, o)
+		} else {
+			humans = append(humans, o)
+		}
+	}
+	return takes, humans
+}
+
+// RungTwoChoices are the choices of case id's human card that rung 2 may
+// take, and those a human alone takes; none for a case of another kind.
+func (r *ladder) RungTwoChoices(ctx context.Context, id int64) (takes, humans []cases.QuestionChoice, err error) {
+	c, err := r.store.CaseByID(ctx, id)
+	if err != nil || !cases.ChoiceKind(c.Kind) {
+		return nil, nil, err
+	}
+	t, _, err := r.Task(ctx, c.TaskID)
+	if err != nil {
+		return nil, nil, err
+	}
+	ask, _ := r.CaseAsk(ctx, c)
+	takes, humans = r.splitChoices(ctx, t, cases.AskOffers(ask.Detail))
+	return takes, humans, nil
 }
 
 // conditionGone tells whether the condition human card t was filed for is
@@ -1313,24 +1352,25 @@ func choiceList(offers []cases.QuestionChoice) string {
 // choiceCalls names the call that answers the case of in with those of
 // offers rung 2 may take, and the one that hands up the others.
 func (r *ladder) choiceCalls(ctx context.Context, t kernel.Task, in ActInput, offers []cases.QuestionChoice) string {
-	var takes, up []cases.QuestionChoice
-	for _, o := range offers {
-		pick := in
-		pick.Res = cases.Resolution{Action: o.Value}
-		if o.Value == cases.ActApproveMerge || o.Value == cases.ActDenyMerge || r.heldRefusal(ctx, t, pick) != "" {
-			up = append(up, o)
-		} else {
-			takes = append(takes, o)
-		}
-	}
+	takes, humans := r.splitChoices(ctx, t, offers)
 	say := fmt.Sprintf("the question of card %s takes one of its choices, and no action.", cases.ShownName(t))
 	if len(takes) > 0 {
-		say += fmt.Sprintf(" Call `answer` with `task_id` %s, `case_id` %d, a value in brackets as `choice` and your note as `text`: %s.", t.ID, in.CaseID, choiceList(takes))
+		say += fmt.Sprintf(" Call `answer` with `task_id` %s and `case_id` %d. Set `choice` to one of these values: %s. Put your note in `text`.", t.ID, in.CaseID, ChoiceValues(takes))
 	}
-	if len(up) > 0 {
-		say += fmt.Sprintf(" Only a human takes these: %s. To recommend one, call `hand_up` with `case_id` %d and its value as the recommended `answer`.", choiceList(up), in.CaseID)
+	if len(humans) > 0 {
+		say += fmt.Sprintf(" Only a human takes these: %s. To recommend one, call `hand_up` with `case_id` %d and its value as the recommended `answer`.", ChoiceValues(humans), in.CaseID)
 	}
 	return say
+}
+
+// ChoiceValues is each of offers by its value, its label in brackets, as
+// the project agent types it.
+func ChoiceValues(offers []cases.QuestionChoice) string {
+	choices := make([]string, 0, len(offers))
+	for _, o := range offers {
+		choices = append(choices, fmt.Sprintf("`%s` (%s)", o.Value, o.Label))
+	}
+	return strings.Join(choices, ", ")
 }
 
 // wordsRefusal is why free words alone answer no human card whose question
@@ -1954,7 +1994,14 @@ func LiveDependents(deps []plans.Dependency) int {
 // work off main: only the human takes it, at every level, as a confirmation
 // of a revision that takes work off main is only the human's. "" for rung 3.
 func OffMainReplanRefusal(rung int, caseWake bool) string {
-	return offMainRefusal(rung, caseWake, "A replan that takes merged work off main is the human's, made with the off-main box of the card's Send back to the planner.")
+	if rung == 3 {
+		return ""
+	}
+	why := "A replan that takes merged work off main is the human's, made with the off-main box of the card's Send back to the planner."
+	if rung == 2 {
+		why += plans.AgentStep(caseWake)
+	}
+	return why
 }
 
 // RevisionTakesOffMain says revision n of plan taskID names merged cards to

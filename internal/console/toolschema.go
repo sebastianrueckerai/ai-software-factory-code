@@ -3,6 +3,7 @@ package console
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"maps"
 	"slices"
 	"strconv"
@@ -16,7 +17,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -268,8 +268,10 @@ func (t *turn) def(tool chatTool) factoryd.OperatorTool {
 	if tool.name == "answer" && t.step() == planQuestionStep {
 		return planAnswerDef(d)
 	}
-	if choices := t.heldCardChoices(); tool.name == "answer" && len(choices) > 0 {
-		return choiceAnswerDef(d, choices)
+	if tool.name == "answer" {
+		if choices := t.heldCardChoices(); len(choices) > 0 {
+			return choiceAnswerDef(d, choices)
+		}
 	}
 	if tool.name != handUpTool {
 		return d
@@ -328,21 +330,20 @@ func choiceAnswerDef(d factoryd.OperatorTool, choices []string) factoryd.Operato
 	return d
 }
 
-// heldCardChoices are the values of the choices of the human cards'
-// questions this turn's wakes hold, each once; none when a case holds no
-// such question.
+// heldCardChoices are the values of the choices rung 2 may take on the
+// human cards' questions this turn's wakes hold, each once; none when a
+// case holds no such choice.
 func (t *turn) heldCardChoices() []string {
 	var choices []string
 	for _, id := range t.wakeCases {
-		c, err := t.c.cfg.CaseByID(t.r.Context(), id)
-		if err != nil || !cases.ChoiceKind(c.Kind) {
+		takes, _, err := t.c.cfg.RungTwoChoices(t.r.Context(), id)
+		if err != nil {
+			log.Printf("console: the choices of case %d: %v", id, err)
+		}
+		if err != nil || len(takes) == 0 {
 			return nil
 		}
-		offers := cases.AskOffers(c.Facts)
-		if len(offers) == 0 {
-			return nil
-		}
-		for _, o := range offers {
+		for _, o := range takes {
 			if !slices.Contains(choices, o.Value) {
 				choices = append(choices, o.Value)
 			}
