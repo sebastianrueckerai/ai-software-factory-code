@@ -181,6 +181,69 @@ func TestARestoredForgejoNeedsNoRevert(t *testing.T) {
 	}
 }
 
+// slowGuard restores at once and reads the ask reverted only after waits. It
+// refuses ended after a restore, as the guard's script does. started says that
+// Flux goes on.
+type slowGuard struct {
+	waits   time.Duration
+	started bool
+}
+
+func (g *slowGuard) read(all map[string]map[string]string) {
+	ask, state := all["factory/part-move"], all["part-guard/state"]
+	reply := func(phase, why string) {
+		state["id"], state["deadline"], state["phase"], state["why"] = ask["id"], ask["deadline"], phase, why
+	}
+	asked, _ := time.Parse(time.RFC3339, ask["deadline"])
+	switch {
+	case ask["phase"] == "restore" && state["phase"] != "restored":
+		state["touched"] = ask["id"]
+		reply("restored", "")
+	case ask["phase"] == "reverted" && time.Since(asked) >= g.waits:
+		state["touched"], g.started = "", true
+	case ask["phase"] == "ended" && !g.started && state["touched"] != "":
+		reply("failed", "say reverted")
+	}
+}
+
+// A restored Forgejo is green from before the move, so nothing but the guard
+// says when Flux goes on. The return waits for it, and the end of the card leaves
+// the ask as it is. When the guard does not come, a human is asked and reads what
+// stands still.
+func TestTheReturnOfARestoredForgejoLeavesFluxRunning(t *testing.T) {
+	for name, tc := range map[string]struct {
+		waits time.Duration
+		why   string
+	}{
+		"the guard's next run is 4 minutes away": {waits: 4 * time.Minute},
+		"the guard does not run": {waits: 24 * time.Hour, why: "Main holds 1.102.4 again, but Flux is stopped, so no change of the platform reaches the cluster. " +
+			"The job part-guard, which stopped Flux for the restore, did not start it again within 30 minutes. Read its log in the namespace part-guard"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newFollowRig(t, followBehind(), provenData)
+			r.statuses(followFluxRed, nil)
+			c, _ := r.open("litellm")
+			before := r.fj.Branch(followRepo, "main")
+			r.report(before, followFluxGreen...)
+			landed := r.land(c)
+			r.fj.SetBranch(followRepo, "main", before)
+			g := &slowGuard{waits: tc.waits}
+			r.maps.put("part-guard/state", map[string]string{})
+			r.maps.read = g.read
+			if got := r.back(c.ID, landed, "Forgejo does not answer"); got.Why != tc.why || !got.Took {
+				t.Fatalf("returned = %+v, want why %q", got, tc.why)
+			}
+			if tc.why != "" {
+				return
+			}
+			must[struct{}](t)(step[struct{}](t, r, taskflow.ActivityPartEnd, c.ID))
+			if ask, state := r.maps.data["factory/part-move"], r.maps.data["part-guard/state"]; !g.started || ask["phase"] != "reverted" || state["phase"] != "restored" {
+				t.Fatalf("Flux goes on: %v, the ask %v, the answer %v; want Flux started and nothing refused", g.started, ask, state)
+			}
+		})
+	}
+}
+
 // A judgment that outlasts the guard's deadline fails when the guard restored
 // the backup by then, and stands when it did not.
 func TestALateVerdictOfADataMoveFails(t *testing.T) {
@@ -256,7 +319,8 @@ func TestAJudgmentAfterARestoreFails(t *testing.T) {
 }
 
 // The end of a card takes back whatever it last asked of the guard, so a late
-// guard restores over nothing. Another card's ask stays.
+// guard restores over nothing. The ask reverted stays, since it alone lets Flux
+// go on after a restore. Another card's ask stays.
 func TestTheEndOfADataMoveTellsTheGuard(t *testing.T) {
 	r := newFollowRig(t, followBehind(), provenData)
 	c, _ := r.open("litellm")
@@ -268,9 +332,9 @@ func TestTheEndOfADataMoveTellsTheGuard(t *testing.T) {
 		}
 		return r.maps.data["factory/part-move"]["phase"]
 	}
-	for _, phase := range []string{"backup", "merge", "restore", "reverted", "ended"} {
-		if got := end(c.ID, phase); got != "ended" {
-			t.Errorf("after %s: %q, want ended", phase, got)
+	for phase, want := range map[string]string{"backup": "ended", "merge": "ended", "restore": "ended", "ended": "ended", "reverted": "reverted"} {
+		if got := end(c.ID, phase); got != want {
+			t.Errorf("after %s: %q, want %s", phase, got, want)
 		}
 	}
 	if got := end("t-other", "restore"); got != "restore" {
@@ -294,11 +358,11 @@ func TestTheEndOfADataMoveWaitsForTheRestoreThatBegan(t *testing.T) {
 			guard: func(state, _ map[string]string) { state["touched"] = "" }},
 		"factoryd restarted after it wrote ended": {phase: "ended", wait: 40 * time.Minute, step: "the pause stands until part-guard ends the restore that it began.",
 			guard: func(state, _ map[string]string) { state["touched"] = "" }},
-		"the guard cannot go on": {phase: "restore", wait: 40 * time.Minute, step: "part-guard stopped: say reverted.",
+		"the guard cannot go on": {phase: "restore", wait: 40 * time.Minute, step: "the restore did not end: say reverted. The pause ends now. Follow k8s/platform/part-guard/README.md in the infra repository.",
 			guard: func(state, ask map[string]string) {
 				state["deadline"], state["phase"], state["why"] = ask["deadline"], "failed", "say reverted"
 			}},
-		"the guard is silent":                    {phase: "restore", wait: 6 * time.Hour, step: "part-guard did not end the restore within 6 hours, and the pause ends all the same."},
+		"the guard is silent":                    {phase: "restore", wait: 6 * time.Hour, step: "the restore still runs after 6 hours. The pause ends now, so new work can be lost. Read the log of the job part-guard."},
 		"the guard restores another move's part": {touched: "t-other", phase: "restore"},
 	} {
 		t.Run(name, func(t *testing.T) {

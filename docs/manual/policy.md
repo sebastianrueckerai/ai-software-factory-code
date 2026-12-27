@@ -1391,7 +1391,8 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    that did not answer just before the merge, nor an alert with the label `provider: "true"`.
 8. When anything fails after the merge, the factory puts the old versions back. It has
    `part-guard` restore the backup if it made one, before it reads Forgejo, which may be the
-   broken part. Then it reverts the merge on main and waits until the chain is green. The
+   broken part. Then it reverts the merge on main, waits until `part-guard` has let Flux go
+   on, 30 minutes at most, and waits until the chain is green. The
    card ends failed, and the version is dropped: the update waits for the part's next one.
    A move that never merged drops nothing. A session that the platform ended returns the
    move and drops nothing either, since the cause may be another one: the next run tries it
@@ -1425,15 +1426,16 @@ of the move whose part it began to put back; from there on it follows no later a
 factoryd wrote `ended` for a move it judged as good, it reads `touched`. When that is the
 move's own id, the pause stands and the move goes back like any failed one. The end of a
 card reads it the same way, and waits until the guard has emptied it or answered `failed`
-to the ask `ended`.
+to the ask. After a restore only `reverted` lets Flux go on, so the end of a card never
+writes `ended` over it.
 
 | `phase` of the ask | What the guard does | Its answer | At the deadline |
 |---|---|---|---|
 | `backup` | stops Flux for the part and makes a backup | `backed-up` or `failed` | it ends by itself and starts Flux again (1 hour) |
 | `merge` | lets Flux apply the new version | none | it restores the backup, since no verdict came (3 hours after the merge) |
 | `restore` | restores the backup now | `restored` or `failed` | the factory asks a human (1 hour) |
-| `reverted` | starts Flux again: main holds the old version | none | |
-| `ended` | starts Flux again and cleans up, and restores nothing: the move is over. Each data move ends with it | none | |
+| `reverted` | starts Flux again and empties `touched`: main holds the old version | `failed` when the restore did not end | the factory asks a human (30 minutes) |
+| `ended` | starts Flux again and cleans up, and restores nothing: the move is over. Each data move ends with it or with `reverted` | none | |
 
 The job `node-update` asks for its canary the same way. It writes `id`, `node` and `target`
 into `factory/node-canary-request`. factoryd files one canary card for each `id`, pinned to

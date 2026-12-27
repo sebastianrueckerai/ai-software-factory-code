@@ -79,6 +79,9 @@ const (
 	// PartEndBound is how long a restore that began may take to end after the
 	// move's card, which the pause waits for.
 	PartEndBound = 6 * time.Hour
+	// PartReleaseBound is how long part-guard, which runs every 2 minutes, may
+	// take to let Flux go on once main holds the old version again.
+	PartReleaseBound = 30 * time.Minute
 	// CanaryBound is how long the canary of a part's move may take to merge.
 	CanaryBound = time.Hour
 	partSlack   = 10 * time.Minute
@@ -255,7 +258,7 @@ func (t *taskRun) partChecks(head string) (final, why string) {
 func (t *taskRun) returnPart(opened PartOpened, landed PartLanded, fault PartFault) (final, why string) {
 	for {
 		var back PartReturned
-		if err := t.partStep(ActivityPartReturn, PartBackupBound+landTimeout()+alerts.RolloutCap+partSlack, &back, landed, fault); err != nil {
+		if err := t.partStep(ActivityPartReturn, PartBackupBound+landTimeout()+PartReleaseBound+alerts.RolloutCap+partSlack, &back, landed, fault); err != nil {
 			back.Why = "the return did not run: " + FailureWords(err)
 		}
 		if landed.Commit != "" || back.Took {
