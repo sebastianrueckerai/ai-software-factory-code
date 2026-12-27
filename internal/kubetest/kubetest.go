@@ -142,7 +142,8 @@ func (s *Server) Allow(user, verb, resource, namespace string) {
 	s.allows[review{user, verb, resource, namespace}] = true
 }
 
-// Requests are the requests received so far.
+// Requests are the requests received so far. What a request without a fault
+// made or deleted shows no later than the request.
 func (s *Server) Requests() []Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -189,7 +190,6 @@ func (s *Server) Object(path string) (map[string]any, bool) {
 	return o, ok
 }
 
-// SetLog sets the log of the pod at podPath to text.
 // Delete removes the object at its path, as a client's delete does; a
 // namespace's delete takes its contents with it.
 func (s *Server) Delete(path string) {
@@ -214,6 +214,7 @@ func (s *Server) Delete(path string) {
 	}
 }
 
+// SetLog sets the log of the pod at podPath to text.
 func (s *Server) SetLog(podPath, text string) {
 	r, ok := parse(podPath)
 	if !ok {
@@ -402,20 +403,24 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
+	// one hold of the lock from the record to the answer: who reads a request
+	// in Requests finds what it made
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.requests = append(s.requests, Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(),
 		ContentType: r.Header.Get("Content-Type"), Body: body})
-	var fault Fault
 	if len(s.faults) > 0 {
-		fault, s.faults = s.faults[0], s.faults[1:]
+		fault := s.faults[0]
+		s.faults = s.faults[1:]
+		if fault != nil {
+			// a fault may call the server
+			s.mu.Unlock()
+			defer s.mu.Lock()
+			fault(w, r)
+			return
+		}
 	}
-	token := s.token
-	s.mu.Unlock()
-	if fault != nil {
-		fault(w, r)
-		return
-	}
-	if r.Header.Get("Authorization") != "Bearer "+token {
+	if r.Header.Get("Authorization") != "Bearer "+s.token {
 		writeStatus(w, http.StatusUnauthorized, "Unauthorized", "Unauthorized")
 		return
 	}
@@ -424,8 +429,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusNotFound, "NotFound", "the server could not find the requested resource")
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	switch {
 	case r.Method == http.MethodGet && ref.sub == "log":
 		s.podLog(w, r, ref)

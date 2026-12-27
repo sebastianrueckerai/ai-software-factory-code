@@ -24,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -432,12 +433,90 @@ func (t *turn) checkEscalate(in *toolInput) error {
 		if err != nil {
 			return err
 		}
+		if err := t.roomWait([]kernel.Task{card}); err != nil {
+			return err
+		}
 		return t.asksAlready(card)
 	case len(cards) > 0:
 		return refuse(http.StatusBadRequest, fmt.Sprintf("`task_id`: this turn is about %s. Name the card or plan the ask is about, so a later stop of that card or its plan waits on this ask and asks no second time.",
 			textutil.AndList(cards)))
 	}
-	return nil
+	named, err := t.namedCards(strings.Join(append([]string{in.Ask, in.Why, in.Info, in.Recommendation, in.Act}, in.Choices...), "\n"))
+	if err != nil {
+		return err
+	}
+	return t.roomWait(named)
+}
+
+// namedCards are the project's cards that text names by #N, each once.
+func (t *turn) namedCards(text string) ([]kernel.Task, error) {
+	var cards []kernel.Task
+	seen := map[string]bool{}
+	for _, m := range cardMention.FindAllStringSubmatch(text, -1) {
+		n, err := strconv.ParseInt(m[1], 10, 64)
+		if err != nil || seen[m[1]] {
+			continue
+		}
+		seen[m[1]] = true
+		k, ok, err := t.c.cfg.Tasks.TaskByIssue(t.r.Context(), t.p.Repository, n)
+		if err != nil {
+			log.Printf("console: card #%d of %s: %v", n, t.p.Name, err)
+			return nil, refuse(http.StatusInternalServerError, "cannot read the task")
+		}
+		if ok {
+			cards = append(cards, k)
+		}
+	}
+	return cards, nil
+}
+
+// roomWait refuses an escalation about cards that only wait for room on the
+// nodes, by their queue reasons: every one that has not ended waits so
+// (sessionfacts.RoomWaitEnds) or waits for a card it depends on, and one at
+// least waits for room. A plan with cards stands for them, unless it waits
+// on a human itself.
+func (t *turn) roomWait(cards []kernel.Task) error {
+	var waiting []string
+	cause := ""
+	for _, k := range cards {
+		live := []kernel.Task{k}
+		if k.Track == policy.TrackPlan && !kernel.IsPlanCard(k) && k.Status != "waiting-human" {
+			own, err := factoryd.PlanWaits(t.r.Context(), t.c.cfg.Tasks, k.ID)
+			if err != nil {
+				log.Printf("console: the cards of plan %s: %v", k.ID, err)
+				return refuse(http.StatusInternalServerError, "cannot read the plan's cards")
+			}
+			if len(own) > 0 {
+				live = own
+			}
+		}
+		for _, c := range live {
+			switch {
+			case kernel.Final(c.Status):
+			case c.Held():
+				return nil
+			case (c.Status == "queued" || c.Status == "in-review") && sessionfacts.RoomWaitEnds(c.QueueReason):
+				if ref := issueRef(c.ID, c.IssueNumber); !slices.Contains(waiting, ref) {
+					waiting = append(waiting, ref)
+				}
+				cause = strings.TrimPrefix(c.QueueReason, sessionfacts.NodeWaitReason)
+			case c.Status == "waiting-deps", c.Status == "queued" && strings.HasPrefix(c.QueueReason, factoryd.QueueWaitsOn):
+			default:
+				return nil
+			}
+		}
+	}
+	if len(waiting) == 0 {
+		return nil
+	}
+	verb := "wait"
+	if len(waiting) == 1 {
+		verb = "waits"
+	}
+	return refuse(http.StatusConflict, fmt.Sprintf("%s %s only for room on the nodes: %s "+
+		"The wait ends when a session or a check ends. A human has nothing to decide here, so the factory filed nothing. Do nothing: the factory starts the work then. "+
+		"`board_digest` shows each node's memory and what waits. If the human of this thread asked, tell them this cause in your reply.",
+		textutil.AndList(waiting), verb, strings.TrimSuffix(cause, ".")+"."))
 }
 
 // choiceMissedBefore says the thread holds an escalate call refused for its

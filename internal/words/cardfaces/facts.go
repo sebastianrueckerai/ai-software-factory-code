@@ -145,17 +145,14 @@ type CardRows struct {
 // project's month cap.
 func SlotWaiter(t kernel.Task) bool {
 	return t.Status == "queued" && t.QueueSince != nil && t.Hold == nil &&
-		(strings.HasPrefix(t.QueueReason, kernel.WorkBoundReason) || strings.HasPrefix(t.QueueReason, ResumedWaitReason))
+		(strings.HasPrefix(t.QueueReason, kernel.WorkBoundReason) || strings.HasPrefix(t.QueueReason, ResumedWaitReason) ||
+			strings.HasPrefix(t.QueueReason, sessionfacts.NodeWaitReason))
 }
 
-// SlotWaitWords is what a card with queue reason r waits for: room on
-// the nodes when no node can take its session pod, the card that starts
-// first when the reason names one (firstCard), the CI jobs that keep it
-// when the reason counts them, else its turn.
+// SlotWaitWords is what a card with queue reason r waits for: the card
+// that starts first when the reason names one (firstCard), the CI jobs that
+// keep it when the reason counts them, else its turn.
 func SlotWaitWords(r string) string {
-	if strings.Contains(r, kernel.NodesFull) {
-		return "waits for room on the nodes"
-	}
 	if ref := firstCard(r); ref != "" {
 		return "waits for " + ref + " to start first"
 	}

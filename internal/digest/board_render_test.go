@@ -1,14 +1,19 @@
 package digest_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
@@ -99,6 +104,54 @@ func TestTheBoardDigestRendersLiveCardsQueueSlotsPlansAndCaps(t *testing.T) {
 	}
 	if want := []string{"month 12.40 of 600.00", "day 12.40 of 150.00"}; !slices.Equal(caps, want) {
 		t.Errorf("caps = %q, want %q", caps, want)
+	}
+}
+
+// nodesRead is one read of the cluster's nodes.
+type nodesRead struct {
+	nodes []kube.NodeStorage
+	err   error
+}
+
+func (n nodesRead) NodeStorage(context.Context) ([]kube.NodeStorage, []kube.PodRequest, error) {
+	return n.nodes, nil, n.err
+}
+
+// The board digest shows the room on the nodes and which cards wait for it:
+// sf-0 holds 16Gi and pods ask for 13Gi, two sessions of 4Gi, a check of
+// 4Gi and 1Gi of other pods, so 3Gi are free. #7, never started, stands in
+// the queue with its reason and its wait of 20 minutes, and #8, back from a
+// wait, on its card's line. Nodes that cannot be read say so.
+func TestTheBoardDigestShowsTheNodesMemoryAndTheCardsThatWaitForIt(t *testing.T) {
+	const gib = int64(1) << 30
+	const why = "waits for a node: a session needs 4Gi of memory, and no node has it free. 1 check and 2 sessions hold the nodes."
+	g := newU5Board(t, nil)
+	g.boardCard("t7", 7, "queued", "", 0, nil)
+	g.boardQueued("t7", why, 20*time.Minute)
+	g.boardCard("t8", 8, "queued", "", 1, nil)
+	exec(t, g.pg, `UPDATE tasks SET resumed_at = $2, queue_since = $2, queue_reason = $3 WHERE id = $1`, "t8", g.ago(time.Minute), why)
+	pod := func(name string, gi int64) kube.PodRequest {
+		return kube.PodRequest{Pod: name, Need: kube.PodNeed{Memory: gi * gib}}
+	}
+	read := nodesRead{nodes: []kube.NodeStorage{{Name: "sf-0", AllocatableMemory: 16 * gib, RequestedMemory: 13 * gib,
+		Pods: []kube.PodRequest{pod("ns-1/worker-s-1", 4), pod("ns-2/worker-s-2", 4), pod("ci-1/ci-runner", 4), pod("platform/db", 1)}}}}
+	place := func(n nodesRead) {
+		g.r.Placer = &factoryd.Placer{Kube: n, Repos: func(context.Context) ([]factoryd.CIRepo, error) { return nil, nil }}
+	}
+	place(read)
+	text := g.boardDigestOf().Render()
+	for _, want := range []string{
+		"#7     " + why + " It has waited 20m.\n",
+		"  " + why + "\n",
+		"nodes, with the sessions and checks of every project:\nsf-0  memory: pods ask for 13.0Gi of 16.0Gi, 3.0Gi free · 2 sessions · 1 check\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the board digest lacks %q:\n%s", want, text)
+		}
+	}
+	place(nodesRead{err: errors.New("no answer")})
+	if text := g.boardDigestOf().Render(); !strings.Contains(text, "nodes: they cannot be read now, so no new session starts until they can\n") {
+		t.Errorf("the board digest hides that the nodes cannot be read:\n%s", text)
 	}
 }
 

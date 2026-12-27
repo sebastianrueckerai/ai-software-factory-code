@@ -71,10 +71,10 @@ docker.io/gomods/athens:v0.20.0@sha256:c5f8bf703716a603d65c71ec03c426a1466c91c4d
 # which rolling the image back does not undo: the bump moves them within
 # their minor, the update round to a newer one. The cards of the
 # infra project's parts move the cluster to the line, LiteLLM's chart with it
-ghcr.io/berriai/litellm:1.108.27@sha256:e8cb6177d494bb0d48c49894a0e024d1fa3c3cab36a5111d871f04fcbb57cb79 round group litellm
-docker.io/temporalio/server:1.32.3@sha256:820fe10e7ccac2e4dd556b85bb715f5a4892bfd2876e252357f4f83de50b67d3 round group temporal
-docker.io/temporalio/admin-tools:1.32.3@sha256:9f0d4a578e440332e57c4425dc69d29c99462436a7188c20641be62d896dbd42 round group temporal
-docker.io/temporalio/ui:2.59.0@sha256:6b9778435173f6ccfb231478bef81fdeb8c1f0f64b312c74fbac59dbc2821133
+ghcr.io/berriai/litellm:1.108.35@sha256:25b9ed51db0293486ee789939505cd96ff77eb1159b922914931917645a92813 round group litellm
+docker.io/temporalio/server:1.32.4@sha256:80ee512d7fb2980c57dfdc010bf7fdb5eec26785150a654fc654171c93c82f9f round group temporal
+docker.io/temporalio/admin-tools:1.32.4@sha256:1a72917c6f0f53c56d3911c0f278bba3e48f44bd28a8d68feb0bd5218579b84c round group temporal
+docker.io/temporalio/ui:2.61.0@sha256:0ad2586f10ae26e993d6d05d43ccc8bdfb3b247303c1a704e9774d77149a70a1
 docker.io/signoz/signoz:v0.153.0@sha256:31518f1211a883beae4c61646522ed3549a177e26303bd9b375949f9bcc9a9c4
 docker.io/signoz/signoz-otel-collector:v0.166.0@sha256:2167d66eeb629ecf469c9f8d2be2551328e32f030ecd61619965b4faa36bcdc9
 # the SigNoz and k8s-infra charts pin these: they hold, and move with
@@ -91,7 +91,7 @@ docker.io/otel/opentelemetry-collector-contrib:0.139.0@sha256:87b591b18a0a330b62
 # chart repository's archive uploaded to the store's Helm repository
 quay.io/jetstack/charts/cert-manager:v1.21.3@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240 group cert-manager
 ghcr.io/openbao/charts/openbao:0.30.8@sha256:91ec229677b4b6bf14cbb45ddbb6a04dd15afd504459fca33f44646287269c66
-ghcr.io/berriai/litellm-helm:1.108.27@sha256:ae1db9e8ab31258ea2c3f8ae96b4865d775a276d3a6e2e6a16cc7d3e00d8c5c6 round group litellm
+ghcr.io/berriai/litellm-helm:1.108.35@sha256:8ae84a8fafb77c738e0a09f55e7f98e1c303e094084f1b514b69455742927de3 round group litellm
 code.forgejo.org/forgejo-helm/forgejo:17.3.3@sha256:420f4ece79befff4c7b58afff86eda5632eede333a583571f274ddad409c6eb8 round
 https://github.com/temporalio/helm-charts/releases/download/temporal-1.9.0/temporal-1.9.0.tgz@sha256:040c3128f023ec1c9c81aa18cceed00a6ca039a74c0b7112a451b041905d0f0d helm round
 https://github.com/SigNoz/charts/releases/download/signoz-0.151.0/signoz-0.151.0.tgz@sha256:c09021f5c095eba3d273b3484a154ebc8ddf668f07a775ba4f357ba93ea87004 helm

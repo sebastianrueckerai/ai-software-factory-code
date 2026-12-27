@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -285,7 +286,7 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 			return reason("nodes unreadable"), ahead, nil
 		}
 		if !room.admits(t) {
-			return reason(fmt.Sprintf("%d of %d", len(room.running), len(room.running)) + kernel.NodesFull), ahead, nil
+			return sessionfacts.NodeWaitReason + room.wait("a session", room.need(t.Track)), ahead, nil
 		}
 	}
 	return "", ahead, nil

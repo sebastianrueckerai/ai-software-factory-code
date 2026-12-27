@@ -169,8 +169,21 @@ type BoardDigest struct {
 	Cards []BoardDigestCard   // live cards: not done, failed or closed, and not in the queue
 	Queue []BoardDigestQueued // queued cards no slot took yet, in filing order
 	Slots BoardDigestSlots
-	Plans []BoardDigestPlan
-	Caps  []BoardDigestCap
+	// Nodes are the cluster's nodes that take work, with no Placer none;
+	// NodesUnread says they could not be read
+	Nodes       []BoardDigestNode
+	NodesUnread bool
+	Plans       []BoardDigestPlan
+	Caps        []BoardDigestCap
+}
+
+// BoardDigestNode is a node's memory in bytes, all of it that pods may ask
+// for and what is left Free, and the sessions and checks of every project
+// that hold it.
+type BoardDigestNode struct {
+	Name             string
+	Memory, Free     int64
+	Sessions, Checks int
 }
 
 // BoardDigestCard is a live card: its status and gate, the time since its
@@ -186,6 +199,7 @@ type BoardDigestCard struct {
 	Flags           []carddigest.DigestFlag
 	Unreadable      string
 	Blind, Criteria int
+	Wait            string // its wait for a node's room (sessionfacts.NodeWaitReason), "" for none
 }
 
 // BoardDigestQueued is a queued card, by issue and task id (the one name
@@ -229,7 +243,7 @@ type BoardDigestCap struct {
 }
 
 // Render is the board digest as text: a head line, one line per live
-// card, then the queue, the open plans with the proofs they owe and their
+// card, then the queue, the nodes, the open plans with the proofs they owe and their
 // live prover, and the caps.
 func (b BoardDigest) Render() string {
 	var s strings.Builder
@@ -252,6 +266,9 @@ func (b BoardDigest) Render() string {
 			line += fmt.Sprintf("  blind %d of %d", c.Blind, c.Criteria)
 		}
 		line += "  " + flags
+		if c.Wait != "" {
+			line = strings.TrimRight(line, " ") + "  " + c.Wait
+		}
 		s.WriteString(strings.TrimRight(line, " ") + "\n")
 	}
 	if len(b.Queue) > 0 {
@@ -264,9 +281,24 @@ func (b BoardDigest) Render() string {
 		}
 		why := q.Reason
 		if age := q.Age.Truncate(time.Minute); age > 0 {
-			why += " for " + textutil.DurationText(age)
+			if strings.HasSuffix(why, ".") {
+				why += " It has waited " + textutil.DurationText(age) + "."
+			} else {
+				why += " for " + textutil.DurationText(age)
+			}
 		}
 		fmt.Fprintf(&s, "%-5s  %s\n", card, why)
+	}
+	if len(b.Nodes) > 0 {
+		s.WriteString("nodes, with the sessions and checks of every project:\n")
+	}
+	if b.NodesUnread {
+		s.WriteString("nodes: they cannot be read now, so no new session starts until they can\n")
+	}
+	for _, n := range b.Nodes {
+		gi := func(b int64) string { return fmt.Sprintf("%.1fGi", float64(b)/(1<<30)) }
+		fmt.Fprintf(&s, "%s  memory: pods ask for %s of %s, %s free · %s · %s\n", n.Name, gi(n.Memory-n.Free), gi(n.Memory), gi(n.Free),
+			textutil.Plural(n.Sessions, "session", "sessions"), textutil.Plural(n.Checks, "check", "checks"))
 	}
 	if len(b.Plans) > 0 {
 		s.WriteString("plans:\n")

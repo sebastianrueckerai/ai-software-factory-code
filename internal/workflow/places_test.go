@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 const (
@@ -158,7 +159,7 @@ func TestAPodHasOnePromiseThatEndsAtItsBound(t *testing.T) {
 	if _, again, why, _, err := p.Take(ctx, "ns-x/worker-s-room-x", codingNeed, time.Time{}); again == nil {
 		t.Fatalf("a retried Take of one pod refused beside its own promise: %s %v", why, err)
 	}
-	const why = "no node has 4Gi of memory free"
+	const why = "a session needs 4Gi of memory, and no node has it free. 1 session holds the nodes."
 	if _, r, got, _, _ := p.Take(ctx, "ns-y/worker-s-room-y", codingNeed, time.Time{}); r != nil || got != why {
 		t.Fatalf("a second pod beside the promise: placed %v, why %q; want %q", r != nil, got, why)
 	}
@@ -398,7 +399,7 @@ func TestASmallCardPassesAWaitingOneOnlyInRoomItDoesNotNeed(t *testing.T) {
 			t.Errorf("resumed %v: the second plan card %s, want %s", resumed, got, words)
 		}
 		if !resumed {
-			if got, want := reason(t, s, "old"), "work bound 0 of 0 on the nodes"; got != want {
+			if got, want := reason(t, s, "old"), "waits for a node: a session needs 4Gi of memory, and no node has it free. 1 check holds the nodes."; got != want {
 				t.Errorf("the passed card's reason = %q, want %q", got, want)
 			}
 		}
@@ -454,7 +455,7 @@ func TestNoStreamOfSmallCardsKeepsAWaitingCardOutOfItsRoom(t *testing.T) {
 		if admit(t, s, w, "direct", id) != 0 {
 			t.Fatalf("%s was admitted beside h's 4Gi", id)
 		}
-		if got := reason(t, s, id); got != "work bound 1 of 1 on the nodes" {
+		if got := reason(t, s, id); got != "waits for a node: a session needs 4Gi of memory, and no node has it free. 1 session holds the nodes." {
 			t.Fatalf("%s's reason = %q, want it waits for room", id, got)
 		}
 	}
@@ -467,7 +468,7 @@ func TestNoStreamOfSmallCardsKeepsAWaitingCardOutOfItsRoom(t *testing.T) {
 	if admit(t, s, w, "plan", "s3") != 0 {
 		t.Fatal("s3 was admitted with no room on a node")
 	}
-	if got := reason(t, s, "s3"); got != "work bound 3 of 3 on the nodes" {
+	if got := reason(t, s, "s3"); got != "waits for a node: a session needs 1Gi of memory, and no node has it free. 3 sessions hold the nodes." {
 		t.Fatalf("s3's reason = %q, want it waits for room", got)
 	}
 	end("s1")
@@ -490,10 +491,63 @@ func TestNoStreamOfSmallCardsKeepsAWaitingCardOutOfItsRoom(t *testing.T) {
 	if fmt.Sprint(rec.ids) != "[w1]" {
 		t.Fatalf("with a's 4Gi free the pull started %v, want [w1]", rec.ids)
 	}
-	for _, id := range []string{"w2", "s4"} {
-		if got := reason(t, s, id); got != "work bound 3 of 3 on the nodes" {
+	for id, mem := range map[string]string{"w2": "4Gi", "s4": "1Gi"} {
+		if got := reason(t, s, id); got != "waits for a node: a session needs "+mem+" of memory, and no node has it free. 3 sessions hold the nodes." {
 			t.Errorf("%s's reason = %q, want it waits for room", id, got)
 		}
+	}
+}
+
+// A card the nodes cannot take waits with the measured cause as its reason.
+// Each of three nodes holds 8Gi, a platform pod of 1Gi and a check of
+// 4500Mi, two CI jobs' and one gate's, and a and b a session of 1Gi, so a
+// and b have 1644Mi free and c 2668Mi: no node has a coding session's 4Gi.
+// Once c's check ended, c has 7Gi free and the card starts.
+func TestACardWithNoRoomNamesTheChecksAndSessionsThatHoldTheNodes(t *testing.T) {
+	api := kubetest.New(t)
+	for node, check := range map[string][2]string{"a": {"ci-1", "ci-runner"}, "b": {"ci-2", "ci-runner"}, "c": {"ns-g", "repro-1"}} {
+		putNode(api, node, "89671164575", "7950m", "8Gi", "[]")
+		putPod(api, "platform", "platform-"+node, node, "", "", "1Gi")
+		putPod(api, check[0], check[1], node, "6Gi", "2", "4500Mi")
+	}
+	putPod(api, "ns-s1", "worker-s-1", "a", "2Gi", "250m", "1Gi")
+	putPod(api, "ns-s2", "worker-s-2", "b", "2Gi", "250m", "1Gi")
+	s := factorydtest.Store(t, "workflow")
+	w, _ := bounded(s, placer(t, api))
+	if admit(t, s, w, "direct", "w1") != 0 {
+		t.Fatal("w1 was admitted with 2668Mi free at most")
+	}
+	if got, want := reason(t, s, "w1"), "waits for a node: a session needs 4Gi of memory, and no node has it free. 3 checks and 2 sessions hold the nodes."; got != want {
+		t.Errorf("w1's reason = %q, want %q", got, want)
+	}
+	api.Delete("/api/v1/namespaces/ns-g/pods/repro-1")
+	if err := w.Start(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := s.Task(context.Background(), "w1"); err != nil || got.AdmittedAt == nil || got.QueueReason != "" {
+		t.Errorf("w1 with 7Gi free on c = admitted %v, reason %q, %v; want it started", got.AdmittedAt, got.QueueReason, err)
+	}
+}
+
+// A wait that the end of the factory's work does not end says so: a node of
+// 8Gi holds other pods of 5Gi and a session of 1Gi, so 3Gi are free at most
+// once the session ended, and a coding session needs 4Gi.
+func TestAWaitThatOtherPodsHoldSaysItDoesNotEndByItself(t *testing.T) {
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "8Gi", "[]")
+	putPod(api, "platform", "platform-a", "a", "", "", "5Gi")
+	putPod(api, "ns-s1", "worker-s-1", "a", "2Gi", "250m", "1Gi")
+	s := factorydtest.Store(t, "workflow")
+	w, _ := bounded(s, placer(t, api))
+	if admit(t, s, w, "direct", "w1") != 0 {
+		t.Fatal("w1 was admitted with 2Gi free")
+	}
+	got := reason(t, s, "w1")
+	if want := "waits for a node: a session needs 4Gi of memory, and no node has it free. Other pods hold the nodes, so this wait does not end when a session or a check ends."; got != want {
+		t.Errorf("w1's reason = %q, want %q", got, want)
+	}
+	if sessionfacts.RoomWaitEnds(got) {
+		t.Error("the wait counts as one that ends by itself")
 	}
 }
 
@@ -983,7 +1037,7 @@ func TestTheRoomGoesToTheCardThatWaitedLongestOfAnyProject(t *testing.T) {
 			if file(t, s, w, repo, id, map[string]int64{"a16": 16, "w84": 84}[id]) {
 				t.Fatalf("%s was admitted beside h's 4Gi", id)
 			}
-			if got := reason(t, s, id); got != "work bound 1 of 1 on the nodes" {
+			if got := reason(t, s, id); got != "waits for a node: a session needs 4Gi of memory, and no node has it free. 1 session holds the nodes." {
 				t.Fatalf("%s's reason = %q, want it waits for room", id, got)
 			}
 		}
@@ -1008,7 +1062,7 @@ func TestTheRoomGoesToTheCardThatWaitedLongestOfAnyProject(t *testing.T) {
 		if fmt.Sprint(rec.ids) != "["+earlier+"]" {
 			t.Fatalf("app first %v: the pull started %v, want [%s]", appFirst, rec.ids, earlier)
 		}
-		if got := reason(t, s, later); got != "work bound 1 of 1 on the nodes" {
+		if got := reason(t, s, later); got != "waits for a node: a session needs 4Gi of memory, and no node has it free. 1 session holds the nodes." {
 			t.Errorf("app first %v: the later card's reason = %q, want it waits for room", appFirst, got)
 		}
 	}

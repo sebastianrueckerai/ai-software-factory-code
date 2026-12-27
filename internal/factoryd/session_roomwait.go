@@ -158,7 +158,7 @@ func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (node 
 	node, release, why, _, err := room.Take(ctx, w.pod, w.need, w.since, ahead...)
 	w.paused = strings.HasPrefix(why, sessionfacts.PartWaitReason)
 	if err != nil {
-		return "", nil, "the nodes cannot be read"
+		return "", nil, sessionfacts.NodesUnread
 	}
 	if release == nil && !w.paused && room.Never(ctx, w.need) {
 		release = func() {}
