@@ -549,7 +549,8 @@ func TestAMessageDuringTheHandInKeepsTheSessionOpen(t *testing.T) {
 				}
 				p, err := prompts.Build("supervisor-guidance", "Look at the counter.")
 				if err == nil {
-					err = oc.Message(ctx, p)
+					// the sender is not the hand-in: the turn's start ends ctx, and the message's call must outlive it
+					err = oc.Message(context.Background(), p)
 				}
 				if err != nil {
 					t.Error(err)
@@ -586,7 +587,7 @@ func TestAMessageDuringTheHandInIsNotLostWhenTheHandInEndsFirst(t *testing.T) {
 	oc.HandIn = func(ctx context.Context) string {
 		if asked++; asked == 1 {
 			p, _ := prompts.Build("supervisor-guidance", "Look at the counter.")
-			if err := oc.Message(ctx, p); err != nil {
+			if err := oc.Message(context.Background(), p); err != nil {
 				t.Error(err)
 			}
 		}
