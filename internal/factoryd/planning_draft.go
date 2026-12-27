@@ -1226,7 +1226,7 @@ func putRefusal(tool string, st replanState, d PlanDraft, c plans.PlanCard, held
 	}
 	if entry, ok := st.started[c.Key]; ok {
 		if !sameEntry(c, entry) {
-			return fmt.Sprintf("%s: card %s started against revision %d, so its entry stays as revision %d has it. Leave it, or %s it to stop it", tool, c.Key, k.PlanRevision, k.PlanRevision, policy.ToolPlanDrop)
+			return fmt.Sprintf("%s: card %s started against revision %d, so its entry stays as revision %d has it. Leave it, or %s it with stops_running true to stop it", tool, c.Key, k.PlanRevision, k.PlanRevision, policy.ToolPlanDrop)
 		}
 	}
 	if held == nil && row {
@@ -1538,8 +1538,9 @@ func rowCell(st replanState, key string) string {
 // drops only the kinds it puts. A done stage and the running one stay. A
 // criterion of the plan's newest revision retires; one that already left
 // is named so. A merged card on main stays, but the
-// integration card, which a revision that adds cards replaces; a card a
-// human holds stays, for only a human closes it.
+// integration card, which a revision that adds cards replaces; an in-work
+// card leaves only with StopsRunning; a card a human holds stays, for only
+// a human closes it.
 func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw json.RawMessage) (AnswerFiled, error) {
 	const tool = policy.ToolPlanDrop
 	var a answers.PlanDrop
@@ -1585,6 +1586,11 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 				refused = fmt.Sprintf("%s: card %s is merged and on main, so it stays in the plan. If its work must come off main, ask the human in a question of this revision", tool, a.ID)
 				return false, nil
 			}
+		}
+		if a.Of == draftCard && rowState(f.st, a.ID) == rowInWork && !a.StopsRunning {
+			k, _ := f.st.recordCard(a.ID)
+			refused = fmt.Sprintf("%s: card %s (#%d) is in work: it started against revision %d, and a drop stops it. If the plan still needs this work, leave the card in the draft under its key. If the work must stop, call %s again with stops_running true", tool, a.ID, k.IssueNumber, k.PlanRevision, tool)
+			return false, nil
 		}
 		if a.Of == draftCriterion {
 			var c plans.PlanCriterion

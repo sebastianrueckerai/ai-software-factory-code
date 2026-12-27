@@ -1449,7 +1449,10 @@ needs), `in work` (started: its entry stays as the revision it started
 against has it, and a drop stops it at the hand-in), `drafted`, or, for
 a card that ended after the copy, how it ended. A
 card leaves the plan only by `plan_drop` with its reason, never by
-omission, and `plan_drop` refuses a card a human holds. `put_card`
+omission, and `plan_drop` refuses a card a human holds. It refuses the drop
+of a card in work unless the call sets `stops_running`: the refusal names the
+card, the revision it started against and the two ways on, to leave the card
+under its key or to stop it on purpose. `put_card`
 refuses, storing nothing, a change of a done or in-work card (and so do
 `write_brief` and `edit_brief` for its brief), a spent
 key, a `from` that names no card of the record, a merged card, a card
@@ -1687,7 +1690,10 @@ action (message the planner's session, or wait for the revision; on a
 failed plan, Retry or Close on its card). A done plan's stalled reopen is healed first.
 A replan's step names the cards it stops, and the planner waits for them,
 ten minutes at most, before its session and before its revision files. A
-card a human's replan names stops whatever it holds. Every other card the
+replan stops the card it names. An off-main replan stops every started open
+card, since main loses the work they build on. Any other started card runs
+on: the draft shows it `in work`, and the planner alone drops it. A
+card a human's replan names stops whatever it holds. Every other card a
 replan would stop, the card a rung below the human names among them, is
 spared while its open pull request is the plan's criteria-gate trigger:
 it runs on for its merge press and is no stop, so the planner waits for it

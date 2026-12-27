@@ -48,7 +48,7 @@ var Vocabulary = []Answer{
 	{Action: ActClose, Label: "End the card", Effect: "Ends the card and closes its issue. Nothing more runs.",
 		Fields: []Field{optionalNote("A note on why")}},
 	{Action: ActClose, Variant: VariantDone, Label: "I did it", Effect: "The factory does not check this. The card closes."},
-	{Action: ActHandBack, Label: "I cannot do this", Effect: "This card ends, and the planner plans the whole plan again with your note. Its started cards stop.",
+	{Action: ActHandBack, Label: "I cannot do this", Effect: "This card ends, and the planner plans the whole plan again with your note. The plan's other running cards go on unless the new plan drops them.",
 		Fields: []Field{RequiredNote("What stops you", "One line for the planner: what keeps you from doing it")}},
 	{Action: ActClose, Variant: VariantNoted, Label: "Noted", Effect: "Ends this notice."},
 	{Action: ActClose, Variant: VariantIssue, Label: "Close the issue", Effect: "Closes the card's issue."},

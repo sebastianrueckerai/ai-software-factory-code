@@ -48,7 +48,7 @@ face, the plan record).
 
 | Entry point | Behaviour | Damage | Who notices | Test |
 |---|---|---|---|---|
-| Replan | a person's replan stops a plan's started open cards and reopens it | 3 | the factory (running work that keeps spending) | replan_person_test.go |
+| Replan | a replan reopens the plan and stops the one card it names; a replan of the plan stops none | 3 | the factory (running work built again under a new key) | replan_person_test.go |
 | RequestPlan | a replan that drops a merged key files the revert once and pauses the merge queue | 1 | the factory and the human (main broken by a wrong revert) | planc_takeoff_test.go |
 | ReplanChild, ImpassePass | a failed card whose work others wait on goes to its plan's planner; a lone failed leaf is a case at the human until retry or close; a refused cut says retry or close | 3, 4 | the factory (dependents that wait forever) | replan_child_test.go, replan_impasse_test.go |
 | PlanAnswerRefusal, Act | only the role the rung names answers a plan's question or confirms a revision | 4 | the factory (an agent confirms its own plan) | planguard_test.go |

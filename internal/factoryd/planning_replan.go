@@ -749,10 +749,11 @@ func MayReplan(t kernel.Task, planTrack bool) bool {
 
 // Replan sends card taskID's work back to the planner at a person's ask,
 // to plan again on top of what was built: a plan, or a plan's card or its
-// successor, replans its plan, and the plan's started open cards stop, a
-// card cut into a successor as that successor; a direct card goes to the
-// planner as itself; with OffMain a plan's merged cards come off main
-// first. The answer is the note for the person. A card or plan
+// successor, replans its plan, and the named card stops while the plan's
+// other started cards run on (replanStops), a card cut into a successor as
+// that successor; a direct card goes to the planner as itself; with
+// OffMain a plan's merged cards come off main first and its started open
+// cards stop. The answer is the note for the person. A card or plan
 // that takes no replan answers ErrNoReplan and changes nothing, except
 // that a plan with a replan pending has its reopen healed, or the revert
 // its off-main replan waits for started.
@@ -810,7 +811,7 @@ func ReplanRefusal(t kernel.Task) error {
 }
 
 // replanPlan sends plan planID back to its planner: the replan step with
-// the plan's started open cards as its stops, then completeReplan; it
+// the cards it stops (replanStops), then completeReplan; it
 // revises the stage that runs, so an ask not factoryd's own is refused
 // while that stage ends (StageEnd). With off
 // main the step waits for the revert of the plan's merged cards still on
@@ -930,13 +931,15 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 }
 
 // replanStops are the cards of cards, plan p's, that its replan at ask
-// stops, its started open cards, and those of them the plan's
-// criteria-gate trigger spares. A person's ask names a card: their press
-// stays free and stops it; every other card, and the card a rung below the
-// human names, is stopped by a machine stop, which spares the trigger.
+// stops, and those of them the plan's criteria-gate trigger spares: the
+// card the ask names, and with OffMain every started open card, for the
+// work it builds on leaves main. Any other started card runs on, and the
+// planner alone drops it (dropItem). A person's press on a card stays free
+// and stops it; every other stop is a machine stop, which spares the
+// trigger.
 func (r *planning) replanStops(ctx context.Context, p kernel.Task, cards []kernel.Task, ask ReplanAsk) (stops, spared []kernel.Task, err error) {
 	for _, k := range cards {
-		if k.PlanRevision <= 0 || !Stoppable(k) {
+		if k.PlanRevision <= 0 || !Stoppable(k) || ask.Card != k.ID && !ask.OffMain {
 			continue
 		}
 		if ask.Card != k.ID || !gateresults.IsPerson(ask.By) {
@@ -1966,7 +1969,7 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 		case k.PlanRevision == 0:
 			state = "never started" + onBranch
 		default:
-			state = "running" + onBranch
+			state = "in work" + onBranch + ", and runs on unless you drop it"
 		}
 		if k.Held() {
 			v, err := holdView(ctx, r.store, k)
