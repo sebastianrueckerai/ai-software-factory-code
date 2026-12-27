@@ -50,6 +50,10 @@ type bumpUpdated struct {
 	packages map[string][]upkeep.ScanPackage
 	text     string
 	files    map[string]string
+	// main are the pins of main's own version by unit, and aged the older
+	// version the list offers
+	main map[string]string
+	aged map[string]upkeep.Move
 }
 
 type bumpKV map[string]string
@@ -88,8 +92,8 @@ func (w *bumpWorkflows) Start(_ context.Context, id string) error {
 // none waits for its age.
 type oldVersions struct{ upkeep.SeenVersions }
 
-func (s oldVersions) FirstSeen(ctx context.Context, project, unit, version string, at time.Time) (time.Time, error) {
-	return s.SeenVersions.FirstSeen(ctx, project, unit, version, at.Add(-4*24*time.Hour))
+func (s oldVersions) Listed(ctx context.Context, project string, m upkeep.Move, main string, at time.Time) (time.Time, error) {
+	return s.SeenVersions.Listed(ctx, project, m, main, at.Add(-4*24*time.Hour))
 }
 
 // bumpRig is the code project on a fake Forgejo with its weekly bump, a
@@ -354,6 +358,12 @@ func bumpUpdateLog(t *testing.T, u bumpUpdated) string {
 		}
 		if m.To == "" {
 			delete(line, "to")
+		}
+		if u.main[m.Group] != "" {
+			line["pins"], line["main"] = m.Pins, u.main[m.Group]
+		}
+		if a, ok := u.aged[m.Group]; ok {
+			line["aged"] = map[string]string{"to": a.To, "pins": a.Pins}
 		}
 		b, _ := json.Marshal(line)
 		units.Write(append(b, '\n'))

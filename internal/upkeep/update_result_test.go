@@ -39,6 +39,8 @@ func TestUpdateRefusesAResultOutsideItsShapeForGood(t *testing.T) {
 			`the list command printed "{\"name\":\"a\\u0007\",\"from\":\"1\",\"to\":\"2\"}", which is no unit: its name is 1 to 200 characters with no control character` + updateUnitKeys},
 		"a package without its ecosystem": {map[string]string{"units": `{"name":"a","from":"1","to":"2","packages":[{"name":"x"}]}` + "\n"}, nil,
 			`the list command printed "{\"name\":\"a\",\"from\":\"1\",\"to\":\"2\",\"packages\":[{\"name\":\"x\"}]}", which is no unit: its package 1 is an object with the strings ecosystem and name, each 1 to 200 characters with no control character` + updateUnitKeys},
+		"an aged version without pins": {map[string]string{"units": `{"name":"a","from":"1","to":"3","main":"a 1","aged":{"to":"2"}}` + "\n"}, nil,
+			`the list command printed "{\"name\":\"a\",\"from\":\"1\",\"to\":\"3\",\"main\":\"a 1\",\"aged\":{\"to\":\"2\"}}", which is no unit: its aged is an object with pins and to, 1 to 200 characters with no control character` + updateUnitKeys},
 		"a name twice": {map[string]string{"units": `{"name":"a","from":"1","to":"2"}` + "\n" + `{"name":"a","from":"2","to":"3"}` + "\n"}, nil,
 			`the list command printed "{\"name\":\"a\",\"from\":\"2\",\"to\":\"3\"}", which is no unit: its name is given twice` + updateUnitKeys},
 	} {

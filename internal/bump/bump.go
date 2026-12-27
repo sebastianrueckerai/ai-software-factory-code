@@ -65,6 +65,9 @@ type Report struct {
 	// Groups names each group that moved, with the version it stood at and
 	// the version it moved to.
 	Groups []Move `json:"groups,omitempty"`
+	// Exact are the pins of each group that moved, when the finder gave what
+	// it saw (Known.Seen).
+	Exact map[string]Exact `json:"exact,omitempty"`
 	// Kept names each unit the bump could not move, or could not look up,
 	// which stays at From, with the error.
 	Kept []Kept `json:"kept,omitempty"`
@@ -133,6 +136,7 @@ type pass struct {
 	w       *Web
 	files   map[string]string
 	refused map[string]string
+	known   Known
 	// targets are the held lines a held move names, by their label: the
 	// tag each moves to, "" for the newest of its major. A bump has none.
 	targets map[string]string
@@ -154,10 +158,11 @@ type download struct {
 // to, with why, by its key: an image line's reference, a file line's
 // store path (pins.File.StorePath). only, when it names any, names the
 // groups that may move, by their keys (Move.Group): every other group
-// stays and is not looked up. Bump returns the files it changed. A group
+// stays and is not looked up. known names the versions the finder saw, and the
+// units that move to one of them. Bump returns the files it changed. A group
 // it cannot move whole stays as it is and stands in the report with why.
-func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []string) (map[string]string, Report) {
-	p := &pass{ctx: ctx, w: w, files: maps.Clone(files), refused: refused}
+func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []string, known Known) (map[string]string, Report) {
+	p := &pass{ctx: ctx, w: w, files: maps.Clone(files), refused: refused, known: known}
 	moves := func(key string) bool { return len(only) == 0 || slices.Contains(only, key) }
 	for _, g := range p.groups() {
 		if moves(g.key()) {
@@ -429,7 +434,8 @@ func (p *pass) listFailed(list string, err error) {
 }
 
 // group moves g whole: every member to the newest version that the line
-// of each member has, or no member when one cannot move. A group with a
+// of each member has, or to the one its pins name (Known), or no member when
+// one cannot move. A group with a
 // held member holds whole: each member is looked up only, and the text
 // names once the members that hold a group of more lines.
 func (p *pass) group(g *group) {
@@ -459,19 +465,34 @@ func (p *pass) group(g *group) {
 			return
 		}
 	}
-	key, err := p.target(g, lines)
+	key := ""
+	want, err := p.pinned(g.key(), len(g.members))
+	if err == nil && want == nil {
+		key, err = p.target(g, lines)
+	} else if err == nil {
+		key, err = p.keyAt(g, lines, want)
+	}
 	if err != nil {
 		stays("%s%v", g.prefix(), err)
 		return
 	}
 	c := &change{files: maps.Clone(p.files)}
+	after := make([]member, len(g.members))
 	var to, digest string
 	for i, m := range g.members {
-		now, err := p.move(c, m, lines[i], key)
+		pin := ""
+		if want != nil {
+			pin = want[i]
+		}
+		now, err := p.move(c, m, lines[i], key, pin)
+		if err == nil && pin != "" && now.exact() != pin {
+			err = fmt.Errorf("its maker serves other bytes under this version than the finder saw: %s", now.exact())
+		}
 		if err != nil {
 			stays("%s%s: %v", g.prefix(), m.pin(), err)
 			return
 		}
+		after[i] = now
 		if i == 0 {
 			to = now.version()
 		}
@@ -487,6 +508,7 @@ func (p *pass) group(g *group) {
 	p.downloads = append(p.downloads, c.downloads...)
 	if len(c.moved) > 0 {
 		p.report.Groups = append(p.report.Groups, Move{Group: g.key(), From: from, To: to})
+		p.exact(g.key(), exacts(g.members), exacts(after), func(want []string) error { _, err := p.keyAt(g, lines, want); return err })
 	}
 }
 
@@ -648,8 +670,9 @@ type change struct {
 
 // move moves member m of line l to key in c, each place that names it
 // with it, and returns m as it stands after. key "" keeps a member's
-// version.
-func (p *pass) move(c *change, m member, l line, key string) (member, error) {
+// version. pin, when it is not "", names the bytes of an image, and else its
+// tag does.
+func (p *pass) move(c *change, m member, l line, key, pin string) (member, error) {
 	if m.file != nil {
 		now, err := p.moveFile(c, *m.file, l, key)
 		return member{file: &now}, err
@@ -668,9 +691,12 @@ func (p *pass) move(c *change, m member, l line, key string) (member, error) {
 		now = d.newURL + "@sha256:" + d.newSum
 	} else if ok {
 		pick := l.at[key]
-		at, err := amd64Digest(p.ctx, p.w, name, pick)
-		if err != nil {
-			return m, err
+		_, _, at, pinned := splitImage(pin)
+		if !pinned {
+			var err error
+			if at, err = amd64Digest(p.ctx, p.w, name, pick); err != nil {
+				return m, err
+			}
 		}
 		now = name + ":" + pick + "@" + at
 		switch {
@@ -877,8 +903,8 @@ func moveDownload(s string, d download) (string, error) {
 // moveSnapshot moves DEBIAN_SNAPSHOT in c to the time the Debian image ref
 // was made from: the packages move with the image the Dockerfiles build on.
 func (p *pass) moveSnapshot(c *change, ref string) error {
-	name, tag, _, _ := splitImage(ref)
-	snap, err := debianSnapshot(p.ctx, p.w, name, tag)
+	name, tag, digest, _ := splitImage(ref)
+	snap, err := debianSnapshot(p.ctx, p.w, name, tag, digest)
 	if err != nil {
 		return fmt.Errorf("DEBIAN_SNAPSHOT: %w", err)
 	}
@@ -898,9 +924,20 @@ func (p *pass) moveSnapshot(c *change, ref string) error {
 // and libpq within its major too, a newer one named.
 func (p *pass) postgresql() {
 	var move *Move
+	// main and after are the ARGs of each Dockerfile, "<Dockerfile>
+	// <ARG>=<version>", before and after the move
+	var main, after []string
 	defer func() {
 		if move != nil {
 			p.report.Groups = append(p.report.Groups, *move)
+			p.exact(PostgreSQL, main, after, func(want []string) error {
+				for i := range want {
+					if name, _, _ := strings.Cut(main[i], "="); !strings.HasPrefix(want[i], name+"=") {
+						return fmt.Errorf("%s is no pin of %s", want[i], name)
+					}
+				}
+				return nil // the archive the builds install from keeps every version
+			})
 		}
 	}()
 	served := map[string]map[string][]string{}
@@ -922,6 +959,18 @@ func (p *pass) postgresql() {
 			return
 		}
 		served[dist[1]] = versions
+	}
+	places := 0
+	for _, df := range Dockerfiles {
+		if _, args, ok := pinned(df); ok {
+			places += len(args)
+		}
+	}
+	want, err := p.pinned(PostgreSQL, places)
+	if err != nil {
+		p.failed("PostgreSQL: %v", err)
+		p.report.Kept = append(p.report.Kept, Kept{Move: Move{Group: PostgreSQL}, Why: err.Error()})
+		return
 	}
 	for _, df := range Dockerfiles {
 		dist, args, ok := pinned(df)
@@ -946,6 +995,13 @@ func (p *pass) postgresql() {
 			if newer != "" {
 				p.newerOnce(pkg + " " + newer)
 			}
+			if want != nil {
+				v, ok := strings.CutPrefix(want[len(main)], df+" "+a[1]+"=")
+				if now = a[2]; ok && debianLess(now, v) {
+					now = v
+				}
+			}
+			main, after = append(main, df+" "+a[1]+"="+a[2]), append(after, df+" "+a[1]+"="+now)
 			if now == a[2] {
 				continue
 			}
@@ -1062,7 +1118,19 @@ func (p *pass) pluginNPM() {
 		over = map[string]any{}
 	}
 	was := maps.Clone(over)
-	var from, to []string
+	var from, to, main, after []string
+	lists := map[string][]string{}
+	places := 0
+	for _, name := range PluginNpmPkgs {
+		if _, ok := lock.Packages["node_modules/"+name]; ok {
+			places++
+		}
+	}
+	want, err := p.pinned(PluginNPMGroup, places)
+	if err != nil {
+		stays(err)
+		return
+	}
 	for _, name := range PluginNpmPkgs {
 		pinned, ok := lock.Packages["node_modules/"+name]
 		if !ok {
@@ -1075,6 +1143,19 @@ func (p *pass) pluginNPM() {
 			return
 		}
 		newest := npmNewest(pinned.Version, versions)
+		lists[name] = versions
+		if want != nil {
+			pin := want[len(main)]
+			if err := listed([]string{pin}, map[string][]string{name: versions}); err != nil {
+				stays(err)
+				return
+			}
+			_, v, _ := strings.Cut(pin, " ")
+			if newest = pinned.Version; npmCompare(v, newest) > 0 {
+				newest = v
+			}
+		}
+		main, after = append(main, name+" "+pinned.Version), append(after, name+" "+newest)
 		var specs []string
 		for _, p := range lock.Packages {
 			if spec, ok := p.Dependencies[name]; ok {
@@ -1116,6 +1197,7 @@ func (p *pass) pluginNPM() {
 	if len(from) > 0 {
 		p.report.Moved = append(p.report.Moved, PluginNPMGroup+": "+strings.Join(from, ", ")+" → "+strings.Join(to, ", "))
 		p.report.Groups = append(p.report.Groups, Move{Group: PluginNPMGroup, From: strings.Join(from, ", "), To: strings.Join(to, ", ")})
+		p.exact(PluginNPMGroup, main, after, func(want []string) error { return listed(want, lists) })
 	}
 }
 

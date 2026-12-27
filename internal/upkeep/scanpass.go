@@ -257,7 +257,7 @@ func (r *Jobs) scanUnits(ctx context.Context, p kernel.Project, head string, fin
 	if len(r.Policy().Projects[p.Name].Parts) > 0 {
 		return update, nil, "The update of " + p.Name + " moves the parts of the cluster, and names no package of them.", nil
 	}
-	res, err := r.updateList(ctx, p, head)
+	res, err := r.updateList(ctx, p, head, nil)
 	if activityio.IsTerminal(err) {
 		return update, nil, "The update's list failed: " + activityio.ErrMessage(err) + ".", nil
 	}

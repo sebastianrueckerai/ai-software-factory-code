@@ -17,7 +17,14 @@ package main
 // apply writes the move of the named units, every unit when it names none,
 // and prints the pull request's text. The file
 // UPDATE_REFUSED names, when set, is a JSON object of the pins the store did
-// not take, each key's why (bump.Bump): their units stay. -held apply is
+// not take, each key's why (bump.Bump): their units stay. The file
+// UPDATE_SEEN names holds the versions the finder saw, by unit, the newest
+// first, each with to, its pins and old when the unit may move to it
+// (bump.Known): list then adds to a unit's line pins and main, the exact pins of
+// the version it lists and of main's, and aged, the newest old version that its
+// maker still offers and main does not have yet. The file UPDATE_PINS names
+// holds pins by unit: both commands move such a unit to them and to no other
+// version. -held apply is
 // the update round's, from the command line alone: it moves the held lines
 // and the lines of rule round it names (bump.MoveHeld), name or name:tag,
 // and prints each moved line, then the round's arguments, the Talos
@@ -58,20 +65,25 @@ func main() {
 	held := flag.Bool("held", false, "apply moves the held and round lines it names: the update round's move")
 	flag.Parse()
 	var refused map[string]string
-	if f := os.Getenv("UPDATE_REFUSED"); f != "" {
-		b, err := os.ReadFile(f) // #nosec G304 G703 -- UPDATE_REFUSED is the path the factory itself sets in the update pod
+	var known bump.Known
+	for env, v := range map[string]any{"UPDATE_REFUSED": &refused, "UPDATE_SEEN": &known.Seen, "UPDATE_PINS": &known.Pins} {
+		f := os.Getenv(env)
+		if f == "" {
+			continue
+		}
+		b, err := os.ReadFile(f) // #nosec G304 G703 -- the paths the factory itself sets in the update pod
 		if err == nil {
-			err = json.Unmarshal(b, &refused)
+			err = json.Unmarshal(b, v)
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "upstream-bump: UPDATE_REFUSED: %v\n", err)
+			fmt.Fprintf(os.Stderr, "upstream-bump: %s: %v\n", env, err)
 			os.Exit(1)
 		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	w := &bump.Web{Client: &http.Client{Timeout: 10 * time.Minute}}
-	os.Exit(run(ctx, *dir, flag.Args(), *held, refused, w, command, os.Stdout, os.Stderr))
+	os.Exit(run(ctx, *dir, flag.Args(), *held, refused, known, w, command, os.Stdout, os.Stderr))
 }
 
 // command runs name with args in dir, its output on stderr, and returns
@@ -120,7 +132,7 @@ func tidy(dir string, cmd func(ctx context.Context, dir, name string, args ...st
 	}
 }
 
-func run(ctx context.Context, dir string, args []string, held bool, refused map[string]string, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
+func run(ctx context.Context, dir string, args []string, held bool, refused map[string]string, known bump.Known, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "list" && args[0] != "apply" || args[0] == "list" && (len(args) > 1 || held) || held && len(args) == 1 ||
 		slices.ContainsFunc(args[1:], func(a string) bool { return strings.HasPrefix(a, "-") }) {
 		fmt.Fprintln(stderr, "usage: upstream-bump [-C dir] list | apply [unit...] | -held apply name[:tag]...")
@@ -145,7 +157,7 @@ func run(ctx context.Context, dir string, args []string, held bool, refused map[
 			return 1
 		}
 	} else {
-		changed, report = bump.Bump(ctx, w, files, refused, names)
+		changed, report = bump.Bump(ctx, w, files, refused, names, known)
 	}
 	for p, s := range changed {
 		if err := os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644); err != nil { // #nosec G306 -- a repository file
@@ -179,7 +191,14 @@ func run(ctx context.Context, dir string, args []string, held bool, refused map[
 	enc := json.NewEncoder(stdout)
 	lines := make([]map[string]any, 0, len(report.Groups)+len(report.Kept)+len(report.Behind))
 	for _, m := range report.Groups {
-		lines = append(lines, listLine(m))
+		line := listLine(m)
+		if e, ok := report.Exact[m.Group]; ok {
+			line["pins"], line["main"] = e.Pins, e.Main
+			if e.Aged != nil {
+				line["aged"] = map[string]string{"to": e.Aged.To, "pins": e.Aged.Pins}
+			}
+		}
+		lines = append(lines, line)
 	}
 	for _, k := range report.Kept {
 		line := listLine(k.Move)

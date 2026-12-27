@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -93,7 +95,7 @@ func TestApplyWritesEveryMoveAndPrintsTheText(t *testing.T) {
 	dir := repo(t)
 	var calls []string
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"apply"}, false, nil, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"apply"}, false, nil, bump.Known{}, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	if want := []string{"/opencode-plugin: npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}; !reflect.DeepEqual(calls, want) {
@@ -114,7 +116,7 @@ func TestListPrintsEachUnitAsAJSONLine(t *testing.T) {
 	dir := repo(t)
 	var calls []string
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"list"}, false, nil, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"list"}, false, nil, bump.Known{}, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	want := `{"from":"v1.19.5","name":"opencode v1.19.5","to":"v1.19.6"}` + "\n"
@@ -123,6 +125,39 @@ func TestListPrintsEachUnitAsAJSONLine(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "- opencode v1.19.5 → v1.19.6\n") {
 		t.Errorf("stderr %q: want the report", stderr.String())
+	}
+}
+
+// With the versions the finder saw, list names the pins of the newest version
+// and of main's, and the newest version that is old enough. Given those pins,
+// apply moves the unit to that version.
+func TestListAndApplyTakeTheVersionsTheFinderSaw(t *testing.T) {
+	const url = "https://github.com/anomalyco/opencode/releases/download/%[1]s/opencode-linux-x64.tar.gz"
+	pin := func(v, sum string) string { return fmt.Sprintf("opencode %[1]s "+url+"@sha256:%[2]s", v, sum) }
+	sum := func(body string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(body))) }
+	world := &bump.Web{Client: &http.Client{Transport: web{
+		"https://api.github.com/repos/anomalyco/opencode/releases?per_page=100": `[{"tag_name":"v1.19.7"},{"tag_name":"v1.19.6"},{"tag_name":"v1.19.5"}]`,
+		fmt.Sprintf(url, "v1.19.6"): "six", fmt.Sprintf(url, "v1.19.7"): "seven",
+	}}}
+	main, old := pin("v1.19.5", strings.Fields(opencodeLine)[4]), pin("v1.19.6", sum("six"))
+	const unit = "opencode v1.19.5"
+	dir := repo(t)
+	var calls []string
+	var stdout, stderr bytes.Buffer
+	seen := bump.Known{Seen: map[string][]bump.Seen{unit: {{To: "v1.19.6", Pins: old, Old: true}, {To: "v1.19.5", Pins: main, Old: true}}}}
+	if code := run(context.Background(), dir, []string{"list"}, false, nil, seen, world, moving(dir, &calls), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	want := fmt.Sprintf(`{"aged":{"pins":%q,"to":"v1.19.6"},"from":"v1.19.5","main":%q,"name":%q,"pins":%q,"to":"v1.19.7"}`+"\n", old, main, unit, pin("v1.19.7", sum("seven")))
+	if stdout.String() != want {
+		t.Errorf("list printed %s, want %s", stdout.String(), want)
+	}
+	dir = repo(t)
+	if code := run(context.Background(), dir, []string{"apply", unit}, false, nil, bump.Known{Pins: map[string]string{unit: old}}, world, moving(dir, &calls), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(read(t, dir, "upstream-files.txt"), "opencode v1.19.6 ") || !strings.Contains(read(t, dir, "opencode-plugin/package.json"), `"1.19.6"`) {
+		t.Errorf("the files hold %s and %s, want 1.19.6", read(t, dir, "upstream-files.txt"), read(t, dir, "opencode-plugin/package.json"))
 	}
 }
 
@@ -143,7 +178,7 @@ func TestALibraryFamilyIsOneUnit(t *testing.T) {
 	}}}
 	var calls []string
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"list"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"list"}, false, nil, bump.Known{}, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	// this world serves no releases of opencode: its unit is named as one
@@ -157,7 +192,7 @@ func TestALibraryFamilyIsOneUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls, stdout = nil, bytes.Buffer{}
-	if code := run(context.Background(), dir, []string{"apply", "github.com/jackc/pgx"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"apply", "github.com/jackc/pgx"}, false, nil, bump.Known{}, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	if got := read(t, dir, "go.mod"); got != mod("v5.12.0", "v1.47.0") {
@@ -187,7 +222,7 @@ func TestAFamilyWhoseTidyFailsStaysAndIsNamed(t *testing.T) {
 		return errors.New("go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving")
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"list"}, false, nil, w, failing, &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"list"}, false, nil, bump.Known{}, w, failing, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	want := opencodeUnread + `{"failed":"go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving","from":"v0.63.0","name":"golang.org/x/net","packages":[{"ecosystem":"Go","name":"golang.org/x/net"}],"to":"v0.65.0"}` + "\n"
@@ -195,7 +230,7 @@ func TestAFamilyWhoseTidyFailsStaysAndIsNamed(t *testing.T) {
 		t.Errorf("stdout %q, want %q", stdout.String(), want)
 	}
 	stdout.Reset()
-	if code := run(context.Background(), dir, []string{"apply", "golang.org/x/net"}, false, nil, w, failing, &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"apply", "golang.org/x/net"}, false, nil, bump.Known{}, w, failing, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	if read(t, dir, "go.mod") != mod || read(t, dir, "go.sum") != "main's go.sum\n" {
@@ -264,14 +299,14 @@ func TestOnlyTheHeldFlagMovesAHeldLine(t *testing.T) {
 	}
 	var calls []string
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"apply", "-held", "registry.k8s.io/kube-apiserver"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 2 {
+	if code := run(context.Background(), dir, []string{"apply", "-held", "registry.k8s.io/kube-apiserver"}, false, nil, bump.Known{}, w, moving(dir, &calls), &stdout, &stderr); code != 2 {
 		t.Errorf("a flag among apply's units: exit %d, want 2", code)
 	}
-	if code := run(context.Background(), dir, []string{"apply", "kubernetes"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 || read(t, dir, "upstream-images.txt") != list {
+	if code := run(context.Background(), dir, []string{"apply", "kubernetes"}, false, nil, bump.Known{}, w, moving(dir, &calls), &stdout, &stderr); code != 0 || read(t, dir, "upstream-images.txt") != list {
 		t.Errorf("apply kubernetes: exit %d, list\n%s\nwant the held group left: %s", code, read(t, dir, "upstream-images.txt"), stderr.String())
 	}
 	stdout.Reset()
-	if code := run(context.Background(), dir, []string{"apply", "factory.talos.dev/installer/abc", "registry.k8s.io/kube-apiserver"}, true, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"apply", "factory.talos.dev/installer/abc", "registry.k8s.io/kube-apiserver"}, true, nil, bump.Known{}, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	if want := "factory.talos.dev/installer/abc v1.14.1 → v1.14.8\nregistry.k8s.io/kube-apiserver v1.37.0 → v1.37.1\nround v1.14.8 v1.37.1\n"; stdout.String() != want {

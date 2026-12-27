@@ -54,10 +54,11 @@ func waits(t kernel.Task) bool { return t.Status == "queued" && t.AdmittedAt == 
 // listed move (kernel.SourceBump). A move without a card gets one, which
 // queues with no pull request. A card no session worked on goes to a newer
 // version of its unit (retarget). A queued card whose unit is no longer
-// listed closes. A version the update dropped gets no card, and one it does not
-// know for versionAge gets none yet. The units the daily scan names in in do
-// not wait, and come first among the project's update cards. The versions of
-// parts waited before they came on the lists. It
+// listed closes. A version the update dropped gets no card. A unit whose
+// newest version the finder does not know for versionAge moves to the newest
+// one that it does, and waits when there is none. The units the daily scan
+// names in in take the newest at once, and come first among the project's
+// update cards. The versions of parts waited before they came on the lists. It
 // files the held card too (heldCard). A second run over the same list
 // changes nothing.
 func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routine, n int, in activityio.RoutineRunInput) (updateRun, error) {
@@ -69,12 +70,16 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 	if err != nil {
 		return updateRun{}, fmt.Errorf("main's head: %w", err)
 	}
-	source, res := kernel.SourceBump, UpdateResult{}
+	source, res, now := kernel.SourceBump, UpdateResult{}, time.Now()
 	if len(r.Policy().Projects[p.Name].Parts) > 0 {
 		source = kernel.SourcePart
 		_, res, err = r.partList(ctx, p)
 	} else {
-		res, err = r.updateList(ctx, p, head)
+		var seen map[string][]SeenVersion
+		if seen, err = r.Seen.Seen(ctx, p.Name, now); err != nil {
+			return updateRun{}, fmt.Errorf("the versions the update saw: %w", err)
+		}
+		res, err = r.updateList(ctx, p, head, seen)
 	}
 	if err != nil {
 		return updateRun{}, err
@@ -108,6 +113,26 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 	})
 	for _, m := range res.Units {
 		listed[m.Group] = true
+		o, ok := open[m.Group]
+		if source == kernel.SourceBump {
+			first, err := r.Seen.Listed(ctx, p.Name, m, res.Main[m.Group], now)
+			if err != nil {
+				return updateRun{}, fmt.Errorf("when the update first saw %s: %w", moveText(m), err)
+			}
+			if !found(m) && !oldEnough(first, now) {
+				if ok && (o.filed.Found != "" || o.filed.Move.To == m.To) {
+					continue // the card moves to a version as new, for the scan
+				}
+				aged, some := res.Aged[m.Group]
+				if !some {
+					late := m
+					late.Why = tooNew(first)
+					did.waiting = append(did.waiting, late)
+					continue
+				}
+				m = aged
+			}
+		}
 		if d, ok := dropped(drops, m); ok {
 			did.drops = append(did.drops, d)
 			continue
@@ -126,17 +151,6 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 		f, priority := BumpFiled{Routine: rt.Name, Run: n, Move: m}, 0
 		if found(m) {
 			f.Found, priority = in.Found, priorityFound
-		}
-		o, ok := open[m.Group]
-		if source == kernel.SourceBump && !found(m) && (!ok || o.filed.Move.To != m.To) {
-			late := m
-			if late.Why, err = r.young(ctx, p.Name, m); err != nil {
-				return updateRun{}, err
-			}
-			if late.Why != "" {
-				did.waiting = append(did.waiting, late)
-				continue
-			}
 		}
 		switch {
 		case !ok:
@@ -242,7 +256,7 @@ func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine
 	switch {
 	case waits(o.Task):
 	case o.Source == kernel.SourceBump && o.Status == "in-review" && o.PRNumber != 0 && o.Usage.Attempts == 0:
-		l, err := r.updateLookup(ctx, p, head, f.Move.Group)
+		l, err := r.updateLookup(ctx, p, head, f.Move.Group, f.pins())
 		if err != nil || len(l.moves) == 0 || l.moves[0].To != f.Move.To {
 			return false, err
 		}
@@ -373,7 +387,7 @@ func (l lookup) text() string {
 
 // updateLookup runs p's update in the update pod over main's head for unit
 // alone: the list command, then the apply command. Its move is the unit's
-// listed one. When main holds
+// listed one, to the version pins names, or to the newest with none. When main holds
 // upstream-images.txt, the factory's store copies what the update adds
 // before any pull request starts the checks, and answers for each new
 // pin. A unit moves only when the store holds the copy of each of its new
@@ -382,12 +396,15 @@ func (l lookup) text() string {
 // or a store that still lacks a new pin after bumpRounds runs, moves
 // nothing. An update that does not list the unit moves nothing, and one that lists it
 // and changes no file keeps it.
-func (r *Jobs) updateLookup(ctx context.Context, p kernel.Project, head, unit string) (lookup, error) {
+func (r *Jobs) updateLookup(ctx context.Context, p kernel.Project, head, unit, pins string) (lookup, error) {
 	run, err := r.updateRunOf(ctx, p, head)
 	if err != nil {
 		return lookup{}, err
 	}
 	run.Names = []string{unit}
+	if pins != "" {
+		run.Pins = map[string]string{unit: pins}
+	}
 	main, err := r.storeInputs(ctx, run.Repo, head)
 	if err != nil {
 		return lookup{}, err
@@ -458,13 +475,14 @@ func (r *Jobs) updateRunOf(ctx context.Context, p kernel.Project, head string) (
 	return UpdateRun{Repo: repo, URL: r.repoURL(repo), Commit: head, Image: image, File: file}, err
 }
 
-// updateList runs p's list command alone over main's head: no unit moves.
-func (r *Jobs) updateList(ctx context.Context, p kernel.Project, head string) (UpdateResult, error) {
+// updateList runs p's list command alone over main's head, with the versions
+// the finder saw: no unit moves.
+func (r *Jobs) updateList(ctx context.Context, p kernel.Project, head string, seen map[string][]SeenVersion) (UpdateResult, error) {
 	run, err := r.updateRunOf(ctx, p, head)
 	if err != nil {
 		return UpdateResult{}, err
 	}
-	run.File.Apply = nil
+	run.File.Apply, run.Seen = nil, seen
 	return r.Upstream.Update(ctx, run)
 }
 

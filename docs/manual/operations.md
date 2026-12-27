@@ -263,6 +263,19 @@ red:
   `factory/update.yaml`, or a broken one, refuses the run for good too.
   The file `UPDATE_REFUSED` names holds the pins the store could not copy,
   each with why: both commands hold each unit that would move to one.
+- **Older versions.** An update can offer versions that are not the newest,
+  so that a unit with many releases does not wait for ever. The file
+  `UPDATE_SEEN` names holds the versions that the finder saw, by unit, the
+  newest first: `{"<unit>": [{"to": ..., "pins": ..., "old": true}]}`. `pins`
+  is a string of the command's own that names one version exactly, with its
+  digests and checksums. `old` says that the unit may move to it. `list` then
+  adds to a unit's line `pins`, those of the version `to`, `main`, those of
+  the version on main, and `aged`, `{"to": ..., "pins": ...}`: the newest
+  version with `old` that stands before main's own in the file and that its
+  maker still offers. The file `UPDATE_PINS` names holds pins by unit, and
+  both commands move such a unit to them and to nothing else. A command that
+  prints no `pins` works as before: its units wait for 3 days without a newer
+  version.
 - **The code repository's commands.** Its `factory/update.yaml` runs
   `upstream-bump list` and `upstream-bump apply` (`cmd/upstream-bump`,
   `internal/bump`) with `go run` over the repository itself, its Go on the
@@ -383,20 +396,22 @@ red:
   |---|---|
   | The version is dropped (`bump_drops`) | It files no card. |
   | The unit has no open card | It files one, queued, with no pull request. |
-  | The version is new: the finder saw it first less than 3 days ago (`update_seen`) | It files no card and moves none to it. |
+  | The newest version is new: the finder saw it first less than 3 days ago (`update_seen`) | It takes the newest version that is old enough in its place. When there is none, it files no card and moves none. |
   | The open card moves to the same version | Nothing. |
   | The open card moves to an older version, and no session worked on it | It moves the card to the new version (`retarget`). |
   | A session worked on the open card | Nothing. The next version waits for the card's end. |
 
   A new version waits because a maker often withdraws a bad or a stolen
-  release within days (`versionAge`, `internal/upkeep/seen.go`). The note
-  and Monday's report name each version that waits, and until when. A unit
-  that the vulnerability scan names does not wait. The list offers only the
-  newest version of a unit, so a unit whose maker releases more often than
-  every 3 days waits until the maker pauses. The versions of a project with
-  `parts` do not wait again: they come from the lists of the code
-  repository, where they waited. When a card starts and the list offers a
-  newer version that is too new, the card ends with nothing moved.
+  release within days (`versionAge`, `internal/upkeep/seen.go`). While the
+  newest version is too new, the unit's card moves to the newest one that
+  the finder saw at least 3 days ago, and that its maker still offers. So a
+  unit whose maker releases every day follows 3 days behind. The card keeps
+  the version's exact pins, digests and checksums, and its start takes those
+  bytes and no others. A unit with no version old enough waits, and the note
+  and Monday's report name it with the day its wait ends. A unit that the
+  vulnerability scan names takes the newest version at once. The versions of
+  a project with `parts` do not wait again: they come from the lists of the
+  code repository, where they waited.
 
   A queued card whose unit the list no longer names closes. A unit that
   the list names with `failed`, so a failed lookup too, keeps its card. The new version of a card in

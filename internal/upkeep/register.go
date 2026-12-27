@@ -26,9 +26,10 @@ type Jobs struct {
 	// Routines keeps the routines' runs and reads the project a run files
 	// on.
 	Routines RoutineRunStore
-	// Seen keeps when the update first saw a version (SeenVersions).
+	// Seen keeps the versions that the update saw (SeenVersions).
 	Seen interface {
-		FirstSeen(ctx context.Context, project, unit, version string, at time.Time) (time.Time, error)
+		Seen(ctx context.Context, project string, at time.Time) (map[string][]SeenVersion, error)
+		Listed(ctx context.Context, project string, m Move, main string, at time.Time) (time.Time, error)
 	}
 	Forgejo  *forge.Forgejo
 	Timeline *factoryd.Timeline

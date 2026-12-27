@@ -81,8 +81,10 @@ echo "` + updateEnd + `"
 // clone URL, main's commit, the image the commands run in, the project's
 // factory/update.yaml, the units apply moves (none for every unit) and the
 // pins the store lacks after the copy, each with why, which both commands
-// read from the file UPDATE_REFUSED names. A File with no Apply, and no
-// Names, runs the list alone.
+// read from the file UPDATE_REFUSED names. Seen are the versions of each unit
+// that the finder saw, the newest first (UPDATE_SEEN), and Pins the units that
+// move to one of them and not to the newest (UPDATE_PINS). A File with no Apply,
+// and no Names, runs the list alone.
 type UpdateRun struct {
 	Repo    kernel.Repo
 	URL     string
@@ -91,18 +93,24 @@ type UpdateRun struct {
 	File    policy.UpdateFile
 	Names   []string
 	Refused map[string]string
+	Seen    map[string][]SeenVersion
+	Pins    map[string]string
 }
 
 // UpdateResult is what an update pod hands back: the units the list
 // command printed, the held lines it printed, each behind its newest
 // version, the units it printed with failed, each with why it stays, the
-// packages each unit names, by its name, the apply command's text, and
+// packages each unit names, by its name, the pins of main's own version of a
+// unit and the newest version of it that the update may move to by its age, by
+// its name too, the apply command's text, and
 // the files it changed, by their paths, and deleted.
 type UpdateResult struct {
 	Units    []Move
 	Held     []Move
 	Kept     []Move
 	Packages map[string][]ScanPackage
+	Main     map[string]string
+	Aged     map[string]Move
 	Text     string
 	Files    map[string][]byte
 	Gone     []string
@@ -130,9 +138,17 @@ func (u *UpstreamPod) Update(ctx context.Context, run UpdateRun) (UpdateResult, 
 	if run.Refused == nil {
 		run.Refused = map[string]string{}
 	}
-	refused, err := json.Marshal(run.Refused)
-	if err != nil {
-		return UpdateResult{}, err
+	if run.Seen == nil {
+		run.Seen = map[string][]SeenVersion{}
+	}
+	if run.Pins == nil {
+		run.Pins = map[string]string{}
+	}
+	files := map[string][]byte{}
+	for name, v := range map[string]any{"refused": run.Refused, "seen": run.Seen, "pins": run.Pins} {
+		if files[name], err = json.Marshal(v); err != nil {
+			return UpdateResult{}, err
+		}
 	}
 	admin, err := forge.AdminLogin(ctx, u.OpenBao)
 	if err != nil {
@@ -144,9 +160,10 @@ func (u *UpstreamPod) Update(ctx context.Context, run UpdateRun) (UpdateResult, 
 		}
 		return []byte(strings.Join(words, "\n") + "\n")
 	}
+	files["list"], files["apply"], files["names"] = lines(run.File.List), lines(run.File.Apply), lines(run.Names)
 	var raw []byte
 	job := podRun{pod: updatePodName, container: "update", image: run.Image, imageEnv: "the project's default image", program: updateProgram, home: updateHome,
-		files:  map[string][]byte{"list": lines(run.File.List), "apply": lines(run.File.Apply), "names": lines(run.Names), "refused": refused},
+		files:  files,
 		login:  &podLogin{user: u.Forgejo.BotUser, prefix: updateTokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{run.Repo}},
 		egress: updateEgressSpec(git.Hostname(), run.File.Egress),
 		env: slices.Concat([]any{map[string]any{"name": "HOME", "value": updateHome}}, proxyEnv(),
@@ -154,6 +171,8 @@ func (u *UpstreamPod) Update(ctx context.Context, run UpdateRun) (UpdateResult, 
 				map[string]any{"name": "REPO_URL", "value": run.URL},
 				map[string]any{"name": "REPO_COMMIT", "value": run.Commit},
 				map[string]any{"name": "UPDATE_REFUSED", "value": upstreamSecretDir + "/refused"},
+				map[string]any{"name": "UPDATE_SEEN", "value": upstreamSecretDir + "/seen"},
+				map[string]any{"name": "UPDATE_PINS", "value": upstreamSecretDir + "/pins"},
 			}),
 		deadline: updateDeadline}
 	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
@@ -211,7 +230,7 @@ func decodeUpdate(raw []byte) (UpdateResult, error) {
 		}
 	}
 	res := UpdateResult{Text: string(entries["text"]), Files: map[string][]byte{}}
-	if res.Units, res.Held, res.Kept, res.Packages, err = parseUnits(string(entries["units"])); err != nil {
+	if err := parseUnits(string(entries["units"]), &res); err != nil {
 		return UpdateResult{}, err
 	}
 	for _, p := range nulList(entries["changed"]) {
@@ -257,9 +276,9 @@ func insideRepo(p string) bool {
 // parseUnits reads the list command's output: one JSON object per line
 // with name, from and to, and at will packages, the packages the unit
 // moves, held true, a line the update never moves whose newest version
-// is to, or failed, why the unit stays at from, on one line, and no other
-// key.
-func parseUnits(out string) (units, held, kept []Move, packages map[string][]ScanPackage, err error) {
+// is to, failed, why the unit stays at from, on one line, or pins, main and
+// aged (UpdateRun.Seen), and no other key. It writes them to res.
+func parseUnits(out string, res *UpdateResult) error {
 	for _, line := range strings.Split(out, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -271,54 +290,72 @@ func parseUnits(out string) (units, held, kept []Move, packages map[string][]Sca
 			Packages []ScanPackage `json:"packages"`
 			Held     bool          `json:"held"`
 			Failed   string        `json:"failed"`
+			Pins     string        `json:"pins"`
+			Main     string        `json:"main"`
+			Aged     *struct {
+				To   string `json:"to"`
+				Pins string `json:"pins"`
+			} `json:"aged"`
 		}
 		d := json.NewDecoder(strings.NewReader(line))
 		d.DisallowUnknownFields()
 		bad := func(why string) error {
-			return fmt.Errorf("the list command printed %q, which is no unit: %s. It prints one JSON object per line with the keys name, from and to, and at will packages, held or failed. A line with failed may leave out from and to", textutil.Truncate(line, maxUnitText), why)
+			return fmt.Errorf("the list command printed %q, which is no unit: %s. It prints one JSON object per line with the keys name, from and to, and at will packages, held, failed, pins, main or aged. A line with failed may leave out from and to", textutil.Truncate(line, maxUnitText), why)
 		}
 		if err := d.Decode(&u); err != nil {
-			return nil, nil, nil, nil, bad(err.Error())
+			return bad(err.Error())
 		}
 		for _, f := range []struct{ key, v string }{{"name", u.Name}, {"from", u.From}, {"to", u.To}} {
 			if f.v == "" && f.key != "name" && u.Failed != "" {
 				continue
 			}
 			if !unitText(f.v) {
-				return nil, nil, nil, nil, bad(fmt.Sprintf("its %s is 1 to %d characters with no control character", f.key, maxUnitText))
+				return bad(fmt.Sprintf("its %s is 1 to %d characters with no control character", f.key, maxUnitText))
 			}
 		}
 		for i, p := range u.Packages {
 			if !unitText(p.Ecosystem) || !unitText(p.Name) {
-				return nil, nil, nil, nil, bad(fmt.Sprintf("its package %d is an object with the strings ecosystem and name, each 1 to %d characters with no control character", i+1, maxUnitText))
+				return bad(fmt.Sprintf("its package %d is an object with the strings ecosystem and name, each 1 to %d characters with no control character", i+1, maxUnitText))
 			}
 		}
-		m := Move{Group: u.Name, From: u.From, To: u.To}
+		if u.Aged != nil && (!unitText(u.Aged.To) || u.Aged.Pins == "") {
+			return bad(fmt.Sprintf("its aged is an object with pins and to, 1 to %d characters with no control character", maxUnitText))
+		}
+		m := Move{Group: u.Name, From: u.From, To: u.To, Pins: u.Pins}
 		if u.Held {
-			if held = append(held, m); len(held) > maxUnits {
-				return nil, nil, nil, nil, fmt.Errorf("the list command printed more than %d held lines", maxUnits)
+			if res.Held = append(res.Held, m); len(res.Held) > maxUnits {
+				return fmt.Errorf("the list command printed more than %d held lines", maxUnits)
 			}
 			continue
 		}
-		if slices.ContainsFunc(slices.Concat(units, kept), func(m Move) bool { return m.Group == u.Name }) {
-			return nil, nil, nil, nil, bad("its name is given twice")
+		if slices.ContainsFunc(slices.Concat(res.Units, res.Kept), func(m Move) bool { return m.Group == u.Name }) {
+			return bad("its name is given twice")
 		}
 		if m.Why = textutil.Truncate(textutil.OneLine(u.Failed), maxUnitWhy); m.Why != "" {
-			kept = append(kept, m)
+			res.Kept = append(res.Kept, m)
 		} else {
-			units = append(units, m)
+			res.Units = append(res.Units, m)
 		}
-		if len(units)+len(kept) > maxUnits {
-			return nil, nil, nil, nil, fmt.Errorf("the list command printed more than %d units", maxUnits)
+		if len(res.Units)+len(res.Kept) > maxUnits {
+			return fmt.Errorf("the list command printed more than %d units", maxUnits)
 		}
 		if len(u.Packages) > 0 {
-			if packages == nil {
-				packages = map[string][]ScanPackage{}
+			if res.Packages == nil {
+				res.Packages = map[string][]ScanPackage{}
 			}
-			packages[u.Name] = u.Packages
+			res.Packages[u.Name] = u.Packages
+		}
+		if u.Main != "" {
+			if res.Main == nil {
+				res.Main, res.Aged = map[string]string{}, map[string]Move{}
+			}
+			res.Main[u.Name] = u.Main
+		}
+		if u.Main != "" && u.Aged != nil {
+			res.Aged[u.Name] = Move{Group: u.Name, From: u.From, To: u.Aged.To, Pins: u.Aged.Pins}
 		}
 	}
-	return units, held, kept, packages, nil
+	return nil
 }
 
 func unitText(v string) bool {
