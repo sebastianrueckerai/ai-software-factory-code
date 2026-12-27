@@ -1188,6 +1188,9 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 			"poster_info": s.posterInfo, "session_step": s.step})
 	} else {
 		left, startedAt = live.Deadline.Sub(live.StartedAt), live.StartedAt
+		if !live.Briefed {
+			s.images = r.issueImages(ctx, t, s.policy, in.AnswerComments)
+		}
 		r.record(ctx, t.ID, "session_reattached", map[string]any{"session": s.id, "pod": live.Pod, "lines": live.Lines, "attempt": in.Attempt})
 	}
 	if s.checkinExtra > 0 || in.RoomExtra > 0 {

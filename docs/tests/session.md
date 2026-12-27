@@ -9,6 +9,7 @@ behaviour, and the row names what it sits behind.
 | --- | --- | --- | --- |
 | `Runner.RunSession` | A session whose worker pushes ends `pushed` with its commit, its record and its timeline stored, both its tokens revoked and its namespace deleted. | 2 — the merge works on a commit that was never made, a token or a namespace leaks | pushes_test.go |
 | `Runner.RunSession` | A session that stops mid-run pushes its work in progress, and the next attempt continues from it. | 3 — the work restarts from zero every stop, the card never ends | wippush_test.go |
+| `Runner.RunSession` | A reattached pod that lacks its brief gets it with its check-in, and one that has it gets no second. | 2 — a crash of factoryd leaves a session without its handover | checkins_test.go |
 | `Runner.RunSession` | A session whose heartbeat Temporal lost keeps its pod, and the next attempt reads its result. | 2 — a restart of Temporal deletes every running session | heartbeat_test.go |
 | `Runner.RunSession` | A stopping factoryd starts no session, and a session its stop meets before the brief reached the pod goes back whole: the pod is deleted with no check-in call made, and the next attempt starts it afresh with its start check-in. | 3 — a roll holds the work lock through a check-in, cuts its calls and leaves a session that codes with no brief | wippush_test.go |
 | `Runner.RunSession` | The parent's working state, its stop reason and its last todo list land in the next session's brief. | 3 — the next session repeats the work | carries_test.go |

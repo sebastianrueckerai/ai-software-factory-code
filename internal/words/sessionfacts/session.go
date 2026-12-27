@@ -57,6 +57,8 @@ type LiveSession struct {
 	// RunningAt is when the session's agent time began: its pod running,
 	// moved past a start check-in; nil while the pod is Pending.
 	RunningAt *time.Time
+	// Briefed: the pod has its brief, or takes none any more.
+	Briefed bool
 }
 
 // ErrNoLiveSession: the task has no session running in this factoryd.

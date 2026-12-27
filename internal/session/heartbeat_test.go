@@ -150,9 +150,9 @@ func TestALostHeartbeatDetachesTheSession(t *testing.T) {
 				t.Fatal("RunSession of a cancelled activity = nil error")
 			}
 			_, runs := w.kube.Object(w.lastPod("t1"))
-			_, row, rerr := w.pg.LiveSession(t.Context(), "t1")
-			if rerr != nil || runs != tc.detach || row != tc.detach {
-				t.Fatalf("after %v: the pod runs %v, its row stands %v (%v), want both %v", err, runs, row, rerr, tc.detach)
+			live, row, rerr := w.pg.LiveSession(t.Context(), "t1")
+			if rerr != nil || runs != tc.detach || row != tc.detach || live.Briefed != tc.detach {
+				t.Fatalf("after %v: the pod runs %v, its row stands %v, briefed %v (%v), want each %v", err, runs, row, live.Briefed, rerr, tc.detach)
 			}
 			if !tc.detach {
 				return
@@ -165,6 +165,9 @@ func TestALostHeartbeatDetachesTheSession(t *testing.T) {
 			res, err := w.run(in)
 			if err != nil || res.Outcome != activityio.OutcomePushed || w.lastPod("t1") != first {
 				t.Fatalf("the next attempt = %+v, %v in pod %s, want the result of the first pod %s", res, err, w.lastPod("t1"), first)
+			}
+			if n := len(w.worker.Briefs()); n != 1 {
+				t.Fatalf("the pod got %d briefs over both attempts, want the one", n)
 			}
 		})
 	}

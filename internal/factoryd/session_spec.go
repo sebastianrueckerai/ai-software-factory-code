@@ -186,6 +186,8 @@ type sessionSpec struct {
 	// images are the card's issue's images the brief push carries, as the
 	// vision model described them
 	images []harness.IssueImage
+	// briefed records that the session's brief is settled (pushBrief)
+	briefed func()
 	// holdStop is SessionInput.HoldStop
 	holdStop bool
 	// close is SessionInput.Close

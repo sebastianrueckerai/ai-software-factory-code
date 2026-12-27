@@ -103,6 +103,8 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		podName, s.messageToken, consumed = live.Pod, live.MessageToken, live.Lines
 		spentAtStart = live.SpentAtStart
 		deadline = activityio.Earliest(live.Deadline, activity.GetInfo(ctx).Deadline.Add(-activityio.SessionGrace))
+		row = *live
+		row.Owner = s.owner
 	} else {
 		if cur, ok, err := r.store.Task(ctx, t.ID); err != nil {
 			log.Printf("task %s: session %s: read the card's spend at the session's start: %s", t.ID, s.id, r.Scrub.String(err.Error()))
@@ -230,11 +232,18 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 
 	// The worker holds the start of its coding conversation for a brief:
 	// every session delivers one, with a handover note when there is one
-	// and the stopped parent's working state. A reattached pod already
-	// had its brief. A check-in that stops the session here stops it
-	// before anything of the conversation is spent; factoryd's stop during
-	// it hands the session back whole.
-	if live == nil {
+	// and the stopped parent's working state. A reattached pod has its
+	// brief, unless the factoryd before this one ended first: such a pod
+	// gets it now, while the worker still holds the start. A check-in that
+	// stops the session here stops it before anything of the conversation is
+	// spent; factoryd's stop during it hands the session back whole.
+	if live == nil || !live.Briefed && pod.Phase == "Running" && time.Since(running) < checkinBriefWait {
+		s.briefed = func() {
+			row.Briefed = true
+			if err := r.store.PutLiveSession(ctx, row); err != nil {
+				log.Printf("task %s: session %s: record the brief: %s", t.ID, s.id, r.scrub(err.Error()))
+			}
+		}
 		if s.checkInAsk != nil {
 			var stop bool
 			done := r.startCheckin(t.ID)
@@ -257,8 +266,8 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 					log.Printf("task %s: session %s: record the deadline past the check-in: %s", t.ID, s.id, r.scrub(err.Error()))
 				}
 			}
-		} else {
-			r.pushBrief(ctx, workerStop, t.ID, ns, podName, s.messageToken, s.handover, r.sessionDigest(ctx, t, s), priorState(s, parentRecord), s.proofs, s.dropped, s.images)
+		} else if r.pushBrief(ctx, workerStop, t.ID, ns, podName, s.messageToken, s.handover, r.sessionDigest(ctx, t, s), priorState(s, parentRecord), s.proofs, s.dropped, s.images) {
+			s.briefed()
 		}
 	}
 
@@ -1076,7 +1085,9 @@ func (r *session) checkinBlock(ctx context.Context, t kernel.Task, s sessionSpec
 	ask := *s.checkInAsk
 	ask.ParentSession = s.parent
 	brief := func(note string) {
-		r.pushBrief(ctx, workerStop, t.ID, ns, pod, s.messageToken, note, r.sessionDigest(ctx, t, s), priorState(s, parentRecord), s.proofs, s.dropped, s.images)
+		if r.pushBrief(ctx, workerStop, t.ID, ns, pod, s.messageToken, note, r.sessionDigest(ctx, t, s), priorState(s, parentRecord), s.proofs, s.dropped, s.images) {
+			s.briefed()
+		}
 	}
 	if r.callModel(t, policy.PurposeCheckin) == "" {
 		brief("")
