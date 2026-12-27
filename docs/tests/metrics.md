@@ -23,4 +23,5 @@ Before the list: helpers_test.go, report_seed_test.go
 | `WorkLock.Keep` | It ends when the pool answers nothing for its bound. | 3 — nothing restarts a factoryd that reads no database | `worklock_test.go` |
 | `WorkStarts.Admit`, `Detached` | A pause ends the requests in flight and what they detached. | 1 — a request writes without the lock | `workstarts_test.go` |
 | `WorkStarts.Pause` | A pause waits for the loops to end, and the next Open starts each once. | 1 — a loop runs without the lock, or twice | `workstarts_test.go` |
+| `WorkStarts.End` | The end of the work waits for its bound at most, and no Open starts the work again. | 1 — a stopping factoryd works on beside the next | `workstarts_test.go` |
 | `WorkStarts` | Steps wait until the work opens, then run in order. | 1 — work starts before the lock is held | `workstarts_test.go` |

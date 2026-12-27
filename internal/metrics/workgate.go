@@ -27,6 +27,8 @@ type WorkStarts struct {
 	// work ends with the next Pause, end ends it
 	work context.Context
 	end  context.CancelFunc
+	// ended: End ran, and no Open starts the work again
+	ended bool
 }
 
 type workKey struct{}
@@ -138,16 +140,42 @@ func (w *WorkStarts) Pause() {
 	w.cancels = nil
 	if w.end != nil {
 		w.end()
-		w.work, w.end = nil, nil
+		if !w.ended {
+			w.work, w.end = nil, nil
+		}
 	}
 	w.mu.Unlock()
 	w.running.Wait()
 }
 
+// End is the last Pause, before this factoryd hands on the work lock: no
+// Open starts the work again. It waits up to wait for the loops.
+func (w *WorkStarts) End(wait time.Duration) {
+	w.mu.Lock()
+	w.ended = true
+	w.carry(context.Background())
+	w.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		w.Pause()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(wait):
+		log.Printf("end the work: a loop still runs after %s", wait)
+	}
+}
+
 // Open starts the loops a Pause ended, then runs every held step in the
-// order it was added, and every later one at its call.
+// order it was added, and every later one at its call. After End it does
+// nothing.
 func (w *WorkStarts) Open() {
 	w.mu.Lock()
+	if w.ended {
+		w.mu.Unlock()
+		return
+	}
 	steps := w.steps
 	w.steps, w.open = nil, true
 	for _, l := range w.loops {

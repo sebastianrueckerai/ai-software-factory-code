@@ -1161,7 +1161,7 @@ type stopEvent struct {
 }
 
 // turnPaused is what a human reads whose turn a pause of the work ended.
-const turnPaused = "The factory lost its database and stopped this turn. Your message is stored. Send a new message to go on."
+const turnPaused = "The factory paused its work and stopped this turn. Your message is stored. Send a new message to go on."
 
 // stopEnd ends the turn a human stopped: the answer that had arrived
 // stays as a row marked cut (none when it had said nothing), the stop row

@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 )
@@ -24,6 +26,32 @@ func TestWorkStartsHoldStepsUntilOpenThenRunThemInOrder(t *testing.T) {
 	if !slices.Equal(order, []string{"a", "b", "c"}) {
 		t.Fatalf("a step added after Open waited: %v", order)
 	}
+}
+
+// End waits its bound of 5 s, and no longer, for a loop that does not end,
+// and no Open starts the work again.
+func TestTheEndOfTheWorkIsBoundedAndLast(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := &metrics.WorkStarts{}
+		hangs := make(chan struct{})
+		starts := 0
+		w.Loop(t.Context(), func(context.Context) { starts++; <-hangs })
+		w.Open()
+		began := time.Now()
+		w.End(5 * time.Second)
+		if took := time.Since(began); took != 5*time.Second {
+			t.Errorf("End returned after %s, want 5s", took)
+		}
+		w.Open()
+		if _, _, ok := w.Admit(t.Context()); ok || w.Opened() {
+			t.Error("the work started again after its end")
+		}
+		close(hangs)
+		synctest.Wait()
+		if starts != 1 {
+			t.Errorf("the loop started %d times, want once", starts)
+		}
+	})
 }
 
 // A pause waits for the loops' ends, holds what is added meanwhile, and the

@@ -255,12 +255,14 @@ func (r *shutdownRecorder) Ops() []string {
 
 func (r *shutdownRecorder) Stop() { r.record("workerStop") }
 
+func (r *shutdownRecorder) End(time.Duration) { r.record("workEnded") }
+
 func (r *shutdownRecorder) Release() error { r.record("workLockReleased"); return nil }
 
 func (r *shutdownRecorder) StopRungs(time.Duration) { r.record("rungsStopped") }
 
-// On shutdown the CI spawner's context goes first, then the temporal worker stops, then the rung
-// conversations end, then the work lock goes to the next factoryd, and only then do the servers shut
+// On shutdown the CI spawner's context goes first, then the temporal worker stops, then the
+// admitted work ends, then the rung conversations end, then the work lock goes to the next factoryd, and only then do the servers shut
 // down. No build machine is touched: a job's runner pod outlives the stop.
 func TestShutdownStopsTheSpawnerFirstAndLeavesTheBuildMachines(t *testing.T) {
 	rec := &shutdownRecorder{}
@@ -289,7 +291,7 @@ func TestShutdownStopsTheSpawnerFirstAndLeavesTheBuildMachines(t *testing.T) {
 	go func() { _ = server.Serve(srvLn) }()
 	shutdownDone := make(chan struct{})
 	go func() {
-		runShutdown(ctx, &spawning, rec, rec, rec, consoleServer, server)
+		runShutdown(ctx, &spawning, rec, rec, rec, rec, consoleServer, server)
 		close(shutdownDone)
 	}()
 	select {
@@ -303,9 +305,40 @@ func TestShutdownStopsTheSpawnerFirstAndLeavesTheBuildMachines(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("runShutdown did not return")
 	}
-	want := []string{"ciSpawnerNoticed", "ciSpawnerStopped", "workerStop", "rungsStopped", "workLockReleased"}
+	want := []string{"ciSpawnerNoticed", "ciSpawnerStopped", "workerStop", "workEnded", "rungsStopped", "workLockReleased"}
 	if got := rec.Ops(); !slices.Equal(got, want) {
 		t.Fatalf("ops = %v; want %v", got, want)
+	}
+}
+
+type releaseFunc func() error
+
+func (f releaseFunc) Release() error { return f() }
+
+// A chat turn runs on past its request. At the SIGTERM it has ended, and no
+// request is admitted, before the next factoryd gets the work lock and sends
+// the turn's wake again; a start of the work that comes late does nothing.
+func TestShutdownEndsTheTurnsBeforeTheLockGoes(t *testing.T) {
+	work := &metrics.WorkStarts{}
+	work.Open()
+	req, end, _ := work.Admit(t.Context())
+	turn := metrics.Detached(req)
+	end()
+	ctx, sigterm := context.WithCancel(t.Context())
+	sigterm()
+	released := false
+	lock := releaseFunc(func() error {
+		released = true
+		work.Open()
+		if _, _, ok := work.Admit(t.Context()); ok || turn.Err() == nil || work.Context(t.Context()).Err() != nil || metrics.Detached(work.Context(t.Context())).Err() == nil {
+			t.Errorf("at the lock's release: a request is admitted %v, the turn's end %v; want none admitted and the turn ended", ok, turn.Err())
+		}
+		return nil
+	})
+	rec := &shutdownRecorder{}
+	runShutdown(ctx, &sync.Mutex{}, rec, work, rec, lock, &http.Server{}, &http.Server{}) // #nosec G112 -- neither serves
+	if !released {
+		t.Fatal("the work lock was not released")
 	}
 }
 

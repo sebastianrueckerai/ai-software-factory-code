@@ -982,7 +982,7 @@ func main() {
 			log.Fatalf("factoryd: %v; the work stops here", err)
 		}
 	}()
-	runShutdown(ctx, &spawning, taskWorker, runner, lock, consoleServer, server)
+	runShutdown(ctx, &spawning, taskWorker, begin, runner, lock, consoleServer, server)
 }
 
 // restartWorker is the Temporal worker, built anew at each start: the SDK
@@ -1017,6 +1017,14 @@ func (r *restartWorker) Stop() {
 type workerStopper interface {
 	Stop()
 }
+
+// workEnder is the work's shutdown slice; *metrics.WorkStarts.
+type workEnder interface {
+	End(wait time.Duration)
+}
+
+// workEndWait bounds the wait for the loops to return once ended.
+const workEndWait = 5 * time.Second
 
 // rungStopper is the rung conversations' shutdown slice; *factoryd.Runner.
 type rungStopper interface {
@@ -1057,18 +1065,21 @@ func buildMachines(machines string, hetznerCI *hcloud.Client, secrets map[string
 // spawner's loop, whose context ended with it, has returned, so no
 // provision or teardown of a build machine stops halfway; then the temporal worker stops gracefully (a
 // running session pushes its work in progress and Temporal retries it on
-// the next factoryd from its heartbeat); then the rung 1 conversations end,
+// the next factoryd from its heartbeat); then the requests in flight and the
+// chat turns end and no request is admitted, so no wake the next factoryd
+// sends again still runs here; then the rung 1 conversations end,
 // so none writes once the next factoryd runs their steps again; then the
 // work lock goes to the next factoryd, whose pod waits for it, before the
 // servers close and the process exits. A build machine outlives the stop:
 // its job's runner pod runs on, and the next factoryd's collector ends the
 // machine once the job is done, its lease ends, or the registry knows it
 // not.
-func runShutdown(ctx context.Context, spawning sync.Locker, taskWorker workerStopper, rungs rungStopper, lock workReleaser, consoleServer *http.Server, server *http.Server) {
+func runShutdown(ctx context.Context, spawning sync.Locker, taskWorker workerStopper, work workEnder, rungs rungStopper, lock workReleaser, consoleServer *http.Server, server *http.Server) {
 	<-ctx.Done()
 	log.Printf("factoryd: shutting down, stopping the ci spawner")
 	spawning.Lock()
 	taskWorker.Stop()
+	work.End(workEndWait)
 	rungs.StopRungs(rungStopWait)
 	if err := lock.Release(); err != nil {
 		log.Printf("factoryd: the work lock: %v; the next factoryd takes it when this connection ends", err)
