@@ -2,9 +2,13 @@ package factoryd
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"strings"
 	"time"
+
+	"go.temporal.io/api/serviceerror"
+	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
@@ -250,6 +254,31 @@ var errWorkerStop = errors.New("factoryd stopping; the session's work in progres
 // no brief, and the retry on the next factoryd starts the session afresh,
 // its start check-in from its start.
 var errStoppedBeforeBrief = errors.New("factoryd stopping before the session's brief; the next factoryd starts the session afresh")
+
+// errHeartbeatLost ends an attempt whose heartbeat Temporal did not take:
+// the session runs on in its pod, and the activity's next attempt
+// reattaches to it.
+var errHeartbeatLost = errors.New("Temporal took no heartbeat of this attempt; the session runs on for the next one")
+
+// heartbeatLost reports whether ctx, the activity's, was cancelled because
+// Temporal took no heartbeat for one interval, or gave the attempt up
+// meanwhile, and not because the workflow asked for it. The SDK cancels
+// for each alike and tells them apart in the cause alone. An attempt that
+// Temporal does not know has a next one only while the card's workflow
+// runs.
+func (r *session) heartbeatLost(ctx context.Context, taskID string) bool {
+	cause := context.Cause(ctx)
+	if !errors.Is(ctx.Err(), context.Canceled) || cause == context.Canceled || temporal.IsCanceledError(cause) {
+		return false
+	}
+	if !errors.As(cause, new(*serviceerror.NotFound)) {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	alive, err := r.cfg.Workflows.Alive(ctx, taskID)
+	return alive || err != nil
+}
 
 // stopped reports whether workerStop is closed: factoryd is stopping.
 func stopped(workerStop <-chan struct{}) bool {

@@ -1121,8 +1121,8 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 		}
 	}
 	cleanup := context.WithoutCancel(ctx)
-	// detached: factoryd is stopping and the session runs on for the
-	// retry; its sandbox and credentials stay
+	// detached: factoryd is stopping, or Temporal lost this attempt, and the
+	// session runs on for the retry; its sandbox and credentials stay
 	detached, superseded := false, false
 	defer func() {
 		if detached || superseded {
@@ -1215,7 +1215,7 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 		return activityio.SessionResult{}, errSuperseded
 	}
 	if err != nil {
-		if errors.Is(err, errWorkerStop) {
+		if errors.Is(err, errWorkerStop) || errors.Is(err, errHeartbeatLost) {
 			// the row and the last heartbeat are what the retry resumes from
 			detached = true
 			activity.RecordHeartbeat(ctx, hb.snapshot())

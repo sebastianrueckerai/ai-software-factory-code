@@ -142,11 +142,15 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		started, uid, node, boot, stoppedBefore = live.StartedAt, live.PodUID, live.Node, live.BootID, live.StoppingAt != nil
 	}
 	defer r.trackPod(t.ID, ns, podName)()
-	// detached: factoryd is stopping and the pod runs on for the next
-	// factoryd's retry of the activity; every other end deletes the pod
+	// detached: factoryd is stopping, or Temporal lost this attempt, and the
+	// pod runs on for the activity's retry; every other end deletes the pod
 	detached := false
 	defer func() {
 		if detached {
+			return
+		}
+		if r.heartbeatLost(ctx, t.ID) {
+			err = errHeartbeatLost
 			return
 		}
 		delCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

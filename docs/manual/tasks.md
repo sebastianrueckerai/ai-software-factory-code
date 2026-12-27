@@ -569,7 +569,10 @@ session deletes its pod and namespace and revokes its credentials
 first). The cancel reaches an activity in the answer to its next
 heartbeat: activities heartbeat every 10 s (the check wait polls and
 heartbeats at that interval too) and the worker holds none back longer
-(`MaxHeartbeatThrottleInterval`); with the SDK's default throttle (60 s
+(`MaxHeartbeatThrottleInterval`). The SDK cancels an activity in the same
+way when Temporal took no heartbeat for 10 s, or gave the attempt up
+meanwhile; a session then detaches, its pod runs on, and the activity's next
+attempt reattaches to it; with the SDK's default throttle (60 s
 under the 2-minute heartbeat timeout) a closed issue's session ran on
 for 56 s in the Stage 7 exit test. Measured after the fix: the signal
 delivered 11:14:11, the session's activity cancelled 9.4 s later, its
