@@ -88,7 +88,7 @@ docker.io/otel/opentelemetry-collector-contrib:0.139.0@sha256:87b591b18a0a330b62
 quay.io/jetstack/charts/cert-manager:v1.21.3@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240 group cert-manager
 ghcr.io/openbao/charts/openbao:0.30.9@sha256:f8a78f055decfc97b53b7a1fa791ba7126b32024bc6b6ad252f5cb0ac72ba63e
 ghcr.io/berriai/litellm-helm:1.108.35@sha256:8ae84a8fafb77c738e0a09f55e7f98e1c303e094084f1b514b69455742927de3 round group litellm
-code.forgejo.org/forgejo-helm/forgejo:17.3.3@sha256:420f4ece79befff4c7b58afff86eda5632eede333a583571f274ddad409c6eb8 round
+code.forgejo.org/forgejo-helm/forgejo:17.3.5@sha256:14f3dbbda6c1a810a0f6245d75f16f8339dbc689e6988f904ec0868842bd133b round
 https://github.com/temporalio/helm-charts/releases/download/temporal-1.9.0/temporal-1.9.0.tgz@sha256:040c3128f023ec1c9c81aa18cceed00a6ca039a74c0b7112a451b041905d0f0d helm round
 https://github.com/SigNoz/charts/releases/download/signoz-0.151.0/signoz-0.151.0.tgz@sha256:c09021f5c095eba3d273b3484a154ebc8ddf668f07a775ba4f357ba93ea87004 helm
 https://github.com/SigNoz/charts/releases/download/k8s-infra-0.18.0/k8s-infra-0.18.0.tgz@sha256:41beb5c191636c6de06514c7019436a31398b932bf28f5dd9457ff8872249b23 helm
