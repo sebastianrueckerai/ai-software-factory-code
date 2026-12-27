@@ -83,6 +83,10 @@ func TestProjectConfigValidate(t *testing.T) {
 		"seed unknown merge": {"x", func(p *policy.ProjectConfig) {
 			*p = policy.ProjectConfig{Repository: "sf/x", MergeRule: policy.MergeHuman, Objects: policy.ObjectsSeed, Agents: policy.AgentsCoder, Tokens: &policy.SeedTokens{Read: policy.SecretConfig, Actions: policy.SecretCIRegistrar, Merge: "root"}}
 		}, `tokens.merge "root"`},
+		// it reads the repository and re-runs no job there
+		"seed actions names the config token": {"x", func(p *policy.ProjectConfig) {
+			*p = policy.ProjectConfig{Repository: "sf/x", MergeRule: policy.MergeHuman, Objects: policy.ObjectsSeed, Agents: policy.AgentsNone, Tokens: &policy.SeedTokens{Read: policy.SecretConfig, Actions: policy.SecretConfig}}
+		}, `tokens.actions "forgejo-config": want one of [forgejo-ci-registrar forgejo-merge forgejo-chat]`},
 		"seed unknown gate": {"x", func(p *policy.ProjectConfig) {
 			*p = policy.ProjectConfig{Repository: "sf/x", MergeRule: policy.MergeAuto, Objects: policy.ObjectsSeed, Agents: policy.AgentsCoder, Tokens: &policy.SeedTokens{Read: policy.SecretConfig, Actions: policy.SecretCIRegistrar, Merge: policy.SecretMerge, Gate: "root"}}
 		}, `tokens.gate "root": want forgejo-gate`},

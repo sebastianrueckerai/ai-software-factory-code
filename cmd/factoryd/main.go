@@ -601,12 +601,12 @@ func main() {
 	runner.RepairMain = roller.RepairMain
 	begin.Loop(ctx, func(ctx context.Context) { roller.Run(ctx) })
 	chainPoller := newChainPoller(forgejo, store, policyLoader.Current, workflows, runner.Timeline(), own.Repo(), runner.EndCovered)
+	chainPoller.Rollout = rollout
 	if err := chainPoller.RegisterPollAge(meters.Meter); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
 	jobs.Parts.Chain = chainPoller
 	webhookIntake.Nudge = chainPoller.Nudge
-	begin.Loop(ctx, func(ctx context.Context) { chainPoller.Run(ctx) })
 	// the factory's own dependency health (roadmap 299): the provider seam
 	// is the control-plane probe alone, so a cloud switch stays one value
 	depStates := &dephealth.Store{DB: store.DB()}
@@ -626,6 +626,7 @@ func main() {
 		},
 		Interval: envDuration("DEPENDENCY_HEALTH_INTERVAL", time.Minute)}
 	rollout.Probe = depProber.Check
+	begin.Loop(ctx, func(ctx context.Context) { chainPoller.Run(ctx) })
 	begin.Loop(ctx, func(ctx context.Context) { depProber.Run(ctx) })
 	revertPass := &roll.RevertPass{Book: store, Forgejo: forgejo, Workflows: workflows, Timeline: runner.Timeline(), Metrics: meters, Now: time.Now}
 	begin.Loop(ctx, func(ctx context.Context) { revertPass.Loop(ctx) })

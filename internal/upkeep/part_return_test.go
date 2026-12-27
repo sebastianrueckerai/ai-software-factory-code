@@ -180,12 +180,16 @@ func TestARestoredForgejoNeedsNoRevert(t *testing.T) {
 	}
 }
 
-// A judgment that outlasts the guard's deadline fails: the guard restored
-// the backup by then.
+// A judgment that outlasts the guard's deadline fails when the guard restored
+// the backup by then, and stands when it did not.
 func TestALateVerdictOfADataMoveFails(t *testing.T) {
 	r, id, landed := partLanded(t, followFluxGreen, provenData)
 	landed.At = landed.At.Add(-3 * time.Hour)
-	if why := r.judge(id, landed); !strings.HasPrefix(why, "the test took longer than 3 hours, so part-guard restores the backup") {
+	if why := r.judge(id, landed); why != "" {
+		t.Fatalf("why = %q, want none: the guard touched nothing", why)
+	}
+	r.maps.put("part-guard/state", map[string]string{"touched": id})
+	if why := r.judge(id, landed); !strings.HasPrefix(why, "part-guard began to restore the backup") {
 		t.Fatalf("why = %q", why)
 	}
 }

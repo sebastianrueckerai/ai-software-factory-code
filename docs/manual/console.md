@@ -1144,8 +1144,10 @@ Which of factoryd's tokens reaches a project for what is one mapping,
 merges, its `gate_token` approves the merge gate's merges, its
 `chat_token` is the project agent's own identity in a wake, the projects
 token lists its Actions jobs and registers its runners; a seed project's
-file names seeded secrets (`tokens.read`, `.actions`, `.merge`, each one
-of `forgejo-ci-registrar`, `forgejo-merge`, `forgejo-config`, `.gate`,
+file names seeded secrets (`tokens.read` and `.merge`, each one
+of `forgejo-ci-registrar`, `forgejo-merge`, `forgejo-config`, `.actions`, one
+of `forgejo-ci-registrar`, `forgejo-merge`, `forgejo-chat`, since Forgejo runs a
+red job again only for a writer of the repository, `.gate`,
 only `forgejo-gate`, and `.chat`, only `forgejo-chat`), which factoryd
 holds as `FORGEJO_CI_REGISTRAR_TOKEN`, `FORGEJO_MERGE_TOKEN`,
 `FORGEJO_CONFIG_TOKEN`, `FORGEJO_GATE_TOKEN` and `FORGEJO_CHAT_TOKEN`.
@@ -1156,7 +1158,7 @@ missing gate token. The code repository names `forgejo-ci-registrar`
 (read, Actions), `forgejo-merge`, `forgejo-gate` and `forgejo-chat`; the
 infra repository `forgejo-config` (read: the trust gate and the heal
 pass's close of a human-lane task; the org-read token adds the teams) and
-`forgejo-chat`. `factory-chat` is a write collaborator on no whitelist:
+`forgejo-chat` (chat, Actions). `factory-chat` is a write collaborator on no whitelist:
 the trust gate hears its comments as a writer's, as a human's, it can
 neither push to main nor merge, and no approval of its counts. The factory's own project is the one whose file lists factoryd's
 namespace: its CI runs and rolls are watched (with its Actions token), its

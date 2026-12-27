@@ -410,7 +410,7 @@ const (
 
 // EventPartStep is one step of the move of a part's card (SourcePart):
 // detail {"step"}, the step in words. The step of the merge opens with
-// PartMerged, then names the commit.
+// PartMerged, then names the commit, and its detail has "merged_at" too.
 const (
 	EventPartStep = "part_step"
 	PartMerged    = "merged as "

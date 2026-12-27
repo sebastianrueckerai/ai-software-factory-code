@@ -16,8 +16,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -414,22 +416,22 @@ func (r *Jobs) PartLand(ctx context.Context, taskID string) (taskflow.PartLanded
 			log.Printf("part %s: the deadline of the verdict: %v", m.part.Name, err)
 		}
 	}
-	if err := r.mergedStep(ctx, m, pr); err != nil {
-		log.Printf("part %s: the step of the merge: %v", m.part.Name, err)
-	}
-	return taskflow.PartLanded{Commit: pr.MergeCommit, At: at, Settles: at, Down: down}, nil
+	return taskflow.PartLanded{Commit: pr.MergeCommit, At: at, Settles: at, Down: down}, r.mergedStep(ctx, m, pr)
 }
 
 // mergedStep records the merge of m's pull request pr on its card, once: the
-// window of the move opens with it (ClusterMoved).
+// window of the move opens with it (ClusterMoved). It waits for a database that
+// is away: the next attempt of PartLand no longer knows what was down before.
 func (r *Jobs) mergedStep(ctx context.Context, m partRun, pr forge.PullRequestRef) error {
 	step := kernel.PartMerged + textutil.ShortSHA(pr.MergeCommit) + "."
-	steps, err := r.Store.TaskEventsOfKind(ctx, m.ID, kernel.EventPartStep, 50)
-	if err != nil || slices.ContainsFunc(steps, func(e kernel.Event) bool { return e.Detail["step"] == step }) {
-		return err
-	}
-	r.partStep(ctx, m, step)
-	return nil
+	return retry.Do(ctx, retry.Waits{By: time.Now().Add(forge.AwayBound), First: time.Second, Most: 15 * time.Second}, gateway.StoreAway, func() error {
+		steps, err := r.Store.TaskEventsOfKind(ctx, m.ID, kernel.EventPartStep, 50)
+		if err != nil || slices.ContainsFunc(steps, func(e kernel.Event) bool { return e.Detail["step"] == step }) {
+			return err
+		}
+		return r.Timeline.WriteRow(ctx, m.ID, kernel.EventPartStep, kernel.FactoryDecider, kernel.ViaFactoryd,
+			map[string]any{"step": step, "merged_at": pr.MergedAt.UTC().Format(time.RFC3339Nano)})
+	})
 }
 
 // sameTree reports whether commits a and b of the bot's fork of repo hold the
@@ -525,9 +527,6 @@ func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.Par
 	r.partStep(ctx, m, "no alert and no dead session followed the merge: the move is settled.")
 	if !m.filed.Data {
 		return fault("", nil)
-	}
-	if !time.Now().Before(landed.At.Add(partVerdict)) {
-		return fault(fmt.Sprintf("the test took longer than %d hours, so %s restores the backup", int(partVerdict.Hours()), guardNamespace), nil)
 	}
 	if err := r.setPhase(ctx, m, phaseEnded, time.Now()); err != nil {
 		return fault("", err)

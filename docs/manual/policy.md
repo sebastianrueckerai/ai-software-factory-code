@@ -1373,7 +1373,9 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    `kubernetes`. Other keys of the ConfigMap mean nothing here.
 7. It tests the cluster. The project's chain must be green on the merge commit, or on a
    later commit of main that holds it, within 30 minutes. A CI run that failed while the
-   part restarted runs again once first. A red context fails the move at once. The dependencies must answer
+   part restarted runs again once first, when the dependencies answer or 10 minutes after its
+   end. When Forgejo refuses that re-run, the check counts for nothing here and main's repair
+   card names it. A red context fails the move at once. The dependencies must answer
    (object storage, provider API, Forgejo, Postgres, Temporal, OpenBao). The canary must
    merge within an hour. A part with `node_job` files none here, since the job has a
    canary for each node. After 10 more minutes the dependencies must answer again, no alert
@@ -1397,9 +1399,9 @@ The pause holds each merge at the merge itself (`gates.Merge`), so a roll and a 
 its turn wait too. It does not hold the factory's own small pull requests that no card's gates
 merge, such as an image pin.
 
-To roll out a release that changes the keys of `parts`, and to go back from it:
+To roll out a release that changes the keys of `parts` or the allowed `tokens`, and to go back from it:
 
-- Out: first commit the new keys and `projects/canary.yaml` to the infra repository. The old factoryd refuses them and keeps its version. Then roll the code: the new factoryd starts on that commit.
+- Out: first commit the new keys and values and `projects/canary.yaml` to the infra repository. The old factoryd refuses them and keeps its version. Then roll the code: the new factoryd starts on that commit.
 - Back: first revert that commit in the infra repository. The new factoryd refuses it and keeps its version. Then roll the code back: the old factoryd starts on the revert.
 - A factoryd that refuses the stored version and the head does not start, and its last log line names the file and the key.
 

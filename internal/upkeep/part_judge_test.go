@@ -2,6 +2,8 @@ package upkeep_test
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -267,5 +269,68 @@ func TestALandingTakenUpAgainRecordsItsMergeOnce(t *testing.T) {
 		if got := r.steps(c.ID); !slices.Equal(got, want) {
 			t.Fatalf("steps %q, want %q", got, want)
 		}
+	}
+}
+
+// Forgejo refuses the re-run, so the red check says nothing about the move: the
+// contexts, the canary and the alerts judge it alone.
+func TestARefusedReRunDoesNotTakeAGoodMoveBack(t *testing.T) {
+	r, id, landed := partLanded(t, followFluxGreen)
+	r.fj.Grant(followRepo, "factory-chat", "read")
+	ran := time.Now()
+	r.fj.AddRun(followRepo, forgetest.Run{CommitSHA: landed.Commit, PrettyRef: "main", Event: "push", Status: "failure"},
+		forgetest.Job{Name: "config-check", Status: "failure", Attempt: 1, Started: ran, Stopped: ran.Add(time.Minute)})
+	if got := r.judge(id, landed); got != "" {
+		t.Fatalf("the judgment = %q, want a good move", got)
+	}
+}
+
+// failingEvents refuses the first writes of an event with err.
+type failingEvents struct {
+	to interface {
+		Record(ctx context.Context, e kernel.Event) (int64, error)
+	}
+	err  error
+	left int
+}
+
+func (f *failingEvents) Record(ctx context.Context, e kernel.Event) (int64, error) {
+	if f.left > 0 {
+		f.left--
+		return 0, f.err
+	}
+	return f.to.Record(ctx, e)
+}
+
+// The merge's step holds the time of the merge. A database that is away is
+// waited for; another failure ends the attempt, and the next one records it.
+func TestALandingReportsAMergeItCouldNotRecord(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		ends bool
+	}{
+		"away":    {&net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}, false},
+		"refused": {errors.New("no room"), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newFollowRig(t, followBehind())
+			c, _ := r.open("litellm")
+			r.runner.Timeline.Events = &failingEvents{r.runner.Timeline.Events, tc.err, 1}
+			_, err := step[taskflow.PartLanded](t, r, taskflow.ActivityPartLand, c.ID)
+			if ended := err != nil; ended != tc.ends {
+				t.Fatalf("PartLand = %v, want an error: %v", err, tc.ends)
+			}
+			if tc.ends {
+				r.land(c)
+			}
+			events, err := r.pg.TaskEventsOfKind(context.Background(), c.ID, kernel.EventPartStep, 5)
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := r.pull(r.card("litellm").PRNumber).MergedAt.UTC().Format(time.RFC3339Nano)
+			if len(events) != 1 || events[0].Detail["merged_at"] != at {
+				t.Fatalf("events %+v, want one merge at %s", events, at)
+			}
+		})
 	}
 }

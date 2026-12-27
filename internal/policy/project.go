@@ -678,8 +678,8 @@ type SeedTokens struct {
 	// Read reads the collaborators and assignees (the trust gate) and the
 	// webhooks where its user administers the repository.
 	Read string `yaml:"read" json:"read"`
-	// Actions lists the Actions jobs and registers the runners; agents
-	// coder only.
+	// Actions lists the Actions jobs, runs a red one again and registers
+	// the runners of agents coder.
 	Actions string `yaml:"actions,omitempty" json:"actions,omitempty"`
 	// Merge merges an approved pull request; agents coder only.
 	Merge string `yaml:"merge,omitempty" json:"merge,omitempty"`
@@ -701,9 +701,13 @@ const (
 	SecretChat        = "forgejo-chat"         // #nosec G101 -- a secret's name
 )
 
-// SeedSecrets are the values of tokens' read, actions and merge; gate
-// takes SecretGate alone, chat SecretChat alone.
+// SeedSecrets are the values of tokens' read and merge; gate takes
+// SecretGate alone, chat SecretChat alone.
 var SeedSecrets = []string{SecretCIRegistrar, SecretMerge, SecretConfig}
+
+// ActionsSecrets are the values of tokens' actions. Forgejo re-runs a job
+// only for a writer of the repository, which SecretConfig's user is not.
+var ActionsSecrets = []string{SecretCIRegistrar, SecretMerge, SecretChat}
 
 // Environment is one Flux Kustomization: path of the repository applied
 // into namespace, and the public hostname, if any.
@@ -1101,9 +1105,12 @@ func (p ProjectConfig) Validate(name string) error {
 			bad("objects seed with agents coder: tokens.actions and tokens.merge name the secrets its CI and its merges use")
 		}
 		if p.Tokens != nil {
-			for _, t := range []struct{ key, v string }{{"read", p.Tokens.Read}, {"actions", p.Tokens.Actions}, {"merge", p.Tokens.Merge}} {
-				if t.v != "" && !slices.Contains(SeedSecrets, t.v) {
-					bad("tokens.%s %q: want one of %v", t.key, t.v, SeedSecrets)
+			for _, t := range []struct {
+				key, v string
+				want   []string
+			}{{"read", p.Tokens.Read, SeedSecrets}, {"actions", p.Tokens.Actions, ActionsSecrets}, {"merge", p.Tokens.Merge, SeedSecrets}} {
+				if t.v != "" && !slices.Contains(t.want, t.v) {
+					bad("tokens.%s %q: want one of %v", t.key, t.v, t.want)
 				}
 			}
 			if g := p.Tokens.Gate; g != "" && g != SecretGate {

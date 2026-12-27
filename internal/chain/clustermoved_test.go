@@ -1,6 +1,7 @@
 package chain_test
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"testing"
@@ -39,11 +40,22 @@ func moved(t *testing.T, s *factoryd.PGStore, source string, merged, ended time.
 	exec(`UPDATE events SET at = $1 WHERE task_id = $2`, time.Now().Add(-merged), k.ID)
 }
 
-// asked opens a case on card id ago.
+// asked opens a case about the revert on card id ago.
 func asked(t *testing.T, s *factoryd.PGStore, id string, ago time.Duration) {
 	t.Helper()
-	if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO cases (task_id, kind, state_key, status, problem, opened_at) VALUES ($1, 'roll_revert', 'k', 'at_human', 'p', $2)`,
-		id, time.Now().Add(-ago)); err != nil {
+	settled(t, s, id, "roll_revert", ago, 0)
+}
+
+// settled is a case of kind on card id, opened and answered so long ago, 0 for
+// one that still waits.
+func settled(t *testing.T, s *factoryd.PGStore, id, kind string, opened, answered time.Duration) {
+	t.Helper()
+	status, at := "at_human", any(nil)
+	if answered != 0 {
+		status, at = "resolved", time.Now().Add(-answered)
+	}
+	if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO cases (task_id, kind, state_key, status, problem, opened_at, resolved_at) VALUES ($1, $2, 'k', $3, 'p', $4, $5)`,
+		id, kind, status, time.Now().Add(-opened), at); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -77,6 +89,21 @@ func TestACheckThatFailedWhileTheClusterMovedRunsAgainOnce(t *testing.T) {
 		"a roll that asked before its merge": {func(t *testing.T, s *factoryd.PGStore) {
 			moved(t, s, kernel.SourceRoll, 30*m, 0)
 			asked(t, s, "t-move", 40*m)
+		}, true},
+		"a revert a human answered at 8": {func(t *testing.T, s *factoryd.PGStore) {
+			moved(t, s, kernel.SourceRoll, 300*m, 0)
+			settled(t, s, "t-move", "roll_revert", 200*m, 8*m)
+		}, true},
+		"a part with another case since before it": {func(t *testing.T, s *factoryd.PGStore) {
+			moved(t, s, kernel.SourcePart, 30*m, 0)
+			settled(t, s, "t-move", "other", 25*m, 0)
+		}, true},
+		"a part whose merge was recorded late": {func(t *testing.T, s *factoryd.PGStore) {
+			moved(t, s, kernel.SourcePart, 4*m, 0)
+			if _, err := s.DB().ExecContext(t.Context(), `UPDATE events SET detail = detail || jsonb_build_object('merged_at', $1::text) WHERE task_id = 't-move'`,
+				time.Now().Add(-6*m).UTC().Format(time.RFC3339Nano)); err != nil {
+				t.Fatal(err)
+			}
 		}, true},
 		"nothing": {func(*testing.T, *factoryd.PGStore) {}, false},
 		"a pause": {func(t *testing.T, s *factoryd.PGStore) {
@@ -158,5 +185,73 @@ func TestARedHeadWithARunStillRunningFilesItsCard(t *testing.T) {
 	r.tick()
 	if cards := r.repairCards(verdictDemo); len(cards) != 1 || len(r.reruns()) != 0 {
 		t.Fatalf("repair cards %+v, reruns %q; want one card and no re-run", cards, r.reruns())
+	}
+}
+
+// The one re-run of a red run waits until the dependencies answer, with no
+// repair card. Past factoryd.PlatformReadWait it runs all the same.
+func TestTheReRunWaitsForTheDependencies(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		r := newVerdictRig(t, demoProject())
+		moved(t, r.store, kernel.SourcePart, 20*time.Minute, 0)
+		down := []string{"postgres: connection refused"}
+		r.poller.Rollout = &factoryd.RolloutChecks{Probe: func(context.Context) []string { return down }}
+		r.run(verdictDemo, r.push(verdictDemo), "failure", ranRed(0))
+		if late {
+			r.past()
+		}
+		r.tick()
+		want := 0
+		if late {
+			want = 1
+		}
+		if len(r.reruns()) != want || len(r.repairCards(verdictDemo)) != 0 {
+			t.Fatalf("late %v, postgres down: reruns %q, repair cards %d; want %d and none", late, r.reruns(), len(r.repairCards(verdictDemo)), want)
+		}
+		down = nil
+		r.tick()
+		if len(r.reruns()) != 1 || len(r.repairCards(verdictDemo)) != 0 {
+			t.Fatalf("late %v, postgres back: reruns %q, repair cards %d; want one and none", late, r.reruns(), len(r.repairCards(verdictDemo)))
+		}
+	}
+}
+
+// Forgejo refuses the re-run of a run that failed while a part moved. Main is
+// still red, so its card files at once. The verdict on the commit leaves the
+// run out: the contexts the chain requires decide.
+func TestARefusedReRunIsNoEvidenceAgainstACommit(t *testing.T) {
+	for state, want := range map[string]string{"success": "success", "pending": "pending", "failure": "failure"} {
+		r := newVerdictRig(t, demoProject("flux/demo"))
+		moved(t, r.store, kernel.SourcePart, 20*time.Minute, 0)
+		sha := r.push(verdictDemo)
+		run := r.run(verdictDemo, sha, "failure", ranRed(0))
+		r.fail("POST", jobRerunPath(run.Jobs[0]), http.StatusForbidden, `{"message":"no write"}`)
+		r.status(verdictDemo, sha, "flux/demo", state, "applied")
+		for range 2 {
+			got, findings, err := r.poller.CommitVerdict(t.Context(), verdictDemo, sha)
+			if err != nil || got != want {
+				t.Fatalf("flux/demo %s: verdict %s, %q, %v; want %s", state, got, findings, err, want)
+			}
+		}
+		r.tick()
+		if cards := r.repairCards(verdictDemo); len(cards) != 1 {
+			t.Fatalf("flux/demo %s: %d repair cards, want one", state, len(cards))
+		}
+	}
+}
+
+// The record of a move may come after the poll judged the red run of its merge:
+// the verdict on the commit asks again and runs the red job.
+func TestAMoveRecordedAfterThePollStillRunsTheCheckAgain(t *testing.T) {
+	r := newVerdictRig(t, demoProject())
+	sha := r.push(verdictDemo)
+	r.run(verdictDemo, sha, "failure", ranRed(0))
+	r.tick()
+	if len(r.reruns()) != 0 {
+		t.Fatalf("reruns %q before any move", r.reruns())
+	}
+	moved(t, r.store, kernel.SourcePart, 20*time.Minute, 0)
+	if got, _, err := r.poller.CommitVerdict(t.Context(), verdictDemo, sha); err != nil || got != "pending" || len(r.reruns()) != 1 {
+		t.Fatalf("verdict %s, %v, reruns %q; want pending on one re-run", got, err, r.reruns())
 	}
 }

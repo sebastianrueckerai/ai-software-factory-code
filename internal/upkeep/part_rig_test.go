@@ -210,9 +210,12 @@ func newFollowRig(t *testing.T, files map[string]string, edit ...func(parts []po
 	fj.Grant(followRepo, fj.BotUser, "write")
 	fj.AddUser(factoryd.GateUser, "gate-pw")
 	fj.AddToken("gate-tok", factoryd.GateUser)
-	fj.AddUser("ci-registrar", "ci-pw")
-	fj.AddToken("actions-tok", "ci-registrar")
-	fj.Grant(followRepo, "ci-registrar", "write")
+	fj.AddUser("factory-config", "config-pw")
+	fj.AddToken("config-tok", "factory-config")
+	fj.Grant(followRepo, "factory-config", "read")
+	fj.AddUser("factory-chat", "chat-pw")
+	fj.AddToken("chat-tok", "factory-chat")
+	fj.Grant(followRepo, "factory-chat", "write")
 	fj.Grant(followRepo, factoryd.GateUser, "write")
 	repo := fj.Repo(followRepo)
 	repo.Labels = append(repo.Labels, forgetest.Label{ID: 1, Name: "routine"})
@@ -230,7 +233,7 @@ func newFollowRig(t *testing.T, files map[string]string, edit ...func(parts []po
 		}
 	})
 	r.f = &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword,
-		Seeded: map[string]string{policy.SecretGate: "gate-tok", policy.SecretMerge: "merge-tok", policy.SecretCIRegistrar: "actions-tok"}, HTTP: followClient()}
+		Seeded: map[string]string{policy.SecretGate: "gate-tok", policy.SecretConfig: "config-tok", policy.SecretChat: "chat-tok"}, HTTP: followClient()}
 	pg := &upkeep.Store{PGStore: factorydtest.Store(t, "upkeep")}
 	r.pg = pg
 
@@ -251,18 +254,19 @@ func newFollowRig(t *testing.T, files map[string]string, edit ...func(parts []po
 	o := objectstest.New(t)
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.OneShotClient()}, Store: pg, Events: pg}
 	runner := &upkeep.Jobs{Store: pg, Routines: pg, Forgejo: r.f, Timeline: tl, Policy: func() policy.Version { return v }, Workflows: r.wf}
+	rollout := &factoryd.RolloutChecks{Alerts: r.alerts, Probe: func(context.Context) []string {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return slices.Clone(r.probe)
+	}}
 	runner.Parts = &upkeep.PartDeps{Pauses: pg, Kube: r.maps, Namespace: "factory",
 		Busy: func(context.Context) ([]string, error) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			return r.busy(), nil
 		},
-		Chain: &chain.ChainPoller{Forgejo: r.f, Store: pg, Projects: pg, Policy: runner.Policy},
-		Rollout: &factoryd.RolloutChecks{Alerts: r.alerts, Probe: func(context.Context) []string {
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			return slices.Clone(r.probe)
-		}}}
+		Chain:   &chain.ChainPoller{Forgejo: r.f, Store: pg, Projects: pg, Policy: runner.Policy, Rollout: rollout, Now: time.Now},
+		Rollout: rollout}
 	r.runner = runner
 	return r
 }
@@ -277,12 +281,14 @@ func followTree(t *testing.T) policy.Tree {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tokens := *tree.Projects["ai-software-factory-infra"].Tokens
+	tokens.Gate = policy.SecretGate // for a main that asks for approvals
 	coder := tree.Projects["ai-software-factory-code"]
 	coder.Repository, coder.Routines, coder.Companions = canaryRepo, nil, nil
 	tree.Projects = map[string]policy.ProjectConfig{kernel.CanaryProject: coder, followProject: {
 		Repository: followRepo, MergeRule: "human", Objects: policy.ObjectsSeed, Agents: policy.AgentsNone,
 		Namespaces: []string{"platform", "forgejo"},
-		Tokens:     &policy.SeedTokens{Gate: policy.SecretGate, Merge: policy.SecretMerge, Actions: policy.SecretCIRegistrar},
+		Tokens:     &tokens,
 		Parts: []policy.Part{
 			{Name: "litellm", Paths: []string{"k8s/platform/litellm"}, Notes: "https://example.org/litellm/releases"},
 			{Name: "cache", Paths: []string{followCache}},
