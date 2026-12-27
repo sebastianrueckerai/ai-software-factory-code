@@ -189,7 +189,13 @@ activities, each with a timeline step and a comment on the pull request:
    repeated or unknown id and a kept finding with no why are faults the
    ladder refuses. A kept finding stands among the findings in its own
    words, so its id holds across rounds, and the answer's `findings` hold
-   only new faults. A head whose findings were answered since its review
+   only new faults. Each call of a re-review also reads `fix`, the diff of
+   its files from the head the last review judged to this head
+   (`fixesSince`). A new finding quotes in `fix_lines` the line of that diff
+   that makes the fault. A finding that quotes none is refused with the ways
+   on: quote the line, or move the finding to the follow-ups, which hold
+   nothing. When the earlier head cannot be read there is no `fix`, and the
+   review judges the whole diff as a first one does. A head whose findings were answered since its review
    is reviewed again, not answered from the earlier verdict. A finding the
    review keeps against a refutation whose evidence code read is
    disputed: the review and the refutation disagree, and the `model_review`

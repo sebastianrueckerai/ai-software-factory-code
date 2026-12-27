@@ -1361,6 +1361,10 @@ const ReviewDiffMax = policy.DefaultReviewDiffKiB << 10
 // it got.
 const reviewRepeat = `When last_review is present, it holds your last review of an earlier head of this task and its findings, each by its id with the answers it got since: fixed or refuted, and a refutation's evidence as code read it. Rule on each by its id in last_findings: withdrawn when the new head addresses it or its refutation holds, kept when it still stands, with why, and for a refuted one why the evidence does not hold. A kept finding stands in its own words, so list in findings only new faults. overruled holds the findings a human ended.`
 
+// reviewFixNote says what a re-review may hold against the merge: a fault
+// the change since the last review makes (ReviewAnswer.Faults).
+const reviewFixNote = `fix is the diff from the head that your last review judged (since) to this head. You read all the other code in that review. Judge two things: whether each last finding is settled, and whether fix makes a new fault. For each new finding, copy into fix_lines the line of fix that makes the fault. A new fault that no line of fix makes goes into follow_ups, which do not hold the merge.`
+
 // reviewCore is the review prompt's text that holds for every call on the
 // first part; reviewNotes add what only some inputs need.
 const reviewCore = `Read the task brief, the pull request's diff and the factory's gate results (the changed paths' risk class under the factory's policy, and schema migrations). The pull request's checks (build, vet, the race tests) already ran and passed before this review. The input's checks field carries these check runs — the loop's own check runs the merge needs green — each with its context and state: a red one with its description, a pending one named pending.`
@@ -1392,6 +1396,7 @@ var reviewNotes = []reviewNote{
 		}},
 	{"last_review", reviewRepeat + ` Its findings on a later part's files go to that part's call.`,
 		func(in ReviewInput) bool { return in.LastReview != nil }},
+	{"fix", reviewFixNote, func(in ReviewInput) bool { return in.Fix != nil }},
 	{"lost_tests", `lost_tests lists the tests the base holds and this change removes, with the changed test files that could not be compared. A removal the card does not call for is a finding: name the test to put back.`,
 		func(in ReviewInput) bool { return len(in.LostTests) > 0 }},
 }
@@ -1430,6 +1435,9 @@ func reviewCallPrompt(f ReviewFacts) (string, error) {
 	prompt := reviewPromptFor(f.Gates, f.Input)
 	if f.Part {
 		prompt = reviewPartPrompt
+		if f.Input.Fix != nil {
+			prompt += " " + reviewFixNote
+		}
 	}
 	if !f.Part && f.Opened {
 		prompt += reviewOpenedProofs
@@ -1498,6 +1506,7 @@ type ReviewInput struct {
 	Concurrency string            `json:"concurrency"`
 	Gates       ReviewGates       `json:"gates"`
 	LastReview  *reviewLast       `json:"last_review,omitempty"`
+	Fix         *reviewFix        `json:"fix,omitempty"`
 	// CarriedRuns are the last review's carried claims and what their
 	// runs on this head showed: evidence that refutes the claim, the
 	// run's own words upholding it, or why no run settled it
@@ -1571,6 +1580,7 @@ type reviewPartInput struct {
 	Files        string              `json:"files"`
 	Names        string              `json:"names_in_other_parts,omitempty"`
 	LastFindings []reviewLastFinding `json:"last_findings,omitempty"`
+	Fix          *reviewFix          `json:"fix,omitempty"`
 	// CarriedRuns are the last review's carried claims on this part's
 	// files and what their runs on this head showed
 	CarriedRuns []reviewCarried `json:"carried_runs,omitempty"`
@@ -2031,6 +2041,8 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		first.OpenedProofs = append(first.OpenedProofs, rp)
 	}
 	calls := make([]ReviewCall, len(parts))
+	fixes := r.fixesSince(ctx, repo, pr.Number, commit, earlier, parts)
+	first.Fix = fixes[0]
 	for i, part := range parts {
 		input := func() any {
 			in := first
@@ -2040,7 +2052,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		if i > 0 {
 			input = func() any {
 				return reviewPartInput{Objective: first.Brief.Objective, Diff: JoinFiles(part),
-					Part: partLabel(parts, i, len(prFiles)), Files: first.Files, Names: names.Others(i), LastFindings: lastFindings[i],
+					Part: partLabel(parts, i, len(prFiles)), Files: first.Files, Names: names.Others(i), LastFindings: lastFindings[i], Fix: fixes[i],
 					CarriedRuns: carriedParts[i]}
 			}
 		}
