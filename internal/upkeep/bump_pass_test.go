@@ -10,10 +10,15 @@ import (
 	"testing"
 	"time"
 
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/converter"
+	"go.temporal.io/sdk/testsuite"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
@@ -173,7 +178,7 @@ func TestAQueuedCardFollowsTheList(t *testing.T) {
 	if err != nil || b.fj.Issue(bumpRepo, first.IssueNumber).State != "closed" || !strings.HasPrefix(res.Note, "closed, since the list names their unit no more: ") {
 		t.Fatalf("result %+v %v: want the card of the unlisted unit closed", res, err)
 	}
-	if err := b.runner.BumpDrop(t.Context(), first.ID, "closed"); err != nil {
+	if err := b.runner.BumpDrop(t.Context(), first.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if drops := bumpDrops(t, b); len(drops) != 0 {
@@ -317,13 +322,36 @@ func TestACardsStartMovesTheMainOfThatMoment(t *testing.T) {
 		t.Errorf("update pods %v, copies %v: want the one unit applied and its new pin copied", b.updates, b.copies)
 	}
 	// a second attempt cuts the branch again
-	if again, err := b.runner.BumpMove(t.Context(), card.ID); err != nil || again.Commit != b.fj.Branch(bumpFork, branch) {
+	again, err := b.runner.BumpMove(t.Context(), card.ID)
+	if err != nil || again.Commit != b.fj.Branch(bumpFork, branch) {
 		t.Errorf("the second attempt %+v %v", again, err)
+	}
+	if parents, err := b.runner.Forgejo.CommitParents(t.Context(), b.fj.BotUser, bumpProject, again.Commit); err != nil || !slices.Equal(parents, []string{later}) {
+		t.Errorf("the second attempt's commit is on %v (%v), want main alone: one commit, not two", parents, err)
 	}
 	// a main that holds the version leaves nothing to move
 	b.bumpAtMove(bumpUpdated{}, bumpUpdated{})
 	if at, err := b.runner.BumpMove(t.Context(), card.ID); err != nil || at.Commit != "" || at.Current != "main "+later[:7]+" has nothing left to move for node" {
 		t.Errorf("at main's own version %+v %v", at, err)
+	}
+}
+
+// The move beats from its start, so a factoryd that dies in it is noticed
+// within the heartbeat timeout and the next one makes the move again.
+func TestTheMoveBeatsFromItsStart(t *testing.T) {
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove}}, bumpUpdated{})
+	if _, err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	env := new(testsuite.WorkflowTestSuite).NewTestActivityEnvironment()
+	env.RegisterActivityWithOptions(b.runner.BumpMove, activity.RegisterOptions{Name: taskflow.ActivityBumpMove})
+	beats := 0
+	env.SetOnActivityHeartbeatListener(func(*activity.Info, converter.EncodedValues) { beats++ })
+	if _, err := env.ExecuteActivity(taskflow.ActivityBumpMove, updateCards(t, b)[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if beats == 0 {
+		t.Error("the move recorded no heartbeat")
 	}
 }
 
@@ -373,21 +401,21 @@ func TestAMoveWhoseCopyTheStoreLacksIsNotMade(t *testing.T) {
 	}
 }
 
-// The end of a card drops its move when the card closed or a session
-// worked on it, and leaves a failure before any session, and a close the
-// factory marked, to the next run.
+// An end drops the move only for a cause of its own: neither a step's error
+// after sessions, nor a close the factory marked as another cause's.
 func TestOnlyAnEndOfTheMovesOwnDropsIt(t *testing.T) {
 	red := []activityio.FailedCheck{{Name: "pr / test (pull_request)", Tail: "--- FAIL: TestX"}}
+	const kept = "the policy keeps a human on that change"
 	for _, c := range []struct {
-		name, final string
-		attempts    int
-		outside     bool
-		want        int
+		name  string
+		own   bool
+		close *factoryd.UpdateClose
+		want  []string
 	}{
-		{"closed", "closed", 0, false, 1},
-		{"failed after a session", "failed", 2, false, 1},
-		{"failed before any session", "failed", 0, false, 0},
-		{"closed for a cause outside the card", "closed", 2, true, 0},
+		{"the card closed", true, nil, []string{""}},
+		{"a step failed after two sessions", false, nil, nil},
+		{"closed for a cause outside the card", true, &factoryd.UpdateClose{Again: true}, nil},
+		{"closed on the policy's class", true, &factoryd.UpdateClose{Why: kept}, []string{kept}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove}})
@@ -395,7 +423,7 @@ func TestOnlyAnEndOfTheMovesOwnDropsIt(t *testing.T) {
 				t.Fatal(err)
 			}
 			card := updateCards(t, b)[0]
-			b.exec(`UPDATE tasks SET attempts = $2, pr_number = 41 WHERE id = $1`, card.ID, c.attempts)
+			b.exec(`UPDATE tasks SET attempts = 2, pr_number = 41 WHERE id = $1`, card.ID)
 			for range 2 {
 				if err := b.runner.BumpRed(t.Context(), card.ID, red); err != nil {
 					t.Fatal(err)
@@ -404,19 +432,88 @@ func TestOnlyAnEndOfTheMovesOwnDropsIt(t *testing.T) {
 			if n := len(bumpEvents(t, b, card.ID, kernel.EventBumpRed)); n != 1 {
 				t.Errorf("%d bump_red events, want one", n)
 			}
-			if c.outside {
-				if err := factoryd.CloseUpdateCard(t.Context(), b.store, b.runner.Forgejo, b.runner.Timeline, card, "The provider refused.", true); err != nil {
+			if c.close != nil {
+				if err := factoryd.CloseUpdateCard(t.Context(), b.store, b.runner.Forgejo, b.runner.Timeline, card, "Closed.", *c.close); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := b.runner.BumpDrop(t.Context(), card.ID, c.final); err != nil {
+			if err := b.runner.BumpDrop(t.Context(), card.ID, c.own); err != nil {
 				t.Fatal(err)
 			}
-			drops := bumpDrops(t, b)
-			if len(drops) != c.want || c.want == 1 && (drops[0].Move != bumpGoMove || drops[0].PR != 41 || !slices.Equal(drops[0].Checks, red)) {
-				t.Errorf("drops %+v, want %d with the move, its pull request and its checks", drops, c.want)
+			var got []string
+			for _, d := range bumpDrops(t, b) {
+				got = append(got, d.Why)
+				if d.Move != bumpGoMove || d.PR != 41 || !slices.Equal(d.Checks, red) {
+					t.Errorf("drop %+v, want the move, its pull request and its checks", d)
+				}
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("drops %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// A night in which a unit's registry does not answer is no night without a
+// newer version: the queued card stays with its priority, and a card that
+// starts then is neither done nor dropped.
+func TestAFailedLookupIsNoMissingMove(t *testing.T) {
+	down := upkeep.Move{Group: "go", From: "1.26.10", Why: "GET https://go.dev/dl/: 503 Service Unavailable"}
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove}}, bumpUpdated{units: []upkeep.Move{down, bumpNodeMove}})
+	if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: upkeep.TriggerScan, Due: bumpDue, Units: []string{"go"}, Found: "found"}); err != nil {
+		t.Fatal(err)
+	}
+	card := updateCards(t, b)[0]
+	res, err := b.runAt(bumpDue.Add(24 * time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := updateCards(t, b)[0]
+	if now.ID != card.ID || now.Priority != 2 || now.Objective != card.Objective || b.fj.Issue(bumpRepo, card.IssueNumber).State == "closed" ||
+		!strings.HasSuffix(res.Note, "not tried: go 1.26.10 (GET https://go.dev/dl/: 503 Service Unavailable)") {
+		t.Errorf("card %+v, note %q: want the card as it was and the failed lookup named", now, res.Note)
+	}
+	b.exec(`UPDATE tasks SET status = 'running', admitted_at = now() WHERE id = $1`, card.ID)
+	if moved, err := b.runner.BumpMove(t.Context(), card.ID); err == nil || !activityio.IsTerminal(err) || !strings.Contains(err.Error(), "The update could not move go 1.26.10: GET https://go.dev/dl/: 503") {
+		t.Errorf("the start %+v %v, want the failed lookup as its error", moved, err)
+	}
+	// the list saw the move and the apply's own lookup did not
+	b.bumpAtMove(bumpUpdated{}, bumpUpdated{units: []upkeep.Move{bumpGoMove}})
+	if moved, err := b.runner.BumpMove(t.Context(), card.ID); err == nil || !strings.Contains(err.Error(), "the apply command changed no file") {
+		t.Errorf("an apply that changed nothing %+v %v, want an error", moved, err)
+	}
+}
+
+// A run acts on the card as it stands, not as it stood before the run's long
+// lookups: one admitted since keeps its card.
+func TestTheFinderLeavesACardThatStartedMeanwhile(t *testing.T) {
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpNodeMove, bumpGoMove}})
+	if _, err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	b.bumpAtMove(bumpUpdated{}, bumpUpdated{units: []upkeep.Move{bumpNodeMove}, files: map[string]string{"web/node": "v24.22.3"}})
+	card, _ := b.inReview(0)
+	var other kernel.Task
+	for _, c := range updateCards(t, b) {
+		if c.ID != card.ID {
+			other = c
+		}
+	}
+	next := upkeep.Move{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.4"}
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		if kind == "update pod" && secret["apply"] != "" {
+			b.exec(`UPDATE tasks SET admitted_at = now() WHERE id = $1`, other.ID)
+		}
+		if kind == "copy pod" {
+			return "", 0
+		}
+		return bumpUpdateLog(t, bumpUpdated{units: []upkeep.Move{next}, files: map[string]string{"web/node": next.To}}), 0
+	}
+	if _, err := b.runAt(bumpDue.Add(24 * time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if is := b.fj.Issue(bumpRepo, other.IssueNumber); is.State == "closed" {
+		t.Error("the card that started during the lookup was closed as unlisted")
 	}
 }
 
@@ -424,8 +521,9 @@ func TestOnlyAnEndOfTheMovesOwnDropsIt(t *testing.T) {
 // with why; another day's sends nothing.
 func TestMondaysRunReportsTheUnitsThatStay(t *testing.T) {
 	kept := upkeep.Move{Group: "golang.org/x/net", From: "v0.63.0", To: "v0.65.0", Why: "go mod tidy: exit status 1"}
-	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove, kept}})
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove, bumpNodeMove, kept}})
 	b.exec(`INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, dropped_at) VALUES ($1, 'weekly-bump', 'go', '1.26.11', '1.26.10', 3, 41, '[{"Name":"test","Tail":"x"}]', now())`, bumpProject)
+	b.exec(`INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, why, dropped_at) VALUES ($1, 'weekly-bump', 'node v24.22.2', 'v24.22.3', 'v24.22.2', 4, 42, '[]', 'the policy keeps a human on that change', now())`, bumpProject)
 	monday := bumpDue.Add(5 * 24 * time.Hour)
 	res, err := b.runAt(monday)
 	if err != nil || res.Outcome != "reported" {
@@ -439,7 +537,8 @@ func TestMondaysRunReportsTheUnitsThatStay(t *testing.T) {
 		t.Fatalf("%d routine_ran events (%v), want two", len(ran), err)
 	}
 	want := "Nothing for you. Update the fixed versions of outside software every week: the units that stay at their version. A unit is a set of pinned versions that move together.\n\n" +
-		"Tried, and main keeps the old version. The update tries the next version:\n- go 1.26.10 → 1.26.11: it failed the checks \"test\" in pull request #41\n\n" +
+		"Tried, and main keeps the old version. The update tries the next version:\n- go 1.26.10 → 1.26.11: it failed the checks \"test\" in pull request #41\n" +
+		"- node v24.22.2 → v24.22.3: the policy keeps a human on that change, so pull request #42 closed\n\n" +
 		"The update could not make these moves. It tries them again each run:\n- golang.org/x/net v0.63.0 → v0.65.0: go mod tidy: exit status 1"
 	if ran[0].Detail["poke"] != want || ran[1].Detail["poke"] != nil {
 		t.Errorf("Monday told %q, Tuesday %v; want %q and nothing", ran[0].Detail["poke"], ran[1].Detail["poke"], want)

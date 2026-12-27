@@ -149,7 +149,9 @@ const SourceRoutine = "routine"
 // version, filed by a run of a routine of pass update. The factory makes
 // the move at the card's start, and a session works on it only when the
 // move's checks stay red. The push rules keep its sessions off the pin
-// files (RefusePinChange). It never waits for a human (CloseUpdateCard).
+// files (RefusePinChange). The one human it waits for is the one whose project
+// keeps the merge approval; any other stop that would face one closes it
+// (CloseUpdateCard).
 const SourceBump = "bump"
 
 // Report tasks are sessions of a report class in report mode

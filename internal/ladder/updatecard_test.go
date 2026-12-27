@@ -1,12 +1,14 @@
 package ladder_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -26,15 +28,22 @@ func (w *world) updateCard() kernel.Task {
 
 // closedByFactory checks that card t closed on its issue and faces no human:
 // no ask, no wait for one, no live case. again says the move is left to the
-// next run.
-func (w *world) closedByFactory(t kernel.Task, again bool) {
+// next run, why what the drop says of its cause.
+func (w *world) closedByFactory(t kernel.Task, again bool, why string) {
 	w.t.Helper()
 	is := w.fj.Issue(demoRepo, t.IssueNumber)
 	if is.State != "closed" || len(is.Comments) != 1 || strings.Contains(is.Comments[0].Body, "tries the same version again") != again {
 		w.t.Errorf("issue %+v, want it closed with one comment, the version tried again %v", is, again)
 	}
-	if asks, marks := w.eventRows(kernel.EventQuestionAsked), w.eventRows(kernel.EventBumpAgain); len(asks) != 0 || (len(marks) == 1) != again || len(marks) > 1 {
-		w.t.Errorf("%d asks, %d marks: want no ask, and a mark %v", len(asks), len(marks), again)
+	want := map[string]any{}
+	if again {
+		want["Again"] = true
+	}
+	if why != "" {
+		want["Why"] = why
+	}
+	if asks, ends := w.eventRows(kernel.EventQuestionAsked), w.eventRows(kernel.EventBumpClosed); len(asks) != 0 || len(ends) != 1 || !reflect.DeepEqual(ends[0]["close"], want) {
+		w.t.Errorf("%d asks, closes %v: want no ask and one close %v", len(asks), ends, want)
 	}
 	now, _, err := w.pg.Task(w.t.Context(), t.ID)
 	if err != nil || now.Status != "in-review" {
@@ -58,12 +67,17 @@ func TestAnUpdateCardClosesInsteadOfAskingAHuman(t *testing.T) {
 	} {
 		t.Run(string(kind), func(t *testing.T) {
 			w := newWorld(t)
+			atLevel(w, policy.AutonomyFullAuto)
 			card := w.updateCard()
 			c := w.openCase(kind, card.ID, "the stop")
 			if _, err := w.r.Climb(t.Context(), card, c, cases.CaseFacts{}, 2, "rung 2 did not solve it"); err != nil {
 				t.Fatal(err)
 			}
-			w.closedByFactory(card, again)
+			why := ""
+			if kind == casekinds.CasePolicyClass {
+				why = "the policy keeps a human on that change"
+			}
+			w.closedByFactory(card, again, why)
 		})
 	}
 }
@@ -93,5 +107,40 @@ func TestAnUpdateCardsRequestForInformationClosesIt(t *testing.T) {
 	if _, err := env.ExecuteActivity(stepnames.ActivityRequestInfo, card.ID, "Which version do you use?"); err != nil {
 		t.Fatal(err)
 	}
-	w.closedByFactory(card, false)
+	w.closedByFactory(card, false, "")
+}
+
+// Where the autonomy level gives merges to a human, that human approves an
+// update as any other change: the card waits, open. At full auto a class
+// the policy keeps with a human closes it, and the drop says so.
+func TestAHumansMergeApprovalKeepsTheUpdateCardWaiting(t *testing.T) {
+	facts := cases.CaseFacts{RiskClass: "policy", HumanClasses: []string{"policy"}}
+	for _, level := range []string{policy.AutonomyManual, policy.AutonomyAssisted, policy.AutonomyAutonomous, policy.AutonomyFullAuto} {
+		t.Run(level, func(t *testing.T) {
+			w := newWorld(t)
+			atLevel(w, level)
+			if level == policy.AutonomyAutonomous {
+				w.reTree(func(tree *policy.Tree) {
+					p := tree.Projects[demoProject]
+					p.MergeRule = policy.MergeHuman
+					tree.Projects[demoProject] = p
+				})
+			}
+			card := w.updateCard()
+			c := w.openCase(casekinds.CaseMergeApproval, card.ID, "the merge")
+			if _, err := w.pg.AppendCaseStep(t.Context(), cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepHandedUp, Found: "merge it"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.r.Climb(t.Context(), card, c, facts, 2, "merge it"); err != nil {
+				t.Fatal(err)
+			}
+			if level == policy.AutonomyFullAuto {
+				w.closedByFactory(card, false, "the policy keeps a human on that change")
+				return
+			}
+			if is, now := w.fj.Issue(demoRepo, card.IssueNumber), w.caseByID(c.ID); is.State == "closed" || now.Status != cases.CaseAtHuman || len(w.eventRows(kernel.EventBumpClosed)) != 0 {
+				t.Errorf("issue %s, case %s: want the card open and the approval at the human", is.State, now.Status)
+			}
+		})
+	}
 }

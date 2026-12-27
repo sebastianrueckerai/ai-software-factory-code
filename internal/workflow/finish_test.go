@@ -25,6 +25,21 @@ func TestFinishStoresTheEndAndClosesTheIssue(t *testing.T) {
 	g.runAct(stepnames.ActivityFinish, cardID, "done", "pull request merged")
 }
 
+// A failed update card has no retry, so its issue closes with it, with the
+// reason said once. Another failed card's issue stays open for its retry.
+func TestAFailedUpdateCardClosesItsIssue(t *testing.T) {
+	for source, state := range map[string]string{kernel.SourceBump: "closed", kernel.SourceWebhook: "open"} {
+		t.Run(source, func(t *testing.T) {
+			g := newCardWorld(t, func(task *kernel.Task) { task.Source = source })
+			g.runAct(stepnames.ActivityFinish, cardID, "failed", "the store lacks go1.26.11")
+			is := g.fj.Issue("sf/app", 1)
+			if status := cardStatus(t, g); status != "failed" || is.State != state || len(is.Comments) != 1 {
+				t.Errorf("card %s, issue %s with %d comments; want failed, %s and the reason once", status, is.State, len(is.Comments), state)
+			}
+		})
+	}
+}
+
 // Under a project's chain a card whose pull request merged ends merged, not done: it stands
 // with its merge commit and no end stored, until a green run covers the merge.
 func TestACardMergedUnderAChainEndsMergedAndNotDone(t *testing.T) {

@@ -29,3 +29,19 @@ func TestReconcileRebuildsWhereTheCardStands(t *testing.T) {
 		t.Fatalf("reconciled head = %q, want the fork's head %s", st.Head, sha)
 	}
 }
+
+// The head of an update card holds the factory's move alone until its first
+// session starts, also one that got no model answer and counts no attempt.
+func TestAnUpdateCardsHeadIsTheMovesUntilASessionStarts(t *testing.T) {
+	g := newCardWorld(t, func(task *kernel.Task) { task.Source = kernel.SourceBump })
+	for _, want := range []bool{true, false} {
+		var st activityio.RunState
+		actOut(t, g.actEnv(), stepnames.ActivityReconcile, &st, cardID)
+		if st.Bump != want {
+			t.Fatalf("the move alone %v, want %v", st.Bump, want)
+		}
+		if err := g.objects.Put(t.Context(), "sessions/"+cardID+"/timeline.jsonl", []byte(`{"step":"session_start","session":"s1"}`+"\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -68,7 +70,7 @@ func TestAnUpdateCardOnARedMainFailsWithNoSession(t *testing.T) {
 		updateCard(h)
 		h.checksResults = []activityio.ChecksResult{redChecks(true)}
 	})
-	if final := h.run(); final != "failed" || len(h.sessions) != 0 || h.reruns != 1 || len(h.bumpReds) != 0 || !slices.Equal(h.bumpDrops, []string{"failed"}) {
+	if final := h.run(); final != "failed" || len(h.sessions) != 0 || h.reruns != 1 || len(h.bumpReds) != 0 || !slices.Equal(h.bumpDrops, []bool{false}) {
 		t.Errorf("final %q (%v), %d sessions, %d re-runs, reds %v, drops asked %v: want failed after one re-run with no session",
 			final, h.finals, len(h.sessions), h.reruns, h.bumpReds, h.bumpDrops)
 	}
@@ -87,5 +89,67 @@ func TestAnUpdateCardWithNothingToVerifyEndsAtItsStart(t *testing.T) {
 	h = newRig(t, func(h *rig) { updateCard(h); h.moveErr = activityio.TerminalError("the store lacks go1.26.11") })
 	if final := h.run(); final != "failed" || h.finals[0][1] != "the update could not make the move: the store lacks go1.26.11" || len(h.prsOpened) != 0 {
 		t.Errorf("final %q, finals %v, pull requests %v", final, h.finals, h.prsOpened)
+	}
+}
+
+// A review finding on a green move starts the first session, and the red
+// push of that session is its own: it goes to the next session at once, with
+// no extra re-run and no record of the move's red.
+func TestASessionsRedPushIsNotTheMoves(t *testing.T) {
+	green := activityio.ChecksResult{State: activityio.ChecksSuccess}
+	h := newRig(t, func(h *rig) {
+		updateCard(h)
+		h.reviewResults = []gateresults.Review{{Verdict: "concerns", Findings: []string{"the new version renamed Open"}, Commit: "m1"}, {Verdict: "approve", Commit: "c2"}}
+		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1"), pushed("s2", "c2")}
+		h.checksResults = []activityio.ChecksResult{green, redChecks(false), green}
+	})
+	h.signalAfter(3*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "operator", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final %q, finals %v", final, h.finals)
+	}
+	if len(h.sessions) != 2 || h.reruns != 0 || len(h.bumpReds) != 0 {
+		t.Errorf("%d sessions, %d re-runs, bump_red %v: want the finding's session, the red push's, and neither of the rest", len(h.sessions), h.reruns, h.bumpReds)
+	}
+}
+
+// Only a cause of the move's own asks for its drop: a gate that refuses the
+// change, or a human's close of the pull request. An error of a step, or
+// checks that never finish, is none, also after a session.
+func TestAFailureTellsWhetherItIsTheMoves(t *testing.T) {
+	afterSession := []activityio.ChecksResult{redChecks(false), redChecks(false)}
+	for name, tc := range map[string]struct {
+		change func(*rig)
+		own    bool
+	}{
+		"the checks never finish after a session": {func(h *rig) {
+			h.checksResults = append(slices.Clone(afterSession), activityio.ChecksResult{State: activityio.ChecksTimeout})
+		}, false},
+		"the forge fails the policy gate's read": {func(h *rig) {
+			h.policyErr = func() error { return activityio.TerminalError("forgejo 502") }
+		}, false},
+		"the forge refuses the pull request after a session": {func(h *rig) {
+			h.checksResults = afterSession
+			h.openErr = func(calls int) error {
+				if calls == 1 {
+					return nil
+				}
+				return activityio.TerminalError("forgejo 502")
+			}
+		}, false},
+		"the policy forbids a path of the move": {func(h *rig) {
+			h.policyGate = gateresults.PolicyGate{Class: "forbidden", Outcome: policy.OutcomeForbidden, Paths: []string{"secret/x"}}
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newRig(t, func(h *rig) { updateCard(h); tc.change(h) })
+			if final := h.run(); final != "failed" || !slices.Equal(h.bumpDrops, []bool{tc.own}) {
+				t.Errorf("final %q (%v), the move's own %v; want failed and %v", final, h.finals, h.bumpDrops, tc.own)
+			}
+		})
+	}
+	h := newRig(t, updateCard)
+	h.signalAfter(time.Hour, stepnames.SignalPRClosed, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "failed" || !slices.Equal(h.bumpDrops, []bool{true}) {
+		t.Errorf("a human's close of the pull request: final %q, the move's own %v; want failed and true", final, h.bumpDrops)
 	}
 }

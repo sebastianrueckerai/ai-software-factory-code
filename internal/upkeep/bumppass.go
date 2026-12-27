@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
@@ -42,8 +43,8 @@ type openBump struct {
 	filed BumpFiled
 }
 
-// waits says the card has not started: its move is made at its start.
-func (o openBump) waits() bool { return o.Status == "queued" && o.AdmittedAt == nil }
+// waits says update card t has not started: its move is made at its start.
+func waits(t kernel.Task) bool { return t.Status == "queued" && t.AdmittedAt == nil }
 
 // updatePass is the finder, run n of update routine rt on project p. It
 // runs the update's list over main's head and keeps one open card for each
@@ -55,8 +56,9 @@ func (o openBump) waits() bool { return o.Status == "queued" && o.AdmittedAt == 
 // files the held card too (heldCard). A second run over the same list
 // changes nothing.
 func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routine, n int, in activityio.RoutineRunInput) (updateRun, error) {
-	r.updateMu.Lock()
-	defer r.updateMu.Unlock()
+	lock, _ := r.updateLocks.LoadOrStore(p.Repository, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
 	repo := p.Repo()
 	head, err := r.Forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {
@@ -121,17 +123,22 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 			if moved {
 				did.moved = append(did.moved, m)
 			}
-		case priority > o.Priority && o.waits():
+		case priority > o.Priority && waits(o.Task):
 			if _, err := r.Routines.RetargetBump(ctx, o.ID, o.Objective, priority, []string{"queued"}); err != nil {
 				return updateRun{}, err
 			}
 		}
 	}
 	for _, group := range slices.Sorted(maps.Keys(open)) {
-		if o := open[group]; !listed[group] && o.waits() {
-			if err := r.closeUnlisted(ctx, o.Task, head); err != nil {
-				return updateRun{}, err
-			}
+		o := open[group]
+		if listed[group] {
+			continue
+		}
+		closed, err := r.closeUnlisted(ctx, o.ID, head)
+		if err != nil {
+			return updateRun{}, err
+		}
+		if closed {
 			did.closed = append(did.closed, cases.ShownName(o.Task))
 		}
 	}
@@ -193,10 +200,15 @@ func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine
 // move's files too, committed on top of its branch, so its pull request
 // stays and its run takes the new head through every gate.
 func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine, head string, o openBump, f BumpFiled, priority int) (bool, error) {
+	now, ok, err := r.Store.Task(ctx, o.ID)
+	if err != nil || !ok {
+		return false, err
+	}
+	o.Task = now
 	f.Found = cmp.Or(f.Found, o.filed.Found)
 	report := ""
 	switch {
-	case o.waits():
+	case waits(o.Task):
 	case o.Status == "in-review" && o.PRNumber != 0 && o.Usage.Attempts == 0:
 		l, err := r.updateLookup(ctx, p, head, f.Move.Group)
 		if err != nil || len(l.moves) == 0 {
@@ -218,7 +230,7 @@ func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine
 		return false, nil
 	}
 	b, objective := r.bumpFace(p.Repository, rt, f, report)
-	ok, err := r.Routines.RetargetBump(ctx, o.ID, objective, priority, []string{"queued", "in-review"})
+	ok, err = r.Routines.RetargetBump(ctx, o.ID, objective, priority, []string{"queued", "in-review"})
 	if err != nil || !ok {
 		return false, err
 	}
@@ -325,7 +337,8 @@ func (l lookup) text() string {
 // pins: a pin the store lacks is refused, and the update runs again with
 // it in UPDATE_REFUSED, which holds its unit. A copy that fails as a whole,
 // or a store that still lacks a new pin after bumpRounds runs, moves
-// nothing. An update that does not list the unit or changes no file moves nothing.
+// nothing. An update that does not list the unit moves nothing, and one that lists it
+// and changes no file keeps it.
 func (r *Jobs) updateLookup(ctx context.Context, p kernel.Project, head, unit string) (lookup, error) {
 	run, err := r.updateRunOf(ctx, p, head)
 	if err != nil {
@@ -345,7 +358,12 @@ func (r *Jobs) updateLookup(ctx context.Context, p kernel.Project, head, unit st
 		unasked := func(m Move) bool { return m.Group != unit }
 		l.moves, l.kept = slices.DeleteFunc(l.res.Units, unasked), slices.DeleteFunc(l.res.Kept, unasked)
 		l.want, l.gone = l.res.Files, l.res.Gone
-		if len(l.want)+len(l.gone) == 0 {
+		if len(l.moves) > 0 && len(l.want)+len(l.gone) == 0 {
+			// the list saw the move and the apply did not: its own lookup failed
+			for _, m := range l.moves {
+				m.Why = "the list command names the move, and the apply command changed no file"
+				l.kept = append(l.kept, m)
+			}
 			l.moves = nil
 		}
 		if len(l.moves) == 0 || main == nil {

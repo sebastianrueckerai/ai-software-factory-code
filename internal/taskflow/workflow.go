@@ -706,7 +706,8 @@ type taskRun struct {
 	planCard          bool                 // the task is its key's card in its parent plan (RunState.PlanCard)
 	rolling           bool                 // a roll task's run: a fold wakes the approval wait
 	orphanPR          bool                 // the card of a pull request factoryd opened outside a card's workflow: verify opens none
-	bump              bool                 // an update card whose pull request holds the update's move alone (RunState.Bump), until its checks are red after their re-run
+	bump              bool                 // an update card whose pull request holds the update's move alone (RunState.Bump), until its first session
+	moveFailed        bool                 // the failure the run ends on is the change's own, not an error of a step: a gate refused it, or a human closed its pull request
 	bumpRerun         string               // the head the update card's last re-run of its red checks made
 	redHead           string               // the last head whose checks failed
 	rerunHead         string               // the head the last RerunChecks made
@@ -1174,6 +1175,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	case st.IssueClosed:
 		return t.finish(t.closedWithoutMerge(), alerts.ReasonIssueClosed+" without merge")
 	case st.PRClosed:
+		t.moveFailed = true
 		return t.finish("failed", "pull request closed without merge")
 	case st.Roll:
 		t.pr = st.PR
@@ -1569,6 +1571,7 @@ func (t *taskRun) lifecycle() (string, error) {
 		} else {
 			in.Handover = handoverNote
 		}
+		t.bump = false // from here the branch holds a session's work too
 		t.dropRetryPresses()
 		v, decided, err := t.runSession(t.sessionOptions(window), &res, stepnames.ActivityRunSession, in)
 		t.gateFindings, t.deadFrom, handoverNote = false, "", ""

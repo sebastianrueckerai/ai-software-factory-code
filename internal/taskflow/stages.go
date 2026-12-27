@@ -666,6 +666,7 @@ func (t *taskRun) onFindings(s policy.Stage, g gateresults.GateResults, findings
 	t.lastGates = g
 	switch s.OnFindings {
 	case policy.FindingsFail:
+		t.moveFailed = true
 		return verdict{final: "failed", reason: s.Name + ": " + strings.Join(findings, "; ")}, true
 	case policy.FindingsAgent:
 		if t.rolling {
@@ -1069,7 +1070,7 @@ func (t *taskRun) bumpMove() (commit, final, why string) {
 		return "", "failed", "set running: " + activityio.ErrMessage(err)
 	}
 	var moved BumpMoved
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, FollowOptions(bumpMoveBound, 0)), ActivityBumpMove, t.taskID).Get(t.ctx, &moved); err != nil {
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, FollowOptions(bumpMoveBound, 2*time.Minute)), ActivityBumpMove, t.taskID).Get(t.ctx, &moved); err != nil {
 		return "", "failed", "the update could not make the move: " + FailureWords(err)
 	}
 	if final, why, ok := t.decided(); ok {
@@ -1093,7 +1094,6 @@ func (t *taskRun) bumpRed(failed []activityio.FailedCheck) (v verdict, stop bool
 	if err := workflow.ExecuteActivity(t.short, ActivityBumpRed, t.taskID, failed).Get(t.ctx, nil); err != nil {
 		return verdict{final: "failed", reason: "record the red checks: " + activityio.ErrMessage(err)}, true
 	}
-	t.bump = false
 	return verdict{}, false
 }
 

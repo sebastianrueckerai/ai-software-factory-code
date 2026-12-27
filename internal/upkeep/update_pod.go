@@ -275,12 +275,15 @@ func parseUnits(out string) (units, held, kept []Move, packages map[string][]Sca
 		d := json.NewDecoder(strings.NewReader(line))
 		d.DisallowUnknownFields()
 		bad := func(why string) error {
-			return fmt.Errorf("the list command printed %q, which is no unit: %s. It prints one JSON object per line with the keys name, from and to, and at will packages, held or failed", textutil.Truncate(line, maxUnitText), why)
+			return fmt.Errorf("the list command printed %q, which is no unit: %s. It prints one JSON object per line with the keys name, from and to, and at will packages, held or failed. A line with failed may leave out from and to", textutil.Truncate(line, maxUnitText), why)
 		}
 		if err := d.Decode(&u); err != nil {
 			return nil, nil, nil, nil, bad(err.Error())
 		}
 		for _, f := range []struct{ key, v string }{{"name", u.Name}, {"from", u.From}, {"to", u.To}} {
+			if f.v == "" && f.key != "name" && u.Failed != "" {
+				continue
+			}
 			if !unitText(f.v) {
 				return nil, nil, nil, nil, bad(fmt.Sprintf("its %s is 1 to %d characters with no control character", f.key, maxUnitText))
 			}

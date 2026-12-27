@@ -487,7 +487,8 @@ func (r *ladder) waitsOnRung(ctx context.Context, c cases.Case) (cases.TripOutco
 // spent or unreadable or rung 2 worked the case already; from rung 2, or
 // after any of those, to the human, with the recommendation the rung
 // before made, and a case no rung judged with the agent's view saying why.
-// An update card's case never reaches the human: closeUpdate ends it.
+// An update card's case reaches the human only as the merge approval of a
+// project that keeps it (humanMerges): closeUpdate ends any other.
 // The card keeps its status while a rung works: only the face moves it. A
 // case at the human climbs nowhere, but rung 2's hand-up on it faces it
 // again, unless no rung judged it, and its face stands.
@@ -568,8 +569,8 @@ func (r *ladder) Climb(ctx context.Context, t kernel.Task, c cases.Case, f cases
 	if again && unjudged != nil {
 		return cases.TripOutcome{CaseID: c.ID, Comment: live.CommentID, Rung: 3}, nil
 	}
-	if !again && t.Source == kernel.SourceBump {
-		return r.closeUpdate(ctx, t, live, unjudged != nil && unjudged.Mark != "")
+	if !again && t.Source == kernel.SourceBump && !r.humanMerges(t, live) {
+		return r.closeUpdate(ctx, t, live, f, unjudged != nil && unjudged.Mark != "")
 	}
 	switch {
 	case unjudged != nil && unjudged.Mark == "" && up != nil:
@@ -2477,42 +2478,59 @@ func (r *ladder) openTrip(ctx context.Context, in cases.TripInput) (cases.TripOu
 	return r.OpenTrip(ctx, in, TripAttempt{ID: info.WorkflowExecution.RunID + "/" + info.ActivityID, N: info.Attempt})
 }
 
-// updateEnded and updateAgain are the comments of an update card the
-// factory closes instead of asking a human: on a stop of its own, and on
-// one whose cause lies outside the card.
+// updateEnded, updateKept and updateAgain are the comments of an update card the
+// factory closes instead of asking a human: on a stop of its own, on a change
+// whose class the policy keeps with a human, and on a stop whose cause lies outside the card.
 const (
 	updateEnded = "The factory could not make this move pass, and no human is asked about an update. The factory closes this card and its pull request, and main keeps the old version. The update tries the next version."
+	updateKept  = "The policy keeps a human on this change, and no human is asked about an update. The factory closes this card and its pull request, and main keeps the old version. The weekly report names the unit."
 	updateAgain = "A cause outside this card stopped it, and no human is asked about an update. The factory closes this card and its pull request, and main keeps the old version for now. The update's next run tries the same version again."
 )
+
+// humanMerges says case c is the merge approval of a project whose autonomy
+// gives it to a human: below full auto. That human chose to approve merges, so
+// an update card waits for the approval as any card does.
+func (r *ladder) humanMerges(t kernel.Task, c cases.Case) bool {
+	return c.Kind == casekinds.CaseMergeApproval && r.autonomyOf(t) != policy.AutonomyFullAuto
+}
 
 // closeUpdate ends update card t instead of facing its case c to a human.
 // A cause outside the card (CaseKindRow.Outside, or outside: no rung could
 // judge the case) leaves the move to the next run. A monitor flag stops
 // nothing, so its case ends and the card goes on.
-func (r *ladder) closeUpdate(ctx context.Context, t kernel.Task, c cases.Case, outside bool) (cases.TripOutcome, error) {
+func (r *ladder) closeUpdate(ctx context.Context, t kernel.Task, c cases.Case, f cases.CaseFacts, outside bool) (cases.TripOutcome, error) {
 	out := cases.TripOutcome{CaseID: c.ID, Rung: 3}
 	if c.Kind == casekinds.CaseMonitorFlag {
 		return out, CaseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an update card, about which the factory asks no human"))
 	}
-	comment, again := updateEnded, outside || cases.KindRow(c.Kind).Outside
-	if again {
+	comment, end := updateEnded, UpdateClose{Again: outside || cases.KindRow(c.Kind).Outside}
+	switch {
+	case c.Kind == casekinds.CasePolicyClass || c.Kind == casekinds.CaseMergeApproval && f.KeepsHuman():
+		comment, end = updateKept, UpdateClose{Why: "the policy keeps a human on that change"}
+	case end.Again:
 		comment = updateAgain
 	}
-	if err := CloseUpdateCard(ctx, r.store, r.forgejo, r.timeline, t, comment, again); err != nil {
+	if err := CloseUpdateCard(ctx, r.store, r.forgejo, r.timeline, t, comment, end); err != nil {
 		return cases.TripOutcome{}, err
 	}
 	return out, CaseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an update card: no rung solved the stop, so the factory closed the card"))
 }
 
-// CloseUpdateCard closes update card t as the factory with comment: its run
-// ends with the pull request closed and the branch deleted. again leaves
-// the card's move to the update's next run (kernel.EventBumpAgain), else
-// the end drops it (BumpDrop).
-func CloseUpdateCard(ctx context.Context, store Store, forgejo *forge.Forgejo, tl *Timeline, t kernel.Task, comment string, again bool) error {
-	if again {
-		if err := tl.WriteRow(ctx, t.ID, kernel.EventBumpAgain, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"why": comment}); err != nil {
-			return err
-		}
+// UpdateClose is how the factory closed an update card: Again leaves the
+// card's move to the update's next run, and Why is the cause the reports
+// name, "" for none.
+type UpdateClose struct {
+	Again bool   `json:",omitempty"`
+	Why   string `json:",omitempty"`
+}
+
+// CloseUpdateCard closes update card t as the factory with comment, and
+// records how (kernel.EventBumpClosed), which the card's end reads
+// (BumpDrop): its run ends with the pull request closed and the branch
+// deleted.
+func CloseUpdateCard(ctx context.Context, store Store, forgejo *forge.Forgejo, tl *Timeline, t kernel.Task, comment string, end UpdateClose) error {
+	if err := tl.WriteRow(ctx, t.ID, kernel.EventBumpClosed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"close": end}); err != nil {
+		return err
 	}
 	return CloseIssueAsFactory(ctx, store, forgejo, t, comment)
 }

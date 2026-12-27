@@ -60,10 +60,10 @@ type Jobs struct {
 	// template and counts the cards it filed (Registrar.TemplateUpdates).
 	TemplatePass func(ctx context.Context) (cards int, err error)
 
-	// updateMu keeps the finder's runs apart (updatePass): two of them, the
-	// scan's and the schedule's, would file one move twice (one factoryd
-	// replica)
-	updateMu sync.Mutex
+	// updateLocks holds a *sync.Mutex by project, so its finder runs, the
+	// scan's and the schedule's, go one at a time (updatePass): two would
+	// file one move twice (one factoryd replica)
+	updateLocks sync.Map
 	// followLocks holds a *sync.Mutex by project, so one follow run or Try
 	// again at a time decides which move starts (one factoryd replica)
 	followLocks sync.Map

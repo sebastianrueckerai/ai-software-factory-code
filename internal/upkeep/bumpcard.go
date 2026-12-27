@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"go.temporal.io/sdk/activity"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -46,11 +48,13 @@ type BumpFiled struct {
 // BumpDrop is a unit's move the update does not try again: the move, its
 // card's pull request, 0 for a card that opened none, the checks that were
 // red after their one re-run, none for a card that closed for another
-// cause, and when its card ended. Main keeps the unit's old version.
+// cause, that cause when the reports name it, and when its card ended. Main
+// keeps the unit's old version.
 type BumpDrop struct {
 	Move
 	PR     int64
 	Checks []activityio.FailedCheck
+	Why    string
 	At     time.Time
 }
 
@@ -66,6 +70,8 @@ func dropped(drops []BumpDrop, m Move) (BumpDrop, bool) {
 // why says how d's card ended.
 func (d BumpDrop) why() string {
 	switch {
+	case d.Why != "":
+		return fmt.Sprintf("%s, so pull request #%d closed", d.Why, d.PR)
 	case d.PR == 0:
 		return "its card closed before it opened a pull request"
 	case len(d.Checks) == 0:
@@ -94,6 +100,9 @@ func moveTitle(m Move) string {
 
 // moveText is move m as a note names it.
 func moveText(m Move) string {
+	if m.To == "" {
+		return strings.TrimSpace(m.name() + " " + m.From)
+	}
 	if m.newDigest() {
 		return m.name() + " " + m.From + ": a new digest"
 	}
@@ -171,6 +180,7 @@ func (r *Jobs) bumpEvent(ctx context.Context, id, kind, key string, v any) (ok b
 // cuts the branch again. A move that cannot be made is a terminal error
 // with why.
 func (r *Jobs) BumpMove(ctx context.Context, taskID string) (taskflow.BumpMoved, error) {
+	defer beat(ctx)()
 	t, ok, err := r.Store.Task(ctx, taskID)
 	if err != nil || !ok {
 		return taskflow.BumpMoved{}, cmp.Or(err, activityio.TerminalError("no update card %s", taskID))
@@ -268,16 +278,17 @@ func (r *Jobs) BumpRed(ctx context.Context, taskID string, failed []activityio.F
 	return r.Timeline.WriteRow(ctx, taskID, kernel.EventBumpRed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"red": failed})
 }
 
-// BumpDrop drops the move of update card taskID, which ends final without a
-// merge, when the end is the move's: the card closed, or a session worked
-// on it. An end the factory marked as another cause's (EventBumpAgain) and
-// a failure before any session leave the move to the next run.
-func (r *Jobs) BumpDrop(ctx context.Context, taskID, final string) error {
-	t, ok, err := r.Store.Task(ctx, taskID)
-	if err != nil || !ok || final != "closed" && t.Usage.Attempts == 0 {
+// BumpDrop is the one place that decides whether the move of update card
+// taskID, which ends without a merge, is dropped: own says the run ended the
+// card for a cause of the move's own (taskRun.finish), and a close the
+// factory marked as another cause's (kernel.EventBumpClosed) drops nothing.
+func (r *Jobs) BumpDrop(ctx context.Context, taskID string, own bool) error {
+	var closed factoryd.UpdateClose
+	if _, err := r.bumpEvent(ctx, taskID, kernel.EventBumpClosed, "close", &closed); err != nil || !own || closed.Again {
 		return err
 	}
-	if again, err := r.Store.TaskEventsOfKind(ctx, taskID, kernel.EventBumpAgain, 1); err != nil || len(again) > 0 {
+	t, ok, err := r.Store.Task(ctx, taskID)
+	if err != nil || !ok {
 		return err
 	}
 	f, err := r.bumpFiled(ctx, taskID)
@@ -288,16 +299,46 @@ func (r *Jobs) BumpDrop(ctx context.Context, taskID, final string) error {
 	if err != nil || !ok {
 		return err
 	}
-	d := BumpDrop{Move: f.Move, PR: t.PRNumber, Checks: []activityio.FailedCheck{}, At: time.Now()}
+	d := BumpDrop{Move: f.Move, PR: t.PRNumber, Checks: []activityio.FailedCheck{}, Why: closed.Why, At: time.Now()}
 	if _, err := r.bumpEvent(ctx, taskID, kernel.EventBumpRed, "red", &d.Checks); err != nil {
 		return err
 	}
 	return r.Routines.DropBump(ctx, p.Name, f.Routine, f.Run, d)
 }
 
-// closeUnlisted closes queued update card t, whose unit the list names no
-// more, and leaves its move to a later run.
-func (r *Jobs) closeUnlisted(ctx context.Context, t kernel.Task, head string) error {
-	return factoryd.CloseUpdateCard(ctx, r.Store, r.Forgejo, r.Timeline, t,
-		fmt.Sprintf("The update's list at main %s names no move of this card's unit, so there is nothing to do here. The factory closes this card. A later version gets a card of its own.", textutil.ShortSHA(head)), true)
+// closeUnlisted closes update card id, whose unit the list names no more,
+// when it still waits for its start, and leaves its move to a later run. It
+// reports whether it closed it.
+func (r *Jobs) closeUnlisted(ctx context.Context, id, head string) (bool, error) {
+	t, ok, err := r.Store.Task(ctx, id)
+	if err != nil || !ok || !waits(t) {
+		return false, err
+	}
+	return true, factoryd.CloseUpdateCard(ctx, r.Store, r.Forgejo, r.Timeline, t,
+		fmt.Sprintf("The update's list at main %s names no move of this card's unit, so there is nothing to do here. The factory closes this card. A later version gets a card of its own.", textutil.ShortSHA(head)), factoryd.UpdateClose{Again: true})
+}
+
+// beat records a heartbeat of ctx's activity now and at each
+// activityio.HeartbeatEvery until stopped, so a factoryd that dies in a pod's
+// run is noticed within the heartbeat timeout; outside an activity it does
+// nothing.
+func beat(ctx context.Context) (stop func()) {
+	if !activity.IsActivity(ctx) {
+		return func() {}
+	}
+	ctx, stop = context.WithCancel(ctx)
+	activity.RecordHeartbeat(ctx)
+	go func() {
+		tick := time.NewTicker(activityio.HeartbeatEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				activity.RecordHeartbeat(ctx)
+			}
+		}
+	}()
+	return stop
 }

@@ -1783,7 +1783,7 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 		return 0, err
 	}
 	if t.Source == kernel.SourceBump {
-		return 0, CloseUpdateCard(ctx, r.store, r.forgejo, r.timeline, t, updateEnded, false)
+		return 0, CloseUpdateCard(ctx, r.store, r.forgejo, r.timeline, t, updateEnded, UpdateClose{})
 	}
 	// a card that ended or moved on asks its author nothing; one before its
 	// first session waits queued, or waiting-human once a human let its
@@ -1988,11 +1988,12 @@ func (r *flow) ProviderWait(ctx context.Context, taskID string, w plans.Provider
 
 // finishClosesIssue reports whether Finish closes the issue of card t as
 // it ends final: a closed card's, and a done card's off the plan track
-// unless it ends after its merge. A failed card's waits for its retry, and
+// unless it ends after its merge. A failed card's waits for its retry, which
+// an update card has none of, so its issue closes too, and
 // a card with no issue, a held human card that ended before its face, has
 // none to close.
 func finishClosesIssue(t kernel.Task, final string, afterMerge bool) bool {
-	return t.IssueNumber != 0 && (final == "closed" || final == "done" && !afterMerge && t.Track != policy.TrackPlan)
+	return t.IssueNumber != 0 && (final == "closed" || final == "failed" && t.Source == kernel.SourceBump || final == "done" && !afterMerge && t.Track != policy.TrackPlan)
 }
 
 // ranKey is the session_end line's running time in milliseconds
@@ -2412,6 +2413,9 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 	} else if ok {
 		st.Park = &p
 	}
+	// a session that got no model answer counts no attempt, and its push is
+	// no move of the factory's
+	st.Bump = st.Bump && alerts.LastStep(tl, "session_start") == nil
 	st.CheckinMark = CheckinMarkOf(cases)
 	st.DisputesAsked = DisputesAskedOf(cases)
 	r.record(ctx, taskID, "reconcile", map[string]any{"status": st.Status, "pr": st.PR.Number, "head": st.Head,
@@ -3537,7 +3541,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	if err := r.completion.Complete(ctx, taskID, state, final, reason); err != nil {
 		return err
 	}
-	if repoErr == nil && final == "failed" && t.IssueNumber != 0 {
+	if repoErr == nil && final == "failed" && t.IssueNumber != 0 && !finishClosesIssue(t, final, afterMerge) {
 		if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, msg); err != nil {
 			log.Printf("task %s: comment failure reason: %v", taskID, err)
 		}

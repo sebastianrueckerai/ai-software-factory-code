@@ -402,13 +402,13 @@ const EventCut = "cut"
 // the card makes, recorded under its ID before the card is filed
 // (bumpTaskID) and again each time the card takes a newer version, so the
 // newest counts. EventBumpRed holds its checks still red after their one
-// re-run, before its first session. EventBumpAgain says the factory closed
-// the card for a cause that is not the move's, so the update tries the move
-// again: detail {"why"}.
+// re-run, before its first session. EventBumpClosed says the factory closed
+// the card: detail {"close": factoryd.UpdateClose}, whether the update tries
+// the move again.
 const (
-	EventBumpFiled = "bump_filed"
-	EventBumpRed   = "bump_red"
-	EventBumpAgain = "bump_again"
+	EventBumpFiled  = "bump_filed"
+	EventBumpRed    = "bump_red"
+	EventBumpClosed = "bump_closed"
 )
 
 // EventSessionTime is where one session's time went, the session-time

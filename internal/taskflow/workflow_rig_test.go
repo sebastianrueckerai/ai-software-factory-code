@@ -107,13 +107,15 @@ type rig struct {
 	screenResults     []activityio.ScreenResult // Screen's answers, the last repeating
 	policyErr         func() error              // GatePolicy's error, asked once per call
 	sessionUnanswered bool                      // SessionAnswered's read, false (answered) by default
+	policyGate        gateresults.PolicyGate    // GatePolicy's answer
+	openErr           func(calls int) error     // OpenPullRequest's error by its call, from 1
 	checksResults     []activityio.ChecksResult // WaitChecks's answers, the last repeating
 	duringSession     map[int]func()            // run while session n (from 1) runs
 	branchHead        string
 	moved             taskflow.BumpMoved // BumpMove's answer, or moveErr
 	moveErr           error
 	bumpReds          [][]activityio.FailedCheck
-	bumpDrops         []string         // the ends BumpDrop heard
+	bumpDrops         []bool           // whether each end BumpDrop heard was the move's own
 	depStates         []plans.DepState // Dependencies' answers, the last repeating
 	depAsks           int
 }
@@ -171,6 +173,11 @@ func (h *rig) stubs() map[string]any {
 		},
 		stepnames.ActivityOpenPullRequest: func(_ context.Context, _, sha string) (gateresults.PullRequest, error) {
 			h.prsOpened = append(h.prsOpened, sha)
+			if h.openErr != nil {
+				if err := h.openErr(len(h.prsOpened)); err != nil {
+					return gateresults.PullRequest{}, err
+				}
+			}
 			return gateresults.PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, nil
 		},
 		stepnames.ActivityWaitChecks: func(_ context.Context, _, sha string, _ bool) (activityio.ChecksResult, error) {
@@ -211,7 +218,7 @@ func (h *rig) stubs() map[string]any {
 					return gateresults.PolicyGate{}, err
 				}
 			}
-			return gateresults.PolicyGate{}, nil
+			return h.policyGate, nil
 		},
 		stepnames.ActivityGateMigration: func(context.Context, string, int64, []string) error { return nil },
 		stepnames.ActivityGateReproduction: func(context.Context, string, int64, string, time.Time) (gateresults.ReproResult, error) {
@@ -283,8 +290,8 @@ func (h *rig) stubs() map[string]any {
 			h.bumpReds = append(h.bumpReds, failed)
 			return nil
 		},
-		taskflow.ActivityBumpDrop: func(_ context.Context, _, final string) error {
-			h.bumpDrops = append(h.bumpDrops, final)
+		taskflow.ActivityBumpDrop: func(_ context.Context, _ string, own bool) error {
+			h.bumpDrops = append(h.bumpDrops, own)
 			return nil
 		},
 		stepnames.ActivityGateAudit: func(context.Context, gateresults.PullRequest, string, gateresults.GateResults, int) (gateresults.AuditResult, error) {

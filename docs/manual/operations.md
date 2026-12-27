@@ -222,12 +222,14 @@ red:
   `list` writes the move of every unit it can move and prints each moved
   unit as one JSON line: `{"name": ..., "from": ..., "to": ...}`. A line
   may add `packages`, the packages the unit moves as OSV names them, such
-  as `[{"ecosystem": "Go", "name": "stdlib"}]`: the daily scan starts
-  `apply` for the unit when it finds a vulnerability in one of them. A
+  as `[{"ecosystem": "Go", "name": "stdlib"}]`: the daily scan puts
+  the unit's card first when it finds a vulnerability in one of them. A
   line with `"held": true` is no unit: a line the update never moves,
   which stands at `from` while `to` is its newest version. A line with
-  `failed` is no unit either: a move the command could not make, which
-  stays at `from`, and `failed` says why on one line. The daily scan puts
+  `failed` is no unit either: a move the command could not make, or a unit
+  whose lookup failed. `failed` says why on one line, and the line leaves
+  out `to` when the lookup gave no version. The command never leaves such a
+  unit out, since a unit without a line has nothing to move. The daily scan puts
   a finding its packages name on the scan card with that reason, and the
   finder names the move in its note and in the weekly report. A move that
   keeps the version and takes a new digest prints `to` as the version, `@`
@@ -373,7 +375,7 @@ red:
   | A session worked on the open card | Nothing. The next version waits for the card's end. |
 
   A queued card whose unit the list no longer names closes. A unit that
-  the list names with `failed` keeps its card. The new version of a card in
+  the list names with `failed`, so a failed lookup too, keeps its card. The new version of a card in
   review is one more commit on its pull request, and its run takes the new
   head through every gate. A second run over the same list changes nothing,
   and the run ends itself. The routine's history names in a note what the
@@ -396,8 +398,9 @@ red:
   request. The store must hold the copy of each new line. When it lacks
   one, factoryd runs the update again with that line refused, two runs at
   most. When main holds the version already, the card ends done. When the
-  move cannot be made, it ends failed with why, and the next night tries
-  again.
+  move cannot be made, or its lookup fails, it ends failed with why, and
+  the next night tries again. The step beats: when a roll restarts factoryd
+  in it, the move is made again within minutes.
 - **Green checks.** The card takes the merge path of every card: the policy
   gate, the review, the audit, the approval and the merge at its turn in
   the merge queue. No reproduction proves an update, so its approval is
@@ -407,25 +410,29 @@ red:
   go to a session on the same card, with the log's last lines. From there
   the card is like any other: its sessions, its time and its money have the
   usual limits. A push that changes a pin file is refused
-  (`RefusePinChange`). When every red check fails on main too, the move is
+  (`RefusePinChange`): a pin file passes as the session started on it, or as
+  the clean merge of main writes it. When every red check fails on main too, the move is
   not the cause: the card ends failed with no session and drops nothing.
-- **No human.** No update card waits for a human. A stop goes through the
-  factory's own rungs, as for any card. When it would reach a human, the
-  factory closes the card with its pull request and its branch, and main
-  keeps the old version (`closeUpdate`, `internal/factoryd/ladder.go`):
+- **The human.** Below full auto a human approves merges, and an update card
+  waits for that approval as any card does. The project's other update cards
+  wait behind it. No update card waits for a human on any other stop. A stop
+  goes through the factory's own rungs, as for any card. When it would reach
+  a human, the factory closes the card with its pull request and its branch,
+  and main keeps the old version (`closeUpdate`, `internal/factoryd/ladder.go`):
 
   | The stop | The version |
   |---|---|
-  | The card's own, such as a session cap, an approval nobody gave or an agent's question | Dropped |
+  | The card's own, such as a session cap or an agent's question | Dropped |
+  | A stop on a class that the policy keeps with a human, at full auto the merge approval too | Dropped, and the reports say that the policy keeps a human on that change |
   | From outside the card (`Outside` in the kind table): the provider refuses or does not answer, the pod does not start, the image does not come, the platform ends the sessions, a day, month or project cap, or no judgment budget | Tried again by the next run |
-
-  A project whose autonomy leaves merges to a human closes each update
-  card at its approval, so let the project agent decide there.
-- **The memory.** `BumpDrop` decides at the card's end. It writes the drop
-  (`bump_drops`: the unit, the version, the pull request and the failed
-  checks) when the card closed or a session worked on it. A failure before
-  any session drops nothing. A human who does not want a version closes its
-  card.
+- **The memory.** The card's run knows why it ends, and `BumpDrop` decides
+  from that. It writes the drop (`bump_drops`: the unit, the version, the
+  pull request and the failed checks) only for a cause of the move's own: the
+  card closed, a gate refused the change, or a human closed the pull request.
+  An error of a step, such as checks that never finish or a forge that does
+  not answer, drops nothing, also after a session. A human who does not want
+  a version closes its card. A failed update card has no retry, so its issue
+  closes with it.
 - **The weekly report.** The finder's scheduled run on Monday tells the
   inbox which units stay at their version: the dropped ones, each with its
   checks and pull request, and the ones the list could not move, with why.
@@ -485,8 +492,8 @@ database, and the scan carries the date.
   (`Routines.ProjectReady`), so the units the template left behind get
   their cards at once.
   A second start before the run's row exists has the same workflow ID,
-  which Temporal refuses. Two runs at once go one after the other
-  (`updateMu`). The `ts-go` template's `factory/update.mjs` lists a
+  which Temporal refuses. Two runs of one project go one after the other
+  (`updateLocks`). The `ts-go` template's `factory/update.mjs` lists a
   unit for each npm package of the lock file that moves by its own name,
   its `packages` every package the move takes along, such as
   `@vitest/mocker`, which `vitest` pins, and a unit for each Go module

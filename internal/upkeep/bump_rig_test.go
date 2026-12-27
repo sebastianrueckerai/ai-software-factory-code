@@ -344,6 +344,9 @@ func bumpUpdateLog(t *testing.T, u bumpUpdated) string {
 		if m.Why != "" {
 			line["failed"] = m.Why
 		}
+		if m.To == "" {
+			delete(line, "to")
+		}
 		b, _ := json.Marshal(line)
 		units.Write(append(b, '\n'))
 	}

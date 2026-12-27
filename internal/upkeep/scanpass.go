@@ -197,7 +197,11 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 			continue
 		}
 		if unit.Why != "" {
-			if w := fmt.Sprintf("The update's move of %s to %s failed: %s. Main keeps %s.", unit.Group, unit.To, unit.Why, unit.From); !slices.Contains(failed, w) {
+			w := fmt.Sprintf("The update's move of %s to %s failed: %s. Main keeps %s.", unit.Group, unit.To, unit.Why, unit.From)
+			if unit.To == "" {
+				w = fmt.Sprintf("The update could not look up a newer version of %s: %s. Main keeps the version it has.", unit.Group, unit.Why)
+			}
+			if !slices.Contains(failed, w) {
 				failed = append(failed, w)
 			}
 			left = append(left, f)

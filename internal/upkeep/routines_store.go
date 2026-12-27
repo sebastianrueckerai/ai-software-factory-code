@@ -374,7 +374,7 @@ func (s *Store) LastQuestion(ctx context.Context, repository, marker string) (ke
 }
 
 func (s *Store) BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error) {
-	rows, err := s.DB().QueryContext(ctx, `SELECT grp, from_version, version, pr, checks, dropped_at FROM bump_drops
+	rows, err := s.DB().QueryContext(ctx, `SELECT grp, from_version, version, pr, checks, why, dropped_at FROM bump_drops
 		WHERE project = $1 AND routine = $2 ORDER BY dropped_at, grp, version`, project, routine)
 	if err != nil {
 		return nil, err
@@ -384,7 +384,7 @@ func (s *Store) BumpDrops(ctx context.Context, project, routine string) ([]BumpD
 	for rows.Next() {
 		var d BumpDrop
 		var checks []byte
-		if err := rows.Scan(&d.Group, &d.From, &d.To, &d.PR, &checks, &d.At); err != nil {
+		if err := rows.Scan(&d.Group, &d.From, &d.To, &d.PR, &checks, &d.Why, &d.At); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(checks, &d.Checks); err != nil {
@@ -400,11 +400,11 @@ func (s *Store) DropBump(ctx context.Context, project, routine string, run int, 
 	if err != nil {
 		return err
 	}
-	_, err = s.DB().ExecContext(ctx, `INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, dropped_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	_, err = s.DB().ExecContext(ctx, `INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, why, dropped_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (project, routine, grp, version) DO UPDATE SET from_version = EXCLUDED.from_version, run = EXCLUDED.run,
-			pr = EXCLUDED.pr, checks = EXCLUDED.checks, dropped_at = EXCLUDED.dropped_at`,
-		project, routine, d.Group, d.To, d.From, run, d.PR, checks, d.At)
+			pr = EXCLUDED.pr, checks = EXCLUDED.checks, why = EXCLUDED.why, dropped_at = EXCLUDED.dropped_at`,
+		project, routine, d.Group, d.To, d.From, run, d.PR, checks, d.Why, d.At)
 	return err
 }
 
