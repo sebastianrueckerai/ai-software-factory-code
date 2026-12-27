@@ -114,11 +114,15 @@ type followMaps struct {
 	data   map[string]map[string]string
 	writes []string // the phase or the result of each write
 	answer func(map[string]map[string]string)
+	read   func(map[string]map[string]string) // runs before each read
 }
 
 func (m *followMaps) ConfigMapData(_ context.Context, namespace, name string) (map[string]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.read != nil {
+		m.read(m.data)
+	}
 	d, ok := m.data[namespace+"/"+name]
 	if !ok {
 		return nil, kernel.ErrNotFound

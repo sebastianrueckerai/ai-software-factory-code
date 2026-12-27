@@ -182,6 +182,18 @@ func (t *taskRun) waitChecksArgs(commit string, follow bool) []any {
 	return []any{t.taskID, commit, follow}
 }
 
+// waitChecks runs the checks wait on commit until its checks end, and starts it
+// again after each pause of a part's move that held them back.
+func (t *taskRun) waitChecks(commit string, follow bool, checks *activityio.ChecksResult) (verdict, bool, error) {
+	for {
+		*checks = activityio.ChecksResult{}
+		v, decided, err := t.gateActivity(true, t.checksOptions(), checks, stepnames.ActivityWaitChecks, t.waitChecksArgs(commit, follow)...)
+		if decided || err != nil || checks.State != activityio.ChecksHeld {
+			return v, decided, err
+		}
+	}
+}
+
 // nextHead takes the checks stage from commit to *head, the pull request's
 // new head (a re-run's, a re-fire's or anyone's push): the gates beside
 // the old one are cancelled for why, and the new head runs them

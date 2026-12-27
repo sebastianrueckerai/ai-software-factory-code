@@ -249,7 +249,7 @@ func TestAMergeHeldByThePauseIsAskedForAgain(t *testing.T) {
 			h.env.OnActivity(stepnames.ActivityMerge, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
 				func(context.Context, string, int64, string, string, string, []string) (gateresults.MergeResult, error) {
 					if merges++; merges < 3 {
-						return gateresults.MergeResult{Paused: "waits for the move of part forgejo"}, nil
+						return gateresults.MergeResult{Paused: "waits for the update of forgejo"}, nil
 					}
 					return gateresults.MergeResult{Merged: true}, nil
 				})

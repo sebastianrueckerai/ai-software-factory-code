@@ -553,20 +553,25 @@ func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.C
 // pinned to the node the room chose, and reports whether it did; the
 // promise stands until the placer's read holds the pod, and a spawn that
 // failed or the namespace's teardown releases it. A job no node has room for stays queued in Forgejo,
-// and the log names the shortfall.
+// and the log names the shortfall. One that the pause of a part's move holds
+// back stands in no line for a node, so the canary's pods pass it.
 func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID int64, kind ciJobKind, starts *runnerStarts) bool {
 	need := factoryd.PodNeedOf(s.runnerPodSpec(kind, repo, nil, false))
-	node, release, why, queued, err := s.cfg.Placer.Take(ctx, s.namespaceFor(jobID)+"/"+ciPodName, need, s.cfg.Queue.Since(jobID))
+	node, release, why, queued, err := s.cfg.Placer.TakeJob(ctx, repo.Repo.String(), s.namespaceFor(jobID)+"/"+ciPodName, need, s.cfg.Queue.Since(jobID))
 	switch {
 	case err != nil:
 		log.Printf("ci spawner: job %d (%s) stays queued: the nodes cannot be read: %v", jobID, kind.label, err)
 		return false
 	case release == nil:
 		starts.queued = starts.queued || queued
-		if starts.roomless == nil {
-			starts.roomless = map[int64]kube.PodNeed{}
+		if strings.HasPrefix(why, sessionfacts.PartWaitReason) {
+			s.cfg.Queue.Held(jobID)
+		} else {
+			if starts.roomless == nil {
+				starts.roomless = map[int64]kube.PodNeed{}
+			}
+			starts.roomless[jobID] = need
 		}
-		starts.roomless[jobID] = need
 		if s.noRoom(ctx, jobID, kind.label, why, starts) {
 			log.Printf("ci spawner: job %d (%s, %s) stays queued: %s", jobID, kind.label, kind.job, why)
 		}

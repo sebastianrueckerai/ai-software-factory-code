@@ -233,6 +233,7 @@ type flow struct {
 	// for information and the minute pass ask it once between them (one
 	// factoryd replica)
 	requestLocks sync.Map
+	gateWait     gateWaitLine
 }
 
 type gates struct {
@@ -431,7 +432,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 		Checkin:   &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
 		Architect: &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token, Purpose: policy.PurposeArchitect}})
 	runner.session.ledger = ledger
-	runner.session.gateWait = gateWait
+	runner.session.gateWait, runner.flow.gateWait = gateWait, gateWait
 	runner.planning.revisionWait = revisionWait
 	runner.proofs.rows = rows
 	return runner, nil

@@ -432,12 +432,12 @@ var ErrNotDonePlan = errors.New("the card is not a plan at rest")
 // ErrPlanClosed refuses a close of a plan whose plan_closed row stands.
 var ErrPlanClosed = errors.New("the plan is closed already")
 
-// SetGateWait shows line on card id while its gate's runner pod waits for
-// a node: an in-review card, its status staying, takes a NodeWaitReason
-// line as its queue_reason, and "" takes a node wait's line off and leaves
-// any other reason.
+// SetGateWait shows line on card id while its gate waits for a node or for
+// the pause of a part's move: an in-review card, its status staying, takes the
+// NodeWaitReason or PartWaitReason line as its queue_reason, and "" takes such
+// a line off and leaves any other reason.
 func (s *gatesStore) SetGateWait(ctx context.Context, id, line string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET queue_reason = $2
-		WHERE id = $1 AND status = 'in-review' AND queue_reason <> $2 AND ($2 <> '' OR starts_with(queue_reason, $3))`, id, line, sessionfacts.NodeWaitReason)
+		WHERE id = $1 AND status = 'in-review' AND queue_reason <> $2 AND ($2 <> '' OR starts_with(queue_reason, $3) OR starts_with(queue_reason, $4))`, id, line, sessionfacts.NodeWaitReason, sessionfacts.PartWaitReason)
 	return err
 }

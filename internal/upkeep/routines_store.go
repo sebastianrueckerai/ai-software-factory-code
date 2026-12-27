@@ -83,7 +83,7 @@ type RoutineStore interface {
 	// for each unit and version, oldest first.
 	BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error)
 	// PutOffs counts the nights that put the move of repository's part off,
-	// since sessions still ran, from its last move that passed on.
+	// since sessions or checks still ran, from its last move that passed on.
 	PutOffs(ctx context.Context, repository, part string) (int, error)
 	// DropBump records d, whose card run run of routine filed, over an
 	// earlier drop of its unit and version.

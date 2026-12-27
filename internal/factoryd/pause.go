@@ -15,26 +15,35 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-// PartPause is the pause of every project for the move of a part whose
-// stored data the move can change: while it holds, no session starts and no
-// card merges its pull request. It holds while its card is open.
+// PartPause is the pause of every project for the move of a part that can
+// change stored data or restarts the nodes: while it holds, no session, no CI
+// job and no gate's runner pod starts, and no card merges its pull request. It
+// holds while its card is open, or until EndPause.
 type PartPause struct {
 	CardID string
 	Issue  int64
-	Part   string
-	Since  time.Time
+	// Part names what moves, in words.
+	Part string
+	// Repository is the card's: its CI jobs start, since the move waits for
+	// main's checks.
+	Repository string
+	Since      time.Time
 	// Free are the open cards of the project CanaryProject, which it does
 	// not hold: they prove the move.
 	Free []string
 }
 
-// Pauses reads and starts the pause of a part's move.
+const canaryRepository = kernel.CanaryProject + "/" + kernel.CanaryProject
+
+// Pauses reads, starts and ends the pause of a part's move.
 type Pauses interface {
 	// Pause is the pause that holds now, the zero value for none.
 	Pause(ctx context.Context) (PartPause, error)
 	// StartPause starts the pause for part's card cardID at at and is the
 	// time it started, the first one's for a card that started it already.
 	StartPause(ctx context.Context, cardID, part string, at time.Time) (time.Time, error)
+	// EndPause ends the pause of card cardID while the card stays open.
+	EndPause(ctx context.Context, cardID string) error
 }
 
 // wait is why card id waits for p, "" when p does not hold it.
@@ -42,15 +51,24 @@ func (p PartPause) wait(id string) string {
 	if p.CardID == "" || slices.Contains(p.Free, id) {
 		return ""
 	}
-	return fmt.Sprintf("%s%s, card #%d: no session starts until it ends", sessionfacts.PartWaitReason, p.Part, p.Issue)
+	return fmt.Sprintf("%s%s, card #%d: no session, check or merge starts until it ends", sessionfacts.PartWaitReason, p.Part, p.Issue)
+}
+
+// waitJob is why a CI job of repository waits for p, "" when p does not hold
+// it.
+func (p PartPause) waitJob(repository string) string {
+	if repository == canaryRepository || repository == p.Repository {
+		return ""
+	}
+	return p.wait("")
 }
 
 func (s *cardStore) Pause(ctx context.Context) (PartPause, error) {
 	var p PartPause
-	err := s.db.QueryRowContext(ctx, `SELECT p.card_id, t.issue_number, p.part, p.since,
+	err := s.db.QueryRowContext(ctx, `SELECT p.card_id, t.issue_number, p.part, t.repository, p.since,
 			ARRAY(SELECT id FROM tasks WHERE repository = $1 AND status <> ALL($2) ORDER BY id)
-		FROM factory_pause p JOIN tasks t ON t.id = p.card_id WHERE t.status <> ALL($2)`, kernel.CanaryProject+"/"+kernel.CanaryProject, cases.FinalStatuses).
-		Scan(&p.CardID, &p.Issue, &p.Part, &p.Since, pgtype.NewMap().SQLScanner(&p.Free))
+		FROM factory_pause p JOIN tasks t ON t.id = p.card_id WHERE t.status <> ALL($2)`, canaryRepository, cases.FinalStatuses).
+		Scan(&p.CardID, &p.Issue, &p.Part, &p.Repository, &p.Since, pgtype.NewMap().SQLScanner(&p.Free))
 	if errors.Is(err, sql.ErrNoRows) {
 		return PartPause{}, nil
 	}
@@ -64,6 +82,11 @@ func (s *cardStore) StartPause(ctx context.Context, cardID, part string, at time
 			since = CASE WHEN factory_pause.card_id = EXCLUDED.card_id THEN factory_pause.since ELSE EXCLUDED.since END
 		RETURNING since`, cardID, part, at).Scan(&since)
 	return since, err
+}
+
+func (s *cardStore) EndPause(ctx context.Context, cardID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM factory_pause WHERE card_id = $1`, cardID)
+	return err
 }
 
 // ClusterMoved reports whether, at some time from from to to, a part of the
@@ -93,7 +116,16 @@ func (r *Placer) paused(ctx context.Context, id string) (string, error) {
 	return p.wait(id), err
 }
 
-// pausedIn is paused for the card whose session pods run in namespace ns.
+// pausedJob is paused for a CI job of repository.
+func (r *Placer) pausedJob(ctx context.Context, repository string) (string, error) {
+	if r == nil || r.Pauses == nil {
+		return "", nil
+	}
+	p, err := r.Pauses.Pause(ctx)
+	return p.waitJob(repository), err
+}
+
+// pausedIn is paused for the card whose pods run in namespace ns.
 func (r *Placer) pausedIn(ctx context.Context, ns string) (string, error) {
 	if r.Pauses == nil {
 		return "", nil
@@ -105,9 +137,10 @@ func (r *Placer) pausedIn(ctx context.Context, ns string) (string, error) {
 	return p.wait(""), err
 }
 
-// Busy are the namespaces with a session pod, on a node or on none yet, and
-// those a session pod is promised room for. The read holds the lock that
-// Take holds, so once a pause stands and none is busy, no session starts.
+// Busy are the namespaces with a pod that a pause holds back (heldBack), on a
+// node or on none yet, and those such a pod is promised room for. The read
+// holds the lock that Take holds, so once a pause stands and none is busy, none
+// starts.
 func (r *Placer) Busy(ctx context.Context) ([]string, error) {
 	room, err := r.Read(ctx)
 	if err != nil {
