@@ -347,8 +347,8 @@ func TestEachDraftSessionPutsItsItemsThenHandsIn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc((&server{dir: "testdata"}).answer))
 	defer srv.Close()
 	const (
-		second         = "The plan draft, a copy of revision 1. This run cuts stage load-more, 2 of 2."
-		secondCriteria = "The plan draft, a copy of revision 1. This run's cards step cuts stage load-more, 2 of 2."
+		second         = "The plan draft, a copy of revision 1. This run plans stage load-more, 2 of 2."
+		secondCriteria = "The plan draft, a copy of revision 1. This run's cards step plans stage load-more, 2 of 2."
 	)
 	for _, c := range []struct {
 		filing, text string

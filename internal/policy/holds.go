@@ -744,7 +744,7 @@ func FreeHeadroom(ctx context.Context, tx *sql.Tx, r HoldRequest, at time.Time) 
 		return Free{}, err
 	}
 	if !TakesHold(t.Status, r) {
-		return Free{}, &Refusal{Decision: "refused_task_status", Reason: fmt.Sprintf("task %s is %s. Only a running or in-review task takes a hold. A card before its session takes one for its label steps and its looks at images, and a done task for its review", r.TaskID, t.Status)}
+		return Free{}, &Refusal{Decision: "refused_task_status", Reason: fmt.Sprintf("task %s is %s. Only a running or in-review task can get a hold. A card before its session gets one for its label steps and its looks at images, and a done task for its review", r.TaskID, t.Status)}
 	}
 	if t.Status == "done" {
 		if _, err := tx.ExecContext(ctx, `UPDATE tasks SET settled_at = NULL WHERE id = $1`, r.TaskID); err != nil {

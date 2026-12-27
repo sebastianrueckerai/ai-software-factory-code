@@ -252,7 +252,7 @@ func TestDocsReadAndEdit(t *testing.T) {
 		{"content over an existing file", "docs/plans/cache.md", docEdit{Content: "x"}, "docs/plans/cache.md exists: edit a passage of it with old and new, base_sha256 " + now},
 		{"a passage not there", "docs/plans/cache.md", docEdit{Old: "SQLite", New: "x", Base: now}, "the passage `old` is not in docs/plans/cache.md: read it with `read_doc` and `find`, and copy the passage exactly"},
 		{"a passage twice", "docs/plans/cache.md", docEdit{Old: "The ", New: "x", Base: now}, "the passage old is in docs/plans/cache.md 3 times: widen it until it is there once"},
-		{"an edit of no file", "docs/plans/none.md", docEdit{Old: "a", New: "b"}, "docs/plans/none.md does not exist on master: a new file takes content"},
+		{"an edit of no file", "docs/plans/none.md", docEdit{Old: "a", New: "b"}, "docs/plans/none.md does not exist on master: pass content to make a new file"},
 		{"both", "docs/plans/cache.md", docEdit{Old: "a", Content: "b"}, "content writes a new file and old and new edit an existing one: send one of the two"},
 		{"outside the roots", "README.md", docEdit{Content: "b"}, "README.md is outside the document roots: docs/roadmap.md, docs/plans/, docs/board/ or docs/<name>.md"},
 	} {

@@ -963,7 +963,7 @@ type turnInput struct {
 func (t *turn) input(text string) (turnInput, error) {
 	text = strings.TrimSpace(text)
 	if text == "" || len(text) > chatMessageMax {
-		return turnInput{}, refuse(http.StatusBadRequest, "a message of up to 8 KiB is required")
+		return turnInput{}, refuse(http.StatusBadRequest, "Write a message of up to 8 KiB.")
 	}
 	if m, ok := t.tree.CommandMessage(strings.TrimPrefix(text, "/")); ok && strings.HasPrefix(text, "/") {
 		text = m
@@ -2439,7 +2439,7 @@ func decodePoolCorrection(body []byte) (*poolCorrection, error) {
 // of its own.
 func (c *poolCorrection) against(p messenger.ChatProposal) error {
 	if p.Pool == nil {
-		return refuse(http.StatusBadRequest, fmt.Sprintf("A %s proposal takes no correction: only the pool's amount may be corrected.", p.Tool))
+		return refuse(http.StatusBadRequest, fmt.Sprintf("You cannot correct a %s proposal. You can correct only the pool's amount.", p.Tool))
 	}
 	if _, err := poolCents(poolChange{action: p.Pool.Action, eur: c.eur, reason: p.Pool.Reason, source: p.Pool.Source}); err != nil {
 		return err

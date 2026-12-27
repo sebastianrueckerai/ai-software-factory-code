@@ -236,13 +236,13 @@ func (r Routine) Validate(where string) error {
 	case r.WhileOpen == WhileOpenFold && r.Updates():
 		return fmt.Errorf("%s: while_open fold is the template pass's, which folds into its open pull request: the update files a card each run, so hold or file", at)
 	case r.Brief != "" && r.Pass == PassAgentdoc:
-		return fmt.Errorf("%s: brief %q: the agentdoc pass takes none, its report names the files its commit moved", at, r.Brief)
+		return fmt.Errorf("%s: brief %q: the agentdoc pass has no brief: its report names the files its commit moved", at, r.Brief)
 	case r.Brief != "" && r.Pass == PassScan:
-		return fmt.Errorf("%s: brief %q: the scan pass takes none, its report names what it found and did", at, r.Brief)
+		return fmt.Errorf("%s: brief %q: the scan pass has no brief: its report names what it found and did", at, r.Brief)
 	case r.WhileOpen != "" && r.Pass == PassScan:
 		return fmt.Errorf("%s: while_open is a card's rule, and the scan pass files no card of its own: the update routines and the cases it starts hold their own", at)
 	case r.Brief != "" && r.Pass == PassCodeReview:
-		return fmt.Errorf("%s: brief %q: the code-review pass takes none, its report names what each stage did", at, r.Brief)
+		return fmt.Errorf("%s: brief %q: the code-review pass has no brief: its report names what each stage did", at, r.Brief)
 	case r.WhileOpen != "" && r.Pass == PassCodeReview:
 		return fmt.Errorf("%s: while_open is a card's rule, and the code-review pass holds its own run while its review card is open", at)
 	case r.Pass != PassCodeReview && (len(r.Stages) > 0 || r.Factor != nil || len(r.Starts) > 0 || r.Cleanup != ""):

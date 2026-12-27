@@ -521,7 +521,7 @@ func refuseTrack(in toolInput) error {
 	case trackLabels[in.Track] == "":
 		return refuse(http.StatusBadRequest, "track: direct builds at once, plan plans first, human is a person's card.")
 	case strings.TrimSpace(in.TrackReason) == "":
-		return refuse(http.StatusBadRequest, "`track_reason`: why the card takes track "+in.Track+", one line.")
+		return refuse(http.StatusBadRequest, "Pass `track_reason`: one line on why the card runs on track "+in.Track+".")
 	}
 	return nil
 }
@@ -1068,7 +1068,7 @@ func (t *turn) decideHoldout(ctx context.Context, k kernel.Task, in toolInput) (
 	verb := map[string]string{factoryd.DecisionKeep: "okay", factoryd.DecisionDrop: "drop"}[in.Decision]
 	switch {
 	case in.Action != "":
-		return "", refuseAgent(http.StatusBadRequest, fmt.Sprintf("`action` answers the card's ask and takes no `holdout`: `%s` takes `holdouts`. One extra promise is kept or dropped with `holdout`, the plan's `revision`, `decision` %s or %s and your reason as `text`, and no `action`.",
+		return "", refuseAgent(http.StatusBadRequest, fmt.Sprintf("Pass either `action` or `holdout`, never both. `action` answers the card's ask, and its action `%s` names promises in `holdouts`. To keep or drop one extra promise, pass `holdout`, the plan's `revision`, `decision` %s or %s and your reason as `text`.",
 			cases.ActDropPromise, factoryd.DecisionKeep, factoryd.DecisionDrop))
 	case in.Revision == 0:
 		return "", refuseAgent(http.StatusBadRequest, "An extra promise is kept or dropped with its plan's `revision`, which the statement of the plan's confirmation names.")
@@ -2639,7 +2639,7 @@ func init() {
 				"recommended": map[string]any{"type": "object", "description": "what the human is asked to take: an action or a plan answer",
 					"properties": map[string]any{
 						"action": map[string]any{"type": "string", "enum": humanActionNames()},
-						"args":   map[string]any{"type": "object", "description": "the action's arguments, as answer or give_room takes them"},
+						"args":   map[string]any{"type": "object", "description": "the action's arguments, in the form that answer or give_room accepts"},
 						"answer": map[string]any{"type": "string", "description": "a plan question's choice, confirm or revise, or a human card's choice by its value"}}}},
 			required: []string{"task_id", "found"},
 			about:    "Hand the case your wake holds to a human, with what you found and recommend. It cannot be undone; `answer` decides it, your reasons in its text.",

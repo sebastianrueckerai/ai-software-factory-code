@@ -298,7 +298,7 @@ func (in CommissionIn) validate() error {
 	case !serverTypeArg.MatchString(in.ServerType):
 		return errors.New("server_type must be a Hetzner server type name such as cx23")
 	case strings.TrimSpace(in.Purpose) == "" || len(in.Purpose) > maxPurpose:
-		return fmt.Errorf("purpose is required, at most %d bytes", maxPurpose)
+		return fmt.Errorf("pass a purpose of at most %d bytes", maxPurpose)
 	case in.LeaseMinutes < minLeaseMinutes || in.LeaseMinutes > maxLeaseMinutes:
 		return fmt.Errorf("lease_minutes must be %d to %d", minLeaseMinutes, maxLeaseMinutes)
 	case in.VolumeGB != 0 && (in.VolumeGB < policy.MinVolumeGB || in.VolumeGB > maxVolumeGB):

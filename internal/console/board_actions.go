@@ -25,7 +25,7 @@ import (
 // board action with its work, any other as Act runs it.
 func (c *Console) answerRequest(ctx context.Context, a actor, q kernel.ApprovalRequest, res cases.Resolution) (string, error) {
 	if len(res.Note) > activityio.MaxAnswer {
-		return "", answerFits(res.Note)
+		return "", textFits("a note", res.Note)
 	}
 	t, _, err := c.cfg.Tasks.Task(ctx, q.TaskID)
 	if err != nil {

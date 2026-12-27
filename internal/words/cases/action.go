@@ -468,7 +468,7 @@ func init() {
 			case len(f.AuditConfirmable) == 0:
 				return "the head's newest audit holds no finding at a file a human could confirm: reverify runs the audit on the head again"
 			case strings.TrimSpace(r.Note) == "":
-				return "a one-line reason is required"
+				return "give a one-line reason"
 			case len(ConfirmAuditFindings(r.Args)) == 0:
 				return "no finding is ticked: tick at least one finding to clear"
 			}
@@ -570,7 +570,7 @@ func init() {
 			case strings.TrimSpace(r.Note) == "":
 				return "a denial carries its reason: the note"
 			case a != "" && a != "request_changes" && a != "reject":
-				return "`deny_merge` takes its action (`request_changes` or `reject`)"
+				return "`deny_merge` needs its action: `request_changes` or `reject`"
 			}
 			return ""
 		}},
@@ -610,7 +610,7 @@ func init() {
 			case !plans.ClosablePlan(kernel.Task{Track: policy.TrackPlan, Status: f.PlanStatus}):
 				return "the plan is not at rest, so it cannot be closed to restart it: wait for its cards to end, or replan it"
 			case strings.TrimSpace(r.Note) == "":
-				return "`restart_plan` carries the shape the new plan takes: the note"
+				return "`restart_plan` needs a note: the shape of the new plan"
 			}
 			return ""
 		}},
@@ -619,7 +619,7 @@ func init() {
 			case criteriaCaseRefusal(f, ActAnswerCriteria) != "":
 				return criteriaCaseRefusal(f, ActAnswerCriteria)
 			case verdict != "met" && verdict != "not_met" && verdict != "waive":
-				return "an answer to a promise takes one verdict: `answer_criteria` with `met`, `answer_criteria` with `not_met` or `answer_criteria` with `waive`"
+				return "an answer to a promise needs one verdict: `answer_criteria` with `met`, `answer_criteria` with `not_met` or `answer_criteria` with `waive`"
 			case argString(r.Args, "criterion") == "":
 				return "`answer_criteria` names the criterion"
 			case verdict != "met" && strings.TrimSpace(r.Note) == "":
@@ -729,7 +729,7 @@ func lifts(f CaseFacts, r Resolution) bool {
 
 // reportRuns refuses a handover and a replan on a report card: its run
 // takes neither, and runs the report again on its own model.
-const reportRuns = "a report card runs its report again on its own model, and takes no handover or replan: resume it, continue it with a note as guidance, give it room when it lacks it, or close it"
+const reportRuns = "a report card runs its report again on its own model, and it allows no handover or replan: resume it, continue it with a note as guidance, give it room when it lacks it, or close it"
 
 // lacksRoom says the card's next session lacks the room an extend gives
 // (sessionRoom): sessions, agent time or money, never a spending cap's.
@@ -781,7 +781,7 @@ func checksRunRefusal(f CaseFacts, rung int, action string, args map[string]any)
 	case slices.Contains(f.Partial, "checks"):
 		return factsUnread("the checks on the head", "they still run", action, rung)
 	case f.Checks == "pending":
-		return fmt.Sprintf("the checks on %s are pending: a replan would close pull request #%d before they judge its work, so %s takes no `replan` until they settle. "+
+		return fmt.Sprintf("the checks on %s are pending: a replan would close pull request #%d before they judge its work, so %s cannot use `replan` until they settle. "+
 			"Once they settle red on a test outside the diff, `rerun_checks` runs them again", textutil.ShortSHA(f.Head), f.PR, casekinds.Who(rung))
 	}
 	return ""
@@ -1097,7 +1097,7 @@ func EndedRefusal(status, also, action string) string {
 	if _, known := ActionByName(action); !known {
 		return fmt.Sprintf("ended %s, so `%s` changes nothing: an ended card does no more work, and a new card carries the work on", status, action)
 	}
-	return fmt.Sprintf("ended %s, so its ask takes no `%s`: an ended card does no more work, and a new card carries the work on", status, action)
+	return fmt.Sprintf("ended %s, so its ask allows no `%s`: an ended card does no more work, and a new card carries the work on", status, action)
 }
 
 // EndedAlso is the one more action a case of kind and flag takes on an

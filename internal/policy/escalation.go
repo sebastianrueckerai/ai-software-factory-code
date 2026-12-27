@@ -23,7 +23,7 @@ type Draw struct {
 // when the AI rungs run.
 type Escalation struct {
 	// Pool is what all rungs together may extend and grant in a project
-	// per UTC month. Absent or 0: the part takes policy.yaml's figure, and
+	// per UTC month. Absent or 0: the part uses policy.yaml's figure, and
 	// in policy.yaml 30 sessions, 30h, 60 EUR.
 	Pool Draw `yaml:"pool,omitempty" json:"pool"`
 	// CardDraw is the most the code and the check-in may draw from the

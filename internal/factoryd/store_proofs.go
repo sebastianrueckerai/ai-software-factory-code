@@ -276,7 +276,7 @@ var ErrNoHoldout = errors.New("no such hold-out")
 
 // ErrHoldoutClick refuses a click the hold-out's state takes not: a row
 // decided already.
-var ErrHoldoutClick = errors.New("the hold-out takes no such click now")
+var ErrHoldoutClick = errors.New("the hold-out's state allows no such click now")
 
 // holdoutMet says, of the plan_proofs row in its query, whether a
 // criteria gate of its plan's cards found it green: its gate_criteria

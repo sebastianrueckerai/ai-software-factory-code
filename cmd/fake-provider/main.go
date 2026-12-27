@@ -53,7 +53,7 @@ var issueTitle = regexp.MustCompile(`Issue title: ([^\n"\\]+)`)
 
 // stageCut is the line of a planner's draft that names the stage its run
 // cuts and its place, at the cards step or at an earlier step of the run.
-var stageCut = regexp.MustCompile(`This run(?:'s cards step)? cuts stage [a-z0-9-]+, (\d+) of \d+\.`)
+var stageCut = regexp.MustCompile(`This run(?:'s cards step)? plans stage [a-z0-9-]+, (\d+) of \d+\.`)
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8080", "listen address")

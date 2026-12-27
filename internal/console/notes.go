@@ -66,7 +66,7 @@ func notesEdit(cur string, in toolInput) (string, error) {
 	next := cur
 	switch {
 	case (text == "") == (old == ""):
-		return "", refuse(http.StatusBadRequest, "`notes_write` takes `text` to append, or `old` and `new` to replace a passage")
+		return "", refuse(http.StatusBadRequest, "Pass `text` to append, or `old` and `new` to replace a passage.")
 	case text != "" && next == "":
 		next = strings.TrimSpace(text)
 	case text != "":

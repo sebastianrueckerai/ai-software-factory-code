@@ -211,9 +211,9 @@ func TestChatFundRefusesWhatIsNoRaise(t *testing.T) {
 		answer string
 	}{
 		{"no amount", url.Values{"csrf": {s.csrf}, "eur": {"0"}, "reason": {"no"}}, http.StatusBadRequest,
-			"an amount in EUR above zero is required"},
+			"Give an amount in EUR above zero."},
 		{"no reason", url.Values{"csrf": {s.csrf}, "eur": {"1.5"}, "reason": {""}}, http.StatusBadRequest,
-			"An answer of 1 to"},
+			"Write a reason."},
 		{"no chat task", url.Values{"csrf": {s.csrf}, "eur": {"1.5"}, "reason": {"no"}}, http.StatusConflict,
 			"the project's chat has spent no budget: its task starts with the chat's first turn of the month"},
 	} {

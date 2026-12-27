@@ -75,7 +75,7 @@ func (w *wipServe) serve(mux *http.ServeMux, authorized func(http.ResponseWriter
 		defer w.mu.Unlock()
 		onCommit := r.URL.RawQuery == worker.WipOnCommit
 		if onCommit && w.ended.Load() {
-			http.Error(rw, "the agent's run is over: the end push takes its work", http.StatusServiceUnavailable)
+			http.Error(rw, "the agent's run is over: the end push carries its work", http.StatusServiceUnavailable)
 			return
 		}
 		commit, bundle, done, err := w.stage(onCommit)

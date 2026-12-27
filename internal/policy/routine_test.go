@@ -78,7 +78,7 @@ func TestCodeReviewRoutineSettings(t *testing.T) {
 			`stages, factor, starts and cleanup are the code-review pass's settings, and this routine's pass is "long-waits"`},
 		{"factor on a brief routine", policy.Routine{Name: "note", Title: "Note", Files: policy.FilesReport, Factor: &two},
 			`this routine's pass is ""`},
-		{"a brief", with(func(r *policy.Routine) { r.Brief = "routines/review.md" }), "the code-review pass takes none"},
+		{"a brief", with(func(r *policy.Routine) { r.Brief = "routines/review.md" }), "the code-review pass has no brief"},
 		{"while_open", with(func(r *policy.Routine) { r.WhileOpen = policy.WhileOpenHold }), "while_open is a card's rule"},
 		{"files agent", with(func(r *policy.Routine) { r.Files = policy.FilesAgent }), "pass is a pull-request or report routine's"},
 	} {

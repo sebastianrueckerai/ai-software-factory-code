@@ -1123,7 +1123,7 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c cases.Case, i
 	case in.Res.Room != nil:
 		return fmt.Sprintf("card %s is a human card, so its answer draws nothing: answer it without the room", cases.ShownName(t)), nil
 	case len(in.Res.Args) > 0:
-		return fmt.Sprintf("card %s is a human card, so its answer is one of its choices and takes no args: answer it without them", cases.ShownName(t)), nil
+		return fmt.Sprintf("card %s is a human card, so its answer is one of its choices, with no args: answer it without them", cases.ShownName(t)), nil
 	}
 	if why := r.heldRefusal(ctx, t, in); why != "" {
 		return why, nil
@@ -1298,7 +1298,7 @@ func choiceRefusal(t kernel.Task, offers []cases.QuestionChoice) string {
 	for _, o := range offers {
 		choices = append(choices, fmt.Sprintf("%s (%s)", o.Label, o.Value))
 	}
-	return fmt.Sprintf("card %s takes one of its choices, with your note beside it: %s", cases.ShownName(t), strings.Join(choices, ", "))
+	return fmt.Sprintf("answer card %s with one of its choices, with your note beside it: %s", cases.ShownName(t), strings.Join(choices, ", "))
 }
 
 // wordsRefusal is why free words alone answer no human card whose question

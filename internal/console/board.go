@@ -77,7 +77,7 @@ var funcs = template.FuncMap{
 	"mGateCov": mGateCov, "mSessCov": mSessCov, "mEconCov": mEconCov,
 	"mGroupCov": mGroupCov, "mHoldCov": mHoldCov, "mReviewCov": mReviewCov,
 	"mPath": mPath, "mNumName": mNumName, "mNumValue": mNumValue, "mNumMove": mNumMove, "mNumSpark": mNumSpark, "mPair": mPair, "mInt": mInt,
-	// maxAnswer is the answer box's bound (answerFits)
+	// maxAnswer is the answer box's bound (textFits)
 	"maxAnswer": func() int { return activityio.MaxAnswer },
 	// lease renders minutes as whole hours when they are
 	"lease": func(minutes int) string {
@@ -3188,7 +3188,7 @@ func (c *Console) renderNewTask(w http.ResponseWriter, r *http.Request, form new
 		return
 	}
 	if len(ps) == 0 {
-		http.Error(w, "no project takes agent tasks", http.StatusServiceUnavailable)
+		http.Error(w, "no project accepts agent tasks", http.StatusServiceUnavailable)
 		return
 	}
 	labels, err := c.labels(r.Context(), current(r), ps[0].Repo())
@@ -3367,7 +3367,7 @@ func (c *Console) answersLiveAsk(ctx context.Context, id, named string) error {
 func (c *Console) chatFund(w http.ResponseWriter, r *http.Request) {
 	eur, err := strconv.ParseFloat(strings.TrimSpace(r.PostFormValue("eur")), 64)
 	if err != nil {
-		c.fail(w, r, refuse(http.StatusBadRequest, "an amount in EUR above zero is required"))
+		c.fail(w, r, refuse(http.StatusBadRequest, "Give an amount in EUR above zero."))
 		return
 	}
 	if _, _, err := c.doChatFund(r.Context(), button(r), r.PathValue("name"), eur, r.PostFormValue("reason"), ""); err != nil {

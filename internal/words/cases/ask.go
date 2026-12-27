@@ -96,7 +96,7 @@ func (a AgentAsk) Validate() error {
 			limit = maxRecommendation
 		}
 		if n == 0 || n > limit {
-			return fmt.Errorf("%s is required, at most %d bytes", name, limit)
+			return fmt.Errorf("pass %s, at most %d bytes", name, limit)
 		}
 	}
 	if faults := GroundsFaults(a.Recommendation); len(faults) > 0 {

@@ -762,7 +762,7 @@ func (s *Server) handleHoldClear(w http.ResponseWriter, r *http.Request) {
 	taskID := r.Header.Get(HeaderFactoryTask)
 	if !s.factorydBearer(r) {
 		s.refuse(w, nil, taskID, auditFactoryd, "refused_auth",
-			"the hold-clear door takes the factoryd shared token, not a sandbox token", "", http.StatusUnauthorized, "authentication_error")
+			"the hold-clear door accepts the factoryd shared token, not a sandbox token", "", http.StatusUnauthorized, "authentication_error")
 		return
 	}
 	if taskID == "" {
