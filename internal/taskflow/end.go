@@ -224,7 +224,7 @@ func (t *taskRun) finish(final, reason string) (string, error) {
 		final, reason = t.awaitRollout(reason)
 	}
 	ctx := workflow.WithActivityOptions(t.ctx, FinishOptions())
-	if t.source == kernel.SourceBump && final != "done" {
+	if kernel.IsUpdate(t.source) && final != "done" {
 		if err := workflow.ExecuteActivity(ctx, ActivityBumpDrop, t.taskID, final == "closed" || t.moveFailed).Get(t.ctx, nil); err != nil {
 			return "", err
 		}

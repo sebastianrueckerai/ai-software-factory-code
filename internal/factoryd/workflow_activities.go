@@ -1993,7 +1993,7 @@ func (r *flow) ProviderWait(ctx context.Context, taskID string, w plans.Provider
 // a card with no issue, a held human card that ended before its face, has
 // none to close.
 func finishClosesIssue(t kernel.Task, final string, afterMerge bool) bool {
-	return t.IssueNumber != 0 && (final == "closed" || final == "failed" && t.Source == kernel.SourceBump || final == "done" && !afterMerge && t.Track != policy.TrackPlan)
+	return t.IssueNumber != 0 && (final == "closed" || final == "failed" && kernel.IsUpdate(t.Source) || final == "done" && !afterMerge && t.Track != policy.TrackPlan)
 }
 
 // ranKey is the session_end line's running time in milliseconds
@@ -2232,6 +2232,10 @@ func (r *flow) TaskConfig(ctx context.Context, taskID string, pin int64) (activi
 	if err != nil {
 		return activityio.TaskConfig{}, err
 	}
+	if t.Source == kernel.SourcePart {
+		// the program of a part's move: no process, no class, no stage
+		return activityio.TaskConfig{Session: policy.SessionCode}, nil
+	}
 	v, err := r.pinnedVersion(ctx, pin)
 	if err != nil {
 		return activityio.TaskConfig{}, err
@@ -2281,7 +2285,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 		return activityio.RunState{}, err
 	}
 	st := activityio.RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: AuthorStanding(t), Report: kernel.IsReport(t), Stronger: t.Source == kernel.SourceScreening,
-		Roll: t.Source == kernel.SourceRoll, FactoryPR: FactoryPRSources(t.Source), Bump: t.Source == kernel.SourceBump && t.Usage.Attempts == 0, Source: t.Source, PlanCard: kernel.IsPlanCard(t)}
+		Roll: t.Source == kernel.SourceRoll, FactoryPR: FactoryPRSources(t.Source), Bump: t.Source == kernel.SourceBump && t.Usage.Attempts == 0, Part: t.Source == kernel.SourcePart, Source: t.Source, PlanCard: kernel.IsPlanCard(t)}
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason
 	}
@@ -3509,7 +3513,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 		}
 		// an update card's branch holds one move and the work on it, and
 		// no later card takes either up
-		if merged || t.Source == kernel.SourceBump {
+		if merged || kernel.IsUpdate(t.Source) {
 			fork := r.forgejo.Fork(repo)
 			if err := cleanup(taskID, "delete its branch", r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(t))); err != nil {
 				return err
@@ -3575,7 +3579,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 // says so, before it finishes.
 func EndsMerged(t kernel.Task, tree policy.Tree) bool {
 	_, p, ok := tree.ProjectOf(t.Repository)
-	return ok && t.PRNumber > 0 && t.Source != kernel.SourceRoll && p.Chain.Resolved().Mode == policy.ChainModeRun
+	return ok && t.PRNumber > 0 && t.Source != kernel.SourceRoll && t.Source != kernel.SourcePart && p.Chain.Resolved().Mode == policy.ChainModeRun
 }
 
 // cardMerged tells whether card t's pull request merged: a recorded merge

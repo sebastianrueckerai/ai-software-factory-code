@@ -97,9 +97,6 @@ const (
 	// "note" when the run has one and "poke", the inbox's words, when the
 	// run tells the inbox, which the Poker writes.
 	EventRoutineRan = "routine_ran"
-	// EventFollowStep is one step of a move of the follow routine: detail
-	// {"project", "routine", "run", "part", "pr", "step"}, the step in words.
-	EventFollowStep = "follow_step"
 
 	// EventDocWritten is one write of a document through the door,
 	// whatever wrote it: the chat's write_doc, a close-out, the human's
@@ -398,7 +395,7 @@ const EventGateHead = "gate_head"
 // "spent"}.
 const EventCut = "cut"
 
-// The events of an update card (SourceBump): EventBumpFiled holds the move
+// The events of an update card (IsUpdate): EventBumpFiled holds the move
 // the card makes, recorded under its ID before the card is filed
 // (bumpTaskID) and again each time the card takes a newer version, so the
 // newest counts. EventBumpRed holds its checks still red after their one
@@ -410,6 +407,19 @@ const (
 	EventBumpRed    = "bump_red"
 	EventBumpClosed = "bump_closed"
 )
+
+// EventPartStep is one step of the move of a part's card (SourcePart):
+// detail {"step"}, the step in words.
+const EventPartStep = "part_step"
+
+// EventCanaryFiled is what a canary card proves, recorded under its ID
+// before the card is filed: detail {"node"}, the node its session must run
+// on, "" for any. Only the factory's own code writes it.
+const EventCanaryFiled = "canary_filed"
+
+// EventCanaryRan is a canary card's session once its pod runs: detail
+// {"session", "node"}, the node the cluster says it runs on.
+const EventCanaryRan = "canary_ran"
 
 // EventSessionTime is where one session's time went, the session-time
 // panel's row: detail {"session", "attempt", "wall_ms", "commands_ms",

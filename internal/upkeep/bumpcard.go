@@ -37,12 +37,16 @@ type Move struct {
 
 // BumpFiled is what an update card moves, its newest EventBumpFiled: the
 // update routine and its run that wrote the card's text last, the unit's
-// move, and what the daily scan found when it started that run.
+// move, and what the daily scan found when it started that run. The card of
+// a part's move adds whether the move can change stored data, and Head, the
+// commit the factory pushed for it, the only one that merges.
 type BumpFiled struct {
 	Routine string
 	Run     int
 	Move    Move
 	Found   string `json:",omitempty"`
+	Data    bool   `json:",omitempty"`
+	Head    string `json:",omitempty"`
 }
 
 // BumpDrop is a unit's move the update does not try again: the move, its
@@ -70,6 +74,8 @@ func dropped(drops []BumpDrop, m Move) (BumpDrop, bool) {
 // why says how d's card ended.
 func (d BumpDrop) why() string {
 	switch {
+	case strings.HasSuffix(d.Why, "."): // a part's: it tells its end too
+		return d.Why
 	case d.Why != "":
 		return fmt.Sprintf("%s, so pull request #%d closed", d.Why, d.PR)
 	case d.PR == 0:
@@ -119,12 +125,27 @@ func BumpText(m Move) string {
 		"When the move does not pass, the factory closes this card, and main keeps " + m.From + "."
 }
 
-// bumpFace is the brief and the objective of update card f of routine rt,
-// with report, what the update's apply command printed, "" before the move.
-func (r *Jobs) bumpFace(repository string, rt policy.Routine, f BumpFiled, report string) (b brief.Text, objective string) {
-	b = cases.SourceBriefs[kernel.SourceBump](cases.BriefFacts{Name: textutil.OneLine(moveTitle(f.Move)), Of: rt.Name, Why: rt.Why})
+// PartText is the text of the card of the move m of a part of the cluster,
+// data says that the move can change stored data.
+func PartText(m Move, data bool) string {
+	s := fmt.Sprintf("A part is a piece of the cluster that moves as one. This card moves the part %[1]s from %[2]s to %[3]s. "+
+		"The factory opens the pull request, merges it and tests the cluster. When a test fails, the factory puts %[2]s back and closes this card.", m.Group, m.From, m.To)
+	if data {
+		s += "\n\nThis version can change stored data. The factory first starts no new session, waits for the running ones and makes a backup."
+	}
+	return s
+}
+
+// bumpFace is the brief and the objective of update card f of routine rt and
+// of source, with report, what the move changes, "" before the move.
+func (r *Jobs) bumpFace(repository string, rt policy.Routine, f BumpFiled, source, report string) (b brief.Text, objective string) {
+	text := BumpText(f.Move)
+	if source == kernel.SourcePart {
+		text = PartText(f.Move, f.Data)
+	}
+	b = cases.SourceBriefs[source](cases.BriefFacts{Name: textutil.OneLine(moveTitle(f.Move)), Of: rt.Name, Why: rt.Why})
 	var parts []string
-	for _, s := range []string{f.Found, BumpText(f.Move), report} {
+	for _, s := range []string{f.Found, text, report} {
 		if s != "" {
 			parts = append(parts, s)
 		}
@@ -214,24 +235,15 @@ func (r *Jobs) BumpMove(ctx context.Context, taskID string) (taskflow.BumpMoved,
 		return taskflow.BumpMoved{Current: current}, nil
 	}
 	f.Move = l.moves[0]
-	b, objective := r.bumpFace(t.Repository, rt, f, l.text())
-	branch, fork := sessionfacts.TaskBranch(t), r.Forgejo.Fork(repo)
-	if err := r.Forgejo.EnsureFork(ctx, repo); err != nil {
-		return taskflow.BumpMoved{}, err
-	}
-	if err := r.Forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, branch); err != nil {
-		return taskflow.BumpMoved{}, err
-	}
-	if err := r.Forgejo.SyncFork(ctx, fork); err != nil {
-		return taskflow.BumpMoved{}, err
-	}
-	if err := r.Forgejo.CreateBranchAt(ctx, fork, branch, head); err != nil {
+	b, objective := r.bumpFace(t.Repository, rt, f, kernel.SourceBump, l.text())
+	branch := sessionfacts.TaskBranch(t)
+	if err := r.cutBranch(ctx, repo, branch, head); err != nil {
 		return taskflow.BumpMoved{}, err
 	}
 	if err := r.Store.SetTaskSHA(ctx, taskID, head); err != nil {
 		return taskflow.BumpMoved{}, err
 	}
-	commit, err := r.commitMove(ctx, fork, branch, taskID, b.Title, l)
+	commit, err := r.commitMove(ctx, r.Forgejo.Fork(repo), branch, taskID, b.Title, l)
 	if err != nil {
 		return taskflow.BumpMoved{}, err
 	}
@@ -242,6 +254,22 @@ func (r *Jobs) BumpMove(ctx context.Context, taskID string) (taskflow.BumpMoved,
 		return taskflow.BumpMoved{}, err
 	}
 	return taskflow.BumpMoved{Commit: commit}, r.writeBump(ctx, t, f, b)
+}
+
+// cutBranch cuts branch on the bot's fork of repo from commit head of main,
+// again when it exists.
+func (r *Jobs) cutBranch(ctx context.Context, repo kernel.Repo, branch, head string) error {
+	fork := r.Forgejo.Fork(repo)
+	if err := r.Forgejo.EnsureFork(ctx, repo); err != nil {
+		return err
+	}
+	if err := r.Forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, branch); err != nil {
+		return err
+	}
+	if err := r.Forgejo.SyncFork(ctx, fork); err != nil {
+		return err
+	}
+	return r.Forgejo.CreateBranchAt(ctx, fork, branch, head)
 }
 
 // commitMove commits l's files on branch of fork as card taskID's and

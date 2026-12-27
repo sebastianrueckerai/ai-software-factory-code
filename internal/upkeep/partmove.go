@@ -1,0 +1,687 @@
+package upkeep
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"log"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
+)
+
+// PartDeps are what a part's move reads and writes beside the jobs' own.
+type PartDeps struct {
+	// Chain judges a commit of main by the rule of the chain poller's head
+	// (ChainPoller.CommitVerdict)
+	Chain interface {
+		CommitVerdict(ctx context.Context, repository, sha string) (verdict string, findings []string, err error)
+	}
+	Rollout *factoryd.RolloutChecks
+	// Pauses starts the pause of a move that can change stored data, and
+	// Busy are the namespaces where a session runs or is about to
+	// (Placer.Busy).
+	Pauses factoryd.Pauses
+	Busy   func(ctx context.Context) ([]string, error)
+	// Kube reads and writes the ConfigMaps the factory shares with the
+	// cluster's own jobs. Namespace is the factory's.
+	Kube interface {
+		ConfigMapData(ctx context.Context, namespace, name string) (map[string]string, error)
+		SetConfigMapData(ctx context.Context, namespace, name string, data map[string]string) error
+	}
+	Namespace string
+}
+
+// The ConfigMaps of a part's move. The factory writes partMoveMap in its own
+// namespace: id, the card, part, phase and deadline. The CronJob part-guard,
+// which alone has rights on the platform, answers in its map state: id,
+// phase, why, and the deadline of the ask it answers. The job node-update writes its own map state: done_<part>
+// and failed_<part>, the version every node runs and the one that failed.
+const (
+	partMoveMap         = "part-move"
+	guardNamespace      = "part-guard"
+	nodeUpdateNamespace = "node-update"
+	stateMap            = "state"
+)
+
+// The phases of partMoveMap. backup asks for a backup, and at its deadline
+// the guard ends by itself. merge says that the new version runs or is about
+// to: at its deadline the guard restores the backup, since no verdict came.
+// restore asks for that restore now. reverted says that main holds the old
+// version again, so the guard lets Flux go on. ended says that the move is
+// over and the cluster stays as it is.
+const (
+	phaseBackup   = "backup"
+	phaseMerge    = "merge"
+	phaseRestore  = "restore"
+	phaseReverted = "reverted"
+	phaseEnded    = "ended"
+)
+
+// The guard's answers.
+const (
+	guardBackedUp = "backed-up"
+	guardRestored = "restored"
+	guardFailed   = "failed"
+)
+
+// The bounds of a move that can change stored data: how long the factory
+// waits until no session runs, the longer wait from the fourth night on
+// after partShortNights nights that put the move off, and how long after the
+// merge the guard restores without a verdict.
+const (
+	partPauseShort  = 4 * time.Hour
+	partShortNights = 3
+	partVerdict     = 3 * time.Hour
+)
+
+// partRun is the card of a part's move with what its steps read.
+type partRun struct {
+	kernel.Task
+	repo  kernel.Repo
+	p     kernel.Project
+	rt    policy.Routine
+	part  policy.Part
+	filed BumpFiled
+}
+
+// partOf reads the card taskID of a part's move.
+func (r *Jobs) partOf(ctx context.Context, taskID string) (partRun, error) {
+	if r.Parts == nil {
+		return partRun{}, activityio.TerminalError("this factoryd moves no parts")
+	}
+	t, ok, err := r.Store.Task(ctx, taskID)
+	if err != nil || !ok {
+		return partRun{}, cmp.Or(err, activityio.TerminalError("no update card %s", taskID))
+	}
+	m := partRun{Task: t}
+	if m.filed, err = r.bumpFiled(ctx, taskID); err != nil {
+		return partRun{}, err
+	}
+	if m.p, ok, err = r.Store.ProjectByRepository(ctx, t.Repository); err != nil || !ok {
+		return partRun{}, cmp.Or(err, activityio.TerminalError("no project has the repository %s", t.Repository))
+	}
+	m.repo = m.p.Repo()
+	if m.rt, ok = r.Policy().Routine(m.p.Name, m.filed.Routine); !ok {
+		return partRun{}, activityio.TerminalError("the routine %s/%s, which filed this card, is no longer in the configuration", m.p.Name, m.filed.Routine)
+	}
+	parts := r.Policy().Projects[m.p.Name].Parts
+	i := slices.IndexFunc(parts, func(o policy.Part) bool { return o.Name == m.filed.Move.Group })
+	if i < 0 {
+		return partRun{}, activityio.TerminalError("the project file names no part %s", m.filed.Move.Group)
+	}
+	m.part = parts[i]
+	return m, nil
+}
+
+// partStep records step, in words, on the card of a part's move.
+func (r *Jobs) partStep(ctx context.Context, m partRun, step string) {
+	if err := r.Timeline.WriteRow(ctx, m.ID, kernel.EventPartStep, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"step": step}); err != nil {
+		log.Printf("part %s: the step's event: %v", m.part.Name, err)
+	}
+}
+
+// PartOpen opens the pull request of the move of card taskID's part on the
+// current main: one commit on the card's branch, cut from that main, and the
+// card's text of the versions it moves to. A card whose pull request stands
+// answers it. A move that cannot be made is a terminal error with why.
+func (r *Jobs) PartOpen(ctx context.Context, taskID string) (taskflow.PartOpened, error) {
+	defer beat(ctx)()
+	m, err := r.partOf(ctx, taskID)
+	if err != nil {
+		return taskflow.PartOpened{}, err
+	}
+	if m.PRNumber != 0 {
+		pr, err := r.Forgejo.PullRequestState(ctx, m.repo.Owner, m.repo.Name, m.PRNumber)
+		return m.opened(pr), err
+	}
+	if !m.part.NodeJob {
+		if c, ok, err := r.Routines.Project(ctx, kernel.CanaryProject); err != nil || !ok || c.ReadyAt.IsZero() {
+			return taskflow.PartOpened{}, cmp.Or(err, activityio.TerminalError("no project %s is ready, whose card tests the cluster after the move: add its project file, and the registration makes it ready", kernel.CanaryProject))
+		}
+	}
+	tree, list, err := r.partList(ctx, m.p)
+	if err != nil {
+		return taskflow.PartOpened{}, err
+	}
+	of := func(u Move) bool { return u.Group == m.part.Name }
+	if i := slices.IndexFunc(list.Kept, of); i >= 0 {
+		return taskflow.PartOpened{}, activityio.TerminalError("the part %s %s", m.part.Name, list.Kept[i].Why)
+	}
+	i := slices.IndexFunc(list.Units, of)
+	if i < 0 {
+		return taskflow.PartOpened{Current: fmt.Sprintf("main %s has nothing left to move for the part %s", textutil.ShortSHA(tree.head), m.part.Name)}, nil
+	}
+	res := tree.results[slices.IndexFunc(tree.results, func(t follow.Result) bool { return t.Part.Name == m.part.Name })]
+	if line, err := r.storeLacks(ctx, tree, res); err != nil || line != "" {
+		return taskflow.PartOpened{}, cmp.Or(err, activityio.TerminalError("%s", line))
+	}
+	m.filed.Move, m.filed.Data = list.Units[i], partData(res)
+	b, objective := r.bumpFace(m.Repository, m.rt, m.filed, kernel.SourcePart, "The references that move:\n- "+strings.Join(movesText(res.Moves), "\n- "))
+	if m.part.Notes != "" { // the project file's own link
+		b.Body += "\n\nThe maker's release notes: " + m.part.Notes
+	}
+	pr, err := r.openPart(ctx, &m, tree.head, res.Changes, b)
+	if err != nil {
+		return taskflow.PartOpened{}, err
+	}
+	if _, err := r.Routines.RetargetBump(ctx, taskID, objective, 0, []string{"running"}); err != nil {
+		return taskflow.PartOpened{}, err
+	}
+	if err := r.writeBump(ctx, m.Task, m.filed, b); err != nil {
+		return taskflow.PartOpened{}, err
+	}
+	// last: a card with its pull request on its row does none of this again
+	return m.opened(pr), r.Store.SetTaskPR(ctx, taskID, pr.Number)
+}
+
+// opened is m's open pull request pr as the card's run reads it.
+func (m partRun) opened(pr forge.PullRequestRef) taskflow.PartOpened {
+	return taskflow.PartOpened{PR: gateresults.PullRequest{Number: pr.Number, URL: pr.URL}, Data: m.filed.Data, Nodes: m.part.NodeJob}
+}
+
+// openPart commits changes on card m's branch, cut from head of main, and
+// opens the pull request with the card's text b. The text closes no issue:
+// the card ends after its judgment. A pull request that an earlier attempt
+// opened closes: its head may hold a push of another hand.
+func (r *Jobs) openPart(ctx context.Context, m *partRun, head string, changes map[string][]byte, b brief.Text) (forge.PullRequestRef, error) {
+	branch, fork := sessionfacts.TaskBranch(m.Task), r.Forgejo.Fork(m.repo)
+	old, err := r.Forgejo.FindOpenPullRequestForBranch(ctx, m.repo.Owner, m.repo.Name, fork, branch)
+	if err != nil {
+		return forge.PullRequestRef{}, err
+	}
+	if old != nil {
+		if err := r.Forgejo.ClosePullRequest(ctx, m.repo.Owner, m.repo.Name, old.Number); err != nil {
+			return forge.PullRequestRef{}, err
+		}
+	}
+	if err := r.cutBranch(ctx, m.repo, branch, head); err != nil {
+		return forge.PullRequestRef{}, err
+	}
+	if m.filed.Head, err = r.commitMove(ctx, fork, branch, m.ID, b.Title, lookup{want: changes}); err != nil {
+		return forge.PullRequestRef{}, err
+	}
+	return r.Forgejo.CreatePullRequest(ctx, m.repo.Owner, m.repo.Name, fork.Owner+":"+branch, kernel.MainBranch, b.Title,
+		fmt.Sprintf("%s\n\nOpened by the factory for card #%d.", b.Body, m.IssueNumber))
+}
+
+// PartPause pauses every project for the move of card taskID's part, which
+// can change stored data, and waits until no session runs. It answers "", or
+// why the move is put off: sessions still ran after partPauseShort, and
+// after taskflow.PartPauseLong once partShortNights nights put it off. It
+// ends no session. The next run tries the move again.
+func (r *Jobs) PartPause(ctx context.Context, taskID string) (string, error) {
+	defer beat(ctx)()
+	m, pr, err := r.partPull(ctx, taskID)
+	if err != nil || pr.Merged {
+		return "", err
+	}
+	nights, err := r.Routines.PutOffs(ctx, m.Repository, m.part.Name)
+	if err != nil {
+		return "", err
+	}
+	bound := partPauseShort
+	if nights >= partShortNights {
+		bound = taskflow.PartPauseLong
+	}
+	since, err := r.Parts.Pauses.StartPause(ctx, taskID, m.part.Name, time.Now())
+	if err != nil {
+		return "", err
+	}
+	r.partStep(ctx, m, "no new session starts, and the move waits for the running ones.")
+	for {
+		busy, err := r.Parts.Busy(ctx)
+		if err == nil && len(busy) == 0 {
+			return "", nil
+		}
+		if err != nil {
+			log.Printf("part %s: the sessions that run: %v", m.part.Name, err)
+		}
+		if !time.Now().Before(since.Add(bound)) {
+			if err := r.markClosed(ctx, taskID, factoryd.UpdateClose{Again: true, PutOff: m.part.Name}); err != nil {
+				return "", err
+			}
+			return partPutOff(bound), nil
+		}
+		if err := factoryd.Pause(ctx, factoryd.RollPoll); err != nil {
+			return "", err
+		}
+	}
+}
+
+// partPutOff is the end of a card whose move did not start within bound.
+func partPutOff(bound time.Duration) string {
+	return fmt.Sprintf("Sessions still ran after %d hours, so the factory did not start the move. The next run tries it again", int(bound.Hours()))
+}
+
+// markClosed records end, how the factory ends update card taskID, once.
+func (r *Jobs) markClosed(ctx context.Context, taskID string, end factoryd.UpdateClose) error {
+	marks, err := r.Store.TaskEventsOfKind(ctx, taskID, kernel.EventBumpClosed, 1)
+	if err != nil || len(marks) > 0 {
+		return err
+	}
+	return r.Timeline.WriteRow(ctx, taskID, kernel.EventBumpClosed, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"close": end})
+}
+
+// partPull is card taskID's move with its pull request.
+func (r *Jobs) partPull(ctx context.Context, taskID string) (partRun, forge.PullRequestRef, error) {
+	m, err := r.partOf(ctx, taskID)
+	if err != nil {
+		return m, forge.PullRequestRef{}, err
+	}
+	pr, err := r.Forgejo.PullRequestState(ctx, m.repo.Owner, m.repo.Name, m.PRNumber)
+	return m, pr, err
+}
+
+// setPhase writes phase of m's move with its deadline for the guard.
+func (r *Jobs) setPhase(ctx context.Context, m partRun, phase string, deadline time.Time) error {
+	if err := r.Parts.Kube.SetConfigMapData(ctx, r.Parts.Namespace, partMoveMap,
+		map[string]string{"id": m.ID, "part": m.part.Name, "phase": phase, "deadline": deadline.UTC().Format(time.RFC3339)}); err != nil {
+		return fmt.Errorf("the ConfigMap %s: %w", partMoveMap, err)
+	}
+	return nil
+}
+
+// askGuard writes phase of m's move and waits until the guard answers want
+// for it. It is why the guard did not: it failed, or gave no answer within
+// taskflow.PartBackupBound. An ask that stands is waited for again, unless
+// the guard answered that it failed.
+func (r *Jobs) askGuard(ctx context.Context, m partRun, phase, want string) (string, error) {
+	have, err := r.Parts.Kube.ConfigMapData(ctx, r.Parts.Namespace, partMoveMap)
+	if err != nil {
+		return "", fmt.Errorf("the ConfigMap %s: %w", partMoveMap, err)
+	}
+	asked, err := time.Parse(time.RFC3339, have["deadline"])
+	if state := r.guardState(ctx, m, asked); err != nil || have["id"] != m.ID || have["phase"] != phase || state["phase"] == guardFailed {
+		asked = time.Now().Add(taskflow.PartBackupBound).Truncate(time.Second)
+		if err := r.setPhase(ctx, m, phase, asked); err != nil {
+			return "", err
+		}
+	}
+	for {
+		state := r.guardState(ctx, m, asked)
+		switch {
+		case state["phase"] == want:
+			return "", nil
+		case state["phase"] == guardFailed:
+			return cmp.Or(state["why"], guardNamespace+" gave no reason"), nil
+		case !time.Now().Before(asked):
+			return fmt.Sprintf("%s gave no answer within %s", guardNamespace, taskflow.PartBackupBound), nil
+		}
+		if err := factoryd.Pause(ctx, factoryd.RollPoll); err != nil {
+			return "", err
+		}
+	}
+}
+
+// guardState is the guard's answer to the ask of m's move with the deadline
+// asked, nil for none.
+func (r *Jobs) guardState(ctx context.Context, m partRun, asked time.Time) map[string]string {
+	state, err := r.Parts.Kube.ConfigMapData(ctx, guardNamespace, stateMap)
+	if err != nil {
+		log.Printf("part %s: the state of %s: %v", m.part.Name, guardNamespace, err)
+	}
+	if state["id"] != m.ID || state["deadline"] != asked.UTC().Format(time.RFC3339) {
+		return nil
+	}
+	return state
+}
+
+// PartBackup asks the guard for a backup of the data of card taskID's part
+// and is why there is none, "" once it stands.
+func (r *Jobs) PartBackup(ctx context.Context, taskID string) (string, error) {
+	defer beat(ctx)()
+	m, pr, err := r.partPull(ctx, taskID)
+	if err != nil || pr.Merged {
+		return "", err
+	}
+	why, err := r.askGuard(ctx, m, phaseBackup, guardBackedUp)
+	if err != nil || why != "" {
+		if why != "" {
+			why = "the backup of the part's data failed: " + why
+		}
+		return why, err
+	}
+	r.partStep(ctx, m, "the backup of the part's data stands.")
+	return "", nil
+}
+
+// PartLand merges the pull request of card taskID's move as the bot, at the
+// head the factory pushed alone, once no check of it fails.
+func (r *Jobs) PartLand(ctx context.Context, taskID string) (taskflow.PartLanded, error) {
+	defer beat(ctx)()
+	m, pr, err := r.partPull(ctx, taskID)
+	if err != nil {
+		return taskflow.PartLanded{}, err
+	}
+	if pr.Merged {
+		return taskflow.PartLanded{Commit: pr.MergeCommit, At: pr.MergedAt, Settles: pr.MergedAt}, nil
+	}
+	var down []string
+	if r.Parts.Rollout.Probe != nil {
+		for _, f := range r.Parts.Rollout.Probe(ctx) {
+			name, _, _ := strings.Cut(f, ":")
+			down = append(down, name)
+		}
+	}
+	if m.filed.Data {
+		// before the merge: a factoryd that dies right after it leaves the
+		// guard its deadline
+		if err := r.setPhase(ctx, m, phaseMerge, time.Now().Add(forge.LandChecksBound+forge.MergeWaitBound+partVerdict)); err != nil {
+			return taskflow.PartLanded{}, err
+		}
+	}
+	why := r.Forgejo.LandPullRequest(ctx, m.repo, m.PRNumber, forge.Attribution{Role: "routine", Task: taskID}, moveTitle(m.filed.Move), factoryd.HeadVet(m.filed.Head))
+	if pr, err = r.Forgejo.PullRequestState(ctx, m.repo.Owner, m.repo.Name, m.PRNumber); err != nil {
+		return taskflow.PartLanded{}, err
+	}
+	if !pr.Merged {
+		return taskflow.PartLanded{Why: cmp.Or(why, fmt.Sprintf("pull request #%d was closed without a merge", m.PRNumber))}, nil
+	}
+	at := time.Now()
+	if m.filed.Data {
+		if err := r.setPhase(ctx, m, phaseMerge, at.Add(partVerdict)); err != nil {
+			log.Printf("part %s: the deadline of the verdict: %v", m.part.Name, err)
+		}
+	}
+	r.partStep(ctx, m, "merged as "+textutil.ShortSHA(pr.MergeCommit)+".")
+	return taskflow.PartLanded{Commit: pr.MergeCommit, At: at, Settles: at, Down: down}, nil
+}
+
+// PartNodes waits until the job node-update moved every node to the version
+// that landed brings, once Flux applied it, and answers landed with the time
+// from which alerts count, since the job restarts the nodes, or with Why the
+// move failed.
+func (r *Jobs) PartNodes(ctx context.Context, taskID string, landed taskflow.PartLanded) (taskflow.PartLanded, error) {
+	defer beat(ctx)()
+	m, err := r.partOf(ctx, taskID)
+	if err != nil {
+		return landed, err
+	}
+	if landed.Why, err = r.followChain(ctx, m.repo, landed); err != nil || landed.Why != "" {
+		return landed, err
+	}
+	version, _, _ := strings.Cut(m.filed.Move.To, "@")
+	for until := landed.At.Add(taskflow.PartNodesBound); ; {
+		state, err := r.Parts.Kube.ConfigMapData(ctx, nodeUpdateNamespace, stateMap)
+		switch {
+		case err != nil:
+			log.Printf("part %s: the state of %s: %v", m.part.Name, nodeUpdateNamespace, err)
+		case state["failed_"+m.part.Name] == version:
+			landed.Why = fmt.Sprintf("the job node-update reports that %s %s failed on a node", m.part.Name, version)
+			return landed, nil
+		case state["done_"+m.part.Name] == version:
+			landed.Settles = time.Now()
+			r.partStep(ctx, m, "every node runs "+version+", and the job's canary passed.")
+			return landed, nil
+		}
+		if !time.Now().Before(until) {
+			landed.Why = fmt.Sprintf("the job node-update did not report %s %s as done within %d days", m.part.Name, version, int(taskflow.PartNodesBound.Hours()/24))
+			return landed, nil
+		}
+		if err := factoryd.Pause(ctx, factoryd.RollPoll); err != nil {
+			return landed, err
+		}
+	}
+}
+
+// PartJudge judges the merge of card taskID's move and is why it fails, ""
+// when the cluster passes. In order: the project's chain is green on the
+// merge, the dependencies answer but for those down before it, a canary card
+// merges (a move of the nodes has the canary of its own job), and after
+// alerts.RolloutSettle the dependencies answer again, no alert of the
+// project's namespaces counts against the move, and the platform ended no
+// session since the merge.
+func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.PartLanded) (string, error) {
+	defer beat(ctx)()
+	m, err := r.partOf(ctx, taskID)
+	if err != nil {
+		return "", err
+	}
+	why, err := r.judgePart(ctx, m, landed)
+	if err != nil || why != "" || !m.filed.Data {
+		return why, err
+	}
+	if !time.Now().Before(landed.At.Add(partVerdict)) {
+		return fmt.Sprintf("the test took longer than %d hours, so %s restores the backup", int(partVerdict.Hours()), guardNamespace), nil
+	}
+	return "", r.setPhase(ctx, m, phaseEnded, time.Now())
+}
+
+func (r *Jobs) judgePart(ctx context.Context, m partRun, landed taskflow.PartLanded) (string, error) {
+	if why, err := r.followChain(ctx, m.repo, landed); err != nil || why != "" {
+		return why, err
+	}
+	r.partStep(ctx, m, "the chain is green on "+textutil.ShortSHA(landed.Commit)+" or a later commit of main that holds it.")
+	if why := r.partAnswers(ctx, landed.Down); why != "" {
+		return why, nil
+	}
+	if !m.part.NodeJob {
+		if why, err := r.awaitCanary(ctx, m, landed); err != nil || why != "" {
+			return why, err
+		}
+		r.partStep(ctx, m, "the canary card merged.")
+	}
+	for until := time.Now().Add(alerts.RolloutSettle); time.Now().Before(until); {
+		if err := factoryd.Pause(ctx, min(factoryd.RollPoll, until.Sub(time.Now()))); err != nil {
+			return "", err
+		}
+	}
+	if why := r.partAnswers(ctx, landed.Down); why != "" {
+		return "after the " + alerts.RolloutSettle.String() + " of settling, " + why, nil
+	}
+	if why, err := factoryd.AwaitAlertJudgment(ctx, r.Parts.Rollout.Alerts, m.p.Namespaces, landed.Settles, time.Now(), "the merge"); err != nil || why != "" {
+		return why, err
+	}
+	deaths, err := r.Store.PlatformDeaths(ctx, landed.At)
+	if err != nil {
+		return "", err
+	}
+	for _, d := range deaths {
+		if d.Kind == "session" {
+			return fmt.Sprintf("the platform ended the session %s of card %s at %s, after the merge", d.SessionID, d.TaskID, alerts.Stamp(d.Record.At)), nil
+		}
+	}
+	r.partStep(ctx, m, "no alert and no dead session followed the merge: the move is settled.")
+	return "", nil
+}
+
+// partAnswers is why the cluster does not answer, "" when every dependency
+// probe but those in down does.
+func (r *Jobs) partAnswers(ctx context.Context, down []string) string {
+	if r.Parts.Rollout.Probe == nil {
+		return ""
+	}
+	failing := slices.DeleteFunc(r.Parts.Rollout.Probe(ctx), func(f string) bool {
+		name, _, _ := strings.Cut(f, ":")
+		return slices.Contains(down, name)
+	})
+	if len(failing) == 0 {
+		return ""
+	}
+	return "a dependency does not answer: " + strings.Join(failing, "; ")
+}
+
+// awaitCanary files the canary card of m's move and is why it does not prove
+// the cluster, "" once it merged.
+func (r *Jobs) awaitCanary(ctx context.Context, m partRun, landed taskflow.PartLanded) (string, error) {
+	line := m.part.Name + "-" + textutil.ShortSHA(landed.Commit)
+	for {
+		c, err := r.canary(ctx, line, "", taskflow.CanaryBound)
+		if err != nil {
+			return "", err
+		}
+		if c.Result != "" {
+			return c.Why, nil
+		}
+		if err := factoryd.Pause(ctx, factoryd.RollPoll); err != nil {
+			return "", err
+		}
+	}
+}
+
+// PartReturn puts the old version of card taskID's part back, which failed
+// for why, and records the cause for the reports. A backup of the part's
+// data is restored first. Then main takes a revert of the merge, unless the
+// restore brought back the main from before it, and the project's chain must
+// be green again. A move that never merged leaves nothing to return.
+func (r *Jobs) PartReturn(ctx context.Context, taskID, why string) (taskflow.PartReturned, error) {
+	defer beat(ctx)()
+	m, pr, err := r.partPull(ctx, taskID)
+	if err != nil {
+		return taskflow.PartReturned{}, err
+	}
+	if !pr.Merged {
+		if m.filed.Data {
+			if err := r.setPhase(ctx, m, phaseEnded, time.Now()); err != nil {
+				return taskflow.PartReturned{}, err
+			}
+		}
+		return taskflow.PartReturned{Said: "Nothing merged, so the cluster keeps " + m.filed.Move.From}, nil
+	}
+	back := "The factory put " + m.filed.Move.From + " back"
+	if err := r.markClosed(ctx, taskID, factoryd.UpdateClose{Why: strings.TrimSuffix(why, ".") + ". " + back + "."}); err != nil {
+		return taskflow.PartReturned{}, err
+	}
+	restored := false // an earlier return came past the restore
+	if m.filed.Data {
+		have, err := r.Parts.Kube.ConfigMapData(ctx, r.Parts.Namespace, partMoveMap)
+		if err != nil {
+			return taskflow.PartReturned{}, fmt.Errorf("the ConfigMap %s: %w", partMoveMap, err)
+		}
+		restored = have["id"] == m.ID && have["phase"] == phaseReverted
+	}
+	if m.filed.Data && !restored {
+		if failed, err := r.askGuard(ctx, m, phaseRestore, guardRestored); err != nil || failed != "" {
+			return taskflow.PartReturned{Why: "The restore of the part's data failed: " + failed}, err
+		}
+		r.partStep(ctx, m, "the part's data of before the move is restored.")
+	}
+	head, err := r.Forgejo.BranchHeadSHA(ctx, m.repo.Owner, m.repo.Name, kernel.MainBranch)
+	if err != nil {
+		return taskflow.PartReturned{}, fmt.Errorf("main's head: %w", err)
+	}
+	holds, err := r.Forgejo.Holds(ctx, m.repo, head, pr.MergeCommit)
+	if err != nil {
+		return taskflow.PartReturned{}, err
+	}
+	var revert int64
+	if holds {
+		merge := textutil.ShortSHA(pr.MergeCommit)
+		body := fmt.Sprintf("The move of the part %s (pull request #%d) failed its test, so this pull request reverts its merge %s.", m.part.Name, m.PRNumber, merge)
+		state, stuck, err := factoryd.LandRevert(ctx, r.Forgejo, r.Forgejo, r.Store, m.repo, pr.MergeCommit, "factory/part-return-"+merge, "Return the move of the part "+m.part.Name, body, "routine", func(number int64) {
+			r.partStep(ctx, m, fmt.Sprintf("the test failed: pull request #%d reverts the merge.", number))
+		})
+		if err != nil {
+			return taskflow.PartReturned{}, err
+		}
+		if stuck != "" {
+			return taskflow.PartReturned{PR: state.Number, Why: "The revert did not merge: " + stuck}, nil
+		}
+		revert, head = state.Number, state.MergeCommit
+	}
+	if m.filed.Data {
+		if err := r.setPhase(ctx, m, phaseReverted, time.Now()); err != nil {
+			return taskflow.PartReturned{}, err
+		}
+	}
+	if stuck, err := r.followChain(ctx, m.repo, taskflow.PartLanded{Commit: head, At: time.Now()}); err != nil || stuck != "" {
+		return taskflow.PartReturned{PR: revert, Why: "The revert merged as " + textutil.ShortSHA(head) + ", and " + stuck}, err
+	}
+	r.partStep(ctx, m, "the return held: the chain is green on "+textutil.ShortSHA(head)+".")
+	return taskflow.PartReturned{PR: revert, Said: back}, nil
+}
+
+// followCommits are the commits whose statuses judge a merge: the merge
+// commit, and the commits of main after it that contain it. Flux posts its
+// status on the revision it applied, which is main's head then: when main
+// moved on between the merge and Flux's run, Flux may skip the merge commit
+// and post on the newer head alone.
+func (r *Jobs) followCommits(ctx context.Context, repo kernel.Repo, commit string) []string {
+	out := []string{commit}
+	head, err := r.Forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
+	if err != nil || head == commit {
+		return out
+	}
+	if holds, err := r.Forgejo.Holds(ctx, repo, head, commit); err != nil || !holds {
+		return out
+	}
+	later, err := r.Forgejo.CommitsBetween(ctx, repo.Owner, repo.Name, commit, head)
+	if err != nil {
+		return out
+	}
+	for _, c := range later {
+		out = append(out, c.SHA)
+	}
+	return out
+}
+
+// followChain waits for the project's chain to be green on the merge commit
+// or on a later commit of main that contains it, by the rule the chain poller
+// holds a head to (ChainPoller.CommitVerdict: the CI runs of the push and the
+// contexts chain.requires). It answers why not: a red commit at once, with
+// the run's name and link or the context and its text, and a chain that is
+// not green RolloutCap after the merge.
+func (r *Jobs) followChain(ctx context.Context, repo kernel.Repo, landed taskflow.PartLanded) (string, error) {
+	until := landed.At.Add(alerts.RolloutCap)
+	for {
+		var red, waiting string
+		var readErr error
+		good := false
+		for _, c := range r.followCommits(ctx, repo, landed.Commit) {
+			verdict, findings, err := r.Parts.Chain.CommitVerdict(ctx, repo.String(), c)
+			if err != nil {
+				readErr = err
+				break
+			}
+			switch verdict {
+			case "success":
+				good = true
+			case "failure":
+				if red == "" {
+					where := "the merge commit " + textutil.ShortSHA(c)
+					if c != landed.Commit {
+						where = "commit " + textutil.ShortSHA(c) + " after the merge commit " + textutil.ShortSHA(landed.Commit)
+					}
+					red = fmt.Sprintf("the chain is red on %s: %s", where, strings.Join(findings, "; "))
+				}
+			default:
+				if waiting == "" {
+					waiting = strings.Join(findings, "; ")
+				}
+			}
+		}
+		switch {
+		case readErr == nil && good:
+			return "", nil
+		case readErr == nil && red != "":
+			return red, nil
+		}
+		now := time.Now()
+		if !now.Before(until) {
+			if readErr != nil {
+				return "", readErr
+			}
+			return fmt.Sprintf("the chain is not green on the merge commit %s within %s: %s", textutil.ShortSHA(landed.Commit), alerts.RolloutCap, waiting), nil
+		}
+		if readErr != nil {
+			log.Printf("part: the chain of %s: %v", textutil.ShortSHA(landed.Commit), readErr)
+		}
+		if err := factoryd.Pause(ctx, min(factoryd.RollPoll, until.Sub(now))); err != nil {
+			return "", err
+		}
+	}
+}

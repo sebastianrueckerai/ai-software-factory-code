@@ -701,16 +701,14 @@ type rig struct {
 	// closeAnswers are "task by user "note" after [writes]" per
 	// RecordCloseAnswer: the Forgejo writes made before it; its id is the
 	// entry's number, which dropped lists per DropCloseAnswer
-	closeAnswers  []string
-	dropped       []int64
-	dismissed     []string // "repository@sha by user" per DismissStall
-	rollRetried   []string // card id per RetryRoll
-	followRetried []string // card id per RetryFollow
-	followFlight  string   // FollowFlight's answer
-	dismissErr    error
-	synced        []string // "project by user" per GitHubSync
-	syncErr       error
-	syncGate      chan struct{} // GitHubSync waits on it, when set
+	closeAnswers []string
+	dropped      []int64
+	dismissed    []string // "repository@sha by user" per DismissStall
+	rollRetried  []string // card id per RetryRoll
+	dismissErr   error
+	synced       []string // "project by user" per GitHubSync
+	syncErr      error
+	syncGate     chan struct{} // GitHubSync waits on it, when set
 	// chatToken is every project's chat token, the wake's identity
 	chatToken string
 	// imageAsks are "repository: tool | need | image, by user" per
@@ -986,11 +984,6 @@ func newRig(t *testing.T) *rig {
 			r.rollRetried = append(r.rollRetried, card.ID)
 			return nil
 		},
-		RetryFollow: func(_ context.Context, card kernel.Task) error {
-			r.followRetried = append(r.followRetried, card.ID)
-			return nil
-		},
-		FollowFlight: func(context.Context, string) (string, error) { return r.followFlight, nil },
 		RetryCard: func(_ context.Context, taskID, by string) (int64, error) {
 			r.retried = append(r.retried, taskID+" by "+by)
 			return 9, r.retryErr

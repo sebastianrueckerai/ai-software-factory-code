@@ -1365,10 +1365,6 @@ func retryableSignal(err error) bool {
 	return errors.As(err, &unavailable) || errors.As(err, &deadline) || errors.Is(err, context.DeadlineExceeded)
 }
 
-// FollowMoveID is the workflow ID of the move of project's part: a part
-// has one move at a time.
-func FollowMoveID(project, part string) string { return "follow/" + project + "/" + part }
-
 func startOptions(taskID string) client.StartWorkflowOptions {
 	return client.StartWorkflowOptions{
 		ID:                    kernel.WorkflowID(taskID),
@@ -1394,26 +1390,4 @@ func RoutineRunPrefix(in activityio.RoutineRunInput) string {
 // the same due time.
 func RoutineRunID(in activityio.RoutineRunInput) string {
 	return RoutineRunPrefix(in) + "/" + in.Due.UTC().Format("20060102T150405")
-}
-
-// The memo keys of a move's workflow: the input it started with, and the
-// mark it sets once its judgment is over.
-const (
-	followMemoMove  = "move"
-	FollowMemoEnded = "ended"
-)
-
-// FollowMoveInput is one move of the follow routine: the part and its pull
-// request, with what the cards and the report line say of it. Run is the
-// routine's run that opened it, 0 for a move a human's Try again started.
-type FollowMoveInput struct {
-	Project, Routine string
-	Run              int
-	Part, Lane       string
-	PR               int64
-	// Head is the commit the pass pushed for the pull request: the only
-	// head that is checked, merged or judged.
-	Head         string
-	Moves        []string // "<reference>: <before> to <after>"
-	Notes, After string
 }

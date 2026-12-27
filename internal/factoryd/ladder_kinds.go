@@ -11,11 +11,11 @@ import (
 // factoryd filed it.
 func CardSources() []string {
 	return []string{
-		kernel.SourceWebhook, kernel.SourceAPI, kernel.SourcePlan, kernel.SourceSuccessor, kernel.SourceDelegate, kernel.SourceRoutine, kernel.SourceBump,
+		kernel.SourceWebhook, kernel.SourceAPI, kernel.SourcePlan, kernel.SourceSuccessor, kernel.SourceDelegate, kernel.SourceRoutine, kernel.SourceBump, kernel.SourcePart, kernel.SourceCanary,
 		kernel.SourceScreening, kernel.SourceProver, policy.SourceToolRequest,
 		kernel.SourceRoll, kernel.SourceRollRefused, kernel.SourceRollFailed, kernel.SourceMainFix, kernel.SourceRerun, kernel.SourceRevert, kernel.SourceStillRed,
 		kernel.SourceGroupRevert, kernel.SourceChainRepair, kernel.SourceChainStall, kernel.SourceAlert,
-		kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate, kernel.SourceFollow, kernel.SourceFollowFailed, kernel.SourceImageRemoval,
+		kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate, kernel.SourceImageRemoval,
 		kernel.SourceRulesSwitch, kernel.SourceRulesStuck, kernel.SourceChat, kernel.SourceChatBudget, kernel.SourceMonthCap, kernel.SourceFreezeCard, kernel.SourceConfig, kernel.SourceProductionHeld, kernel.SourcePlatformDeaths, kernel.SourceProviderOutage,
 		kernel.SourceAnswerRepair, kernel.SourceArchitect, kernel.SourceRework, kernel.SourceReadGate,
 	}

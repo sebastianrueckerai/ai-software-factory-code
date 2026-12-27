@@ -85,6 +85,9 @@ type RunState struct {
 	// it runs once more on each head, and still red there the findings go to
 	// the first session (bumpRed).
 	Bump bool
+	// Part: the card of a part's move, whose whole run is the move and its
+	// judgment.
+	Part bool `json:",omitempty"`
 	// Climbed: a session's findings went to the agent with the stronger
 	// rung (retry_stronger).
 	Climbed bool

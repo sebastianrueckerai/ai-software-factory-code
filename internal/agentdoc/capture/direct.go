@@ -40,7 +40,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
@@ -68,7 +67,7 @@ func DirectIDs() []string {
 	return []string{"checkin", "model-review", "security-audit", "gate-supervisor",
 		"judgement", "delta-planner", "holdout-proposer", "proof-judgment",
 		"answer-screener", "track", "thin-issue", "intent-check", "asked-question", "several-asks", "card-editor",
-		"case-checkin", "architect", "plan-namer", "field-repair", "digest", "image-look", "follow-liveness"}
+		"case-checkin", "architect", "plan-namer", "field-repair", "digest", "image-look"}
 }
 
 // DirectAnswer is the answer the fake gateway scripts for direct
@@ -92,8 +91,6 @@ func DirectAnswer(id string) string {
 		return `{"holdouts":[]}`
 	case "proof-judgment":
 		return `{"proofs":[{"proof":"c1","judgment":"can_pass","reason":"The card f1 changes internal/foo, where the counter lives."},{"proof":"holdout-2","judgment":"can_pass","reason":"The outline plans the log in round 2, and keys.Log comes with it."}]}`
-	case "follow-liveness":
-		return `{"ok":true}`
 	case "model-review":
 		return `{"summary":"The change counts the skipped rows as briefed.","findings":[],"strict_improvement":false}`
 	case "security-audit":
@@ -170,8 +167,6 @@ func Direct(ctx context.Context, id, gwURL string, v policy.Version, hc *http.Cl
 		return agentDocDigest(ctx, gwURL, v, hc)
 	case "image-look":
 		return agentDocImageLook(ctx, gwURL, v, hc)
-	case "follow-liveness":
-		return agentDocFollow(ctx, gwURL, v, hc)
 	}
 	return nil, fmt.Errorf("agentdoc: unknown factoryd agent %q", id)
 }
@@ -1263,34 +1258,6 @@ func agentDocImageLook(ctx context.Context, gwURL string, v policy.Version, hc *
 		{Name: "the image", Symbol: "capture.agentDocImageLook", Kind: agentdoc.KindFixture, Place: agentdoc.PlaceUser, PerCard: true,
 			Text: "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)},
 	}, nil
-}
-
-// agentDocRoutines serves the follow the fixture project.
-type agentDocRoutines struct{ upkeep.RoutineRunStore }
-
-func (agentDocRoutines) Project(_ context.Context, name string) (kernel.Project, bool, error) {
-	return kernel.Project{Name: name, Repository: "owner/name"}, true, nil
-}
-
-// agentDocFollow drives the follow judgment's liveness call after a move
-// of the fixture project.
-func agentDocFollow(ctx context.Context, gwURL string, v policy.Version, hc *http.Client) ([]agentdoc.Span, error) {
-	m, _, err := agentDocModel(gwURL, v, policy.PurposeDigest, hc)
-	if err != nil {
-		return nil, err
-	}
-	j := &upkeep.Jobs{Store: agentDocCardStore{}, Routines: agentDocRoutines{}, Policy: func() policy.Version { return v }, Supervisor: m}
-	if err := j.FollowModelAnswers(ctx, factoryd.FollowMoveInput{Project: "fixture"}); err != nil {
-		return nil, err
-	}
-	system, err := prompts.Build("follow-liveness", upkeep.FollowModelSystem)
-	if err != nil {
-		return nil, err
-	}
-	return agentDocWithAnswer(system, []agentdoc.Span{
-		{Name: "the liveness ask", Symbol: "upkeep.FollowModelSystem", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceSystem, Text: upkeep.FollowModelSystem},
-		{Name: "the liveness input", Symbol: "upkeep.FollowModelInput", Kind: agentdoc.KindBuilder, Place: agentdoc.PlaceUser, PerCard: true, Text: marshalled(upkeep.FollowModelInput)},
-	})
 }
 
 // marshalled is a value as it sits inside a marshalled JSON input: struct

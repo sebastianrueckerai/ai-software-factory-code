@@ -345,7 +345,7 @@ func main() {
 	scrub := redact.New(bootSecrets...)
 	runner.Scrub = scrub
 	placer := &factoryd.Placer{Kube: kubeClient, Repos: chain.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace,
-		Cards: store.RoomWaiters, Jobs: ciQueue.RoomWaits}
+		Cards: store.RoomWaiters, Jobs: ciQueue.RoomWaits, Pauses: store}
 	runner.Placer = placer
 	workflows.Placer = placer
 	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
@@ -373,11 +373,11 @@ func main() {
 	taskWorker.RegisterWorkflowWithOptions(taskflow.TaskWorkflow{Config: runner.WorkflowConfig}.Run,
 		workflow.RegisterOptions{Name: "TaskWorkflow"})
 	runner.RegisterActivities(taskWorker)
-	// the scheduled jobs: a routine's run, the update's loop, the follow's
-	// moves and the copy of a head's build inputs; the rest of their
+	// the scheduled jobs: a routine's run, the moves of the update cards, the
+	// canary and the copy of a head's build inputs; the rest of their
 	// wiring is set below, before the worker starts
 	jobs := &upkeep.Jobs{Store: store, Forgejo: forgejo, Timeline: runner.Timeline(), Policy: policyLoader.Current, Workflows: &workflows,
-		GitBaseURL: gitBase, Supervisor: supervisor, TaskImage: runner.TaskImage, ConfigRepo: configRepo}
+		GitBaseURL: gitBase, TaskImage: runner.TaskImage, ConfigRepo: configRepo}
 	upkeep.Register(taskWorker, jobs)
 
 	webhookIntake := &intake.Intake{
@@ -479,7 +479,7 @@ func main() {
 	rollout := &factoryd.RolloutChecks{Alerts: store}
 	runner.Rollout = rollout
 	runner.WakePass = passes.Wake
-	jobs.Follow = &upkeep.FollowDeps{Moves: &inner, Cards: store, Rollout: rollout}
+	jobs.Parts = &upkeep.PartDeps{Rollout: rollout, Pauses: store, Busy: placer.Busy, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	// BootSweep took every copy namespace: the tokens of those runs go now
 	begin.Do(func() { upstream.Sweep(ctx, true) })
 	ciSpawner.SweepEachPass(func(ctx context.Context) { upstream.Sweep(ctx, false) })
@@ -515,6 +515,8 @@ func main() {
 		runner.StoreMissedOffers(ctx)
 		return nil
 	})
+	// a node's canary, which the job node-update asks for
+	passes.Run(ctx, "canary", time.Minute, 2*time.Minute, jobs.CanaryPass)
 	{
 		nudged := map[string]time.Time{} // the stale sweep's memory of its signals, task id to when
 		passes.Run(ctx, "stale", time.Minute, 2*time.Minute, func(ctx context.Context) error {
@@ -596,7 +598,7 @@ func main() {
 	if err := chainPoller.RegisterPollAge(meters.Meter); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
-	jobs.Follow.Chain = chainPoller
+	jobs.Parts.Chain = chainPoller
 	webhookIntake.Nudge = chainPoller.Nudge
 	begin.Go(func() { chainPoller.Run(ctx) })
 	// the factory's own dependency health (roadmap 299): the provider seam
@@ -867,8 +869,6 @@ func main() {
 		RetryRoll: func(ctx context.Context, card kernel.Task) error {
 			return roll.RetryRoll(ctx, store, forgejo, card)
 		},
-		RetryFollow:  jobs.RetryFollow,
-		FollowFlight: jobs.FollowFlight,
 	})
 	if err != nil {
 		log.Fatalf("console: %v", err)

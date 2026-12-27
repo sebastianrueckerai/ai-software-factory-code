@@ -185,7 +185,7 @@ const (
 	dayCapLift       = "only a human lifts the day cap: a reset of its count in the status panel or a raise by a commit"
 	monthCapLift     = "only a human lifts the month cap: a reset of its count in the status panel or a raise by a commit"
 	projectCapLift   = "only a human lifts the project's month cap: a reset of its count in the status panel or a raise by a commit"
-	rollRevertHuman  = "the factory's own revert of the roll did not merge, so whether main keeps the images the watch judged bad is a human's decision"
+	rollRevertHuman  = "the factory's own revert did not hold, so whether main keeps the versions that failed their test is a human's decision"
 )
 
 // What retires the kinds that share a row of rung 0, and why a stop on a

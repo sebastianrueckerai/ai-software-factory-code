@@ -188,10 +188,6 @@ const (
 // AnswerRetryRoll is the failed-roll card's retry, whose work is RetryRoll.
 const AnswerRetryRoll = "retry"
 
-// AnswerRetryFollow is the failure card's retry of a follow move, whose work
-// is RetryFollow.
-const AnswerRetryFollow = "retry_follow"
-
 // askAtOnce are the sources whose human card asks a human at its filing:
 // the chat's escalate, whose agent worked the problem and chose to ask, the
 // month cap's and the judgment budget's cards, whose cap refuses the rungs'

@@ -92,7 +92,7 @@ func TestARevertThatCannotMergeAsksAHuman(t *testing.T) {
 	}
 }
 
-// Keep the roll closes the revert's pull request and ends the roll done:
+// Keep the change closes the revert's pull request and ends the roll done:
 // its images stay live by a human's choice.
 func TestKeepTheRollEndsItDone(t *testing.T) {
 	h := revertRig(t, cases.RollReverted{PR: 77, Why: revertRefused})
@@ -103,7 +103,7 @@ func TestKeepTheRollEndsItDone(t *testing.T) {
 	if len(h.kept) != 1 || h.kept[0] != 77 || len(h.reverts) != 1 {
 		t.Fatalf("kept %v after %d reverts, want pull request 77 closed after the one", h.kept, len(h.reverts))
 	}
-	if want := revertRefused + "; a human kept the roll, so its images stay live and pull request #77 is closed"; !strings.HasSuffix(h.finals[0][1], want) {
+	if want := revertRefused + "; a human kept the change, so it stays live and pull request #77 is closed"; !strings.HasSuffix(h.finals[0][1], want) {
 		t.Fatalf("reason %q does not end with %q", h.finals[0][1], want)
 	}
 }

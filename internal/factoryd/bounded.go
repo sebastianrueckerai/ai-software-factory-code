@@ -23,7 +23,8 @@ import (
 // BoundedWorkflows is Workflows under the work bound (roadmap 225), the
 // one admission step every start passes: a queued card starts only while
 // fewer than its project's work_in_progress cards hold a work slot, no
-// human's hold keeps it (CardHold), no other update card of its project is
+// human's hold keeps it (CardHold), no pause of a part's move holds it
+// (PartPause), no other update card of its project is
 // ahead of it when it is one (updateWait), every card it depends on is done (or
 // one ended closed, which its workflow takes to a person), and its
 // project's month budget has headroom; else it stays
@@ -70,7 +71,7 @@ type BoundedWorkflows struct {
 }
 
 // UpdateTurns reads the turns of a project's update cards
-// (kernel.SourceBump).
+// (kernel.IsUpdate).
 type UpdateTurns interface {
 	// UpdateTurn is the issue of the update card of t's project that t
 	// waits on, 0 for none: one in flight, else the first of the queued
@@ -162,7 +163,11 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 	}
 	admitMu.Lock()
 	defer admitMu.Unlock()
-	if why, err := w.updateWait(ctx, t, at); err != nil || why != "" {
+	why, err = w.Placer.paused(ctx, t.ID)
+	if err == nil && why == "" {
+		why, err = w.updateWait(ctx, t, at)
+	}
+	if err != nil || why != "" {
 		if err == nil {
 			err = w.Store.SetQueueReason(ctx, taskID, why, at)
 		}
@@ -194,7 +199,7 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 // or the update cards of the last updateDay spent the budget of the
 // project's update routine. The caller holds admitMu.
 func (w BoundedWorkflows) updateWait(ctx context.Context, t kernel.Task, now time.Time) (string, error) {
-	if t.Source != kernel.SourceBump || w.Updates == nil {
+	if !kernel.IsUpdate(t.Source) || w.Updates == nil {
 		return "", nil
 	}
 	ahead, spent, err := w.Updates.UpdateTurn(ctx, t, now.Add(-updateDay))

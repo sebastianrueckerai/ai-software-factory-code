@@ -1919,7 +1919,7 @@ func extendable(t kernel.Task) bool {
 // choiceCard tells a human card factoryd asks on whose choices act: the
 // chain stall card, the failed roll card and the held-production ask.
 func choiceCard(t kernel.Task) bool {
-	return t.Source == kernel.SourceChainStall || t.Source == kernel.SourceRollFailed || t.Source == kernel.SourceFollowFailed || t.Source == kernel.SourceProductionHeld
+	return t.Source == kernel.SourceChainStall || t.Source == kernel.SourceRollFailed || t.Source == kernel.SourceProductionHeld
 }
 
 // doHumanAnswer answers human card t with the choice value or text names,
@@ -2045,15 +2045,6 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 			return 0, nil
 		}
 		note = fmt.Sprintf("Answered %s: the failed rolls are reset, the card is closed and the roller starts the roll again.", cardRef(a, t))
-	case value == cases.AnswerRetryFollow:
-		work = func(ctx context.Context) (int64, error) {
-			if err := c.cfg.RetryFollow(ctx, t); err != nil {
-				log.Printf("console: %s retries the follow move of %s: %v", a.who(), t.Repository, scrubText(err.Error()))
-				return 0, refuse(http.StatusInternalServerError, "The move's retry failed: "+errText(err)+". Try again in a moment.")
-			}
-			return 0, nil
-		}
-		note = fmt.Sprintf("Answered %s: the move's new attempt opened its pull request and the card is closed.", cardRef(a, t))
 	case value == cases.AnswerFundChat:
 		// the raise is the work; the choice itself takes no args in Act
 		eur, _ := res.Args["eur"].(float64)
@@ -2085,19 +2076,6 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 		if value == cases.ActApproveMerge {
 			// the head check runs once Act took the press, so the chat hears Act's rule first
 			work = func(ctx context.Context) (int64, error) {
-				// a follow move's card merges the head its checks judged, no other
-				if t.Source == kernel.SourceFollow && t.SHA != "" && head != t.SHA {
-					return 0, refuse(http.StatusConflict, fmt.Sprintf("Pull request #%d is at %s, and its checks judged %s: the factory merges only the judged head. Read the pull request again, or close it and the next run opens its own.", t.PRNumber, textutil.ShortSHA(head), textutil.ShortSHA(t.SHA)))
-				}
-				if t.Source == kernel.SourceFollow {
-					why, err := c.cfg.FollowFlight(ctx, t.Repository)
-					if err != nil {
-						return 0, refuse(http.StatusInternalServerError, "The follow routine's moves did not read: "+errText(err)+". Try again in a moment.")
-					}
-					if why != "" {
-						return 0, refuse(http.StatusConflict, fmt.Sprintf("Pull request #%d waits: %s.", t.PRNumber, why))
-					}
-				}
 				class, err := c.pullClass(ctx, a, repo, t.PRNumber)
 				if err != nil {
 					return 0, &forgejoRefusal{what: fmt.Sprintf("read the files of pull request #%d", t.PRNumber), err: err}

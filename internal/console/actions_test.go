@@ -360,40 +360,6 @@ func TestAFacePressAnswersAsItsAnswer(t *testing.T) {
 	}
 }
 
-// A follow move's card merges the head its checks judged and no other: a
-// press that names another head is refused with both, and nothing merges.
-// A press while another part's move is in flight is refused with factoryd's
-// reason. A press on the judged head then merges it, pinned.
-func TestFollowCardMergesOnlyTheJudgedHead(t *testing.T) {
-	const pull = "/api/v1/repos/sf/code/pulls/14"
-	const judged, pushed = "abc1234aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "def5678bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	all := facefixtures.All()
-	i := slices.IndexFunc(all, func(fx facefixtures.Fixture) bool {
-		return fx.Group == facefixtures.GroupCard && fx.Kind == "factory pull request on a project without agents"
-	})
-	fx := all[i]
-	fx.Task.Source, fx.Task.SHA = kernel.SourceFollow, judged
-	r := newRig(t)
-	ck, s := r.loggedIn(t)
-	r.seedScene(fixtureScene(fx, all))
-	press := func(head string) *httptest.ResponseRecorder {
-		r.fg.setPullHead(pull, head)
-		return r.do(post("/tasks/"+fx.Task.ID+"/answer", url.Values{"csrf": {s.csrf}, "value": {cases.ActApproveMerge}, "head": {head}}), ck)
-	}
-	want := "Pull request #14 is at def5678, and its checks judged abc1234: the factory merges only the judged head."
-	if rec := press(pushed); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), want) || len(r.fg.merged) != 0 {
-		t.Fatalf("a press on a pushed head = %d %q, merged %v; want 409 %q and no merge", rec.Code, rec.Body, r.fg.merged, want)
-	}
-	r.followFlight = "the move of part litellm is in flight"
-	if rec := press(judged); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Pull request #14 waits: the move of part litellm is in flight.") || len(r.fg.merged) != 0 {
-		t.Fatalf("a press in another move's flight = %d %q, merged %v; want 409 naming the flight and no merge", rec.Code, rec.Body, r.fg.merged)
-	}
-	r.followFlight = ""
-	if rec := press(judged); rec.Code != http.StatusSeeOther || !slices.Equal(r.fg.merged, []string{pull + " " + judged}) {
-		t.Fatalf("a press on the judged head = %d %q, merged %v; want the merge of %s", rec.Code, rec.Body, r.fg.merged, judged)
-	}
-}
-
 // An agent's comment on a plan is refused with the one door the plan's
 // state takes words through: a running plan's planner session reads a
 // tell_card, and a plan that waits on its confirmation or rests takes a

@@ -370,7 +370,7 @@ type ProjectConfig struct {
 	// session-time metric sums. Absent: the repository's check script is
 	// check, its changed mode check_changed.
 	Commands *CommandsConfig `yaml:"commands,omitempty" json:"commands,omitempty"`
-	// Parts are the groups of files the follow pass moves, one pull request
+	// Parts are the groups of files the update moves, one pull request
 	// each, in the order of their moves. Absent: none.
 	Parts []Part `yaml:"parts,omitempty" json:"parts,omitempty"`
 	// Steps changes, by harness step, the built-in tools and the skills
@@ -431,46 +431,63 @@ type StepChange struct {
 	RemoveSkills []string `yaml:"remove_skills,omitempty" json:"remove_skills,omitempty"`
 }
 
-// The lanes of a part: alone merges once its checks are green, human waits
-// for a human's merge, hand holds what the follow pass never moves.
+// The version steps from which a part's move can change its stored data.
 const (
-	LaneAlone = "alone"
-	LaneHuman = "human"
-	LaneHand  = "hand"
+	DataMinor = "minor"
+	DataMajor = "major"
 )
 
-// PartLanes are the values of a part's lane.
-var PartLanes = []string{LaneAlone, LaneHuman, LaneHand}
+// RestoreProven is the one value of a part's restore.
+const RestoreProven = "proven"
 
 // Part is a group of files of the project's repository that moves as one
 // pull request.
 type Part struct {
-	// Name is the part's name, which its branch and its card carry.
+	// Name is the part's name, which its card carries.
 	Name string `yaml:"name" json:"name"`
-	// Lane is how the part's pull request lands: alone, human or hand.
-	Lane string `yaml:"lane" json:"lane"`
 	// Paths are files or directories of the repository; every marker under
-	// them belongs to the part. A hand part may have none.
+	// them belongs to the part. A part with by_hand may have none.
 	Paths []string `yaml:"paths,omitempty" json:"paths,omitempty"`
 	// Notes is the https address of the maker's release notes, which the
-	// part's pull request and card link.
+	// part's card links.
 	Notes string `yaml:"notes,omitempty" json:"notes,omitempty"`
-	// After is what a human does once the part's move merged, in words for
-	// the card.
-	After string `yaml:"after,omitempty" json:"after,omitempty"`
 	// Needs names an earlier part of the project that moves first: while it
 	// is behind the lists, this part waits.
 	Needs string `yaml:"needs,omitempty" json:"needs,omitempty"`
+	// Data is the smallest version step that can change the data the part
+	// stores, minor or major. Such a move runs only with restore: proven,
+	// while no session runs and after a backup. Absent: the part stores no
+	// data that a version changes.
+	Data string `yaml:"data,omitempty" json:"data,omitempty"`
+	// Restore is proven once a restore of the part's data was proven on a
+	// trial cluster. Absent: the factory lists the part's data moves and
+	// makes none.
+	Restore string `yaml:"restore,omitempty" json:"restore,omitempty"`
+	// NodeJob says that the job node-update carries the part's move to the
+	// nodes, so its judgment reads the job's state too. The part's name is
+	// the job's name of it, talos or kubernetes.
+	NodeJob bool `yaml:"node_job,omitempty" json:"node_job,omitempty"`
+	// ByHand says that a human moves the part by the runbook: the factory
+	// never moves it, and its paths may hold digests without a marker.
+	ByHand bool `yaml:"by_hand,omitempty" json:"by_hand,omitempty"`
 }
 
 func (p Part) validate() error {
 	switch {
 	case !projectFileName.MatchString(p.Name):
 		return fmt.Errorf("part %q: the name: lowercase letters, digits and dashes, at most 37", p.Name)
-	case !slices.Contains(PartLanes, p.Lane):
-		return fmt.Errorf("part %s: lane %q, not one of %v", p.Name, p.Lane, PartLanes)
-	case p.Lane != LaneHand && len(p.Paths) == 0:
-		return fmt.Errorf("part %s: no paths: only a hand part may have none", p.Name)
+	case !p.ByHand && len(p.Paths) == 0:
+		return fmt.Errorf("part %s: no paths: only a part with by_hand may have none", p.Name)
+	case p.ByHand && (p.Data != "" || p.Restore != "" || p.NodeJob):
+		return fmt.Errorf("part %s: by_hand says that a human moves the part, so leave data, restore and node_job out", p.Name)
+	case p.Data != "" && p.Data != DataMinor && p.Data != DataMajor:
+		return fmt.Errorf("part %s: data %q: write %s or %s", p.Name, p.Data, DataMinor, DataMajor)
+	case p.Restore != "" && p.Restore != RestoreProven:
+		return fmt.Errorf("part %s: restore %q: write %s, or leave it out while no restore was proven", p.Name, p.Restore, RestoreProven)
+	case p.Restore != "" && p.Data == "":
+		return fmt.Errorf("part %s: restore says that the part's data comes back, and the part names no data: add data, or leave restore out", p.Name)
+	case p.NodeJob && p.Data != "":
+		return fmt.Errorf("part %s: node_job moves the nodes, which hold no part's data: leave data out", p.Name)
 	}
 	if p.Notes != "" {
 		if u, err := url.Parse(p.Notes); err != nil || u.Scheme != "https" || u.Host == "" {
@@ -824,8 +841,8 @@ func (p ProjectConfig) Validate(name string) error {
 		if slices.ContainsFunc(p.Parts[:i], func(o Part) bool { return o.Name == part.Name }) {
 			bad("part %s: given twice", part.Name)
 		}
-		if part.Needs != "" && !slices.ContainsFunc(p.Parts[:i], func(o Part) bool { return o.Name == part.Needs && o.Lane != LaneHand }) {
-			bad("part %s: needs %q, which is no part of lane alone or human above it", part.Name, part.Needs)
+		if part.Needs != "" && !slices.ContainsFunc(p.Parts[:i], func(o Part) bool { return o.Name == part.Needs && !o.ByHand }) {
+			bad("part %s: needs %q, which is no part above it that the factory moves", part.Name, part.Needs)
 		}
 	}
 	for i, c := range p.Companions {
@@ -1034,16 +1051,12 @@ func (p ProjectConfig) Validate(name string) error {
 	for i, r := range p.Routines {
 		errs = append(errs, r.Validate("project "+name))
 		switch {
-		case r.Files == FilesPullRequest && r.Pass == PassFollow:
-			if !slices.ContainsFunc(p.Parts, func(o Part) bool { return o.Lane != LaneHand }) {
-				bad("routine %q: pass follow moves the project's parts, and none is of lane alone or human", r.Name)
-			}
 		case r.Pass == PassScan:
 			bad("routine %q: pass scan is a pass over every project, which policy.yaml holds", r.Name)
 		case r.Files == FilesPullRequest && !r.Updates():
-			bad("routine %q: pass %s is a pass over every project, which policy.yaml holds: a project's own pull-request routine is pass update or follow", r.Name, r.Pass)
-		case r.Files == FilesPullRequest && p.Agents == AgentsNone:
-			bad("routine %q: pass update, and the project's agents are none: the update's cards run as agent cards, and this project moves every agent card to a human", r.Name)
+			bad("routine %q: pass %s is a pass over every project, which policy.yaml holds: a project's own pull-request routine is pass update", r.Name, r.Pass)
+		case r.Files == FilesPullRequest && p.Agents == AgentsNone && len(p.Parts) == 0:
+			bad("routine %q: pass update, and the project's agents are none: the update's cards run as agent cards, and this project moves every agent card to a human. Only a project with parts runs it without agents", r.Name)
 		case r.Files == FilesAgent && p.Agents == AgentsNone:
 			bad("routine %q: files agent, and the project's agents are none, so its card would never start", r.Name)
 		}

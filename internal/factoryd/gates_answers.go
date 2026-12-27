@@ -37,7 +37,6 @@ func init() {
 	prompts.RegisterAnswer[HoldoutAnswer]("holdouts")
 	prompts.RegisterAnswer[JudgementAnswer]("judgement")
 	prompts.RegisterAnswer[NameAnswer]("plan-name")
-	prompts.RegisterAnswer[LivenessAnswer]("liveness")
 	prompts.RegisterAnswer[ScreenedAnswer]("screened-answer")
 	prompts.RegisterAnswer[ThinAnswer]("thin-issue")
 	prompts.RegisterAnswer[AskedAnswer]("asked-question")
@@ -244,11 +243,6 @@ func (a NameAnswer) Faults(input any) []prompts.Fault {
 		return []prompts.Fault{{Line: "name: " + f}}
 	}
 	return nil
-}
-
-// LivenessAnswer is the small class's answer to a rollout's liveness ask.
-type LivenessAnswer struct {
-	OK bool `json:"ok" desc:"true"`
 }
 
 // criterionID admits a criterion's id and a hold-out's, which shares its charset.

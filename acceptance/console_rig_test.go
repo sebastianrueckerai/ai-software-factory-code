@@ -268,8 +268,6 @@ func cardReads(cfg *console.Config, tasks console.Tasks) {
 	cfg.DropCloseAnswer = func(context.Context, int64) error { return nil }
 	cfg.DismissStall = func(context.Context, string, string, string) error { return nil }
 	cfg.RetryRoll = func(context.Context, kernel.Task) error { return nil }
-	cfg.RetryFollow = func(context.Context, kernel.Task) error { return nil }
-	cfg.FollowFlight = func(context.Context, string) (string, error) { return "", nil }
 	cfg.Replan = func(context.Context, string, string, string, bool) (string, error) { return "", nil }
 	cfg.DeployNow = func(context.Context, string, string, string, string) (string, error) { return "", factoryd.ErrNotHeld }
 	cfg.CheckProject = func(context.Context, string, []byte) ([]string, error) { return nil, nil }

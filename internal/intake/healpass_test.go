@@ -332,3 +332,24 @@ func TestTheHealPassReadsAFailedResyncAgainOnTheNextPass(t *testing.T) {
 		t.Fatalf("signals %q, want %q", got, want)
 	}
 }
+
+// A project without agents hands its queued cards to a human. A part's card
+// stays the factory's: the factory moves the part itself.
+func TestAPartsCardStaysTheFactorysInAProjectWithoutAgents(t *testing.T) {
+	r := newRig(t)
+	filingNoAgents(r)
+	ctx := context.Background()
+	want := map[string]string{kernel.SourcePart: "agent", kernel.SourceWebhook: "human"}
+	for source := range want {
+		n := r.fj.AddIssue(codeRepo, writer, "Move the cache", "words").Number
+		if err := r.pg.CreateTask(ctx, kernel.Task{ID: "t-" + source, Kind: "agent", Status: "queued", Track: "direct", Objective: "Move the cache\n\nwords", Repository: codeRepo, Source: source, IssueNumber: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventsHeal(r)
+	for source, kind := range want {
+		if c, _, err := r.pg.Task(ctx, "t-"+source); err != nil || c.Kind != kind {
+			t.Errorf("the queued card of source %s is now %s (%v), want %s", source, c.Kind, err, kind)
+		}
+	}
+}

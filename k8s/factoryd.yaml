@@ -308,6 +308,39 @@ rules:
   verbs: [get]
   resourceNames: [forgejo-registry]
 ---
+# The ConfigMaps factoryd shares with the cluster's own jobs, which the infra
+# repository ships without data: node-update asks for a node's canary in
+# node-canary-request and reads factoryd's verdict in node-canary-result,
+# and part-guard reads the phase of a part's move in part-move.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: factoryd-parts
+  namespace: factory
+rules:
+- apiGroups: [""]
+  resources: [configmaps]
+  verbs: [get]
+  resourceNames: [node-canary-request]
+- apiGroups: [""]
+  resources: [configmaps]
+  verbs: [get, update]
+  resourceNames: [node-canary-result, part-move]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: factoryd-parts
+  namespace: factory
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: factoryd-parts
+subjects:
+- kind: ServiceAccount
+  name: factoryd
+  namespace: factory
+---
 # factoryd records each roll: the Deployments' images, Flux's apply time
 # (managedFields) and their availability.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -463,9 +496,17 @@ spec:
       (!has(object.metadata.ownerReferences) || object.metadata.ownerReferences == oldObject.metadata.ownerReferences) &&
       has(object.metadata.finalizers) == has(oldObject.metadata.finalizers) &&
       (!has(object.metadata.finalizers) || object.metadata.finalizers == oldObject.metadata.finalizers)
+  # factoryd's word to the cluster's own jobs: the data of these two
+  # ConfigMaps of its namespace; an owner reference would have the garbage
+  # collector delete one
+  - name: partsMap
+    expression: >-
+      variables.kind == 'ConfigMap' && has(request.namespace) && request.namespace == 'factory' && request.operation == 'UPDATE' &&
+      object.metadata.name in ['node-canary-result', 'part-move'] &&
+      !has(object.metadata.ownerReferences) && !has(object.metadata.finalizers)
   validations:
-  - expression: variables.task || variables.projectNamespace || variables.inProject || variables.projectSource || variables.projectGitSecret || variables.releasedCache || variables.factorySuspend || variables.gateBinding
-    message: factoryd may only act in factory-agents-* namespaces, in its projects' namespaces, on its projects' Flux sources, on released cache volumes, on the suspend of flux-system/factory and on the gate binding of a namespace its project dropped
+  - expression: variables.task || variables.projectNamespace || variables.inProject || variables.projectSource || variables.projectGitSecret || variables.releasedCache || variables.factorySuspend || variables.gateBinding || variables.partsMap
+    message: factoryd may only act in factory-agents-* namespaces, in its projects' namespaces, on its projects' Flux sources, on released cache volumes, on the suspend of flux-system/factory, on the gate binding of a namespace its project dropped and on the data of the ConfigMaps node-canary-result and part-move
   - expression: >-
       variables.task ? (variables.kind in ['Namespace', 'RoleBinding', 'ResourceQuota', 'LimitRange', 'ServiceAccount', 'CiliumNetworkPolicy', 'Secret', 'Pod', 'PersistentVolumeClaim'] ||
                         (variables.gate && variables.kind in ['Deployment', 'Service'])) :

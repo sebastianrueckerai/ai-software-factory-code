@@ -135,3 +135,27 @@ func TestQueuedUpdateCardsCountInNoQueue(t *testing.T) {
 		t.Fatalf("the queue counts %d (%v), want the one ordinary card", n, err)
 	}
 }
+
+// The next part of the cluster waits until the move before it was judged:
+// its card stays in review through the judgment. A part's
+// queued cards take no place in the queue, like a unit's.
+func TestAPartsCardHoldsTheNextOneUntilItWasJudged(t *testing.T) {
+	ctx := context.Background()
+	w, b, _ := updateBench(t, 0)
+	for i, id := range []string{"t-1", "t-2"} {
+		w.task(kernel.Task{ID: id, Kind: "agent", Track: "direct", Repository: repo, Status: "queued", Source: kernel.SourcePart, IssueNumber: int64(i + 1)})
+	}
+	if n, err := w.pg.CountQueue(ctx, repo); err != nil || n != 0 {
+		t.Errorf("the queue counts %d (%v), want no card of a part", n, err)
+	}
+	for _, status := range []string{"running", "in-review"} {
+		w.set(`UPDATE tasks SET status = $1 WHERE id = 't-1'`, status)
+		if err := b.Start(ctx, "t-2"); err != nil || len(w.flows.started) != 0 || w.reason("t-2") != "waits on #1" {
+			t.Fatalf("%v: with #1 %s: starts %v, reason %q; want #2 behind it", err, status, w.flows.started, w.reason("t-2"))
+		}
+	}
+	w.set(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = 't-1'`)
+	if err := b.Start(ctx, "t-2"); err != nil || !slices.Equal(w.flows.started, []string{"t-2"}) {
+		t.Fatalf("%v: starts %v, reason %q; want #2 once #1 is done", err, w.flows.started, w.reason("t-2"))
+	}
+}

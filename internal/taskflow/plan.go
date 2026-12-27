@@ -401,12 +401,8 @@ func planWaitEnded(revision int, answered, refused, words bool) string {
 // a direct agent card's coding run, not a roll's, a factory pull request
 // card's or a plan child's, once its screening passed.
 func (t *taskRun) replans() bool {
-	unbound := slices.Contains(plans.UnboundSources, t.source)
-	if t.factoryPRUnbound < versionFactoryPRUnbound {
-		unbound = unbound && t.source != kernel.SourceFollow
-	}
 	return t.cfg.Task.Session == policy.SessionCode && t.cfg.Task.Track == policy.TrackDirect &&
-		t.source != kernel.SourcePlan && !unbound && !t.screening
+		t.source != kernel.SourcePlan && !slices.Contains(plans.UnboundSources, t.source) && !t.screening
 }
 
 // switchToPlan sends a direct card's work to the planner:

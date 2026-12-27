@@ -585,8 +585,8 @@ const (
 	// A run from before runs a planner session.
 	versionPlanRetry workflow.Version = 1
 	// versionFactoryPRUnbound (change id "factory-pr-unbound"): the card of
-	// every pull request factoryd opened, a follow move's too, takes no person's replan in its waits. A run from before takes
-	// one on a follow card.
+	// every pull request factoryd opened takes no person's replan in its waits. A run from before
+	// takes one.
 	versionFactoryPRUnbound workflow.Version = 1
 	// versionGateAsked (change id "gate-asked", read at the gate
 	// supervisor's escalation): the stop's reason holds the diagnosis, and
@@ -1162,6 +1162,8 @@ func (t *taskRun) lifecycle() (string, error) {
 		return t.report(st.Stronger, 0)
 	case t.isReport():
 		return t.report(st.Stronger, 0)
+	case st.Part && st.Status != "closing":
+		return t.part(st)
 	case st.Merged:
 		// a healed run of a roll whose pull request merged waits its
 		// rollout like a run that merged it: the

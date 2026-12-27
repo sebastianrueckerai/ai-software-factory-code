@@ -217,6 +217,11 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 				boot = n.BootID
 			}
 		}
+		if t.Source == kernel.SourceCanary {
+			if err := r.timeline.WriteRow(ctx, t.ID, kernel.EventCanaryRan, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"session": s.id, "node": node}); err != nil {
+				log.Printf("task %s: session %s: record the canary's node: %s", t.ID, s.id, r.scrub(err.Error()))
+			}
+		}
 		if err := r.store.SetLiveSessionPod(ctx, t.ID, s.owner, uid, node, boot, running, deadline); err != nil {
 			log.Printf("task %s: session %s: record the pod's place: %s", t.ID, s.id, r.scrub(err.Error()))
 		}

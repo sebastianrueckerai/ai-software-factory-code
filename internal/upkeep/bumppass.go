@@ -29,12 +29,14 @@ import (
 // updateRun is what one run of the finder did: the moves it filed a card
 // for, the open cards it moved to a newer version, the cards it closed, and
 // the units that stay at their version: the listed moves the update
-// dropped, and the moves the list could not make.
+// dropped, the moves the list could not make, and the moves of parts that
+// sessions put off.
 type updateRun struct {
 	filed, moved []Move
 	closed       []string
 	drops        []BumpDrop
 	kept         []Move
+	putOff       []Move
 }
 
 // openBump is an open update card with what it moves.
@@ -47,7 +49,8 @@ type openBump struct {
 func waits(t kernel.Task) bool { return t.Status == "queued" && t.AdmittedAt == nil }
 
 // updatePass is the finder, run n of update routine rt on project p. It
-// runs the update's list over main's head and keeps one open card for each
+// runs the update's list over main's head, or for a project with parts
+// compares them with the upstream lists (partList), and keeps one open card for each
 // listed move (kernel.SourceBump). A move without a card gets one, which
 // queues with no pull request. A card no session worked on goes to a newer
 // version of its unit (retarget). A queued card whose unit is no longer
@@ -64,7 +67,13 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 	if err != nil {
 		return updateRun{}, fmt.Errorf("main's head: %w", err)
 	}
-	res, err := r.updateList(ctx, p, head)
+	source, res := kernel.SourceBump, UpdateResult{}
+	if len(r.Policy().Projects[p.Name].Parts) > 0 {
+		source = kernel.SourcePart
+		_, res, err = r.partList(ctx, p)
+	} else {
+		res, err = r.updateList(ctx, p, head)
+	}
 	if err != nil {
 		return updateRun{}, err
 	}
@@ -101,6 +110,17 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 			did.drops = append(did.drops, d)
 			continue
 		}
+		if source == kernel.SourcePart {
+			nights, err := r.Routines.PutOffs(ctx, p.Repository, m.Group)
+			if err != nil {
+				return updateRun{}, err
+			}
+			if nights > 0 {
+				late := m
+				late.Why = "put off " + textutil.Plural(nights, "time", "times") + ", since sessions still ran"
+				did.putOff = append(did.putOff, late)
+			}
+		}
 		f, priority := BumpFiled{Routine: rt.Name, Run: n, Move: m}, 0
 		if found(m) {
 			f.Found, priority = in.Found, priorityFound
@@ -108,7 +128,7 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 		o, ok := open[m.Group]
 		switch {
 		case !ok:
-			filed, err := r.fileBump(ctx, p, rt, f, priority)
+			filed, err := r.fileBump(ctx, p, rt, f, source, priority)
 			if err != nil {
 				return updateRun{}, err
 			}
@@ -158,7 +178,7 @@ func (r *Jobs) openBumps(ctx context.Context, repository string) (map[string]ope
 	}
 	out := map[string]openBump{}
 	for _, c := range cards {
-		if c.Source != kernel.SourceBump || c.Status == "merged" {
+		if !kernel.IsUpdate(c.Source) || c.Status == "merged" {
 			continue
 		}
 		f, err := r.bumpFiled(ctx, c.ID)
@@ -177,10 +197,10 @@ func bumpTaskID(project, routine string, n int, unit string) string {
 	return "t-" + hex.EncodeToString(sum[:6])
 }
 
-// fileBump files the update card of f with priority, an ordinary card with
-// no pull request: its run makes the move at its start (BumpMove). It files
+// fileBump files the update card of f, of source, with priority, with
+// no pull request: its run makes the move at its start (BumpMove, PartOpen). It files
 // nothing, false, when this run filed the card already.
-func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine, f BumpFiled, priority int) (bool, error) {
+func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine, f BumpFiled, source string, priority int) (bool, error) {
 	id := bumpTaskID(p.Name, rt.Name, f.Run, f.Move.Group)
 	if _, ok, err := r.Store.Task(ctx, id); err != nil || ok {
 		return false, err
@@ -188,9 +208,9 @@ func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine
 	if err := r.recordBumpFiled(ctx, p.Repository, id, f); err != nil {
 		return false, err
 	}
-	b, objective := r.bumpFace(p.Repository, rt, f, "")
+	b, objective := r.bumpFace(p.Repository, rt, f, source, "")
 	_, _, err := factoryd.FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, p, b, []string{"routine"},
-		kernel.Task{ID: id, RiskClass: "standard", BudgetEUR: r.Policy().Document.Budget.ClampBudget(0), Objective: objective, Source: kernel.SourceBump, Priority: priority})
+		kernel.Task{ID: id, RiskClass: "standard", BudgetEUR: r.Policy().Document.Budget.ClampBudget(0), Objective: objective, Source: source, Priority: priority})
 	return err == nil, err
 }
 
@@ -209,7 +229,7 @@ func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine
 	report := ""
 	switch {
 	case waits(o.Task):
-	case o.Status == "in-review" && o.PRNumber != 0 && o.Usage.Attempts == 0:
+	case o.Source == kernel.SourceBump && o.Status == "in-review" && o.PRNumber != 0 && o.Usage.Attempts == 0:
 		l, err := r.updateLookup(ctx, p, head, f.Move.Group)
 		if err != nil || len(l.moves) == 0 {
 			return false, err
@@ -229,7 +249,7 @@ func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine
 	default:
 		return false, nil
 	}
-	b, objective := r.bumpFace(p.Repository, rt, f, report)
+	b, objective := r.bumpFace(p.Repository, rt, f, o.Source, report)
 	ok, err = r.Routines.RetargetBump(ctx, o.ID, objective, priority, []string{"queued", "in-review"})
 	if err != nil || !ok {
 		return false, err
@@ -266,13 +286,18 @@ func (u updateRun) note() string {
 		stay = append(stay, moveText(m)+" ("+m.Why+")")
 	}
 	add("not tried: ", stay)
+	var late []string
+	for _, m := range u.putOff {
+		late = append(late, moveText(m)+" ("+m.Why+")")
+	}
+	add("not started yet: ", late)
 	return strings.Join(parts, "; ")
 }
 
 // weekly is the report of the units that stay at their version, "" when
 // there are none, under title, the routine's.
 func (u updateRun) weekly(title string) string {
-	if len(u.drops)+len(u.kept) == 0 {
+	if len(u.drops)+len(u.kept)+len(u.putOff) == 0 {
 		return ""
 	}
 	var b strings.Builder
@@ -286,6 +311,12 @@ func (u updateRun) weekly(title string) string {
 	if len(u.kept) > 0 {
 		b.WriteString("\nThe update could not make these moves. It tries them again each run:\n")
 		for _, m := range u.kept {
+			fmt.Fprintf(&b, "- %s: %s\n", moveText(m), m.Why)
+		}
+	}
+	if len(u.putOff) > 0 {
+		b.WriteString("\nThe update did not start these moves yet. It tries them again each run:\n")
+		for _, m := range u.putOff {
 			fmt.Fprintf(&b, "- %s: %s\n", moveText(m), m.Why)
 		}
 	}

@@ -20,7 +20,7 @@ import (
 )
 
 // RolloutChecks judge the factory after a rollout of its own or of a
-// follow move: the platform alerts that fired since, and the dependency
+// part's move: the platform alerts that fired since, and the dependency
 // probes, whose one pass answers each failing probe with its error.
 type RolloutChecks struct {
 	Alerts AlertRowReader
@@ -169,7 +169,7 @@ func (r *roll) KeepRoll(ctx context.Context, taskID string, pr int64) (string, e
 	case state.State != "open":
 		return "", nil
 	}
-	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, pr, "A human kept the roll, so this revert closes without a merge."); err != nil {
+	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, pr, "A human kept the change, so this revert closes without a merge."); err != nil {
 		return "", err
 	}
 	return "", r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, pr)

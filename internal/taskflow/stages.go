@@ -1070,7 +1070,7 @@ func (t *taskRun) bumpMove() (commit, final, why string) {
 		return "", "failed", "set running: " + activityio.ErrMessage(err)
 	}
 	var moved BumpMoved
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, FollowOptions(bumpMoveBound, 2*time.Minute)), ActivityBumpMove, t.taskID).Get(t.ctx, &moved); err != nil {
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, waitOptions(bumpMoveBound, 2*time.Minute)), ActivityBumpMove, t.taskID).Get(t.ctx, &moved); err != nil {
 		return "", "failed", "the update could not make the move: " + FailureWords(err)
 	}
 	if final, why, ok := t.decided(); ok {

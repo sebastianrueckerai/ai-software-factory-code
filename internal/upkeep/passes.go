@@ -5,14 +5,6 @@ import (
 	"time"
 )
 
-func (r *Jobs) followRoutine(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
-	outcome, note, err := r.followPass(ctx, rr.p, rr.rt, rr.run.Run)
-	if err != nil {
-		return RoutineRunResult{}, err
-	}
-	return rr.end(outcome, note, "")
-}
-
 // updateRoutine runs the finder and ends the run. Monday's scheduled run
 // reports the units that stay at their version.
 func (r *Jobs) updateRoutine(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {

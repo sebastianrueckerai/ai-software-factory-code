@@ -77,7 +77,7 @@ func TestSyncWithMainUpdatesAnOrdinaryCardAsTheBot(t *testing.T) {
 // A head on a fork factoryd does not write is no update call: the card
 // ends with an error that names the fork.
 func TestSyncWithMainRefusesAHeadOnAForeignFork(t *testing.T) {
-	_, calls, err := syncRig(t, kernel.SourceFollow, "someone")
+	_, calls, err := syncRig(t, kernel.SourceTemplateUpdate, "someone")
 	if updateCall(calls) != "" || err == nil || !strings.Contains(err.Error(), "someone/repo") || !activityio.IsTerminal(err) {
 		t.Fatalf("update call %q, err %v; want no call and a terminal error naming someone/repo", updateCall(calls), err)
 	}

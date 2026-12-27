@@ -3,7 +3,6 @@ package factoryd
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"strings"
 
@@ -11,7 +10,6 @@ import (
 	"go.temporal.io/api/serviceerror"
 	workflowservice "go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/converter"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -150,51 +148,6 @@ func (w TemporalWorkflows) StartRoutineRun(ctx context.Context, in activityio.Ro
 		return nil
 	}
 	return err
-}
-
-// StartFollowMove starts the move of in's part. Its memo holds the input,
-// which RunningFollowMove reads back.
-func (w TemporalWorkflows) StartFollowMove(ctx context.Context, in FollowMoveInput) error {
-	_, err := w.Client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
-		ID:                                       FollowMoveID(in.Project, in.Part),
-		TaskQueue:                                TaskQueue,
-		Memo:                                     map[string]any{followMemoMove: in},
-		WorkflowExecutionErrorWhenAlreadyStarted: true,
-	}, "FollowMove", in)
-	var started *serviceerror.WorkflowExecutionAlreadyStarted
-	if errors.As(err, &started) {
-		return fmt.Errorf("a move of part %s of project %s runs already", in.Part, in.Project)
-	}
-	return err
-}
-
-// RunningFollowMove is the move of project's part that runs and has not
-// reached its end: a move past its judgment marks its memo, so the run it
-// starts next is not held by the workflow that is just ending.
-func (w TemporalWorkflows) RunningFollowMove(ctx context.Context, project, part string) (FollowMoveInput, bool, error) {
-	d, err := w.Client.DescribeWorkflowExecution(ctx, FollowMoveID(project, part), "")
-	var missing *serviceerror.NotFound
-	if errors.As(err, &missing) {
-		return FollowMoveInput{}, false, nil
-	}
-	if err != nil {
-		return FollowMoveInput{}, false, err
-	}
-	info := d.GetWorkflowExecutionInfo()
-	if info.GetStatus() != enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING {
-		return FollowMoveInput{}, false, nil
-	}
-	fields := info.GetMemo().GetFields()
-	if _, ended := fields[FollowMemoEnded]; ended {
-		return FollowMoveInput{}, false, nil
-	}
-	var in FollowMoveInput
-	if p, ok := fields[followMemoMove]; ok {
-		if err := converter.GetDefaultDataConverter().FromPayload(p, &in); err != nil {
-			return FollowMoveInput{}, false, err
-		}
-	}
-	return in, true, nil
 }
 
 // Terminate ends the task's running workflow with reason. A workflow that is

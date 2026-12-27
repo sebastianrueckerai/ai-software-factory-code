@@ -89,7 +89,7 @@ func runFollow(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	for _, r := range res {
-		fmt.Fprintf(stdout, "%s (%s): %d behind of %s\n", r.Part.Name, r.Part.Lane, r.Behind(), count(len(r.Markers), "reference"))
+		fmt.Fprintf(stdout, "%s: %d behind of %s\n", r.Part.Name, r.Behind(), count(len(r.Markers), "reference"))
 		for _, m := range r.Moves {
 			fmt.Fprintf(stdout, "  %s: %s -> %s\n", m.Key, m.Before, m.After)
 		}

@@ -881,7 +881,7 @@ func (in *Intake) labelled(ctx context.Context, t kernel.Task) error {
 // it, and its issue's title is the ask. moved reports whether it did.
 func (in *Intake) humanLaneWithoutAgents(ctx context.Context, t kernel.Task) (moved bool, err error) {
 	p, ok, err := in.Store.ProjectByRepository(ctx, t.Repository)
-	if err != nil || !ok || p.Agents != policy.AgentsNone {
+	if err != nil || !ok || p.Agents != policy.AgentsNone || t.Source == kernel.SourcePart {
 		return false, err
 	}
 	poster := cmp.Or(t.Author, in.BotUser)

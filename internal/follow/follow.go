@@ -58,6 +58,22 @@ type Move struct {
 	Key, Before, After, Version string
 }
 
+// ChangesData reports whether m can change data that a version step of
+// level, policy.DataMinor or DataMajor, or a larger one may change. A value
+// whose numbers up to that step cannot be read may.
+func (m Move) ChangesData(level string) bool {
+	n := map[string]int{policy.DataMajor: 1, policy.DataMinor: 2}[level]
+	if n == 0 {
+		return false
+	}
+	if strings.HasPrefix(m.Key, "image-of ") { // its tag is a hash
+		return true
+	}
+	was, ok := versionOf(m.Before)
+	now, ok2 := versionOf(m.After)
+	return !ok || !ok2 || len(was) < n || len(now) < n || !slices.Equal(was[:n], now[:n])
+}
+
 // Marker is one marker with the value below it. ID is stable across trees
 // of the same layout. Have is the value as the tree holds it and Want as
 // the list says it: the line, or for a copy the file's sha256.
@@ -116,9 +132,6 @@ func Run(files map[string][]byte, parts []policy.Part, store Store) ([]Result, e
 	results := make([]Result, len(parts))
 	for i, p := range parts {
 		results[i] = Result{Part: p, Changes: map[string][]byte{}}
-		if p.Lane != policy.LaneAlone && p.Lane != policy.LaneHuman && p.Lane != policy.LaneHand {
-			errs = append(errs, fmt.Errorf("part %s: lane %q: use alone, human or hand", p.Name, p.Lane))
-		}
 	}
 	l := lists{images: images, files: pinned}
 	copies := map[string]bool{}
@@ -157,8 +170,8 @@ func Run(files map[string][]byte, parts []policy.Part, store Store) ([]Result, e
 			for _, p := range parts {
 				if contains(p, file) {
 					in = append(in, p.Name)
-					if p.Lane == policy.LaneHand {
-						errs = append(errs, fmt.Errorf("%s: # pin %s lies in the hand part %s, which carries no marker: move the marker's file out of its paths, or give the file to a part of lane alone or human", at, key, p.Name))
+					if p.ByHand {
+						errs = append(errs, fmt.Errorf("%s: # pin %s lies in the part %s, which a human moves by hand and which carries no marker: move the marker's file out of its paths, or give the file to a part without by_hand", at, key, p.Name))
 						in = nil
 						break
 					}
@@ -205,7 +218,7 @@ func Run(files map[string][]byte, parts []policy.Part, store Store) ([]Result, e
 		}
 	}
 	for _, file := range slices.Sorted(mapKeys(files)) {
-		if file == ImagesList || file == FilesList || copies[file] || inHand(parts, file) || strings.HasPrefix(file, "factory/projects/") {
+		if file == ImagesList || file == FilesList || copies[file] || byHand(parts, file) || strings.HasPrefix(file, "factory/projects/") {
 			continue
 		}
 		lines, ok := textLines(files[file])
@@ -214,7 +227,7 @@ func Run(files map[string][]byte, parts []policy.Part, store Store) ([]Result, e
 		}
 		for i, text := range lines {
 			if digestRe.MatchString(text) && !marked[file][i] && !isPinComment(text) && !ownDigest(text) {
-				errs = append(errs, fmt.Errorf("%s:%d: a sha256 digest with no marker above it, in no part of lane hand: add # pin <key> on the line above (the key names a line of %s), or put the file in a part of lane hand", file, i+1, ImagesList))
+				errs = append(errs, fmt.Errorf("%s:%d: a sha256 digest with no marker above it, in no part with by_hand: add # pin <key> on the line above (the key names a line of %s), or put the file in a part with by_hand", file, i+1, ImagesList))
 			}
 		}
 	}
@@ -264,8 +277,8 @@ func contains(p policy.Part, file string) bool {
 	})
 }
 
-func inHand(parts []policy.Part, file string) bool {
-	return slices.ContainsFunc(parts, func(p policy.Part) bool { return p.Lane == policy.LaneHand && contains(p, file) })
+func byHand(parts []policy.Part, file string) bool {
+	return slices.ContainsFunc(parts, func(p policy.Part) bool { return p.ByHand && contains(p, file) })
 }
 
 func mapKeys[V any](m map[string]V) func(func(string) bool) {

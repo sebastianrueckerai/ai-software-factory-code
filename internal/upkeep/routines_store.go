@@ -83,6 +83,9 @@ type RoutineStore interface {
 	// for each unit and version, oldest first.
 	BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error)
 	// DropBump records d, whose card run run of routine filed, over an
+	// PutOffs counts the nights that put the move of repository's part off,
+	// since sessions still ran, from its last move that passed on.
+	PutOffs(ctx context.Context, repository, part string) (int, error)
 	// earlier drop of its unit and version.
 	DropBump(ctx context.Context, project, routine string, run int, d BumpDrop) error
 	// RetargetBump writes objective on update card taskID and raises its
@@ -395,6 +398,15 @@ func (s *Store) BumpDrops(ctx context.Context, project, routine string) ([]BumpD
 	return out, rows.Err()
 }
 
+func (s *Store) PutOffs(ctx context.Context, repository, part string) (int, error) {
+	var n int
+	err := s.DB().QueryRowContext(ctx, `SELECT count(*) FROM events WHERE repository = $1 AND kind = $2 AND detail->'close'->>'PutOff' = $3
+		AND at > COALESCE((SELECT max(t.finished_at) FROM tasks t JOIN events f ON f.task_id = t.id AND f.kind = $4 AND f.detail->'filed'->'Move'->>'group' = $3
+			WHERE t.repository = $1 AND t.source = $5 AND t.status = 'done'), '-infinity')`,
+		repository, kernel.EventBumpClosed, part, kernel.EventBumpFiled, kernel.SourcePart).Scan(&n)
+	return n, err
+}
+
 func (s *Store) DropBump(ctx context.Context, project, routine string, run int, d BumpDrop) error {
 	checks, err := json.Marshal(d.Checks)
 	if err != nil {
@@ -410,9 +422,9 @@ func (s *Store) DropBump(ctx context.Context, project, routine string, run int, 
 
 func (s *Store) RetargetBump(ctx context.Context, taskID, objective string, priority int, from []string) (bool, error) {
 	res, err := s.DB().ExecContext(ctx, `UPDATE tasks SET objective = $2, priority = GREATEST(priority, $3)
-		WHERE id = $1 AND source = $4 AND attempts = 0 AND status = ANY($5) AND (status <> 'queued' OR admitted_at IS NULL)
+		WHERE id = $1 AND source IN ($4, $7) AND attempts = 0 AND status = ANY($5) AND (status <> 'queued' OR admitted_at IS NULL)
 			AND NOT EXISTS (SELECT 1 FROM events e WHERE e.task_id = $1 AND e.kind = $6)`,
-		taskID, objective, priority, kernel.SourceBump, from, kernel.EventBumpRed)
+		taskID, objective, priority, kernel.SourceBump, from, kernel.EventBumpRed, kernel.SourcePart)
 	if err != nil {
 		return false, err
 	}

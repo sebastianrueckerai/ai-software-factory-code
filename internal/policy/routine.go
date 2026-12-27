@@ -53,11 +53,11 @@ type Routine struct {
 	// text. A pull-request routine and a pass's report read none.
 	Brief string `yaml:"brief,omitempty" json:"brief,omitempty"`
 	// Pass names the pass a pull-request routine runs: template,
-	// policy.yaml's over every project, or update, the project's own list
-	// and apply commands of factory/update.yaml in a pod with no model, a
-	// card for each unit's move, or follow, a program's move of one part of the
-	// project's parts to the upstream lists, whose pull request no agent
-	// answers; or the work a report routine reports: long-waits, its list,
+	// policy.yaml's over every project, or update, a card for each move:
+	// of a unit of the project's own list and apply commands of
+	// factory/update.yaml, which run in a pod with no model, or, in a
+	// project with parts, of each part that is behind the upstream lists;
+	// or the work a report routine reports: long-waits, its list,
 	// agentdoc, the regeneration of the agent context map and the card
 	// flow from the code and the live configuration, committed into the
 	// document repository when they lag, or scan, policy.yaml's daily
@@ -114,7 +114,6 @@ const (
 	PassTemplate   = "template"
 	PassLongWaits  = "long-waits"
 	PassUpdate     = "update"
-	PassFollow     = "follow"
 	PassAgentdoc   = "agentdoc"
 	PassScan       = "scan"
 	PassCodeReview = "code-review"
@@ -139,7 +138,7 @@ const (
 var (
 	RoutineFiles    = []string{FilesHuman, FilesAgent, FilesPullRequest, FilesReport}
 	RoutineEvents   = []string{OnConfigurationVersion, OnPushMain}
-	RoutinePasses   = []string{PassTemplate, PassLongWaits, PassUpdate, PassFollow, PassAgentdoc, PassScan, PassCodeReview}
+	RoutinePasses   = []string{PassTemplate, PassLongWaits, PassUpdate, PassAgentdoc, PassScan, PassCodeReview}
 	RoutineStages   = []string{StageNumbers, StageFindings, StageComparison}
 	RoutineCleanup  = []string{CleanupAsk, CleanupStart}
 	WhileOpenValues = []string{WhileOpenHold, WhileOpenFold, WhileOpenFile}
@@ -183,8 +182,8 @@ func (r Routine) Validate(where string) error {
 			return fmt.Errorf("%s: pass is a pull-request or report routine's, this one files %s", at, r.Files)
 		}
 	case FilesPullRequest:
-		if r.Pass != PassTemplate && !r.Updates() && r.Pass != PassFollow {
-			return fmt.Errorf("%s: a pull-request routine names its pass, template, update or follow", at)
+		if r.Pass != PassTemplate && !r.Updates() {
+			return fmt.Errorf("%s: a pull-request routine names its pass, template or update", at)
 		}
 	default:
 		return fmt.Errorf("%s: files is %q, not one of %v", at, r.Files, RoutineFiles)
@@ -251,8 +250,6 @@ func (r Routine) Validate(where string) error {
 		return fmt.Errorf("%s: while_open is a card's rule, and the agentdoc pass files no card: it commits the regeneration", at)
 	case r.Missed != "" && !r.HasCron():
 		return fmt.Errorf("%s: missed is a cron trigger's rule, and this routine has none: leave missed out", at)
-	case r.WhileOpen != "" && r.Pass == PassFollow:
-		return fmt.Errorf("%s: while_open is a card's rule, and the follow pass files no card: a move still running holds the run", at)
 	case r.Files == FilesReport && r.Tell == TellQuiet:
 		return fmt.Errorf("%s: a report routine with tell quiet tells nobody: its report is the poke, so tell inbox", at)
 	}

@@ -569,7 +569,7 @@ func (r *ladder) Climb(ctx context.Context, t kernel.Task, c cases.Case, f cases
 	if again && unjudged != nil {
 		return cases.TripOutcome{CaseID: c.ID, Comment: live.CommentID, Rung: 3}, nil
 	}
-	if !again && t.Source == kernel.SourceBump && !r.humanMerges(t, live) {
+	if !again && (t.Source == kernel.SourceBump && !r.humanMerges(t, live) || t.Source == kernel.SourcePart && live.Kind == casekinds.CaseMonitorFlag) {
 		return r.closeUpdate(ctx, t, live, f, unjudged != nil && unjudged.Mark != "")
 	}
 	switch {
@@ -2517,11 +2517,13 @@ func (r *ladder) closeUpdate(ctx context.Context, t kernel.Task, c cases.Case, f
 }
 
 // UpdateClose is how the factory closed an update card: Again leaves the
-// card's move to the update's next run, and Why is the cause the reports
-// name, "" for none.
+// card's move to the update's next run, Why is the cause the reports
+// name, "" for none, and PutOff the part whose move did not start, since
+// sessions still ran.
 type UpdateClose struct {
-	Again bool   `json:",omitempty"`
-	Why   string `json:",omitempty"`
+	Again  bool   `json:",omitempty"`
+	Why    string `json:",omitempty"`
+	PutOff string `json:",omitempty"`
 }
 
 // CloseUpdateCard closes update card t as the factory with comment, and
@@ -2540,7 +2542,7 @@ var OpenStatuses = []string{"queued", "running", "in-review", "waiting-human", "
 
 // RoutineSource tells a card a routine's run filed, of either source.
 func RoutineSource(source string) bool {
-	return source == kernel.SourceRoutine || source == kernel.SourceBump
+	return source == kernel.SourceRoutine || kernel.IsUpdate(source)
 }
 
 // SuggestFund is the fund a chat stop suggests, in whole euros and at least 1:

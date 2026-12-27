@@ -76,6 +76,9 @@ type Placer struct {
 	// Nil reads none.
 	Cards func(ctx context.Context) ([]kernel.Task, error)
 	Jobs  func() []RoomWait
+	// Pauses reads the pause of a part's move, under which a session pod
+	// gets no room; nil reads none (tests).
+	Pauses Pauses
 
 	mu       sync.Mutex
 	promised map[string]*promise // by pod, namespace/name
@@ -135,7 +138,10 @@ type nodeRoom struct {
 	reserve int64 // the caches' reserve of storage on every node
 	// running holds the namespaces of the session pods on a node and of
 	// the promises
-	running   map[string]bool
+	running map[string]bool
+	// busy are the namespaces of running and of the session pods on no
+	// node yet
+	busy      []string
 	need      func(track string) kube.PodNeed
 	namespace func(taskID string) string
 }
@@ -219,6 +225,8 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 			room.running[ns] = true
 		}
 	}
+	maps.Copy(withPod, room.running)
+	room.busy = slices.Sorted(maps.Keys(withPod))
 	for node, f := range r.refused {
 		i := slices.Index(room.names, node)
 		switch {
@@ -288,7 +296,8 @@ func (r *Placer) FreeLine(ctx context.Context) string {
 // in review as a CI job is, both. Each that fits a node now keeps the room, as
 // does each that fits none now unless no node could ever hold it or this
 // pod goes to a node where it takes none of the room it waits for (pick);
-// why counts those that keep it, and the pod waits in a queue.
+// why counts those that keep it, and the pod waits in a queue. A session's
+// pod gets no room while the pause of a part's move holds its card.
 func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since time.Time, ahead ...kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
 	ns, name, _ := strings.Cut(pod, "/")
 	var cards []kernel.Task
@@ -302,6 +311,9 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 	defer r.mu.Unlock()
 	old := r.promised[pod]
 	if strings.HasPrefix(name, gateway.SessionPod) {
+		if why, err := r.pausedIn(ctx, ns); err != nil || why != "" {
+			return "", nil, why, true, err
+		}
 		old = cmp.Or(old, r.promised[admittedPod(ns)])
 		delete(r.promised, admittedPod(ns))
 	}

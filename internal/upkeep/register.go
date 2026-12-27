@@ -13,13 +13,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/imagegen"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 )
 
 // Jobs runs the factory's scheduled jobs on top of the engine: a routine's
-// run with its passes, the moves of the update cards, the follow's moves and
+// run with its passes, the moves of the update cards, of units and of parts, the canary and
 // the copy of what a pull request adds to the build inputs.
 type Jobs struct {
 	Store factoryd.Store
@@ -37,8 +36,6 @@ type Jobs struct {
 	// GitBaseURL is the in-cluster git base the pods clone from
 	// (RunnerConfig.GitBaseURL).
 	GitBaseURL string
-	// Supervisor makes the follow's liveness call.
-	Supervisor *factoryd.SupervisorModel
 	// TaskImage is the image a card of a repository runs its sandbox on
 	// (Runner.TaskImage): the update and the scan run their pods on it.
 	TaskImage func(ctx context.Context, t kernel.Task) (string, *imagegen.Manifest, error)
@@ -48,8 +45,9 @@ type Jobs struct {
 	// Health holds the file changes the code-review pass stores; nil
 	// refuses the pass.
 	Health *codehealth.Store
-	// Follow wires the follow routine's moves; nil runs none.
-	Follow *FollowDeps
+	// Parts wires the moves of the parts of the cluster and the canary; nil
+	// moves none.
+	Parts *PartDeps
 	// Config reads the configuration tree at a commit: the agentdoc pass
 	// hands its pod the tree in force.
 	Config forge.ConfigSource
@@ -64,16 +62,9 @@ type Jobs struct {
 	// scan's and the schedule's, go one at a time (updatePass): two would
 	// file one move twice (one factoryd replica)
 	updateLocks sync.Map
-	// followLocks holds a *sync.Mutex by project, so one follow run or Try
-	// again at a time decides which move starts (one factoryd replica)
-	followLocks sync.Map
 	// copiedHeads are the "repository@head" the upstream pass handled
 	// (CopyUpstreamHeads); only that pass reads and writes it.
 	copiedHeads map[string]bool
-}
-
-func init() {
-	prompts.RegisterStep("follow-liveness", []string{"upkeep.(*Jobs).FollowModelAnswers"}, FollowModelSystem)
 }
 
 // Register registers the part's workflows and activities on w by the names
@@ -84,22 +75,19 @@ func Register(w interface {
 	RegisterActivityWithOptions(a any, options activity.RegisterOptions)
 }, j *Jobs) {
 	w.RegisterWorkflowWithOptions(RoutineRunWorkflow, workflow.RegisterOptions{Name: "RoutineRunWorkflow"})
-	w.RegisterWorkflowWithOptions(FollowMoveWorkflow, workflow.RegisterOptions{Name: "FollowMove"})
 	for name, fn := range map[string]any{
-		ActivityRoutineRun:        j.RoutineRun,
-		ActivityRoutineRunFailed:  j.RoutineRunFailed,
-		taskflow.ActivityBumpMove: j.BumpMove,
-		taskflow.ActivityBumpRed:  j.BumpRed,
-		taskflow.ActivityBumpDrop: j.BumpDrop,
-		ActivityFollowChecks:      j.FollowChecks,
-		ActivityFollowLand:        j.FollowLand,
-		ActivityFollowJudge:       j.FollowJudge,
-		ActivityFollowEnd:         j.FollowEnd,
-		ActivityFollowAsk:         j.FollowAsk,
-		ActivityFollowPR:          j.FollowPR,
-		ActivityFollowClose:       j.FollowClose,
-		ActivityFollowReturn:      j.FollowReturn,
-		ActivityFollowFail:        j.FollowFail,
+		ActivityRoutineRun:          j.RoutineRun,
+		ActivityRoutineRunFailed:    j.RoutineRunFailed,
+		taskflow.ActivityBumpMove:   j.BumpMove,
+		taskflow.ActivityBumpRed:    j.BumpRed,
+		taskflow.ActivityBumpDrop:   j.BumpDrop,
+		taskflow.ActivityPartOpen:   j.PartOpen,
+		taskflow.ActivityPartPause:  j.PartPause,
+		taskflow.ActivityPartBackup: j.PartBackup,
+		taskflow.ActivityPartLand:   j.PartLand,
+		taskflow.ActivityPartNodes:  j.PartNodes,
+		taskflow.ActivityPartJudge:  j.PartJudge,
+		taskflow.ActivityPartReturn: j.PartReturn,
 	} {
 		w.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
 	}

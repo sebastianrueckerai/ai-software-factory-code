@@ -2308,12 +2308,12 @@ func (s *storeBase) HeldOn(ctx context.Context, release string) ([]kernel.Task, 
 // SetResumeWait is the store's: a parked card, or one already waiting to
 // resume, or a running one a hold stops, one back from a wait on a case,
 // or one whose next session pod waits for a node (reason a NodeWaitReason
-// line), goes queued with its reason, its first wait's time kept. A queued
+// line) or for a part's move (a PartWaitReason line), goes queued with its reason, its first wait's time kept. A queued
 // card that never resumed (admitted, its workflow not yet running) takes
 // none.
 func (s *storeBase) SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error) {
 	return s.changeStatus(ctx, `status = 'queued', resumed_at = COALESCE(resumed_at, $3::timestamptz), queue_reason = $2, queue_since = COALESCE(resumed_at, $3::timestamptz)`,
-		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR resumed_at IS NOT NULL OR starts_with($2, $4)))`, id, reason, now, sessionfacts.NodeWaitReason)
+		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR resumed_at IS NOT NULL OR starts_with($2, $4) OR starts_with($2, $5)))`, id, reason, now, sessionfacts.NodeWaitReason, sessionfacts.PartWaitReason)
 }
 
 // ResumeWaiters lists repository's bound cards waiting queued to resume,
@@ -3016,8 +3016,8 @@ func (s *storeBase) CountQueue(ctx context.Context, repository string) (int, err
 	var n int
 	err := s.db.QueryRowContext(ctx, `
 		SELECT count(*) FROM tasks
-		WHERE repository = $1 AND `+boundCards+` AND source <> $2
-			AND status = 'queued' AND admitted_at IS NULL`, repository, kernel.SourceBump).Scan(&n) // #nosec G202 -- boundCards is built from constants
+		WHERE repository = $1 AND `+boundCards+` AND source NOT IN ($2, $3)
+			AND status = 'queued' AND admitted_at IS NULL`, repository, kernel.SourceBump, kernel.SourcePart).Scan(&n) // #nosec G202 -- boundCards is built from constants
 	return n, err
 }
 
@@ -5890,11 +5890,12 @@ type PlanAnswer struct {
 }
 
 // slotFreeSources are the sources whose cards take no work slot: the unbound
-// ones, and the repair card of a red main, which a pause of the merge
-// queue must not hold behind cards waiting in the merge gate. It keeps what
+// ones, a part's move, which starts no session, a canary, whose move waits
+// for it, and the repair card of a red main, which a pause of the merge
+// queue must not hold behind cards waiting in the merge gate. They keep what
 // Unbound takes away: its card_created event, its line bound, the work
 // bound, replan and the heal pass's pull.
-var slotFreeSources = append(slices.Clone(plans.UnboundSources), kernel.SourceMainFix)
+var slotFreeSources = append(slices.Clone(plans.UnboundSources), kernel.SourceMainFix, kernel.SourcePart, kernel.SourceCanary)
 
 // boundCards is the SQL condition of the cards the work bound covers.
 var boundCards = "kind = 'agent' AND source NOT IN ('" + strings.Join(plans.UnboundSources, "', '") + "')"

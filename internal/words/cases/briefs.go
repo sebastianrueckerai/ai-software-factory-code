@@ -91,16 +91,6 @@ var SourceBriefs = map[string]func(BriefFacts) brief.Text{
 			Summary: "A pull request that writes the changed schemas into their copies. " +
 				"The policy check runs on it, and its merge makes the copies match the build."}
 	},
-	kernel.SourceFollowFailed: func(f BriefFacts) brief.Text {
-		return brief.Text{Title: FollowMarker + "part " + f.Name + " failed. Try it again?",
-			Why: "The part " + f.Name + " stays behind the upstream lists, and its moves wait for this card."}
-	},
-	kernel.SourceFollow: func(f BriefFacts) brief.Text {
-		return brief.Text{Title: "Merge the follow routine's move of part " + f.Name + "?",
-			Why: "The part " + f.Name + " runs behind the upstream lists, and its lane is one a human merges.",
-			Summary: "A pull request that moves the part's references to the versions of the lists. " +
-				"The project's checks ran on it, and a human merges it or closes it."}
-	},
 	kernel.SourceTemplateUpdate: func(f BriefFacts) brief.Text {
 		return brief.Text{Title: "Update the project from its template " + f.Name,
 			Why: "The template " + f.Name + " changed since the project took it, and the project lacks the changes.",
@@ -191,6 +181,17 @@ var SourceBriefs = map[string]func(BriefFacts) brief.Text{
 			Summary: "The factory moves one unit of pinned versions, and the checks judge the move. " +
 				"An agent works on this card only when the checks stay red."}
 	},
+	kernel.SourcePart: func(f BriefFacts) brief.Text {
+		return brief.Text{Title: f.Name,
+			Why: cmp.Or(f.Why, "The routine "+f.Of+" files this card on its schedule."),
+			Summary: "The factory moves one part of the cluster to newer versions and tests the cluster. " +
+				"When a test fails, the factory puts the old versions back."}
+	},
+	kernel.SourceCanary: func(BriefFacts) brief.Text {
+		return brief.Text{Title: "Test the cluster with one small change",
+			Why:     "The factory changed a part of its cluster, and this card proves that agents still work on it.",
+			Summary: "An agent adds one line to a file. The factory then keeps its change to the cluster, or takes it back when this card does not merge in time."}
+	},
 }
 
 // checksOf names the checks names lists, "check X" or "checks X, Y".
@@ -200,10 +201,6 @@ func checksOf(names string) string {
 	}
 	return "check " + names
 }
-
-// FollowMarker starts the ask of a failure card, which a standing question
-// finds.
-const FollowMarker = "The follow move of "
 
 // planRevert is the brief of a plan's revert, its pull request's card or
 // the agent card of one whose plain git revert conflicts.

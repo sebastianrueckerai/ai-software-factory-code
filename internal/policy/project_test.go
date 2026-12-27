@@ -125,6 +125,37 @@ func TestACustomerCompanionOfAnotherOwnerIsRefused(t *testing.T) {
 	}
 }
 
+func TestProjectPartsValidate(t *testing.T) {
+	infra := func(parts ...policy.Part) policy.ProjectConfig {
+		return policy.ProjectConfig{Repository: "sf/x", MergeRule: policy.MergeHuman, Objects: policy.ObjectsSeed, Agents: policy.AgentsNone, Tokens: &policy.SeedTokens{Read: policy.SecretConfig}, Parts: parts,
+			Routines: []policy.Routine{{Name: "update", Title: "Update", Files: policy.FilesPullRequest, Pass: policy.PassUpdate, Schedule: []policy.Trigger{{Cron: "30 4 * * *"}}}}}
+	}
+	cache, paths := policy.Part{Name: "cache", Paths: []string{"k8s/cache"}}, []string{"k8s/db"}
+	if err := infra(cache, policy.Part{Name: "db", Paths: paths, Needs: "cache", Data: policy.DataMajor, Restore: policy.RestoreProven},
+		policy.Part{Name: "talos", Paths: []string{"k8s/talos"}, NodeJob: true}, policy.Part{Name: "runner", ByHand: true}).Validate("x"); err != nil {
+		t.Fatalf("a project without agents that updates its parts: %v", err)
+	}
+	for name, tc := range map[string]struct {
+		parts []policy.Part
+		want  string
+	}{
+		"no parts and no agents":          {nil, "Only a project with parts runs it without agents"},
+		"no paths":                        {[]policy.Part{{Name: "db"}}, "part db: no paths: only a part with by_hand may have none"},
+		"by hand with data":               {[]policy.Part{{Name: "db", ByHand: true, Data: policy.DataMinor}}, "part db: by_hand says that a human moves the part, so leave data, restore and node_job out"},
+		"data at a patch":                 {[]policy.Part{{Name: "db", Paths: paths, Data: "patch"}}, `part db: data "patch": write minor or major`},
+		"a restore that is not proven":    {[]policy.Part{{Name: "db", Paths: paths, Data: policy.DataMinor, Restore: "planned"}}, `part db: restore "planned": write proven, or leave it out while no restore was proven`},
+		"a restore without data":          {[]policy.Part{{Name: "db", Paths: paths, Restore: policy.RestoreProven}}, "part db: restore says that the part's data comes back, and the part names no data"},
+		"a node job with data":            {[]policy.Part{{Name: "db", Paths: paths, NodeJob: true, Data: policy.DataMinor}}, "part db: node_job moves the nodes, which hold no part's data: leave data out"},
+		"needs a part that a human moves": {[]policy.Part{{Name: "runner", ByHand: true}, {Name: "db", Paths: paths, Needs: "runner"}}, `part db: needs "runner", which is no part above it that the factory moves`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := infra(tc.parts...).Validate("x"); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want one naming %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestACustomerCompanionOfItsOwnerPasses(t *testing.T) {
 	acme := policy.ProjectConfig{Repository: "acme/acme", MergeRule: policy.MergeHuman, Objects: policy.ObjectsFactory, Agents: policy.AgentsCoder,
 		Companions: []policy.Companion{{Repository: "acme/zu"}, {Repository: "acme/lib", Sandbox: true}}}

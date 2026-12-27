@@ -357,7 +357,7 @@ func (c *Console) placeOf(ctx context.Context, v *boardView, k card, asks bool) 
 		return template.HTML(out) // #nosec G203 -- name, parent and the ids are escaped; the rest is constant markup and numbers
 	case factoryd.RoutineSource(t.Source):
 		name := "routine"
-		if t.Source == kernel.SourceBump {
+		if kernel.IsUpdate(t.Source) {
 			name = "update"
 		}
 		if c.cfg.Routines != nil {
@@ -515,7 +515,7 @@ func (c *Console) waitsOf(ctx context.Context, v *boardView, k card) template.HT
 		words = k.Waits
 	case k.Blocked > 0 && k.Status == "queued":
 		words = "waits for " + k.BlockedOn
-	case (k.Status == "queued" || k.Status == "in-review") && strings.HasPrefix(k.QueueReason, sessionfacts.NodeWaitReason):
+	case (k.Status == "queued" || k.Status == "in-review") && (strings.HasPrefix(k.QueueReason, sessionfacts.NodeWaitReason) || strings.HasPrefix(k.QueueReason, sessionfacts.PartWaitReason)):
 		words = k.QueueReason
 	case k.Status == "waiting-image":
 		words = "waits for its image"

@@ -59,12 +59,6 @@ const (
 	SourceSchemaCopy = "schema-copy"
 	// SourceTemplateUpdate is a template update pull request (TemplateUpdates).
 	SourceTemplateUpdate = "template-update"
-	// SourceFollow is the pull request of a move of the follow routine, in a
-	// lane a human merges.
-	SourceFollow = "follow"
-	// SourceFollowFailed is the human card of a move of the follow routine
-	// that failed: the part, what failed and whether the return held.
-	SourceFollowFailed = "follow-failed"
 	// SourceRulesSwitch is the pull request that switches structure rules
 	// off for a plan, its parent, in the project's rule file: the plan's
 	// cards wait on it.
@@ -153,6 +147,25 @@ const SourceRoutine = "routine"
 // keeps the merge approval; any other stop that would face one closes it
 // (CloseUpdateCard).
 const SourceBump = "bump"
+
+// SourcePart is the source of the update card of a project with parts: one
+// part's move to the versions of the upstream lists, which the factory
+// opens, merges and judges (taskflow.part). No session works on it, and it
+// is in flight until its judgment.
+const SourcePart = "part"
+
+// IsUpdate reports whether a card of source is an update card, of a unit of
+// pinned versions or of a part of the cluster.
+func IsUpdate(source string) bool { return source == SourceBump || source == SourcePart }
+
+// SourceCanary is the source of the small card the factory files on project
+// CanaryProject to prove that sessions, gates and merges work. Only the
+// factory's own code files a card of it.
+const SourceCanary = "canary"
+
+// CanaryProject is the project the canary cards run on, and as every project
+// of the factory its own organisation: its repository is canary/canary.
+const CanaryProject = "canary"
 
 // Report tasks are sessions of a report class in report mode
 // on their parent's issue: the read token only, no push, the last message

@@ -47,8 +47,9 @@ func (s *cardStore) RoutineRunOfTask(ctx context.Context, taskID string) (kernel
 }
 
 // UpdateTurn is UpdateTurns.UpdateTurn. An update card is in flight from
-// its admission until its merge or its end. A queued one a hold keeps, or
-// one with no issue yet, is ahead of no card.
+// its admission until its merge or its end; a part's card stays in review
+// through its judgment. A queued one a hold keeps, or one with no issue yet,
+// is ahead of no card.
 func (s *cardStore) UpdateTurn(ctx context.Context, t kernel.Task, since time.Time) (int64, float64, error) {
 	var ahead int64
 	var spent float64
@@ -59,7 +60,7 @@ func (s *cardStore) UpdateTurn(ctx context.Context, t kernel.Task, since time.Ti
 					OR o.hold_at IS NULL AND o.issue_number > 0 AND (-o.priority, o.created_at, o.issue_number, o.id) < (-me.priority, me.created_at, me.issue_number, me.id))
 			ORDER BY (o.status = 'queued' AND o.admitted_at IS NULL), o.priority DESC, o.created_at, o.issue_number, o.id LIMIT 1), 0),
 		COALESCE((SELECT sum(spent_eur) FROM tasks WHERE repository = $2 AND source = $3 AND admitted_at >= $5), 0)::float8`,
-		t.ID, t.Repository, kernel.SourceBump, cases.FinalStatuses, since).Scan(&ahead, &spent)
+		t.ID, t.Repository, t.Source, cases.FinalStatuses, since).Scan(&ahead, &spent)
 	return ahead, spent, err
 }
 

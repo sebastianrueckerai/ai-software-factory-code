@@ -63,6 +63,16 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 		}
 		spot.Ahead++
 	}
+	// a part's move that can change stored data holds the merges too, so no
+	// deploy changes the cluster while it runs
+	if why, err := r.Placer.paused(ctx, t.ID); err != nil {
+		return 0, err
+	} else if why != "" {
+		if t.Gate != gateresults.GateMergeQueue {
+			r.record(ctx, t.ID, "queue_paused", map[string]any{"project": t.Repository, "why": why})
+		}
+		spot.Ahead++
+	}
 	if spot.Ahead > 0 {
 		if t.Gate == gateresults.GateMergeQueue {
 			return spot.Ahead, nil

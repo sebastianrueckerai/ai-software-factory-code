@@ -27,16 +27,16 @@ func FinishOptions() workflow.ActivityOptions {
 	}
 }
 
-// FollowWaitTimeout is the timeout of the checks' read and of the merge:
+// landTimeout is the timeout of the checks' read and of the merge:
 // the checks' wait, the merge's and 5 minutes.
-func FollowWaitTimeout() time.Duration {
+func landTimeout() time.Duration {
 	return forge.LandChecksBound + forge.MergeWaitBound + 5*time.Minute
 }
 
-// FollowOptions are the options of an activity that waits on the forge or
+// waitOptions are the options of an activity that waits on the forge or
 // the cluster for at most bound, beating every heartbeat (0 for none): five
 // attempts, a terminal error ends them.
-func FollowOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
+func waitOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		StartToCloseTimeout: bound,
 		HeartbeatTimeout:    heartbeat,

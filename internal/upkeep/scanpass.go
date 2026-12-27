@@ -254,6 +254,9 @@ func (r *Jobs) scanUnits(ctx context.Context, p kernel.Project, head string, fin
 	if !ok {
 		return policy.Routine{}, nil, fmt.Sprintf("Project %s has no routine of pass update, which would move the package.", p.Name), nil
 	}
+	if len(r.Policy().Projects[p.Name].Parts) > 0 {
+		return update, nil, "The update of " + p.Name + " moves the parts of the cluster, and names no package of them.", nil
+	}
 	res, err := r.updateList(ctx, p, head)
 	if activityio.IsTerminal(err) {
 		return update, nil, "The update's list failed: " + activityio.ErrMessage(err) + ".", nil

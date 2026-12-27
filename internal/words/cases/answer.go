@@ -41,7 +41,6 @@ const (
 	VariantDismiss  = "dismiss"
 	VariantPlanWait = "plan_wait"
 	VariantRoll     = "roll"
-	VariantFollow   = "follow"
 	VariantThaw     = "thaw"
 	VariantRepair   = "repair"
 	VariantOverrule = "overrule"

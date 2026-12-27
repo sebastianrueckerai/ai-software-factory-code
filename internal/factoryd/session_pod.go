@@ -618,6 +618,9 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 	spec["initContainers"] = append(spec["initContainers"].([]any), clone)
 	if s.node != "" {
 		spec["affinity"] = kube.PinnedTo(s.node)
+		if s.cordoned {
+			spec["tolerations"] = []any{map[string]any{"key": "node.kubernetes.io/unschedulable", "operator": "Exists", "effect": "NoSchedule"}}
+		}
 	}
 	return pod
 }

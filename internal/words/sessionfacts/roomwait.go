@@ -11,3 +11,8 @@ const NodeWaitReason = "waits for a node: "
 // ErrRoomLost is the activity error type of a session activity that found
 // no room: the workflow waits for room again and schedules it anew.
 const ErrRoomLost = "room_lost"
+
+// PartWaitReason starts the line of a card that waits for the move of a
+// part whose stored data the move can change: no session starts and no pull
+// request merges until that move ends.
+const PartWaitReason = "waits for the move of part "

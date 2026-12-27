@@ -91,7 +91,7 @@ func (a Alert) Held() bool {
 
 // ProviderLabel is the label of a rule that measures a model or tool
 // provider's failures, outside the factory's own code: its alert tells and
-// judges no change, so it never counts against a roll or a follow move.
+// judges no change, so it never counts against a roll or a part's move.
 const ProviderLabel = "provider"
 
 // OfProvider reports whether a fired from a rule that measures a

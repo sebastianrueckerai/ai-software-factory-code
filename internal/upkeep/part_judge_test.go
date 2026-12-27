@@ -1,0 +1,198 @@
+package upkeep_test
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+)
+
+func followAlertAt(source, namespace string, at time.Time, extra map[string]any) alerts.Alert {
+	d := map[string]any{"namespace": namespace, "starts_at": at.UTC().Format(time.RFC3339)}
+	for k, v := range extra {
+		d[k] = v
+	}
+	return alerts.Alert{Kind: alerts.AlertSigNoz, Source: source, RaisedAt: at, Detail: d}
+}
+
+// death writes a session of the cache's card that the platform ended at at.
+func (r *followRig) death(at time.Time) {
+	r.exec(`INSERT INTO pod_deaths (key, kind, task_id, session_id, class, at, record) VALUES ('session/s-1', 'session', $1, 's-1', 'platform', $2, '{}')`, r.card("cache").ID, at)
+}
+
+// partLanded is a rig whose move of litellm merged with statuses on its
+// merge commit.
+func partLanded(t *testing.T, statuses []followStatus, edit ...func([]policy.Part)) (*followRig, string, taskflow.PartLanded) {
+	t.Helper()
+	r := newFollowRig(t, followBehind(), edit...)
+	r.statuses(statuses, followFluxGreen)
+	c, _ := r.open("litellm")
+	return r, c.ID, r.land(c)
+}
+
+func (r *followRig) judge(id string, landed taskflow.PartLanded) string {
+	r.t.Helper()
+	return must[string](r.t)(step[string](r.t, r, taskflow.ActivityPartJudge, id, landed))
+}
+
+// A move passes when the chain is green, the dependencies answer, its canary
+// card merged and nothing followed the merge.
+func TestAMovePassesOnceItsCanaryMerged(t *testing.T) {
+	r, id, landed := partLanded(t, followFluxGreen)
+	if why := r.judge(id, landed); why != "" {
+		t.Fatalf("the judgment fails: %s", why)
+	}
+	merge := textutil.ShortSHA(landed.Commit)
+	want := []string{
+		"merged as " + merge + ".",
+		"the chain is green on " + merge + " or a later commit of main that holds it.",
+		"the canary card merged.",
+		"no alert and no dead session followed the merge: the move is settled.",
+	}
+	if got := r.steps(id); !slices.Equal(got, want) {
+		t.Fatalf("steps %q, want %q", got, want)
+	}
+	cards, err := r.pg.ProjectTasks(context.Background(), canaryRepo)
+	if err != nil || len(cards) != 1 {
+		t.Fatalf("canary cards %v, %v, want one", cards, err)
+	}
+	if c := cards[0]; c.BudgetEUR != 1 || c.Track != policy.TrackDirect || !strings.Contains(c.Objective, "Write the line `litellm-"+merge+"` in `canary.txt`.") {
+		t.Fatalf("canary card %+v", c)
+	}
+}
+
+// Each check of the judgment fails it with its own text.
+func TestAJudgmentThatFindsAFaultNamesWhatFailed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setup  func(r *followRig, landed taskflow.PartLanded)
+		status []followStatus
+		want   func(merge string) string
+	}{
+		"a red status": {status: followFluxRed, want: func(m string) string {
+			return "the chain is red on the merge commit " + m + ": required context flux/flux-system: failure (HelmRelease platform/litellm: upgrade retries exhausted)"
+		}},
+		"a status that stays pending": {status: []followStatus{{"flux/flux-system", "success", ""}, {"flux/platform", "pending", ""}}, want: func(m string) string {
+			return "the chain is not green on the merge commit " + m + " within 30m0s: required context flux/platform: pending"
+		}},
+		"a dependency probe": {setup: func(r *followRig, _ taskflow.PartLanded) { r.setProbe("openbao: sealed") },
+			want: func(string) string { return "a dependency does not answer: openbao: sealed" }},
+		"a canary that never merges": {setup: func(r *followRig, _ taskflow.PartLanded) { r.wf.canary = nil },
+			want: func(string) string { return "the canary card #1 did not merge within 1h0m0s" }},
+		"a canary that ends without a merge": {setup: func(r *followRig, _ taskflow.PartLanded) {
+			r.wf.canary = func(id string) { r.exec(`UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = $1`, id) }
+		}, want: func(string) string { return "the canary card #1 ended failed without a merge" }},
+		"an alert after the merge": {setup: func(r *followRig, landed taskflow.PartLanded) {
+			r.alerts.set(followAlertAt("5xx rate above 5 %", "platform", landed.At.Add(time.Second), map[string]any{"summary": "5xx at 7 %"}))
+		}, want: func(string) string {
+			return "the alert “5xx rate above 5 %” of namespace platform fired after the merge: 5xx at 7 %"
+		}},
+		"a session dead a minute after the merge": {setup: func(r *followRig, landed taskflow.PartLanded) { r.death(landed.At.Add(time.Minute)) },
+			want: func(string) string { return "the platform ended the session s-1 of card t-" }},
+		"a session dead a minute before the merge": {setup: func(r *followRig, landed taskflow.PartLanded) { r.death(landed.At.Add(-time.Minute)) },
+			want: func(string) string { return "" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			status := tc.status
+			if status == nil {
+				status = followFluxGreen
+			}
+			r, id, landed := partLanded(t, status)
+			if tc.setup != nil {
+				tc.setup(r, landed)
+			}
+			want := tc.want(textutil.ShortSHA(landed.Commit))
+			if why := r.judge(id, landed); !strings.HasPrefix(why, want) || want == "" && why != "" {
+				t.Fatalf("why = %q, want %q", why, want)
+			}
+		})
+	}
+}
+
+// A dependency that did not answer just before the merge is no fault of the
+// move; one that answered then and does not after is.
+func TestTheJudgmentHoldsOnlyWhatAnsweredBeforeTheMerge(t *testing.T) {
+	const store = "object storage: context deadline exceeded"
+	for name, before := range map[string][]string{"down before and after": {store}, "down after only": nil} {
+		t.Run(name, func(t *testing.T) {
+			r := newFollowRig(t, followBehind())
+			r.setProbe(before...)
+			r.fj.After("POST /api/v1/repos/"+followRepo+"/pulls/{n}/merge", func(req *http.Request, status int) {
+				if n, err := strconv.ParseInt(req.PathValue("n"), 10, 64); err == nil && status < 300 {
+					r.afterMerge(n)
+					r.setProbe(store)
+				}
+			})
+			c, _ := r.open("litellm")
+			why := r.judge(c.ID, r.land(c))
+			if want := "a dependency does not answer: " + store; before == nil && why != want || before != nil && why != "" {
+				t.Fatalf("why = %q", why)
+			}
+		})
+	}
+}
+
+// A firing a rollout's window held is the alert intake's to judge: judged
+// noise at the next read, the move holds; filed as a card's issue, it fails.
+func TestTheJudgmentWaitsForTheIntakesJudgmentOfAHeldFiring(t *testing.T) {
+	for name, tc := range map[string]struct {
+		verdict string
+		issue   any
+		want    string
+	}{
+		"judged noise": {verdict: alerts.VerdictNoise},
+		"filed":        {issue: 41, want: "the alert “5xx rate above 5 %” of namespace platform fired after the merge: 5xx at 30 %"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, id, landed := partLanded(t, followFluxGreen)
+			held := func(verdict string, issue any) alerts.Alert {
+				a := followAlertAt("5xx rate above 5 %", "platform", landed.At.Add(time.Second), map[string]any{"summary": "5xx at 30 %", "roll_window": "HelmRelease platform/litellm"})
+				a.Verdict = verdict
+				if issue != nil {
+					a.Detail["issue"] = issue
+				}
+				return a
+			}
+			r.alerts.rows, r.alerts.then = []alerts.Alert{held("", nil)}, []alerts.Alert{held(tc.verdict, tc.issue)}
+			if why := r.judge(id, landed); why != tc.want || r.alerts.reads < 2 {
+				t.Fatalf("why = %q after %d reads, want %q after the intake's judgment", why, r.alerts.reads, tc.want)
+			}
+		})
+	}
+}
+
+// The nodes' move waits for the job node-update to report the version, done
+// or failed, and files no canary of its own.
+func TestANodesMoveWaitsForItsJob(t *testing.T) {
+	r, id, landed := partLanded(t, followFluxGreen, func(parts []policy.Part) { parts[0].NodeJob = true })
+	r.wf.canary = nil
+	landed.At = landed.At.Add(-time.Hour)
+	nodes := func(state map[string]string) taskflow.PartLanded {
+		t.Helper()
+		r.maps.put("node-update/state", state)
+		return must[taskflow.PartLanded](t)(step[taskflow.PartLanded](t, r, taskflow.ActivityPartNodes, id, landed))
+	}
+	if got := nodes(map[string]string{"failed_litellm": "1.108.17"}); got.Why != "the job node-update reports that litellm 1.108.17 failed on a node" {
+		t.Fatalf("a failed node: %+v", got)
+	}
+	if got := nodes(map[string]string{"done_litellm": "1.102.4", "failed_litellm": "1.100.0"}); got.Why != "the job node-update did not report litellm 1.108.17 as done within 7 days" {
+		t.Fatalf("another version's report: %+v", got)
+	}
+	got := nodes(map[string]string{"done_litellm": "1.108.17"})
+	if got.Why != "" || !got.Settles.After(landed.At) {
+		t.Fatalf("a done job: %+v, want alerts to count from now on", got)
+	}
+	if why := r.judge(id, got); why != "" {
+		t.Fatalf("why = %q", why)
+	}
+	if cards, err := r.pg.ProjectTasks(context.Background(), canaryRepo); err != nil || len(cards) != 0 {
+		t.Fatalf("canary cards %v, %v, want none beside the job's own", cards, err)
+	}
+}
