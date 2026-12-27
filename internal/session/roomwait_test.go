@@ -34,15 +34,18 @@ func nodeOfMemory(mem string) string {
 
 // A session queued for its room waits its turn and starts after the wait,
 // without a pod of its own: the card goes queued with the node wait and
-// creates no pod, and once the node has room the pod starts and the
-// session ends pushed, its card running again with no wait left on it.
+// creates no pod while another session leaves 3Gi of the node's 8Gi, and
+// once that session ended the pod starts and the session ends pushed, its
+// card running again with no wait left on it.
 func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T) {
 	w := newWorld(t)
-	w.kube.Put("/api/v1/nodes/sf-1", nodeOfMemory("3Gi"))
+	w.kube.Put("/api/v1/nodes/sf-1", nodeOfMemory("8Gi"))
+	const other = "/api/v1/namespaces/factory-agents-t0/pods/worker-s-0"
+	w.kube.Put(other, `{"spec":{"nodeName":"sf-1","containers":[{"resources":{"requests":{"memory":"5Gi"}}}]}}`)
 	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: seed, Track: "direct"})
-	want := sessionfacts.NodeWaitReason + "no node has 4Gi of memory free"
+	want := sessionfacts.NodeWaitReason + "a session needs 4Gi of memory, and no node has it free. 1 session holds the nodes."
 	var freed time.Time
 	logs := pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" + resultLine(true, "pushed")
 	res, err := w.runWith(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"},
@@ -51,6 +54,7 @@ func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T)
 				row, _, err := w.pg.Task(context.Background(), "t1")
 				return err == nil && row.Status == "queued" && row.QueueReason == want && row.ResumedAt != nil
 			}) {
+				t.Errorf("the session never waited with %q", want)
 				return
 			}
 			time.Sleep(100 * time.Millisecond)
@@ -58,7 +62,7 @@ func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T)
 				t.Fatalf("%d pods of a session that only waits for a node", len(pods))
 			}
 			freed = time.Now()
-			w.kube.Put("/api/v1/nodes/sf-1", nodeOfMemory("5Gi"))
+			w.kube.Delete(other)
 		})
 	if err != nil {
 		t.Fatalf("RunSession: %v", err)
@@ -188,8 +192,8 @@ func TestAResumedCardsRoomIsPromisedUntilItsPodTakesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	row, _, err := w.pg.Task(ctx, "t2")
-	if err != nil || len(w.flows.starts) != 0 || row.QueueReason != "work bound 1 of 1"+kernel.NodesFull {
-		t.Fatalf("starts %v, the second card's reason %q, %v; want none started and %q", w.flows.starts, row.QueueReason, err, "work bound 1 of 1"+kernel.NodesFull)
+	if err != nil || len(w.flows.starts) != 0 || row.QueueReason != sessionfacts.NodeWaitReason+"a session needs 4Gi of memory, and no node has it free. 1 session holds the nodes." {
+		t.Fatalf("starts %v, the second card's reason %q, %v; want none started and %q", w.flows.starts, row.QueueReason, err, sessionfacts.NodeWaitReason+"a session needs 4Gi of memory, and no node has it free. 1 session holds the nodes.")
 	}
 }
 
@@ -274,7 +278,7 @@ func TestARefusedPodOfAWaitedSessionLosesItsRoomAndHoldsTheNodeShort(t *testing.
 	if _, ok := w.kube.Object(pod); ok {
 		t.Fatalf("the refused pod %s is left", pod)
 	}
-	if big || whyBig != "no node has 4Gi of memory free" || !small {
+	if big || whyBig != "a session needs 4Gi of memory, and no node has it free." || !small {
 		t.Fatalf("after the refusal a pod of 4Gi placed %v (%q), one of 1Gi %v; want none for 4Gi, as no node has 4Gi of memory free, and room for 1Gi", big, whyBig, small)
 	}
 }

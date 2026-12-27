@@ -667,7 +667,8 @@ resources page, a period that recurs and no instant.
   step of the card's life in full, by its number), `board_digest` (the
   board in a few lines: the live cards with their flags, a card whose
   life cannot be read with why, the queue with what holds each card, the
-  work slots, the open plans and the caps), `costs`, `diff`, `plan` (a
+  work slots, each node's memory with the sessions and checks that hold it,
+  the open plans and the caps), `costs`, `diff`, `plan` (a
   plan's newest revision: its stages, its account, its rows with their
   issues and the filed cards' states, and for a revision without questions the earlier revision's
   answers it was built from; with a card's `key`, that card's brief, its
