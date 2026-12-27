@@ -188,6 +188,51 @@ func TestWakeApproveMergeRefusedOnMergeRuleHuman(t *testing.T) {
 	}
 }
 
+func TestACaseWakesAnswerCriteriaOnACardWithNoCriteriaRequestNamesItsMergeCase(t *testing.T) {
+	r, chat, g := newChatRig(t)
+	r.ledger.files = map[string]policy.ProjectConfig{"ai-software-factory-code": {Repository: "sf/code", Autonomy: policy.AutonomyAutonomous, MergeRule: policy.MergeAuto}}
+	open, err := r.pg.OpenCasesOf(t.Context(), "t-m")
+	if err != nil || len(open) != 1 || open[0].Kind != casekinds.CaseMergeApproval {
+		t.Fatalf("the rig's cases of #5 = %+v, %v; want its merge case", open, err)
+	}
+	c := open[0]
+	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE cases SET status = 'open', owner_rung = 2 WHERE id = $1`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.c.cfg.AttachAnalysis = func(context.Context, string, string, string, kernel.Event) error { return nil }
+	r.c.cfg.HandUpRung2 = func(ctx context.Context, _ string, id int64, _ string, _ factoryd.RungTwoRecommendation, _ []cases.CaseRead) (int64, error) {
+		_, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET owner_rung = 3 WHERE id = $1`, id)
+		return id, err
+	}
+	conv, err := chat.EnsureInbox(t.Context(), "sf/code", "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysis := fmt.Sprintf(`{"task_id":"t-m","case_id":%d,"found":"The diff matches the card.","recommendation":"merge it"}`, c.ID)
+	g.replies = [][]string{{call(1, "answer_criteria", `{"action":"confirm","task_id":"t-m"}`)}, {say("I hand it up.")}, {call(2, "hand_up", analysis)}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #5.", []string{"t-m"}, c.ID); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	rows, err := chat.ChatMessages(t.Context(), "sf/code", "sebastian", conv, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result string
+	var status int
+	for _, m := range rows {
+		for _, tc := range m.ToolCalls {
+			if tc.Name == "answer_criteria" {
+				result, status = tc.Result, tc.Status
+			}
+		}
+	}
+	decide := fmt.Sprintf("decide it with `answer` and `case_id` %d", c.ID)
+	if status != http.StatusConflict || !strings.Contains(result, "has no pending criteria request") || !strings.Contains(result, decide) ||
+		strings.Contains(result, "holds the plan's criteria case") {
+		t.Fatalf("answer_criteria = %d %q; want 409 naming no pending criteria request and %q", status, result, decide)
+	}
+}
+
 // A read of a wake's reply that a stopped factoryd left in progress runs
 // again on the thread of the reply, with the reader's statement; a read the
 // store no longer lists starts nothing.

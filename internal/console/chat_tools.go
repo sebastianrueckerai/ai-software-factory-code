@@ -1561,13 +1561,28 @@ func (t *turn) criteriaRequest(in toolInput) (kernel.ApprovalRequest, error) {
 }
 
 // criteriaWordRefusal is answer_criteria's refusal in rung 2's own turn on
-// a case (caseWake), rung 2's on its case's kind: a criteria card's merge
-// where the card's merge request pends and the action may judge one, else
-// a plan's criteria case, which at full auto its own answer settles.
+// a case (caseWake). A card with no pending criteria request that the
+// action could decide gets its own state: its merge's case, else the
+// cases the turn holds. Else rung 2's on its case's kind: a criteria
+// card's merge where the card's merge request pends and the action may
+// judge one, else a plan's criteria case, which at full auto its own
+// answer settles.
 func (t *turn) criteriaWordRefusal(in toolInput) string {
 	kind := casekinds.CasePlanCriteria
-	if _, _, merge, err := t.pending(in, kernel.ApprovalMerge); err == nil && merge && in.Action != "confirm" {
-		kind = casekinds.CaseMergeApproval
+	if q, k, merge, err := t.pending(in, kernel.ApprovalMerge); err == nil {
+		_, _, criteria, cerr := t.pending(in, kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun)
+		if cerr == nil && !criteria && (in.Action == "confirm" || !merge || k.Parent == "") {
+			end := t.wakeEnd()
+			if merge {
+				if held := t.mergeOnRungs(k, q); held != nil {
+					end = held.Error()
+				}
+			}
+			return fmt.Sprintf("Card #%d has no pending criteria request, so `%s` decides nothing on it. %s", k.IssueNumber, cases.ActAnswerCriteria, end)
+		}
+		if merge && in.Action != "confirm" {
+			kind = casekinds.CaseMergeApproval
+		}
 	}
 	why := cases.CriteriaWordRefusal(kind, t.a.level)
 	if why == "" {
