@@ -78,11 +78,13 @@ type timelineReader interface {
 // (admissionWait): it has no issue yet, it waits on an open dependency
 // (QueueWaitsOn and the dependency's number, then QueuePlanFailed when it
 // is the card's own plan and failed), its plan has a replan pending
-// (QueuePlanReplan), or its project spent its month cap.
+// (QueuePlanReplan) or a record that could not be read (QueuePlanUnread),
+// or its project spent its month cap.
 const (
 	QueueWaitsOn    = "waits on #"
 	QueuePlanFailed = ", the plan, which failed: the plan's card asks"
-	QueuePlanReplan = ", the plan, whose planner writes a new revision"
+	QueuePlanReplan = ", the plan: its new revision is not filed yet"
+	QueuePlanUnread = ", the plan: the factory could not read its record and tries again each minute"
 	QueueMonthCap   = "project month cap"
 )
 
@@ -459,29 +461,47 @@ func admissionWait(ctx context.Context, store Store, timelines timelineReader, t
 
 // replanWait keeps plan card t, which never started, queued while its plan
 // has a replan pending: a start would fix the entry the planner may
-// change. "" for any other card, and once the plan is closed.
+// change. "" for any other card, and once the plan is closed. One pull
+// reads each plan once (planHoldsKey).
 func replanWait(ctx context.Context, store Store, timelines timelineReader, t kernel.Task) (string, error) {
 	if timelines == nil || !kernel.IsPlanCard(t) || t.PlanRevision > 0 {
 		return "", nil
 	}
+	holds, _ := ctx.Value(planHoldsKey{}).(map[string]string)
+	if why, read := holds[t.Parent]; read {
+		return why, nil
+	}
 	p, ok, err := store.Task(ctx, t.Parent)
-	if err != nil || !ok || p.Status == "closed" {
-		return "", err
-	}
-	tl, err := timelines.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
 	if err != nil {
-		return "", fmt.Errorf("the timeline of %s: %w", p.ID, err)
-	}
-	_, pending, err := pendingIn(tl, p.ID)
-	if err != nil || !pending {
 		return "", err
 	}
-	why := QueuePlanReplan
-	if p.Status == "failed" {
-		why = QueuePlanFailed
+	why := ""
+	if ok && p.Status != "closed" {
+		tl, err := timelines.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
+		pending := false
+		if err == nil {
+			_, pending, err = pendingIn(tl, p.ID)
+		}
+		on := QueueWaitsOn + strconv.FormatInt(p.IssueNumber, 10)
+		switch {
+		case err != nil:
+			log.Printf("task %s: the timeline of its plan %s: %s", t.ID, p.ID, MaskedErr(err))
+			why = on + QueuePlanUnread
+		case pending && p.Status == "failed":
+			why = on + QueuePlanFailed
+		case pending:
+			why = on + QueuePlanReplan
+		}
 	}
-	return QueueWaitsOn + strconv.FormatInt(p.IssueNumber, 10) + why, nil
+	if holds != nil {
+		holds[t.Parent] = why
+	}
+	return why, nil
 }
+
+// planHoldsKey keys in a pull's context what replanWait answered for each
+// plan, by its id.
+type planHoldsKey struct{}
 
 // PullRoom pulls the queue's line (PullQueued) while a card waits for room
 // on the nodes, as waiters reads them: a CI runner's pod that ended freed
@@ -512,6 +532,7 @@ func PullQueued(ctx context.Context, store Store, wf Workflows) {
 		log.Printf("pull: list queued: %s", MaskedErr(err))
 		return
 	}
+	ctx = context.WithValue(ctx, planHoldsKey{}, map[string]string{})
 	for _, c := range cards {
 		if err := wf.Start(ctx, c.ID); err != nil {
 			log.Printf("pull: start %s: %s", c.ID, MaskedErr(err))

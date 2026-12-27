@@ -146,10 +146,12 @@ func (r *roll) RevertGroup(ctx context.Context, p kernel.Task, cards []kernel.Ta
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
+		r.revertUnpaused(ctx, p, err)
 		return "", err
 	}
 	id, err := r.revertPause(ctx, p, cards)
 	if err != nil {
+		r.revertUnpaused(ctx, p, err)
 		return "", err
 	}
 	card, filed, err := r.store.Task(ctx, id)
@@ -175,11 +177,30 @@ func (r *roll) RevertGroup(ctx context.Context, p kernel.Task, cards []kernel.Ta
 	return fmt.Sprintf("Plan #%d's %s %s off main: the merge queue waits for the revert, card %s.", p.IssueNumber, textutil.Plural(len(cards), "merged card", "merged cards"), verb, cases.ShownName(kernel.Task{ID: id, IssueNumber: issue})), nil
 }
 
+// revertUnpaused is revertUnstarted for a revert that failed (cause) before
+// it held a pause. A pause of p's own stands from an earlier call, whose
+// card RevertPausePass files, so the replan goes on waiting; a pause that
+// cannot be read leaves the replan to ReplanPass. A refusal is the
+// caller's to record (takeOffMain).
+func (r *roll) revertUnpaused(ctx context.Context, p kernel.Task, cause error) {
+	if errors.As(cause, new(plans.ErrNoReplan)) {
+		return
+	}
+	pause, paused, err := r.store.QueuePause(metrics.Detached(ctx), p.Repository)
+	if err != nil {
+		log.Printf("plan %s: the merge queue's pause of %s: %v", p.ID, p.Repository, err)
+		return
+	}
+	if !paused || pause.Plan != p.ID {
+		r.revertUnstarted(ctx, p, cause)
+	}
+}
+
 // revertUnstarted ends plan p's pending replan that waits with off_main
 // for a revert that could not start (cause), past ctx's end: a closer
 // step names the error and the plan is told once; it stays done, so a
-// person can replan again. A failure is logged: the next press starts the
-// revert again (awaitOffMain).
+// person can replan again. A failure is logged: the next press or
+// ReplanPass starts the revert again (awaitOffMain).
 func (r *roll) revertUnstarted(ctx context.Context, p kernel.Task, cause error) {
 	ctx = metrics.Detached(ctx)
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")

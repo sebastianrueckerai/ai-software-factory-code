@@ -472,6 +472,58 @@ func (r *planning) ImpassePass(ctx context.Context) {
 	}
 }
 
+// replanPressOwns is how long after a replan step ReplanPass leaves the
+// step to the press that wrote it.
+const replanPressOwns = 2 * time.Minute
+
+// ReplanPass heals, each minute, the replan of every open plan that stands
+// done with its replan step pending: the press that wrote the step stopped
+// before the plan went back to its planner, and the plan's cards that never
+// started wait for the revision (replanWait).
+func (r *planning) ReplanPass(ctx context.Context) {
+	for _, project := range r.cfg.Policy().Tree.Projects {
+		open, err := r.store.OpenPlans(ctx, project.Repository)
+		if err != nil {
+			log.Printf("replan pass: the open plans of %s: %v", project.Repository, err)
+			continue
+		}
+		for _, p := range open {
+			if p.Status != "done" {
+				continue
+			}
+			if err := r.healReplan(ctx, p); err != nil && !errors.As(err, new(plans.ErrNoReplan)) {
+				log.Printf("replan pass: plan %s: %v", p.ID, err)
+			}
+		}
+	}
+}
+
+// healReplan carries out done plan p's pending replan step. A stage's step
+// is its own start's to retry, and a revert whose pause names p is
+// RevertPausePass's; one that has not begun waits for any other pause to
+// lift.
+func (r *planning) healReplan(ctx context.Context, p kernel.Task) error {
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
+	if err != nil {
+		return fmt.Errorf("the timeline of %s: %w", p.ID, err)
+	}
+	step, pending, err := pendingIn(tl, p.ID)
+	if err != nil || !pending || step.Origin == kernel.ReplanStage || time.Since(step.Time) < replanPressOwns {
+		return err
+	}
+	waits := revertWaits(tl, step, pending)
+	pause, paused, err := r.store.QueuePause(ctx, p.Repository)
+	if err != nil || paused && (waits || pause.Plan == p.ID) {
+		return err
+	}
+	if waits {
+		_, err = r.awaitOffMain(ctx, p, step)
+	} else {
+		_, err = r.completeReplan(ctx, p, step)
+	}
+	return err
+}
+
 // liveDependents are the ids of the cards that wait on task id and are
 // still live: not ended, and not merged either.
 func (r *planning) liveDependents(ctx context.Context, id string) ([]string, error) {

@@ -1722,8 +1722,13 @@ A replan's step names the cards it stops, and the planner waits for them,
 ten minutes at most, before its session and before its revision files. A
 replan stops the card it names, or the open successor its work was cut into.
 While a replan is pending, a card of the plan that never started stays queued
-(`replanWait`), its reason "waits on #N, the plan, whose planner writes a new
-revision", and the filing pulls the queue. An off-main replan stops every started open
+(`replanWait`), its reason "waits on #N, the plan: its new revision is not
+filed yet", and the filing pulls the queue. One pull reads each plan's record
+once, and a read that fails keeps the card queued with a reason that says so.
+A press that stopped after its replan step leaves the plan `done` with the
+step pending: after two minutes the minute pass (`ReplanPass`) carries the
+step out, or starts the revert it waits for once no other pause stands. A
+revert that fails before its pause ends its replan (`off_main_failed`). An off-main replan stops every started open
 card, since main loses the work they build on. Any other started card runs
 on: the draft shows it `in work`, and the planner alone drops it. A
 card a human's replan names stops whatever it holds. Every other card a

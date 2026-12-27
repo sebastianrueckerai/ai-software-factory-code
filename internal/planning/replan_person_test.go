@@ -2,15 +2,19 @@ package planning_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"reflect"
 	"slices"
-
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -133,7 +137,7 @@ func TestAReplanOfACutCardStopsItsSuccessor(t *testing.T) {
 func TestACardWaitsForItsPlansPendingReplan(t *testing.T) {
 	const step = `{"step":"replan","origin":"person","by":"ana","comment":"too wide","revision":1,"time":"2026-12-24T07:12:31Z"}` + "\n"
 	for _, tc := range []struct{ name, plan, timeline, want string }{
-		{"pending", "running", step, "waits on #1, the plan, whose planner writes a new revision"},
+		{"pending", "running", step, "waits on #1, the plan: its new revision is not filed yet"},
 		{"failed", "failed", step, "waits on #1, the plan, which failed: the plan's card asks"},
 		{"filed", "done", step + `{"step":"replanned","revision":2}` + "\n", ""},
 	} {
@@ -149,5 +153,103 @@ func TestACardWaitsForItsPlansPendingReplan(t *testing.T) {
 				t.Fatalf("new: reason %q, admitted %v; want reason %q", k.QueueReason, k.AdmittedAt, tc.want)
 			}
 		})
+	}
+}
+
+// planReads counts the reads of a plan's timeline, and fails them when err
+// is set.
+type planReads struct {
+	factoryd.Workflows
+	n   int
+	err error
+}
+
+func (r *planReads) Get(context.Context, string) ([]byte, error) {
+	r.n++
+	return []byte(`{"step":"replan","origin":"person","revision":1,"time":"2026-12-24T07:12:31Z"}` + "\n"), r.err
+}
+
+// One pull of the queue reads a plan's timeline once for all its cards. A
+// read that fails keeps each card queued, and its reason says so.
+func TestAPullReadsAPlansTimelineOnce(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{nil, "waits on #1, the plan: its new revision is not filed yet"},
+		{errors.New("no route"), "waits on #1, the plan: the factory could not read its record and tries again each minute"},
+	} {
+		x := replanWorld(t, "running", 1)
+		x.card("new", "db", 5, "queued", 0)
+		x.card("next", "web", 6, "queued", 0)
+		reads := &planReads{err: tc.err}
+		b := factoryd.BoundedWorkflows{Workflows: x.wf, Store: x.pg, Timelines: reads, Policy: func() policy.Tree { return policy.Tree{} }}
+		factoryd.PullQueued(t.Context(), x.pg, b)
+		if a, c := x.task("new").QueueReason, x.task("next").QueueReason; a != tc.want || c != tc.want || reads.n != 1 {
+			t.Errorf("reasons %q and %q after %d reads, want %q twice after 1", a, c, reads.n, tc.want)
+		}
+	}
+}
+
+// A press that stopped after its replan step left the plan done, and its
+// cards that never started waiting. The minute pass carries the step out
+// once the press had its time: the plan goes back to its planner, or its
+// revert starts.
+func TestTheReplanPassCarriesOutAStrandedReplan(t *testing.T) {
+	step := func(at time.Time, more string) string {
+		return `{"step":"replan","origin":"person","by":"ana","comment":"too wide","revision":2` + more + `,"time":"` + at.UTC().Format(time.RFC3339) + `"}` + "\n"
+	}
+	old := time.Now().Add(-10 * time.Minute)
+	for _, tc := range []struct {
+		name, timeline   string
+		reopened, paused bool
+	}{
+		{"a replan", step(old, ""), true, false},
+		{"one off main", step(old, `,"off_main":true`), false, true},
+		{"a press a moment ago", step(time.Now(), ""), false, false},
+		{"a stage's start", strings.Replace(step(old, ""), "person", "stage", 1), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := replanWorld(t, "done", 2)
+			x.startCards()
+			x.exec(`UPDATE tasks SET merge_commit = $1 WHERE id = 'm'`, x.f.Commit(repo, "main", "docs", map[string]string{"docs.md": "d\n"}))
+			x.version.Tree.Projects = map[string]policy.ProjectConfig{"linkshort": {Repository: repo}}
+			x.putTimeline("p", tc.timeline)
+			x.runner.ReplanPass(t.Context())
+			if got := x.wf.reopened(); (len(got) == 1 && got[0].ID == "p") != tc.reopened {
+				t.Errorf("reopens %+v, want p's %v", got, tc.reopened)
+			}
+			if _, paused, err := x.pg.QueuePause(t.Context(), repo); err != nil || paused != tc.paused {
+				t.Errorf("the merge queue paused %v, %v; want %v", paused, err, tc.paused)
+			}
+		})
+	}
+}
+
+// An off-main replan whose revert fails before its pause ends there: the
+// step closes, so the plan's cards wait for no revision that never comes.
+// One whose own pause stands goes on waiting for that revert.
+func TestARevertThatFailsBeforeItsPauseEndsTheReplan(t *testing.T) {
+	for _, standing := range []bool{false, true} {
+		x := replanWorld(t, "done", 2)
+		x.startCards()
+		x.exec(`UPDATE tasks SET merge_commit = $1 WHERE id = 'm'`, x.f.Commit(repo, "main", "docs", map[string]string{"docs.md": "d\n"}))
+		if standing {
+			x.putTimeline("p", `{"step":"replan","origin":"person","by":"ana","revision":2,"off_main":true,"time":"2026-12-24T07:12:31Z"}`+"\n")
+			if ok, err := x.pg.PauseQueueForRevert(t.Context(), cases.QueuePause{Project: repo, Since: time.Now(), Plan: "p", RevertTask: "t-revert", Reverts: []string{"m"}}); err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+		}
+		x.f.Fail("GET /api/v1/repos/factory-agent/linkshort", http.StatusInternalServerError, `{"message":"down"}`)
+		if _, err := x.replan("p", factoryd.ReplanAsk{By: "ana", Comment: "start again", OffMain: true}); err == nil {
+			t.Fatal("the replan went through with the fork unread")
+		}
+		tl, err := x.objects.Get(t.Context(), "sessions/p/timeline.jsonl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(tl), `"step":"off_main_failed"`); got == standing {
+			t.Errorf("its own pause stands %v: the replan ended %v", standing, got)
+		}
 	}
 }

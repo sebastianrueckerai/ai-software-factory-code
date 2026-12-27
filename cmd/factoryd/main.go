@@ -546,6 +546,7 @@ func main() {
 	})
 	passes.Run(ctx, "impasse", time.Minute, 2*time.Minute, func(ctx context.Context) error {
 		runner.ImpassePass(ctx)
+		runner.ReplanPass(ctx)
 		return nil
 	})
 	passes.Run(ctx, "releases", time.Minute, 4*time.Minute, releases.Pass)
