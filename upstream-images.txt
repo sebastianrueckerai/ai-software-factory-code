@@ -45,7 +45,7 @@ docker.io/moby/buildkit:v0.35.2@sha256:8733a13224e377fe2559853a728b8fe73f07aa810
 
 # the ts-go template's builds (the infra repository's factory/templates);
 # its Go build stage is the golang line above, so it rides the factory's Go
-docker.io/library/node:24-bookworm-slim@sha256:8e12e31d005d7c14673383bdc64449a483168ec397230792c493fce5c28013e8
+docker.io/library/node:24-bookworm-slim@sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0
 
 # the cluster's Forgejo runner, its docker-in-docker and its job image: by
 # hand, so they hold at what runs
