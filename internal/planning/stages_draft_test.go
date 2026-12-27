@@ -313,7 +313,7 @@ func TestAStageTurnReplacesOneCriterionRetiresOneAndCutsItsOwnCards(t *testing.T
 		w.putCard(c)
 	}
 	wantRefused(t, "a third card of the stage", w.draft(policy.ToolPutCard, stagesCard("docs", "feature", "stats_count")),
-		"put_card: stage stats holds 2 cards, its bound. Fold work into a card it holds")
+		"put_card: stage stats holds 2 cards, its bound. plan_drop a card that has not started, or fold work into a card it holds")
 	if res := w.handIn(stagesStepCards, map[string]any{}); len(res.Findings) > 0 || res.Revision != 2 {
 		t.Fatalf("the cards' hand-in: %+v", res)
 	}

@@ -1300,8 +1300,8 @@ func (r *planning) oldCardsOf(ctx context.Context, p kernel.Task, step plans.Rep
 // a merge commit, those of them taken off main, and those that are the
 // integration card of the revision they ran against, by id; met holds,
 // by key, the criteria each merged card's acceptance items cited in the
-// revision it ran against; asked holds, by id, what the session of a card
-// that stopped under the pending replan asked of the planner; read holds
+// revision it ran against; asked holds, by id, the work of a card that
+// went back to the planner while the replan was pending; read holds
 // the revisions it read, by number, so a later read of the plan's
 // history reads each revision once; verdicts the criteria's verdicts as
 // a criteria row shows them (criteriaVerdicts).
@@ -1393,7 +1393,10 @@ func (r *planning) replanState(ctx context.Context, p kernel.Task, tl []byte, of
 		if k.RevertedAt != nil {
 			st.reverted[k.ID] = true
 		}
-		if pending && k.Status == "closed" && k.FinishedAt != nil && k.FinishedAt.After(step.Time) {
+		// a card the replan or a revision's drop stopped holds the factory's
+		// own words there
+		dropped := k.PlanKey != "" && st.newest != nil && !slices.ContainsFunc(st.newest.Cards, func(c plans.PlanCard) bool { return c.Key == k.PlanKey })
+		if pending && k.Status == "closed" && k.FinishedAt != nil && k.FinishedAt.After(step.Time) && !slices.Contains(step.Stops, k.ID) && !dropped {
 			ktl, err := r.timeline.Objects.Get(ctx, "sessions/"+k.ID+"/timeline.jsonl")
 			if err != nil {
 				return replanState{}, fmt.Errorf("the timeline of %s: %w", k.ID, err)
@@ -1571,7 +1574,7 @@ func recordFindings(st replanState, next plans.Plan) []string {
 		case ended != "":
 			line := fmt.Sprintf(`card %s ended %s, so its key is spent: %s %s if the draft holds it, and put a new card under a new key with "from": "%s" to go on from its work`, c.Key, ended, policy.ToolPlanDrop, c.Key, c.Key)
 			if st.asked[k.ID] != "" {
-				line += fmt.Sprintf(". Its session asked for a change of the plan: %s of the card shows it after the drop", policy.ToolPlanRead)
+				line += fmt.Sprintf(". Its work came back to the planner with a note. Drop the card. Then read the note with %s of card %s", policy.ToolPlanRead, c.Key)
 			}
 			found = append(found, line)
 		}
@@ -1580,7 +1583,7 @@ func recordFindings(st replanState, next plans.Plan) []string {
 		}
 	}
 	for _, c := range st.lost(next) {
-		found = append(found, fmt.Sprintf("card %s merged and is on main, so it stays in the plan: %s with key %s alone puts it back", c.Key, policy.ToolPutCard, c.Key))
+		found = append(found, fmt.Sprintf("Card %s is merged and on main, so the plan keeps it. Call %s with key %s and no other field", c.Key, policy.ToolPutCard, c.Key))
 	}
 	return found
 }
@@ -1600,7 +1603,7 @@ func (st replanState) lost(next plans.Plan) []plans.PlanCard {
 		}
 		for _, c := range p.Cards {
 			if c.Role == kernel.RoleIntegration || rowState(st, c.Key) != rowDone || has(next.Cards, c.Key) || has(out, c.Key) ||
-				slices.Contains(next.TakeOffMain, c.Key) || st.newest != nil && slices.Contains(st.newest.TakeOffMain, c.Key) {
+				slices.Contains(next.TakeOffMain, c.Key) {
 				continue
 			}
 			out = append(out, c)
@@ -1610,12 +1613,13 @@ func (st replanState) lost(next plans.Plan) []plans.PlanCard {
 }
 
 // filedCards are the cards of the plan's newest revision as a run's draft
-// copies them, with those it lost.
+// copies them, with those it lost, a card too that a take-off it named and
+// never filed left on main.
 func (st replanState) filedCards() []plans.PlanCard {
 	if st.newest == nil {
 		return nil
 	}
-	return slices.Concat(st.newest.Cards, st.lost(*st.newest))
+	return slices.Concat(st.newest.Cards, st.lost(plans.Plan{Cards: st.newest.Cards}))
 }
 
 // citedFindings are the findings on card c of revision next whose items

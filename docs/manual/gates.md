@@ -1477,9 +1477,12 @@ of a card in work unless the call sets `stops_running`: the refusal names the
 card, the revision it started against and the two ways on, to leave the card
 under its key or to stop it on purpose. A card that merges after its drop
 stays in the plan: the hand-in and the filing refuse a revision without it,
-and `put_card` with its key alone puts it back. Only the integration card may
-leave merged. A card that stopped during the replan with a request for the
-planner shows that request in `plan_read` once it is dropped. `put_card`
+and `put_card` with its key alone puts it back. A card whose take-off was
+never filed stays too. The filed entry of a merged card or one in work passed the
+door at its filing, so it stores with no finding (`fixedEntry`). Only the integration card may
+leave merged. A card whose work came back to the planner during the replan shows
+its note in `plan_read` once it is dropped, but none that the replan or a
+revision's drop stopped. `put_card`
 refuses, storing nothing, a change of a done or in-work card (and so do
 `write_brief` and `edit_brief` for its brief), a spent
 key, a `from` that names no card of the record, a merged card, a card

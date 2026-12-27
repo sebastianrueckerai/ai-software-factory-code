@@ -103,6 +103,14 @@ func rowState(st replanState, key string) string {
 	return rowDrafted
 }
 
+// fixedEntry tells whether card key is merged or in work: putRefusal then
+// takes its filed entry alone, which passed the door at its filing, so the
+// draft stores it with no finding, as a run's copy does.
+func fixedEntry(st replanState, key string) bool {
+	row := rowState(st, key)
+	return row == rowDone || row == rowInWork
+}
+
 // stoppedState is how the plan's old card k ended when it is a row of the
 // record and no card of the draft: closed, failed or taken off main; ""
 // for a card the draft may hold.
@@ -953,7 +961,8 @@ func stageWords(stage string) string {
 // gives replace the stored row's, the others stay, and the checks that
 // read the row alone run on the row that results, its title, why line and
 // summary through the filing door (brief.AdmitRow) on the row's own try.
-// The row stores with its findings; only arguments that do not decode, a
+// The row stores with its findings, and the filed entry of a merged card or
+// one in work with none (fixedEntry); only arguments that do not decode, a
 // key out of pattern, a new card past the stage's bound and what a replan
 // may not change store nothing. A put that changes no field stores
 // nothing either: it writes no row and counts no try.
@@ -978,7 +987,7 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 	err = r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
 		i := itemIndex(*draft, draftCard, a.Key)
 		if n := len(cutCards(f, *draft)); i < 0 && n >= f.shape.MaxCards {
-			way := "Fold work into a card it holds"
+			way := policy.ToolPlanDrop + " a card that has not started, or fold work into a card it holds"
 			if laterStage(f, step) {
 				way += ", or move it to a later stage with " + policy.ToolPutStage
 			}
@@ -996,7 +1005,8 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 			return false, err
 		}
 		d, p.isNew, p.filed = *draft, i < 0 && filed == nil, filed != nil
-		if unchanged {
+		fixed := fixedEntry(f.st, a.Key)
+		if unchanged && !(fixed && len(draft.Items[i].Findings) > 0) {
 			p.unchanged, p.found = true, draft.Items[i].Findings
 			return false, nil
 		}
@@ -1025,12 +1035,14 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 		if refused = putRefusal(tool, f.st, *draft, joined, held, from); refused != "" {
 			return false, nil
 		}
-		p.found = cardFindings(c, f.v.Document.Limits, pins)
-		if c.Rung == "" {
-			p.found = append(p.found, noRung(c.Key))
+		if !fixed {
+			p.found = cardFindings(c, f.v.Document.Limits, pins)
+			if c.Rung == "" {
+				p.found = append(p.found, noRung(c.Key))
+			}
+			c.Image = cardImage(c.Image)
+			p.found = append(p.found, r.passDoor(&c, brief.AdmitRow, true, refs, cardBriefKey(f.t.ID, c.Key))...)
 		}
-		c.Image = cardImage(c.Image)
-		p.found = append(p.found, r.passDoor(&c, brief.AdmitRow, true, refs, cardBriefKey(f.t.ID, c.Key))...)
 		if filed != nil {
 			pos = placeAt(*draft, draftCard, pos)
 		}
@@ -1135,7 +1147,8 @@ func (r *planning) putBrief(ctx context.Context, f planFiling, step, tool string
 			refused = fmt.Sprintf("%s: the brief of card %s would be empty. %s", tool, key, way)
 			return false, nil
 		}
-		if p.isNew = i < 0; i >= 0 && text == was.Text {
+		fixed := fixedEntry(f.st, key)
+		if p.isNew = i < 0; i >= 0 && text == was.Text && !(fixed && len(draft.Items[i].Findings) > 0) {
 			p.unchanged, p.found = true, draft.Items[i].Findings
 			return false, nil
 		}
@@ -1144,7 +1157,9 @@ func (r *planning) putBrief(ctx context.Context, f planFiling, step, tool string
 		if refused = putRefusal(tool, f.st, *draft, c, &held, false); refused != "" {
 			return false, nil
 		}
-		p.found = r.passDoor(&c, brief.AdmitBody, false, refs, cardBriefKey(f.t.ID, key)+" brief")
+		if !fixed {
+			p.found = r.passDoor(&c, brief.AdmitBody, false, refs, cardBriefKey(f.t.ID, key)+" brief")
+		}
 		if err := setItem(draft, i, draftBrief, key, briefItem{Text: text, Unchecked: c.Unchecked}, p.found); err != nil {
 			return false, err
 		}
@@ -1216,8 +1231,8 @@ func putRefusal(tool string, st replanState, d PlanDraft, c plans.PlanCard, held
 	case row && slices.Contains(off, c.Key):
 		return fmt.Sprintf("%s: card %s comes off main with this replan, so the draft holds it no more and its key is spent. Put new work under a new key", tool, c.Key)
 	case row && st.merged[k.ID] && !st.reverted[k.ID]:
-		if held == nil && slices.ContainsFunc(st.filedCards(), func(f plans.PlanCard) bool { return sameEntry(f, c) }) {
-			return "" // the merged card back in the draft as filed
+		if slices.ContainsFunc(st.filedCards(), func(f plans.PlanCard) bool { return sameEntry(f, c) }) {
+			return "" // the merged card in the draft as filed
 		}
 		return fmt.Sprintf("%s: card %s is merged and on main, so its entry stays as it is. Put a new card under a new key that changes its work", tool, c.Key)
 	case row && ended == "taken off main":
@@ -1402,13 +1417,13 @@ func readSpec(st replanState, d PlanDraft) AnswerFiled {
 	return AnswerFiled{Text: b.String()}
 }
 
-// askedBlock is what the session of ended card k asked of the planner under
-// the pending replan, in a fence; "" for none.
+// askedBlock is the note ended card k's work came back to the planner with
+// under the pending replan, in a fence; "" for none.
 func askedBlock(st replanState, k kernel.Task) string {
 	if st.asked[k.ID] == "" {
 		return ""
 	}
-	return "Its session stopped and asked the planner for this:\n" + gateresults.Fenced(st.asked[k.ID]) + "\n"
+	return "Its work came back to the planner with this note:\n" + gateresults.Fenced(st.asked[k.ID]) + "\n"
 }
 
 // readStages answers plan_read of stage id of draft d of plan f at step,
