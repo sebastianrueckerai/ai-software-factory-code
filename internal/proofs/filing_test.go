@@ -455,7 +455,7 @@ func TestAFilingsRunWithNoRoomCreatesNoPodAndLosesItsRoom(t *testing.T) {
 		Need: r.runner.TrackNeed, Namespace: r.runner.SessionNamespace}
 	_, err := r.activity(context.Background(), stepnames.ActivityRunFiledProofs, r.prover(), true)
 	var app *temporal.ApplicationError
-	if !errors.As(err, &app) || app.Type() != sessionfacts.ErrRoomLost || !strings.Contains(app.Message(), "no node has 4Gi of memory free") {
+	if !errors.As(err, &app) || app.Type() != sessionfacts.ErrRoomLost || !strings.Contains(app.Message(), "a check needs 4Gi of memory, and no node has it free.") {
 		t.Fatalf("the run with no room = %v, want the room lost on 4Gi of memory", err)
 	}
 	if n := len(r.cluster.created()); n != 0 || len(r.ranAtMain()) != 0 {

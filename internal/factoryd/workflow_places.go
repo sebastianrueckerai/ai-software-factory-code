@@ -16,6 +16,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // CIRepo is a repository the spawner serves and the token that lists its
@@ -121,8 +124,9 @@ func (r *Placer) now() time.Time {
 
 // nodeRoom is one read of the room: what each untainted node has left,
 // what the CI runners' pods on it request (ci) and what each session pod
-// on it requests (sessions), and what it holds with no pod on it (whole),
-// or that the nodes could not be read, which leaves no room.
+// on it requests (sessions), what it holds with no pod on it (whole) and
+// with no session or check on it (idle), how many sessions and checks hold
+// it (held), or that the nodes could not be read, which leaves no room.
 type nodeRoom struct {
 	read     bool
 	names    []string
@@ -130,6 +134,8 @@ type nodeRoom struct {
 	ci       []kube.PodNeed
 	sessions [][]kube.PodNeed
 	whole    []kube.PodNeed
+	idle     []kube.PodNeed
+	held     []holders
 	// jobs are the CI jobs that wait for room (Placer.Jobs)
 	jobs    []RoomWait
 	reserve int64 // the caches' reserve of storage on every node
@@ -138,6 +144,23 @@ type nodeRoom struct {
 	running   map[string]bool
 	need      func(track string) kube.PodNeed
 	namespace func(taskID string) string
+}
+
+// holders counts the factory's work on a node, its pods and its promises:
+// the session pods, and the checks, the runner pods of CI and of the gates.
+type holders struct{ sessions, checks int }
+
+func (h *holders) add(pod string) {
+	switch {
+	case strings.HasPrefix(pod, gateway.SessionPod):
+		h.sessions++
+	case isCheckPod(pod):
+		h.checks++
+	}
+}
+
+func isCheckPod(name string) bool {
+	return name == CIRunnerPod || strings.HasPrefix(name, runnerPodPrefix)
 }
 
 var placesFailing atomic.Bool
@@ -175,9 +198,16 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 	for _, n := range nodes {
 		var ci kube.PodNeed
 		var sessions []kube.PodNeed
+		var work kube.PodNeed
+		var by holders
 		for _, pod := range n.Pods {
 			held[pod.Pod] = true
-			switch ns, name, _ := strings.Cut(pod.Pod, "/"); {
+			ns, name, _ := strings.Cut(pod.Pod, "/")
+			by.add(name)
+			if isCheckPod(name) || strings.HasPrefix(name, gateway.SessionPod) {
+				work = plus(work, pod.Need)
+			}
+			switch {
 			case strings.HasPrefix(name, gateway.SessionPod):
 				room.running[ns] = true
 				sessions = append(sessions, pod.Need)
@@ -195,6 +225,8 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 			Memory:  n.AllocatableMemory - n.RequestedMemory})
 		room.ci = append(room.ci, ci)
 		room.sessions = append(room.sessions, sessions)
+		room.idle = append(room.idle, plus(room.free[len(room.free)-1], work))
+		room.held = append(room.held, by)
 		room.whole = append(room.whole, kube.PodNeed{Storage: n.Allocatable - reserve, CPU: n.AllocatableCPU, Memory: n.AllocatableMemory})
 	}
 	// withPod are the namespaces with a session pod this read holds
@@ -207,13 +239,14 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 	}
 	now := r.now()
 	for pod, p := range r.promised {
-		ns, _, _ := strings.Cut(pod, "/")
+		ns, name, _ := strings.Cut(pod, "/")
 		if held[pod] || now.Sub(p.at) >= promiseBound || pod == admittedPod(ns) && withPod[ns] {
 			delete(r.promised, pod)
 			continue
 		}
 		if i := slices.Index(room.names, p.node); i >= 0 {
 			room.free[i] = minus(room.free[i], p.need)
+			room.held[i].add(name)
 		}
 		if strings.HasPrefix(pod, admittedPod(ns)) {
 			room.running[ns] = true
@@ -271,6 +304,21 @@ func (r *Placer) FreeLine(ctx context.Context) string {
 	return strings.Join(parts, ", ")
 }
 
+// boardNodes is each untainted node's memory and the work that holds it, by
+// one read of the room, for the board digest; unread when the nodes cannot
+// be read. A nil Placer has no nodes.
+func (r *Placer) boardNodes(ctx context.Context) (nodes []cardfaces.BoardDigestNode, unread bool) {
+	room := readPlaces(ctx, r)
+	if room == nil {
+		return nil, false
+	}
+	for i, name := range room.names {
+		nodes = append(nodes, cardfaces.BoardDigestNode{Name: name, Memory: room.whole[i].Memory, Free: max(room.free[i].Memory, 0),
+			Sessions: room.held[i].sessions, Checks: room.held[i].checks})
+	}
+	return nodes, !room.read
+}
+
 // Take reads the room and, when need fits a node, promises it there for
 // the pod factoryd is about to create (pod, namespace/name): the node, and
 // the release that ends the promise when the pod will not be created. A
@@ -292,7 +340,7 @@ func (r *Placer) FreeLine(ctx context.Context) string {
 func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since time.Time, ahead ...kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
 	ns, name, _ := strings.Cut(pod, "/")
 	var cards []kernel.Task
-	if (name == CIRunnerPod || strings.HasPrefix(name, runnerPodPrefix)) && r.Cards != nil {
+	if isCheckPod(name) && r.Cards != nil {
 		var rerr error
 		if cards, rerr = r.Cards(ctx); rerr != nil {
 			log.Printf("room: the cards that wait for room cannot be read, so a CI job does not wait for them: %s", MaskedErr(rerr))
@@ -313,7 +361,15 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 	}
 	i := room.fit(need)
 	if i < 0 {
-		return "", nil, room.shortfall(need), len(room.running) > 0 && !room.never(need), nil
+		switch {
+		case name == CIRunnerPod:
+			why = room.shortfall(need)
+		case isCheckPod(name):
+			why = room.wait("a check", need)
+		default:
+			why = room.wait("a session", need)
+		}
+		return "", nil, why, len(room.running) > 0 && !room.never(need), nil
 	}
 	if !granted {
 		for _, c := range cards {
@@ -587,23 +643,59 @@ func sum(pods []kube.PodNeed, keep func(kube.PodNeed) bool) kube.PodNeed {
 	return s
 }
 
-// shortfall says in words which resource of need no untainted node has
-// free: the first of memory, CPU and storage that none holds, else that no
-// node holds all three.
-func (r *nodeRoom) shortfall(need kube.PodNeed) string {
-	storage := byteText(need.Storage) + " of ephemeral storage free"
+// short is the resource of need no untainted node has free: the first of
+// memory, CPU and storage that none holds, else all three together, and
+// what the room must stand beside.
+func (r *nodeRoom) short(need kube.PodNeed) (amount, beside string) {
+	storage := byteText(need.Storage) + " of ephemeral storage"
 	if r.reserve > 0 {
-		storage += " beside the caches' " + byteText(r.reserve)
+		beside = " beside the caches' " + byteText(r.reserve)
 	}
 	switch {
 	case !slices.ContainsFunc(r.free, func(f kube.PodNeed) bool { return f.Memory >= need.Memory }):
-		return "no node has " + byteText(need.Memory) + " of memory free"
+		return byteText(need.Memory) + " of memory", ""
 	case !slices.ContainsFunc(r.free, func(f kube.PodNeed) bool { return f.CPU >= need.CPU }):
-		return fmt.Sprintf("no node has %dm of CPU free", need.CPU)
+		return fmt.Sprintf("%dm of CPU", need.CPU), ""
 	case !slices.ContainsFunc(r.free, func(f kube.PodNeed) bool { return f.Storage >= need.Storage }):
-		return "no node has " + storage
+		return storage, beside
 	}
-	return fmt.Sprintf("no node has %s of memory, %dm of CPU and %s together", byteText(need.Memory), need.CPU, storage)
+	return fmt.Sprintf("%s of memory, %dm of CPU and %s", byteText(need.Memory), need.CPU, storage), beside + " together"
+}
+
+// shortfall says in words what no untainted node has free for need.
+func (r *nodeRoom) shortfall(need kube.PodNeed) string {
+	amount, beside := r.short(need)
+	return "no node has " + amount + " free" + beside
+}
+
+// wait says why who, a pod of need that fits no node now, waits: what it
+// needs, and which work holds the nodes, or that the end of that work would
+// not make the room (sessionfacts.RoomStaysFull).
+func (r *nodeRoom) wait(who string, need kube.PodNeed) string {
+	amount, beside := r.short(need)
+	line := fmt.Sprintf("%s needs %s%s, and no node has it free.", who, amount, beside)
+	if !slices.ContainsFunc(r.idle, need.FitsIn) {
+		return line + " " + sessionfacts.RoomStaysFull
+	}
+	var all holders
+	for _, h := range r.held {
+		all.sessions += h.sessions
+		all.checks += h.checks
+	}
+	var by []string
+	if all.checks > 0 {
+		by = append(by, textutil.Plural(all.checks, "check", "checks"))
+	}
+	if all.sessions > 0 {
+		by = append(by, textutil.Plural(all.sessions, "session", "sessions"))
+	}
+	switch all.checks + all.sessions {
+	case 0:
+		return line
+	case 1:
+		return line + " " + by[0] + " holds the nodes."
+	}
+	return line + " " + textutil.AndList(by) + " hold the nodes."
 }
 
 func byteText(b int64) string {

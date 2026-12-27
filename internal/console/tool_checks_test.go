@@ -15,8 +15,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // runWriteOn runs tool on turn t with in as every run does: its check,
@@ -276,4 +278,53 @@ func TestRetryRefusalNamesActionsForItsReader(t *testing.T) {
 	equal(t, "agent", got, "Plan #12 did not fail: it is done. Ask for changes to it (`request_changes`), or replan it (`replan`).")
 	_, got = refusalOf(retryCheck(plan, actor{via: kernel.ViaButton}))
 	equal(t, "human", got, "Plan #12 did not fail: it is done. Ask for changes to it (“Ask for changes”), or replan it (“Send back to the planner”).")
+}
+
+// An escalation about cards that only wait for room on the nodes is refused
+// with the measured cause, whether task_id names a card, or their plan, or
+// the ask names them by #N; a card that waits on one of them changes
+// nothing. An ask about a card that runs, one that names a running card
+// beside a waiting one, one that names no card, and one about a wait that
+// does not end by itself are filed.
+func TestAnEscalationAboutCardsThatOnlyWaitForRoomIsRefusedWithTheCause(t *testing.T) {
+	r, _, _ := newChatRig(t)
+	r.c.cfg.Escalate = func(context.Context, string, cases.HumanQuestion, string, string) (int64, error) { return 99, nil }
+	const cause = "a session needs 4Gi of memory, and no node has it free. 3 checks and 2 sessions hold the nodes."
+	card := func(id string, issue int64, status, reason string, change func(*kernel.Task)) {
+		k := kernel.Task{ID: id, Kind: "agent", Repository: "sf/code", IssueNumber: issue, Status: status, Objective: "Build " + id + "."}
+		if change != nil {
+			change(&k)
+		}
+		r.cards(t, cardfaces.BoardTask{Task: k})
+		r.patch(t, id, "queue_reason = $2", reason)
+	}
+	of := func(plan, key string) func(*kernel.Task) {
+		return func(k *kernel.Task) { k.Source, k.Parent, k.PlanKey = kernel.SourcePlan, plan, key }
+	}
+	card("t-plan", 300, "done", "", func(k *kernel.Task) { k.Track = policy.TrackPlan })
+	card("t-w1", 301, "queued", sessionfacts.NodeWaitReason+cause, of("t-plan", "a"))
+	card("t-w2", 302, "queued", sessionfacts.NodeWaitReason+cause, of("t-plan", "b"))
+	card("t-dep", 303, "waiting-deps", "", of("t-plan", "c"))
+	card("t-run", 304, "running", "", nil)
+	card("t-full", 305, "queued", sessionfacts.NodeWaitReason+"a session needs 4Gi of memory, and no node has it free. "+sessionfacts.RoomStaysFull, nil)
+
+	refused := func(names, verb string) string {
+		return names + " " + verb + " only for room on the nodes: " + cause +
+			" The wait ends when a session or a check ends. A human has nothing to decide here, so the factory filed nothing. Do nothing: the factory starts the work then." +
+			" `board_digest` shows each node's memory and what waits. If the human of this thread asked, tell them this cause in your reply."
+	}
+	for _, tc := range []struct{ name, taskID, ask, want string }{
+		{"a waiting card", "t-w1", "Bind a work node?", refused("#301", "waits")},
+		{"the plan of the waiting cards", "t-plan", "Bind a work node?", refused("#301 and #302", "wait")},
+		{"the ask names them", "", "Bind a work node for #301 and #302?", refused("#301 and #302", "wait")},
+		{"a running card", "t-run", "Which name does the flag take?", ""},
+		{"a running card beside a waiting one", "", "Does #304 go before #301?", ""},
+		{"no card", "", "Which logo does the page show?", ""},
+		{"other pods hold the nodes", "t-full", "Add a node?", ""},
+	} {
+		in := toolInput{TaskID: tc.taskID, Ask: tc.ask, Why: "The work stands.", Info: "The board shows the cards.",
+			Recommendation: "Bind a node, as the board digest shows no room.", Choices: []string{"Bind a node", "Hold the cards"}, Choice: "Bind a node"}
+		_, got := refusalOf(checkTurn(t, r, "agent", false).checkEscalate(&in))
+		equal(t, tc.name, got, tc.want)
+	}
 }

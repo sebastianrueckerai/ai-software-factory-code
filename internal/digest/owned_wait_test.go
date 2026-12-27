@@ -82,6 +82,9 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 		{"a quiet run", nil, func(g *digestWorld) {
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 51, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since @20"}}},
+		{"queued and never started while no node has room", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
+			queued(g, "waits for a node: a session needs 4Gi of memory, and no node has it free. 3 checks and 2 sessions hold the nodes.")
+		}, 90 * 24 * 60, nil},
 		{"queued while its next session waits for a node", func(c *kernel.Task) { c.Status = "queued" },
 			func(g *digestWorld) { queued(g, sessionfacts.NodeWaitReason+"no node has 4Gi of memory free") }, 90 * 24 * 60, nil},
 		{"in review while its gate's pod waits for a node", inReview(gateresults.GateCriteria),

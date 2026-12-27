@@ -2327,16 +2327,17 @@ func (s *storeBase) ResumeWaiters(ctx context.Context, repository string) ([]ker
 }
 
 // SetQueueReason writes reason on card id, with now as queue_since when
-// the reason is of a new kind: the count's at new numbers keeps the time
-// of its first refusal with a reason of that kind, the count's at any
-// numbers. A refusal that repeats the stored reason writes nothing, so
-// the minute's admissions keep the first time. An admitted card takes
-// none: a refusal read before another admission took the card must not
-// mark it, since nothing clears it after.
+// the reason is of a new kind: the count's and the wait for a node's room
+// are one kind, which keeps the time of its first refusal at any numbers. A
+// refusal that repeats the stored reason writes nothing, so the minute's
+// admissions keep the first time. An admitted card takes none: a refusal
+// read before another admission took the card must not mark it, since
+// nothing clears it after.
 func (s *storeBase) SetQueueReason(ctx context.Context, id, reason string, now time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET queue_reason = $2, queue_since = CASE
-		WHEN starts_with(queue_reason, $4) AND starts_with($2, $4) THEN queue_since ELSE $3::timestamptz END
-		WHERE id = $1 AND queue_reason <> $2 AND admitted_at IS NULL`, id, reason, now, kernel.WorkBoundReason)
+		WHEN (starts_with(queue_reason, $4) OR starts_with(queue_reason, $5)) AND (starts_with($2, $4) OR starts_with($2, $5))
+		THEN queue_since ELSE $3::timestamptz END
+		WHERE id = $1 AND queue_reason <> $2 AND admitted_at IS NULL`, id, reason, now, kernel.WorkBoundReason, sessionfacts.NodeWaitReason)
 	return err
 }
 
@@ -2389,8 +2390,8 @@ func caseWaitOn(rung, kind string) string {
 func (s *storeBase) QueuedLine(ctx context.Context) ([]kernel.Task, error) {
 	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+`
 		FROM tasks WHERE `+boundCards+` AND status = 'queued' AND issue_number > 0 AND resumed_at IS NULL
-		ORDER BY CASE WHEN hold_at IS NULL AND starts_with(queue_reason, $1) THEN queue_since END NULLS LAST, created_at, issue_number, id`,
-		kernel.WorkBoundReason) // #nosec G202 -- boundCards is built from constants
+		ORDER BY CASE WHEN hold_at IS NULL AND (starts_with(queue_reason, $1) OR starts_with(queue_reason, $2)) THEN queue_since END NULLS LAST, created_at, issue_number, id`,
+		kernel.WorkBoundReason, sessionfacts.NodeWaitReason) // #nosec G202 -- boundCards is built from constants
 }
 
 // changeStatus updates the one task $1 names, SET set WHERE where, and records the

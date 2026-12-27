@@ -62,9 +62,10 @@ func TestACardsRefusalKeepsItsFirstTime(t *testing.T) {
 		}
 	}
 	wait("the count holds the card", "waits for its turn to start (0 running)")
-	set("work bound 0 of 0 on the nodes", 3*time.Hour)
-	read("the nodes' reason is the count's kind", "work bound 0 of 0 on the nodes", at(2*time.Hour))
-	wait("the nodes hold the card", "waits for room on the nodes (0 running)")
+	const full = "waits for a node: a session needs 4Gi of memory, and no node has it free. 3 checks and 2 sessions hold the nodes."
+	set(full, 3*time.Hour)
+	read("the nodes' reason is the count's kind", full, at(2*time.Hour))
+	wait("the nodes hold the card, whose face reads the reason", "")
 	set("work bound 0 of 100, 2 CI jobs first", 3*time.Hour)
 	wait("CI jobs hold the card", "waits for 2 CI jobs to start first (0 running)")
 	set("work bound 0 of 100, 1 CI jobs first", 3*time.Hour)

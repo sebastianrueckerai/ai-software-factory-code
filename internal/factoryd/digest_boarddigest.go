@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // BoardDigest builds repository's board digest at the runner's clock: one
@@ -38,6 +39,9 @@ func (r *digest) BoardDigest(ctx context.Context, repository string) (cardfaces.
 			if err != nil {
 				card = cardfaces.BoardDigestCard{Issue: int(t.IssueNumber), Status: t.Status, Gate: t.Gate, Unreadable: err.Error()}
 			}
+			if (t.Status == "queued" || t.Status == "in-review") && strings.HasPrefix(t.QueueReason, sessionfacts.NodeWaitReason) {
+				card.Wait = t.QueueReason
+			}
 			b.Cards = append(b.Cards, card)
 			continue
 		}
@@ -54,6 +58,7 @@ func (r *digest) BoardDigest(ctx context.Context, repository string) (cardfaces.
 		}
 		b.Queue = append(b.Queue, q)
 	}
+	b.Nodes, b.NodesUnread = r.Placer.boardNodes(ctx)
 	if b.Plans, err = r.boardPlans(ctx, repository); err != nil {
 		return cardfaces.BoardDigest{}, err
 	}

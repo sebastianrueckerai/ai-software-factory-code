@@ -34,6 +34,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/writingguide"
 )
 
@@ -1182,6 +1183,9 @@ func cardLine(t kernel.Task) string {
 	if t.BudgetEUR > 0 {
 		s += fmt.Sprintf(", %s of %s EUR", textutil.EUR(t.EnforcedSpent()), textutil.EUR(t.BudgetEUR))
 	}
+	if (t.Status == "queued" || t.Status == "in-review") && strings.HasPrefix(t.QueueReason, sessionfacts.NodeWaitReason) {
+		s += ", " + t.QueueReason
+	}
 	return s
 }
 
@@ -1981,7 +1985,7 @@ func init() {
 				return s, nil, err
 			}},
 		{name: "board_digest", title: "Read the board digest",
-			about: "The project's board in a few lines: live cards with flags, the queue, slots, plans and caps.",
+			about: "The project's board in a few lines: live cards with flags, the queue, slots, node memory, plans and caps.",
 			run: func(t *turn, _ toolInput) (string, *inverse, error) {
 				b, err := t.c.cfg.BoardDigest(t.r.Context(), t.p.Repository)
 				if err != nil {

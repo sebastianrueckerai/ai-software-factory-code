@@ -266,8 +266,8 @@ of them waits for. The step holds that
 room for two minutes, and the session's activity claims it. An activity that
 finds the room gone takes room again at once, and when no node has it the
 workflow waits in the step again. While it waits the card is queued, not in progress: it gives up its work
-slot, stands first among the resumed cards, and shows "waits for a node:" and
-the resource no node has free. When the room is taken it passes the work bound
+slot, stands first among the resumed cards, and shows "waits for a node:",
+the resource no node has free and what holds the nodes. When the room is taken it passes the work bound
 as a card back from a wait does and is running again before the session
 starts, also when the factoryd it waited under restarted since. No clock of the card runs in the step: it spends no agent time, has no
 gate bound, and no wait flag counts it. A gate's runner pod that finds no
@@ -285,8 +285,12 @@ sits at a gate, holds none, though it keeps its slot in its project's
 count, and its next session waits for room as every session does. A card
 that waits on a case keeps neither (above). A card whose own room is promised,
 the room its wait took, needs none beside it. A card the room
-leaves out waits queued with the reason "work bound N of N on the nodes",
-N the session pods that run or are promised; when the nodes cannot be read nothing new
+leaves out waits queued with the line a session's wait shows: "waits for a
+node: a session needs 4Gi of memory, and no node has it free. 3 checks and 2
+sessions hold the nodes." It counts the pods and the promises of every
+project, a gate's runner pod as a check. When no node would have the room
+even with all of them ended, the line says that the wait does not end by
+itself. When the nodes cannot be read nothing new
 starts, the reason is "work bound nodes unreadable", and the next heal
 pass tries again.
 
@@ -407,7 +411,11 @@ about a card that already asks a human in Needs you, by its own ask, a
 helper's on it, or a human card the chat filed about it: the refusal names
 the card that asks and its question, so the agent sends the human there, or,
 for another question, watches that card (`watch_card`) and asks once it is
-answered. An escalation may
+answered. Nor does it file one about cards that only wait for room on the
+nodes, by their queue reasons: the card or plan of `task_id`, else the cards
+the ask names by #N, a plan standing for its cards. The refusal carries the
+measured cause, and the wait ends when a session or a check ends. A wait that
+other pods hold does not end so, and an ask about it is filed. An escalation may
 carry an act, the exact command or press a human does outside the
 factory, which the issue shows as its own fenced block after the
 recommendation and the opened card as its own part. A card's stop that

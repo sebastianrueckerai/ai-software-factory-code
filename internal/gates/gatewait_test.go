@@ -34,8 +34,8 @@ func (n *fillableNodes) NodeStorage(context.Context) ([]kube.NodeStorage, []kube
 
 // A gate whose runner pod waits for a node shows the wait on its card as a
 // session's wait shows it, in the card's own state: the in-review card
-// carries "waits for a node: no node has 4Gi of memory free" while the
-// nodes are full, and none once the pod has its room.
+// carries "waits for a node: a check needs 4Gi of memory, and no node has it free."
+// and that other pods hold the nodes while they are full, and none once the pod has its room.
 func TestAGatesPodWaitingForANodeShowsTheWaitOnItsCardUntilItStarts(t *testing.T) {
 	r := newRig(t, nil)
 	c := g2Pods(t, r)
@@ -47,7 +47,7 @@ func TestAGatesPodWaitingForANodeShowsTheWaitOnItsCardUntilItStarts(t *testing.T
 	c.script(podRuns(g2ReproLine(2, "--- FAIL: TestY at the base")), podRuns(g2ReproLine(0, "ok")))
 	done := make(chan error, 1)
 	go func() { _, err := g2Reproduction(t, r); done <- err }()
-	want := sessionfacts.NodeWaitReason + "no node has 4Gi of memory free"
+	want := sessionfacts.NodeWaitReason + "a check needs 4Gi of memory, and no node has it free. " + sessionfacts.RoomStaysFull
 	await(t, "the card shows the node wait", func() bool {
 		row, _, err := r.pg.Task(t.Context(), r.task)
 		return err == nil && row.QueueReason == want
@@ -157,7 +157,7 @@ func TestAGateWhosePodFindsNoRoomEndsItsActivityAtOnce(t *testing.T) {
 	began, line := time.Now(), time.Now()
 	_, err := run[gateresults.ReproResult](t, r, stepnames.ActivityGateReproduction, r.task, r.pr, r.head, line)
 	var app *temporal.ApplicationError
-	if !errors.As(err, &app) || app.Type() != sessionfacts.ErrRoomLost || !strings.Contains(app.Message(), "no node has 4Gi of memory free") {
+	if !errors.As(err, &app) || app.Type() != sessionfacts.ErrRoomLost || !strings.Contains(app.Message(), "a check needs 4Gi of memory, and no node has it free.") {
 		t.Fatalf("err = %v; want room_lost naming 4Gi of memory", err)
 	}
 	if d := time.Since(began); d > 5*time.Second || len(c.created()) != 0 {
@@ -193,7 +193,7 @@ func TestAGatesWaitStepHoldsItsRoomAndTheGateRunsItsPodsOnItsTurn(t *testing.T) 
 	done := make(chan error, 1)
 	line := time.Now()
 	go func() { _, err := r.activity(t.Context(), stepnames.ActivityAwaitRoom, r.task, line); done <- err }()
-	want := sessionfacts.NodeWaitReason + "no node has 4Gi of memory free"
+	want := sessionfacts.NodeWaitReason + "a check needs 4Gi of memory, and no node has it free. " + sessionfacts.RoomStaysFull
 	await(t, "the card shows the node wait", func() bool {
 		row, _, err := r.pg.Task(t.Context(), r.task)
 		return err == nil && row.QueueReason == want
