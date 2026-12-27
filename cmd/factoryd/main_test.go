@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	tlog "go.temporal.io/sdk/log"
+	"go.temporal.io/sdk/worker"
 )
 
 // A factoryd that waits for the previous one is ready and says its work
@@ -253,25 +255,27 @@ func (r *shutdownRecorder) Ops() []string {
 
 func (r *shutdownRecorder) Stop() { r.record("workerStop") }
 
+func (r *shutdownRecorder) End(time.Duration) { r.record("workEnded") }
+
 func (r *shutdownRecorder) Release() error { r.record("workLockReleased"); return nil }
 
 func (r *shutdownRecorder) StopRungs(time.Duration) { r.record("rungsStopped") }
 
-// On shutdown the CI spawner's context goes first, then the temporal worker stops, then the rung
-// conversations end, then the work lock goes to the next factoryd, and only then do the servers shut
+// On shutdown the CI spawner's context goes first, then the temporal worker stops, then the
+// admitted work ends, then the rung conversations end, then the work lock goes to the next factoryd, and only then do the servers shut
 // down. No build machine is touched: a job's runner pod outlives the stop.
 func TestShutdownStopsTheSpawnerFirstAndLeavesTheBuildMachines(t *testing.T) {
 	rec := &shutdownRecorder{}
 	ctx, cancel := context.WithCancel(context.Background())
-	ciRunCtx, ciRunCancel := context.WithCancelCause(ctx)
 	// the mock CI spawner: it notices its run context ended, returns from
-	// its loop and closes spawnerDone; only then does the worker stop.
-	spawnerDone := make(chan struct{})
+	// its loop and lets spawning go; only then does the worker stop.
+	var spawning sync.Mutex
+	spawning.Lock()
 	go func() {
-		<-ciRunCtx.Done()
+		defer spawning.Unlock()
+		<-ctx.Done()
 		rec.record("ciSpawnerNoticed")
 		rec.record("ciSpawnerStopped")
-		close(spawnerDone)
 	}()
 	consoleServer := &http.Server{Addr: "127.0.0.1:0", Handler: http.NotFoundHandler()}
 	server := &http.Server{Addr: "127.0.0.1:0", Handler: http.NotFoundHandler()}
@@ -287,7 +291,7 @@ func TestShutdownStopsTheSpawnerFirstAndLeavesTheBuildMachines(t *testing.T) {
 	go func() { _ = server.Serve(srvLn) }()
 	shutdownDone := make(chan struct{})
 	go func() {
-		runShutdown(ciRunCtx, ciRunCancel, spawnerDone, rec, rec, rec, consoleServer, server)
+		runShutdown(ctx, &spawning, rec, rec, rec, rec, consoleServer, server)
 		close(shutdownDone)
 	}()
 	select {
@@ -301,9 +305,40 @@ func TestShutdownStopsTheSpawnerFirstAndLeavesTheBuildMachines(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("runShutdown did not return")
 	}
-	want := []string{"ciSpawnerNoticed", "ciSpawnerStopped", "workerStop", "rungsStopped", "workLockReleased"}
+	want := []string{"ciSpawnerNoticed", "ciSpawnerStopped", "workerStop", "workEnded", "rungsStopped", "workLockReleased"}
 	if got := rec.Ops(); !slices.Equal(got, want) {
 		t.Fatalf("ops = %v; want %v", got, want)
+	}
+}
+
+type releaseFunc func() error
+
+func (f releaseFunc) Release() error { return f() }
+
+// A chat turn runs on past its request. At the SIGTERM it has ended, and no
+// request is admitted, before the next factoryd gets the work lock and sends
+// the turn's wake again; a start of the work that comes late does nothing.
+func TestShutdownEndsTheTurnsBeforeTheLockGoes(t *testing.T) {
+	work := &metrics.WorkStarts{}
+	work.Open()
+	req, end, _ := work.Admit(t.Context())
+	turn := metrics.Detached(req)
+	end()
+	ctx, sigterm := context.WithCancel(t.Context())
+	sigterm()
+	released := false
+	lock := releaseFunc(func() error {
+		released = true
+		work.Open()
+		if _, _, ok := work.Admit(t.Context()); ok || turn.Err() == nil || work.Context(t.Context()).Err() != nil || metrics.Detached(work.Context(t.Context())).Err() == nil {
+			t.Errorf("at the lock's release: a request is admitted %v, the turn's end %v; want none admitted and the turn ended", ok, turn.Err())
+		}
+		return nil
+	})
+	rec := &shutdownRecorder{}
+	runShutdown(ctx, &sync.Mutex{}, rec, work, rec, lock, &http.Server{}, &http.Server{}) // #nosec G112 -- neither serves
+	if !released {
+		t.Fatal("the work lock was not released")
 	}
 }
 
@@ -342,3 +377,69 @@ func TestACanceledActivityLogsNoError(t *testing.T) {
 }
 
 var timeField = regexp.MustCompile(`(?m)^time=\S+ `)
+
+// fakeWorker is one Temporal worker that a restartWorker built.
+type fakeWorker struct {
+	worker.Worker
+	rec  *shutdownRecorder
+	name string
+	err  error
+	stop chan struct{}
+}
+
+func (f *fakeWorker) Start() error { f.rec.record(f.name + " starts"); return f.err }
+
+func (f *fakeWorker) Stop() {
+	f.rec.record(f.name + " stops")
+	if f.stop != nil {
+		<-f.stop
+	}
+}
+
+// Each start builds a worker, since the SDK starts none twice; one that
+// failed to start is built anew. A stop waits for the stop a pause began,
+// and once factoryd is stopping no start does anything.
+func TestTheTemporalWorkerIsBuiltAnewAtEachStart(t *testing.T) {
+	rec := &shutdownRecorder{}
+	ctx, sigterm := context.WithCancel(context.Background())
+	drained := make(chan struct{})
+	built := []*fakeWorker{{rec: rec, name: "w1"}, {rec: rec, name: "w2", err: errors.New("temporal is away")}, {rec: rec, name: "w3", stop: drained}}
+	r := &restartWorker{ctx: ctx, build: func() worker.Worker {
+		w := built[0]
+		built = built[1:]
+		return w
+	}}
+	r.Stop() // before any start
+	if err := r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	r.Stop()
+	if err := r.Start(); err == nil {
+		t.Fatal("a worker that cannot start = nil error")
+	}
+	if err := r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	paused, stopped := make(chan struct{}), make(chan struct{})
+	go func() { r.Stop(); close(paused) }()
+	for !slices.Contains(rec.Ops(), "w3 stops") {
+		runtime.Gosched()
+	}
+	sigterm()
+	go func() { r.Stop(); close(stopped) }()
+	select {
+	case <-stopped:
+		t.Fatal("the shutdown's stop returned while the pause's stop drained")
+	default:
+	}
+	close(drained)
+	<-paused
+	<-stopped
+	if err := r.Start(); err != nil || len(built) != 0 {
+		t.Fatalf("a start after the SIGTERM = %v with %d workers left to build", err, len(built))
+	}
+	want := []string{"w1 starts", "w1 stops", "w2 starts", "w3 starts", "w3 stops", "w3 stops"}
+	if got := rec.Ops(); !slices.Equal(got, want) {
+		t.Fatalf("ops = %v, want %v", got, want)
+	}
+}

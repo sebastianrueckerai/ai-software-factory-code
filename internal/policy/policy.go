@@ -1152,6 +1152,12 @@ const MaxProofCode = 16 << 10
 // measured at 339 s). Every tool's wait ends before it.
 const ToolCallLimit = 300 * time.Second
 
+// HeaderWaited is how long the sandbox's identity proxy waited for the
+// gateway before it sent the request, a Go duration. The gateway's own
+// waits count from there, so all waits on one path stay under the caller's
+// limit.
+const HeaderWaited = "X-Factory-Waited"
+
 // DigestBudget is the time one digest call has for all its parts, inside
 // ToolCallLimit with the file's read and the hand-over (the gateway's
 // digestTimeout), and DigestPartTime the time one part is planned at: no

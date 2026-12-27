@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 
@@ -206,7 +207,7 @@ func TestTheServerSpanSaysWhenTheUpstreamFailed(t *testing.T) {
 				store.refuse = func(policy.HoldRequest) error { return errors.New("the database is gone") }
 			}
 			s := gateway.NewServer(gateway.ServerOptions{Auth: fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "u"}}, Store: store, Minter: &fakeMinter{},
-				LiteLLMURL: url, Prices: testPrices, Telemetry: rig.tel})
+				LiteLLMURL: url, Prices: testPrices, Telemetry: rig.tel, UnreachedWait: 50 * time.Millisecond, UnreachedEvery: 10 * time.Millisecond})
 			if rr := doChat(t, s.Routes("test"), chatBody("small")); rr.Code != tc.status {
 				t.Fatalf("status = %d %s, want %d", rr.Code, rr.Body, tc.status)
 			}

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 )
 
@@ -31,7 +32,9 @@ type Server struct {
 	onPush func()
 	onTool func(name string, args map[string]any) (int, string)
 	onWip  func() (string, []byte)
-	t      testing.TB
+	// started answers /brief/due 409: the worker waits for no brief
+	started bool
+	t       testing.TB
 }
 
 // post is one request's body as the worker's handler reads it.
@@ -93,6 +96,13 @@ func (s *Server) OnWip(answer func() (string, []byte)) {
 	s.onWip = answer
 }
 
+// Started has the worker answer that its start waits for no brief.
+func (s *Server) Started() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.started = true
+}
+
 // Posts is every request as "METHOD /path" with its token, session,
 // record, handover, name and summary joined to the message's text.
 func (s *Server) Posts() []string {
@@ -145,7 +155,12 @@ func (s *Server) serve(w http.ResponseWriter, req *http.Request) {
 	onTool := s.onTool
 	onPush := s.onPush
 	onWip := s.onWip
+	started := s.started
 	s.mu.Unlock()
+	if started && req.URL.Path == harness.BriefDuePath {
+		http.Error(w, "started", http.StatusConflict)
+		return
+	}
 	if refused != "" {
 		http.Error(w, refused, http.StatusBadRequest)
 		return

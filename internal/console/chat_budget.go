@@ -11,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -160,7 +161,7 @@ func (t *turn) stop(refusal *policy.Refusal) bool {
 	}
 	var fund *chatBudget
 	if row.BirthKind != "" {
-		ctx := context.WithoutCancel(t.r.Context())
+		ctx := metrics.Detached(t.r.Context())
 		task, ok, err := t.c.cfg.Tasks.Task(ctx, t.task)
 		if err != nil || !ok {
 			log.Printf("console: chat task %s: found %v, %v", t.task, ok, err)
@@ -278,7 +279,7 @@ func (c *Console) closeRaised(ctx context.Context) {
 	if c.cfg.CheckChatBudgetCards == nil {
 		return
 	}
-	if err := c.cfg.CheckChatBudgetCards(context.WithoutCancel(ctx), time.Now()); err != nil {
+	if err := c.cfg.CheckChatBudgetCards(metrics.Detached(ctx), time.Now()); err != nil {
 		log.Printf("console: the chat budget cards after a raise: %v", err)
 	}
 }

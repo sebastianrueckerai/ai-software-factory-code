@@ -25,7 +25,7 @@ type Passes struct {
 }
 
 // Run starts pass name on its own goroutine (passLoop) until ctx ends, once
-// the work starts.
+// the work starts, and again after each pause of the work.
 func (p *Passes) Run(ctx context.Context, name string, every, bound time.Duration, fn func(context.Context) error) {
 	p.RunLive(ctx, name, every, func() time.Duration { return bound }, fn)
 }
@@ -40,7 +40,7 @@ func (p *Passes) RunLive(ctx context.Context, name string, every time.Duration, 
 	}
 	p.wakes[name] = wake
 	p.mu.Unlock()
-	p.Starts.Go(func() { p.passLoop(ctx, name, every, wake, bound, fn) })
+	p.Starts.Loop(ctx, func(ctx context.Context) { p.passLoop(ctx, name, every, wake, bound, fn) })
 }
 
 // Wake has pass name run again at once, or right after the run it is in;

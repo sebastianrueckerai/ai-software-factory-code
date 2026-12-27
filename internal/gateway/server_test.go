@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -19,6 +20,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 
@@ -308,7 +311,8 @@ var _ gateway.Store = (*memStore)(nil)
 // taskServer is a gateway that knows a caller by auth, on the price book
 // testPrices and LiteLLM at url.
 func taskServer(auth gateway.Authenticator, store gateway.Store, minter gateway.KeyMinter, url string) *gateway.Server {
-	return gateway.NewServer(gateway.ServerOptions{Auth: auth, Store: store, Minter: minter, LiteLLMURL: url, Prices: testPrices})
+	return gateway.NewServer(gateway.ServerOptions{Auth: auth, Store: store, Minter: minter, LiteLLMURL: url, Prices: testPrices,
+		UnreachedWait: 200 * time.Millisecond, UnreachedEvery: 10 * time.Millisecond})
 }
 
 type fakeAuth struct {
@@ -443,15 +447,14 @@ func TestChatCompletions(t *testing.T) {
 	tests := []struct {
 		name string
 
-		authErr     error
-		task        *gateway.Task
-		reqBody     string
-		mintErr     error
-		upstreamURL string // "" = stub URL; "closed" = unreachable port
-		resp        stubResp
-		noPolicy    bool            // no policy version loaded yet
-		oldPolicy   bool            // the version in force is a row from before the tree
-		refusal     *policy.Refusal // the store's refusal of the hold
+		authErr   error
+		task      *gateway.Task
+		reqBody   string
+		mintErr   error
+		resp      stubResp
+		noPolicy  bool            // no policy version loaded yet
+		oldPolicy bool            // the version in force is a row from before the tree
+		refusal   *policy.Refusal // the store's refusal of the hold
 
 		wantStatus      int
 		wantDecision    string
@@ -846,11 +849,7 @@ func TestChatCompletions(t *testing.T) {
 			}
 			minter := &fakeMinter{err: tt.mintErr}
 
-			url := stub.URL
-			if tt.upstreamURL == "closed" {
-				url = "http://127.0.0.1:1"
-			}
-			s := taskServer(fakeAuth{id: testIdentity, err: tt.authErr}, store, minter, url)
+			s := taskServer(fakeAuth{id: testIdentity, err: tt.authErr}, store, minter, stub.URL)
 
 			rr := doChat(t, s.Routes("test"), tt.reqBody)
 			if rr.Code != tt.wantStatus {
@@ -1564,12 +1563,186 @@ func TestABrokenClientIsACallerThatLeft(t *testing.T) {
 	}
 }
 
-// The existing "litellm unreachable refuses 502" case in TestChatCompletions
-// is the regression for this same site with the client still connected: a
-// real transport failure must keep answering 502 error_upstream.
+// A LiteLLM that refuses the connection ran nothing, so the call books 0.
+// One that took the request and answered nothing may have run it: the hold
+// is booked, 199 input tokens at 1e-6 and 32768 output tokens at 4e-6.
+func TestACallThatNeverReachedLiteLLMBooksNothing(t *testing.T) {
+	aborts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	t.Cleanup(aborts.Close)
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	for name, tc := range map[string]struct {
+		url       string
+		wantSpent float64
+	}{
+		"refused":        {closed.URL, 2},
+		"sent, then cut": {aborts.URL, 2.131271},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+			s := taskServer(fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}}, store, &fakeMinter{}, tc.url)
+			rr := doChat(t, s.Routes("test"), chatBody("small"))
+			audits := store.auditRows()
+			if rr.Code != http.StatusBadGateway || audits[len(audits)-1].Decision != "error_upstream" {
+				t.Fatalf("answered %d %s, audited %q, want 502 error_upstream", rr.Code, rr.Body, audits[len(audits)-1].Decision)
+			}
+			if task, _, _ := store.Task(context.Background(), "42"); task.SpentEUR != tc.wantSpent || store.openHolds() != 0 {
+				t.Fatalf("spent %v, %d holds open; want %v, none", task.SpentEUR, store.openHolds(), tc.wantSpent)
+			}
+		})
+	}
+}
 
-// The existing "key mint failure refuses 502" case in TestChatCompletions is
-// the regression for this site with the client still connected.
+// LiteLLM restarts: its port refuses while the call reads the price, mints
+// its key and asks the model, and comes back 100 ms later. The caller sees
+// one answer, the model one request, and the ledger the answer's cost.
+func TestAModelCallWaitsOutARestartOfLiteLLM(t *testing.T) {
+	for _, warm := range []bool{false, true} {
+		t.Run(fmt.Sprintf("key cached %v", warm), func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			addr := ln.Addr().String()
+			var asked atomic.Int32
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/model/info":
+					io.WriteString(w, `{"data":[{"model_name":"small","model_info":{"input_cost_per_token":1e-6,"output_cost_per_token":4e-6}}]}`)
+				case "/key/generate":
+					io.WriteString(w, `{"key":"sk-1"}`)
+				default:
+					asked.Add(1)
+					w.Header().Set("x-litellm-response-cost", "0.1")
+					io.WriteString(w, `{"choices":[]}`)
+				}
+			})
+			up := &http.Server{Handler: handler}
+			go up.Serve(ln)
+			store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+			lite := &gateway.LiteLLM{BaseURL: "http://" + addr, MasterKey: "mk"}
+			h := gateway.NewServer(gateway.ServerOptions{Auth: fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}}, Store: store, Minter: lite,
+				Prices: &policy.PriceBook{BaseURL: lite.BaseURL, MasterKey: "mk"}, LiteLLMURL: lite.BaseURL,
+				UnreachedWait: 10 * time.Second, UnreachedEvery: 10 * time.Millisecond}).Routes("test")
+			wantAsked, wantSpent := int32(1), 2.1
+			if warm {
+				if rr := doChat(t, h, chatBody("small")); rr.Code != http.StatusOK {
+					t.Fatalf("the call before the restart answered %d %s", rr.Code, rr.Body)
+				}
+				wantAsked, wantSpent = 2, 2.2
+			}
+			up.Close()
+			back := &http.Server{Handler: handler}
+			defer back.Close()
+			time.AfterFunc(100*time.Millisecond, func() {
+				ln, err := net.Listen("tcp", addr)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				back.Serve(ln)
+			})
+			rr := doChat(t, h, chatBody("small"))
+			if rr.Code != http.StatusOK || rr.Body.String() != `{"choices":[]}` || asked.Load() != wantAsked {
+				t.Fatalf("answered %d %s after %d model requests, want the model's one answer", rr.Code, rr.Body, asked.Load())
+			}
+			if task, _, _ := store.Task(context.Background(), "42"); math.Abs(task.SpentEUR-wantSpent) > 1e-9 || store.openHolds() != 0 {
+				t.Fatalf("spent %v, %d holds open; want %v, none", task.SpentEUR, store.openHolds(), wantSpent)
+			}
+		})
+	}
+}
+
+// awayStore is a database that is away for the first n calls of each kind.
+type awayStore struct {
+	*memStore
+	mu   sync.Mutex
+	left map[string]int
+}
+
+func (s *awayStore) away(call string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.left[call] == 0 {
+		return nil
+	}
+	s.left[call]--
+	return &pgconn.PgError{Code: "57P01", Message: "terminating connection due to administrator command"}
+}
+
+func (s *awayStore) CurrentPolicy(ctx context.Context) (policy.Version, bool, error) {
+	if err := s.away("policy"); err != nil {
+		return policy.Version{}, false, err
+	}
+	return s.memStore.CurrentPolicy(ctx)
+}
+
+func (s *awayStore) Task(ctx context.Context, id string) (gateway.Task, bool, error) {
+	if err := s.away("task"); err != nil {
+		return gateway.Task{}, false, err
+	}
+	return s.memStore.Task(ctx, id)
+}
+
+// TakeHold's failed tries stored their hold: only the commit's answer is
+// lost.
+func (s *awayStore) TakeHold(ctx context.Context, r policy.HoldRequest, at time.Time) (policy.Hold, error) {
+	h, err := s.memStore.TakeHold(ctx, r, at)
+	if lost := s.away("hold"); err == nil && lost != nil {
+		return h, lost
+	}
+	return h, err
+}
+
+func (s *awayStore) ReleaseHold(ctx context.Context, h policy.Hold, cost *float64, u policy.Usage) (policy.Booking, error) {
+	if err := s.away("release"); err != nil {
+		return policy.Booking{}, err
+	}
+	return s.memStore.ReleaseHold(ctx, h, cost, u)
+}
+
+// Postgres moves to another node under a model call. The call waits before
+// LiteLLM sees it, the hold of the unanswered commit goes at 0 EUR, and the
+// release after the answer books the answer's cost in the background: 2 +
+// 0.1 = 2.1 EUR and no hold left.
+func TestAModelCallWaitsOutASwitchoverOfTheDatabase(t *testing.T) {
+	stub := newStubUpstream(t)
+	stub.setResp(stubResp{status: http.StatusOK, body: `{"choices":[]}`, headers: map[string]string{"x-litellm-response-cost": "0.1"}})
+	mem := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+	store := &awayStore{memStore: mem, left: map[string]int{"policy": 2, "task": 2, "hold": 1, "release": 2}}
+	s := gateway.NewServer(gateway.ServerOptions{Auth: fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}}, Store: store, Minter: &fakeMinter{},
+		LiteLLMURL: stub.URL, Prices: testPrices, UnreachedWait: 10 * time.Second, UnreachedEvery: time.Millisecond})
+	rr := doChat(t, s.Routes("test"), chatBody("small"))
+	if _, bodies, _ := stub.seen(); rr.Code != http.StatusOK || rr.Body.String() != `{"choices":[]}` || len(bodies) != 1 {
+		t.Fatalf("answered %d %s after %d model requests, want the model's one answer", rr.Code, rr.Body, len(bodies))
+	}
+	for end := time.Now().Add(10 * time.Second); mem.openHolds() > 0 || len(mem.auditRows()) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d holds open and %d audit rows 10 s after the answer", mem.openHolds(), len(mem.auditRows()))
+		}
+	}
+	if task, _, _ := mem.Task(context.Background(), "42"); task.SpentEUR != 2.1 {
+		t.Fatalf("spent %v, want 2.1", task.SpentEUR)
+	}
+}
+
+// A call's hold takes all of a card's 0.05 EUR, and the answer to its commit
+// is lost. The next try finds the headroom free again: the call runs and
+// books its 0.01 EUR.
+func TestALostCommitCostsNoHeadroom(t *testing.T) {
+	stub := newStubUpstream(t)
+	stub.setResp(stubResp{status: http.StatusOK, body: `{"choices":[]}`, headers: map[string]string{"x-litellm-response-cost": "0.01"}})
+	mem := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 0.05, Status: "running"})
+	store := &awayStore{memStore: mem, left: map[string]int{"hold": 1, "release": 1}}
+	s := gateway.NewServer(gateway.ServerOptions{Auth: fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}}, Store: store, Minter: &fakeMinter{},
+		LiteLLMURL: stub.URL, Prices: testPrices, UnreachedWait: 10 * time.Second, UnreachedEvery: time.Millisecond})
+	if rr := doChat(t, s.Routes("test"), chatBody("small")); rr.Code != http.StatusOK {
+		t.Fatalf("answered %d %s, want the model's answer", rr.Code, rr.Body)
+	}
+	if task, _, _ := mem.Task(context.Background(), "42"); !near6(task.SpentEUR, 0.01) || mem.openHolds() != 0 {
+		t.Fatalf("spent %v, %d holds open; want 0.01, none", task.SpentEUR, mem.openHolds())
+	}
+}
 
 // An option the price book leaves out of its rates is refused before LiteLLM sees it: it
 // would bill what the hold never priced.

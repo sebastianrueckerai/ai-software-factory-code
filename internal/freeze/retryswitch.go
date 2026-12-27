@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -73,7 +74,7 @@ func (s *RetrySwitch) RetryFreeze(ctx context.Context, cardID, by, via string) e
 	if err := s.clearHold(ctx, cardID, class); err != nil {
 		return fmt.Errorf("end the %s class's freeze: %w", class, err)
 	}
-	return s.retryFreeze(context.WithoutCancel(ctx), cardID, class, by, via, cards)
+	return s.retryFreeze(metrics.Detached(ctx), cardID, class, by, via, cards)
 }
 
 // retryFreeze follows a cleared hold: the hold is the class's in every

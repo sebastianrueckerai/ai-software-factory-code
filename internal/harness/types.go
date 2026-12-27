@@ -258,6 +258,10 @@ type Harness interface {
 // into Harness.Message, and the proofs mode's POST /proofs, its list.
 const MessagePort = 8091
 
+// BriefDuePath is where factoryd asks the worker whether its start still
+// waits for the brief: 204, or 409 when a brief came or the wait is over.
+const BriefDuePath = "/brief/due"
+
 // CheckinToolTimeout caps one tool of the check-in in the worker: a file
 // read or a git read of the workspace, which ends in seconds. The runner's
 // own bound on the call is longer, so the worker's refusal arrives first.

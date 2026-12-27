@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
@@ -218,7 +219,7 @@ func (c *Console) doSetPool(ctx context.Context, name string, ch poolChange, a a
 	}
 	detail := map[string]any{"action": ch.action, "from_eur": res.from, "confirmed_eur": res.confirmed, "to_eur": res.to,
 		"reason": ch.reason, "pr": c.cfg.InfraRepo.String() + "#" + strconv.FormatInt(pr, 10)}
-	if _, err := c.cfg.Events.Record(context.WithoutCancel(ctx), kernel.Event{Repository: repo, Kind: kernel.EventPoolChanged,
+	if _, err := c.cfg.Events.Record(metrics.Detached(ctx), kernel.Event{Repository: repo, Kind: kernel.EventPoolChanged,
 		Actor: a.approver(), Via: cmp.Or(a.via, kernel.ViaChat), Detail: detail}); err != nil {
 		return res, refuse(http.StatusInternalServerError, fmt.Sprintf(
 			"The pool change is merged as %s#%d, but its record could not be written: %v. The change stands, so do not repeat it. The missing record: %s from %s EUR, confirmed %s EUR, to %s EUR, reason %q.",

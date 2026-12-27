@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -55,7 +56,7 @@ func (t *turn) wakeText(answer factoryd.OperatorMessage) string {
 // with the wake's decision as its first read, and starts the read on
 // premium once the turn is done. A spent judgment budget opens none.
 func (t *turn) handOn(key, outcome, text string, args map[string]any) error {
-	ctx := context.WithoutCancel(t.r.Context())
+	ctx := metrics.Detached(t.r.Context())
 	id, err := t.c.cfg.OpenWakeReply(ctx, t.a.chatTask, key, text)
 	if err != nil || id == 0 {
 		return err
@@ -75,7 +76,7 @@ func (t *turn) startRead() {
 		return
 	}
 	go func() {
-		ctx := context.WithoutCancel(t.r.Context())
+		ctx := metrics.Detached(t.r.Context())
 		text, err := t.c.replyStatement(ctx, id)
 		if err == nil {
 			err = t.c.StartWake(ctx, t.p.Name, t.owner, t.conv, kernel.EventCaseClimbed, text, nil, id)
@@ -112,7 +113,7 @@ func (c *Console) ResumeReads(ctx context.Context) {
 		}
 		log.Printf("case %d: its read runs again after a restart", k.ID)
 		go func() {
-			ctx := context.WithoutCancel(ctx)
+			ctx := metrics.Detached(ctx)
 			text, err := c.replyStatement(ctx, k.ID)
 			if err == nil {
 				err = c.StartWake(ctx, p.Name, login, conv, kernel.EventCaseClimbed, text, nil, k.ID)
@@ -252,7 +253,7 @@ func (t *turn) readReply(in toolInput) (string, *inverse, error) {
 		}
 		return "This wake ended with " + in.Outcome + ". A read on premium follows before the human sees it. This turn ends.", nil, nil
 	}
-	ctx := context.WithoutCancel(t.r.Context())
+	ctx := metrics.Detached(t.r.Context())
 	if read == 2 && in.Outcome == factoryd.ReplyAsk {
 		if _, err := t.askMember(toolInput{Ask: in.Text, Choices: in.Choices}); err != nil {
 			return "", nil, err

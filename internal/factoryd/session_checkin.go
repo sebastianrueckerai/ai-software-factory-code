@@ -225,6 +225,9 @@ func argInt(a any) int {
 // call its caller cut among them: the store's policy part answers it.
 type checkinLedger interface {
 	CheckinSpent(ctx context.Context, card string, since time.Time) (float64, error)
+	// SetLiveSessionBriefed records that the pod of the attempt owner has
+	// its brief
+	SetLiveSessionBriefed(ctx context.Context, taskID, owner string) error
 }
 
 // checkinChat is the check-in's model: one call of the alias on the task's

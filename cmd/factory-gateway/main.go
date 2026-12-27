@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/hcloud"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -161,31 +162,20 @@ const (
 	storeRetry = 5 * time.Second
 )
 
-// openStoreWait opens the task store, retrying every retry until the wait
+// openStoreWait opens the task store, retrying every every until the wait
 // has passed: a failover or a node flap makes Postgres unreachable for a
 // while, and a boot that fatalled on that first error turned the transient
 // fault into a crash loop. A SIGTERM (a roll) ends the wait at once.
-func openStoreWait(ctx context.Context, url string, wait, retry time.Duration) (*gateway.PGStore, error) {
-	deadline := time.Now().Add(wait)
-	for {
-		pg, err := gateway.OpenStore(ctx, url)
-		if err == nil {
-			return pg, nil
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if !time.Now().After(deadline) {
-			log.Printf("open task store: %v: retrying in %s", err, retry)
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(retry):
-			}
-			continue
-		}
-		return nil, err
-	}
+func openStoreWait(ctx context.Context, url string, wait, every time.Duration) (*gateway.PGStore, error) {
+	var pg *gateway.PGStore
+	err := retry.Do(ctx, retry.Waits{By: time.Now().Add(wait), First: every, Most: every}, func(err error) bool {
+		log.Printf("open task store: %v: retrying every %s", err, every)
+		return true
+	}, func() (err error) {
+		pg, err = gateway.OpenStore(ctx, url)
+		return err
+	})
+	return pg, err
 }
 
 // drainCalls ends server on a roll: the listener closes at once, so the

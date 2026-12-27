@@ -870,7 +870,8 @@ type Booking struct {
 // the hold, and returns the task's spend. A tool call's row is written even
 // at 0 EUR: the rows count the task's requests of the tool. A hold the
 // sweep already booked in full books only what the known cost exceeds it
-// by. A known cost above the hold is booked in full and flagged (OverHold).
+// by. A release made again after a lost commit answer finds its hold's
+// ledger row, books nothing and returns that booking. A known cost above the hold is booked in full and flagged (OverHold).
 func ReleaseHold(ctx context.Context, db *sql.DB, h Hold, cost *float64, u Usage) (Booking, error) {
 	cost = KnownCost(cost)
 	tx, err := db.BeginTx(ctx, nil)
@@ -886,7 +887,15 @@ func ReleaseHold(ctx context.Context, db *sql.DB, h Hold, cost *float64, u Usage
 		amount = *cost
 	}
 	found := err == nil
+	var b Booking
+	if cost != nil {
+		b.OverHold = OverHold(h.TaskID, h.Kind+" "+h.Ref, *cost, h.EUR)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
+		err := tx.QueryRowContext(ctx, `SELECT l.eur::float8, t.spent_eur::float8 FROM ledger l JOIN tasks t ON t.id = l.task_id WHERE l.hold_id = $1`, h.ID).Scan(&b.Booked, &b.Spent)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return b, err
+		}
 		amount = 0
 		if cost != nil {
 			amount = max(0, *cost-h.EUR)
@@ -894,16 +903,15 @@ func ReleaseHold(ctx context.Context, db *sql.DB, h Hold, cost *float64, u Usage
 	} else if err != nil {
 		return Booking{}, err
 	}
-	var b Booking
 	if err := tx.QueryRowContext(ctx,
 		`UPDATE tasks SET spent_eur = spent_eur + $2 WHERE id = $1 RETURNING spent_eur::float8`, h.TaskID, amount,
 	).Scan(&b.Spent); err != nil {
 		return Booking{}, fmt.Errorf("release hold %d: task %s: %w", h.ID, h.TaskID, err)
 	}
 	if amount > 0 || found && h.Kind == KindTool {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO ledger (task_id, kind, ref, session, case_id, card, held_at, want_out, eur, prompt_tokens, cached_tokens, output_tokens, body_bytes)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`, h.TaskID, h.Kind, h.Ref, h.Session, h.CaseID, h.Card, heldAt, h.WantOut, amount,
-			u.PromptTokens, u.CachedTokens, u.OutputTokens, u.BodyBytes); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO ledger (task_id, kind, ref, session, case_id, card, held_at, want_out, eur, prompt_tokens, cached_tokens, output_tokens, body_bytes, hold_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`, h.TaskID, h.Kind, h.Ref, h.Session, h.CaseID, h.Card, heldAt, h.WantOut, amount,
+			u.PromptTokens, u.CachedTokens, u.OutputTokens, u.BodyBytes, h.ID); err != nil {
 			return Booking{}, err
 		}
 	}
@@ -911,9 +919,6 @@ func ReleaseHold(ctx context.Context, db *sql.DB, h Hold, cost *float64, u Usage
 		return Booking{}, err
 	}
 	b.Booked = amount
-	if cost != nil {
-		b.OverHold = OverHold(h.TaskID, h.Kind+" "+h.Ref, *cost, h.EUR)
-	}
 	return b, nil
 }
 

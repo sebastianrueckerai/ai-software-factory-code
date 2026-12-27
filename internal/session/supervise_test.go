@@ -554,7 +554,7 @@ func TestAReattachedSessionRunsOnTheModelItsRowNames(t *testing.T) {
 	w.kube.SetPodStatus(pod, "Running", "127.0.0.1")
 	began := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	if err := w.pg.PutLiveSession(ctx, sessionfacts.LiveSession{TaskID: "t1", SessionID: "s1", Namespace: "factory-agents-t1", Pod: "worker-s1",
-		MessageToken: "s1-token", Owner: "stopped-factoryd", Activity: reattachActivity, StartedAt: began, Deadline: began.Add(10 * time.Minute)}); err != nil {
+		MessageToken: "s1-token", Owner: "stopped-factoryd", Activity: reattachActivity, StartedAt: began, Deadline: began.Add(10 * time.Minute), Briefed: true}); err != nil {
 		t.Fatal(err)
 	}
 
