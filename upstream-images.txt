@@ -70,7 +70,7 @@ docker.io/gomods/athens:v0.20.0@sha256:c5f8bf703716a603d65c71ec03c426a1466c91c4d
 ghcr.io/berriai/litellm:1.108.35@sha256:25b9ed51db0293486ee789939505cd96ff77eb1159b922914931917645a92813 round group litellm
 docker.io/temporalio/server:1.32.4@sha256:80ee512d7fb2980c57dfdc010bf7fdb5eec26785150a654fc654171c93c82f9f round group temporal
 docker.io/temporalio/admin-tools:1.32.4@sha256:1a72917c6f0f53c56d3911c0f278bba3e48f44bd28a8d68feb0bd5218579b84c round group temporal
-docker.io/temporalio/ui:2.59.0@sha256:6b9778435173f6ccfb231478bef81fdeb8c1f0f64b312c74fbac59dbc2821133
+docker.io/temporalio/ui:2.61.0@sha256:0ad2586f10ae26e993d6d05d43ccc8bdfb3b247303c1a704e9774d77149a70a1
 docker.io/signoz/signoz:v0.153.0@sha256:31518f1211a883beae4c61646522ed3549a177e26303bd9b375949f9bcc9a9c4
 docker.io/signoz/signoz-otel-collector:v0.166.0@sha256:2167d66eeb629ecf469c9f8d2be2551328e32f030ecd61619965b4faa36bcdc9
 # the SigNoz and k8s-infra charts pin these: they hold, and move with
