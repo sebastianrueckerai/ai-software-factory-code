@@ -1935,7 +1935,7 @@ func (r *planning) filed(ctx context.Context, f planFiling, p plans.Plan, n int,
 	t, st, taskID := f.t, f.st, f.t.ID
 	if n > st.revision {
 		if r.Namer != nil && t.PlanName == "" {
-			go r.namePlan(context.WithoutCancel(ctx), t, p)
+			go r.namePlan(metrics.Detached(ctx), t, p)
 		}
 		if st.newest != nil {
 			r.recordCriteria(ctx, taskID, n, *st.newest, p)

@@ -1015,7 +1015,7 @@ func onMain(cards []kernel.Task) []kernel.Task {
 // what follows its end. A revert another pause refuses ends the step. The
 // revert runs past ctx's end: a press's request may end mid-clone.
 func (r *planning) takeOffMain(ctx context.Context, p kernel.Task, step plans.ReplanStep, cards []kernel.Task) (string, error) {
-	note, err := r.RevertGroup(context.WithoutCancel(ctx), p, cards, "asked by "+cmp.Or(step.By, "a person")+": "+step.Comment)
+	note, err := r.RevertGroup(metrics.Detached(ctx), p, cards, "asked by "+cmp.Or(step.By, "a person")+": "+step.Comment)
 	var no plans.ErrNoReplan
 	if errors.As(err, &no) {
 		// a pause that took the project after the press read none: the
