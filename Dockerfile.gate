@@ -6,10 +6,10 @@ ARG KUBECTL_VERSION=1.36.4
 # upstream.
 ARG UPSTREAM=git.aisoftwarefactory.world/upstream/
 
-FROM ${UPSTREAM}docker.io/library/debian:bookworm-slim@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f
+FROM ${UPSTREAM}docker.io/library/debian:bookworm-slim@sha256:89752e4ca018819124905ecbc6990f385c0e2aab3b7cf7ccb104d7ad3fc5ab5b
 LABEL org.opencontainers.image.source=https://git.aisoftwarefactory.world/sf/ai-software-factory-code
 ARG KUBECTL_VERSION
-ARG DEBIAN_SNAPSHOT=20261122T000000Z
+ARG DEBIAN_SNAPSHOT=20261218T000000Z
 ARG POSTGRESQL_VERSION=17.12-1.pgdg12+1
 ARG LIBPQ_VERSION=18.7-1.pgdg12+2
 ARG POSTGRESQL_COMMON_VERSION=297.pgdg12+1

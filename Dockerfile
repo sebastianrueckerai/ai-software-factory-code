@@ -67,9 +67,9 @@ COPY internal/ internal/
 COPY pins.go upstream-files.txt upstream-images.txt ./
 RUN CGO_ENABLED=1 go build -tags osusergo -trimpath -buildvcs=false -ldflags='-s -w -extldflags "-static"' -o /out/codemap ./cmd/codemap
 
-FROM ${UPSTREAM}docker.io/library/debian:bookworm-slim@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f
+FROM ${UPSTREAM}docker.io/library/debian:bookworm-slim@sha256:89752e4ca018819124905ecbc6990f385c0e2aab3b7cf7ccb104d7ad3fc5ab5b
 LABEL org.opencontainers.image.source=https://git.aisoftwarefactory.world/sf/ai-software-factory-code
-ARG DEBIAN_SNAPSHOT=20261122T000000Z
+ARG DEBIAN_SNAPSHOT=20261218T000000Z
 # git: factoryd's GitHub exports of mode pull_requests fetch and push with
 # it; ca-certificates: every HTTPS call of both binaries; util-linux: prlimit,
 # factoryd's address-space cap on the git that reads a sandbox's pack. Debian's packages
