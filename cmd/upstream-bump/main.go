@@ -9,8 +9,9 @@ package main
 // family whose tidy fails stays), then the plugin's lockfile by `npm
 // install --package-lock-only --ignore-scripts`: no code of a dependency
 // runs. list writes the move of every unit and prints each unit that moved
-// as one JSON line with its name, from and to, then each family tidy kept
-// with failed, the tidy's error, then each held line the update round
+// as one JSON line with its name, from and to, then each unit it could not
+// move or look up with failed, the error, and no to when the lookup gave
+// none, then each held line the update round
 // moves that has a newer version, or for a line of rule round a newer
 // minor of its major (bump.Report.Behind), with held true.
 // apply writes the move of the named units, every unit when it names none,
@@ -154,6 +155,12 @@ func run(ctx context.Context, dir string, args []string, held bool, refused map[
 	}
 	if _, ok := changed["opencode-plugin/package.json"]; ok {
 		if err := cmd(ctx, filepath.Join(dir, "opencode-plugin"), "npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
+			if args[0] == "apply" {
+				// package.json without its lock file is no move: the unit is
+				// tried again
+				fmt.Fprintf(stderr, "upstream-bump: %v\n", err)
+				return 1
+			}
 			report.Failed = append(report.Failed, err.Error())
 		}
 	}
@@ -215,7 +222,12 @@ func roundLine(images string) string {
 // so the Go standard library, and a family of go.mod's libraries its
 // modules.
 func listLine(m bump.Move) map[string]any {
-	line := map[string]any{"name": m.Group, "from": m.From, "to": m.To}
+	line := map[string]any{"name": m.Group}
+	for key, v := range map[string]string{"from": m.From, "to": m.To} {
+		if v != "" {
+			line[key] = v
+		}
+	}
 	if m.Group == bump.GoGroup {
 		line["packages"] = []map[string]string{{"ecosystem": "Go", "name": "stdlib"}}
 	}

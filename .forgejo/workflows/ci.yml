@@ -24,7 +24,7 @@ env:
   # main's image builder (roadmap 242) is the moby/buildkit line of
   # upstream-images.txt at the store, the buildkitd release the pull
   # request build VM runs: each image job reads it from the list as it
-  # runs, so the weekly bump moves the pin there and touches nothing under
+  # runs, so the update moves the pin there and touches nothing under
   # .forgejo/. The dind's builtin builder takes the exporter's
   # rewrite-timestamp and still writes the wall clock into the layers; a
   # buildkitd rewrites every layer time to the image's epoch. Each image job

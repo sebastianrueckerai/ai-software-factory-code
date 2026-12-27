@@ -1,6 +1,6 @@
 // Package pins holds the repository's lists of outside inputs as compiled
 // in: upstream-files.txt and upstream-images.txt. Go code that needs a pin
-// reads it here, so a bump changes the lists and no Go source. ParseFiles
+// reads it here, so an update changes the lists and no Go source. ParseFiles
 // and ParseImages read any copy of the lists, a pushed head's among them.
 package pins
 
@@ -26,7 +26,7 @@ var (
 const StoreGeneric = "https://git.aisoftwarefactory.world/api/packages/upstream/generic/"
 
 // File is one line of upstream-files.txt: a file's package name, version,
-// file name, URL and sha256, then the weekly bump's words as an image line
+// file name, URL and sha256, then the update's words as an image line
 // takes them (Rule and Group as Image's).
 type File struct {
 	Package, Version, Name, URL, SHA256, Rule, Group string
@@ -46,7 +46,7 @@ func (f File) String() string {
 // Image is one line of upstream-images.txt. Ref is an image or OCI chart,
 // name:tag@sha256:<digest>, or a file, https URL@sha256:<sha256>. Kind is
 // "", "bootstrap", "helm" or "onto"; Onto is an onto line's base image,
-// name:tag. Rule is the weekly bump's word for the line (cmd/upstream-bump):
+// name:tag. Rule is the update's word for the line (cmd/upstream-bump):
 // "", RulePatch, RuleRound, RuleMajor or RuleHold. Group is the name of the line's
 // group, "" for a line of its own.
 type Image struct {
@@ -54,7 +54,7 @@ type Image struct {
 }
 
 // The words after a line's reference and its kind that refine how the
-// weekly bump moves it: patch keeps it in its minor, round keeps it in its
+// update moves it: patch keeps it in its minor, round keeps it in its
 // minor too and lets the update round move it to a newer one, major lets
 // it move to a newer major, and hold never moves it. A line moves inside
 // its major unless it names major: a part that holds state never does,

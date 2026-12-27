@@ -54,6 +54,10 @@ func repo(t *testing.T) string {
 	return dir
 }
 
+// opencodeUnread is opencode's line of the list in a world that answers 404
+// for its releases.
+const opencodeUnread = `{"failed":"opencode v1.19.5: GET https://api.github.com/repos/anomalyco/opencode/releases?per_page=100: 404 Not Found ","from":"v1.19.5","name":"opencode v1.19.5"}` + "\n"
+
 // opencodeWeb is the outside world where opencode has a newer release.
 func opencodeWeb() *bump.Web {
 	return &bump.Web{Client: &http.Client{Transport: web{
@@ -142,8 +146,10 @@ func TestALibraryFamilyIsOneUnit(t *testing.T) {
 	if code := run(context.Background(), dir, []string{"list"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
+	// this world serves no releases of opencode: its unit is named as one
+	// whose lookup failed, with no version to move to
 	want := `{"from":"v5.11.0","name":"github.com/jackc/pgx","packages":[{"ecosystem":"Go","name":"github.com/jackc/pgx/v5"}],"to":"v5.12.0"}` + "\n" +
-		`{"from":"v1.47.0","name":"go.opentelemetry.io","packages":[{"ecosystem":"Go","name":"go.opentelemetry.io/otel"}],"to":"v1.48.0"}` + "\n"
+		`{"from":"v1.47.0","name":"go.opentelemetry.io","packages":[{"ecosystem":"Go","name":"go.opentelemetry.io/otel"}],"to":"v1.48.0"}` + "\n" + opencodeUnread
 	if stdout.String() != want {
 		t.Errorf("stdout %q, want %q", stdout.String(), want)
 	}
@@ -184,7 +190,7 @@ func TestAFamilyWhoseTidyFailsStaysAndIsNamed(t *testing.T) {
 	if code := run(context.Background(), dir, []string{"list"}, false, nil, w, failing, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	want := `{"failed":"go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving","from":"v0.63.0","name":"golang.org/x/net","packages":[{"ecosystem":"Go","name":"golang.org/x/net"}],"to":"v0.65.0"}` + "\n"
+	want := opencodeUnread + `{"failed":"go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving","from":"v0.63.0","name":"golang.org/x/net","packages":[{"ecosystem":"Go","name":"golang.org/x/net"}],"to":"v0.65.0"}` + "\n"
 	if stdout.String() != want {
 		t.Errorf("stdout %q, want %q", stdout.String(), want)
 	}

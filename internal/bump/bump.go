@@ -66,12 +66,13 @@ type Report struct {
 	// Groups names each group that moved, with the version it stood at and
 	// the version it moved to.
 	Groups []Move `json:"groups,omitempty"`
-	// Kept names each family of go.mod's libraries whose move go mod tidy
-	// refused, which stays at From, with the tidy's error.
+	// Kept names each unit the bump could not move, or could not look up,
+	// which stays at From, with the error.
 	Kept []Kept `json:"kept,omitempty"`
 }
 
-// Kept is a move the bump could not make, and why.
+// Kept is a move the bump could not make, and why. To is "" when the
+// lookup gave no version.
 type Kept struct {
 	Move
 	Why string `json:"why"`
@@ -421,8 +422,13 @@ func (p *pass) listFailed(list string, err error) {
 // held member holds whole: each member is looked up only, and the text
 // names once the members that hold a group of more lines.
 func (p *pass) group(g *group) {
+	from := g.members[0].version()
+	stays := func(format string, a ...any) {
+		p.failed(format, a...)
+		p.report.Kept = append(p.report.Kept, Kept{Move: Move{Group: g.key(), From: from}, Why: fmt.Sprintf(format, a...)})
+	}
 	if err := g.uniform(); err != nil {
-		p.failed("group %s: %v", g.name, err)
+		stays("group %s: %v", g.name, err)
 		return
 	}
 	if held := g.holders(); len(held) > 0 && p.targets == nil {
@@ -438,22 +444,21 @@ func (p *pass) group(g *group) {
 	for i, m := range g.members {
 		var err error
 		if lines[i], err = p.look(m); err != nil {
-			p.failed("%s%s: %v", g.prefix(), m.pin(), err)
+			stays("%s%s: %v", g.prefix(), m.pin(), err)
 			return
 		}
 	}
 	key, err := p.target(g, lines)
 	if err != nil {
-		p.failed("%s%v", g.prefix(), err)
+		stays("%s%v", g.prefix(), err)
 		return
 	}
 	c := &change{files: maps.Clone(p.files)}
-	from := g.members[0].version()
 	var to, digest string
 	for i, m := range g.members {
 		now, err := p.move(c, m, lines[i], key)
 		if err != nil {
-			p.failed("%s%s: %v", g.prefix(), m.pin(), err)
+			stays("%s%s: %v", g.prefix(), m.pin(), err)
 			return
 		}
 		if i == 0 {
@@ -848,21 +853,31 @@ func (p *pass) postgresql() {
 		}
 	}()
 	served := map[string]map[string][]string{}
-	for _, df := range Dockerfiles {
+	pinned := func(df string) (dist []string, args [][]string, ok bool) {
 		s := p.files[df]
-		dist := pgdgDist.FindStringSubmatch(s)
-		args := pgdgArgs.FindAllStringSubmatch(s, -1)
-		if dist == nil || args == nil {
+		dist, args = pgdgDist.FindStringSubmatch(s), pgdgArgs.FindAllStringSubmatch(s, -1)
+		return dist, args, dist != nil && args != nil
+	}
+	// every dist is read first, so a failed read moves no Dockerfile
+	for _, df := range Dockerfiles {
+		dist, args, ok := pinned(df)
+		if !ok || served[dist[1]] != nil {
 			continue
 		}
-		versions, ok := served[dist[1]]
-		if !ok {
-			var err error
-			if versions, err = pgdgVersions(p.ctx, p.w, dist[1]); err != nil {
-				p.failed("%s: PostgreSQL: %v", df, err)
-			}
-			served[dist[1]] = versions
+		versions, err := pgdgVersions(p.ctx, p.w, dist[1])
+		if err != nil {
+			p.failed("%s: PostgreSQL: %v", df, err)
+			p.report.Kept = append(p.report.Kept, Kept{Move: Move{Group: PostgreSQL, From: args[0][2]}, Why: err.Error()})
+			return
 		}
+		served[dist[1]] = versions
+	}
+	for _, df := range Dockerfiles {
+		dist, args, ok := pinned(df)
+		if !ok {
+			continue
+		}
+		s, versions := p.files[df], served[dist[1]]
 		for _, a := range args {
 			major, _, _ := strings.Cut(a[2], ".")
 			pkg := map[string]string{"POSTGRESQL_VERSION": "postgresql-" + major, "LIBPQ_VERSION": "libpq5", "POSTGRESQL_COMMON_VERSION": "postgresql-common"}[a[1]]
@@ -966,6 +981,10 @@ var PluginNpmPkgs = []string{"cross-spawn", "effect", "toml", "zod"}
 // loses its override when the lockfile does not pin it, or when every
 // package that depends on it declares at least the newest (declaredFloor).
 func (p *pass) pluginNPM() {
+	stays := func(err error) {
+		p.failed("plugin-npm: %v", err)
+		p.report.Kept = append(p.report.Kept, Kept{Move: Move{Group: PluginNPMGroup}, Why: err.Error()})
+	}
 	var lock struct {
 		Packages map[string]struct {
 			Version      string            `json:"version"`
@@ -977,14 +996,14 @@ func (p *pass) pluginNPM() {
 		return
 	}
 	if err := json.Unmarshal([]byte(s), &lock); err != nil {
-		p.failed("plugin-npm: %v", err)
+		stays(err)
 		return
 	}
 	var pkg map[string]any
 	d := json.NewDecoder(strings.NewReader(p.files[pluginPath]))
 	d.UseNumber()
 	if err := d.Decode(&pkg); err != nil {
-		p.failed("plugin-npm: %v", err)
+		stays(err)
 		return
 	}
 	over, _ := pkg["overrides"].(map[string]any)
@@ -1001,7 +1020,7 @@ func (p *pass) pluginNPM() {
 		}
 		versions, err := p.w.npmVersions(p.ctx, name)
 		if err != nil {
-			p.failed("plugin-npm: %s: %v", name, err)
+			stays(fmt.Errorf("%s: %w", name, err))
 			return
 		}
 		newest := npmNewest(pinned.Version, versions)
@@ -1038,7 +1057,7 @@ func (p *pass) pluginNPM() {
 		e.SetEscapeHTML(false)
 		e.SetIndent("", "  ")
 		if err := e.Encode(pkg); err != nil {
-			p.failed("plugin-npm: %v", err)
+			stays(err)
 			return
 		}
 		p.files[pluginPath] = b.String()

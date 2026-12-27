@@ -348,6 +348,8 @@ func TestALibraryFamilyMovesTogether(t *testing.T) {
 		Moved:  []string{"go.opentelemetry.io/otel v1.47.0 → v1.48.0", "go.opentelemetry.io/otel/sdk/log v0.23.0 → v0.24.0"},
 		Failed: []string{"github.com/jackc/pgx: the module proxy lists no version of github.com/jackc/pgx/v5"},
 		Groups: []Move{{"go.opentelemetry.io", "v1.47.0", "v1.48.0", []string{"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/sdk/log"}}},
+		Kept: []Kept{{Move: Move{Group: "github.com/jackc/pgx", From: "v5.11.0", Modules: []string{"github.com/jackc/pgx/v5"}},
+			Why: "the module proxy lists no version of github.com/jackc/pgx/v5"}},
 	}
 	if !reflect.DeepEqual(report, want) {
 		t.Errorf("report\n%#v\nwant\n%#v", report, want)

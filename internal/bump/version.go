@@ -1,5 +1,5 @@
 // Package bump moves the pins of the factory's outside inputs to the
-// newest release of their lines: the weekly bump's lookup, run by
+// newest release of their lines: the update's lookup, run by
 // cmd/upstream-bump in the update pod.
 package bump
 

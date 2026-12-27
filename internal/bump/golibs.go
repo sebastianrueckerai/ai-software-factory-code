@@ -71,7 +71,7 @@ func families(mod string) []*family {
 // library to the newest release of its major at the module proxy, and has
 // go mod tidy (Web.Tidy) write go.sum and what the family's move requires
 // after each family. A family moves whole or not at all: a lookup or a
-// tidy that fails keeps it and names it, a failed tidy among Kept too. A
+// tidy that fails keeps it and names it, among Kept too. A
 // newer major the text names, never takes: a newer major number of the
 // same path, and a module path of a newer major (/v2, gopkg.in's .v4).
 // moves says which families move, by their keys.
@@ -86,16 +86,22 @@ func (p *pass) goLibraries(moves func(string) bool) {
 func (p *pass) goFamily(f *family) {
 	mod := p.files["go.mod"]
 	var newer, moved, modules []string
+	for _, l := range f.libs {
+		modules = append(modules, l.path)
+	}
+	stays := func(err error) {
+		p.failed("%s: %v", f.key, err)
+		p.report.Kept = append(p.report.Kept, Kept{Move: Move{Group: f.key, From: f.libs[0].version, Modules: modules}, Why: err.Error()})
+	}
 	var lead library
 	to := ""
 	for _, l := range f.libs {
-		modules = append(modules, l.path)
 		versions, err := p.w.goVersions(p.ctx, l.path)
 		if err == nil && len(versions) == 0 {
 			err = fmt.Errorf("the module proxy lists no version of %s", l.path)
 		}
 		if err != nil {
-			p.failed("%s: %v", f.key, err)
+			stays(err)
 			return
 		}
 		pick, other := Newest(l.version, versions, true)
@@ -104,7 +110,7 @@ func (p *pass) goFamily(f *family) {
 		}
 		major, err := p.newerMajor(l.path)
 		if err != nil {
-			p.failed("%s: %v", f.key, err)
+			stays(err)
 			return
 		}
 		if major != "" {
