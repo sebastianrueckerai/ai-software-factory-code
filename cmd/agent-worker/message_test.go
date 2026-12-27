@@ -128,11 +128,11 @@ func TestPushTokenOnlyAfterTheAgentIsGone(t *testing.T) {
 	const bearer, tokW = "Bearer session-secret", `{"token":"tok-w"}`
 	codes := []int{post(bearer, tokW)}
 	var request, got string
-	commit, err := commitAndPush(dir, e, base, mainHead, func() error {
+	commit, err := commitAndPush(t.Context(), dir, e, base, mainHead, func() error {
 		codes = append(codes, post(bearer, tokW))
 		return nil
 	}, func(commit string) (pushCred, error) {
-		tok, err := gate.ask(commit, time.Second, writerFunc(func(p []byte) (int, error) {
+		tok, err := gate.ask(t.Context(), commit, time.Second, writerFunc(func(p []byte) (int, error) {
 			// factoryd reads the request and answers it
 			request = string(p)
 			codes = append(codes, post("Bearer session-secreT", tokW), post(bearer, `{"token":""}`), post(bearer, tokW), post(bearer, `{"token":"tok-x"}`))

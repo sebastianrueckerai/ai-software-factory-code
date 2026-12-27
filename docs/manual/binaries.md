@@ -185,8 +185,11 @@
   under a fresh name (`task-<id>-push-own-<own>`), and posts it with the
   name to the worker's `POST /push {token, name}` on port 8091 (same
   bearer; 409 until the worker asks, one token per ask); the worker waits
-  30 s at most and pushes `factory/<id>` to the fork
-  `factory-agent/<repo>`. A push git refuses as a dead credential — a
+  6 minutes at most and pushes `factory/<id>` to the fork
+  `factory-agent/<repo>`. A push that fails on the way to Forgejo, by a
+  refused connection, a 5xx or a minute of silence, is tried again for
+  6 minutes, after 2 s at first and 30 s at most. Once factoryd stopped the
+  session, both waits end 30 s later, inside the pod's 60 s grace. A push git refuses as a dead credential — a
   concurrent cleanup's revoke, which Git renders as "Repository not
   found" — re-asks at the next ordinal, up to 3 fresh tokens, then fails
   naming the refused credential; a genuinely missing repository still

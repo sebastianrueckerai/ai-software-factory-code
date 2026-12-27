@@ -170,7 +170,7 @@ func TestInterimPushReplacesTip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("one\ntwo\nthree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	end, err := commitAndPush(dir, e, base, mainHead, func() error { return nil }, fixedToken("t"))
+	end, err := commitAndPush(t.Context(), dir, e, base, mainHead, func() error { return nil }, fixedToken("t"))
 	if err != nil {
 		t.Fatalf("the end push after a tip an interim push replaced: %v", err)
 	}

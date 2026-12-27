@@ -39,6 +39,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -160,7 +161,9 @@ func runSession(ctx context.Context, log func(string, ...any), ws string, stdout
 		endRun(errors.New("the agent did not finish"))
 	}
 	s.wip.end()
-	res = deliver(res, stopped, s.env, s.endPush(stdout, killOthers), emit)
+	pushCtx, endPush := endsAfter(runCtx, stoppedPushWait)
+	defer endPush()
+	res = deliver(res, stopped, s.env, s.endPush(pushCtx, stdout, killOthers), emit)
 	s.outcome = sessionOutcome(res, stopped, s.commit, s.pushErr)
 	s.writeResult(stdout, res)
 	if !res.Success {
@@ -172,12 +175,12 @@ func runSession(ctx context.Context, log func(string, ...any), ws string, stdout
 
 // endPush is deliver's push: the session's end push of the env deliver
 // hands it, its token asked for on stdout once kill stopped every agent
-// process, a refused push re-asking for a fresh one.
-func (s *session) endPush(stdout io.Writer, kill func() error) func(workerEnv) (string, error) {
+// process, a refused push re-asking for a fresh one. ctx ends its waits.
+func (s *session) endPush(ctx context.Context, stdout io.Writer, kill func() error) func(workerEnv) (string, error) {
 	return func(e workerEnv) (string, error) {
 		end := s.tel.phase("push")
-		s.commit, s.pushErr = commitAndPush(s.repoDir, e, s.base, s.mainHead, kill, func(commit string) (pushCred, error) {
-			return s.gate.ask(commit, pushWait, stdout)
+		s.commit, s.pushErr = commitAndPush(ctx, s.repoDir, e, s.base, s.mainHead, kill, func(commit string) (pushCred, error) {
+			return s.gate.ask(ctx, commit, pushWait, stdout)
 		})
 		end(s.pushErr)
 		return s.commit, s.pushErr
@@ -489,6 +492,13 @@ func sessionOutcome(res harness.Result, stopped bool, commit string, pushErr err
 	return "failed"
 }
 
+// endsAfter is a context that ends wait after stop has ended.
+func endsAfter(stop context.Context, wait time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(stop))
+	context.AfterFunc(stop, func() { time.AfterFunc(wait, cancel) })
+	return ctx, cancel
+}
+
 // deliver pushes the session's work at every end: a finished session's
 // result, a stopped or failed session's work in progress, and says so in
 // the result; a failed session's summary keeps its failure. Only a session
@@ -609,9 +619,14 @@ func writeKubeconfig(home, server, namespaces string) error {
 
 const (
 	workspace = "/workspace"
-	// pushWait bounds the wait for factoryd's push token: the pod's 60 s
-	// grace period after a stop also holds the commit and the push
-	pushWait = 30 * time.Second
+	// pushWait bounds the wait for factoryd's push token, and the tries of
+	// a push that Forgejo does not answer: past the 5 minutes a restart of
+	// either may take
+	pushWait = 6 * time.Minute
+	// stoppedPushWait is what is left of both waits once factoryd stopped
+	// the session: the pod's 60 s grace period also holds the commit, the
+	// push and the result
+	stoppedPushWait = 30 * time.Second
 	// pushReasks bounds the fresh asks after a refused push: each ask
 	// factoryd answers with a token minted under a fresh name, so a push
 	// refused as a revoked credential — a concurrent cleanup's revoke —
@@ -619,6 +634,12 @@ const (
 	// naming the refused credential.
 	pushReasks = 3
 )
+
+// pushWaits are the waits of a push that Forgejo does not answer. A var, so
+// a test runs them on its own clock.
+var pushWaits = func() retry.Waits {
+	return retry.Waits{By: time.Now().Add(pushWait), First: 2 * time.Second, Most: 30 * time.Second}
+}
 
 // workerEnv is the session's contract with factoryd. repoURL/repoToken read
 // the task's repository and the bot's fork, in the clone init container
@@ -1175,10 +1196,12 @@ const (
 // leftovers, and pushes to the task URL if the result moved past base,
 // with the credential pushToken gets for the commit: a push refused as a
 // dead credential re-asks — each ask's token factoryd mints fresh — so the
-// push retries, the work does not (issue 1836). killAgent runs before
+// push retries, the work does not (issue 1836). A push that fails on the
+// way to Forgejo is tried again (pushWaits) until ctx ends: it is forced,
+// so one that landed unseen lands again as it is. killAgent runs before
 // pushToken, so no agent process is alive once a token is in the worker.
 // Returns the pushed commit, empty when there was nothing to push.
-func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAgent func() error, pushToken func(commit string) (pushCred, error)) (string, error) {
+func commitAndPush(ctx context.Context, agentRepo string, e workerEnv, base, mainHead string, killAgent func() error, pushToken func(commit string) (pushCred, error)) (string, error) {
 	own, err := os.MkdirTemp(filepath.Dir(agentRepo), ".push-")
 	if err != nil {
 		return "", err
@@ -1278,16 +1301,24 @@ func commitAndPush(agentRepo string, e workerEnv, base, mainHead string, killAge
 		return "", err
 	}
 	var cred pushCred
+	var waits retry.Waits
 	for asks := 0; ; asks++ {
 		if cred, err = pushToken(head); err != nil {
 			return "", err
+		}
+		if asks == 0 {
+			waits = pushWaits()
 		}
 		e.pushToken = cred.token
 		// the forced refspec: an interim push (factoryd's POST /wip half) may
 		// have replaced the task branch's tip with a WIP commit since the
 		// session's start, and the end push — the session's own commit — lands
-		// on that tip, not refused as non-fast-forward
-		if err = e.gitAuth(e.pushToken, "", "--git-dir="+filepath.Join(send, ".git"), "push", "-q", e.pushURL, "+"+head+":refs/heads/"+e.branch); err == nil {
+		// on that tip, not refused as non-fast-forward. A server that goes
+		// silent, as one whose node died, ends the try after a minute
+		if err = retry.Do(ctx, waits, transientFetch, func() error {
+			return e.gitAuth(e.pushToken, "", "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60",
+				"--git-dir="+filepath.Join(send, ".git"), "push", "-q", e.pushURL, "+"+head+":refs/heads/"+e.branch)
+		}); err == nil {
 			break
 		}
 		if asks == pushReasks || !refusedPushCredential(e, err) {
