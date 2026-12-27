@@ -206,7 +206,9 @@ func TestAMoveOfTheNodesPausesTheFactory(t *testing.T) {
 	if !opened.Nodes || opened.Data {
 		t.Fatalf("opened = %+v, want a move of the nodes", opened)
 	}
-	followWant(t, c.Objective, "This move restarts the nodes. The factory first starts no new session and no new check, and waits for the running ones.")
+	followWant(t, c.Objective, "This move restarts the nodes. The factory first starts no new session and no new check, and waits for the running ones. "+
+		"The job node-update then moves one node after the other. After a failure it takes back at most the node that failed: every other node that runs 1.108.17 keeps it.",
+		"When a test fails, the factory puts the pin of 1.102.4 back and closes this card.")
 	if why := must[string](t)(step[string](t, r, taskflow.ActivityPartPause, c.ID)); why != "" {
 		t.Fatalf("the pause on an idle cluster: %q", why)
 	}

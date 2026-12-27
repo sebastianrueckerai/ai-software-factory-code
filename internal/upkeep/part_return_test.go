@@ -3,6 +3,7 @@ package upkeep_test
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -50,6 +52,33 @@ func TestAFailedMoveIsRevertedOnMain(t *testing.T) {
 	drops, err := r.pg.BumpDrops(context.Background(), followProject, "follow")
 	if err != nil || len(drops) != 1 || drops[0].To != "1.108.17" || drops[0].Why != "the chain is red. "+said+"." {
 		t.Fatalf("drops = %+v, %v", drops, err)
+	}
+}
+
+// The pin goes back, the nodes that moved do not: the cause for the reports and
+// the end of the card say so, and name the nodes.
+func TestAFailedMoveOfTheNodesNamesWhatRunsNow(t *testing.T) {
+	r, id, landed := partLanded(t, followFluxGreen, func(parts []policy.Part) { parts[0].NodeJob = true })
+	if got := r.back(id, landed, "a node failed"); got.Said != "The factory put the pin of 1.102.4 back" || got.Why != "" {
+		t.Fatalf("returned = %+v", got)
+	}
+	marks, err := r.pg.TaskEventsOfKind(t.Context(), id, kernel.EventBumpClosed, 5)
+	if err != nil || len(marks) != 1 {
+		t.Fatalf("marks %v, %v", marks, err)
+	}
+	end, _ := marks[0].Detail["close"].(map[string]any)
+	if want := "a node failed. The factory put the pin of 1.102.4 back. A node that already ran 1.108.17 keeps it."; !slices.Contains(slices.Collect(maps.Values(end)), any(want)) {
+		t.Fatalf("the mark = %v, want %q", end, want)
+	}
+	old, moved := "Talos (1.102.4)", "Talos (1.108.17)"
+	for want, nodes := range map[string][]kube.NodeState{
+		"These nodes run 1.108.17 and stay on it until a newer version arrives: sf-1, sf-3": {{Name: "sf-1", OS: moved}, {Name: "sf-2", OS: old}, {Name: "sf-3", OS: old, Kubelet: "1.108.17"}},
+		"No node runs 1.108.17": {{Name: "sf-1", OS: old, Kubelet: "1.108.1"}},
+	} {
+		r.maps.nodes = nodes
+		if got := must[taskflow.PartEnded](t)(step[taskflow.PartEnded](t, r, taskflow.ActivityPartEnd, id)); got.Runs != want {
+			t.Errorf("runs = %q, want %q", got.Runs, want)
+		}
 	}
 }
 

@@ -927,7 +927,9 @@ type kubeNodeList struct {
 		} `json:"metadata"`
 		Status struct {
 			NodeInfo struct {
-				BootID string `json:"bootID"`
+				BootID         string `json:"bootID"`
+				OSImage        string `json:"osImage"`
+				KubeletVersion string `json:"kubeletVersion"`
 			} `json:"nodeInfo"`
 			Conditions []struct {
 				Type               string    `json:"type"`
@@ -945,7 +947,7 @@ func (k *InClusterKube) nodeStates(ctx context.Context, query string) ([]NodeSta
 	}
 	out := make([]NodeState, 0, len(l.Items))
 	for _, n := range l.Items {
-		s := NodeState{Name: n.Metadata.Name, BootID: n.Status.NodeInfo.BootID}
+		s := NodeState{Name: n.Metadata.Name, BootID: n.Status.NodeInfo.BootID, OS: n.Status.NodeInfo.OSImage, Kubelet: n.Status.NodeInfo.KubeletVersion}
 		for _, c := range n.Status.Conditions {
 			if c.Type == "Ready" {
 				s.Ready, s.Since = c.Status == "True", c.LastTransitionTime
@@ -969,7 +971,7 @@ func (k *InClusterKube) NodeState(ctx context.Context, name string) (NodeState, 
 	return ns[0], nil
 }
 
-// Nodes is every node's boot and readiness.
+// Nodes is every node's boot, versions and readiness.
 func (k *InClusterKube) Nodes(ctx context.Context) ([]NodeState, error) {
 	return k.nodeStates(ctx, "")
 }

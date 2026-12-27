@@ -66,10 +66,11 @@ type PartReturned struct {
 	Said, Why string
 }
 
-// PartEnded is the end of a move's pause. Why says what still goes on in the
-// cluster after the bound of that wait.
+// PartEnded is the end of a move's pause. Runs says which nodes run the new
+// version of a move of the nodes, "" for another move, and Why what still goes on
+// in the cluster after the bound of that wait.
 type PartEnded struct {
-	Why string `json:",omitempty"`
+	Runs, Why string `json:",omitempty"`
 }
 
 // The bounds of the steps of a part's move.
@@ -281,8 +282,15 @@ func (t *taskRun) returnPart(opened PartOpened, landed PartLanded, fault PartFau
 			if err := t.partStep(ActivityPartEnd, PartIdleBound+partSlack, &ended); err != nil {
 				ended.Why = "The pause did not end: " + FailureWords(err)
 			}
+			for _, said := range []string{ended.Runs, ended.Why} {
+				if said != "" && back.Why != "" {
+					back.Why += ". " + said
+				} else if said != "" {
+					back.Said += ". " + said
+				}
+			}
 			if ended.Why != "" {
-				back.Why = cmp.Or(back.Why, back.Said) + ". " + ended.Why
+				back.Why = cmp.Or(back.Why, back.Said)
 			}
 		}
 		if back.Why == "" {

@@ -143,13 +143,18 @@ func BumpText(m Move) string {
 // data says that the move can change stored data, and nodes that it restarts
 // the nodes.
 func PartText(m Move, data, nodes bool) string {
-	s := fmt.Sprintf("A part is a piece of the cluster that moves as one. This card moves the part %[1]s from %[2]s to %[3]s. "+
-		"The factory opens the pull request, merges it and tests the cluster. When a test fails, the factory puts %[2]s back and closes this card.", m.Group, m.From, m.To)
+	back := m.From + " back"
+	if nodes {
+		back = "the pin of " + m.From + " back"
+	}
+	s := fmt.Sprintf("A part is a piece of the cluster that moves as one. This card moves the part %s from %s to %s. "+
+		"The factory opens the pull request, merges it and tests the cluster. When a test fails, the factory puts %s and closes this card.", m.Group, m.From, m.To, back)
 	if data {
 		s += "\n\nThis version can change stored data. The factory first starts no new session and no new check, waits for the running ones and makes a backup."
 	}
 	if nodes {
-		s += "\n\nThis move restarts the nodes. The factory first starts no new session and no new check, and waits for the running ones."
+		s += "\n\nThis move restarts the nodes. The factory first starts no new session and no new check, and waits for the running ones. " +
+			"The job node-update then moves one node after the other. After a failure it takes back at most the node that failed: every other node that runs " + m.To + " keeps it."
 	}
 	return s
 }

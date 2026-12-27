@@ -219,15 +219,15 @@ func TestAStuckDataMoveSaysThatThePauseStands(t *testing.T) {
 // works on is a question for a human.
 func TestAFailedMoveOfTheNodesEndsItsPauseAfterTheReturn(t *testing.T) {
 	steps := []string{"open", "pause", "land", "nodes", "return", "end"}
-	newPartRig(t, func(p *partRig) { p.opened.Nodes, p.nodesWhy = true, "a node failed" }).
-		want(t, "failed", "a node failed. The factory put 1.0 back", []bool{true}, steps...)
+	newPartRig(t, func(p *partRig) { p.opened.Nodes, p.nodesWhy, p.ended.Runs = true, "a node failed", "No node runs 1.1" }).
+		want(t, "failed", "a node failed. The factory put 1.0 back. No node runs 1.1", []bool{true}, steps...)
 	newPartRig(t, func(p *partRig) { p.opened.Nodes, p.nodesWhy, p.again = true, "the job gave up", true }).
 		want(t, "failed", "the job gave up. The factory put 1.0 back", []bool{false}, steps...)
 	p := newPartRig(t, func(p *partRig) {
-		p.opened.Nodes, p.nodesWhy, p.ended.Why = true, "a node failed", "The job works on the node sf-2"
+		p.opened.Nodes, p.nodesWhy, p.ended = true, "a node failed", taskflow.PartEnded{Runs: "These nodes run 1.1: sf-1", Why: "The job works on the node sf-2"}
 	})
 	p.answerRevertAfter(3*time.Hour, 701, cases.ActKeepRoll)
-	const asked = "The move failed: a node failed. The factory put 1.0 back. The job works on the node sf-2"
+	const asked = "The move failed: a node failed. The factory put 1.0 back. These nodes run 1.1: sf-1. The job works on the node sf-2"
 	p.want(t, "done", asked+"; a human kept the change, so it stays live and pull request #10 is closed", nil, steps...)
 	if len(p.tripInputs) != 1 || p.tripInputs[0].Reason != asked {
 		t.Errorf("asks %+v, want %q", p.tripInputs, asked)

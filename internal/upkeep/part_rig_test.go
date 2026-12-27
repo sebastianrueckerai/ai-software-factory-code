@@ -22,6 +22,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -115,7 +116,10 @@ type followMaps struct {
 	writes []string // the phase or the result of each write
 	answer func(map[string]map[string]string)
 	read   func(map[string]map[string]string) // runs before each read
+	nodes  []kube.NodeState
 }
+
+func (m *followMaps) Nodes(context.Context) ([]kube.NodeState, error) { return m.nodes, nil }
 
 func (m *followMaps) ConfigMapData(_ context.Context, namespace, name string) (map[string]string, error) {
 	m.mu.Lock()

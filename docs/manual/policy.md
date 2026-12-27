@@ -1408,7 +1408,9 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    question, since nothing restores data there. The job drains and restarts a node also
    after it wrote `failed_<part>`, so the pause ends only once `phase` was empty or `idle`
    for 5 minutes. After 4 hours it ends all the same, and a human reads on the card which
-   node the job works on.
+   node the job works on. Only the pin goes back: the job takes back at most the node that
+   failed, and Kubernetes never. So the end of the card names the nodes that run the new
+   version.
 
 The pause holds each merge at the merge itself (`gates.Merge`), so a roll and a card that has
 its turn wait too. It does not hold the factory's own small pull requests that no card's gates

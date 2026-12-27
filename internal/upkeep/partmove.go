@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
@@ -43,10 +44,11 @@ type PartDeps struct {
 	Pauses factoryd.Pauses
 	Busy   func(ctx context.Context) ([]string, error)
 	// Kube reads and writes the ConfigMaps the factory shares with the
-	// cluster's own jobs. Namespace is the factory's.
+	// cluster's own jobs, and reads the nodes. Namespace is the factory's.
 	Kube interface {
 		ConfigMapData(ctx context.Context, namespace, name string) (map[string]string, error)
 		SetConfigMapData(ctx context.Context, namespace, name string, data map[string]string) error
+		Nodes(ctx context.Context) ([]kube.NodeState, error)
 	}
 	Namespace string
 }
@@ -607,7 +609,30 @@ func (r *Jobs) PartEnd(ctx context.Context, taskID string) (taskflow.PartEnded, 
 	if err != nil {
 		return taskflow.PartEnded{}, err
 	}
-	return taskflow.PartEnded{Why: why}, r.Parts.Pauses.EndPause(ctx, taskID)
+	return taskflow.PartEnded{Runs: r.nodesRun(ctx, m), Why: why}, r.Parts.Pauses.EndPause(ctx, taskID)
+}
+
+// nodesRun says which nodes run the version that m's failed move brought: the
+// job node-update takes at most one node back, and Kubernetes never.
+func (r *Jobs) nodesRun(ctx context.Context, m partRun) string {
+	version, _, _ := strings.Cut(m.filed.Move.To, "@")
+	nodes, err := r.Parts.Kube.Nodes(ctx)
+	if err != nil {
+		return fmt.Sprintf("The nodes' versions could not be read (%v), so some may run %s", err, version)
+	}
+	var on []string
+	for _, n := range nodes {
+		if n.Kubelet == version || strings.Contains(n.OS, "("+version+")") {
+			on = append(on, n.Name)
+		}
+	}
+	switch {
+	case len(on) > 0:
+		return fmt.Sprintf("These nodes run %s and stay on it until a newer version arrives: %s", version, strings.Join(on, ", "))
+	case m.part.Name == "kubernetes":
+		return "No node runs " + version + ", but the control plane may. The log of the job node-update names what it moved"
+	}
+	return "No node runs " + version
 }
 
 // nodeJobRun is longer than the 2 minutes between two runs of the job
@@ -799,7 +824,12 @@ func (r *Jobs) PartReturn(ctx context.Context, taskID string, landed taskflow.Pa
 		}
 	}
 	back := "The factory put " + m.filed.Move.From + " back"
-	if err := r.markClosed(ctx, taskID, factoryd.UpdateClose{Again: fault.Again, Why: strings.TrimSuffix(fault.Why, ".") + ". " + back + "."}); err != nil {
+	mark := back + "."
+	if m.part.NodeJob {
+		back = "The factory put the pin of " + m.filed.Move.From + " back"
+		mark = back + ". A node that already ran " + m.filed.Move.To + " keeps it."
+	}
+	if err := r.markClosed(ctx, taskID, factoryd.UpdateClose{Again: fault.Again, Why: strings.TrimSuffix(fault.Why, ".") + ". " + mark}); err != nil {
 		return taskflow.PartReturned{}, err
 	}
 	if m.filed.Data && phase != phaseReverted { // an earlier return came past the restore
