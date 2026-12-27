@@ -72,6 +72,7 @@ the replan is the planning part's.
 | Entry point | Behaviour | Damage | Who notices | Test |
 |---|---|---|---|---|
 | TaskWorkflow | a roll's rollout unconfirmed past the cap or found failing is reverted by the factory's own pull request and the roll ends failed naming it | 1 | the factory (a deploy that stays broken after a failed rollout, paid sessions on a roll) | roll_test.go |
+| TaskWorkflow | a gate, a plan's request and the return of a part survive a part of the cluster that is away for 5 minutes, a roll's revert and a part's return one of 6, and no human is asked | 1,3 | the factory (a card that fails by a restart) | `away_test.go`, `part_test.go` |
 | HealPass | the heal ends the run of a card closed, failed or done longer than the quiet wait, and no other: not a card that just ended, a merged or a running one, nor a run no card owns | 1,3 | the factory (a live card's run ended, or a dead one kept for ever) | strayruns_test.go |
 
 ## The end

@@ -353,3 +353,24 @@ func TestAPartsCardStaysTheFactorysInAProjectWithoutAgents(t *testing.T) {
 		}
 	}
 }
+
+// A comment on a queued and on a running card, whose webhook came while
+// factoryd was away, reaches the run on the next heal pass, once; the comment
+// whose webhook arrived is not sent again.
+func TestTheHealPassFindsTheCommentsOnQueuedAndRunningCards(t *testing.T) {
+	r := newRig(t)
+	for i, status := range []string{"queued", "running"} {
+		id, issue, arrived, lost := "t-"+status, eventsIssue(r), int64(10*i+80), int64(10*i+81)
+		eventsCard(t, r, kernel.Task{ID: id, Status: status, IssueNumber: issue})
+		eventsSay(r, issue, arrived, writer, "use tabs", eventsAt(10, 0))
+		eventsDeliver(t, r, "issue_comment", eventsComment("created", issue, writer, arrived, "use tabs", false))
+		eventsSay(r, issue, lost, writer, "and no emoji", eventsAt(10, 5))
+		want := []string{fmt.Sprintf("%s human_comment sebastian #0 c%d: use tabs", id, arrived), fmt.Sprintf("%s human_comment sebastian #0 c%d: and no emoji", id, lost)}
+		for pass := range 2 {
+			eventsHeal(r)
+			if got := eventsSignalsOf(r, id); !slices.Equal(got, want) {
+				t.Fatalf("%s, pass %d: signals %q, want %q", status, pass+1, got, want)
+			}
+		}
+	}
+}

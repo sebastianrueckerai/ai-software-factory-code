@@ -2,6 +2,7 @@ package roll_test
 
 import (
 	"context"
+	"net/http"
 	"strconv"
 	"strings"
 	"testing"
@@ -130,5 +131,23 @@ func TestASecondLandingOfARevertApprovesTheHeadItPushed(t *testing.T) {
 	again, err := rtRevert(t, w, pr, "the gateway did not answer")
 	if err != nil || again.PR != first.PR || again.Why != "" {
 		t.Fatalf("the second landing = %+v, %v; want pull request %d merged", again, err, first.PR)
+	}
+}
+
+// A Forgejo that goes away at the gate's approval of the revert fails the
+// attempt, which asks no human, and the next attempt merges the same revert.
+func TestARevertWhoseApprovalFindsForgejoAwayLandsAtTheNextAttempt(t *testing.T) {
+	w := newRtWorld(t)
+	w.rtTask("t-roll", kernel.SourceRoll, "running")
+	pr := w.rtMergedPull("roll one", map[string]string{"rolled.txt": "x\n"})
+	w.rtProtectMain()
+	w.f.FailTimes("POST /api/v1/repos/"+rtCode+"/pulls/{n}/reviews", 1, http.StatusBadGateway, `{"message":"down"}`)
+	if got, err := rtRevert(t, w, pr, "the gateway did not answer"); err == nil {
+		t.Fatalf("the attempt without Forgejo = %+v, want an error to try again on", got)
+	}
+	// git stamps a commit to the second, and the next attempt pushes a new one
+	time.Sleep(1100 * time.Millisecond)
+	if got, err := rtRevert(t, w, pr, "the gateway did not answer"); err != nil || got.Why != "" || got.PR == 0 {
+		t.Fatalf("the next attempt = %+v, %v; want the revert merged", got, err)
 	}
 }

@@ -66,6 +66,19 @@ func (s *cardStore) StartPause(ctx context.Context, cardID, part string, at time
 	return since, err
 }
 
+// ClusterMoved reports whether, at some time from from to to, a card of a
+// part's move or of a roll stood between its merge and its end, or the pause
+// of a part's move held.
+func (s *cardStore) ClusterMoved(ctx context.Context, from, to time.Time) (moved bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM tasks t JOIN events e ON e.task_id = t.id
+			WHERE t.source IN ($3, $4) AND COALESCE(t.finished_at, 'infinity') >= $1 AND e.at <= $2
+			AND (e.kind = $5 OR e.kind = $6 AND starts_with(e.detail->>'step', $7)))
+		OR EXISTS (SELECT FROM factory_pause p JOIN tasks t ON t.id = p.card_id
+			WHERE COALESCE(t.finished_at, 'infinity') >= $1 AND p.since <= $2)`,
+		from, to, kernel.SourcePart, kernel.SourceRoll, kernel.EventPullRequestMerged, kernel.EventPartStep, kernel.PartMerged).Scan(&moved)
+	return moved, err
+}
+
 // paused is why the pause of a part's move holds card id, "" for no pause or
 // no placer.
 func (r *Placer) paused(ctx context.Context, id string) (string, error) {

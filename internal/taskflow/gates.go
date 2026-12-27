@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -760,11 +759,7 @@ func (t *taskRun) checksOptions() workflow.ActivityOptions {
 		StartToCloseTimeout:    timeout,
 		ScheduleToCloseTimeout: timeout,
 		HeartbeatTimeout:       2 * time.Minute,
-		RetryPolicy: &temporal.RetryPolicy{
-			InitialInterval:        10 * time.Second,
-			MaximumAttempts:        5,
-			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
-		},
+		RetryPolicy:            awayRetry(),
 	}
 }
 

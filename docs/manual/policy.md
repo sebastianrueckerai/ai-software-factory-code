@@ -37,8 +37,10 @@ those files, each to the build's bytes. The copies are the schemas under
 `upstream-files.txt`, at the root of the infra repository, where the follow
 program reads them ([the follow program](#the-follow-program)). While a check
 of the head is pending it waits, for up to 20 minutes, and a head that has
-reported no check at all it waits for one more minute; `LandPullRequest`
-(`internal/factoryd/forge_land.go`) is that wait and merge, for any pull request of
+reported no check at all it waits for one more minute. It asks a Forgejo that
+is away again: for a check's state within those 20 minutes, for the pull
+request and for the merge 6 minutes each. `LandPullRequest`
+(`internal/forge/land.go`) is that wait and merge, for any pull request of
 the factory on one repository. A pull request it does not merge gets a card
 that names why and asks a human to merge it.
 `factoryd config explain [--tree <dir>]
@@ -147,6 +149,9 @@ supervisor decides at that bound. The wait outlives it by the supervisor's
 whole budget, so that trip is the one stop path: its timeout is the bound, a
 minute for the supervisor's reads, the pinned `limits.supervisor_timeout` and
 two minutes (59m at the shipped policy's 6m `supervisor_timeout`), and its poll ends one minute before that.
+The poll goes on while Forgejo is away. An activity of a gate, of a plan's
+request or of a roll's revert that fails runs again after 30 s, 1, 2 and 4
+minutes, so it survives a part of the cluster that is away for 6 minutes.
 An explicit `bounds: WaitChecks` still overrides the field.
 
 The policy's other sections, schema v1: `budget` (`task_default_eur`, `task_max_eur`,

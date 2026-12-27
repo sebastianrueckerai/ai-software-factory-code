@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/mock"
 	"go.temporal.io/sdk/activity"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -275,4 +276,18 @@ func TestAStepOfAMoveSurvivesAFactorydThatRestarts(t *testing.T) {
 		return taskflow.PartLanded{Commit: "m1"}, nil
 	}, activity.RegisterOptions{Name: taskflow.ActivityPartLand, DisableAlreadyRegisteredCheck: true})
 	p.want(t, "done", partDone, nil, "open", "judge")
+}
+
+// Every step of a part's move, its return among them, waits through 6 minutes
+// without Forgejo.
+func TestAPartsReturnSurvivesSixMinutesWithoutForgejo(t *testing.T) {
+	p := newPartRig(t, func(p *partRig) { p.judgeWhy = "the chain is red" })
+	g := &gone{h: p.rig, d: 6 * time.Minute}
+	p.env.OnActivity(taskflow.ActivityPartReturn, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
+		func(context.Context, string, taskflow.PartLanded, taskflow.PartFault) (taskflow.PartReturned, error) {
+			return taskflow.PartReturned{PR: 10, Took: true, Said: "The factory put 1.0 back"}, g.err()
+		})
+	if final := p.run(); final != "failed" || len(p.asks) != 0 || p.finals[0][1] != "the chain is red. The factory put 1.0 back" {
+		t.Fatalf("final = %q, asks %q, reason %q after %d tries; want the return and no ask", final, p.asks, p.finals[0][1], g.tries)
+	}
 }

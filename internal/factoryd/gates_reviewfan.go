@@ -46,7 +46,9 @@ type callResult struct {
 // without a call. It bounds the running activity by its waves of calls
 // (boundByParts), and again before the retries with one wave for each of
 // them. end, when set, cuts each call by callTimeout, and a call with no
-// time left is not made: its result is context.DeadlineExceeded. A call
+// time left is not made: its result is context.DeadlineExceeded. A call whose
+// model is away is asked again for SupervisorModel.Patience; once that did not
+// suffice, the calls not yet made are asked once more alone. A call
 // the class's freeze refused holds the retries to the reset it named
 // (ProviderLimitUntil): the retry waits at the reset plus the margin.
 // Returns ctx.Err() when ctx ended.
@@ -55,6 +57,7 @@ func (r *gates) CallAll(ctx context.Context, taskID, model string, timeout time.
 	boundByParts(ctx, waves)
 	results := make([]callResult, len(calls))
 	ran := make([]bool, len(calls))
+	var spent atomic.Bool // the model stayed away for the whole patience
 	call := func(i int) {
 		ran[i] = true
 		limit := timeout
@@ -64,7 +67,14 @@ func (r *gates) CallAll(ctx context.Context, taskID, model string, timeout time.
 				return
 			}
 		}
+		ctx := ctx
+		if !spent.Load() {
+			ctx = context.WithValue(ctx, patienceKey{}, r.supervisor.Patience)
+		}
 		a, err := r.supervisor.chat(ctx, taskID, model, limit, calls[i].Prompt, calls[i].Input())
+		if modelAway(err) {
+			spent.Store(true)
+		}
 		results[i] = callResult{a, err}
 	}
 	next := make(chan int, len(calls))

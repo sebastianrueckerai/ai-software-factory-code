@@ -22,10 +22,10 @@ const DeliveryRetention = 30 * 24 * time.Hour
 // at boot and every minute. Starting is idempotent, so
 // this heals an intake that stored its task row but failed to start the
 // workflow, and a task whose workflow died (in review, or mid-completion)
-// before finishing it. For a task waiting on Forgejo (in review or on a
-// human) it also re-reads the pull request, issue and comments through
-// in.Resync, so a webhook lost while factoryd was down still reaches the
-// workflow, and takes in the agent and human issues no webhook turned
+// before finishing it. For a task that can take words from Forgejo, a
+// queued and a running one among them, it also re-reads the pull request,
+// issue and comments through in.Resync, so a webhook lost while factoryd was
+// down still reaches the workflow, and takes in the agent and human issues no webhook turned
 // into a task (in.ResyncIssues), and finishes the factory closes it did
 // not confirm (in.HealFactoryCloses). It wakes every merge queue's head still
 // waiting for its turn, so a lost queue_turn costs at most a pass. A
@@ -61,6 +61,11 @@ func HealPass(ctx context.Context, store factoryd.Store, wf factoryd.Workflows, 
 	// line is pulled below, once, the sweep that re-derives what a missed
 	// pull would have started
 	pull := false
+	resync := func(t kernel.Task) {
+		if err := in.Resync(ctx, t); err != nil {
+			log.Printf("heal pass: resync task %s: %s", t.ID, factoryd.MaskedErr(err))
+		}
+	}
 	for _, status := range []string{"queued", "waiting-deps", "running", "in-review", "waiting-agent", "waiting-human", "waiting-poster", "waiting-image", "closing"} {
 		tasks, err := store.ListTasksByStatus(ctx, status)
 		if err != nil {
@@ -73,9 +78,7 @@ func HealPass(ctx context.Context, store factoryd.Store, wf factoryd.Workflows, 
 			}
 			if t.Kind == "human" {
 				// no workflow: only a close to take in
-				if err := in.Resync(ctx, t); err != nil {
-					log.Printf("heal pass: resync task %s: %s", t.ID, factoryd.MaskedErr(err))
-				}
+				resync(t)
 				continue
 			}
 			// a report task whose card is gone ends here, and gets no run
@@ -115,6 +118,7 @@ func HealPass(ctx context.Context, store factoryd.Store, wf factoryd.Workflows, 
 				if status == "queued" && !plans.IsUnbound(t) {
 					pull = true
 					if t.ResumedAt == nil {
+						resync(t)
 						continue
 					}
 				}
@@ -123,10 +127,8 @@ func HealPass(ctx context.Context, store factoryd.Store, wf factoryd.Workflows, 
 					continue
 				}
 			}
-			if status == "waiting-deps" || status == "in-review" || status == "waiting-human" || status == "waiting-poster" || status == "waiting-image" {
-				if err := in.Resync(ctx, t); err != nil {
-					log.Printf("heal pass: resync task %s: %s", t.ID, factoryd.MaskedErr(err))
-				}
+			if status != "waiting-agent" && status != "closing" {
+				resync(t)
 			}
 			if status == "in-review" {
 				factoryd.HealWithdrawnAsk(ctx, store, wf, t)

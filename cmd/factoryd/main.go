@@ -1329,6 +1329,7 @@ func supervisorModel(gatewayURL, gatewayToken string, timeline *factoryd.Timelin
 		GatewayURL: gatewayURL,
 		Token:      gatewayToken,
 		Timeline:   timeline,
+		Patience:   factoryd.ModelPatience,
 		Budget: sandbox.TokenBudget{
 			AnswerTokens:   envInt("SUPERVISOR_ANSWER_TOKENS", 2048),
 			HeadroomTokens: envInt("SUPERVISOR_HEADROOM_TOKENS", 16384),

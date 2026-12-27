@@ -28,20 +28,30 @@ func FinishOptions() workflow.ActivityOptions {
 }
 
 // landTimeout is the timeout of the checks' read and of the merge:
-// the checks' wait, the merge's and 5 minutes.
+// the checks' wait, the merge's, a Forgejo that is away at the first read and
+// again at the merge, and 5 minutes.
 func landTimeout() time.Duration {
-	return forge.LandChecksBound + forge.MergeWaitBound + 5*time.Minute
+	return forge.LandChecksBound + forge.MergeWaitBound + 2*forge.AwayBound + 5*time.Minute
+}
+
+// awayWaits is the sum of awayRetry's waits, 30 s, 1, 2 and 4 minutes: an
+// activity survives a part of the cluster that is away for 6 minutes.
+const awayWaits = 7*time.Minute + 30*time.Second
+
+// awayRetry are the five attempts of an activity whose attempt is dear, a pod
+// or a model call; a terminal error ends them.
+func awayRetry() *temporal.RetryPolicy {
+	return &temporal.RetryPolicy{InitialInterval: 30 * time.Second, MaximumInterval: 4 * time.Minute, MaximumAttempts: 5,
+		NonRetryableErrorTypes: []string{activityio.TerminalErrType}}
 }
 
 // waitOptions are the options of an activity that waits on the forge or
-// the cluster for at most bound, beating every heartbeat (0 for none): five
-// attempts, a terminal error ends them.
+// the cluster for at most bound, beating every heartbeat (0 for none).
 func waitOptions(bound, heartbeat time.Duration) workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		StartToCloseTimeout: bound,
 		HeartbeatTimeout:    heartbeat,
-		RetryPolicy: &temporal.RetryPolicy{InitialInterval: 10 * time.Second, MaximumInterval: time.Minute, MaximumAttempts: 5,
-			NonRetryableErrorTypes: []string{activityio.TerminalErrType}},
+		RetryPolicy:         awayRetry(),
 	}
 }
 
@@ -64,17 +74,14 @@ func awaitRoomOptions() workflow.ActivityOptions {
 const sessionWaitBound = time.Hour
 
 // reproOptions: the reproduction activity heartbeats while its pod runs;
-// a dead factoryd's attempt is retried once on the next.
+// a dead factoryd's attempt runs again on the next. The time holds two full
+// attempts.
 func reproOptions() workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		StartToCloseTimeout:    activityio.ReproActivityTimeout,
-		ScheduleToCloseTimeout: 2*activityio.ReproActivityTimeout + time.Minute,
+		ScheduleToCloseTimeout: 2*activityio.ReproActivityTimeout + awayWaits,
 		HeartbeatTimeout:       2 * time.Minute,
-		RetryPolicy: &temporal.RetryPolicy{
-			InitialInterval:        10 * time.Second,
-			MaximumAttempts:        2,
-			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
-		},
+		RetryPolicy:            awayRetry(),
 	}
 }
 
@@ -85,12 +92,8 @@ func requestPlanOptions() workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		HeartbeatTimeout:       2 * time.Minute,
 		StartToCloseTimeout:    budget,
-		ScheduleToCloseTimeout: 2 * budget,
-		RetryPolicy: &temporal.RetryPolicy{
-			InitialInterval:        10 * time.Second,
-			MaximumAttempts:        3,
-			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
-		},
+		ScheduleToCloseTimeout: 2*budget + awayWaits,
+		RetryPolicy:            awayRetry(),
 	}
 }
 
@@ -110,10 +113,6 @@ func reviewOptions() workflow.ActivityOptions {
 		HeartbeatTimeout:       2 * time.Minute,
 		StartToCloseTimeout:    policy.ReviewParts*policy.MaxSupervisorTimeout + 2*time.Minute,
 		ScheduleToCloseTimeout: 3*policy.ReviewParts*policy.MaxSupervisorTimeout + 10*time.Minute,
-		RetryPolicy: &temporal.RetryPolicy{
-			InitialInterval:        10 * time.Second,
-			MaximumAttempts:        3,
-			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
-		},
+		RetryPolicy:            awayRetry(),
 	}
 }

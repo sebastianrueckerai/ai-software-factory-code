@@ -75,4 +75,5 @@ a change could merge unjudged.
 | Entry point | Behaviour | Damage | Test |
 |---|---|---|---|
 | SuperviseGate | the bundle the supervisor model reads is scrubbed of secrets, and withheld whole when the task's tokens are unreadable | 4 | gatesupervisor_test.go, gatebundlewithheld_test.go |
+| CallAll | a review's or an audit's call whose model is away is asked again for 6 minutes, and a refusal is not | 6 | reviewaway_test.go |
 | DecideTrack | the track step sends a plan card to the plan loop once, naming who answered | 1 | trackstep_test.go |

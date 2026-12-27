@@ -134,11 +134,17 @@ type RunnerConfig struct {
 	// all. nil = every attempt is funded; the per-call hold still guards
 	// the money.
 	Prices Pricer
-	// Cluster holds the platform's incidents and the pods' death records,
-	// Kernel reads the nodes' kernel kill lines: the death of a session's
-	// pod reads both. nil skips its reads.
-	Cluster kube.ClusterStore
+	// Cluster holds the platform's incidents, the pods' death records and
+	// the moves of the cluster's parts, Kernel reads the nodes' kernel kill
+	// lines: the death of a session's pod reads both. nil skips its reads.
+	Cluster ClusterFacts
 	Kernel  kube.KernelSource
+}
+
+// ClusterFacts are the records of what the platform did.
+type ClusterFacts interface {
+	kube.ClusterStore
+	CIFacts
 }
 
 // Pricer is an alias's worst-case price, the figure the gateway's hold
@@ -1179,10 +1185,18 @@ func postDoor(ctx context.Context, client *http.Client, target, token, taskID, p
 		if err := gatewayRefused(res.Header, body); err != nil {
 			return nil, nil, err
 		}
-		return nil, nil, fmt.Errorf("status %d: %s", res.StatusCode, textutil.Truncate(string(bytes.TrimSpace(body)), 300))
+		return nil, nil, doorStatus{res.StatusCode, textutil.Truncate(string(bytes.TrimSpace(body)), 300)}
 	}
 	return body, res.Header, nil
 }
+
+// doorStatus is a gateway door's answer that is no 200 and names no decision.
+type doorStatus struct {
+	code int
+	body string
+}
+
+func (s doorStatus) Error() string { return fmt.Sprintf("status %d: %s", s.code, s.body) }
 
 // answerTimeout is a model call its timeout cut; it is a
 // context.DeadlineExceeded to the callers that read one.

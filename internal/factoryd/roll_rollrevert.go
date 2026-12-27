@@ -291,8 +291,8 @@ func LandRevert(ctx context.Context, f, merger *forge.Forgejo, projects interfac
 	opened(pr.Number)
 	// a pull request found before the push names the head it had then
 	pr.HeadSHA = head
-	if why := approveRevert(ctx, f, projects, repo, *pr, title); why != "" {
-		return *pr, why, nil
+	if why, err := approveRevert(ctx, f, projects, repo, *pr, title); err != nil || why != "" {
+		return *pr, why, err
 	}
 	why := merger.LandPullRequest(ctx, repo, pr.Number, forge.Attribution{Role: role}, title, HeadVet(head))
 	state, err := f.PullRequestState(ctx, repo.Owner, repo.Name, pr.Number)
@@ -307,30 +307,35 @@ func LandRevert(ctx context.Context, f, merger *forge.Forgejo, projects interfac
 
 // approveRevert is the gate's approval of a revert's pull request when
 // main's protection asks for approvals, which a bot merge does not carry.
-// Why names what stands in the way, "" when the merge needs no more.
+// Why names what stands in the way, "" when the merge needs no more; the
+// error is a Forgejo or a database that is away.
 func approveRevert(ctx context.Context, f *forge.Forgejo, projects interface {
 	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
-}, repo kernel.Repo, pr forge.PullRequestRef, subject string) string {
+}, repo kernel.Repo, pr forge.PullRequestRef, subject string) (string, error) {
 	need, err := f.RequiredApprovals(ctx, repo, kernel.MainBranch)
-	if err != nil {
-		return fmt.Sprintf("the protection of %s's main did not read, so pull request #%d waits: %s. Merge it by hand", repo, pr.Number, err.Error())
-	}
-	if need == 0 {
-		return ""
+	switch {
+	case forge.Away(err):
+		return "", err
+	case err != nil:
+		return fmt.Sprintf("the protection of %s's main did not read, so pull request #%d waits: %s. Merge it by hand", repo, pr.Number, err.Error()), nil
+	case need == 0:
+		return "", nil
 	}
 	p, ok, err := projects.ProjectByRepository(ctx, repo.String())
 	if err != nil {
-		return "the project of " + repo.String() + " did not read: " + err.Error()
+		return "", fmt.Errorf("the project of %s: %w", repo, err)
 	}
 	gate := f.Access(p).Gate
 	if !ok || gate == "" {
-		return fmt.Sprintf("the factory holds no gate token for %s, so pull request #%d cannot be approved: its project file names none, or its registration has not run. Approve and merge it by hand", repo, pr.Number)
+		return fmt.Sprintf("the factory holds no gate token for %s, so pull request #%d cannot be approved: its project file names none, or its registration has not run. Approve and merge it by hand", repo, pr.Number), nil
 	}
 	body := "The factory's own revert: " + subject
-	if err := f.ApprovePullRequest(ctx, gate, repo.Owner, repo.Name, pr.Number, pr.HeadSHA, body); err != nil {
-		return fmt.Sprintf("the gate's approval of pull request #%d as %s failed: %s. Approve and merge it by hand", pr.Number, GateUser, err.Error())
+	if err := f.ApprovePullRequest(ctx, gate, repo.Owner, repo.Name, pr.Number, pr.HeadSHA, body); forge.Away(err) {
+		return "", err
+	} else if err != nil {
+		return fmt.Sprintf("the gate's approval of pull request #%d as %s failed: %s. Approve and merge it by hand", pr.Number, GateUser, err.Error()), nil
 	}
-	return ""
+	return "", nil
 }
 
 // HeadVet refuses a pull request whose head is not the commit the pass

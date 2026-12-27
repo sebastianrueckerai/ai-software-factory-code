@@ -409,8 +409,12 @@ const (
 )
 
 // EventPartStep is one step of the move of a part's card (SourcePart):
-// detail {"step"}, the step in words.
-const EventPartStep = "part_step"
+// detail {"step"}, the step in words. The step of the merge opens with
+// PartMerged, then names the commit.
+const (
+	EventPartStep = "part_step"
+	PartMerged    = "merged as "
+)
 
 // EventCanaryFiled is what a canary card proves, recorded under its ID
 // before the card is filed: detail {"node"}, the node its session must run

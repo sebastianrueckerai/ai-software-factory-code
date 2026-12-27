@@ -413,7 +413,7 @@ func (r *Jobs) PartLand(ctx context.Context, taskID string) (taskflow.PartLanded
 			log.Printf("part %s: the deadline of the verdict: %v", m.part.Name, err)
 		}
 	}
-	r.partStep(ctx, m, "merged as "+textutil.ShortSHA(pr.MergeCommit)+".")
+	r.partStep(ctx, m, kernel.PartMerged+textutil.ShortSHA(pr.MergeCommit)+".")
 	return taskflow.PartLanded{Commit: pr.MergeCommit, At: at, Settles: at, Down: down}, nil
 }
 

@@ -2671,6 +2671,7 @@ type rerunNote struct {
 // timeout passes. Forgejo combines worst-state-wins, so a failed job
 // settles the verdict while slower jobs still run, except that a killed job
 // is re-run first as its cause allows (killedChecks) and its re-run awaited.
+// A Forgejo that is away is read again until the timeout.
 // follow, the checks stage's wait (versionChecksFollow), also ends at a
 // head no check reported on within checksNoRunAfter (ChecksNoRun) and at a
 // pull request whose head is no longer sha (ChecksMoved).
@@ -2687,17 +2688,23 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 	var reran []rerunNote
 	waited := map[[2]int64]bool{}
 	for {
+		var pr forge.PullRequestRef
 		cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, sha)
-		if err != nil {
+		if err == nil && follow && t.PRNumber != 0 {
+			pr, err = r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
+		}
+		if err != nil && !forge.Away(err) {
 			return activityio.ChecksResult{}, err
 		}
 		activity.RecordHeartbeat(ctx, cs.State)
-		res := checksResult(cs, r.forgejo.PublicURL, nil)
-		if follow && t.PRNumber != 0 {
-			pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
-			if err != nil {
-				return activityio.ChecksResult{}, err
-			}
+		var res activityio.ChecksResult
+		if err != nil {
+			log.Printf("task %s: the checks of %s: %s", t.ID, sha, r.Scrub.String(err.Error()))
+			started = time.Now() // a head's first status may come late after a gap
+		} else {
+			res = checksResult(cs, r.forgejo.PublicURL, nil)
+		}
+		if err == nil && follow && t.PRNumber != 0 {
 			switch {
 			case pr.HeadSHA != sha:
 				res = activityio.ChecksResult{State: activityio.ChecksMoved, Head: pr.HeadSHA}
