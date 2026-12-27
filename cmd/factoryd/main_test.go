@@ -263,15 +263,15 @@ func (r *shutdownRecorder) StopRungs(time.Duration) { r.record("rungsStopped") }
 func TestShutdownStopsTheSpawnerFirstAndLeavesTheBuildMachines(t *testing.T) {
 	rec := &shutdownRecorder{}
 	ctx, cancel := context.WithCancel(context.Background())
-	ciRunCtx, ciRunCancel := context.WithCancelCause(ctx)
 	// the mock CI spawner: it notices its run context ended, returns from
-	// its loop and closes spawnerDone; only then does the worker stop.
-	spawnerDone := make(chan struct{})
+	// its loop and lets spawning go; only then does the worker stop.
+	var spawning sync.Mutex
+	spawning.Lock()
 	go func() {
-		<-ciRunCtx.Done()
+		defer spawning.Unlock()
+		<-ctx.Done()
 		rec.record("ciSpawnerNoticed")
 		rec.record("ciSpawnerStopped")
-		close(spawnerDone)
 	}()
 	consoleServer := &http.Server{Addr: "127.0.0.1:0", Handler: http.NotFoundHandler()}
 	server := &http.Server{Addr: "127.0.0.1:0", Handler: http.NotFoundHandler()}
@@ -287,7 +287,7 @@ func TestShutdownStopsTheSpawnerFirstAndLeavesTheBuildMachines(t *testing.T) {
 	go func() { _ = server.Serve(srvLn) }()
 	shutdownDone := make(chan struct{})
 	go func() {
-		runShutdown(ciRunCtx, ciRunCancel, spawnerDone, rec, rec, rec, consoleServer, server)
+		runShutdown(ctx, &spawning, rec, rec, rec, consoleServer, server)
 		close(shutdownDone)
 	}()
 	select {

@@ -31,6 +31,14 @@
   becomes ready and starts no work until the old pod released the work lock in
   the database (Postgres frees it when the old pod's connection ends, so a crash
   frees it too); a new pod that never becomes ready leaves the old one running.
+  factoryd proves every 2 s that it holds the lock. When its connection to
+  the database fails, it first takes the lock again at once; the work runs on
+  when that succeeds. Otherwise it ends its loops, its passes and its
+  Temporal worker, whose sessions detach from pods that run on, answers 503,
+  and tries for up to 10 minutes. It starts the work again once it holds the
+  lock, and exits when another factoryd holds it or the 10 minutes pass.
+  `/readyz` reads the database; the liveness probe reads `/versionz`, which
+  does not.
   A restart loses
   nothing: a stopping pod starts no session, stops its running sessions gracefully (the
   worker pushes its work in progress, within the Temporal worker's 120 s
