@@ -499,8 +499,8 @@ func (r *Jobs) PartNodes(ctx context.Context, taskID string, landed taskflow.Par
 // when the cluster passes. In order: the project's chain is green on the
 // merge, the dependencies answer but for those down before it, a canary card
 // merges (a move of the nodes has the canary of its own job), and after
-// alerts.RolloutSettle the dependencies answer again, no alert of the
-// project's namespaces counts against the move, and the platform ended no
+// alerts.RolloutSettle the dependencies answer again, no alert that the
+// project's namespaces raised since still fires, and the platform ended no
 // session since. A move that went back already fails: a restore of Temporal
 // starts the card's run again before that return.
 func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.PartLanded) (taskflow.PartFault, error) {
@@ -749,7 +749,16 @@ func (r *Jobs) judgePart(ctx context.Context, m partRun, landed taskflow.PartLan
 	if why := r.partAnswers(ctx, landed.Down); why != "" {
 		return "after the " + alerts.RolloutSettle.String() + " of settling, " + why, nil
 	}
-	return factoryd.AwaitAlertJudgment(ctx, r.Parts.Rollout.Alerts, m.p.Namespaces, landed.Settles, time.Now(), "the merge")
+	fired, err := factoryd.PlatformAlertsSince(ctx, r.Parts.Rollout.Alerts, m.p.Namespaces, landed.Settles, time.Now())
+	if err != nil {
+		return "", err
+	}
+	for _, a := range fired {
+		if _, fires := factoryd.FiringSince(a); fires {
+			return fmt.Sprintf("the alert “%s” of namespace %s fired after the merge and still fires: %s", a.Source, a.Detail["namespace"], a.Detail["summary"]), nil
+		}
+	}
+	return "", nil
 }
 
 // partAnswers is why the cluster does not answer, "" when every dependency

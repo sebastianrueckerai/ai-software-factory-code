@@ -101,8 +101,8 @@ const (
 )
 
 // partJudgeTimeout is the judgment's: the rollout, the canary, the
-// settling, the intake's judgment of a held firing and the slack.
-const partJudgeTimeout = alerts.RolloutCap + CanaryBound + alerts.RolloutSettle + alerts.HeldJudged + 2*partSlack
+// settling and the slack.
+const partJudgeTimeout = alerts.RolloutCap + CanaryBound + alerts.RolloutSettle + 2*partSlack
 
 // part runs the card of a part's move to its end. A move that can change
 // stored data tells part-guard first that it is over, and waits for a restore

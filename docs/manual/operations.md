@@ -1534,8 +1534,9 @@ the intake files it and never once it judges it the rollout's noise, and
 the watch waits past its 10 minutes for that judgment, until 32 minutes
 after the firing at the latest (the 30 minutes of `RolloutCap`, the
 longest a window holds, and two of the intake's minute sweeps); a firing
-still held then fails the watch with words that say so. The follow
-routine's judgment of a move counts its alerts by the same rule. A rollout the task's
+still held then fails the watch with words that say so. A firing that a
+part's move holds ([The move of a part](policy.md#the-move-of-a-part)) is
+that move's and counts here never. A rollout the task's
 wall-clock cap passes unconfirmed, and a watch that finds a failure, are
 reverted: the bot opens a pull request that reverts the roll's merge
 (`factory/roll-revert-<sha>`), `factory-gate` approves it where `main`

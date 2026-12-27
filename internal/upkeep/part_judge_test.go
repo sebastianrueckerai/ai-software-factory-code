@@ -101,7 +101,7 @@ func TestAJudgmentThatFindsAFaultNamesWhatFailed(t *testing.T) {
 		"an alert after the merge": {setup: func(r *followRig, landed taskflow.PartLanded) {
 			r.alerts.set(followAlertAt("5xx rate above 5 %", "platform", landed.At.Add(time.Second), map[string]any{"summary": "5xx at 7 %"}))
 		}, want: func(string) string {
-			return "the alert “5xx rate above 5 %” of namespace platform fired after the merge: 5xx at 7 %"
+			return "the alert “5xx rate above 5 %” of namespace platform fired after the merge and still fires: 5xx at 7 %"
 		}},
 		"a session dead a minute after the merge": {setup: func(r *followRig, landed taskflow.PartLanded) { r.death(landed.At.Add(time.Minute)) },
 			want: func(string) string { return "the platform ended the session s-1 of card t-" }},
@@ -153,30 +153,25 @@ func TestTheJudgmentHoldsOnlyWhatAnsweredBeforeTheMerge(t *testing.T) {
 	}
 }
 
-// A firing a rollout's window held is the alert intake's to judge: judged
-// noise at the next read, the move holds; filed as a card's issue, it fails.
-func TestTheJudgmentWaitsForTheIntakesJudgmentOfAHeldFiring(t *testing.T) {
+// The intake holds each alert of the move until the card ends, so the judgment
+// reads which of them still fires, whatever the intake made of it.
+func TestTheJudgmentCountsTheAlertsThatStillFire(t *testing.T) {
+	const counts = "the alert “5xx rate above 5 %” of namespace platform fired after the merge and still fires: 5xx at 30 %"
 	for name, tc := range map[string]struct {
-		verdict string
-		issue   any
-		want    string
+		detail map[string]any
+		want   string
 	}{
-		"judged noise": {verdict: alerts.VerdictNoise},
-		"filed":        {issue: 41, want: "the alert “5xx rate above 5 %” of namespace platform fired after the merge: 5xx at 30 %"},
+		"held and firing":    {map[string]any{"roll_window": "the move of card #1", "part_move": 1}, counts},
+		"held and cleared":   {map[string]any{"roll_window": "the move of card #1", "part_move": 1, "resolved_at": "2100-01-01T00:00:00Z"}, ""},
+		"filed and firing":   {map[string]any{"issue": 41}, counts},
+		"filed, but cleared": {map[string]any{"issue": 41, "resolved_at": "2100-01-01T00:00:00Z"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, id, landed := partLanded(t, followFluxGreen)
-			held := func(verdict string, issue any) alerts.Alert {
-				a := followAlertAt("5xx rate above 5 %", "platform", landed.At.Add(time.Second), map[string]any{"summary": "5xx at 30 %", "roll_window": "HelmRelease platform/litellm"})
-				a.Verdict = verdict
-				if issue != nil {
-					a.Detail["issue"] = issue
-				}
-				return a
-			}
-			r.alerts.rows, r.alerts.then = []alerts.Alert{held("", nil)}, []alerts.Alert{held(tc.verdict, tc.issue)}
-			if why := r.judge(id, landed); why != tc.want || r.alerts.reads < 2 {
-				t.Fatalf("why = %q after %d reads, want %q after the intake's judgment", why, r.alerts.reads, tc.want)
+			tc.detail["summary"] = "5xx at 30 %"
+			r.alerts.set(followAlertAt("5xx rate above 5 %", "platform", landed.At.Add(time.Second), tc.detail))
+			if why := r.judge(id, landed); why != tc.want {
+				t.Fatalf("why = %q, want %q", why, tc.want)
 			}
 		})
 	}

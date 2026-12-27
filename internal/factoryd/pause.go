@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -108,6 +109,24 @@ func (s *cardStore) ClusterMoved(ctx context.Context, from, to time.Time) (moved
 				WHERE c.task_id = m.id AND c.kind = $8 AND c.opened_at >= m.since), '{}')))`,
 		from, to, kernel.SourcePart, kernel.SourceRoll, kernel.EventPullRequestMerged, kernel.EventPartStep, kernel.PartMerged, casekinds.CaseRollRevert).Scan(&moved)
 	return moved, err
+}
+
+// MovingPart is the issue of the card of a part's move whose window holds at, 0
+// for none: from the start of its pause, and from its merge, until
+// alerts.RolloutSettle after the card ended. A card whose return failed waits
+// for a human, maybe for days: once its pause ended, the window ends with it.
+func (s *cardStore) MovingPart(ctx context.Context, at time.Time) (int64, error) {
+	var issue int64
+	err := s.db.QueryRowContext(ctx, `SELECT t.issue_number FROM tasks t LEFT JOIN factory_pause p ON p.card_id = t.id
+		WHERE t.source = $3 AND COALESCE(t.finished_at, 'infinity') > $2 AND (p.since <= $1
+			OR EXISTS (SELECT FROM events e WHERE e.task_id = t.id AND e.kind = $4 AND (e.detail->>'merged_at')::timestamptz <= $1)
+			AND NOT EXISTS (SELECT FROM cases c WHERE c.task_id = t.id AND c.kind = $5 AND c.opened_at <= $2 AND COALESCE(c.resolved_at, 'infinity') > $1))
+		ORDER BY t.issue_number LIMIT 1`,
+		at, at.Add(-alerts.RolloutSettle), kernel.SourcePart, kernel.EventPartStep, casekinds.CaseRollRevert).Scan(&issue)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return issue, err
 }
 
 // PauseHeld reports whether the pause of a part's move held back the CI jobs of

@@ -157,3 +157,15 @@ func TestWatchRollWaitsForTheIntakesJudgmentOfAHeldFiring(t *testing.T) {
 		t.Fatalf("watch found %q, want %q", got.Why, want)
 	}
 }
+
+// A firing that a part's move holds is judged when the move ends, maybe hours
+// later. It is that move's, so a roll neither waits for it nor goes back for it.
+func TestWatchRollLeavesTheFiringsOfAPartsMoveToTheMove(t *testing.T) {
+	w := newRtWorld(t)
+	from := time.Now().Add(-alerts.HeldJudged - time.Minute)
+	a := rtAlert("factory", from, from, "5xx at 30 %", "")
+	a.Detail["roll_window"], a.Detail["part_move"] = "the move of card #40", 40
+	if got := rtWatchFor(t, w.rtRunnerOf("", nil, &rtAlerts{rows: []alerts.Alert{a}}), from, alerts.RolloutSettle); got.Why != "" {
+		t.Fatalf("watch found %q in a firing that a move holds", got.Why)
+	}
+}

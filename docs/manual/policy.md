@@ -1387,8 +1387,9 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    (object storage, provider API, Forgejo, Postgres, Temporal, OpenBao). The canary must
    merge within an hour. A part with `node_job` files none here, since the job has a
    canary for each node. After 10 more minutes the dependencies must answer again, no alert
-   of the project's namespaces may be new, and the platform may have ended no session. The
-   time counts from the merge, for a part with `node_job` from the end of the job.
+   that the project's namespaces raised since may still fire, and the platform may have ended
+   no session. The time counts from the merge, for a part with `node_job` from the end of the
+   job.
    An alert that was open before does not count, and neither does a dependency
    that did not answer just before the merge, nor an alert with the label `provider: "true"`.
 8. When anything fails after the merge, the factory puts the old versions back. It has
@@ -1411,6 +1412,14 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    node the job works on. Only the pin goes back: the job takes back at most the node that
    failed, and Kubernetes never. So the end of the card names the nodes that run the new
    version.
+
+No alert reaches a human or an agent while a part moves. The alert intake holds each new
+alert of every namespace from the start of the pause, for a move without one from the merge,
+until 10 minutes after the card ended. An alert that cleared by then is noise, and one that
+still fires files its card. An event, such as "Job failed", ends by itself while its reason may
+stand, so its later fact decides: a later run of the CronJob, a HelmRelease that is Ready, a
+volume claim that is bound. An alert of the move is held by the code that holds the alerts of a
+rollout (`windowAt`). While a card without a pause waits for a human, nothing is held.
 
 The pause holds each merge at the merge itself (`gates.Merge`), so a roll and a card that has
 its turn wait too. It does not hold the factory's own small pull requests that no card's gates
