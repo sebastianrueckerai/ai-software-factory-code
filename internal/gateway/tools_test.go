@@ -7,13 +7,16 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
@@ -142,7 +145,10 @@ type fakeEscalator struct {
 	err     error
 }
 
-func (f *fakeEscalator) Escalate(_ context.Context, taskID string, e gateway.Escalation) error {
+func (f *fakeEscalator) Escalate(ctx context.Context, taskID string, e gateway.Escalation) error {
+	if by, ok := ctx.Deadline(); ok && time.Until(by) < 2*time.Minute {
+		return fmt.Errorf("the hand-over has %s, less than the 2 minutes it waits for a restart of factoryd", time.Until(by))
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, strings.Join([]string{taskID, e.Kind, e.Question, e.Reason, e.Recommendation, e.Tried, e.Needs}, "|"))
@@ -1113,6 +1119,44 @@ func TestFileProofsAsksForPathsAndHandsOverTheCodeTheSandboxAdded(t *testing.T) 
 func TestEveryHandOverEndsBeforeTheHarnessGivesUp(t *testing.T) {
 	if policy.DigestBudget >= gateway.FactorydTimeout || gateway.FactorydTimeout >= policy.ToolCallLimit {
 		t.Errorf("digest budget %s, hand-over bound %s, harness limit %s: want each under the next", policy.DigestBudget, gateway.FactorydTimeout, policy.ToolCallLimit)
+	}
+}
+
+// away is factoryd's side of a client while it restarts: until up it
+// answers by down, then 200 with body.
+type away struct {
+	up    time.Time
+	down  func(*http.Request) (*http.Response, error)
+	body  string
+	tries []time.Duration
+	began time.Time
+}
+
+func (a *away) RoundTrip(r *http.Request) (*http.Response, error) {
+	a.tries = append(a.tries, time.Since(a.began))
+	if time.Now().Before(a.up) {
+		return a.down(r)
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(a.body)), Request: r}, nil
+}
+
+func refusedDial(*http.Request) (*http.Response, error) {
+	return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+}
+
+// An escalation reaches a factoryd that comes back after 90 s, and gives up
+// on one that stays away for 2 minutes.
+func TestAnEscalationWaitsTwoMinutesForFactoryd(t *testing.T) {
+	for gone, wantErr := range map[time.Duration]bool{90 * time.Second: false, time.Hour: true} {
+		synctest.Test(t, func(t *testing.T) {
+			fd := &away{began: time.Now(), up: time.Now().Add(gone), down: refusedDial}
+			f := &gateway.Factoryd{BaseURL: "http://factoryd", Token: "shared", HTTP: &http.Client{Transport: fd}}
+			err := f.Escalate(t.Context(), "42", gateway.Escalation{Kind: gateway.KindEscalation})
+			took := time.Since(fd.began)
+			if wantErr && (err == nil || took != 2*time.Minute) || !wantErr && (err != nil || took < gone || took > gone+5*time.Second) {
+				t.Errorf("gone %s: Escalate = %v after %s", gone, err, took)
+			}
+		})
 	}
 }
 

@@ -2077,7 +2077,7 @@ func (s *Server) delegate(ctx context.Context, c *toolCaller, in DelegateIn) *mc
 // handOver gives factoryd what the agent asks, which stops the session,
 // or for a cut asks the check-in.
 func (s *Server) handOver(ctx context.Context, c *toolCaller, tool string, e Escalation, decision, answer string) *mcp.CallToolResult {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), escalationTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), FactorydTimeout)
 	defer cancel()
 	if err := s.opts.Escalator.Escalate(ctx, c.task.ID, e); err != nil {
 		// factoryd refuses what this session cannot ask, as a report
