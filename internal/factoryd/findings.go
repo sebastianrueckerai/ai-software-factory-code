@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -382,9 +381,6 @@ func lateFindingsID(id string) string {
 // none twice.
 func (r *flow) fileLateFindings(ctx context.Context, t kernel.Task) error {
 	tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
-	if errors.Is(err, kernel.ErrNotFound) {
-		return nil
-	}
 	if err != nil {
 		return fmt.Errorf("the timeline of %s: %w", t.ID, err)
 	}

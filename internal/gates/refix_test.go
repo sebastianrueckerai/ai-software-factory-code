@@ -166,13 +166,13 @@ func TestAReReviewWithNoReadableFixJudgesTheWholeDiff(t *testing.T) {
 	}
 }
 
-// A first round names every fault it finds: an eleventh is no answer past
-// a bound.
+// A first round names every fault it finds, twenty at one answer here: a
+// fault it leaves out holds no later round.
 func TestAFirstReviewMayNameMoreThanTenFaults(t *testing.T) {
 	r := newRig(t, nil)
 	head := r.fj.Commit(repoFull, "card", "the work", map[string]string{"y.go": "package x\n"})
 	var faults []string
-	for i := range 11 {
+	for i := range 20 {
 		faults = append(faults, fmt.Sprintf("y.go: fault %d", i+1))
 	}
 	r.gateway.answer(`{"summary":"s","findings":["` + strings.Join(faults, `","`) + `"],"strict_improvement":false}`)
@@ -181,6 +181,6 @@ func TestAFirstReviewMayNameMoreThanTenFaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(r.gateway.asked()) != 1 || !slices.Equal(rv.Findings, faults) {
-		t.Fatalf("%d calls, findings %q; want the eleven at the first answer", len(r.gateway.asked()), rv.Findings)
+		t.Fatalf("%d calls, findings %q; want the twenty at the first answer", len(r.gateway.asked()), rv.Findings)
 	}
 }

@@ -469,9 +469,6 @@ func replanWait(ctx context.Context, store Store, timelines timelineReader, t ke
 		return "", err
 	}
 	tl, err := timelines.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
-	if errors.Is(err, kernel.ErrNotFound) {
-		return "", nil
-	}
 	if err != nil {
 		return "", fmt.Errorf("the timeline of %s: %w", p.ID, err)
 	}
