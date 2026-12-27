@@ -215,7 +215,7 @@ func TestAnExtraPromiseIsKeptOnlyOnTheFactsTheThreadHolds(t *testing.T) {
 		return res
 	}
 	mixed, _, _ := trn.call(factoryd.OperatorCall{Name: "answer", Arguments: `{"task_id":"t-p","action":"drop_promise","holdout":4,"text":"it cannot pass"}`})
-	if want := "Refused: `action` answers the card's ask and takes no `holdout`: `drop_promise` takes `holdouts`. One extra promise is kept or dropped with `holdout`, the plan's `revision`, `decision` keep or drop and your reason as `text`, and no `action`."; mixed != want {
+	if want := "Refused: Pass either `action` or `holdout`, never both. `action` answers the card's ask, and its action `drop_promise` names promises in `holdouts`. To keep or drop one extra promise, pass `holdout`, the plan's `revision`, `decision` keep or drop and your reason as `text`."; mixed != want {
 		t.Errorf("an action with a holdout: %q, want %q", mixed, want)
 	}
 	trn.a.level = policy.AutonomyAutonomous
@@ -274,7 +274,7 @@ func TestAHumanDropsAKeptExtraPromiseOnThePlansCard(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/holdout", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	var no *refusal
-	const bare = "Dropping a kept extra promise takes your reason in the note, 1 to 4000 characters."
+	const bare = "Write your reason for the drop in the note."
 	if err := r.c.doDecideHoldout(t.Context(), button(req), "t-p", 1, 1, "drop", " ", nil); !errors.As(err, &no) || no.status != http.StatusBadRequest || no.msg != bare {
 		t.Fatalf("a drop with no note = %v, want 400 %q", err, bare)
 	}
@@ -1015,7 +1015,7 @@ func TestAPlanConfirmationIsTheDecisionThatNamesNoQuestion(t *testing.T) {
 		}
 	}
 	equal(t, "the answers", results, []string{
-		"Refused: Question 1 of plan #20 takes an answer, not a decision: the confirmation of revision 1 is question 2.",
+		"Refused: Question 1 of plan #20 needs an answer, not a decision: the confirmation of revision 1 is question 2.",
 		"Refused: Plan #20 is not confirmed: This revision's extra promises wait to be kept or dropped before its confirmation. " +
 			"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text). A kept one: The prover writes its hidden test, which no card's brief carries, and the gate on the stage's last card runs it. A red one opens to that card's builder.\n" +
 			"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409",
@@ -1035,7 +1035,7 @@ func TestAPlanAnswerPastItsLengthIsRefusedWithItsLength(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/tasks/t-p/plan/answer", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	_, err := r.c.doAnswerPlanQuestion(t.Context(), button(req), "t-p", 1, 1, "", strings.Repeat("a", 4001))
-	const want = "an answer of 1 to 4000 characters is required, and this one has 4001"
+	const want = "Your answer has 4001 characters. Cut it to 4000 or fewer."
 	var no *refusal
 	if !errors.As(err, &no) || no.status != http.StatusBadRequest || no.msg != want {
 		t.Fatalf("the long answer = %v, want 400 %q", err, want)

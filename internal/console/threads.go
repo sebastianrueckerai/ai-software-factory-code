@@ -408,7 +408,7 @@ func (c *Console) chatRename(w http.ResponseWriter, r *http.Request) {
 	}
 	title := strings.Join(strings.Fields(r.PostFormValue("title")), " ")
 	if title == "" || utf8.RuneCountInString(title) > 80 {
-		http.Error(w, "a title of 1 to 80 characters is required", http.StatusBadRequest)
+		http.Error(w, "Write a title of 1 to 80 characters.", http.StatusBadRequest)
 		return
 	}
 	if _, err := t.thread(r, false); err != nil {
@@ -424,7 +424,7 @@ func (c *Console) chatRename(w http.ResponseWriter, r *http.Request) {
 		log.Printf("console: rename the chat of %s on %s: %v", t.a.s.user, t.p.Repository, err)
 		http.Error(w, "cannot rename the conversation", http.StatusInternalServerError)
 	case !ok:
-		http.Error(w, "the conversation has no message yet: it takes its title from the first", http.StatusConflict)
+		http.Error(w, "the conversation has no message yet, and its title comes from the first message", http.StatusConflict)
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}

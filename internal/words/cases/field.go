@@ -309,13 +309,13 @@ func ArgsOf(a Answer, get func(name string) string) (map[string]any, float64, er
 		case FieldMoney:
 			amount, err := strconv.ParseFloat(v, 64)
 			if err != nil || amount < 0 || math.IsInf(amount, 0) {
-				return nil, 0, fmt.Errorf("%s takes an amount in EUR, such as 2.50, and you wrote %q", field.Label, v)
+				return nil, 0, fmt.Errorf("%s needs an amount in EUR, such as 2.50, and you wrote %q", field.Label, v)
 			}
 			eur = amount
 		case FieldNumber:
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 0 {
-				return nil, 0, fmt.Errorf("%s takes a whole number, such as 1, and you wrote %q", field.Label, v)
+				return nil, 0, fmt.Errorf("%s needs a whole number, such as 1, and you wrote %q", field.Label, v)
 			}
 			args[field.Name] = n
 		default:

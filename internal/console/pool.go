@@ -249,9 +249,9 @@ func poolCents(ch poolChange) (int64, error) {
 	case math.IsNaN(ch.eur) || math.IsInf(ch.eur, 0):
 		return 0, refuse(http.StatusBadRequest, "a pool change's amount is a finite number in EUR")
 	case ch.action == poolSet && ch.eur <= 0:
-		return 0, refuse(http.StatusBadRequest, "a set takes an amount above 0 EUR: a pool of 0 takes the policy's figure")
+		return 0, refuse(http.StatusBadRequest, "Give an amount above 0 EUR for a set. A pool of 0 uses the policy's figure.")
 	case ch.action == poolTopUp && ch.eur <= 0:
-		return 0, refuse(http.StatusBadRequest, "a top-up takes a positive amount in EUR")
+		return 0, refuse(http.StatusBadRequest, "Give a positive amount in EUR for a top-up.")
 	case ch.eur*100 > poolMaxCents:
 		return 0, refuse(http.StatusBadRequest, "a pool change's amount is too large")
 	}

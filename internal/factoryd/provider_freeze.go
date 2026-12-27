@@ -149,7 +149,7 @@ func FreezeCardBody(ev FreezeEvent, count int, now, since time.Time, said *kerne
 		fmt.Fprintf(&b, "The class resets at %s. ", ev.Reset)
 	}
 	fmt.Fprintf(&b, "%s.\n%s%s.\n\n", CardsWait(count), FreezeStarted, said.Say(since, kernel.LayoutRFC3339))
-	b.WriteString("This card is a notice: it does no work and takes no place among the running cards. It updates when the provider names a new reset, and closes itself five minutes after the class resumes.")
+	b.WriteString("This card is a notice: it does no work and uses no place among the running cards. It updates when the provider names a new reset, and closes itself five minutes after the class resumes.")
 	return b.String()
 }
 

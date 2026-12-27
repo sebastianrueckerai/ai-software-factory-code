@@ -529,7 +529,7 @@ func (c *Console) resourceRequest(ctx context.Context, a actor, id int64) error 
 		return err
 	}
 	if q.Kind != kernel.ApprovalResource {
-		return refuse(http.StatusConflict, "This request takes its answer on its card's ask, not here. Open the card and press the answer there.")
+		return refuse(http.StatusConflict, "Answer this request on its card's ask, not here. Open the card and press the answer there.")
 	}
 	return nil
 }

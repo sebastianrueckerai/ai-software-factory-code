@@ -289,7 +289,7 @@ func TestAReplanCannotDropAHeldCard(t *testing.T) {
 		t.Fatalf("hold: %v, %v", ok, err)
 	}
 	wantRefused(t, "the held card's drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Not needed."}),
-		"plan_drop: card links-api (#11) is on hold: the api waits for the new schema. Only a human closes a held card, so it stays in the plan and takes the entry this revision gives it. "+
+		"plan_drop: card links-api (#11) is on hold: the api waits for the new schema. Only a human closes a held card, so it stays in the plan and gets the entry this revision gives it. "+
 			"If the plan no longer needs it, ask in a question of this revision that the human close it or press “Release the hold” on the opened card")
 	if got := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "links-api"}); !strings.HasPrefix(got.Text, "card links-api: in work #11, 0 findings on its row.\n") {
 		t.Fatalf("the read: %+v", got)

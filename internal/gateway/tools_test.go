@@ -808,8 +808,8 @@ func TestCILogPassesItsArgumentsToFactoryd(t *testing.T) {
 
 func TestCILogRefusesACallThatNamesNoRunOrJob(t *testing.T) {
 	e := newToolEnv(t, running("coder"), toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
-	const run = "refused by policy (refused_arguments): run is required: the run's number, the N of its link /actions/runs/N. The tool did not run."
-	const job = "refused by policy (refused_arguments): job is required: the job's number as in its link /jobs/<n>, counting from 0, or the job's name. The tool did not run."
+	const run = "refused by policy (refused_arguments): pass run: the run's number, the N of its link /actions/runs/N. The tool did not run."
+	const job = "refused by policy (refused_arguments): pass job: the job's number as in its link /jobs/<n>, counting from 0, or the job's name. The tool did not run."
 	const from = "refused by policy (refused_arguments): `from_line` must be 1 or more, or be left out to read from the start. The tool did not run."
 	for _, c := range []struct {
 		args map[string]any
@@ -1203,7 +1203,7 @@ func TestStoreImagesAnswersTheNearestLinesOfAReferenceItLacks(t *testing.T) {
 			t.Errorf("%q = %v\n%s\nwant\n%s", c.name, isErr, text, c.want)
 		}
 	}
-	const empty = "refused by policy (refused_arguments): name is required: an image's name or a part of its reference, such as golang or node:24. The tool did not run."
+	const empty = "refused by policy (refused_arguments): pass name: an image's name or a part of its reference, such as golang or node:24. The tool did not run."
 	if text, isErr := e.call(t, policy.ToolStoreImages, map[string]any{"name": "  "}); !isErr || text != empty {
 		t.Errorf("an empty name = %q, %v, want %q", text, isErr, empty)
 	}

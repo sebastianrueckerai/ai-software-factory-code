@@ -608,7 +608,7 @@ func (c *Console) fileCheck(ctx context.Context, a actor, project string, b brie
 	title, body := b.Title, b.Body
 	switch {
 	case title == "" || utf8.RuneCountInString(title) > 255:
-		return kernel.Project{}, brief.Text{}, nil, refuse(http.StatusBadRequest, "a title of 1 to 255 characters is required")
+		return kernel.Project{}, brief.Text{}, nil, refuse(http.StatusBadRequest, "Write a title of 1 to 255 characters.")
 	case len(body) > 64<<10:
 		return kernel.Project{}, brief.Text{}, nil, refuse(http.StatusBadRequest, "the description is longer than 64 KiB")
 	case trackLabels[track] == "":
@@ -971,10 +971,19 @@ func (c *Console) holdoutsWait(ctx context.Context, a actor, t kernel.Task, revi
 }
 
 // planAnswerLength is the refusal of a plan answer of no words or of more
-// than maxPlanAnswer characters: it says how many this one has, so its
-// writer knows how far to cut.
+// than maxPlanAnswer characters.
 func planAnswerLength(answer string) string {
-	return fmt.Sprintf("an answer of 1 to %d characters is required, and this one has %d", maxPlanAnswer, utf8.RuneCountInString(answer))
+	return textLength("answer", "Write an answer.", utf8.RuneCountInString(answer), maxPlanAnswer, "characters")
+}
+
+// textLength is the refusal of a text of n units, where 1 to limit fit: an
+// empty one gets write, and a long one its count, so its writer knows how
+// far to cut.
+func textLength(what, write string, n, limit int, unit string) string {
+	if n == 0 {
+		return write
+	}
+	return fmt.Sprintf("Your %s has %d %s. Cut it to %d or fewer.", what, n, unit, limit)
 }
 
 // doAnswerPlanQuestion answers question idx of revision revision of plan
@@ -1027,9 +1036,9 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 	case errors.Is(err, factoryd.ErrDecisionRequired):
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d is its confirmation: Confirm accepts the spec and the criteria as this revision states them, and Ask for changes sends your words to the planner.", idx, t.IssueNumber))
 	case errors.Is(err, factoryd.ErrDecisionReserved) && confirmationOf(qs) == 0:
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d takes an answer, not a decision, and revision %d asks no confirmation.", idx, t.IssueNumber, revision))
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d needs an answer, not a decision, and revision %d asks no confirmation.", idx, t.IssueNumber, revision))
 	case errors.Is(err, factoryd.ErrDecisionReserved):
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d takes an answer, not a decision: the confirmation of revision %d is question %d.",
+		return "", refuse(http.StatusConflict, fmt.Sprintf("Question %d of plan #%d needs an answer, not a decision: the confirmation of revision %d is question %d.",
 			idx, t.IssueNumber, revision, confirmationOf(qs)))
 	case errors.Is(err, factoryd.ErrReviseWords):
 		return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the planner's next run.")
@@ -1252,9 +1261,9 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 	case errors.Is(err, factoryd.ErrDecisionRequired):
 		return "", refuse(http.StatusConflict, "One of those questions is its confirmation: Confirm accepts the spec and the criteria as this revision states them, and Ask for changes sends your words to the planner.")
 	case errors.Is(err, factoryd.ErrDecisionReserved) && confirmationOf(qs) > 0:
-		return "", refuse(http.StatusConflict, fmt.Sprintf("One of those questions takes an answer, not a decision: the confirmation of revision %d is question %d.", revision, confirmationOf(qs)))
+		return "", refuse(http.StatusConflict, fmt.Sprintf("One of those questions needs an answer, not a decision: the confirmation of revision %d is question %d.", revision, confirmationOf(qs)))
 	case errors.Is(err, factoryd.ErrDecisionReserved):
-		return "", refuse(http.StatusConflict, "One of those questions takes an answer, not a decision.")
+		return "", refuse(http.StatusConflict, "One of those questions needs an answer, not a decision.")
 	case errors.Is(err, factoryd.ErrReviseWords):
 		return "", refuse(http.StatusBadRequest, "Ask for changes needs your words: they go to the planner's next run.")
 	case errors.Is(err, factoryd.ErrHoldoutsOpen):
@@ -1327,7 +1336,7 @@ func batchLines(batch []factoryd.PlanAnswer) []string {
 // which the building agents read; the event feed carries the decision.
 func (c *Console) doDecideHoldout(ctx context.Context, a actor, id string, revision, idx int, verb, reason string, read func(kernel.Task) error) error {
 	if verb != "okay" && verb != "drop" {
-		return refuse(http.StatusBadRequest, "okay or drop is required")
+		return refuse(http.StatusBadRequest, "Decide okay or drop.")
 	}
 	t, err := c.planIn(ctx, a, id)
 	if err != nil {
@@ -1338,7 +1347,7 @@ func (c *Console) doDecideHoldout(ctx context.Context, a actor, id string, revis
 	}
 	reason = strings.Join(strings.Fields(reason), " ")
 	if a.decider == "agent" && reason == "" || utf8.RuneCountInString(reason) > maxPlanAnswer {
-		return refuseAgent(http.StatusBadRequest, fmt.Sprintf("Keeping or dropping an extra promise takes your reason as `text`, 1 to %d characters.", maxPlanAnswer))
+		return refuseAgent(http.StatusBadRequest, textLength("reason", "Write your reason in `text`.", utf8.RuneCountInString(reason), maxPlanAnswer, "characters"))
 	}
 	if read != nil {
 		if err := read(t); err != nil {
@@ -1354,13 +1363,13 @@ func (c *Console) doDecideHoldout(ctx context.Context, a actor, id string, revis
 	case errors.Is(err, factoryd.ErrKeptHoldout):
 		return refuseAgent(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d is kept, and a kept one is the human's to drop, with Drop it and a note on the plan's card. Tell the human why it should go, and leave the drop to the human.", idx, t.IssueNumber))
 	case errors.Is(err, factoryd.ErrDropReason):
-		return refuse(http.StatusBadRequest, fmt.Sprintf("Dropping a kept extra promise takes your reason in the note, 1 to %d characters.", maxPlanAnswer))
+		return refuse(http.StatusBadRequest, "Write your reason for the drop in the note.")
 	case errors.Is(err, factoryd.ErrHoldoutMet):
 		return refuse(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d passed a criteria gate already, so it stays on the plan.", idx, t.IssueNumber))
 	case a.via == kernel.ViaChat && (errors.Is(err, factoryd.ErrHoldoutClick) || errors.Is(err, factoryd.ErrNoHoldout)):
 		return refuseAgent(http.StatusConflict, fmt.Sprintf("Revision %d of plan #%d has no open extra promise %d. ", revision, t.IssueNumber, idx)+c.holdoutsOpen(ctx, t, revision))
 	case errors.Is(err, factoryd.ErrHoldoutClick):
-		return refuse(http.StatusConflict, fmt.Sprintf("Extra promise %d of plan #%d takes no %s now: a dropped one stays dropped, and a kept one takes only Drop it with a note, on the plan's card. Reload the board.", idx, t.IssueNumber, verb))
+		return refuse(http.StatusConflict, fmt.Sprintf("You cannot %s extra promise %d of plan #%d now. A dropped one stays dropped. A human drops a kept one with Drop it and a note, on the plan's card. Reload the board.", verb, idx, t.IssueNumber))
 	case errors.Is(err, factoryd.ErrNoHoldout):
 		return refuse(http.StatusConflict, fmt.Sprintf("Revision %d of plan #%d has no extra promise %d. Reload the board: each open one stands on its own page with Keep it and Drop it.", revision, t.IssueNumber, idx))
 	case err != nil:
@@ -1494,7 +1503,7 @@ func (c *Console) doAnswerValue(ctx context.Context, a actor, id, text, value, h
 		}
 		return c.doClose(ctx, a, id, text)
 	}
-	if err := answerFits(text); err != nil {
+	if err := textFits("an answer", text); err != nil {
 		return "", err
 	}
 	if a.via == kernel.ViaButton && bt.Question != nil && text != "" && value == "" && c.cfg.Chat != nil && c.cfg.Operator != nil {
@@ -1543,7 +1552,7 @@ func (c *Console) doAnswerValue(ctx context.Context, a actor, id, text, value, h
 // action (nil for none). done: routed, with said or err.
 func (c *Console) routeAnswer(ctx context.Context, a actor, id, text, value string, typed *cases.Resolution) (t kernel.Task, said string, done bool, err error) {
 	if len(text) > activityio.MaxAnswer {
-		return t, "", true, answerFits(text)
+		return t, "", true, textFits("an answer", text)
 	}
 	if t, err = c.cardIn(ctx, a, id); err != nil {
 		return t, "", true, err
@@ -1723,7 +1732,7 @@ func (c *Console) doCardAnswer(ctx context.Context, a actor, id, key string, fie
 // (noLiveCase).
 func (c *Console) answerCase(ctx context.Context, a actor, id string, caseID int64, text, action string, resolve func(cases.Facts) (cases.Resolution, error)) (string, error) {
 	if len(text) > activityio.MaxAnswer {
-		return "", answerFits(text)
+		return "", textFits("an answer", text)
 	}
 	t, err := c.cardIn(ctx, a, id)
 	if err != nil {
@@ -1892,7 +1901,7 @@ func (c *Console) doExtend(ctx context.Context, a actor, id string, args map[str
 // judges the room on its table: a note of an answer's bound, on a live
 // agent card (extendable).
 func (c *Console) extendCheck(ctx context.Context, t kernel.Task, note string) error {
-	if err := answerFits(note); err != nil {
+	if err := textFits("a note", note); err != nil {
 		return err
 	}
 	if !extendable(t) {
@@ -1954,7 +1963,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	}
 	label := q.ChoiceLabel(value)
 	if label == "" && value == "" && text == "" {
-		return "", refuse(http.StatusBadRequest, fmt.Sprintf("Card %s takes one of its choices: %s. A remark goes on the issue.", cardRef(a, t), strings.Join(q.Labels(), ", ")))
+		return "", refuse(http.StatusBadRequest, fmt.Sprintf("Answer card %s with one of its choices: %s. A remark goes on the issue.", cardRef(a, t), strings.Join(q.Labels(), ", ")))
 	}
 	k, err := c.liveCase(ctx, t)
 	if err != nil {
@@ -2415,13 +2424,14 @@ func (c *Console) actErr(ctx context.Context, a actor, t kernel.Task, res cases.
 	return refuse(http.StatusInternalServerError, "The answer failed: "+errText(err)+". Reload the board and press the button again.")
 }
 
-// answerFits refuses an answer the sessions would get cut: each answer
+// textFits refuses an answer or a note the sessions would get cut: each
 // reaches them as at most factoryd.MaxAnswer bytes, so a longer one is
 // refused here, where its author sees why, and the issue never holds more
-// than the sessions read.
-func answerFits(text string) error {
+// than the sessions read. what names the text: "an answer", "a note".
+func textFits(what, text string) error {
 	if text == "" || len(text) > activityio.MaxAnswer {
-		return refuse(http.StatusBadRequest, fmt.Sprintf("An answer of 1 to %d bytes is required, and this one has %d.", activityio.MaxAnswer, len(text)))
+		_, noun, _ := strings.Cut(what, " ")
+		return refuse(http.StatusBadRequest, textLength(noun, "Write "+what+".", len(text), activityio.MaxAnswer, "bytes"))
 	}
 	return nil
 }
@@ -2438,9 +2448,9 @@ func (c *Console) doChatFund(ctx context.Context, a actor, name string, eur floa
 	note = strings.TrimSpace(note)
 	switch {
 	case !(eur > 0) || math.IsNaN(eur) || math.IsInf(eur, 0):
-		return 0, 0, refuse(http.StatusBadRequest, "an amount in EUR above zero is required")
+		return 0, 0, refuse(http.StatusBadRequest, "Give an amount in EUR above zero.")
 	}
-	if err := answerFits(note); err != nil {
+	if err := textFits("a reason", note); err != nil {
 		return 0, 0, err
 	}
 	p, ok, err := c.projectOf(ctx, name)
@@ -2964,7 +2974,7 @@ func (c *Console) editCheck(ctx context.Context, a actor, t kernel.Task, edit br
 	}
 	switch {
 	case edit == brief.Text{}:
-		return edit, edit, nil, refuse(http.StatusBadRequest, "a title, a why line, a summary or a body is required")
+		return edit, edit, nil, refuse(http.StatusBadRequest, "Give a new title, why line, summary or body.")
 	case len(edit.Body) > 64<<10:
 		return edit, edit, nil, refuse(http.StatusBadRequest, "the description is longer than 64 KiB")
 	}
@@ -3375,7 +3385,7 @@ func unholdable(t kernel.Task, f capFacts) error {
 	case plans.IsUnbound(t):
 		return refuse(http.StatusConflict, fmt.Sprintf("Card #%d runs outside the work bound and starts at once, so a hold keeps nothing: close it if it must not run.", t.IssueNumber))
 	case (t.Status == "queued" || t.Status == "running") && t.Track == policy.TrackPlan:
-		return refuse(http.StatusConflict, fmt.Sprintf("Card #%d is a plan's planning run: it takes no hold, so a hold keeps nothing. Close it, or leave it to plan.", t.IssueNumber))
+		return refuse(http.StatusConflict, fmt.Sprintf("Card #%d is a plan's planning run, and a planning run cannot be held. Close it, or leave it to plan.", t.IssueNumber))
 	case t.Status == "queued":
 		return refuse(http.StatusConflict, fmt.Sprintf("Card #%d took its turn and starts now: close it, or hold it once it runs.", t.IssueNumber))
 	case t.Status == "in-review", t.Status == "closing", t.Status == "merged":
@@ -3394,7 +3404,7 @@ func unholdable(t kernel.Task, f capFacts) error {
 func (c *Console) holdCheck(ctx context.Context, a actor, t kernel.Task, release, reason string) (kernel.Task, error) {
 	reason = strings.Join(strings.Fields(reason), " ")
 	if reason == "" || utf8.RuneCountInString(reason) > maxHoldReason {
-		return kernel.Task{}, refuse(http.StatusBadRequest, fmt.Sprintf("a reason of up to %d characters is required: the board shows it on the held card", maxHoldReason))
+		return kernel.Task{}, refuse(http.StatusBadRequest, fmt.Sprintf("Write a reason of 1 to %d characters. The board shows it on the held card.", maxHoldReason))
 	}
 	if err := unholdable(t, c.capFactsOf(ctx, t)); err != nil {
 		return kernel.Task{}, err
@@ -3585,7 +3595,7 @@ func commentCheck(a actor, t kernel.Task, text string) error {
 	text = strings.TrimSpace(text)
 	switch {
 	case text == "" || len(text) > 64<<10:
-		return refuse(http.StatusBadRequest, "a comment of up to 64 KiB is required")
+		return refuse(http.StatusBadRequest, "Write a comment of up to 64 KiB.")
 	case t.IssueNumber == 0:
 		return refuse(http.StatusConflict, "The card has no issue yet.")
 	case t.Track == policy.TrackPlan && a.decider == "agent" && t.Status == "running":
@@ -3593,7 +3603,7 @@ func commentCheck(a actor, t kernel.Task, text string) error {
 	case t.Track == policy.TrackPlan && a.decider == "agent":
 		return refuseAgent(http.StatusConflict, fmt.Sprintf("A comment on plan #%d is a change request its planner reads: ask for one with `request_changes`.", t.IssueNumber))
 	case waitsOnAnswer(t):
-		return answerFits(text)
+		return textFits("an answer", text)
 	}
 	return nil
 }
@@ -3652,7 +3662,7 @@ func (c *Console) doSteer(ctx context.Context, a actor, id, text string) (string
 			return "", err
 		}
 	case errors.Is(err, harness.ErrNotSupported):
-		return "", refuse(http.StatusConflict, fmt.Sprintf("The harness of card #%d takes no messages.", t.IssueNumber))
+		return "", refuse(http.StatusConflict, fmt.Sprintf("The harness of card #%d cannot receive messages.", t.IssueNumber))
 	case err != nil:
 		log.Printf("console: %s steers %s: %v", a.who(), t.ID, err)
 		return "", refuse(http.StatusBadGateway, "The message could not be delivered: "+errText(err)+". Try again in a moment.")
@@ -3990,7 +4000,7 @@ func (c *Console) revisionDrops(ctx context.Context, t kernel.Task) (bool, int, 
 func (c *Console) doDeny(ctx context.Context, a actor, id int64, action, note string) (string, error) {
 	note = strings.TrimSpace(note)
 	if note == "" || len(note) > 64<<10 {
-		return "", refuse(http.StatusBadRequest, "a reason of up to 64 KiB is required")
+		return "", refuse(http.StatusBadRequest, "Write a reason of up to 64 KiB.")
 	}
 	q, err := c.pendingRequest(ctx, a, id)
 	if err != nil {
@@ -4004,7 +4014,7 @@ func (c *Console) doDeny(ctx context.Context, a actor, id int64, action, note st
 		c.record(ctx, a, q.Project, q.TaskID, c.issueOf(ctx, q.TaskID), kernel.EventMergeDenied, map[string]any{"approval": q.ID, "kind": "resource"})
 		return "Denied the resource.", nil
 	case kernel.ApprovalCriteria, kernel.ApprovalCriteriaRerun:
-		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d's promises take no denial: drop a promise with your reason, build the missing part, or run the tests.", c.issueOf(ctx, q.TaskID)))
+		return "", refuse(http.StatusConflict, fmt.Sprintf("You cannot deny the promises of plan #%d. Drop a promise with your reason, build the missing part, or run the tests.", c.issueOf(ctx, q.TaskID)))
 	case kernel.ApprovalMerge:
 		return c.answerRequest(ctx, a, q, cases.Resolution{Action: cases.ActDenyMerge, Args: map[string]any{"action": action}, Note: note})
 	}
@@ -4292,7 +4302,7 @@ func (c *Console) doInvite(ctx context.Context, a actor, login string) (string, 
 // factory keeps. Forgejo knows the user only at the write.
 func (c *Console) inviteCheck(ctx context.Context, a actor, login string) (kernel.Project, error) {
 	if !policy.ForgejoLogin(login) {
-		return kernel.Project{}, refuse(http.StatusBadRequest, "a Forgejo user name is required: 1 to 40 letters, digits, dots, dashes and underscores, starting and ending with a letter or digit")
+		return kernel.Project{}, refuse(http.StatusBadRequest, "Give a Forgejo user name: 1 to 40 letters, digits, dots, dashes and underscores. It starts and ends with a letter or digit.")
 	}
 	p, ok, err := c.projectAt(ctx, a.repository)
 	switch {

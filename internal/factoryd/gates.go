@@ -798,7 +798,7 @@ func (r *gates) proofRuns(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 		return nil, "", err
 	}
 	if len(list) > harness.MaxProofsList {
-		return nil, "", activityio.TerminalError("the proofs list is %d bytes, past the %d MiB the worker takes", len(list), harness.MaxProofsList>>20)
+		return nil, "", activityio.TerminalError("the proofs list is %d bytes, over the worker's limit of %d MiB", len(list), harness.MaxProofsList>>20)
 	}
 	bearer := rand.Text()
 	spec := r.proofsPodSpec(t, repo, ref, commit, at, bearer, budget)

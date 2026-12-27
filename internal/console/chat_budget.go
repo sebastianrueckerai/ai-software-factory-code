@@ -233,7 +233,7 @@ func (c *Console) chatFundAndGo(w http.ResponseWriter, r *http.Request) {
 	}
 	eur, err := strconv.ParseFloat(strings.TrimSpace(r.PostFormValue("eur")), 64)
 	if err != nil {
-		c.fail(w, r, refuse(http.StatusBadRequest, "an amount in EUR above zero is required"))
+		c.fail(w, r, refuse(http.StatusBadRequest, "Give an amount in EUR above zero."))
 		return
 	}
 	if _, err := t.thread(r, true); err != nil {

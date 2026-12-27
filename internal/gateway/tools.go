@@ -1099,7 +1099,7 @@ func (s *Server) handleChatTool(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.factorydBearer(r) {
 		s.refuse(w, pid, r.Header.Get(HeaderFactoryTask), auditFactoryd, "refused_auth",
-			"the chat's tool door takes the factoryd shared token, not a sandbox token", "", http.StatusUnauthorized, "authentication_error")
+			"the chat's tool door accepts the factoryd shared token, not a sandbox token", "", http.StatusUnauthorized, "authentication_error")
 		return
 	}
 	taskID := r.Header.Get(HeaderFactoryTask)
@@ -1565,7 +1565,7 @@ func (s *Server) requestInfo(ctx context.Context, c *toolCaller, in RequestInfoI
 	}
 	q, tried, needs := strings.TrimSpace(in.Question), strings.TrimSpace(in.Tried), strings.TrimSpace(in.Needs)
 	if q == "" || tried == "" || needs == "" || len(q) > maxQuestion || len(tried) > maxQuestion || len(needs) > maxQuestion {
-		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("question, tried and needs are required, each at most %d bytes", maxQuestion))
+		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("pass question, tried and needs, each of at most %d bytes", maxQuestion))
 	}
 	return s.handOver(ctx, c, tool, Escalation{Kind: KindInfoRequest, Question: q, Tried: tried, Needs: needs}, "info_requested",
 		"asked the issue's author; this session will end. The task resumes with the author's answer. Stop working now.")
@@ -1752,7 +1752,7 @@ func (s *Server) deploymentHealth(ctx context.Context, c *toolCaller, in Deploym
 	}
 	dep, ns := strings.TrimSpace(in.Deployment), strings.TrimSpace(in.Namespace)
 	if len(dep) > 253 || !dnsSubdomain.MatchString(dep) {
-		return s.refuseTool(c, tool, "refused_arguments", "deployment is required: a DNS-1123 subdomain of at most 253 bytes (lowercase letters, digits, '-' and '.', starting and ending alphanumeric)")
+		return s.refuseTool(c, tool, "refused_arguments", "pass deployment: a DNS-1123 subdomain of at most 253 bytes (lowercase letters, digits, '-' and '.', starting and ending alphanumeric)")
 	}
 	if ns != "" && (len(ns) > 63 || !dnsLabel.MatchString(ns)) {
 		return s.refuseTool(c, tool, "refused_arguments", "namespace must be omitted or a DNS-1123 label of at most 63 bytes (lowercase letters, digits and '-', starting and ending alphanumeric)")
@@ -1793,9 +1793,9 @@ func (s *Server) ciLog(ctx context.Context, c *toolCaller, in CILogIn) *mcp.Call
 	}
 	switch {
 	case in.Run < 1:
-		return s.refuseTool(c, tool, "refused_arguments", "run is required: the run's number, the N of its link /actions/runs/N")
+		return s.refuseTool(c, tool, "refused_arguments", "pass run: the run's number, the N of its link /actions/runs/N")
 	case in.Job == nil:
-		return s.refuseTool(c, tool, "refused_arguments", "job is required: the job's number as in its link /jobs/<n>, counting from 0, or the job's name")
+		return s.refuseTool(c, tool, "refused_arguments", "pass job: the job's number as in its link /jobs/<n>, counting from 0, or the job's name")
 	case in.FromLine < 0:
 		return s.refuseTool(c, tool, "refused_arguments", "`from_line` must be 1 or more, or be left out to read from the start")
 	}
@@ -1857,7 +1857,7 @@ func (s *Server) digest(ctx context.Context, c *toolCaller, in DigestIn) *mcp.Ca
 	in.Path, in.Ask = strings.TrimSpace(in.Path), strings.TrimSpace(in.Ask)
 	switch {
 	case in.Path == "":
-		return s.refuseTool(c, tool, "refused_arguments", "path is required: a workspace text file, absolute under /workspace or relative to the repository")
+		return s.refuseTool(c, tool, "refused_arguments", "pass path: a workspace text file, absolute under /workspace or relative to the repository")
 	case len(in.Path) > maxDigestPath:
 		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("path is longer than %d bytes", maxDigestPath))
 	case utf8.RuneCountInString(in.Ask) > maxDigestAsk:
@@ -1893,7 +1893,7 @@ func (s *Server) fileProofs(ctx context.Context, c *toolCaller, in ProofsIn) *mc
 	}
 	switch {
 	case len(in.Proofs) == 0:
-		return s.refuseTool(c, tool, "refused_arguments", "proofs is required: one entry for each test you file, of a proof your brief lists as owed")
+		return s.refuseTool(c, tool, "refused_arguments", "pass proofs: one entry for each test you file, of a proof your brief lists as owed")
 	case code > maxProofsCall:
 		return s.refuseTool(c, tool, "refused_arguments", fmt.Sprintf("the proofs carry %d bytes of code, and one call carries at most %d", code, maxProofsCall))
 	case s.opts.ProofsFiler == nil:

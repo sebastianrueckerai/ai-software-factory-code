@@ -136,7 +136,7 @@ func TestEachDetectorTripsOnItsEvidenceAndAnOpenCallHoldsTheStall(t *testing.T) 
 		wantQuiet(t, "arguments for 19.9 minutes", s4.Tick(supAt(20.9)))
 		trip = s4.Tick(supAt(21))
 		wantTrip(t, "arguments for 20 minutes", trip, sessionfacts.TripNoProgress)
-		wantDetail(trip, "no harness events for 20m0s, a model call open for 21m0s whose tool call's arguments began 20m0s ago, past the 20m0s a whole answer takes")
+		wantDetail(trip, "no harness events for 20m0s, a model call open for 21m0s whose tool call's arguments began 20m0s ago, past the 20m0s that a whole answer may last")
 
 		// once the call runs, its own bound holds the stall, not the arguments'
 		s5 := supervisor(t, bounds)

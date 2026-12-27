@@ -67,7 +67,7 @@ func (f *flow) createTask(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no active project has the repository "+in.Repository, http.StatusUnprocessableEntity)
 		return
 	case p.Agents != policy.AgentsCoder:
-		http.Error(w, "project "+p.Name+" takes no agent tasks (agents: "+p.Agents+" in projects/"+p.Name+".yaml): file an issue for a human",
+		http.Error(w, "project "+p.Name+" accepts no agent tasks (agents: "+p.Agents+" in projects/"+p.Name+".yaml): file an issue for a human",
 			http.StatusUnprocessableEntity)
 		return
 	}

@@ -95,7 +95,7 @@ func DecideCriterion(ctx context.Context, store Store, id, cid, verdict, by, rea
 	}
 	reason = strings.TrimSpace(reason)
 	if reason == "" || len(reason) > 2000 {
-		return errors.New("a one-line reason is required")
+		return errors.New("give a one-line reason")
 	}
 	t, ok, err := store.Task(ctx, id)
 	if err != nil {

@@ -269,6 +269,6 @@ const CheckinToolTimeout = time.Minute
 const MessageTimeout = 5 * time.Second
 
 var (
-	ErrNotSupported = errors.New("the harness takes no message into a running session")
+	ErrNotSupported = errors.New("the harness cannot pass a message into a running session")
 	ErrNotRunning   = errors.New("no session is running")
 )
