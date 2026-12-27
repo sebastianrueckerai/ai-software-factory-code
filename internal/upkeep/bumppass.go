@@ -15,6 +15,7 @@ import (
 	"time"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -56,9 +57,9 @@ func waits(t kernel.Task) bool { return t.Status == "queued" && t.AdmittedAt == 
 // version of its unit (retarget). A queued card whose unit is no longer
 // listed closes. A version the update dropped gets no card. A unit whose
 // newest version the finder does not know for versionAge moves to the newest
-// one that it does, and waits when there is none. The units the daily scan
-// names in in take the newest at once, and come first among the project's
-// update cards. The versions of parts waited before they came on the lists. It
+// one that it does, and waits when there is none. A unit the daily scan names in
+// in takes such a version when it holds the fix, else the newest at once, and
+// comes first among the project's update cards. The versions of parts waited before they came on the lists. It
 // files the held card too (heldCard). A second run over the same list
 // changes nothing.
 func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routine, n int, in activityio.RoutineRunInput) (updateRun, error) {
@@ -119,18 +120,24 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 			if err != nil {
 				return updateRun{}, fmt.Errorf("when the update first saw %s: %w", moveText(m), err)
 			}
-			if !found(m) && !oldEnough(first, now) {
-				if ok && (o.filed.Found != "" || o.filed.Move.To == m.To) {
-					continue // the card moves to a version as new, for the scan
-				}
+			if !oldEnough(first, now) {
 				aged, some := res.Aged[m.Group]
-				if !some {
+				fixes := func(v Move) bool { return reaches(v, in.Needs[m.Group], len(res.Packages[m.Group]) == 1) }
+				switch _, drop := dropped(drops, aged); {
+				case !found(m) && ok && (o.filed.Found != "" || o.filed.Move.To == m.To):
+					continue // the card moves to a version as new, for the scan
+				case !found(m) && !some:
 					late := m
 					late.Why = tooNew(first)
 					did.waiting = append(did.waiting, late)
 					continue
+				case !found(m):
+					m = aged
+				case ok && o.filed.Move.Pins != "" && fixes(o.filed.Move):
+					m = o.filed.Move
+				case some && !drop && fixes(aged):
+					m = aged
 				}
-				m = aged
 			}
 		}
 		if d, ok := dropped(drops, m); ok {
@@ -189,6 +196,26 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 		}
 	}
 	return did, nil
+}
+
+// reaches reports whether move m brings each package of needs, "<package>
+// <version>", to that version or a newer one. m's pins name a package's version
+// in a line of the same form. Where none does, m.To is the version of the unit's
+// single package, and of no package of more.
+func reaches(m Move, needs []string, single bool) bool {
+	return len(needs) > 0 && !slices.ContainsFunc(needs, func(need string) bool {
+		pkg, fixed, _ := strings.Cut(need, " ")
+		at := ""
+		if single {
+			at = m.To
+		}
+		for line := range strings.SplitSeq(m.Pins, "\n") {
+			if f := strings.Fields(line); len(f) > 1 && f[0] == pkg {
+				at = f[1]
+			}
+		}
+		return !bump.Reaches(at, fixed)
+	})
 }
 
 // priorityFound is the priority of the card of a unit the daily scan found
@@ -256,7 +283,7 @@ func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine
 	switch {
 	case waits(o.Task):
 	case o.Source == kernel.SourceBump && o.Status == "in-review" && o.PRNumber != 0 && o.Usage.Attempts == 0:
-		l, err := r.updateLookup(ctx, p, head, f.Move.Group, f.pins())
+		l, err := r.updateLookup(ctx, p, head, f.Move.Group, f.Move.Pins)
 		if err != nil || len(l.moves) == 0 || l.moves[0].To != f.Move.To {
 			return false, err
 		}

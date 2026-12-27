@@ -104,7 +104,7 @@ func TestTheScanStartsTheUpdateForAFixAndKeepsOneCardForTheRest(t *testing.T) {
 	started := b.wf.routineRuns()
 	wantRun := activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: upkeep.TriggerScan, Due: bumpDue, Units: []string{"go"}, Found: update}
 	if len(started) != 1 || !started[0].Due.Equal(wantRun.Due) || started[0].Project != wantRun.Project || started[0].Routine != wantRun.Routine ||
-		started[0].Trigger != wantRun.Trigger || !slices.Equal(started[0].Units, wantRun.Units) || started[0].Found != wantRun.Found {
+		started[0].Trigger != wantRun.Trigger || !slices.Equal(started[0].Units, wantRun.Units) || !slices.Equal(started[0].Needs["go"], []string{"stdlib 1.26.11"}) || started[0].Found != wantRun.Found {
 		t.Errorf("started %+v, want %+v", started, wantRun)
 	}
 	body := func(n int, list string) string {

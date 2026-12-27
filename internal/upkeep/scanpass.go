@@ -187,6 +187,7 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 		}
 	}
 	var lines, moved, found, failed []string
+	needs := map[string][]string{}
 	var left []Finding
 	noUnit := false
 	for _, f := range findings {
@@ -217,6 +218,9 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 		if !slices.Contains(moved, unit.Group) {
 			moved = append(moved, unit.Group)
 		}
+		for _, v := range f.Fixed {
+			needs[unit.Group] = append(needs[unit.Group], f.Package.Name+" "+v)
+		}
 		found = append(found, findingWords(f)+", fixed in "+strings.Join(f.Fixed, ", "))
 	}
 	if !noUnit {
@@ -234,7 +238,7 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 	}
 	slices.Sort(moved)
 	text := fmt.Sprintf("The daily scan of main %s found:\n- %s", textutil.ShortSHA(head), strings.Join(found, "\n- "))
-	err = r.Workflows.StartRoutineRun(ctx, activityio.RoutineRunInput{Project: p.Name, Routine: update.Name, Trigger: TriggerScan, Due: due, Units: moved, Found: text})
+	err = r.Workflows.StartRoutineRun(ctx, activityio.RoutineRunInput{Project: p.Name, Routine: update.Name, Trigger: TriggerScan, Due: due, Units: moved, Needs: needs, Found: text})
 	if err != nil {
 		return nil, fmt.Errorf("start %s's update routine %s for %s: %w", p.Name, update.Name, strings.Join(moved, ", "), err)
 	}

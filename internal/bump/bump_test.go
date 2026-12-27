@@ -886,3 +886,35 @@ func TestAUnitOfEveryKindMovesToAnOlderVersionByItsPins(t *testing.T) {
 		})
 	}
 }
+
+// A version that its registry no longer has gives way to an older one. One that
+// the registry cannot be asked about does not: it may stand there still, and an
+// open card would go back.
+func TestARegistryThatIsAwayBringsNoOlderVersion(t *testing.T) {
+	a, b, c, d := digestOf("a"), digestOf("b"), digestOf("c"), digestOf("d")
+	const unit = "docker.io/library/alpine:3.1.0"
+	ref := func(tag, digest string) string { return "docker.io/library/alpine:" + tag + "@" + digest }
+	head := func(digest string) string {
+		return "HEAD https://registry-1.docker.io/v2/library/alpine/manifests/" + digest
+	}
+	older := &Seen{To: "3.1.1", Pins: ref("3.1.1", c), Old: true}
+	for name, tc := range map[string]struct {
+		newer  map[string]answer
+		want   *Seen
+		failed int
+	}{
+		"gone": {want: older},
+		"away": {newer: map[string]answer{head(b): {token: "none", challenge: "Bearer"}}, failed: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answers := map[string]answer{hub + "library/alpine/tags/list?n=1000": tagList("3.1.0", "3.1.1", "3.1.2", "3.1.3"), hub + "library/alpine/manifests/3.1.3": index(d), head(c): {}}
+			maps.Copy(answers, tc.newer)
+			w, _ := newWeb(answers)
+			_, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": ref("3.1.0", a) + "\n"}, nil, nil,
+				Known{Seen: map[string][]Seen{unit: {{To: "3.1.2", Pins: ref("3.1.2", b), Old: true}, *older, {To: "3.1.0", Pins: ref("3.1.0", a), Old: true}}}})
+			if got := report.Exact[unit].Aged; !reflect.DeepEqual(got, tc.want) || len(report.Failed) != tc.failed {
+				t.Errorf("aged %+v, failed %q; want %+v and %d failed", got, report.Failed, tc.want, tc.failed)
+			}
+		})
+	}
+}

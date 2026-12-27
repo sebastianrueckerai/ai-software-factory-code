@@ -339,7 +339,7 @@ func TestANewVersionWaitsThreeDays(t *testing.T) {
 	b.bumpAtMove(bumpUpdated{}, bumpUpdated{units: []upkeep.Move{bumpGoNext}, files: map[string]string{"go.mod": "module m\n\ntoolchain go1.26.12\n"}})
 	until = seenAgo("1.26.12", time.Hour)
 	moved, err := b.runner.BumpMove(t.Context(), card.ID)
-	if want := "the maker of go replaced 1.26.11 by 1.26.12, and a new version waits 3 days, this one until " + until; err != nil || moved.Commit != "" || moved.Current != want {
+	if want := "go moves nothing now: its maker replaced 1.26.11 by 1.26.12, which waits until " + until + ". The first run after that files a new card"; err != nil || moved.Commit != "" || moved.Current != want {
 		t.Fatalf("moved %+v, %v; want %q", moved, err, want)
 	}
 	seenAgo("1.26.12", 4*24*time.Hour)
@@ -437,38 +437,108 @@ func TestAUnitMovesToTheNewestVersionThatIsOldEnough(t *testing.T) {
 	}
 }
 
-// A card that the scan asked for never goes back to the older version that is
-// old enough, and starts without pins, so on the newest.
-func TestTheScansCardKeepsTheNewestVersion(t *testing.T) {
-	const name = "reg/app:1.0"
-	list := bumpUpdated{units: []upkeep.Move{{Group: name, From: "1.0", To: "1.2", Pins: "p1.2"}}, main: map[string]string{name: "p1.0"}, aged: map[string]upkeep.Move{name: {To: "1.1", Pins: "p1.1"}}, files: map[string]string{"go.mod": "module x\n"}}
-	b := newBumpRig(t, list)
+// A unit that the scan names moves to the version that is old enough when that
+// one holds the fix, else to the newest at once. Either way its card holds that
+// version's pins: a newer one, too new as well, does not move it, neither the
+// next night nor in the next scan, and its start takes those bytes alone.
+func TestTheScansCardTakesTheOldestWaitThatHoldsTheFix(t *testing.T) {
+	const name = "example.org/lib"
+	at := func(v string) upkeep.Move {
+		return upkeep.Move{Group: name, From: "v1.0.0", To: v, Pins: name + " " + v}
+	}
+	for fix, want := range map[string]string{"1.1.0": "v1.1.0", "1.1.1": "v1.2.0"} {
+		t.Run(fix, func(t *testing.T) {
+			list := func(newest string) bumpUpdated {
+				return bumpUpdated{units: []upkeep.Move{at(newest)}, main: map[string]string{name: name + " v1.0.0"}, aged: map[string]upkeep.Move{name: at("v1.1.0")},
+					packages: map[string][]upkeep.ScanPackage{name: {{Ecosystem: "Go", Name: name}}}, files: map[string]string{"go.mod": "module x\n"}}
+			}
+			b := newBumpRig(t, list("v1.2.0"))
+			b.runner.Seen = upkeep.SeenVersions{DB: b.store.DB()}
+			scan := func(day time.Duration) {
+				t.Helper()
+				if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: upkeep.TriggerScan, Due: bumpDue.Add(day * 24 * time.Hour),
+					Units: []string{name}, Needs: map[string][]string{name: {name + " " + fix}}, Found: "a finding"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			scan(0)
+			b.mu.Lock()
+			b.results = []bumpUpdated{list("v1.3.0")}
+			b.mu.Unlock()
+			if _, err := b.runAt(bumpDue.Add(24 * time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			scan(2)
+			cards := updateCards(t, b)
+			if len(cards) != 1 || filedMove(t, b, cards[0].ID) != at(want) {
+				t.Fatalf("cards %q, the first moves %+v; want one at %s", titles(cards), filedMove(t, b, cards[0].ID), want)
+			}
+			b.exec(`UPDATE tasks SET status = 'running', admitted_at = now() WHERE id = $1`, cards[0].ID)
+			if moved, err := b.runner.BumpMove(t.Context(), cards[0].ID); err != nil || moved.Commit == "" {
+				t.Fatalf("moved %+v, %v", moved, err)
+			}
+			if got := b.updates[len(b.updates)-1]["pins"]; got != `{"`+name+`":"`+name+" "+want+`"}` {
+				t.Errorf("the card started with the pins %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+// A card that an older factoryd filed names no pins, so its version may be a day
+// old. Its start reads the list, whose version waits like any other.
+func TestACardWithoutPinsStartsOnNoYoungVersion(t *testing.T) {
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove}})
+	if _, err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	card := updateCards(t, b)[0]
 	b.runner.Seen = upkeep.SeenVersions{DB: b.store.DB()}
-	if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: upkeep.TriggerScan, Due: bumpDue, Units: []string{name}, Found: "a finding"}); err != nil {
+	b.exec(`UPDATE tasks SET status = 'running', admitted_at = now() WHERE id = $1`, card.ID)
+	pinned := bumpGoMove
+	pinned.Pins = "go 1.26.11 https://go.dev/x@sha256:abc"
+	b.bumpAtMove(bumpUpdated{}, bumpUpdated{units: []upkeep.Move{pinned}, main: map[string]string{"go": "go 1.26.10 x@sha256:def"}, files: map[string]string{"go.mod": "module m\n\ntoolchain go1.26.11\n"}})
+	if moved, err := b.runner.BumpMove(t.Context(), card.ID); err != nil || moved.Commit != "" || !strings.HasPrefix(moved.Current, "go moves nothing now: its new version 1.26.11 waits until ") {
+		t.Fatalf("moved %+v, %v; want the version to wait", moved, err)
+	}
+	b.exec(`UPDATE update_seen SET first_seen = now() - interval '4 days'`)
+	if moved, err := b.runner.BumpMove(t.Context(), card.ID); err != nil || moved.Commit == "" {
+		t.Fatalf("moved %+v, %v; want the version once it is old enough", moved, err)
+	}
+}
+
+// The move of another unit raises a Go library to a version that no run listed.
+// The versions of that library that are newer still keep the days that they
+// waited, and the older ones go.
+func TestALibraryThatAnotherUnitRaisedKeepsItsWait(t *testing.T) {
+	b := newBumpRig(t, bumpUpdated{})
+	s := upkeep.SeenVersions{DB: b.store.DB()}
+	const lib = "example.org/lib"
+	start := time.Now().Truncate(time.Second)
+	night := func(n int) time.Time { return start.Add(time.Duration(n) * 24 * time.Hour) }
+	list := func(n int, main, to string) time.Time {
+		t.Helper()
+		first, err := s.Listed(t.Context(), bumpProject, upkeep.Move{Group: lib, From: main, To: to, Pins: lib + " " + to}, lib+" "+main, night(n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return first
+	}
+	list(0, "v1.0.0", "v1.1.0")
+	list(1, "v1.0.0", "v1.3.0")
+	if first := list(2, "v1.2.0", "v1.4.0"); !first.Equal(night(2)) {
+		t.Fatalf("v1.4.0 was seen first at %s, want %s", first, night(2))
+	}
+	list(3, "v1.2.0", "v1.4.0")
+	seen, err := s.Seen(t.Context(), bumpProject, night(4))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.runAt(bumpDue.Add(24 * time.Hour)); err != nil {
-		t.Fatal(err)
+	var got []string
+	for _, v := range seen[lib] {
+		got = append(got, fmt.Sprintf("%s %v", v.To, v.Old))
 	}
-	// a newer version comes, too new as well
-	newer := list
-	newer.units = []upkeep.Move{{Group: name, From: "1.0", To: "1.3", Pins: "p1.3"}}
-	b.mu.Lock()
-	b.results = []bumpUpdated{newer}
-	b.mu.Unlock()
-	if _, err := b.runAt(bumpDue.Add(48 * time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	cards := updateCards(t, b)
-	if len(cards) != 1 || filedMove(t, b, cards[0].ID).To != "1.2" {
-		t.Fatalf("cards %q, want the scan's one at 1.2", titles(cards))
-	}
-	b.exec(`UPDATE tasks SET status = 'running', admitted_at = now() WHERE id = $1`, cards[0].ID)
-	if moved, err := b.runner.BumpMove(t.Context(), cards[0].ID); err != nil || moved.Commit == "" {
-		t.Fatalf("moved %+v, %v", moved, err)
-	}
-	if got := b.updates[len(b.updates)-1]["pins"]; got != "{}" {
-		t.Errorf("the card started with the pins %s, want none", got)
+	if want := []string{"v1.4.0 false", "v1.3.0 true", "v1.2.0 true"}; !slices.Equal(got, want) {
+		t.Fatalf("the finder knows %q, want %q", got, want)
 	}
 }
 

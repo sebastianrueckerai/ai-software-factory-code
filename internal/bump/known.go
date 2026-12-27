@@ -1,7 +1,9 @@
 package bump
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -39,7 +41,8 @@ type Exact struct {
 
 // exact records the pins main and after of unit key, whose version offered
 // finds at its maker. The order of the versions is the finder's: two digests of
-// one tag have no other.
+// one tag have no other. A version that offered cannot read may stand there still,
+// so no older one takes its place.
 func (p *pass) exact(key string, main, after []string, offered func(want []string) error) {
 	if p.known.Seen == nil {
 		return
@@ -50,7 +53,16 @@ func (p *pass) exact(key string, main, after []string, offered func(want []strin
 		// pins find it
 		at := slices.IndexFunc(seen, func(s Seen) bool { return s.Pins == e.Main })
 		for i := range max(at, 0) {
-			if want := strings.Split(seen[i].Pins, "\n"); seen[i].Old && len(want) == len(main) && offered(want) == nil {
+			want := strings.Split(seen[i].Pins, "\n")
+			if !seen[i].Old || len(want) != len(main) {
+				continue
+			}
+			err := offered(want)
+			if errors.As(err, new(unread)) {
+				p.failed("%s: %v", key, err)
+				break
+			}
+			if err == nil {
 				e.Aged = &seen[i]
 				break
 			}
@@ -61,6 +73,10 @@ func (p *pass) exact(key string, main, after []string, offered func(want []strin
 	}
 	p.report.Exact[key] = e
 }
+
+// unread is the error of a read that says nothing of a version: its registry is
+// away.
+type unread struct{ error }
 
 // pinned are the pins that unit key must move to, nil for the newest version.
 func (p *pass) pinned(key string, places int) ([]string, error) {
@@ -144,7 +160,10 @@ func (p *pass) keyAt(g *group, lines []line, want []string) (string, error) {
 		}
 		host, repo := registryAPI(name)
 		if _, err := p.w.head(p.ctx, "https://"+host+"/v2/"+repo+"/manifests/"+digest, manifestTypes...); err != nil {
-			return "", fmt.Errorf("%s: %w", want[i], err)
+			if s := new(statusError); errors.As(err, &s) && (s.code == http.StatusNotFound || s.code == http.StatusGone) {
+				return "", fmt.Errorf("its maker no longer offers %s", want[i])
+			}
+			return "", unread{fmt.Errorf("%s: %w", want[i], err)}
 		}
 	}
 	return key, nil

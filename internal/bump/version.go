@@ -170,6 +170,15 @@ func npmCompare(a, b string) int {
 	return cmp.Compare(len(ap), len(bp))
 }
 
+// Reaches reports whether version at is fixed or a newer one, by semver, each
+// with or without its v. A text that is no such version reaches nothing.
+func Reaches(at, fixed string) bool {
+	at, fixed = strings.TrimPrefix(at, "v"), strings.TrimPrefix(fixed, "v")
+	_, _, ok := npmVersion(at)
+	_, _, is := npmVersion(fixed)
+	return ok && is && npmCompare(at, fixed) >= 0
+}
+
 func joinNums(nums []int) string {
 	s := make([]string, len(nums))
 	for i, n := range nums {

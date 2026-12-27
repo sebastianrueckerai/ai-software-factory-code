@@ -54,15 +54,6 @@ type BumpFiled struct {
 	Head    string `json:",omitempty"`
 }
 
-// pins are the pins the card's unit moves to, "" for the newest version: a unit
-// the daily scan asks for takes it.
-func (f BumpFiled) pins() string {
-	if f.Found != "" {
-		return ""
-	}
-	return f.Move.Pins
-}
-
 // BumpDrop is a unit's move the update does not try again: the move, its
 // card's pull request, 0 for a card that opened none, the checks that were
 // red after their one re-run, none for a card that closed for another
@@ -217,8 +208,8 @@ func (r *Jobs) bumpEvent(ctx context.Context, id, kind, key string, v any) (ok b
 }
 
 // BumpMove makes the move of update card taskID on the current main, to the
-// version its card names, or to the newest where the card names no pins or the
-// scan asks for it: the update of its unit alone with its copy into the store (updateLookup), one
+// version its card names, or to the newest where the card names no pins: the
+// update of its unit alone with its copy into the store (updateLookup), one
 // commit on the card's branch, cut from the main the update read, and the
 // card's text of the version it moved to. Moved.Current says why there is
 // nothing to move. The card has no pull request yet, so a second attempt
@@ -247,7 +238,7 @@ func (r *Jobs) BumpMove(ctx context.Context, taskID string) (taskflow.BumpMoved,
 	if err != nil {
 		return taskflow.BumpMoved{}, fmt.Errorf("main's head: %w", err)
 	}
-	l, err := r.updateLookup(ctx, p, head, f.Move.Group, f.pins())
+	l, err := r.updateLookup(ctx, p, head, f.Move.Group, f.Move.Pins)
 	if err != nil {
 		return taskflow.BumpMoved{}, err
 	}
@@ -258,12 +249,17 @@ func (r *Jobs) BumpMove(ctx context.Context, taskID string) (taskflow.BumpMoved,
 		}
 		return taskflow.BumpMoved{Current: current}, nil
 	}
-	if m := l.moves[0]; f.Found == "" && f.pins() == "" && m.To != f.Move.To {
+	// a card without pins, whose list prints some, is of a factoryd that kept none
+	if m := l.moves[0]; f.Found == "" && f.Move.Pins == "" && (m.Pins != "" || m.To != f.Move.To) {
 		now := time.Now()
 		if first, err := r.Seen.Listed(ctx, p.Name, m, "", now); err != nil {
 			return taskflow.BumpMoved{}, fmt.Errorf("when the update first saw %s: %w", moveText(m), err)
 		} else if !oldEnough(first, now) {
-			return taskflow.BumpMoved{Current: fmt.Sprintf("the maker of %s replaced %s by %s, and %s", m.name(), f.Move.To, m.To, tooNew(first))}, nil
+			waits := fmt.Sprintf("its new version %s", m.To)
+			if m.To != f.Move.To {
+				waits = fmt.Sprintf("its maker replaced %s by %s, which", f.Move.To, m.To)
+			}
+			return taskflow.BumpMoved{Current: fmt.Sprintf("%s moves nothing now: %s waits until %s. The first run after that files a new card", m.name(), waits, alerts.Stamp(first.Add(versionAge)))}, nil
 		}
 	}
 	f.Move = l.moves[0]

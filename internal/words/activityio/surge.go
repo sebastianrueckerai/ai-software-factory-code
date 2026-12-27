@@ -21,5 +21,8 @@ type RoutineRunInput struct {
 	Trigger          string    // cron, merges, configuration-version, push-main, run-now, scan
 	Due              time.Time // the scheduled time, the scan's for a scan, or now for the others
 	Units            []string  `json:",omitempty"`
-	Found            string    `json:",omitempty"`
+	// Needs are the fixed versions of what the scan found, by unit, each
+	// "<package> <version>".
+	Needs map[string][]string `json:",omitempty"`
+	Found string              `json:",omitempty"`
 }

@@ -273,9 +273,12 @@ red:
   the version on main, and `aged`, `{"to": ..., "pins": ...}`: the newest
   version with `old` that stands before main's own in the file and that its
   maker still offers. The file `UPDATE_PINS` names holds pins by unit, and
-  both commands move such a unit to them and to nothing else. A command that
-  prints no `pins` works as before: its units wait for 3 days without a newer
-  version.
+  both commands move such a unit to them and to nothing else. A version whose registry
+  cannot be read is not left out: `list` then names no `aged`, so that no card
+  goes back. A command that prints no `pins` works as before: its units wait for
+  3 days without a newer version. The factory cannot see there that a maker
+  replaced the files of a version, so such a command prints a new digest in `to`,
+  and a unit with a release every 3 days or sooner does not move.
 - **The code repository's commands.** Its `factory/update.yaml` runs
   `upstream-bump list` and `upstream-bump apply` (`cmd/upstream-bump`,
   `internal/bump`) with `go run` over the repository itself, its Go on the
@@ -382,7 +385,11 @@ red:
   the PostgreSQL ARGs at what bookworm-pgdg serves (libpq within its
   major), go.mod's toolchain at the version of group `go`, the
   plugin at opencode's version, `go mod tidy` after each family of
-  libraries, then `npm install --package-lock-only --ignore-scripts`. A group moves
+  libraries, then `npm install --package-lock-only --ignore-scripts --before=<time>`.
+  The time is 3 days ago, so npm picks no younger version by itself for a
+  package that the move brings along. Where the move names a version that is
+  younger, the time is an hour after that version, since npm refuses a version
+  published later. A group moves
   whole: the program computes every place of every line of the group first
   and writes them together, so a download whose version ARG it cannot find
   keeps its old sum too. A group it cannot move stays as it is and stands
@@ -408,8 +415,11 @@ red:
   unit whose maker releases every day follows 3 days behind. The card keeps
   the version's exact pins, digests and checksums, and its start takes those
   bytes and no others. A unit with no version old enough waits, and the note
-  and Monday's report name it with the day its wait ends. A unit that the
-  vulnerability scan names takes the newest version at once. The versions of
+  and Monday's report name it with the day its wait ends. When another unit's move
+  raises a Go library, that library's newer versions keep the days that they
+  waited. A unit that the vulnerability scan names takes the version that is old
+  enough when that one reaches every fixed version the scan names, and else the
+  newest one at once. Its card keeps the pins that the finder saw. The versions of
   a project with `parts` do not wait again: they come from the lists of the
   code repository, where they waited.
 
