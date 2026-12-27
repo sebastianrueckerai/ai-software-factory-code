@@ -108,6 +108,10 @@ jobs:
       - name: tsc
         if: always()
         run: .forgejo/lint.sh tsc
+      # no object of k8s/ in a namespace that the infra repository guards
+      - name: guarded
+        if: always()
+        run: .forgejo/lint.sh guarded
       # Affected-package selection: the base's copy of
       # scripts/affected-packages.sh. .forgejo is closed to agent edits and a pull request can
       # edit the script, so the job takes the script from the base: a pull

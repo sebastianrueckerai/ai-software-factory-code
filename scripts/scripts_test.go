@@ -296,6 +296,7 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 		"shellcheck": "echo \"shellcheck $*\" >>\"$LOG\"\n",
 		"hadolint":   "echo \"hadolint $*\" >>\"$LOG\"\n",
 		"squawk":     "echo \"squawk $*\" >>\"$LOG\"\n",
+		"kubectl":    "echo \"kubectl $*\" >>\"$LOG\"\n",
 		"biome":      "[ \"$1\" = --version ] && { echo \"Version: ${BIOME_VERSION:-9.9.8}\"; exit 0; }\necho \"biome $*\" >>\"$LOG\"\n",
 		"tsc":        "[ \"$1\" = --version ] && { echo \"Version 9.9.7\"; exit 0; }\necho \"tsc $1 $2 $3\" >>\"$LOG\"\n",
 	})
@@ -303,7 +304,7 @@ func checkRun(t *testing.T, args ...string) (log, out string, err error) {
 		os.Chmod(filepath.Join(dir, f), 0o755)
 	}
 	os.Chmod(filepath.Join(bin, "go"), 0o755)
-	for _, f := range []string{"make", "shellcheck", "hadolint", "squawk", "biome", "tsc"} {
+	for _, f := range []string{"make", "shellcheck", "hadolint", "squawk", "biome", "tsc", "kubectl"} {
 		os.Chmod(filepath.Join(bin, f), 0o755)
 	}
 	git(t, dir, "init", "-q")
@@ -358,7 +359,7 @@ func TestCheckModes(t *testing.T) {
 			"shfmt -d -i 2 -ci .forgejo/gosec.sh .forgejo/lint.sh .forgejo/staticcheck.sh check scripts/touched-packages.sh\n" +
 			"hadolint --no-color Dockerfile.runner Dockerfile.sandbox\n" +
 			"gitleaks git --no-banner --no-color --redact --verbose --log-opts=refs/remotes/origin/HEAD..HEAD .\n"
-		web  = "biome ci --colors=off .\ntsc -p internal/console \ntsc -p . --typeRoots\n"
+		web  = "biome ci --colors=off .\ntsc -p internal/console \ntsc -p . --typeRoots\nkubectl kustomize k8s\n"
 		head = vet + sc + scLay + dead
 	)
 	for _, tt := range []struct {
@@ -495,7 +496,7 @@ func TestCheckStaticRunsEveryProgramAndNamesTheFailures(t *testing.T) {
 	if err == nil {
 		t.Fatal("bash check static passed with findings")
 	}
-	if want := "go vet\n"; !strings.HasPrefix(log, want) || !strings.Contains(log, "gosec a b c d\n") || !strings.Contains(log, "go -C\nshellcheck -x ") || !strings.HasSuffix(log, "tsc -p . --typeRoots\n") {
+	if want := "go vet\n"; !strings.HasPrefix(log, want) || !strings.Contains(log, "gosec a b c d\n") || !strings.Contains(log, "go -C\nshellcheck -x ") || !strings.HasSuffix(log, "kubectl kustomize k8s\n") {
 		t.Errorf("bash check static ran %q, want every program to run", log)
 	}
 	if want := `finding\nstaticcheck: [0-9]+s\nfinding\nstaticcheck \(\.forgejo/layers\): [0-9]+s\nunreachable func: F\ndeadcode: [0-9]+s\n`; !regexp.MustCompile(want).MatchString(out) {
@@ -538,6 +539,50 @@ func TestCheckStaticFailsABinaryOfAnotherVersion(t *testing.T) {
 	}
 	if strings.Contains(log, "biome ci") || !strings.HasSuffix(out, "failed: biome\n") {
 		t.Errorf("biome ran its check or the failure line is not last: log %q, output %q", log, out)
+	}
+}
+
+// The infra repository alone may change the namespaces it guards: the check
+// passes the repository's own k8s/ and refuses an object that belongs to one of
+// them, that gives their accounts a right, or that has Flux apply another path.
+func TestLintRefusesAnObjectInAGuardedNamespace(t *testing.T) {
+	if _, err := exec.LookPath("kubectl"); err != nil {
+		t.Skip("no kubectl on PATH")
+	}
+	run := func(dir string) (string, error) {
+		cmd := exec.Command("bash", ".forgejo/lint.sh", "guarded")
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run(".."); err != nil || out != "" {
+		t.Fatalf("this repository's k8s/: %q, %v; want it to pass", out, err)
+	}
+	lint, err := os.ReadFile("../.forgejo/lint.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const configMap = "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: state, namespace: %s}\n"
+	for name, tc := range map[string]struct{ object, line string }{
+		"another namespace":        {fmt.Sprintf(configMap, "factory"), ""},
+		"the nodes' job":           {fmt.Sprintf(configMap, `"node-update"`), "  namespace: node-update"},
+		"the guard of the parts":   {fmt.Sprintf(configMap, `"part-\u0067uard"`), "  namespace: part-guard"},
+		"the unseal key":           {fmt.Sprintf(configMap, "openbao-unseal"), "  namespace: openbao-unseal"},
+		"a right for all accounts": {"apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata: {name: x}\nroleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}\nsubjects: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: \"system:serviceaccounts\"}]\n", "  name: system:serviceaccounts"},
+		"a Flux part":              {"apiVersion: kustomize.toolkit.fluxcd.io/v1\nkind: Kustomization\nmetadata: {name: x, namespace: flux-system}\n", "apiVersion: kustomize.toolkit.fluxcd.io/v1"},
+	} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{".forgejo/lint.sh": string(lint), "tool-versions": "SHFMT=v9.9.8\n", "k8s/kustomization.yaml": "resources: [o.yaml]\n", "k8s/o.yaml": tc.object})
+		out, err := run(dir)
+		if tc.line == "" {
+			if err != nil || out != "" {
+				t.Errorf("%s: %q, %v; want it to pass", name, out, err)
+			}
+			continue
+		}
+		if want := "k8s/ names what only the infra repository may change:\n" + tc.line + "\nMove this object to the infra repository, where a human approves it.\n"; err == nil || out != want {
+			t.Errorf("%s: %q, %v; want the refusal %q", name, out, err, want)
+		}
 	}
 }
 
