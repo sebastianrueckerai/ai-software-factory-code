@@ -127,13 +127,14 @@ func TestAPartsPauseStartsNoSession(t *testing.T) {
 	}
 }
 
-// A session that the pause holds back keeps no room from the canary's, though
-// it began to wait earlier: the node has room for one of them.
+// A session that the pause holds back keeps no room from one of the project
+// canary, though it began to wait earlier: the node has room for one of them. The
+// factory's own canary is first in line anyway, so the card here is another's.
 func TestAHeldSessionKeepsNoRoomFromTheCanary(t *testing.T) {
 	w, _ := pausedWorld(t)
 	w.kube.Put("/api/v1/nodes/sf-1", nodeOfMemory("5Gi"))
 	w.task(kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Objective: "run", Repository: repo, Track: "direct", IssueNumber: 3})
-	w.task(kernel.Task{ID: "t-canary", Kind: "agent", Status: "running", Objective: "canary", Repository: "canary/canary", Source: kernel.SourceCanary, Track: "direct", IssueNumber: 1})
+	w.task(kernel.Task{ID: "t-canary", Kind: "agent", Status: "running", Objective: "canary", Repository: "canary/canary", Source: kernel.SourceWebhook, Track: "direct", IssueNumber: 1})
 	awaitRoom := func(ctx context.Context, id string) error {
 		env := w.actEnv()
 		env.SetWorkerOptions(worker.Options{BackgroundActivityContext: ctx})
