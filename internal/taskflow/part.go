@@ -72,9 +72,10 @@ const (
 	// stored data, and the restore after a failed one.
 	PartBackupBound = time.Hour
 	// PartNodesBound is how long the job node-update may take for every
-	// node. The whole factory is paused so long: a first try, the day the job
-	// waits after a try that gave up, and a second one.
-	PartNodesBound = 2 * 24 * time.Hour
+	// node. The whole factory is paused so long: the two hours of the night
+	// in which the job starts nothing, and several times the 41 minutes that
+	// three nodes and Kubernetes took on the trial.
+	PartNodesBound = 6 * time.Hour
 	// PartEndBound is how long a restore that began may take to end after the
 	// move's card, which the pause waits for.
 	PartEndBound = 6 * time.Hour

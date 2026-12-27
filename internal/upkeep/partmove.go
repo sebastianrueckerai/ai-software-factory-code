@@ -478,7 +478,7 @@ func (r *Jobs) PartNodes(ctx context.Context, taskID string, landed taskflow.Par
 			return landed, nil
 		}
 		if !time.Now().Before(until) {
-			landed.Why = fmt.Sprintf("the job node-update did not report %s %s as done within %d days", m.part.Name, version, int(taskflow.PartNodesBound.Hours()/24))
+			landed.Why = fmt.Sprintf("the job node-update did not report %s %s as done within %d hours", m.part.Name, version, int(taskflow.PartNodesBound.Hours()))
 			return landed, nil
 		}
 		if err := factoryd.Pause(ctx, factoryd.RollPoll); err != nil {
@@ -531,9 +531,6 @@ func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.Par
 	r.partStep(ctx, m, "no alert and no dead session followed the merge: the move is settled.")
 	if !m.filed.Data {
 		return fault("", nil)
-	}
-	if err := r.setPhase(ctx, m, phaseEnded, time.Now()); err != nil {
-		return fault("", err)
 	}
 	return fault(r.restoreBegan(ctx, m))
 }
