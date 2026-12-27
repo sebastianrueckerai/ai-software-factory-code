@@ -335,7 +335,7 @@ func (r *Jobs) askGuard(ctx context.Context, m partRun, phase, want string) (str
 		case state["phase"] == guardFailed:
 			return cmp.Or(state["why"], guardNamespace+" gave no reason"), nil
 		case !time.Now().Before(asked):
-			return fmt.Sprintf("%s gave no answer within %s", guardNamespace, taskflow.PartBackupBound), nil
+			return fmt.Sprintf("the job %[1]s, which backs up and restores a part's data, did not answer within %[2]d minutes. Read its log in the namespace %[1]s", guardNamespace, int(taskflow.PartBackupBound.Minutes())), nil
 		}
 		if err := factoryd.Pause(ctx, factoryd.RollPoll); err != nil {
 			return "", err

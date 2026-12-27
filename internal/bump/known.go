@@ -86,7 +86,7 @@ func (p *pass) pinned(key string, places int) ([]string, error) {
 	}
 	want := strings.Split(s, "\n")
 	if len(want) != places {
-		return nil, fmt.Errorf("the version to move to has %d pins, and the unit has %d places now", len(want), places)
+		return nil, fmt.Errorf("main changed this unit since the card was filed: it now has %d pinned places, and the card names %d. The next run files a new card", places, len(want))
 	}
 	return want, nil
 }

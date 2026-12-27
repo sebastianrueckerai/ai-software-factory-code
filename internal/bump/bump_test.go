@@ -805,7 +805,7 @@ func kindsOfUnits(t *testing.T) map[string]kindOfUnit {
 				"GET https://github.com/securego/gosec/releases/download/v2.0.1/gosec_2.0.1.tar.gz": {body: "one"}, "GET https://github.com/securego/gosec/releases/download/v2.0.2/gosec_2.0.2.tar.gz": {body: "two"}},
 			main: []string{file("v2.0.0", hex("a"))}, old: []string{file("v2.0.1", sumOf("one"))}, to: []string{file("v2.0.2", sumOf("two"))},
 			after: map[string]string{"upstream-files.txt": line("v2.0.1", sumOf("one"))},
-			gone:  map[string]answer{"GET https://github.com/securego/gosec/releases/download/v2.0.1/gosec_2.0.1.tar.gz": {body: "another"}}, why: "its maker serves other bytes under this version than the finder saw: " + file("v2.0.1", sumOf("another")),
+			gone:  map[string]answer{"GET https://github.com/securego/gosec/releases/download/v2.0.1/gosec_2.0.1.tar.gz": {body: "another"}}, why: "its maker replaced the files of this version since the finder saw it: " + file("v2.0.1", sumOf("another")) + ". Nothing moved. The new files wait 3 days, like a new version",
 		},
 		"https://github.com/SigNoz/charts/releases/download/signoz-0.1.0/signoz-0.1.0.tgz": {
 			files: map[string]string{"upstream-images.txt": chart("0.1.0", hex("a")) + " helm\n"},
@@ -916,5 +916,17 @@ func TestARegistryThatIsAwayBringsNoOlderVersion(t *testing.T) {
 				t.Errorf("aged %+v, failed %q; want %+v and %d failed", got, report.Failed, tc.want, tc.failed)
 			}
 		})
+	}
+}
+
+// Main took another place for the unit since the card was filed, so the card's
+// pins no longer fit: nothing moves, and the reason says what comes next.
+func TestPinsThatNoLongerFitTheUnitMoveNothing(t *testing.T) {
+	k := kindsOfUnits(t)["go"]
+	w, _ := newWeb(k.answers)
+	changed, report := Bump(context.Background(), w, k.files, nil, []string{"go"}, Known{Pins: map[string]string{"go": k.old[0]}})
+	const want = "main changed this unit since the card was filed: it now has 2 pinned places, and the card names 1. The next run files a new card"
+	if len(changed) != 0 || len(report.Kept) != 1 || !strings.Contains(report.Kept[0].Why, want) {
+		t.Fatalf("changed %q, kept %+v; want nothing moved and %q", changed, report.Kept, want)
 	}
 }

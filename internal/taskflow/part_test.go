@@ -169,11 +169,11 @@ func TestRedChecksEndADataMoveBeforeThePause(t *testing.T) {
 		drops         []bool
 		steps         []string
 	}{
-		"red twice":                 {[]activityio.ChecksResult{red(false), red(false)}, "failed", `the checks "validate" fail on the move`, []bool{true}, []string{"open", "end"}},
-		"red on main too":           {[]activityio.ChecksResult{red(true), red(true)}, "failed", `the checks "validate" (it fails on main too) fail on main too, so the move is not their cause. The update's next run tries the move again`, []bool{false}, []string{"open", "end"}},
-		"green on the second run":   {[]activityio.ChecksResult{red(false), green}, "done", partDone, nil, []string{"open", "pause", "backup", "land", "judge", "end"}},
+		"red twice":                            {[]activityio.ChecksResult{red(false), red(false)}, "failed", `the checks "validate" fail on the move`, []bool{true}, []string{"open", "end"}},
+		"red on main too":                      {[]activityio.ChecksResult{red(true), red(true)}, "failed", `the checks "validate" (it fails on main too) fail on main too, so the move is not their cause. The update's next run tries the move again`, []bool{false}, []string{"open", "end"}},
+		"green on the second run":              {[]activityio.ChecksResult{red(false), green}, "done", partDone, nil, []string{"open", "pause", "backup", "land", "judge", "end"}},
 		"held back by a pause, then red twice": {[]activityio.ChecksResult{{State: activityio.ChecksHeld}, red(false), {State: activityio.ChecksHeld}, red(false)}, "failed", `the checks "validate" fail on the move`, []bool{true}, []string{"open", "end"}},
-		"no check on pull requests": {[]activityio.ChecksResult{{State: activityio.ChecksNoRun}}, "done", partDone, nil, []string{"open", "pause", "backup", "land", "judge", "end"}},
+		"no check on pull requests":            {[]activityio.ChecksResult{{State: activityio.ChecksNoRun}}, "done", partDone, nil, []string{"open", "pause", "backup", "land", "judge", "end"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newPartRig(t, func(p *partRig) { p.opened.Data, p.checksResults = true, tc.checks })
@@ -208,7 +208,7 @@ func TestAStuckDataMoveSaysThatThePauseStands(t *testing.T) {
 		p.returns = []taskflow.PartReturned{{Took: true, Why: "The restore of the part's data failed: no space left"}}
 	})
 	p.answerRevertAfter(3*time.Hour, 701, cases.ActKeepRoll)
-	const asked = "The move failed: the chain is red. The restore of the part's data failed: no space left. No session, check or merge of any project starts until this card is answered or closed, since a later restore would undo new work"
+	const asked = "The move failed: the chain is red. The restore of the part's data failed: no space left. The whole factory waits for your answer: no session, check or merge starts, since a later restore would undo new work. Choose “Merge the revert” to try the return again, or “Keep the change” to keep the new version"
 	p.want(t, "done", asked+"; a human kept the change, so it stays live", nil, "open", "pause", "backup", "land", "judge", "return", "end")
 	if len(p.tripInputs) != 1 || p.tripInputs[0].Reason != asked {
 		t.Errorf("asks %+v, want %q", p.tripInputs, asked)

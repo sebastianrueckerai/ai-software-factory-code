@@ -161,7 +161,7 @@ func TestADataMoveTellsTheGuardItsPhases(t *testing.T) {
 func TestADataMoveNeedsItsBackup(t *testing.T) {
 	for answer, want := range map[string]string{
 		"failed": "the backup of the part's data failed: no space left",
-		"":       "the backup of the part's data failed: part-guard gave no answer within 1h0m0s",
+		"":       "the backup of the part's data failed: the job part-guard, which backs up and restores a part's data, did not answer within 60 minutes. Read its log in the namespace part-guard",
 	} {
 		r := newFollowRig(t, followBehind(), provenData)
 		r.maps.answer = guard(map[string]string{"backup": answer})

@@ -308,7 +308,7 @@ func (t *taskRun) returnPart(opened PartOpened, landed PartLanded, fault PartFau
 		}
 		said := "The move failed: " + fault.Why + ". " + back.Why
 		if opened.Data {
-			said += ". No session, check or merge of any project starts until this card is answered or closed, since a later restore would undo new work"
+			said += ". The whole factory waits for your answer: no session, check or merge starts, since a later restore would undo new work. Choose “Merge the revert” to try the return again, or “Keep the change” to keep the new version"
 		}
 		if final, end, decided := t.askRevert(said, back.PR); decided {
 			return final, end

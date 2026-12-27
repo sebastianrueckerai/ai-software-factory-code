@@ -486,7 +486,7 @@ func (p *pass) group(g *group) {
 		}
 		now, err := p.move(c, m, lines[i], key, pin)
 		if err == nil && pin != "" && now.exact() != pin {
-			err = fmt.Errorf("its maker serves other bytes under this version than the finder saw: %s", now.exact())
+			err = fmt.Errorf("its maker replaced the files of this version since the finder saw it: %s. Nothing moved. The new files wait 3 days, like a new version", now.exact())
 		}
 		if err != nil {
 			stays("%s%s: %v", g.prefix(), m.pin(), err)
