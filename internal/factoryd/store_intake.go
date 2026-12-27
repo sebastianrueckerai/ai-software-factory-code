@@ -127,6 +127,18 @@ func (s *intakeStore) MergeAlertDetail(ctx context.Context, id int64, detail map
 	return OneRow(res, err, "alert")
 }
 
+// JoinAlert puts row a, held until now, on the card a.TaskID, with a's detail and
+// verdict.
+func (s *intakeStore) JoinAlert(ctx context.Context, a alerts.Alert) error {
+	b, err := detailJSON(a.Detail)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE alerts SET task_id = $2, detail = $3, verdict = NULLIF($4, ''), resolved_by = NULLIF($5, ''), resolved_at = CASE WHEN $4 <> '' THEN now() END WHERE id = $1`,
+		a.ID, a.TaskID, b, a.Verdict, a.ResolvedBy)
+	return OneRow(res, err, "alert")
+}
+
 // JudgeTaskAlerts sets verdict on task's alert rows of kind that have none.
 func (s *intakeStore) JudgeTaskAlerts(ctx context.Context, taskID, kind, verdict, by string) error {
 	_, err := s.db.ExecContext(ctx,

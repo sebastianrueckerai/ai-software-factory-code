@@ -156,6 +156,8 @@ type ClaimReader interface {
 type AlertBook interface {
 	factoryd.Store
 	MergeAlertDetail(ctx context.Context, id int64, detail map[string]any) error
+	// JoinAlert writes a's task, detail and verdict on its row.
+	JoinAlert(ctx context.Context, a alerts.Alert) error
 	NewestAlertRows(ctx context.Context, kind, namespace string) ([]alerts.Alert, error)
 	// CountFiring counts one more firing, at at, on the newest human card
 	// case of card taskID, whatever its status, and answers the firings
@@ -427,10 +429,10 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 			if _, open, err := in.windowAt(ctx, now, name, ns, false); err != nil || open {
 				return err
 			}
+			return in.fileHeld(ctx, a, p, ns, row)
 		}
 		// an earlier delivery wrote the row and failed before its task
-		// was filed, or a rollout held it: file it now, under the row's
-		// task id
+		// was filed: file it now, under the row's task id
 		return in.fileTask(ctx, a, p, ns, row)
 	}
 	if row.Detail["starts_at"] == at {
@@ -1029,7 +1031,7 @@ func (in *AlertIntake) judgeHeldJob(ctx context.Context, row alerts.Alert, p ker
 	case verdict == jobGone:
 		return in.Store.ResolveAlert(ctx, row.ID, alerts.AlertSigNoz, alerts.VerdictNoise, "factoryd", map[string]any{})
 	}
-	return in.fileTask(ctx, a, p, ns, row)
+	return in.fileHeld(ctx, a, p, ns, row)
 }
 
 // rowFiring is the firing that row keeps.
@@ -1073,7 +1075,7 @@ func (in *AlertIntake) judgeHeldEvent(ctx context.Context, row alerts.Alert, p k
 	if noise {
 		return in.Store.ResolveAlert(ctx, row.ID, alerts.AlertSigNoz, alerts.VerdictNoise, "factoryd", map[string]any{})
 	}
-	return in.fileTask(ctx, rowFiring(row), p, ns, row)
+	return in.fileHeld(ctx, rowFiring(row), p, ns, row)
 }
 
 // cronJobOf is the CronJob a Job's name says made it: the CronJob
@@ -1354,27 +1356,8 @@ func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns str
 func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at string, refiled bool) error {
 	row := alertRow(a, p, ns, at, refiled)
 	if !refiled {
-		t, ok, err := in.standing(ctx, a, ns)
-		if err != nil {
+		if joined, err := in.join(ctx, a, p, ns, at, row); err != nil || joined {
 			return err
-		}
-		if ok {
-			series, err := in.Store.CardAlerts(ctx, t.ID)
-			if err != nil {
-				return err
-			}
-			name := textutil.OneLine(a.Labels["alertname"])
-			joins := !slices.ContainsFunc(series, func(s alerts.Alert) bool { return maps.Equal(cause(name, rowLabels(s)), cause(name, a.Labels)) })
-			row.TaskID = t.ID
-			row.Detail["issue"] = t.IssueNumber
-			if kernel.Final(t.Status) {
-				// the card's end judged its alerts, and nothing judges this one later
-				row.Verdict, row.ResolvedBy = alerts.VerdictUnjudged, kernel.FactoryDecider
-			}
-			if _, err := in.Store.InsertAlert(ctx, row); err != nil {
-				return err
-			}
-			return in.repeat(ctx, a, p, ns, at, t, joins)
 		}
 	}
 	var err error
@@ -1382,6 +1365,47 @@ func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p kernel.Project
 		return err
 	}
 	return in.fileTask(ctx, a, p, ns, row)
+}
+
+// fileHeld is file for the firing a that a window held in row. The window of a
+// move may hold many firings of one rule: they join one card.
+func (in *AlertIntake) fileHeld(ctx context.Context, a SigNozAlert, p kernel.Project, ns string, row alerts.Alert) error {
+	if row.Detail["part_move"] != nil {
+		if joined, err := in.join(ctx, a, p, ns, alerts.Stamp(a.StartsAt), row); err != nil || joined {
+			return err
+		}
+	}
+	return in.fileTask(ctx, a, p, ns, row)
+}
+
+// join puts the firing a of row on the card that a's rule has already
+// (standing), and reports whether there is one. A row not written yet is.
+func (in *AlertIntake) join(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at string, row alerts.Alert) (bool, error) {
+	t, ok, err := in.standing(ctx, a, ns)
+	if err != nil || !ok {
+		return false, err
+	}
+	series, err := in.Store.CardAlerts(ctx, t.ID)
+	if err != nil {
+		return false, err
+	}
+	name := textutil.OneLine(a.Labels["alertname"])
+	joins := !slices.ContainsFunc(series, func(s alerts.Alert) bool { return maps.Equal(cause(name, rowLabels(s)), cause(name, a.Labels)) })
+	row.TaskID = t.ID
+	row.Detail["issue"] = t.IssueNumber
+	if kernel.Final(t.Status) {
+		// the card's end judged its alerts, and nothing judges this one later
+		row.Verdict, row.ResolvedBy = alerts.VerdictUnjudged, kernel.FactoryDecider
+	}
+	if row.ID == 0 {
+		_, err = in.Store.InsertAlert(ctx, row)
+	} else {
+		err = in.Store.JoinAlert(ctx, row)
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, in.repeat(ctx, a, p, ns, at, t, joins)
 }
 
 // cause is alert name's labels as one cause: a failed Job's name read as
@@ -1414,7 +1438,7 @@ func (in *AlertIntake) standing(ctx context.Context, a SigNozAlert, ns string) (
 	want, event := cause(name, a.Labels), a.Labels[eventLabel] == "true"
 	var newest alerts.Alert
 	for _, row := range rows {
-		if row.Source == name && row.ID > newest.ID && (!event || maps.Equal(cause(name, rowLabels(row)), want)) {
+		if row.Source == name && !row.Held() && row.ID > newest.ID && (!event || maps.Equal(cause(name, rowLabels(row)), want)) {
 			newest = row
 		}
 	}

@@ -130,6 +130,34 @@ func TestAnAlertOfAMoveIsJudgedOnceTheMoveEnded(t *testing.T) {
 	}
 }
 
+// A rule that fires on two series in a move files one card at its end, as it
+// does outside a move, and so do two failed runs of one CronJob.
+func TestTheHeldFiringsOfOneRuleFileOneCard(t *testing.T) {
+	r := newAlertRig(t)
+	alertsHumanDemo(r)
+	partMove{merged: "12:10:00", ended: "13:00:00"}.seed(r, kernel.SourcePart)
+	var listed []signoztest.Alert
+	for i, l := range [][]string{{"pod", "a"}, {"pod", "b"}, {"event", "true", "k8s.object.name", "dump-100"}, {"event", "true", "k8s.object.name", "dump-101"}} {
+		rule := "container restarts"
+		if i > 1 {
+			rule = "Job failed"
+		}
+		a, held := alertsFiring(fmt.Sprintf("fp-%d", i), rule, "demo-staging", "demo-app", moveAt(fmt.Sprintf("12:2%d:00", i)), l...)
+		alertsDeliver(r, a)
+		listed = append(listed, held)
+	}
+	r.signoz.SetAlerts(listed...)
+	alertsSweep(r, moveAt("13:10:00"))
+	alertsSweep(r, moveAt("13:11:00"))
+	cards, rows := movesAlerts(r), alertsRows(r)
+	if len(cards) != 2 || len(rows) != 4 {
+		t.Fatalf("%d cards and %d rows, want a card for each rule and the 4 rows", len(cards), len(rows))
+	}
+	if rows[0].TaskID != rows[1].TaskID || rows[2].TaskID != rows[3].TaskID || rows[0].TaskID == rows[2].TaskID {
+		t.Fatalf("the rows are on the cards %s, %s, %s and %s; want one card for each rule", rows[0].TaskID, rows[1].TaskID, rows[2].TaskID, rows[3].TaskID)
+	}
+}
+
 // An event ends by itself 15 minutes after what it tells, so its later fact
 // judges it at the end of the move, not its resolve: a Job whose CronJob
 // completed a later run and a HelmRelease that is Ready are noise, a Job with no
