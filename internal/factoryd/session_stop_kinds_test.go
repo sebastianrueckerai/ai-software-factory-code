@@ -15,6 +15,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -1126,6 +1129,29 @@ func TestTheBudgetWarningNamesTheWayASessionKeepsItsWork(t *testing.T) {
 		due := newLimitWatch(policy.Limits{}, c.planner, c.report, now, time.Hour).due(5, 5, now)
 		if len(due) != 1 || !strings.HasSuffix(due[0].text, ". "+c.want) {
 			t.Errorf("planner %t, report %t: warnings %+v, want the budget's ending %q", c.planner, c.report, due, c.want)
+		}
+	}
+}
+
+// A session detaches only when the activity's next attempt can take it
+// over. The waits double from 10 s: 10 s after the first attempt and 80 s
+// after the fourth. The session's grace of 2 minutes stays free before the
+// deadline.
+func TestASessionDetachesOnlyForAnAttemptToCome(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	retries := &temporal.RetryPolicy{InitialInterval: 10 * time.Second, BackoffCoefficient: 2, MaximumAttempts: 10}
+	for name, tc := range map[string]struct {
+		info activity.Info
+		want bool
+	}{
+		"the first of ten":                   {activity.Info{Attempt: 1, RetryPolicy: retries, Deadline: now.Add(time.Hour)}, true},
+		"the last of ten":                    {activity.Info{Attempt: 10, RetryPolicy: retries, Deadline: now.Add(time.Hour)}, false},
+		"the window ends in the wait":        {activity.Info{Attempt: 4, RetryPolicy: retries, Deadline: now.Add(200 * time.Second)}, false},
+		"the window ends just past the wait": {activity.Info{Attempt: 4, RetryPolicy: retries, Deadline: now.Add(201 * time.Second)}, true},
+		"no policy told":                     {activity.Info{Attempt: 3, Deadline: now.Add(time.Hour)}, true},
+	} {
+		if got := nextAttempt(tc.info, now); got != tc.want {
+			t.Errorf("%s: nextAttempt = %v, want %v", name, got, tc.want)
 		}
 	}
 }

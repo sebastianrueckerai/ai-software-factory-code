@@ -103,6 +103,11 @@ func (s *sessionStore) SetLiveSessionStopping(ctx context.Context, taskID, owner
 	return err
 }
 
+func (s *sessionStore) SetLiveSessionBriefed(ctx context.Context, taskID, owner string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE live_sessions SET briefed = true WHERE task_id = $1 AND owner = $2`, taskID, owner)
+	return err
+}
+
 func (s *sessionStore) LiveSession(ctx context.Context, taskID string) (sessionfacts.LiveSession, bool, error) {
 	var l sessionfacts.LiveSession
 	err := s.db.QueryRowContext(ctx, `SELECT task_id, session_id, namespace, pod, message_token, started_at, deadline, lines, spent_at_start, owner, activity, time_added_ns, budget_eur, pod_uid, node, boot_id, stopping_at, running_at, briefed

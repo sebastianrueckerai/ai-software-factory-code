@@ -164,7 +164,7 @@ func TestPushTokenOnlyAfterTheAgentIsGone(t *testing.T) {
 func TestEveryRouteRefusesARequestWithoutTheBearer(t *testing.T) {
 	h := messageHandler(mustHash(t, testMessageHash), newPushGate(), func(context.Context, prompts.Prompt, string) error { return nil },
 		newCheckinServe(t.TempDir(), nolog), newWipServe(workerEnv{}, t.TempDir(), "", "", nolog), &endGate{})
-	for _, route := range []string{"/message", "/push", "/tool", "/image", "/file", "/size", "/brief", "/records", "/wip", "/end"} {
+	for _, route := range []string{"/message", "/push", "/tool", "/image", "/file", "/size", "/brief", "/brief/due", "/records", "/wip", "/end"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, route, strings.NewReader("{}")))
 		if rec.Code != http.StatusUnauthorized {

@@ -101,6 +101,11 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 		return activityio.ReportResult{}, err
 	}
 	text := t.AgentSummary
+	if text != "" {
+		if err := r.dropLive(ctx, t.ID); err != nil {
+			return activityio.ReportResult{}, err
+		}
+	}
 	if text == "" {
 		began := time.Now()
 		guide, step, extra, session, ended := "", "screening", reportExtra{}, true, ""
@@ -122,6 +127,11 @@ func (r *session) RunReport(ctx context.Context, taskID, model string, pin int64
 				}
 				return "the prover's session ended, and factoryd could not read its filing"
 			}}
+		}
+		if !session {
+			if err := r.dropLive(ctx, t.ID); err != nil {
+				return activityio.ReportResult{}, err
+			}
 		}
 		if session {
 			// the session reads the parent's text, which its card's brief heads
@@ -241,7 +251,8 @@ func reportLatest(activityDeadline time.Time, room time.Duration) time.Time {
 // fork when extra has branches to fetch; no push token. A planner's
 // session starts at main's head, any other at the task's base.
 func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.Repo, model, standing, step string, pin int64, guide string, findings, answers []string, extra reportExtra) (end reportEnd, err error) {
-	s := sessionSpec{id: kernel.NewID("s-"), owner: r.ownerID(), model: model, repo: repo, startRef: t.SHA, step: step, report: true, guide: guide, standing: standing, findings: findings, answers: answers, planner: slices.Contains(plannerSteps, step),
+	info := activity.GetInfo(ctx)
+	s := sessionSpec{id: kernel.NewID("s-"), owner: r.ownerID(), activity: info.WorkflowExecution.RunID + "/" + info.ActivityID, model: model, repo: repo, startRef: t.SHA, step: step, report: true, guide: guide, standing: standing, findings: findings, answers: answers, planner: slices.Contains(plannerSteps, step),
 		branches: extra.branches, record: extra.record}
 	if s.planner {
 		// a planner plans on the code as it is now, the merged cards of its
@@ -269,57 +280,97 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	if s.docs, err = r.docRepo(ctx, t, pin); err != nil {
 		return reportEnd{}, err
 	}
+	live, _, err := r.takeLive(ctx, t.ID, &s)
+	if err != nil {
+		return reportEnd{}, err
+	}
+	if live != nil {
+		env, err := r.kube.PodEnv(ctx, live.Namespace, live.Pod, workerContainer)
+		if err != nil {
+			return reportEnd{}, fmt.Errorf("reattach to pod %s: %w", live.Pod, err)
+		}
+		if env["STEP"] == s.step {
+			s.id, s.startRef, s.model = live.SessionID, env["REPO_SHA"], rowModel(t, s.model)
+		} else {
+			// the planner's step of that session is handed in: its pod goes
+			// with the next step's fresh namespace
+			if err := r.store.DeleteLiveSession(ctx, t.ID); err != nil {
+				return reportEnd{}, named("live session", err)
+			}
+			live = nil
+		}
+	}
 	hb := startHeartbeat(ctx, s.id)
 	defer hb.stop()
-	if err := r.completion.reconcile(ctx, t.ID); err != nil {
-		return reportEnd{}, fmt.Errorf("revoke leftover credentials: %w", err)
+	if live == nil {
+		if err := r.completion.reconcile(ctx, t.ID); err != nil {
+			return reportEnd{}, fmt.Errorf("revoke leftover credentials: %w", err)
+		}
 	}
 	cleanup := context.WithoutCancel(ctx)
+	// kept: the pod is the activity's next attempt's, or another one's
+	kept := false
 	defer func() {
+		if kept {
+			return
+		}
 		r.forgetNamespace(cleanup, t.ID)
 		if err := r.completion.reconcile(cleanup, t.ID); err != nil {
 			log.Printf("task %s: revoke report session %s credentials: %v", t.ID, s.id, err)
 		}
 	}()
-	if stopped(activity.GetWorkerStopChannel(ctx)) {
-		return reportEnd{}, errWorkerStop
-	}
-	if end.start, err = r.openingRefused(ctx, t.ID, model); err != nil {
-		return reportEnd{}, err
-	}
-	if end.start != nil {
-		end.why = end.start.Error()
-		return end, nil
-	}
 	// the answers the workflow passed in and the images reach a report
 	// session's brief as a coding session's
-	s.posterInfo, s.images = extra.posterInfo, r.issueImages(ctx, t, s.policy, extra.answerComments)
-	readable := s.readable()
-	if len(s.branches) > 0 {
-		readable = s.readable(r.forgejo.Fork(repo))
+	if s.posterInfo = extra.posterInfo; live == nil || !live.Briefed {
+		s.images = r.issueImages(ctx, t, s.policy, extra.answerComments)
 	}
-	base, err := r.forgejo.MintToken(ctx, BaseTokenName(t.ID), "read:repository", readable)
-	if err != nil {
-		return reportEnd{}, err
+	var left time.Duration
+	var startedAt time.Time
+	if live != nil {
+		left, startedAt = live.Deadline.Sub(live.StartedAt), live.StartedAt
+	} else {
+		if stopped(activity.GetWorkerStopChannel(ctx)) {
+			return reportEnd{}, errWorkerStop
+		}
+		if end.start, err = r.openingRefused(ctx, t.ID, model); err != nil {
+			return reportEnd{}, err
+		}
+		if end.start != nil {
+			end.why = end.start.Error()
+			return end, nil
+		}
+		readable := s.readable()
+		if len(s.branches) > 0 {
+			readable = s.readable(r.forgejo.Fork(repo))
+		}
+		base, err := r.forgejo.MintToken(ctx, BaseTokenName(t.ID), "read:repository", readable)
+		if err != nil {
+			return reportEnd{}, err
+		}
+		if s.cache, s.image, err = r.setupNamespace(ctx, &t, base); err != nil {
+			return reportEnd{}, err
+		}
+		release, err := r.takeRoom(ctx, t, &s, activity.GetWorkerStopChannel(ctx))
+		if err != nil {
+			return reportEnd{}, err
+		}
+		defer release()
+		s.placed = release
+		if left, err = r.agentTimeLeft(ctx, t.ID, s.agentTime, extra.remaining); err != nil {
+			return reportEnd{}, err
+		}
+		startedAt = time.Now()
 	}
-	if s.cache, s.image, err = r.setupNamespace(ctx, &t, base); err != nil {
-		return reportEnd{}, err
-	}
-	release, err := r.takeRoom(ctx, t, &s, activity.GetWorkerStopChannel(ctx))
-	if err != nil {
-		return reportEnd{}, err
-	}
-	defer release()
-	s.placed = release
-	left, err := r.agentTimeLeft(ctx, t.ID, s.agentTime, extra.remaining)
-	if err != nil {
-		return reportEnd{}, err
-	}
-	startedAt := time.Now()
-	s.latest = reportLatest(activity.GetInfo(ctx).Deadline, extra.room)
+	s.latest = reportLatest(info.Deadline, extra.room)
 	s.added, s.budget = t.Usage.TimeAdded(), t.BudgetEUR
 	if extra.room > 0 {
-		s.ceiling, s.added = activity.GetInfo(ctx).Deadline.Add(-activityio.SessionGrace), extra.added
+		s.ceiling, s.added = info.Deadline.Add(-activityio.SessionGrace), extra.added
+	}
+	if live != nil && live.TimeAdded != nil {
+		s.added = *live.TimeAdded
+	}
+	if live != nil && live.BudgetEUR != nil {
+		s.budget = *live.BudgetEUR
 	}
 	began := textutil.RFC3339(startedAt)
 	line := func(detail map[string]any) map[string]any {
@@ -328,9 +379,20 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 		}
 		return detail
 	}
-	r.record(ctx, t.ID, "session_start", line(map[string]any{"session": s.id, "model": s.model, "mode": "report", "start_ref": s.startRef, "findings": s.findings, "session_step": s.step}))
-	out, err := r.runSession(ctx, t, r.agentNamespace(t.ID), s, left, hb.update, activity.GetWorkerStopChannel(ctx), nil)
-	if err != nil {
+	if live == nil {
+		r.record(ctx, t.ID, "session_start", line(map[string]any{"session": s.id, "model": s.model, "mode": "report", "start_ref": s.startRef, "findings": s.findings, "session_step": s.step}))
+	} else {
+		r.record(ctx, t.ID, "session_reattached", line(map[string]any{"session": s.id, "pod": live.Pod, "lines": live.Lines}))
+	}
+	out, err := r.runSession(ctx, t, r.agentNamespace(t.ID), s, left, hb.update, activity.GetWorkerStopChannel(ctx), live)
+	kept = out.superseded || out.detached
+	switch {
+	case out.superseded:
+		return reportEnd{}, errSuperseded
+	case out.detached:
+		r.record(cleanup, t.ID, "session_detached", line(map[string]any{"session": s.id, "started": began}))
+		return reportEnd{}, err
+	case err != nil:
 		r.record(cleanup, t.ID, "session_end", line(map[string]any{"session": s.id, "model": s.model, "mode": "report", "outcome": "aborted",
 			"summary": err.Error(), "started": began, ranKey: out.ran.Milliseconds()}))
 		return reportEnd{}, err

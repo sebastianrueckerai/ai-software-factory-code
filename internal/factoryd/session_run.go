@@ -80,8 +80,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	// spentAtStart is the card's enforced spend at the session's real
 	// start, nil where it could not be read
 	var spentAtStart *float64
-	var row sessionfacts.LiveSession
-	var deadline time.Time
+	var began, deadline time.Time
 	// The pod must leave Pending before its log endpoint is useful; a first
 	// image pull can take minutes, but never past the session's window. A
 	// retry that starts once the window the activity's scheduling fixed is
@@ -103,8 +102,6 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		podName, s.messageToken, consumed = live.Pod, live.MessageToken, live.Lines
 		spentAtStart = live.SpentAtStart
 		deadline = activityio.Earliest(live.Deadline, activity.GetInfo(ctx).Deadline.Add(-activityio.SessionGrace))
-		row = *live
-		row.Owner = s.owner
 	} else {
 		if cur, ok, err := r.store.Task(ctx, t.ID); err != nil {
 			log.Printf("task %s: session %s: read the card's spend at the session's start: %s", t.ID, s.id, r.Scrub.String(err.Error()))
@@ -130,29 +127,31 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		}
 		added, budget, now := s.added, s.budget, time.Now()
 		deadline = sessionDeadline(now, left, s.latest)
-		row = sessionfacts.LiveSession{TaskID: t.ID, SessionID: s.id, Namespace: ns, Pod: podName,
+		row := sessionfacts.LiveSession{TaskID: t.ID, SessionID: s.id, Namespace: ns, Pod: podName,
 			MessageToken: s.messageToken, StartedAt: now, Deadline: deadline, SpentAtStart: spentAtStart, Owner: s.owner, Activity: s.activity,
 			TimeAdded: &added, BudgetEUR: &budget}
 		if err := r.store.PutLiveSession(ctx, row); err != nil {
 			return out, err
 		}
+		began = now
 	}
 	// the session's start, its pod's place and whether a factoryd before
 	// this one sent the pod its stop, which the pod's death reads
-	started, uid, node, boot, stoppedBefore := row.StartedAt, "", "", "", false
+	started, uid, node, boot, stoppedBefore := began, "", "", "", false
 	if live != nil {
 		started, uid, node, boot, stoppedBefore = live.StartedAt, live.PodUID, live.Node, live.BootID, live.StoppingAt != nil
 	}
 	defer r.trackPod(t.ID, ns, podName)()
-	// detached: factoryd is stopping, or Temporal lost this attempt, and the
-	// pod runs on for the activity's retry; every other end deletes the pod
-	detached := false
+	// a session detaches when factoryd is stopping, or Temporal lost this
+	// attempt: the pod runs on for the activity's next one. Every other end,
+	// one with no attempt left too, deletes the pod
+	canDetach := func() bool { return nextAttempt(activity.GetInfo(ctx), time.Now()) }
 	defer func() {
-		if detached {
+		if out.detached {
 			return
 		}
-		if r.heartbeatLost(ctx, t.ID) {
-			err = errHeartbeatLost
+		if r.heartbeatLost(ctx, t.ID) && canDetach() {
+			out.detached, err = true, errHeartbeatLost
 			return
 		}
 		delCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -194,7 +193,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			if live == nil {
 				return out, errStoppedBeforeBrief
 			}
-			detached = true
+			out.detached = canDetach()
 			return out, err
 		}
 		out.noResult = err.Error()
@@ -226,7 +225,6 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 		if err := r.store.SetLiveSessionPod(ctx, t.ID, s.owner, uid, node, boot, running, deadline); err != nil {
 			log.Printf("task %s: session %s: record the pod's place: %s", t.ID, s.id, r.scrub(err.Error()))
 		}
-		row.PodUID, row.Node, row.BootID, row.RunningAt, row.Deadline = uid, node, boot, &running, deadline
 	}
 	progress(0)
 
@@ -234,16 +232,23 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	// every session delivers one, with a handover note when there is one
 	// and the stopped parent's working state. A reattached pod has its
 	// brief, unless the factoryd before this one ended first: such a pod
-	// gets it now, while the worker still holds the start. A check-in that
+	// gets it now, when the worker says that it still holds the start: a
+	// brief whose record failed buys no second check-in. A check-in that
 	// stops the session here stops it before anything of the conversation is
 	// spent; factoryd's stop during it hands the session back whole.
-	if live == nil || !live.Briefed && pod.Phase == "Running" && time.Since(running) < checkinBriefWait {
-		s.briefed = func() {
-			row.Briefed = true
-			if err := r.store.PutLiveSession(ctx, row); err != nil {
-				log.Printf("task %s: session %s: record the brief: %s", t.ID, s.id, r.scrub(err.Error()))
-			}
+	s.briefed = func() {
+		if err := r.ledger.SetLiveSessionBriefed(ctx, t.ID, s.owner); err != nil {
+			log.Printf("task %s: session %s: record the brief: %s", t.ID, s.id, r.scrub(err.Error()))
 		}
+	}
+	due := live == nil
+	if live != nil && !live.Briefed && pod.Phase == "Running" {
+		err := r.postWorkerUntil(ctx, workerStop, ns, podName, s.messageToken, harness.BriefDuePath, struct{}{}, checkinBriefWait)
+		if due = err == nil; postFinal(err) {
+			s.briefed()
+		}
+	}
+	if due {
 		if s.checkInAsk != nil {
 			var stop bool
 			done := r.startCheckin(t.ID)
@@ -261,8 +266,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			}
 			if took > 0 {
 				deadline = s.pastCheckin(deadline.Add(took))
-				row.Deadline, row.RunningAt = deadline, &running
-				if err := r.store.PutLiveSession(ctx, row); err != nil {
+				if err := r.store.SetLiveSessionPod(ctx, t.ID, s.owner, uid, node, boot, running, deadline); err != nil {
 					log.Printf("task %s: session %s: record the deadline past the check-in: %s", t.ID, s.id, r.scrub(err.Error()))
 				}
 			}
@@ -585,7 +589,7 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 	// runs on, and the activity's retry on the next factoryd reattaches
 	// from the row (the lines consumed so far) and the heartbeat.
 	shutdown := func() error {
-		detached = true
+		out.detached = canDetach()
 		unregister()
 		if err := r.store.SetLiveSessionLines(context.WithoutCancel(ctx), t.ID, consumed); err != nil {
 			log.Printf("task %s: record the lines consumed of session %s: %v", t.ID, s.id, err)
@@ -935,7 +939,8 @@ func (r *session) runSession(ctx context.Context, t kernel.Task, ns string, s se
 			}
 		case <-workerStop:
 			stopAt = time.Now()
-			return out, shutdown()
+			err := shutdown()
+			return out, err
 		case <-tick.C:
 			// another attempt took the session over: it supervises, this one
 			// leaves the pod to it
@@ -1267,6 +1272,77 @@ func (r *session) costState(ctx context.Context, t kernel.Task, reserve float64)
 
 func (r *session) ownerID() string {
 	return rand.Text()[:8]
+}
+
+// takeLive takes over the session an earlier attempt of the activity
+// (s.activity) left running in its pod: live is its row, now s.owner's. A
+// session a stopped factoryd detached from runs on there, and a pod that
+// finished meanwhile still holds the result line nobody read. gone is the
+// row of a pod of this activity that is no more. Another activity's row, a
+// session that ended without its release or a pod whose delete is pending,
+// is no session of this one: it goes, and its pod with the fresh start's
+// namespace, unread.
+func (r *session) takeLive(ctx context.Context, taskID string, s *sessionSpec) (live, gone *sessionfacts.LiveSession, err error) {
+	l, ok, err := r.store.LiveSession(ctx, taskID)
+	if err != nil {
+		return nil, nil, named("live session", err)
+	}
+	if !ok {
+		return nil, nil, nil
+	}
+	phase, _, _, perr := r.kube.PodStatus(ctx, l.Namespace, l.Pod)
+	own := l.Activity == s.activity
+	switch {
+	case perr != nil && !errors.Is(perr, kernel.ErrNotFound):
+		// an unknown status is no dead pod: nothing is deleted or
+		// revoked, and the activity runs again
+		return nil, nil, named("pod status", perr)
+	case perr == nil && own && slices.Contains([]string{"Running", "Pending", "Succeeded", "Failed"}, phase):
+		// the takeover is a compare-and-set: a row another attempt took
+		// since the read is theirs, and this attempt starts fresh
+		taken, err := r.store.TakeLiveSession(ctx, taskID, l.Owner, s.owner)
+		if err != nil {
+			return nil, nil, named("live session", err)
+		}
+		if taken {
+			return &l, nil, nil
+		}
+		return nil, nil, nil
+	case perr == nil && own:
+		// the phase Unknown, or none: the node may be lost while the
+		// pod runs, so it is no dead pod either
+		return nil, nil, named("pod status", fmt.Errorf("pod %s is in phase %q", l.Pod, phase))
+	}
+	if err := r.store.DeleteLiveSession(ctx, taskID); err != nil {
+		return nil, nil, named("live session", err)
+	}
+	if own {
+		return nil, &l, nil
+	}
+	return nil, nil, nil
+}
+
+// rowModel is the model a reattached session of t runs on: the row holds
+// it, as a climb in place moved the worker and the row, and the activity's
+// input still names the start model. No climb or cheap cap arms again.
+func rowModel(t kernel.Task, model string) string {
+	if t.ModelAlias != "" && t.ModelAlias != policy.AliasOf(model) {
+		return policy.OnAlias(model, t.ModelAlias)
+	}
+	return model
+}
+
+// dropLive ends the session an earlier attempt left running for task
+// taskID, whose answer is stored: its row, its pod and its credentials.
+func (r *session) dropLive(ctx context.Context, taskID string) error {
+	if _, ok, err := r.store.LiveSession(ctx, taskID); err != nil || !ok {
+		return err
+	}
+	r.forgetNamespace(ctx, taskID)
+	if err := r.completion.reconcile(ctx, taskID); err != nil {
+		return err
+	}
+	return r.store.DeleteLiveSession(ctx, taskID)
 }
 
 // holds: the card's live session row still names this attempt, answered by

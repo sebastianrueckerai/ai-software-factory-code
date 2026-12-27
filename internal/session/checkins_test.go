@@ -63,18 +63,17 @@ func TestADeadSessionCheckinHandsItsNoteToTheNextBrief(t *testing.T) {
 
 // A factoryd that crashed during the start check-in left a pod that still
 // waits for its brief: the next attempt runs the check-in and sends the
-// brief. A pod that has its brief gets no second one, and one whose worker
-// stopped waiting after 10 minutes buys no check-in.
+// brief. A pod that has its brief gets no second one. A row that says no
+// while the worker has its brief, as after a record that failed, buys no
+// check-in, and the row then says so.
 func TestAReattachedPodGetsTheBriefItLacks(t *testing.T) {
 	for name, tc := range map[string]struct {
-		briefed bool
-		ran     time.Duration
-		want    int
+		briefed, started bool
+		want             int
 	}{
-		"no brief yet":      {ran: 3 * time.Minute, want: 1},
-		"briefed":           {briefed: true, ran: 3 * time.Minute},
-		"past the hold":     {ran: 10 * time.Minute},
-		"past, and briefed": {briefed: true, ran: 10 * time.Minute},
+		"no brief yet":      {want: 1},
+		"briefed":           {briefed: true, started: true},
+		"the record failed": {started: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -90,7 +89,10 @@ func TestAReattachedPodGetsTheBriefItLacks(t *testing.T) {
 			w.kube.SetPodStatus(pod, "Running", "127.0.0.1")
 			w.kube.SetLog(pod, changeLine()+doneLine())
 			// the bubble's clock starts at midnight UTC 2000-01-01
-			began := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).Add(-tc.ran)
+			began := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).Add(-3 * time.Minute)
+			if tc.started {
+				w.worker.Started()
+			}
 			if err := w.pg.PutLiveSession(ctx, sessionfacts.LiveSession{TaskID: "t1", SessionID: "s1", Namespace: "factory-agents-t1", Pod: "worker-s1", PodUID: "u1",
 				MessageToken: "s1-token", Owner: "crashed-factoryd", Activity: reattachActivity, StartedAt: began, RunningAt: &began, Deadline: began.Add(time.Hour), Briefed: tc.briefed}); err != nil {
 				t.Fatal(err)

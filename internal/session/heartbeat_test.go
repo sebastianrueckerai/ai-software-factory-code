@@ -2,10 +2,12 @@ package session_test
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	commonpb "go.temporal.io/api/common/v1"
@@ -23,7 +25,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // frontend is a Temporal frontend with one activity task to hand out. It
@@ -168,6 +172,74 @@ func TestALostHeartbeatDetachesTheSession(t *testing.T) {
 			}
 			if n := len(w.worker.Briefs()); n != 1 {
 				t.Fatalf("the pod got %d briefs over both attempts, want the one", n)
+			}
+		})
+	}
+}
+
+// A report session, a screening's, detaches as a coding session does: the
+// pod runs on past the lost heartbeat, and the next attempt takes it over
+// with no second pod and no second brief. An answer that the session filed
+// while no attempt watched it is the report, and its pod goes.
+func TestALostHeartbeatDetachesAReportSession(t *testing.T) {
+	const verdict = `{"verdict":"clear","reasons":[]}`
+	for name, filedAway := range map[string]bool{"filed after the reattach": false, "filed in between": true} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			reportSeed(t, w)
+			attempt := func(mid func(done <-chan struct{}, cancel context.CancelCauseFunc)) error {
+				var err error
+				synctest.Test(t, func(t *testing.T) {
+					done, ended := make(chan struct{}), make(chan struct{})
+					ctx, cancel := context.WithCancelCause(context.Background())
+					go func() { defer close(ended); mid(done, cancel) }()
+					env := w.actEnv()
+					env.SetTestTimeout(24 * time.Hour)
+					env.SetWorkerOptions(worker.Options{BackgroundActivityContext: ctx})
+					_, err = env.ExecuteActivity(stepnames.ActivityRunReport, "t1", "factory/small", int64(0), []string(nil), false)
+					close(done)
+					<-ended
+					cancel(nil)
+				})
+				return err
+			}
+			file := func() {
+				if res, err := w.runner.FileAnswer(context.Background(), "t1", policy.ToolFileScreening, json.RawMessage(verdict)); err != nil || len(res.Findings) != 0 {
+					t.Errorf("file_screening = %v, %v", res.Findings, err)
+				}
+			}
+			err := attempt(func(done <-chan struct{}, cancel context.CancelCauseFunc) {
+				w.runPod(t, done, "t1", []string{commands(0, 3)})
+				pollFor(done, func() bool {
+					var lines int
+					return w.pg.DB().QueryRow(`SELECT lines FROM live_sessions WHERE task_id = 't1'`).Scan(&lines) == nil && lines == 3
+				})
+				cancel(serviceerror.NewUnavailable("restarting"))
+			})
+			first := w.lastPod("t1")
+			if _, runs := w.kube.Object(first); err == nil || !runs {
+				t.Fatalf("RunReport = %v, its pod runs %v, want the pod detached", err, runs)
+			}
+			if filedAway {
+				file()
+			}
+			if err := attempt(func(done <-chan struct{}, _ context.CancelCauseFunc) {
+				if filedAway || !pollFor(done, func() bool {
+					b, _ := w.store.Object("sessions/t1/timeline.jsonl")
+					return strings.Contains(string(b), `"step":"session_reattached"`)
+				}) {
+					return
+				}
+				file()
+				w.moreLog("t1", resultLine(true, "file_screening stored")+"\n")
+			}); err != nil {
+				t.Fatalf("the next attempt = %v", err)
+			}
+			got, _, _ := w.pg.Task(t.Context(), "t1")
+			_, row, _ := w.pg.LiveSession(t.Context(), "t1")
+			if _, runs := w.kube.Object(first); got.AgentSummary != verdict || w.lastPod("t1") != first || runs || row || len(w.worker.Briefs()) != 1 {
+				t.Fatalf("report %q, last pod %s (the first runs %v, its row %v), %d briefs; want the verdict, the first pod alone and gone, one brief",
+					got.AgentSummary, w.lastPod("t1"), runs, row, len(w.worker.Briefs()))
 			}
 		})
 	}

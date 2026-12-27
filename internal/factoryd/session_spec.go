@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"time"
 
 	"go.temporal.io/api/serviceerror"
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -221,6 +223,9 @@ type sessionOutcome struct {
 	// superseded: another attempt holds the session's row, so this one's
 	// cleanup left the pod, the namespace and the tokens alone
 	superseded bool
+	// detached: the session runs on in its pod, and the activity's next
+	// attempt reattaches to it
+	detached bool
 	// stopWork names where a stop took the session's work, or why it
 	// could not, for the next session
 	stopWork string
@@ -280,6 +285,23 @@ func (r *session) heartbeatLost(ctx context.Context, taskID string) bool {
 	defer cancel()
 	alive, err := r.cfg.Workflows.Alive(ctx, taskID)
 	return alive || err != nil
+}
+
+// nextAttempt says whether the activity of info gets another attempt after
+// one that fails now, with room for a session before its deadline: a
+// session that detaches with none coming would run with nobody watching.
+func nextAttempt(info activity.Info, now time.Time) bool {
+	var wait time.Duration
+	if p := info.RetryPolicy; p != nil {
+		if p.MaximumAttempts > 0 && info.Attempt >= p.MaximumAttempts {
+			return false
+		}
+		// Temporal's own wait: a zero field is the server's default
+		first := cmp.Or(p.InitialInterval, time.Second)
+		most := cmp.Or(p.MaximumInterval, 100*first)
+		wait = time.Duration(min(float64(first)*math.Pow(cmp.Or(p.BackoffCoefficient, 2), float64(info.Attempt-1)), float64(most)))
+	}
+	return now.Add(wait).Before(info.Deadline.Add(-activityio.SessionGrace))
 }
 
 // stopped reports whether workerStop is closed: factoryd is stopping.
