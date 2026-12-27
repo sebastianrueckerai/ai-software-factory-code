@@ -260,6 +260,11 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	if err := writeKubeconfig(s.env.home, s.env.gateKube, s.env.gateNamespaces); err != nil {
 		return s, startError{"kubeconfig", err}
 	}
+	if dir := os.Getenv("CHECK_ARTIFACTS"); dir != "" {
+		if err := os.MkdirAll(dir, 0o700); err != nil { // #nosec G703 -- the folder factoryd names in the pod's own spec
+			return s, startError{"check folder", err}
+		}
+	}
 	s.repoDir = filepath.Join(ws, "repo")
 	if err := fetched(ws); err != nil {
 		return s, startError{"clone", err}

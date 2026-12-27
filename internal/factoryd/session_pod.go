@@ -597,6 +597,11 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		map[string]any{"name": "GATE_KUBE", "value": "http://" + net.JoinHostPort(service, strconv.Itoa(kernel.GateKubePort))},
 		map[string]any{"name": "GATE_GIT", "value": "git://" + net.JoinHostPort(service, strconv.Itoa(kernel.GateGitPort))},
 		map[string]any{"name": "GATE_NAMESPACES", "value": strings.Join(kernel.GateNamespaces(r.cfg.Policy().Tree, gate), " ")})
+	// where `bash check test` writes its report and a test its artifacts,
+	// so an agent runs a test by the gate's command with no set-up
+	env = append(env,
+		map[string]any{"name": "CHECK_REPORT", "value": "/tmp/check/report.xml"},
+		map[string]any{"name": "CHECK_ARTIFACTS", "value": "/tmp/check/artifacts"})
 	pod := r.sandboxPodSpec(t, s.step, r.sandboxImage(t), s.cache, env, true)
 	// the gate's policy admits the pod by the project's label
 	pod["metadata"].(map[string]any)["labels"].(map[string]string)[kube.ProjectLabel] = project

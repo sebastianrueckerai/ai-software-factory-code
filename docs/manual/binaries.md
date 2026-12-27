@@ -212,6 +212,10 @@
   `GATE_GIT` the daemon's, `git://` on the same host and port 9418, whose
   value carries no path, and `<owner>/<name>` is appended for a
   repository, and `GATE_NAMESPACES` lists the namespaces the gate reads.
+  `CHECK_REPORT` and `CHECK_ARTIFACTS` name a report file and a folder
+  under `/tmp/check`, and the worker creates the folder, so an agent
+  runs `bash check test <suite> <name>` as the criteria gate does, with
+  no set-up.
   Before the agent starts, the worker
   writes `~/.kube/config` with one cluster, the gate's proxy at
   `GATE_KUBE`, and a context that names no user and the first of those

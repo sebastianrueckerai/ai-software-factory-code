@@ -219,7 +219,8 @@ func TestTheWorkerPodKnowsItsGate(t *testing.T) {
 				env[e["name"].(string)] = v
 			}
 		}
-		want := map[string]string{"GATE_KUBE": "http://" + tc.gate + ":8001", "GATE_GIT": "git://" + tc.gate + ":9418", "GATE_NAMESPACES": tc.namespaces}
+		want := map[string]string{"GATE_KUBE": "http://" + tc.gate + ":8001", "GATE_GIT": "git://" + tc.gate + ":9418", "GATE_NAMESPACES": tc.namespaces,
+			"CHECK_REPORT": "/tmp/check/report.xml", "CHECK_ARTIFACTS": "/tmp/check/artifacts"}
 		for k, v := range want {
 			if env[k] != v {
 				t.Errorf("%s: env %s = %q, want %q", name, k, env[k], v)
