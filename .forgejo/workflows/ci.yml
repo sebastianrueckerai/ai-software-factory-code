@@ -135,17 +135,12 @@ jobs:
           echo "the infra repository's factory tree at $(git -C .infra rev-parse FETCH_HEAD)"
           rm -rf .infra/.git
           test -f .infra/factory/policy.yaml
-      - name: no object of k8s/ touches a namespace the infra repository guards
-        # Flux applies k8s/ with the rights it applies the infra tree with,
-        # and a change here is not approved by the infra repository's paths.
-        # The script needs kubectl and PyYAML: the k8s tools image has both,
-        # and the upstream job has it in the store.
+      - name: the guarded namespaces of the infra repository stand in the lint of k8s/
+        # .forgejo/lint.sh guarded, on every pull request, is the one check of
+        # k8s/. A pull request's pod cannot read the infra repository, so this
+        # step holds the names there to that repository's list.
         run: |
           set -euo pipefail
-          image=git.aisoftwarefactory.world/upstream/$(awk '$1 ~ /^docker\.io\/alpine\/k8s:/ {print $1; exit}' upstream-images.txt)
-          tar -c .infra k8s | docker run -i --rm --entrypoint sh "$image" \
-            -c 'set -e; cd "$(mktemp -d)"; tar -x; python3 .infra/scripts/guarded-check .infra k8s'
-          # the pull request's check names the same namespaces
           names=$(sed -n '/^GUARDED = {/,/^}/s/^ *"\([^"]*\)": .*/\1/p' .infra/scripts/guarded-check)
           [ -n "$names" ]
           for n in $names; do
