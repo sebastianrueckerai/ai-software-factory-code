@@ -365,7 +365,6 @@ func TestTheHealPassFindsTheCommentsOnQueuedAndRunningCards(t *testing.T) {
 		eventsSay(r, issue, arrived, writer, "use tabs", eventsAt(10, 0))
 		eventsDeliver(t, r, "issue_comment", eventsComment("created", issue, writer, arrived, "use tabs", false))
 		eventsSay(r, issue, lost, writer, "and no emoji", eventsAt(10, 5))
-		r.fj.Edit(func() { r.fj.Issue(codeRepo, issue).UpdatedAt = eventsAt(10, 5) })
 		want := []string{fmt.Sprintf("%s human_comment sebastian #0 c%d: use tabs", id, arrived), fmt.Sprintf("%s human_comment sebastian #0 c%d: and no emoji", id, lost)}
 		for pass := range 2 {
 			eventsHeal(r)
@@ -400,7 +399,6 @@ func TestTheHealPassReadsNoQuietCardAgain(t *testing.T) {
 		t.Fatalf("a pass over 50 quiet cards made %d calls, want %d: %d without a card, one more page of issues and two of pull requests", got, want, none)
 	}
 	eventsSay(r, issue, 990, writer, "one more thing", eventsAt(12, 0))
-	r.fj.Edit(func() { r.fj.Issue(codeRepo, issue).UpdatedAt = eventsAt(12, 0) })
 	passes()
 	if got, want := eventsSignals(r), []string{"q49 human_comment sebastian #0 c990: one more thing"}; !slices.Equal(got, want) {
 		t.Fatalf("signals %q, want %q", got, want)
