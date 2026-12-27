@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ const killLockHolders = `SELECT pg_terminate_backend(pid) FROM pg_locks
 
 func TestASecondWorkLockWaitsUntilTheFirstReleases(t *testing.T) {
 	db := factorydtest.Store(t, "metrics").DB()
+	second, l := linked(t)
 	ctx := context.Background()
 	first, err := metrics.AcquireWorkLock(ctx, db, 20*time.Millisecond, func() { t.Error("the first waited on a free lock") })
 	if err != nil {
@@ -33,7 +35,7 @@ func TestASecondWorkLockWaitsUntilTheFirstReleases(t *testing.T) {
 	waited := make(chan struct{})
 	got := make(chan *metrics.WorkLock, 1)
 	go func() {
-		l, err := metrics.AcquireWorkLock(ctx, db, 20*time.Millisecond, func() { close(waited) })
+		l, err := metrics.AcquireWorkLock(ctx, second, 20*time.Millisecond, func() { close(waited) })
 		if err != nil {
 			t.Error(err)
 		}
@@ -44,10 +46,11 @@ func TestASecondWorkLockWaitsUntilTheFirstReleases(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the second never reported waiting")
 	}
+	l.asked(t)
 	select {
 	case <-got:
 		t.Fatal("the second took the lock while the first held it")
-	case <-time.After(200 * time.Millisecond):
+	default:
 	}
 	if err := first.Release(); err != nil {
 		t.Fatal(err)
@@ -88,7 +91,30 @@ type link struct {
 	down  bool
 	hold  bool
 	conns []net.Conn
+	// sent counts the messages that reached the database
+	sent atomic.Int64
 }
+
+// asked waits until the client asked the database 6 more times: Keep asks
+// at least once each round, for the lock and for the pool, so it went on
+// for two rounds and more.
+func (l *link) asked(t *testing.T) {
+	t.Helper()
+	from := l.sent.Load()
+	for end := time.Now().Add(10 * time.Second); l.sent.Load() < from+6; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the client asked the database nothing for 10 s")
+		}
+	}
+}
+
+// counted is a connection that counts its writes.
+type counted struct {
+	net.Conn
+	n *atomic.Int64
+}
+
+func (c counted) Write(b []byte) (int, error) { c.n.Add(1); return c.Conn.Write(b) }
 
 // linked is the test database reached through a link of its own.
 func linked(t *testing.T) (*sql.DB, *link) {
@@ -114,7 +140,7 @@ func linked(t *testing.T) (*sql.DB, *link) {
 		t.Cleanup(func() { server.Close() })
 		go io.Copy(far, server)
 		go func() {
-			io.Copy(server, far)
+			io.Copy(counted{server, &l.sent}, far)
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			if !l.hold {
@@ -136,6 +162,13 @@ func (l *link) cut(refuse, hold bool) {
 		c.Close()
 	}
 	l.conns = nil
+}
+
+// refuse lets the open connections stand and refuses new ones.
+func (l *link) refuse() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.down = true
 }
 
 func (l *link) heal() {
@@ -163,13 +196,14 @@ func keep(t *testing.T, db *sql.DB, bound time.Duration, w work) <-chan error {
 	return done
 }
 
-// refused: no second factoryd takes the lock within 300 ms.
+// refused: the database gives a second factoryd no lock.
 func refused(t *testing.T, db *sql.DB) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	defer cancel()
-	if l, err := metrics.AcquireWorkLock(ctx, db, 20*time.Millisecond, func() {}); err == nil {
-		l.Release()
+	var got bool
+	if err := db.QueryRow(`SELECT pg_try_advisory_xact_lock(hashtext('factory-work'))`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got {
 		t.Fatal("a second factoryd took the work lock")
 	}
 }
@@ -195,17 +229,16 @@ func TestKeepTakesALostLockAgainAndTheWorkRunsOn(t *testing.T) {
 	db, l := linked(t)
 	w := work{make(chan string, 8)}
 	kept := keep(t, db, time.Minute, w)
-	for _, hold := range []bool{false, true} {
-		l.cut(false, hold)
-		time.Sleep(200 * time.Millisecond)
+	for _, lose := range []func(){func() { l.cut(false, false) }, func() { l.cut(false, true) }, func() {
+		if _, err := direct.Exec(killLockHolders); err != nil {
+			t.Fatal(err)
+		}
+	}} {
+		lose()
+		l.asked(t)
 		eventually(t, direct, true)
 		refused(t, direct)
 	}
-	if _, err := direct.Exec(killLockHolders); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(200 * time.Millisecond)
-	refused(t, direct)
 	select {
 	case c := <-w.calls:
 		t.Fatalf("Keep called %s: the lock was free at its first try, so no other factoryd worked", c)
@@ -246,10 +279,12 @@ func TestKeepPausesTheWorkWhileTheDatabaseIsAway(t *testing.T) {
 	}
 	l.heal()
 	eventually(t, direct, true)
+	// the lock is proven on while the pause drains, and nothing resumes
+	l.asked(t)
 	select {
 	case got := <-calls:
 		t.Fatalf("Keep called %s before the pause had ended", got)
-	case <-time.After(200 * time.Millisecond):
+	default:
 	}
 	refused(t, direct)
 	close(release)
@@ -265,6 +300,66 @@ func TestKeepPausesTheWorkWhileTheDatabaseIsAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, direct, false)
+}
+
+// A lock lost again while the pause drains goes to another factoryd: Keep
+// ends without waiting for the drain.
+func TestKeepSeesAnotherFactorydWhileThePauseDrains(t *testing.T) {
+	direct := factorydtest.Store(t, "metrics").DB()
+	db, l := linked(t)
+	lock, err := metrics.AcquireWorkLock(context.Background(), db, 20*time.Millisecond, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, drain := make(chan string, 8), make(chan struct{})
+	defer close(drain)
+	kept := make(chan error, 1)
+	go func() {
+		kept <- lock.Keep(t.Context(), 20*time.Millisecond, time.Minute, func() { calls <- "pause"; <-drain }, func() error { calls <- "resume"; return nil })
+	}()
+	w := work{calls}
+	l.cut(true, false)
+	if got := w.next(t); got != "pause" {
+		t.Fatalf("Keep called %s, want pause", got)
+	}
+	l.heal()
+	eventually(t, direct, true)
+	l.cut(true, false)
+	other, err := metrics.AcquireWorkLock(context.Background(), direct, 5*time.Millisecond, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Release()
+	l.heal()
+	select {
+	case err := <-kept:
+		if err == nil || !strings.Contains(err.Error(), "another factoryd holds the work lock") {
+			t.Fatalf("Keep = %v, want the other factoryd named", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Keep waited for the drain while another factoryd held the lock")
+	}
+}
+
+// The lock's own connection stands while the pool opens none: nothing else
+// of factoryd reads the database, so Keep ends at its bound.
+func TestKeepEndsWhenThePoolAnswersNothing(t *testing.T) {
+	db, l := linked(t)
+	db.SetMaxIdleConns(0)
+	w := work{make(chan string, 8)}
+	kept := keep(t, db, 300*time.Millisecond, w)
+	l.refuse()
+	select {
+	case err := <-kept:
+		if err == nil || !strings.Contains(err.Error(), "the database pool answered nothing for 300ms") {
+			t.Fatalf("Keep = %v, want the silent pool named", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Keep went on with a pool that answers nothing")
+	}
+	if len(w.calls) != 0 {
+		t.Fatalf("Keep called %s while the lock was held", <-w.calls)
+	}
 }
 
 func TestKeepEndsWhenAnotherFactorydTookTheLock(t *testing.T) {

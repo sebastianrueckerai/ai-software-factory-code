@@ -400,7 +400,9 @@ func main() {
 	defer stop()
 	activitySpans := &metrics.ActivitySpans{Tracer: otelProviders.Tracer.Tracer("factoryd")}
 	taskWorker := &restartWorker{ctx: ctx, build: func() worker.Worker {
-		w := worker.New(temporal, factoryd.TaskQueue, workerOptions(scrub, gates, openActivities, activitySpans))
+		opts := workerOptions(scrub, gates, openActivities, activitySpans)
+		opts.BackgroundActivityContext = begin.Context(context.Background())
+		w := worker.New(temporal, factoryd.TaskQueue, opts)
 		w.RegisterWorkflowWithOptions(taskflow.TaskWorkflow{Config: runner.WorkflowConfig}.Run,
 			workflow.RegisterOptions{Name: "TaskWorkflow"})
 		runner.RegisterActivities(w)
@@ -420,7 +422,7 @@ func main() {
 		}
 	})
 	begin.Do(func() { runner.BootSweep(ctx) })
-	begin.Do(func() { runner.ResumeRungs(ctx, store) })
+	begin.Do(func() { runner.ResumeRungs(begin.Context(ctx), store) })
 	registrar := newRegistrar(projectsStore, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
 	registrar.Cards, registrar.Infra = projectsStore, configSource
 	// a Sync from GitHub files its card through Tasks, as the template pass
@@ -879,14 +881,15 @@ func main() {
 	}
 	// the wakes and reads a stopped factoryd left unfinished start from their
 	// own rows again, before the Waker's first pass
-	begin.Do(func() {
+	resumeWakes := func(ctx context.Context) {
 		if n, err := messengerStore.DropQueuedWakes(ctx); err != nil {
 			log.Printf("wake: the queued wakes a restart left: %v", err)
 		} else if n > 0 {
 			log.Printf("wake: %d queued wake rows of the previous factoryd dropped; the Waker sends them again", n)
 		}
 		consoleHandler.ResumeReads(ctx)
-	})
+	}
+	begin.Do(func() { resumeWakes(begin.Context(ctx)) })
 	begin.Loop(ctx, func(ctx context.Context) {
 		(&messenger.Poker{Store: messengerStore, Current: policyLoader.Current, Line: consoleHandler}).Loop(ctx, 5*time.Second)
 	})
@@ -897,8 +900,10 @@ func main() {
 	// its own on the venue human's inbox; a queue under its refill mark
 	// pulls the roadmap
 	begin.Loop(ctx, func(ctx context.Context) {
-		(&messenger.Waker{Store: messengerStore, Current: policyLoader.Current, Start: consoleHandler,
-			RoadmapHead: consoleHandler.RoadmapHead, Statement: func(ctx context.Context, id int64) (string, error) { return runner.RungTwoStatement(ctx, id, store) }, Board: runner.BoardText}).Loop(ctx, 5*time.Second)
+		waker := &messenger.Waker{Store: messengerStore, Current: policyLoader.Current, Start: consoleHandler,
+			RoadmapHead: consoleHandler.RoadmapHead, Statement: func(ctx context.Context, id int64) (string, error) { return runner.RungTwoStatement(ctx, id, store) }, Board: runner.BoardText}
+		waker.Loop(ctx, 5*time.Second)
+		waker.Drain()
 	})
 	// the text of each card that needs a human: one model call each, a pass
 	// after the card asks, so filing never waits on the editor
@@ -949,18 +954,25 @@ func main() {
 	begin.Open()
 	log.Printf("factoryd %s holds the work lock and started its work", version)
 	go func() {
-		// the pause ends what runs under the lock: the loops, the passes and
-		// the Temporal worker, whose sessions detach from pods that run on.
-		// The rung 1 conversations and the chat turns in flight run on, since
-		// only a stopped factoryd's are taken up again
+		// the pause ends what runs under the lock. The loops, the requests in
+		// flight, the chat turns and the rung 1 conversations end at once;
+		// the Temporal worker's sessions detach from pods that run on, and its
+		// other activities have WorkerStopTimeout to return
 		pause := func() {
 			var ended sync.WaitGroup
 			ended.Go(begin.Pause)
 			ended.Go(taskWorker.Stop)
 			ended.Wait()
+			runner.WaitRungs()
 		}
+		// what a pause ended starts from its rows, before anything new can
+		// write the same rows
 		resume := func() error {
+			ctx := begin.Context(ctx)
+			runner.ResumeRungs(ctx, store)
+			resumeWakes(ctx)
 			if err := taskWorker.Start(); err != nil {
+				pause()
 				return fmt.Errorf("temporal worker: %w", err)
 			}
 			begin.Open()
@@ -1154,7 +1166,7 @@ func bootRetry(what string, try func() error, sleep func(time.Duration), now fun
 
 // answersHeld is what a factoryd whose work does not run answers besides
 // its health. One that lost the work lock runs none until it holds the lock
-// again. One that waits for the previous factoryd is ready and runs no work yet, so a request it
+// again, and the requests it had admitted end. One that waits for the previous factoryd is ready and runs no work yet, so a request it
 // cannot serve is refused with the state and the time to try again. The
 // pod must report itself ready, or Kubernetes never stops the old pod and
 // the lock it waits for is never released, so the Service sends it its
@@ -1169,12 +1181,18 @@ func bootRetry(what string, try func() error, sleep func(time.Duration), now fun
 // request, and sends it again; no handler sets it.
 func answersHeld(starts *metrics.WorkStarts, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/readyz" && r.URL.Path != "/versionz" && !starts.Opened() {
+		if r.URL.Path == "/readyz" || r.URL.Path == "/versionz" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctx, end, ok := starts.Admit(r.Context())
+		if !ok {
 			w.Header().Set("Retry-After", "5")
 			http.Error(w, "factoryd runs no work now: it is waiting for the previous factoryd to end its sessions, or for the database. Send the request again in a few seconds", http.StatusServiceUnavailable)
 			return
 		}
-		next.ServeHTTP(w, r)
+		defer end()
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -98,6 +99,9 @@ func (c *Console) StartWake(ctx context.Context, project, login string, conversa
 	release := c.turns.slot(context.Background(), p.Repository, t.parallelTurns())
 	defer release()
 	t.run(task.ID, "")
+	if err := t.r.Context().Err(); err != nil {
+		return fmt.Errorf("factoryd's work paused under the wake's turn: %w", err)
+	}
 	return nil
 }
 
@@ -188,7 +192,7 @@ func (t *turn) handUp(found string) {
 	if t.c.cfg.HandUpRung2 == nil {
 		return
 	}
-	ctx := context.WithoutCancel(t.r.Context())
+	ctx := metrics.Detached(t.r.Context())
 	for _, id := range t.wakeCases {
 		k, err := t.c.cfg.CaseByID(ctx, id)
 		if err == nil {
@@ -311,7 +315,7 @@ func (t *turn) refused(detail string) {
 	if t.c.cfg.RefusedRung2 == nil || len(cases) == 0 {
 		return
 	}
-	if err := t.c.cfg.RefusedRung2(context.WithoutCancel(t.r.Context()), cases, detail); err != nil {
+	if err := t.c.cfg.RefusedRung2(metrics.Detached(t.r.Context()), cases, detail); err != nil {
 		log.Printf("console: hand up the cases %v of thread %d on %s: %v", cases, t.conv, t.p.Repository, err)
 	}
 }
@@ -375,7 +379,7 @@ func (t *turn) providerRefused(err error) string {
 	if t.c.cfg.ProviderWait == nil || len(cases) == 0 {
 		return detail
 	}
-	if waitErr := t.c.cfg.ProviderWait(context.WithoutCancel(t.r.Context()), cases, detail); waitErr != nil {
+	if waitErr := t.c.cfg.ProviderWait(metrics.Detached(t.r.Context()), cases, detail); waitErr != nil {
 		log.Printf("console: the cases %v of thread %d on %s wait on the model provider: %v", cases, t.conv, t.p.Repository, waitErr)
 	}
 	return detail
@@ -449,7 +453,7 @@ func (t *turn) settleCost() {
 	if len(served) == 0 || eur <= 0 {
 		return
 	}
-	ctx := context.WithoutCancel(t.r.Context())
+	ctx := metrics.Detached(t.r.Context())
 	for _, id := range served {
 		if err := t.c.cfg.AddStepCost(ctx, id, 2, eur/float64(len(served))); err != nil {
 			log.Printf("console: the cost of rung 2's step on case %d: %v", id, err)
@@ -476,7 +480,7 @@ func (c *Console) answerInChatTurn(ctx context.Context, a actor, t kernel.Task, 
 		log.Printf("console: the chat of %s on %s: %v", a.s.user, p.Repository, err)
 		return "", refuse(http.StatusInternalServerError, "cannot read the conversation")
 	}
-	tu := c.sessionTurn(context.WithoutCancel(ctx), p, a.s, conv)
+	tu := c.sessionTurn(metrics.Detached(ctx), p, a.s, conv)
 	text, github, chat := scrubTokens(text)
 	notice := ""
 	if github || chat {

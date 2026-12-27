@@ -33,10 +33,15 @@
   frees it too); a new pod that never becomes ready leaves the old one running.
   factoryd proves every 2 s that it holds the lock. When its connection to
   the database fails, it first takes the lock again at once; the work runs on
-  when that succeeds. Otherwise it ends its loops, its passes and its
-  Temporal worker, whose sessions detach from pods that run on, answers 503,
-  and tries for up to 10 minutes. It starts the work again once it holds the
-  lock, and exits when another factoryd holds it or the 10 minutes pass.
+  when that succeeds. Otherwise it answers 503 and ends its loops, its
+  passes, the requests in flight, the chat turns and the rung 1
+  conversations. Its Temporal worker's sessions detach from pods that run on,
+  and its other activities have 120 s to return. It proves the lock on
+  meanwhile. It starts the work again once it holds the lock: the rung 1
+  conversations and the wakes run again from their rows, and a human sends a
+  new message after a stopped chat turn. It exits when another factoryd holds
+  the lock, when 10 minutes pass, or when its database pool answers nothing
+  for 10 minutes.
   `/readyz` reads the database; the liveness probe reads `/versionz`, which
   does not.
   A restart loses

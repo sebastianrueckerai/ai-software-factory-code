@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -23,6 +24,59 @@ type WorkStarts struct {
 	open    bool
 	cancels []context.CancelFunc
 	running sync.WaitGroup
+	// work ends with the next Pause, end ends it
+	work context.Context
+	end  context.CancelFunc
+}
+
+type workKey struct{}
+
+// Context is ctx carrying the work that runs until the next Pause, which
+// Detached reads.
+func (w *WorkStarts) Context(ctx context.Context) context.Context {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.carry(ctx)
+}
+
+// carry is Context; the caller holds w.mu.
+func (w *WorkStarts) carry(ctx context.Context) context.Context {
+	if w.work == nil {
+		w.work, w.end = context.WithCancel(context.Background())
+	}
+	return context.WithValue(ctx, workKey{}, w.work)
+}
+
+// Admit is ctx for one request of the running work: it carries the work,
+// and a Pause ends it. false, with no context, while no work runs.
+func (w *WorkStarts) Admit(ctx context.Context) (context.Context, context.CancelFunc, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.open {
+		return nil, nil, false
+	}
+	ctx, cancel := context.WithCancel(w.carry(ctx))
+	stop := context.AfterFunc(w.work, cancel)
+	return ctx, func() { stop(); cancel() }, true
+}
+
+// detached has a caller's values and the work's end.
+type detached struct {
+	context.Context
+	values context.Context
+}
+
+func (d detached) Value(key any) any { return d.values.Value(key) }
+
+// Detached is ctx for what outlives its caller: ctx's end does not end it,
+// and the end of the work that ctx carries does. It is
+// context.WithoutCancel for a ctx that carries none.
+func Detached(ctx context.Context) context.Context {
+	values := context.WithoutCancel(ctx)
+	if work, ok := ctx.Value(workKey{}).(context.Context); ok {
+		return detached{work, values}
+	}
+	return values
 }
 
 type workLoop struct {
@@ -68,13 +122,13 @@ func (w *WorkStarts) Loop(ctx context.Context, step func(ctx context.Context)) {
 
 // start runs l on its own goroutine; the caller holds w.mu.
 func (w *WorkStarts) start(l workLoop) {
-	ctx, cancel := context.WithCancel(l.ctx)
+	ctx, cancel := context.WithCancel(w.carry(l.ctx))
 	w.cancels = append(w.cancels, cancel)
 	w.running.Go(func() { l.step(ctx) })
 }
 
-// Pause holds the steps to come, ends the loops and waits until each has
-// returned.
+// Pause holds the steps to come, ends the loops, the requests admitted and
+// what they detached, and waits until each loop has returned.
 func (w *WorkStarts) Pause() {
 	w.mu.Lock()
 	w.open = false
@@ -82,6 +136,10 @@ func (w *WorkStarts) Pause() {
 		cancel()
 	}
 	w.cancels = nil
+	if w.end != nil {
+		w.end()
+		w.work, w.end = nil, nil
+	}
 	w.mu.Unlock()
 	w.running.Wait()
 }
@@ -236,54 +294,66 @@ func (l *WorkLock) ping(ctx context.Context) error {
 // Keep proves every interval that the lock is held, until ctx ends. When
 // it cannot, it takes the lock again. A first try that takes it leaves the
 // work running: the lock was free, so no other factoryd works. Otherwise
-// Keep calls pause, which ends the work, and tries on; once it holds the
+// Keep calls pause, which ends the work, and proves on; once it holds the
 // lock and pause has returned, it calls resume, again when resume fails.
 // It returns an error, and the process must end at once, when another
-// factoryd holds the lock or when bound has passed.
+// factoryd holds the lock, when the work has not started again within
+// bound, or when the pool that the work reads through answered nothing for
+// bound.
 func (l *WorkLock) Keep(ctx context.Context, interval, bound time.Duration, pause func(), resume func() error) error {
+	var silent time.Time // since when the pool answers nothing
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-time.After(interval):
 		}
-		err := l.ping(ctx)
-		if err == nil {
-			continue
+		pool := make(chan error, 1)
+		go func() {
+			ctx, cancel := context.WithTimeout(ctx, lockAnswer)
+			defer cancel()
+			pool <- l.db.PingContext(ctx)
+		}()
+		if err := l.ping(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("work lock: its connection is gone: %v", err)
+			if err := l.retake(ctx, interval, bound, pause, resume); err != nil {
+				return err
+			}
 		}
-		if ctx.Err() != nil {
+		err := <-pool
+		switch {
+		case ctx.Err() != nil:
 			return nil
-		}
-		log.Printf("work lock: its connection is gone: %v", err)
-		if err := l.retake(ctx, interval, bound, pause, resume); err != nil {
-			return err
+		case err == nil:
+			silent = time.Time{}
+		case silent.IsZero():
+			silent = time.Now()
+			log.Printf("work lock: the database pool does not answer: %v", err)
+		case time.Since(silent) >= bound:
+			return fmt.Errorf("the database pool answered nothing for %s: %w", bound, err)
 		}
 	}
 }
 
+// retake is Keep's way back from a lost lock.
 func (l *WorkLock) retake(ctx context.Context, poll, bound time.Duration, pause func(), resume func() error) error {
 	end := time.NewTimer(bound)
 	defer end.Stop()
 	var paused chan struct{}
-	for {
+	for ended := false; ; {
 		err := l.ping(ctx)
 		if err != nil {
 			err = l.take(ctx)
 		}
-		if err == nil && paused == nil {
+		held := err == nil
+		if held && paused == nil {
 			log.Printf("work lock: taken again at once, so the work ran on")
 			return nil
 		}
-		if err == nil {
-			select {
-			case <-paused:
-			case <-ctx.Done():
+		if held && ended {
+			if err = resume(); err == nil {
+				log.Printf("work lock: held again, and the work started again")
 				return nil
-			case <-end.C:
-				return fmt.Errorf("the work did not end within %s of the lost work lock", bound)
-			}
-			if err = l.ping(ctx); err == nil {
-				err = resume()
 			}
 		}
 		switch {
@@ -291,11 +361,9 @@ func (l *WorkLock) retake(ctx context.Context, poll, bound time.Duration, pause 
 			return nil
 		case errors.Is(err, errLockTaken):
 			return err
-		case err == nil:
-			log.Printf("work lock: held again, and the work started again")
-			return nil
+		case err != nil:
+			log.Printf("work lock: %v; trying again in %s", err, poll)
 		}
-		log.Printf("work lock: %v; trying again in %s", err, poll)
 		if paused == nil {
 			paused = make(chan struct{})
 			go func() {
@@ -303,13 +371,21 @@ func (l *WorkLock) retake(ctx context.Context, poll, bound time.Duration, pause 
 				pause()
 			}()
 		}
+		again := time.NewTimer(poll)
+		drained := paused
+		if ended {
+			drained = nil
+		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-end.C:
-			return fmt.Errorf("the work did not start again within %s of the lost work lock: %w", bound, err)
-		case <-time.After(poll):
+			return fmt.Errorf("the work did not start again within %s of the lost work lock: %w", bound, cmp.Or(err, errors.New("it had not ended")))
+		case <-drained:
+			ended = true
+		case <-again.C:
 		}
+		again.Stop()
 	}
 }
 

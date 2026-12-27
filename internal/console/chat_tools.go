@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
@@ -1134,7 +1135,7 @@ func (t *turn) fileForCase(in toolInput, body string, ups []upload, try int) (st
 		"rung": in.Rung, "rung_reason": in.RungReason, "image": in.Image, "carry_pr": in.CarryPR, "roadmap_item": in.RoadmapItem, "refile_of": in.RefileOf}
 	ctx = context.WithValue(ctx, uploadsKey{}, func(ctx context.Context, repo kernel.Repo, issue int64) string {
 		path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/assets", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), issue)
-		return t.c.uploadAssets(context.WithoutCancel(ctx), t.a, repo.String(), path, ups)
+		return t.c.uploadAssets(metrics.Detached(ctx), t.a, repo.String(), path, ups)
 	})
 	say, err := t.c.boardAct(ctx, t.a, k, live, cases.Resolution{Action: cases.ActFileCard, Args: args})
 	return say, nil, err
@@ -2225,7 +2226,7 @@ func init() {
 					return "", nil, err
 				}
 				path := fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/assets", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), issue)
-				return fmt.Sprintf("Filed %s#%d on track %s.", repo, issue, in.Track) + t.c.uploadAssets(context.WithoutCancel(t.r.Context()), t.a, repo.String(), path, ups), nil, nil
+				return fmt.Sprintf("Filed %s#%d on track %s.", repo, issue, in.Track) + t.c.uploadAssets(metrics.Detached(t.r.Context()), t.a, repo.String(), path, ups), nil, nil
 			}},
 		{name: "request_image", title: "Ask for a sandbox tool", write: true, check: (*turn).checkRequestImage,
 			params: map[string]any{
@@ -2301,7 +2302,7 @@ func init() {
 				}
 				posted, note, err := t.c.doComment(t.r.Context(), t.a, in.TaskID, withAssets(in.Text, ups))
 				if err == nil {
-					note += t.c.uploadAssets(context.WithoutCancel(t.r.Context()), t.a, repository, fmt.Sprintf("%s%d/assets", assets, posted), ups)
+					note += t.c.uploadAssets(metrics.Detached(t.r.Context()), t.a, repository, fmt.Sprintf("%s%d/assets", assets, posted), ups)
 				}
 				return note, &inverse{"delete_comment", toolInput{TaskID: in.TaskID, N: int(posted)}}, err
 			}},

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -146,7 +147,7 @@ func (c *Console) resetCap(w http.ResponseWriter, r *http.Request, cap, reposito
 		return
 	}
 	if c.cfg.WakeCapWaits != nil {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+		ctx, cancel := context.WithTimeout(metrics.Detached(r.Context()), 10*time.Second)
 		defer cancel()
 		why := "console: " + reset.Login + " reset the " + cap + " cap's count"
 		if repository != "" {

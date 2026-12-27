@@ -25,6 +25,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -330,7 +331,7 @@ var threadKinds = []string{kernel.EventCardFiled, kernel.EventCardSteered}
 // The project agent's act names the human whose thread its turn ran on
 // as turn_of, a wake's included.
 func (c *Console) record(ctx context.Context, a actor, repository, taskID string, issue int64, kind string, detail map[string]any) {
-	c.event(context.WithoutCancel(ctx), c.eventOf(a, repository, taskID, issue, kind, detail))
+	c.event(metrics.Detached(ctx), c.eventOf(a, repository, taskID, issue, kind, detail))
 }
 
 // eventOf is the row record writes for a's action.
@@ -574,13 +575,13 @@ func (c *Console) doFileCard(ctx context.Context, a actor, project string, b bri
 	log.Printf("console: %s filed %s#%d (%s) via %s", a.who(), repo, issue.Number, track, a.via)
 	e := c.eventOf(a, repo.String(), "", issue.Number, kernel.EventCardFiled, detail)
 	if !a.s.fixed {
-		c.event(context.WithoutCancel(ctx), e)
+		c.event(metrics.Detached(ctx), e)
 		c.markChatFiled(ctx, a, repo, issue.Number, b.Why)
 		return repo, issue.Number, nil
 	}
 	// the chat bot posted the issue: the intake takes the card's author from
 	// this row (intake.Intake.Filings), so without it the issue is no card
-	if _, err := c.cfg.Events.Record(context.WithoutCancel(ctx), e); err != nil {
+	if _, err := c.cfg.Events.Record(metrics.Detached(ctx), e); err != nil {
 		log.Printf("console: the filing of %s#%d by %s not recorded, the issue is closed: %v", repo, issue.Number, a.who(), err)
 		filed := kernel.Task{Repository: repo.String(), IssueNumber: issue.Number}
 		if err := c.comment(ctx, a, filed, "factoryd could not record this filing, so it is no card: the project agent closed it.", nil); err != nil {
@@ -706,7 +707,7 @@ func (c *Console) markChatFiled(ctx context.Context, a actor, repo kernel.Repo, 
 	if a.via != kernel.ViaChat {
 		return
 	}
-	if err := c.cfg.Tasks.MarkChatFiled(context.WithoutCancel(ctx), repo.String(), issue, strings.Join(strings.Fields(why), " ")); err != nil {
+	if err := c.cfg.Tasks.MarkChatFiled(metrics.Detached(ctx), repo.String(), issue, strings.Join(strings.Fields(why), " ")); err != nil {
 		log.Printf("console: mark the chat filing %s#%d: %v", repo, issue, err)
 	}
 }
@@ -899,7 +900,7 @@ func (c *Console) waitsOnRetry(ctx context.Context, t kernel.Task) ([]waitingCas
 // tailContext is the context of the work after a hand-over: the client
 // cannot cancel it, a minute bounds it.
 func tailContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	return context.WithTimeout(metrics.Detached(ctx), time.Minute)
 }
 
 // goWork hands the work of human card t, which waits on a person, to the
@@ -1139,7 +1140,7 @@ func (c *Console) planIntent(ctx context.Context, a actor, t kernel.Task, kind, 
 	if a.via == kernel.ViaChat || !gateresults.IsPerson(by) || t.Track != policy.TrackPlan || kernel.IsPlanCard(t) || text == "" {
 		return
 	}
-	if err := factoryd.AddIntent(context.WithoutCancel(ctx), intentDoor{c}, t, plans.IntentEntry{Kind: kind, Author: by, Text: text, Ref: ref}); err != nil {
+	if err := factoryd.AddIntent(metrics.Detached(ctx), intentDoor{c}, t, plans.IntentEntry{Kind: kind, Author: by, Text: text, Ref: ref}); err != nil {
 		log.Printf("console: the intent of %s's words on plan %s: %v", by, t.ID, err)
 	}
 }
@@ -2480,7 +2481,7 @@ func (c *Console) doChatFund(ctx context.Context, a actor, name string, eur floa
 	log.Printf("console: %s raised the chat of %s's budget by %s EUR (%s to %s) via %s: %s", a.who(), p.Repository, textutil.EUR(eur), textutil.EUR(from), textutil.EUR(to), a.via, note)
 	c.record(ctx, a, p.Repository, t.ID, 0, kernel.EventChatFunded,
 		map[string]any{"from_eur": from, "to_eur": to, "amount_eur": eur, "reason": note})
-	c.resumeStopped(context.WithoutCancel(ctx), p, skip)
+	c.resumeStopped(metrics.Detached(ctx), p, skip)
 	return from, to, nil
 }
 
@@ -2736,7 +2737,7 @@ func (c *Console) closeIssueNoted(ctx context.Context, a actor, t kernel.Task, n
 		if err == nil {
 			return
 		}
-		if derr := c.cfg.DropCloseAnswer(context.WithoutCancel(ctx), answer); derr != nil {
+		if derr := c.cfg.DropCloseAnswer(metrics.Detached(ctx), answer); derr != nil {
 			log.Printf("console: %s closes %s: delete the close answer of the failed close: %v", a.who(), t.ID, derr)
 		}
 	}()

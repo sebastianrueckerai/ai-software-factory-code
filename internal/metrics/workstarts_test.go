@@ -69,3 +69,42 @@ func TestWorkStartsPauseEndsTheLoopsAndOpenStartsThemAgain(t *testing.T) {
 		t.Fatalf("the second Pause ended %v", got)
 	}
 }
+
+// A pause ends the requests admitted before it and what they detached, and
+// admits none. What a request detached outlives the request alone.
+func TestAPauseEndsWhatTheWorkAdmitted(t *testing.T) {
+	type key struct{}
+	w := &metrics.WorkStarts{}
+	if _, _, ok := w.Admit(t.Context()); ok {
+		t.Fatal("a request was admitted before the work started")
+	}
+	w.Open()
+	req, end, ok := w.Admit(context.WithValue(t.Context(), key{}, "v"))
+	if !ok {
+		t.Fatal("no request is admitted while the work runs")
+	}
+	tail := metrics.Detached(metrics.Detached(req))
+	child, stop := context.WithCancel(tail)
+	defer stop()
+	end()
+	if req.Err() == nil || tail.Err() != nil || child.Err() != nil || tail.Value(key{}) != "v" {
+		t.Fatalf("after the request: its context %v, its tail %v with %v, want the tail alone to go on", req.Err(), tail.Err(), tail.Value(key{}))
+	}
+	req, end, _ = w.Admit(t.Context())
+	defer end()
+	w.Pause()
+	<-req.Done()
+	<-child.Done()
+	if _, _, ok := w.Admit(t.Context()); ok || tail.Err() == nil {
+		t.Fatalf("after the pause: admitted %v, the tail's end %v", ok, tail.Err())
+	}
+	w.Open()
+	if again, end, ok := w.Admit(t.Context()); !ok || again.Err() != nil {
+		t.Fatal("the work that started again admits no request")
+	} else {
+		end()
+	}
+	if ctx := metrics.Detached(t.Context()); ctx.Done() != nil {
+		t.Fatal("a context of no work ends")
+	}
+}

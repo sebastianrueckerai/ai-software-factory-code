@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	tlog "go.temporal.io/sdk/log"
+	"go.temporal.io/sdk/worker"
 )
 
 // A factoryd that waits for the previous one is ready and says its work
@@ -342,3 +344,69 @@ func TestACanceledActivityLogsNoError(t *testing.T) {
 }
 
 var timeField = regexp.MustCompile(`(?m)^time=\S+ `)
+
+// fakeWorker is one Temporal worker that a restartWorker built.
+type fakeWorker struct {
+	worker.Worker
+	rec  *shutdownRecorder
+	name string
+	err  error
+	stop chan struct{}
+}
+
+func (f *fakeWorker) Start() error { f.rec.record(f.name + " starts"); return f.err }
+
+func (f *fakeWorker) Stop() {
+	f.rec.record(f.name + " stops")
+	if f.stop != nil {
+		<-f.stop
+	}
+}
+
+// Each start builds a worker, since the SDK starts none twice; one that
+// failed to start is built anew. A stop waits for the stop a pause began,
+// and once factoryd is stopping no start does anything.
+func TestTheTemporalWorkerIsBuiltAnewAtEachStart(t *testing.T) {
+	rec := &shutdownRecorder{}
+	ctx, sigterm := context.WithCancel(context.Background())
+	drained := make(chan struct{})
+	built := []*fakeWorker{{rec: rec, name: "w1"}, {rec: rec, name: "w2", err: errors.New("temporal is away")}, {rec: rec, name: "w3", stop: drained}}
+	r := &restartWorker{ctx: ctx, build: func() worker.Worker {
+		w := built[0]
+		built = built[1:]
+		return w
+	}}
+	r.Stop() // before any start
+	if err := r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	r.Stop()
+	if err := r.Start(); err == nil {
+		t.Fatal("a worker that cannot start = nil error")
+	}
+	if err := r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	paused, stopped := make(chan struct{}), make(chan struct{})
+	go func() { r.Stop(); close(paused) }()
+	for !slices.Contains(rec.Ops(), "w3 stops") {
+		runtime.Gosched()
+	}
+	sigterm()
+	go func() { r.Stop(); close(stopped) }()
+	select {
+	case <-stopped:
+		t.Fatal("the shutdown's stop returned while the pause's stop drained")
+	default:
+	}
+	close(drained)
+	<-paused
+	<-stopped
+	if err := r.Start(); err != nil || len(built) != 0 {
+		t.Fatalf("a start after the SIGTERM = %v with %d workers left to build", err, len(built))
+	}
+	want := []string{"w1 starts", "w1 stops", "w2 starts", "w3 starts", "w3 stops", "w3 stops"}
+	if got := rec.Ops(); !slices.Equal(got, want) {
+		t.Fatalf("ops = %v, want %v", got, want)
+	}
+}
