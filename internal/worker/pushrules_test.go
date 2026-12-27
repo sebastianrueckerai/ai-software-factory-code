@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -206,6 +207,53 @@ func TestAMergeRefusesToChangeTheFactoryRules(t *testing.T) {
 	}
 	if guard != mainHead {
 		t.Fatalf("guard = %s, want main's head %s", guard, mainHead)
+	}
+}
+
+// A pin file passes as the session started on it, or as the clean merge of
+// that with main's. An agent's own line on top of the merge, main's whole
+// file in place of the move, and a merge with a conflict do not.
+func TestAPinFilePassesOnlyAsTheFactoryOrACleanMergeWroteIt(t *testing.T) {
+	const base = "go 1.26.10\na\nb\nc\nd\nnode 24.1\n"
+	const moved = "go 1.26.11\na\nb\nc\nd\nnode 24.1\n"
+	for name, tc := range map[string]struct {
+		main, head string
+		merged     bool // the session merged main
+		refused    bool
+	}{
+		"untouched, main not merged":        {"go 1.26.10\na\nb\nc\nd\nnode 24.2\n", moved, false, false},
+		"the clean merge":                   {"go 1.26.10\na\nb\nc\nd\nnode 24.2\n", "go 1.26.11\na\nb\nc\nd\nnode 24.2\n", true, false},
+		"an edit on top of the clean merge": {"go 1.26.10\na\nb\nc\nd\nnode 24.2\n", "go 1.26.11\na\nevil\nc\nd\nnode 24.2\n", true, true},
+		"main's file without the move":      {"go 1.26.10\na\nb\nc\nd\nnode 24.2\n", "go 1.26.10\na\nb\nc\nd\nnode 24.2\n", true, true},
+		"a conflict the agent resolved":     {"go 1.26.12\na\nb\nc\nd\nnode 24.1\n", "go 1.26.12\na\nb\nc\nd\nnode 24.1\n", true, true},
+		"an edit without a merge":           {base, "go 1.26.11\na\nevil\nc\nd\nnode 24.1\n", false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			g := gitRules{dir: dir}
+			git := func(args ...string) {
+				t.Helper()
+				if out, err := g.run(nil, args...); err != nil {
+					t.Fatalf("git %v: %v: %s", args, err, out)
+				}
+			}
+			git("init", "-b", "main")
+			fork := g.commit(t, "base", map[string]string{"pins.txt": base})
+			tip := g.commit(t, "main moves", map[string]string{"pins.txt": tc.main})
+			git("checkout", "-b", "card", fork)
+			start := g.commit(t, "the move", map[string]string{"pins.txt": moved})
+			head := g.commit(t, "the session", map[string]string{"pins.txt": tc.head, "main.go": "package main\n"})
+			if !tc.merged {
+				tip = ""
+			}
+			err := worker.RefusePinChange(g, []string{"pins.txt"}, dir, start, tip, head)
+			if errors.Is(err, worker.ErrPushRefused) != tc.refused || err != nil && !tc.refused {
+				t.Errorf("the push: %v, want refused %v", err, tc.refused)
+			}
+			if left, err := filepath.Glob(filepath.Join(dir, ".merge_file_*")); err != nil || len(left) != 0 {
+				t.Errorf("left behind %v (%v)", left, err)
+			}
+		})
 	}
 }
 

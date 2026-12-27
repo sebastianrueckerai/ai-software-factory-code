@@ -244,41 +244,99 @@ func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, head string)
 	return nil
 }
 
-// RefusePinChange stops a push that changes one of pins from the content
-// its card's session started on, which holds the move. tip is the main
-// commit the agent pulled past the start, "" for none: a pin file that main
-// changed since the start's main commit is main's own change, which the
-// push carries, so the rule leaves it to the checks. The refusal says what
-// to change instead. With no pins the rule is off. The listing runs with the
-// flags of RefuseMisnamedMigrations.
+// RefusePinChange stops a push whose head holds one of pins with any other
+// content than the factory wrote: the one its card's session started on,
+// which holds the move, or the clean merge of that one with main's. tip is
+// the main commit the agent pulled past the start, "" for none. A merge of a
+// pin file with a conflict passes nothing: no session resolves it. The
+// refusal says what to change instead. With no pins the rule is off.
 func RefusePinChange(g PushGit, pins []string, own, start, tip, head string) error {
-	if len(pins) == 0 {
-		return nil
-	}
-	list := func(a, b string) ([]string, error) {
-		out, err := g.Git(own, slices.Concat([]string{"-c", "core.quotePath=off", "diff", "--name-only", "--no-renames", a, b, "--"}, pins)...)
-		return strings.Fields(out), err
-	}
-	changed, err := list(start, head)
-	if err != nil {
-		return err
-	}
-	if tip != "" && len(changed) > 0 {
-		fork, err := g.Git(own, "merge-base", start, tip)
-		if err != nil {
-			return err
+	fork := ""
+	var changed []string
+	for _, pin := range pins {
+		var at [2]string
+		for i, commit := range []string{start, head} {
+			var err error
+			if at[i], err = pinEntry(g, own, commit, pin); err != nil {
+				return err
+			}
 		}
-		byMain, err := list(fork, tip)
-		if err != nil {
-			return err
+		if at[0] == at[1] {
+			continue
 		}
-		changed = slices.DeleteFunc(changed, func(f string) bool { return slices.Contains(byMain, f) })
+		if tip != "" {
+			if fork == "" {
+				var err error
+				if fork, err = g.Git(own, "merge-base", start, tip); err != nil {
+					return err
+				}
+			}
+			merged, clean, err := mergedPin(g, own, pin, fork, start, tip)
+			if err != nil {
+				return err
+			}
+			if clean && merged == at[1] {
+				continue
+			}
+		}
+		changed = append(changed, pin)
 	}
 	if len(changed) > 0 {
-		return fmt.Errorf("%w: this card's branch holds the move of a pin, and your push changes the pin file %s. The pin files (%s) are the factory's: a changed pin undoes the move this card adapts the code to. Restore %s to the start's content, and change the code, the tests or the build scripts that fail against the new version",
-			ErrPushRefused, strings.Join(changed, ", "), strings.Join(pins, ", "), changed[0])
+		return fmt.Errorf("%w: your push changes the pin file %s. The pin files (%s) hold the pinned versions, and this card's branch holds the factory's move of one, so a push keeps each as the session's start has it, or as a clean merge of main writes it. Undo your own change: `git checkout %s -- %s`. Then change the code, the tests or the build scripts that fail against the new version",
+			ErrPushRefused, strings.Join(changed, ", "), strings.Join(pins, ", "), textutil.ShortSHA(start), changed[0])
 	}
 	return nil
+}
+
+// pinEntry is file pin's entry in commit's tree, its mode and its blob, ""
+// for none.
+func pinEntry(g PushGit, own, commit, pin string) (string, error) {
+	line, err := g.Git(own, "ls-tree", "--full-tree", commit, "--", ":(literal)"+pin)
+	entry, _, _ := strings.Cut(line, "\t")
+	return entry, err
+}
+
+// mergedPin is the entry of file pin after the three-way merge of start and
+// tip over fork, clean false when the two conflict.
+func mergedPin(g PushGit, own, pin, fork, start, tip string) (entry string, clean bool, err error) {
+	var at [3]string // start's, fork's and tip's, in merge-file's order
+	for i, commit := range []string{start, fork, tip} {
+		if at[i], err = pinEntry(g, own, commit, pin); err != nil {
+			return "", false, err
+		}
+	}
+	switch {
+	case at[0] == at[1]:
+		return at[2], true, nil
+	case at[2] == at[1]:
+		return at[0], true, nil
+	}
+	files := []string{"merge-file", "-q"}
+	defer func() {
+		for _, f := range files[2:] {
+			_ = os.Remove(filepath.Join(own, f))
+		}
+	}()
+	for _, e := range at {
+		f := strings.Fields(e)
+		if len(f) != 3 || f[0] != strings.Fields(at[0] + " -")[0] {
+			return "", false, nil // one side deletes the file or changes its mode
+		}
+		name, err := g.Git(own, "unpack-file", f[2])
+		if err != nil {
+			return "", false, err
+		}
+		files = append(files, name)
+	}
+	if _, err := g.Git(own, files...); err != nil {
+		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() > 0 && exit.ExitCode() < 128 {
+			return "", false, nil // the count of its conflicts
+		}
+		return "", false, err
+	}
+	blob, err := g.Git(own, "hash-object", "--no-filters", files[2])
+	mode, _, _ := strings.Cut(at[0], " ")
+	return mode + " blob " + blob, true, err
 }
 
 // RefuseRemovingMigrations stops a push that adds, to a migration of the
