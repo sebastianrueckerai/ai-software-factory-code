@@ -77,6 +77,7 @@ type PolicyLoader struct {
 	loaded  bool           // whether a valid version was ever loaded
 	seen    string         // the commit last handled, valid or not
 	settled string         // the loaded commit Loaded and Wake last succeeded for
+	refusal error          // why seen was refused, nil for a loaded commit
 	failed  int            // failed reads in a row
 	// held is the valid head open cards refused, its tree and the lines it
 	// was refused with: judged again at each call without a second read
@@ -120,15 +121,12 @@ func (l *PolicyLoader) Boot(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read current policy: %w", err)
 	}
+	var stale error // why this binary refuses the stored version
 	if ok {
-		err := v.Validate()
-		if err == nil {
-			err = factoryd.CheckParsedTree(v.Tree, l.LadderModels)
+		if stale = v.Validate(); stale == nil {
+			stale = factoryd.CheckParsedTree(v.Tree, l.LadderModels)
 		}
-		if err != nil {
-			log.Printf("CONFIG REJECTED: stored version %d (commit %s): %v", v.ID, v.Commit, err)
-			ok = false
-		} else {
+		if stale == nil {
 			l.mu.Lock()
 			l.current, l.loaded = v, true
 			l.mu.Unlock()
@@ -138,13 +136,19 @@ func (l *PolicyLoader) Boot(ctx context.Context) error {
 	// at an earlier boot answers nil at the next one
 	err = l.Load(ctx)
 	l.mu.Lock()
-	loaded, seen := l.loaded, l.seen
+	loaded, cur, refusal := l.loaded, l.current, l.refusal
 	l.mu.Unlock()
-	if loaded {
+	switch {
+	case loaded && stale != nil:
+		log.Printf("config: this binary refuses the stored version %d (commit %s), so factoryd starts on the head, version %d (commit %s): %v", v.ID, v.Commit, cur.ID, cur.Commit, stale)
 		return nil
+	case loaded:
+		return nil
+	case refusal != nil:
+		err = fmt.Errorf("this binary refuses the head of the configuration: %w. Correct the keys these lines name on main, and factoryd reads the head again when it starts", refusal)
 	}
-	if err == nil {
-		err = fmt.Errorf("commit %s refused", seen)
+	if stale != nil {
+		err = fmt.Errorf("%w; this binary refuses the stored version %d (commit %s) too: %w", err, v.ID, v.Commit, stale)
 	}
 	return fmt.Errorf("no valid configuration version: %w", err)
 }
@@ -180,7 +184,7 @@ func (l *PolicyLoader) Load(ctx context.Context) error {
 		if err != nil {
 			if l.reject(ctx, head, err, cur, loaded) {
 				l.mu.Lock()
-				l.seen = head
+				l.seen, l.refusal = head, err
 				l.mu.Unlock()
 			}
 			return err
@@ -209,7 +213,7 @@ func (l *PolicyLoader) Load(ctx context.Context) error {
 		return fmt.Errorf("record policy: %w", err)
 	}
 	l.mu.Lock()
-	l.current, l.loaded, l.seen = v, true, head
+	l.current, l.loaded, l.seen, l.refusal = v, true, head, nil
 	l.held, l.heldTree, l.heldLines = "", policy.Tree{}, ""
 	l.mu.Unlock()
 	how := "loaded"
