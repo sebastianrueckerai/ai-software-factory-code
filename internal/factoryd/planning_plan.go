@@ -2674,9 +2674,13 @@ func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 	if names := StageNames(p); len(names) > 0 {
 		fmt.Fprintf(&b, "\nStages: %s.", strings.Join(names, ", "))
 	}
-	b.WriteString("\nThe plan's comment on this issue lists its cards and criteria.")
+	b.WriteString("\nThe plan's comment on this issue lists its cards and criteria. " + DraftCards)
 	return b.String()
 }
+
+// DraftCards says what a card of a revision is before its filing, on the
+// confirmation and the plan read.
+const DraftCards = "A card with no issue is a draft whose brief is written. The factory files the drafts as issues when the plan is confirmed."
 
 // notDoneLead leads what of the ask a replan left undone, on the plan's
 // comment and its confirmation.

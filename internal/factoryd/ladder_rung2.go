@@ -560,7 +560,8 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 	}
 	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain, cardfaces.OutcomeCase(c), true)
 	reviseWhy := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.OutcomeCase(c), true)
-	yours := fmt.Sprintf("Revision %d's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change of the spec's outcome past what was asked.\n", revision)
+	yours := fmt.Sprintf("Revision %d's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change of the spec's outcome past what was asked.\n"+
+		"`plan` with a card's `key` reads the card's brief, a draft's too.\n", revision)
 	switch {
 	case confirmWhy == "" && settle != "":
 		return yours + settle + fmt.Sprintf("Once each is kept or dropped, you may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise
