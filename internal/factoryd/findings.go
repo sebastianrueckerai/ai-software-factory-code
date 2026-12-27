@@ -3,21 +3,29 @@ package factoryd
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // StepFindingAnswer is the timeline step of one answer to a review
@@ -337,4 +345,84 @@ func (r *session) fileFindingAnswer(ctx context.Context, t kernel.Task, raw json
 	}
 	step.By, step.Session = gateresults.ByAgent, ls.worker.session
 	return nil, r.timeline.Append(ctx, t.ID, StepFindingAnswer, step.detail())
+}
+
+// lateFindings are the follow-ups of the review rounds on timeline that
+// could hold only what a fix changed, each once: faults of code that an
+// earlier round had read, which held no merge.
+func lateFindings(timeline []byte) []string {
+	var out []string
+	for line := range bytes.SplitSeq(timeline, []byte("\n")) {
+		var s struct {
+			Step      string   `json:"step"`
+			Since     string   `json:"since"`
+			FollowUps []string `json:"follow_ups"`
+		}
+		if json.Unmarshal(line, &s) != nil || s.Step != "model_review" || s.Since == "" {
+			continue
+		}
+		for _, f := range s.FollowUps {
+			if f = textutil.OneLine(sanitize.Inbound(f)); f != "" && !slices.Contains(out, f) {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// lateFindingsID is the id of the card that lists merged card id's late
+// findings.
+func lateFindingsID(id string) string {
+	sum := sha256.Sum256([]byte("late findings " + id))
+	return "t-" + hex.EncodeToString(sum[:6])
+}
+
+// fileLateFindings files one direct card in merged card t's project that
+// lists its late findings (lateFindings), none for none; a retry files
+// none twice.
+func (r *flow) fileLateFindings(ctx context.Context, t kernel.Task) error {
+	tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
+	if errors.Is(err, kernel.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("the timeline of %s: %w", t.ID, err)
+	}
+	found := lateFindings(tl)
+	if len(found) == 0 {
+		return nil
+	}
+	id := lateFindingsID(t.ID)
+	if _, ok, err := r.store.Task(ctx, id); err != nil || ok {
+		return err
+	}
+	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
+	if err != nil {
+		return err
+	}
+	if _, tracked := plans.TrackClass(p, policy.TrackDirect); !ok || !tracked {
+		log.Printf("the late findings of %s get no card: the project of %s has no direct track", t.ID, t.Repository)
+		return nil
+	}
+	b := lateFindingsBrief(t, found)
+	_, _, err = FileAgentTask(brief.WithoutTry(ctx), r.store, r.forgejo, r.cfg.Workflows, r.timeline, p, b, []string{"bug"}, kernel.Task{
+		ID: id, RiskClass: "standard", Source: kernel.SourceRework, Objective: alerts.IssueObjective(b.Title, b.Body),
+		BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, policy.TrackDirect, 0)})
+	return err
+}
+
+// lateFindingsBrief is the brief of the card that lists found, merged card
+// t's late findings.
+func lateFindingsBrief(t kernel.Task, found []string) brief.Text {
+	return brief.Text{
+		Title:   fmt.Sprintf("Fix the faults that a later review of #%d found", t.PRNumber),
+		Why:     "A later review found these faults in code that is on main now.",
+		Summary: fmt.Sprintf("It checks %s against main and fixes each one that stands. Each fix comes with a test.", textutil.Plural(len(found), "review finding", "review findings")),
+		Body: fmt.Sprintf("Pull request #%d is merged. It got more than one model review. A later review found the faults below in code that an earlier one had read, so they did not hold the merge.\n\n"+
+			"Your goal: main holds none of these faults.\n\n"+
+			"1. Check each finding against the code on main. A finding can be wrong, or a later commit has fixed it.\n"+
+			"2. Fix each one that stands, with a test that fails without the fix.\n"+
+			"3. In your last message, say of each finding whether you fixed it or why it does not stand.\n\n"+
+			"## Findings\n\n- %s\n", t.PRNumber, strings.Join(found, "\n- ")),
+	}
 }

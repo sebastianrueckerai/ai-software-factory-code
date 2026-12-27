@@ -3477,6 +3477,11 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	if _, err := r.leaveQueue(ctx, taskID, "the task ended "+state); err != nil {
 		return err
 	}
+	if merged && !afterMerge {
+		if err := r.fileLateFindings(ctx, t); err != nil {
+			return fmt.Errorf("file the late findings of %s: %w", taskID, err)
+		}
+	}
 	v := alertVerdict(final, reason)
 	if v == alerts.VerdictNoise && t.Source == kernel.SourceAlert && repoErr == nil {
 		labels, err := r.forgejo.IssueLabels(ctx, repo.Owner, repo.Name, t.IssueNumber)
