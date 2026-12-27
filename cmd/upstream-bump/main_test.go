@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -65,8 +66,12 @@ func opencodeWeb() *bump.Web {
 	return &bump.Web{Client: &http.Client{Transport: web{
 		"https://api.github.com/repos/anomalyco/opencode/releases?per_page=100":                     `[{"tag_name":"v1.19.6"},{"tag_name":"v1.19.5"}]`,
 		"https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-linux-x64.tar.gz": "opencode v1.19.6\n",
+		"https://registry.npmjs.org/@opencode-ai/plugin":                                            `{"time":{"1.19.5":"2026-11-01T10:00:00Z","1.19.6":"` + pluginAt + `"}}`,
 	}}}
 }
+
+// pluginAt is when the plugin's new version came to the npm registry.
+const pluginAt = "2026-11-02T10:00:00.500Z"
 
 // moving is an npm that moves the plugin's lockfile, and records each call.
 func moving(dir string, calls *[]string) func(ctx context.Context, at, name string, args ...string) error {
@@ -98,8 +103,8 @@ func TestApplyWritesEveryMoveAndPrintsTheText(t *testing.T) {
 	if code := run(context.Background(), dir, []string{"apply"}, false, nil, bump.Known{}, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	if want := []string{"/opencode-plugin: npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}; !reflect.DeepEqual(calls, want) {
-		t.Errorf("calls %q, want %q", calls, want)
+	if len(calls) != 1 || !strings.HasPrefix(calls[0], "/opencode-plugin: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --before=") {
+		t.Errorf("calls %q, want npm alone", calls)
 	}
 	if read(t, dir, "opencode-plugin/package-lock.json") != "locked 1.19.6\n" || !strings.Contains(read(t, dir, "Dockerfile.sandbox"), "ARG OPENCODE_VERSION=v1.19.6\n") ||
 		!strings.Contains(read(t, dir, "upstream-files.txt"), "opencode v1.19.6 ") {
@@ -107,6 +112,43 @@ func TestApplyWritesEveryMoveAndPrintsTheText(t *testing.T) {
 	}
 	if line := "- opencode v1.19.5 → v1.19.6\n"; !strings.Contains(stdout.String(), line) {
 		t.Errorf("the text lacks %q:\n%s", line, stdout.String())
+	}
+}
+
+// npm picks no version by itself that is younger than 3 days, or than an hour
+// after the plugin's new version where that is younger: npm refuses a version
+// published after --before. A registry that names no time moves nothing.
+func TestNpmPicksNoYoungVersion(t *testing.T) {
+	const day = 24 * time.Hour
+	for name, tc := range map[string]struct{ ago, before time.Duration }{
+		"the plugin is a month old": {30 * day, 3 * day},
+		"the plugin is a day old":   {day, day - time.Hour},
+		"the registry has no time":  {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, now := repo(t), time.Now()
+			w := opencodeWeb()
+			at := now.Add(-tc.ago).UTC().Format(time.RFC3339)
+			times := `{"time":{"1.19.6":"` + at + `"}}`
+			if tc.ago == 0 {
+				times = `{"time":{}}`
+			}
+			w.Client.Transport.(web)["https://registry.npmjs.org/@opencode-ai/plugin"] = times
+			var calls []string
+			var stdout, stderr bytes.Buffer
+			code := run(context.Background(), dir, []string{"apply"}, false, nil, bump.Known{}, w, moving(dir, &calls), &stdout, &stderr)
+			if tc.ago == 0 {
+				if code != 1 || len(calls) != 0 || !strings.Contains(stderr.String(), "no time of version 1.19.6") {
+					t.Fatalf("exit %d, calls %q: %s", code, calls, stderr.String())
+				}
+				return
+			}
+			_, stamp, _ := strings.Cut(calls[0], "--before=")
+			got, err := time.Parse(time.RFC3339, stamp)
+			if d := now.Sub(got) - tc.before; code != 0 || err != nil || d < -time.Minute || d > time.Minute {
+				t.Fatalf("exit %d, --before=%s, %v; want %s ago", code, stamp, err, tc.before)
+			}
+		})
 	}
 }
 
@@ -138,6 +180,7 @@ func TestListAndApplyTakeTheVersionsTheFinderSaw(t *testing.T) {
 	world := &bump.Web{Client: &http.Client{Transport: web{
 		"https://api.github.com/repos/anomalyco/opencode/releases?per_page=100": `[{"tag_name":"v1.19.7"},{"tag_name":"v1.19.6"},{"tag_name":"v1.19.5"}]`,
 		fmt.Sprintf(url, "v1.19.6"): "six", fmt.Sprintf(url, "v1.19.7"): "seven",
+		"https://registry.npmjs.org/@opencode-ai/plugin": `{"time":{"1.19.6":"` + pluginAt + `","1.19.7":"` + pluginAt + `"}}`,
 	}}}
 	main, old := pin("v1.19.5", strings.Fields(opencodeLine)[4]), pin("v1.19.6", sum("six"))
 	const unit = "opencode v1.19.5"

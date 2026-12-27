@@ -7,8 +7,9 @@ package main
 // over the npm registry; go.mod's direct requirements by families, over the
 // Go module proxy, and go.sum by `go mod tidy` after each family's move: a
 // family whose tidy fails stays), then the plugin's lockfile by `npm
-// install --package-lock-only --ignore-scripts`: no code of a dependency
-// runs. list writes the move of every unit and prints each unit that moved
+// install --package-lock-only --ignore-scripts --before=<3 days ago>`: no code
+// of a dependency runs, and no version that npm picks by itself is younger than 3
+// days, or than the newest version that the move names (Web.NPMBefore). list writes the move of every unit and prints each unit that moved
 // as one JSON line with its name, from and to, then each unit it could not
 // move or look up with failed, the error, and no to when the lookup gave
 // none, then each held line the update round
@@ -132,6 +133,11 @@ func tidy(dir string, cmd func(ctx context.Context, dir, name string, args ...st
 	}
 }
 
+const pluginPackage = "opencode-plugin/package.json"
+
+// youngest is the least age of a version that npm picks by itself.
+const youngest = 3 * 24 * time.Hour
+
 func run(ctx context.Context, dir string, args []string, held bool, refused map[string]string, known bump.Known, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "list" && args[0] != "apply" || args[0] == "list" && (len(args) > 1 || held) || held && len(args) == 1 ||
 		slices.ContainsFunc(args[1:], func(a string) bool { return strings.HasPrefix(a, "-") }) {
@@ -165,8 +171,12 @@ func run(ctx context.Context, dir string, args []string, held bool, refused map[
 			return 1
 		}
 	}
-	if _, ok := changed["opencode-plugin/package.json"]; ok {
-		if err := cmd(ctx, filepath.Join(dir, "opencode-plugin"), "npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
+	if pkg, ok := changed[pluginPackage]; ok {
+		before, err := w.NPMBefore(ctx, files[pluginPackage], pkg, time.Now().Add(-youngest))
+		if err == nil {
+			err = cmd(ctx, filepath.Join(dir, filepath.Dir(pluginPackage)), "npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund", "--before="+before.UTC().Format(time.RFC3339))
+		}
+		if err != nil {
 			if args[0] == "apply" {
 				// package.json without its lock file is no move: the unit is
 				// tried again
