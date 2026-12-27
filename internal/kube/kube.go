@@ -1601,6 +1601,16 @@ func (k *InClusterKube) getJSON(ctx context.Context, path string, out any) error
 	return err
 }
 
+// awayError is a call that the API server did not answer.
+type awayError struct{ error }
+
+func (e awayError) Unwrap() error { return e.error }
+
+// Away says that err is no answer of the API server to the request: no
+// connection, a late or cut answer, or a status that passes, as while it
+// restarts.
+func Away(err error) bool { return errors.As(err, new(awayError)) }
+
 // Call performs one request — every method of this client speaks through
 // it — and returns the raw body, a non-nil into decoded from it, the body
 // read bounded at 4 MiB. A 429 that carries a Retry-After of plain decimal
@@ -1619,7 +1629,7 @@ func (k *InClusterKube) Call(ctx context.Context, method, path string, body any,
 		raw, err = io.ReadAll(io.LimitReader(res.Body, 4<<20))
 		_ = res.Body.Close()
 		if err != nil {
-			return nil, fmt.Errorf("kube %s %s: %w", method, path, err)
+			return nil, awayError{fmt.Errorf("kube %s %s: %w", method, path, err)}
 		}
 		secs, err := strconv.ParseUint(res.Header.Get("Retry-After"), 10, 64)
 		if res.StatusCode != http.StatusTooManyRequests || err != nil || retries == 3 {
@@ -1639,7 +1649,11 @@ func (k *InClusterKube) Call(ctx context.Context, method, path string, body any,
 		return nil, fmt.Errorf("%w: %s %s: %s", ErrForbidden, method, path, raw)
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, fmt.Errorf("kube %s %s: status %d: %s", method, path, res.StatusCode, raw)
+		err := fmt.Errorf("kube %s %s: status %d: %s", method, path, res.StatusCode, raw)
+		if res.StatusCode >= 500 || res.StatusCode == http.StatusTooManyRequests {
+			err = awayError{err}
+		}
+		return nil, err
 	}
 	if into != nil {
 		if err := json.Unmarshal(raw, into); err != nil {
@@ -1683,7 +1697,7 @@ func (k *InClusterKube) request(ctx context.Context, method, path string, body a
 	}
 	res, err := client.Do(req) // #nosec G704 -- the API server the kubelet injects; paths are built from validated names
 	if err != nil {
-		return nil, fmt.Errorf("kube %s %s: %w", method, path, err)
+		return nil, awayError{fmt.Errorf("kube %s %s: %w", method, path, err)}
 	}
 	return res, nil
 }

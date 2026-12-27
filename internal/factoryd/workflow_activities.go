@@ -124,13 +124,18 @@ func (i *terminalForgejoInbound) ExecuteActivity(ctx context.Context, in *interc
 }
 
 // gapEnded says that err ended an attempt by no fault of its own: Forgejo, the
-// gateway, the database or the cluster's API was away, factoryd stops, or the
-// gate supervisor asked for the retry.
+// gateway, the database or the cluster's API was away, the pod it ran met a
+// passing fault, factoryd stops, or the gate supervisor asked for the retry.
 func gapEnded(err error) bool {
 	var app *temporal.ApplicationError
-	return forge.Away(err) || modelAway(err) || gateway.StoreAway(err) || errors.Is(err, errStopping) ||
+	return forge.Away(err) || modelAway(err) || gateway.StoreAway(err) || kube.Away(err) ||
+		errors.As(err, new(passingError)) || errors.Is(err, errStopping) ||
 		errors.As(err, &app) && app.Type() == gateRetryError
 }
+
+// passingError is a pod's end by no fault of its work: the platform took it
+// down, or a service its start needs did not answer.
+type passingError struct{ error }
 
 // lastTry is err with no attempt after it, its type kept for the workflow.
 func lastTry(err error) error {

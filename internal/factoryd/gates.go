@@ -783,7 +783,7 @@ func (r *gates) reproPod(ctx context.Context, t kernel.Task, spec map[string]any
 		return rep, err
 	}
 	if cause := endCause(err); cause != "" {
-		return rep, errors.New("the platform ended the reproduction pod (" + cause + ") before it reported")
+		return rep, passingError{errors.New("the platform ended the reproduction pod (" + cause + ") before it reported")}
 	}
 	return rep, errors.New("the reproduction pod exited without a report")
 }
