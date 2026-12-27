@@ -152,8 +152,8 @@ func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 		Newer:    []string{"docker.io/library/golang 1.27.4", "golang go1.27.4", "opencode v2.4.1", "node v26.13.1", "libpq5 19.0-2.pgdg12+1"},
 		Groups: []Move{
 			{"go", "1.26.10", "1.26.11", nil},
-			{"docker.io/library/node:22-bookworm-slim", "22-bookworm-slim", "22-bookworm-slim", nil},
-			{"docker.io/library/debian:bookworm-slim", "bookworm-slim", "bookworm-slim", nil},
+			{"docker.io/library/node:22-bookworm-slim", "22-bookworm-slim", "22-bookworm-slim@d20a7b8b4184", nil},
+			{"docker.io/library/debian:bookworm-slim", "bookworm-slim", "bookworm-slim@311f7a192fd9", nil},
 			{"buildkit", "v0.34.2", "v0.35.1", nil},
 			{"https://github.com/SigNoz/charts/releases/download/signoz-0.149.0/signoz-0.149.0.tgz", "signoz-0.149.0", "signoz-0.151.0", nil},
 			{"cilium", "v1.20.4", "v1.20.5", nil},

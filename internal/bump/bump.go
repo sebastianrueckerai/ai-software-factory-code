@@ -80,7 +80,9 @@ type Kept struct {
 // Move is one group's move: the group's key (group.key, PostgreSQL or a
 // family of go.mod's libraries), and the version its first line stood at
 // and moved to; a family's is its shortest moved path's. A group that kept
-// its tag and took a new digest moved from a version to the same version.
+// its version and took a new digest moved to the version, "@" and the first
+// 12 hex digits of the first line's new digest, so each digest is a version
+// of its own.
 // Modules are a family's module paths.
 type Move struct {
 	Group   string   `json:"group"`
@@ -301,6 +303,15 @@ func (m member) version() string {
 	return tag
 }
 
+// digest is the digest an image's line pins, "" for any other line.
+func (m member) digest() string {
+	if m.img == nil {
+		return ""
+	}
+	_, _, digest, _ := splitImage(m.img.Ref)
+	return digest
+}
+
 // label is m's name without its version: an image's name, a file's URL
 // in the images' list, a file line's package.
 func (m member) label() string {
@@ -437,7 +448,8 @@ func (p *pass) group(g *group) {
 		return
 	}
 	c := &change{files: maps.Clone(p.files)}
-	var to string
+	from := g.members[0].version()
+	var to, digest string
 	for i, m := range g.members {
 		now, err := p.move(c, m, lines[i], key)
 		if err != nil {
@@ -447,12 +459,18 @@ func (p *pass) group(g *group) {
 		if i == 0 {
 			to = now.version()
 		}
+		if d := now.digest(); digest == "" && d != m.digest() {
+			digest = d
+		}
+	}
+	if to == from && digest != "" {
+		to += "@" + strings.TrimPrefix(digest, "sha256:")[:12]
 	}
 	p.files = c.files
 	p.report.Moved = append(p.report.Moved, c.moved...)
 	p.downloads = append(p.downloads, c.downloads...)
 	if len(c.moved) > 0 {
-		p.report.Groups = append(p.report.Groups, Move{Group: g.key(), From: g.members[0].version(), To: to})
+		p.report.Groups = append(p.report.Groups, Move{Group: g.key(), From: from, To: to})
 	}
 }
 
