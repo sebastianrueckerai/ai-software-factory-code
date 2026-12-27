@@ -137,8 +137,11 @@ func rolloutHolds(r kube.Rollout, at time.Time, ns string) bool {
 	return !r.Applied.IsZero() && (r.Scope == "" || r.Scope == ns) && !at.Before(r.Applied) && at.Before(end)
 }
 
-// JobReader lists the Jobs of a namespace and reads a CronJob's uid.
+// JobReader lists the Jobs of a namespace, and reads a CronJob's uid and the
+// state that the machinery of a part's move keeps (jobStopped).
 type JobReader interface {
+	// ConfigMapData is ErrNotFound for a ConfigMap that is gone.
+	ConfigMapData(ctx context.Context, namespace, name string) (map[string]string, error)
 	Jobs(ctx context.Context, namespace string) ([]kube.JobState, error)
 	// CronJobUID is ErrNotFound for a CronJob that is gone.
 	CronJobUID(ctx context.Context, namespace, name string) (string, error)
@@ -355,9 +358,6 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		// unless a sweep found the resolve after the task ended or the
 		// alert is an event
 		at := alerts.Stamp(a.EndsAt)
-		if seen && !filed && heldEvent(row) {
-			return in.judgeHeldEvent(ctx, row, p, ns, at, now)
-		}
 		if !seen || row.Detail["resolved_at"] == at {
 			return nil
 		}
@@ -422,11 +422,9 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		case row.Detail["job_hold"] != nil:
 			// held for the CronJob's next run: filed once it does not complete
 			return in.judgeHeldJob(ctx, row, p, ns, now, true)
-		case heldEvent(row):
-			return in.judgeHeldEvent(ctx, row, p, ns, "", now)
 		case row.Held():
 			// filed once no window holds now
-			if _, open, err := in.windowAt(ctx, now, name, ns, false); err != nil || open {
+			if _, open, err := in.windowAt(ctx, now, name, ns); err != nil || open {
 				return err
 			}
 			return in.fileHeld(ctx, a, p, ns, row)
@@ -564,10 +562,6 @@ func (in *AlertIntake) SweepSigNoz(ctx context.Context, now time.Time) error {
 		f, listed := active[row.Fingerprint]
 		var a SigNozAlert
 		switch _, firing := factoryd.FiringSince(row); {
-		case !firing && heldEvent(row):
-			ns, _ := row.Detail["namespace"].(string)
-			a = SigNozAlert{Status: "resolved", EndsAt: now, Fingerprint: row.Fingerprint,
-				Labels: map[string]string{"alertname": row.Source, "namespace": ns}, swept: true}
 		case !firing || fromFlux(row.Fingerprint) || fromSpawner(row.Fingerprint):
 			continue
 		case !listed:
@@ -792,7 +786,32 @@ func (in *AlertIntake) CloseGoneEvents(ctx context.Context) error {
 		return err
 	}
 	jobsOf := readOnce("Jobs", func(ns string) ([]kube.JobState, error) { return in.Jobs.Jobs(ctx, ns) })
-	gone := in.goneFacts(ctx)
+	claimsOf := readOnce("volume claims", func(ns string) ([]kube.VolumeClaim, error) { return in.Claims.VolumeClaims(ctx, ns) })
+	rollouts := readOnce("Flux rollouts", func(string) ([]kube.Rollout, error) { return in.fluxRollouts(ctx) })
+	claimGone := func(name, ns string) (string, error) {
+		claims, err := claimsOf(ns)
+		switch i := slices.IndexFunc(claims, func(c kube.VolumeClaim) bool { return c.Name == name }); {
+		case err != nil:
+			return "", err
+		case i < 0:
+			return fmt.Sprintf("The volume claim %s in %s is gone.", name, ns), nil
+		case claims[i].Phase == "Bound":
+			return fmt.Sprintf("The volume claim %s in %s is bound.", name, ns), nil
+		}
+		return "", nil
+	}
+	releaseGone := func(name, ns string) (string, error) {
+		rs, err := rollouts("")
+		switch i := slices.IndexFunc(rs, func(r kube.Rollout) bool { return r.Kind == "HelmRelease" && r.Namespace == ns && r.Name == name }); {
+		case err != nil:
+			return "", err
+		case i < 0:
+			return fmt.Sprintf("The HelmRelease %s in %s is gone.", name, ns), nil
+		case rs[i].Ready:
+			return fmt.Sprintf("Flux reads the HelmRelease %s in %s Ready since %s.", name, ns, alerts.Stamp(rs[i].Settled)), nil
+		}
+		return "", nil
+	}
 	var errs []error
 	for _, row := range rows {
 		if row.Verdict != "" || row.Detail["event"] != true || row.Detail["touched"] == true {
@@ -802,53 +821,16 @@ func (in *AlertIntake) CloseGoneEvents(ctx context.Context) error {
 		switch {
 		case row.Source == jobFailedAlert && in.Jobs != nil:
 			err = in.closeCompletedJob(ctx, row, jobsOf)
-		case gone[row.Source] != nil:
-			err = in.closeWhenGone(ctx, row, gone[row.Source])
+		case row.Source == claimAlert && in.Claims != nil:
+			err = in.closeWhenGone(ctx, row, claimGone)
+		case row.Source == helmReleaseAlert && in.Flux != nil:
+			err = in.closeWhenGone(ctx, row, releaseGone)
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("alert %s: %w", strconv.Quote(row.Fingerprint), err))
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// goneFacts tells, by event rule, in a sentence that the reason of an event on
-// the object name in namespace ns is gone, "" while it stands: a claim that is
-// bound, a HelmRelease that Flux reads Ready, either one gone. Each reads the
-// cluster once.
-func (in *AlertIntake) goneFacts(ctx context.Context) map[string]func(name, ns string) (string, error) {
-	facts := map[string]func(name, ns string) (string, error){}
-	if in.Claims != nil {
-		claimsOf := readOnce("volume claims", func(ns string) ([]kube.VolumeClaim, error) { return in.Claims.VolumeClaims(ctx, ns) })
-		facts[claimAlert] = func(name, ns string) (string, error) {
-			claims, err := claimsOf(ns)
-			switch i := slices.IndexFunc(claims, func(c kube.VolumeClaim) bool { return c.Name == name }); {
-			case err != nil:
-				return "", err
-			case i < 0:
-				return fmt.Sprintf("The volume claim %s in %s is gone.", name, ns), nil
-			case claims[i].Phase == "Bound":
-				return fmt.Sprintf("The volume claim %s in %s is bound.", name, ns), nil
-			}
-			return "", nil
-		}
-	}
-	if in.Flux != nil {
-		rollouts := readOnce("Flux rollouts", func(string) ([]kube.Rollout, error) { return in.fluxRollouts(ctx) })
-		facts[helmReleaseAlert] = func(name, ns string) (string, error) {
-			rs, err := rollouts("")
-			switch i := slices.IndexFunc(rs, func(r kube.Rollout) bool { return r.Kind == "HelmRelease" && r.Namespace == ns && r.Name == name }); {
-			case err != nil:
-				return "", err
-			case i < 0:
-				return fmt.Sprintf("The HelmRelease %s in %s is gone.", name, ns), nil
-			case rs[i].Ready:
-				return fmt.Sprintf("Flux reads the HelmRelease %s in %s Ready since %s.", name, ns, alerts.Stamp(rs[i].Settled)), nil
-			}
-			return "", nil
-		}
-	}
-	return facts
 }
 
 // readOnce is read of each namespace, read once and kept for the pass;
@@ -889,6 +871,8 @@ func (in *AlertIntake) closeWhenGone(ctx context.Context, row alerts.Alert, gone
 	return err
 }
 
+// closeCompletedJob closes the human card of row, a failed Job, once its CronJob
+// completed a later run.
 func (in *AlertIntake) closeCompletedJob(ctx context.Context, row alerts.Alert, jobsOf func(string) ([]kube.JobState, error)) error {
 	t, ok, err := in.Store.Task(ctx, row.TaskID)
 	if err != nil || !ok || t.Kind != "human" || !slices.Contains(cases.HumanCardWaits, t.Status) {
@@ -909,8 +893,8 @@ func (in *AlertIntake) closeCompletedJob(ctx context.Context, row alerts.Alert, 
 		return err
 	}
 	next := laterCompleted(jobs, owner, failedAt)
-	if next.Name == "" {
-		return nil
+	if stopped, err := in.jobStopped(ctx, ns); err != nil || stopped || next.Name == "" {
+		return err
 	}
 	note := fmt.Sprintf("The CronJob %s ran again after the failed Job %s: Job %s completed at %s. The card closes.",
 		owner.Name, name, next.Name, alerts.Stamp(next.Completed))
@@ -975,13 +959,16 @@ const (
 const jobHoldCap = 12 * time.Minute
 
 // judgeJobFailure asks whether the failed Job of firing a stands: a Job no
-// CronJob owns does at once; one whose CronJob completed a later run is
+// CronJob owns and a stop that its state keeps (jobStopped) do at once; one whose CronJob completed a later run is
 // gone; otherwise it waits for the CronJob's next run until the CronJob's
 // period and a fifth of it after the firing's start, and stands once that
 // time passed with no completed run, so a later run that failed too opens
 // the card. With wait false the time is taken as passed. until is the end
 // of the wait.
 func (in *AlertIntake) judgeJobFailure(ctx context.Context, a SigNozAlert, ns string, now time.Time, wait bool) (jobVerdict, time.Time, error) {
+	if stopped, err := in.jobStopped(ctx, ns); err != nil || stopped {
+		return jobStands, time.Time{}, err
+	}
 	jobsOf := readOnce("Jobs", func(ns string) ([]kube.JobState, error) { return in.Jobs.Jobs(ctx, ns) })
 	owner, failedAt, err := in.failedRun(ctx, ns, a.Labels["k8s.object.name"], a.StartsAt, jobsOf)
 	if err != nil || owner.UID == "" || failedAt.IsZero() {
@@ -1021,7 +1008,9 @@ var cronSchedule = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Mont
 // a later completed run drops it with no card, a wait that is over (or, with
 // wait false, a firing that ended) files its card, else it keeps waiting.
 func (in *AlertIntake) judgeHeldJob(ctx context.Context, row alerts.Alert, p kernel.Project, ns string, now time.Time, wait bool) error {
-	a := rowFiring(row)
+	startsAt, _ := time.Parse(time.RFC3339, fmt.Sprint(row.Detail["starts_at"]))
+	summary, _ := row.Detail["summary"].(string)
+	a := SigNozAlert{Status: "firing", Labels: rowLabels(row), Annotations: map[string]string{"summary": summary}, StartsAt: startsAt, Fingerprint: row.Fingerprint}
 	verdict, _, err := in.judgeJobFailure(ctx, a, ns, now, wait)
 	switch {
 	case err != nil:
@@ -1031,51 +1020,7 @@ func (in *AlertIntake) judgeHeldJob(ctx context.Context, row alerts.Alert, p ker
 	case verdict == jobGone:
 		return in.Store.ResolveAlert(ctx, row.ID, alerts.AlertSigNoz, alerts.VerdictNoise, "factoryd", map[string]any{})
 	}
-	return in.fileHeld(ctx, a, p, ns, row)
-}
-
-// rowFiring is the firing that row keeps.
-func rowFiring(row alerts.Alert) SigNozAlert {
-	startsAt, _ := time.Parse(time.RFC3339, fmt.Sprint(row.Detail["starts_at"]))
-	summary, _ := row.Detail["summary"].(string)
-	return SigNozAlert{Status: "firing", Labels: rowLabels(row), Annotations: map[string]string{"summary": summary}, StartsAt: startsAt, Fingerprint: row.Fingerprint}
-}
-
-// heldEvent reports whether row is an event that a part's move holds.
-func heldEvent(row alerts.Alert) bool {
-	return row.Held() && row.Detail["event"] == true && row.Detail["part_move"] != nil
-}
-
-// judgeHeldEvent judges the event of row once no move's window holds now. An
-// event's firing ends by itself while its reason may stand, so the fact that
-// closes its card decides: a reason that is gone is noise, one that stands files
-// the card. An event with no such fact is noise once it resolved, at resolved;
-// "" while it fires.
-func (in *AlertIntake) judgeHeldEvent(ctx context.Context, row alerts.Alert, p kernel.Project, ns, resolved string, now time.Time) error {
-	if resolved != "" && row.Detail["resolved_at"] == nil {
-		if err := in.Store.MergeAlertDetail(ctx, row.ID, map[string]any{"resolved_at": resolved}); err != nil {
-			return err
-		}
-	}
-	if _, open, err := in.windowAt(ctx, now, row.Source, ns, true); err != nil || open {
-		return err
-	}
-	noise := resolved != ""
-	switch gone := in.goneFacts(ctx)[row.Source]; {
-	case p.Name == "": // gone since it fired
-	case row.Source == jobFailedAlert && in.Jobs != nil:
-		return in.judgeHeldJob(ctx, row, p, ns, now, false)
-	case gone != nil:
-		why, err := gone(rowLabel(row, "k8s.object.name"), ns)
-		if err != nil {
-			return err
-		}
-		noise = why != ""
-	}
-	if noise {
-		return in.Store.ResolveAlert(ctx, row.ID, alerts.AlertSigNoz, alerts.VerdictNoise, "factoryd", map[string]any{})
-	}
-	return in.fileHeld(ctx, rowFiring(row), p, ns, row)
+	return in.fileTask(ctx, a, p, ns, row)
 }
 
 // cronJobOf is the CronJob a Job's name says made it: the CronJob
@@ -1231,24 +1176,27 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []chain.RunnerHold,
 // task id it would file under but no task, and the firing waits. Take,
 // reached by every redelivery and by the sweep while SigNoz lists it,
 // files it once no window holds; a resolve before that judges it the noise of
-// the rollout or the move. An event (eventLabel) files at once during a rollout,
-// since a Job that failed then still failed, and waits for the end of a part's
-// move, whose own card tells what failed (judgeHeldEvent).
+// the rollout or the move. An event (eventLabel) files at once: a Job that
+// failed in a window still failed. A failed Job of a move's own machinery is the
+// business of the move's card.
 func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at, name string) error {
-	w, hold, err := in.windowAt(ctx, a.StartsAt, name, ns, a.Labels[eventLabel] == "true")
-	if err != nil {
-		return err
-	}
-	if hold {
-		row := alertRow(a, p, ns, at, false)
-		maps.Copy(row.Detail, w)
-		if _, err := in.Store.InsertAlert(ctx, row); err != nil {
+	event := a.Labels[eventLabel] == "true"
+	if event && name == jobFailedAlert && moveJob(ns, a.Labels["k8s.object.name"]) {
+		issue, err := in.Store.MovingPart(ctx, a.StartsAt)
+		if err != nil {
 			return err
 		}
-		log.Printf("signoz webhook: alert %s in %s fired in the window of %s: held", strconv.Quote(name), ns, w["roll_window"]) // #nosec G706 -- quoted, ns is a checked DNS label
-		return nil
+		if issue != 0 {
+			row := alertRow(a, p, ns, at, false)
+			row.Detail["part_move"] = issue
+			id, err := in.Store.InsertAlert(ctx, row)
+			if err != nil {
+				return err
+			}
+			return in.Store.ResolveAlert(ctx, id, alerts.AlertSigNoz, alerts.VerdictNoise, "factoryd", map[string]any{})
+		}
 	}
-	if a.Labels[eventLabel] == "true" {
+	if event {
 		if name != jobFailedAlert || in.Jobs == nil {
 			return in.file(ctx, a, p, ns, at, false)
 		}
@@ -1273,23 +1221,53 @@ func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p kern
 		log.Printf("signoz webhook: alert %s in %s: the CronJob's next run decides it, held until %s", strconv.Quote(name), ns, alerts.Stamp(until)) // #nosec G706 -- quoted, ns is a checked DNS label
 		return nil
 	}
-	return in.file(ctx, a, p, ns, at, false)
+	w, hold, err := in.windowAt(ctx, a.StartsAt, name, ns)
+	if err != nil {
+		return err
+	}
+	if !hold {
+		return in.file(ctx, a, p, ns, at, false)
+	}
+	row := alertRow(a, p, ns, at, false)
+	maps.Copy(row.Detail, w)
+	if _, err := in.Store.InsertAlert(ctx, row); err != nil {
+		return err
+	}
+	log.Printf("signoz webhook: alert %s in %s fired in the window of %s: held", strconv.Quote(name), ns, w["roll_window"]) // #nosec G706 -- quoted, ns is a checked DNS label
+	return nil
+}
+
+// moveJob reports whether the Job name of namespace ns is of the machinery that
+// moves the parts: a run of its CronJobs, or a Job that part-guard starts where a
+// part's data lies.
+func moveJob(ns, name string) bool {
+	return ns == factoryd.GuardNamespace || ns == factoryd.NodeUpdateNamespace || strings.HasPrefix(name, factoryd.GuardNamespace+"-")
+}
+
+// jobStopped reports whether the Jobs of namespace ns keep a stop of the
+// machinery that moves the parts, whose runs after it succeed and do nothing.
+func (in *AlertIntake) jobStopped(ctx context.Context, ns string) (bool, error) {
+	if ns != factoryd.GuardNamespace && ns != factoryd.NodeUpdateNamespace {
+		return false, nil
+	}
+	state, err := in.Jobs.ConfigMapData(ctx, ns, factoryd.JobStateMap)
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
+		return false, fmt.Errorf("the state of the jobs of %s: %w", ns, err)
+	}
+	return state["stopped"] != "", nil
 }
 
 // windowAt is what the row of an alert keeps of the window that holds at for
 // the rule name in namespace ns; false when none does. The move of a part holds
-// every alert, an event too: the cluster that it changes is every namespace's,
-// and it outlasts the rollouts that Flux reads. A rollout holds no event.
-func (in *AlertIntake) windowAt(ctx context.Context, at time.Time, name, ns string, event bool) (map[string]any, bool, error) {
+// every alert: the cluster that it changes is every namespace's, and it outlasts
+// the rollouts that Flux reads.
+func (in *AlertIntake) windowAt(ctx context.Context, at time.Time, name, ns string) (map[string]any, bool, error) {
 	issue, err := in.Store.MovingPart(ctx, at)
 	if err != nil {
 		return nil, false, fmt.Errorf("the move of a part: %w", err)
 	}
 	if issue != 0 {
 		return map[string]any{"roll_window": fmt.Sprintf("the move of card #%d", issue), "part_move": issue}, true, nil
-	}
-	if event {
-		return nil, false, nil
 	}
 	r, hold, err := in.rolloutAt(ctx, at, name, ns)
 	if err != nil || !hold {

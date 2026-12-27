@@ -5,16 +5,18 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // partMove is card #40 of a part's move on 2026-12-27, each time a clock time of
-// that day, "" for none: its pause, its merge, its end, and the question to a
+// that day, "" for none: its pause with an end before the card's, its merge, its end, and the question to a
 // human after a return that failed, with its answer.
-type partMove struct{ paused, merged, ended, asked, answered string }
+type partMove struct{ paused, lifted, merged, ended, asked, answered string }
 
 func moveAt(clock string) string { return "2026-12-27T" + clock + "Z" }
 
@@ -33,6 +35,9 @@ func (m partMove) seed(r *alertRig, source string) {
 		if _, err := r.pg.StartPause(r.t.Context(), id, "forgejo", alertsAt(moveAt(m.paused))); err != nil {
 			r.t.Fatal(err)
 		}
+	}
+	if m.lifted != "" {
+		exec(`UPDATE factory_pause SET ended = $1`, moveAt(m.lifted))
 	}
 	if m.merged != "" {
 		if _, err := r.pg.Record(r.t.Context(), kernel.Event{Repository: alertsInfraRepo, TaskID: id, Kind: kernel.EventPartStep, Actor: "factory", Via: kernel.ViaFactoryd,
@@ -76,7 +81,9 @@ func TestAnAlertInTheWindowOfAMoveIsHeld(t *testing.T) {
 		"a human is asked": {move: partMove{merged: "12:00:00", asked: "12:30:00", answered: "14:00:00"},
 			held: []string{"12:39:59", "14:00:00"}, files: []string{"12:40:00", "13:59:59"}},
 		"a human is asked under the pause": {move: partMove{paused: "12:00:00", merged: "12:10:00", asked: "12:30:00"}, held: []string{"15:00:00"}},
-		"a roll of the factory":            {move: partMove{merged: "12:00:00"}, source: kernel.SourceRoll, files: []string{"12:05:00"}},
+		"a pause that ended before the question": {move: partMove{paused: "12:00:00", lifted: "12:30:00", merged: "12:10:00", asked: "12:30:00"},
+			held: []string{"12:39:59"}, files: []string{"12:40:00"}},
+		"a roll of the factory": {move: partMove{merged: "12:00:00"}, source: kernel.SourceRoll, files: []string{"12:05:00"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newAlertRig(t)
@@ -131,18 +138,14 @@ func TestAnAlertOfAMoveIsJudgedOnceTheMoveEnded(t *testing.T) {
 }
 
 // A rule that fires on two series in a move files one card at its end, as it
-// does outside a move, and so do two failed runs of one CronJob.
+// does outside a move.
 func TestTheHeldFiringsOfOneRuleFileOneCard(t *testing.T) {
 	r := newAlertRig(t)
 	alertsHumanDemo(r)
 	partMove{merged: "12:10:00", ended: "13:00:00"}.seed(r, kernel.SourcePart)
 	var listed []signoztest.Alert
-	for i, l := range [][]string{{"pod", "a"}, {"pod", "b"}, {"event", "true", "k8s.object.name", "dump-100"}, {"event", "true", "k8s.object.name", "dump-101"}} {
-		rule := "container restarts"
-		if i > 1 {
-			rule = "Job failed"
-		}
-		a, held := alertsFiring(fmt.Sprintf("fp-%d", i), rule, "demo-staging", "demo-app", moveAt(fmt.Sprintf("12:2%d:00", i)), l...)
+	for i, pod := range []string{"a", "b"} {
+		a, held := alertsFiring(fmt.Sprintf("fp-%d", i), "container restarts", "demo-staging", "demo-app", moveAt(fmt.Sprintf("12:2%d:00", i)), "pod", pod)
 		alertsDeliver(r, a)
 		listed = append(listed, held)
 	}
@@ -150,67 +153,112 @@ func TestTheHeldFiringsOfOneRuleFileOneCard(t *testing.T) {
 	alertsSweep(r, moveAt("13:10:00"))
 	alertsSweep(r, moveAt("13:11:00"))
 	cards, rows := movesAlerts(r), alertsRows(r)
-	if len(cards) != 2 || len(rows) != 4 {
-		t.Fatalf("%d cards and %d rows, want a card for each rule and the 4 rows", len(cards), len(rows))
-	}
-	if rows[0].TaskID != rows[1].TaskID || rows[2].TaskID != rows[3].TaskID || rows[0].TaskID == rows[2].TaskID {
-		t.Fatalf("the rows are on the cards %s, %s, %s and %s; want one card for each rule", rows[0].TaskID, rows[1].TaskID, rows[2].TaskID, rows[3].TaskID)
+	if len(cards) != 1 || len(rows) != 2 || rows[0].TaskID != cards[0].ID || rows[1].TaskID != cards[0].ID {
+		t.Fatalf("%d cards for the rows %+v, want one card for both", len(cards), rows)
 	}
 }
 
-// An event ends by itself 15 minutes after what it tells, so its later fact
-// judges it at the end of the move, not its resolve: a Job whose CronJob
-// completed a later run and a HelmRelease that is Ready are noise, a Job with no
-// later run files its card. The job of the move itself fails and goes on: no
-// second card beside the move's.
-func TestAnEventInAMoveIsJudgedByItsLaterFact(t *testing.T) {
+// cronJob puts CronJob name of namespace ns, which runs every 2 minutes, with its
+// runs: each started at a clock time, and completed 5 seconds later when ok.
+func (r *alertRig) cronJob(ns, name string, runs map[string]bool) {
+	const uid = "2b0c1f5e-3c55-4d0a-9d4e-7a1f0c9b8e21"
+	r.api.Put("/apis/batch/v1/namespaces/"+ns+"/cronjobs/"+name, fmt.Sprintf(`{"metadata":{"uid":%q},"spec":{"schedule":"*/2 * * * *"}}`, uid))
+	for clock, ok := range runs {
+		status := fmt.Sprintf(`{"startTime":%q}`, moveAt(clock))
+		if ok {
+			status = fmt.Sprintf(`{"startTime":%q,"completionTime":%q}`, moveAt(clock), alertsAt(moveAt(clock)).Add(5*time.Second).Format(time.RFC3339))
+		}
+		r.api.Put("/apis/batch/v1/namespaces/"+ns+"/jobs/"+name+"-"+strings.ReplaceAll(clock, ":", ""),
+			fmt.Sprintf(`{"metadata":{"ownerReferences":[{"kind":"CronJob","name":%q,"uid":%q}]},"status":%s}`, name, uid, status))
+	}
+}
+
+// machineryRig is a rig whose project demo-app has the namespaces of the
+// machinery that moves the parts.
+func machineryRig(t *testing.T) *alertRig {
 	r := newAlertRig(t)
+	demo := seedProject(demoRepo)
+	demo.Namespaces = []string{"demo-staging", "part-guard", "node-update"}
+	r.setPolicy(treeOf(directTracks, map[string]policy.ProjectConfig{"demo-app": demo}))
+	namespace(r.api, "part-guard", "demo-app")
+	namespace(r.api, "node-update", "demo-app")
 	alertsHumanDemo(r)
-	partMove{paused: "12:00:00", merged: "12:10:00", ended: "13:00:00"}.seed(r, kernel.SourcePart)
-	job := func(cron, run, started, completed string) {
-		path := "/apis/batch/v1/namespaces/demo-staging/cronjobs/" + cron
-		if _, ok := r.api.Object(path); !ok {
-			r.api.Put(path, `{"spec":{"schedule":"*/2 * * * *"}}`)
+	return r
+}
+
+func jobFailed(r *alertRig, ns, job, clock string) {
+	a, _ := alertsFiring("fp-"+job, "Job failed", ns, "demo-app", moveAt(clock), "event", "true", "k8s.object.name", job)
+	alertsDeliver(r, a)
+}
+
+// An event tells what happened, so a move holds none: it files as it does
+// outside a move. Only a failed Job of the machinery that moves the parts is the
+// business of the move's card, wherever it runs, and files nothing.
+func TestAnEventInAMoveFilesUnlessItIsTheMovesOwnJob(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rule, ns, object string
+		at               string
+		files            bool
+	}{
+		"premium served by another model":      {"Premium served by another model", "demo-staging", "", "12:21:00", true},
+		"another Job":                          {"Job failed", "demo-staging", "dump", "12:21:00", true},
+		"a run of part-guard":                  {"Job failed", "part-guard", "part-guard-29965810", "12:21:00", false},
+		"a run of node-update":                 {"Job failed", "node-update", "node-update-29965810", "12:21:00", false},
+		"a run of kubernetes-update":           {"Job failed", "node-update", "kubernetes-update-29965810", "12:21:00", false},
+		"a Job that part-guard starts":         {"Job failed", "demo-staging", "part-guard-dump-1", "12:21:00", false},
+		"such a Job after the window":          {"Job failed", "demo-staging", "part-guard-dump-1", "13:10:00", true},
+		"a HelmRelease named as the machinery": {"HelmRelease failed or went back", "demo-staging", "part-guard-x", "12:21:00", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := machineryRig(t)
+			partMove{paused: "12:00:00", merged: "12:10:00", ended: "13:00:00"}.seed(r, kernel.SourcePart)
+			a, listed := alertsFiring("fp", tc.rule, tc.ns, "demo-app", moveAt(tc.at), "event", "true", "k8s.object.name", tc.object)
+			alertsDeliver(r, a)
+			alertsDeliver(r, a) // SigNoz tells it again
+			r.signoz.SetAlerts(listed)
+			alertsSweep(r, moveAt("13:20:00"))
+			rows := alertsRows(r)
+			if n := len(movesAlerts(r)); len(rows) != 1 || (n == 1) != tc.files || (rows[0].Verdict == alerts.VerdictNoise) == tc.files {
+				t.Fatalf("%d cards, rows %+v; want files %v", n, rows, tc.files)
+			}
+		})
+	}
+}
+
+// A stop of part-guard or node-update fails one run, and every run after it
+// succeeds and does nothing. While the job's state keeps the stop its failure
+// stands: the card opens at once, and no later run closes it. Once the state
+// keeps none, a later run that completed closes it, and opens no card.
+func TestAStopOfAPartsMachineryStandsAsLongAsItsState(t *testing.T) {
+	for _, ns := range []string{"part-guard", "node-update"} {
+		r := machineryRig(t)
+		stop := func(key string) {
+			r.api.Put("/api/v1/namespaces/"+ns+"/configmaps/state", fmt.Sprintf(`{"data":{"stopped":%q}}`, key))
 		}
-		obj, _ := r.api.Object(path)
-		status := fmt.Sprintf(`{"startTime":%q}`, moveAt(started))
-		if completed != "" {
-			status = fmt.Sprintf(`{"startTime":%q,"completionTime":%q}`, moveAt(started), moveAt(completed))
+		r.cronJob(ns, ns, map[string]bool{"12:20:00": false, "12:22:00": true})
+		stop("flux:1")
+		jobFailed(r, ns, ns+"-122000", "12:20:30")
+		cards := movesAlerts(r)
+		if len(cards) != 1 || cards[0].Kind != "human" {
+			t.Fatalf("%s stopped: cards %+v, want one of a human", ns, cards)
 		}
-		r.api.Put("/apis/batch/v1/namespaces/demo-staging/jobs/"+cron+"-"+run, fmt.Sprintf(`{"metadata":{"ownerReferences":[{"kind":"CronJob","name":%q,"uid":%q}]},"status":%s}`,
-			cron, obj["metadata"].(map[string]any)["uid"], status))
-	}
-	job("part-guard", "100", "12:20:00", "")
-	job("part-guard", "102", "12:22:00", "12:23:00")
-	job("dump", "100", "12:20:00", "")
-	var listed []signoztest.Alert
-	for fp, of := range map[string][2]string{"fp-guard": {"Job failed", "part-guard-100"}, "fp-dump": {"Job failed", "dump-100"}, "fp-helm": {"HelmRelease failed or went back", "gone"}} {
-		a, l := alertsFiring(fp, of[0], "demo-staging", "demo-app", moveAt("12:21:00"), "event", "true", "k8s.object.name", of[1])
-		alertsDeliver(r, a)
-		listed = append(listed, l)
-	}
-	r.signoz.SetAlerts(listed...)
-	alertsSweep(r, moveAt("12:30:00"))
-	r.signoz.SetAlerts() // the 15 minutes are over
-	alertsSweep(r, moveAt("12:37:00"))
-	alertsSweep(r, moveAt("13:09:59"))
-	for _, row := range alertsRows(r) {
-		if !alertsHeld(row) || row.Detail["resolved_at"] != moveAt("12:37:00") {
-			t.Fatalf("in the window: %+v, want it held, resolved at 12:37", row)
+		closed := func() bool {
+			if err := r.alerts.CloseGoneEvents(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			return kernel.Final(movesAlerts(r)[0].Status)
 		}
-	}
-	if n := len(movesAlerts(r)); n != 0 {
-		t.Fatalf("in the window: %d cards, want none", n)
-	}
-	alertsSweep(r, moveAt("13:10:00"))
-	alertsSweep(r, moveAt("13:11:00"))
-	cards := movesAlerts(r)
-	if len(cards) != 1 {
-		t.Fatalf("%d cards, want the dump's alone", len(cards))
-	}
-	for _, row := range alertsRows(r) {
-		if dump := row.Fingerprint == "fp-dump"; dump != (row.TaskID == cards[0].ID) || dump == (row.Verdict == alerts.VerdictNoise) {
-			t.Errorf("%s: verdict %q, task %s; want the dump's card and noise for the others", row.Fingerprint, row.Verdict, row.TaskID)
+		if closed() {
+			t.Fatalf("%s: the card closed while the stop stands", ns)
+		}
+		stop("")
+		if !closed() {
+			t.Fatalf("%s: the card stays open after the stop went and a run completed", ns)
+		}
+		r.cronJob(ns, ns, map[string]bool{"12:30:00": false, "12:32:00": true})
+		jobFailed(r, ns, ns+"-123000", "12:30:30")
+		if n := len(movesAlerts(r)); n != 1 {
+			t.Fatalf("%s: a failure with no stop and a later good run made %d cards, want the first alone", ns, n)
 		}
 	}
 }
