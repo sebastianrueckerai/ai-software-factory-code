@@ -142,6 +142,16 @@ END $$;
 -- account read
 CREATE INDEX IF NOT EXISTS ledger_card ON ledger (card) WHERE card <> '';
 
+-- the hold a call's release booked, once: a release made again finds its
+-- row (NULL on a row of the sweep and of no hold)
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'ledger' AND column_name = 'hold_id' AND table_schema = current_schema()) THEN
+        ALTER TABLE ledger ADD COLUMN IF NOT EXISTS hold_id bigint;
+    END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_hold ON ledger (hold_id) WHERE hold_id IS NOT NULL;
+
 CREATE INDEX IF NOT EXISTS holds_task ON holds (task_id);
 
 CREATE OR REPLACE FUNCTION policy_refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$
