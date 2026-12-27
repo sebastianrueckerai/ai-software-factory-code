@@ -563,8 +563,8 @@ func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID
 		log.Printf("ci spawner: job %d (%s) stays queued: the nodes cannot be read: %v", jobID, kind.label, err)
 		return false
 	case release == nil:
-		starts.queued = starts.queued || queued
-		if strings.HasPrefix(why, sessionfacts.PartWaitReason) {
+		starts.queued = starts.queued || queued != factoryd.Unqueued
+		if queued == factoryd.Paused {
 			s.cfg.Queue.Held(jobID)
 		} else {
 			if starts.roomless == nil {

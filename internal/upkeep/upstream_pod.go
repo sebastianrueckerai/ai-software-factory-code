@@ -22,6 +22,8 @@ import (
 	"sync"
 	"time"
 
+	"go.temporal.io/sdk/activity"
+
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
@@ -35,9 +37,8 @@ import (
 )
 
 const (
-	upstreamNamespacePrefix = "factory-agents-upstream-"
-	upstreamPodName         = "upstream-copy"
-	upstreamSecretName      = "upstream-copy-login" // #nosec G101 -- a secret's name
+	upstreamPodName    = "upstream-copy"
+	upstreamSecretName = "upstream-copy-login" // #nosec G101 -- a secret's name
 	// UpstreamUser is the Forgejo user the copy writes as: it belongs to a
 	// package-write-only team of org upstream and nothing else.
 	UpstreamUser = "factory-upstream-copy"
@@ -212,7 +213,11 @@ type UpstreamPod struct {
 	// DNS answers with the edge gateway.
 	StoreHost string
 	Scrub     *redact.Scrubber
-	// Poll is the wait between reads of the pod's phase; zero is 2 s.
+	// Begin holds a pod's start back while a part moves (Placer.Begin); nil
+	// holds none.
+	Begin func(ctx context.Context, pod string) (release func(), why string, err error)
+	// Poll is the wait between reads of the pod's phase, and of the pause; zero is
+	// 2 s.
 	Poll time.Duration
 
 	sweepMu    sync.Mutex
@@ -452,11 +457,16 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 	}
 	u.Sweep(ctx, true)
 	suffix := runSuffix()
-	id, ns := "upstream-"+suffix, upstreamNamespacePrefix+suffix
+	id, ns := "upstream-"+suffix, factoryd.UpstreamNamespacePrefix+suffix
 	var tokenName string
 	if job.login != nil {
 		tokenName = job.login.prefix + suffix
 	}
+	begun, err := u.begin(ctx, job.container, ns+"/"+job.pod)
+	if err != nil {
+		return "", err
+	}
+	defer begun()
 	labels := map[string]string{
 		"factory.ai/task":                    id,
 		UpstreamLabel:                        "true",
@@ -522,6 +532,36 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 		return token, err
 	}
 	return token, read(ns, phase, exit)
+}
+
+// beginSlack is what a run's attempt keeps to say why its pod did not start.
+const beginSlack = 30 * time.Second
+
+// begin waits until no part's move holds back pod, of a run named what. An
+// activity waits until its attempt is nearly over, and its next one waits on. A
+// pass does not wait: its next turn looks again.
+func (u *UpstreamPod) begin(ctx context.Context, what, pod string) (release func(), err error) {
+	if u.Begin == nil {
+		return func() {}, nil
+	}
+	by := time.Now()
+	if activity.IsActivity(ctx) {
+		by = activity.GetInfo(ctx).Deadline.Add(-beginSlack)
+	}
+	for {
+		release, why, err := u.Begin(ctx, pod)
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("the pause of a part's move: %w", err)
+		case why == "":
+			return release, nil
+		case !time.Now().Before(by):
+			return nil, fmt.Errorf("the %s pod did not start: it %s", what, why)
+		}
+		if err := factoryd.Pause(ctx, cmp.Or(u.Poll, 2*time.Second)); err != nil {
+			return nil, err
+		}
+	}
 }
 
 // ensureUser keeps the user the copy runs as and its team of package write
@@ -629,7 +669,7 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 		if info.Terminating {
 			continue
 		}
-		if at, ok := startedAt(info.Name, upstreamNamespacePrefix); ok && time.Since(at) < upstreamSweepAge() {
+		if at, ok := startedAt(info.Name, factoryd.UpstreamNamespacePrefix); ok && time.Since(at) < upstreamSweepAge() {
 			live[info.Name] = true
 			continue
 		}
@@ -643,7 +683,7 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 	for i, l := range u.runLogins() {
 		for _, name := range tokens[i] {
 			suffix, ok := strings.CutPrefix(name, l.prefix)
-			if !ok || live[upstreamNamespacePrefix+suffix] {
+			if !ok || live[factoryd.UpstreamNamespacePrefix+suffix] {
 				continue
 			}
 			if _, err := u.Forgejo.AdminDeleteTokens(ctx, admin, l.user, name); err != nil {

@@ -1345,13 +1345,15 @@ Three terms:
 - The **canary** is a small card on the project `canary` (repository `canary/canary`).
   An agent writes one line into `canary.txt`, and the pull request goes through every
   gate. Its merge proves that the cluster still runs sessions, checks and merges.
-- The **pause** stops every project: no session, no CI job and no gate's pod starts, and
-  no card merges. What runs ends by itself. Two things go on: the cards and CI jobs of the
+- The **pause** stops every project: no session, no CI job, no gate's pod and no pod of the
+  factory's own upkeep (the update, the scan, the copies into the store, the code review)
+  starts, and no card merges. What runs ends by itself. Two things go on: the cards and CI jobs of the
   project `canary`, and the CI jobs of the project that owns the parts, since the move
   waits for the checks of its main. A card that waits says "waits for the update of
   forgejo, card #40: no session, check or merge starts until it ends". A card whose checks
   the pause holds back loses no time of its checks' bound. Forgejo cancels a job that
-  waited for a runner for 24 hours. Such a job runs again once the pause ended.
+  waited for a runner for 24 hours. Such a job runs again once the pause ended, when it was
+  cancelled under the pause or within an hour after it.
 
 The finder files no card for two kinds of part, and its report names both: one whose
 `needs` is behind, and one whose move can change stored data while `restore: proven` is
@@ -1367,8 +1369,8 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
 2. It waits for the checks of the pull request. Red ones run once more. When they are red
    again, the version is dropped, unless they are red on main too.
 3. For a move that can change stored data, and for a part with `node_job`, whose nodes
-   restart, it starts the pause and waits until no session, no CI job and no gate's pod
-   runs. After 4 hours the move is put off: the card closes, and the next run files it
+   restart, it starts the pause and waits until no session, no CI job, no gate's pod and
+   no pod of the factory's own upkeep runs. After 4 hours the move is put off: the card closes, and the next run files it
    again. After three put-off nights in a row the wait is 8 hours. The pause ends
    none of them. A human who closes the card ends the wait and the pause at once.
 4. For a move that can change stored data it then asks `part-guard` for a backup and waits an hour at most.

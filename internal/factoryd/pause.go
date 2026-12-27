@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -56,10 +57,16 @@ func (p PartPause) wait(id string) string {
 	return fmt.Sprintf("%s%s, card #%d: no session, check or merge starts until it ends", sessionfacts.PartWaitReason, p.Part, p.Issue)
 }
 
+// holds reports whether p holds the CI jobs of repository: every one's but the
+// canary's and the move's own.
+func (p PartPause) holds(repository string) bool {
+	return p.CardID != "" && repository != canaryRepository && repository != p.Repository
+}
+
 // waitJob is why a CI job of repository waits for p, "" when p does not hold
 // it.
 func (p PartPause) waitJob(repository string) string {
-	if repository == canaryRepository || repository == p.Repository {
+	if !p.holds(repository) {
 		return ""
 	}
 	return p.wait("")
@@ -132,10 +139,14 @@ func (s *cardStore) MovingPart(ctx context.Context, at time.Time) (int64, error)
 // PauseHeld reports whether the pause of a part's move held back the CI jobs of
 // repository at some time from from to to. It holds until the move's card ends,
 // also while that card waits for a human.
-func (s *cardStore) PauseHeld(ctx context.Context, repository string, from, to time.Time) (held bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM factory_pause p JOIN tasks t ON t.id = p.card_id
-		WHERE t.repository <> $1 AND $1 <> $2 AND p.since <= $4 AND COALESCE(t.finished_at, 'infinity') >= $3)`, repository, canaryRepository, from, to).Scan(&held)
-	return held, err
+func (s *cardStore) PauseHeld(ctx context.Context, repository string, from, to time.Time) (bool, error) {
+	var p PartPause
+	err := s.db.QueryRowContext(ctx, `SELECT p.card_id, t.repository FROM factory_pause p JOIN tasks t ON t.id = p.card_id
+		WHERE p.since <= $2 AND COALESCE(t.finished_at, 'infinity') >= $1`, from, to).Scan(&p.CardID, &p.Repository)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	return p.holds(repository), nil
 }
 
 // paused is why the pause of a part's move holds card id, "" for no pause or
@@ -167,6 +178,19 @@ func (r *Placer) pausedIn(ctx context.Context, ns string) (string, error) {
 		return "", err
 	}
 	return p.wait(""), err
+}
+
+// Begin is for pod (namespace/name), a pod of the factory's own upkeep, which
+// takes no room (UpstreamNamespacePrefix): why the pause of a part's move holds
+// it back, or the release of its promise, which makes it busy until a read holds
+// it. The move of a part starts no such pod itself.
+func (r *Placer) Begin(ctx context.Context, pod string) (release func(), why string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if why, err := r.paused(ctx, ""); err != nil || why != "" {
+		return nil, why, err
+	}
+	return r.releaseOf(pod, r.promise(pod, "", kube.PodNeed{})), "", nil
 }
 
 // Busy are the namespaces with a pod that a pause holds back (heldBack), on a

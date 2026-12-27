@@ -11,7 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/testsuite"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -189,3 +193,33 @@ func TestACopyWhoseContextEndsRevokesItsTokenDeletesItsNamespaceAndNamesThePodsS
 
 // A copy whose site admin's login cannot be read, or whose user cannot be
 // made, ends with the scrubbed reason and the lines the egress refused.
+
+// A pod of the factory's own upkeep starts only once no part moves. A pass does
+// not wait for that and says why; the activity of a routine waits.
+func TestAnUpstreamPodWaitsForThePauseOfAMove(t *testing.T) {
+	r := newUpstreamRig(t)
+	const why = "waits for the update of forgejo, card #40: no session, check or merge starts until it ends"
+	r.answer(upstreamClean)
+	asked := 0
+	var left []string // each start that the pause let go
+	r.pod.Begin = func(_ context.Context, pod string) (func(), string, error) {
+		if asked++; asked < 4 {
+			return nil, why, nil
+		}
+		return func() { left = append(left, pod) }, "", nil
+	}
+	if _, err := r.pod.Copy(t.Context(), upstreamCopyFiles()); err == nil || err.Error() != "the copy pod did not start: it "+why || asked != 1 {
+		t.Fatalf("a pass got %v after %d asks, want why its pod did not start", err, asked)
+	}
+	if ns := r.kube.Requests(); slices.ContainsFunc(ns, func(q kubetest.Request) bool { return q.Method == "POST" }) {
+		t.Fatal("the held pod made objects in the cluster")
+	}
+	env := new(testsuite.WorkflowTestSuite).NewTestActivityEnvironment()
+	env.RegisterActivityWithOptions(func(ctx context.Context) error {
+		_, err := r.pod.Copy(ctx, upstreamCopyFiles())
+		return err
+	}, activity.RegisterOptions{Name: "copy"})
+	if _, err := env.ExecuteActivity("copy"); err != nil || asked != 4 || len(left) != 1 || !strings.HasSuffix(left[0], "/upstream-copy") {
+		t.Fatalf("an activity got %v after %d asks and released %q, want its pod at the fourth", err, asked, left)
+	}
+}

@@ -47,15 +47,15 @@ func TestAPartsPauseStartsNoSession(t *testing.T) {
 	w.task(kernel.Task{ID: "t-run", Kind: "agent", Status: "running", Objective: "run", Repository: repo, Track: "direct", IssueNumber: 3})
 	w.task(kernel.Task{ID: "t-canary", Kind: "agent", Status: "queued", Objective: "canary", Repository: "canary/canary", Source: kernel.SourceCanary, Track: "direct", IssueNumber: 1})
 	need := kube.PodNeed{Memory: 1 << 30}
-	took := func(_ string, release func(), why string, queued bool, err error) (bool, string) {
+	took := func(_ string, release func(), why string, queued factoryd.Queue, err error) (bool, string) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 		if release != nil {
 			release()
-		} else if !queued {
-			t.Error("a held pod does not count as queued, so its wait raises an alert")
+		} else if queued != factoryd.Paused {
+			t.Errorf("a held pod is queued as %v, want as paused", queued)
 		}
 		return release != nil, why
 	}
@@ -110,8 +110,15 @@ func TestAPartsPauseStartsNoSession(t *testing.T) {
 			t.Errorf("a CI job of %s got no room: %q", free, why)
 		}
 	}
+	const upkeep = "factory-agents-upstream-1/upstream-copy"
+	if release, why, err := w.runner.Placer.Begin(ctx, upkeep); err != nil || release != nil || why != pausedFor {
+		t.Errorf("the factory's own pod may start %v, %q, %v; want it held for %q", release != nil, why, err, pausedFor)
+	}
 	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = 't-part'`); err != nil {
 		t.Fatal(err)
+	}
+	if release, why, err := w.runner.Placer.Begin(ctx, upkeep); err != nil || release == nil {
+		t.Errorf("the factory's own pod is still held: %q, %v", why, err)
 	}
 	if slot, err := w.runner.AdmitResume(ctx, "t-back", time.Now()); err != nil || !slot.Granted {
 		t.Errorf("the resumed card's slot %+v, %v; want it granted once the move's card failed", slot, err)
@@ -160,7 +167,8 @@ func TestAHeldSessionKeepsNoRoomFromTheCanary(t *testing.T) {
 
 // A session, a gate's runner pod and a CI job are busy from the promise of their
 // room on, and while their pod waits for a node, so a quiet read under the pause
-// means that none starts. Another pod is not.
+// means that none starts. A pod of the factory's own upkeep is too, from its
+// start on. Another pod is not.
 func TestBusyCountsPromisedAndPendingPods(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
@@ -196,6 +204,18 @@ func TestBusyCountsPromisedAndPendingPods(t *testing.T) {
 	}
 	if b := busy(); !slices.Equal(b, []string{"factory-agents-ci-7", "factory-agents-ci-8", "factory-agents-t2", "factory-agents-t3"}) {
 		t.Fatalf("busy %v, want the session, the gate's pod and both CI jobs", b)
+	}
+	begun, _, err := w.runner.Placer.Begin(ctx, "factory-agents-upstream-1/vulnerability-scan")
+	if err != nil || begun == nil {
+		t.Fatal(err)
+	}
+	w.kube.Put("/api/v1/namespaces/factory-agents-upstream-2/pods/upstream-update", `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"upstream-update","namespace":"factory-agents-upstream-2"},"spec":{"nodeName":"sf-1","containers":[{"name":"w"}]},"status":{"phase":"Running"}}`)
+	if b := busy(); !slices.Equal(b[4:], []string{"factory-agents-upstream-1", "factory-agents-upstream-2"}) {
+		t.Fatalf("busy %v, want the scan that begins and the update that runs", b)
+	}
+	begun()
+	if b := busy(); len(b) != 5 {
+		t.Fatalf("busy %v, want the scan gone", b)
 	}
 }
 

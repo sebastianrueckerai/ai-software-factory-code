@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -155,8 +154,8 @@ func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (node 
 			ahead = append(ahead, o.need)
 		}
 	}
-	node, release, why, _, err := room.Take(ctx, w.pod, w.need, w.since, ahead...)
-	w.paused = strings.HasPrefix(why, sessionfacts.PartWaitReason)
+	node, release, why, queued, err := room.Take(ctx, w.pod, w.need, w.since, ahead...)
+	w.paused = queued == Paused
 	if err != nil {
 		return "", nil, sessionfacts.NodesUnread
 	}
@@ -229,7 +228,7 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 			release()
 			r.rooms.back(w)
 			shown = ""
-		} else if line := roomWaitLine(why); line != shown && !park {
+		} else if line := w.line(why); line != shown && !park {
 			log.Printf("task %s: %s %s", t.ID, what, line)
 			shown = line
 			if err := r.gateWait.SetGateWait(ctx, t.ID, line); err != nil {
@@ -258,10 +257,10 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 	}
 }
 
-// roomWaitLine is the queue reason of a card whose pod gets no room for
+// line is the queue reason of a card whose pod got no room at its last try for
 // why: the pause of a part's move is a reason of its own.
-func roomWaitLine(why string) string {
-	if strings.HasPrefix(why, sessionfacts.PartWaitReason) {
+func (w *roomWaiter) line(why string) string {
+	if w.paused {
 		return why
 	}
 	return sessionfacts.NodeWaitReason + why
@@ -418,7 +417,7 @@ func (r *session) heldRoom(ctx context.Context, t kernel.Task, pod string, need 
 	defer r.rooms.leave(w)
 	node, release, why := r.rooms.try(ctx, w, r.Placer)
 	if release == nil {
-		return "", nil, temporal.NewNonRetryableApplicationError(roomWaitLine(why), sessionfacts.ErrRoomLost, nil)
+		return "", nil, temporal.NewNonRetryableApplicationError(w.line(why), sessionfacts.ErrRoomLost, nil)
 	}
 	return node, release, nil
 }
