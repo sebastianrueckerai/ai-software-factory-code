@@ -14,10 +14,12 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -30,6 +32,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 )
 
@@ -1458,16 +1461,30 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 		upReq.Header.Set("X-LiteLLM-Spend-Logs-Metadata", fmt.Sprintf(`{"hold_id":%d}`, c.hold.ID))
 
 		up.asked = true
+		// a request that got no connection reached no provider
+		var connected atomic.Bool
+		upReq = upReq.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}))
 		res, err := s.http.Do(upReq) // #nosec G704 -- the URL is the server's configured LiteLLM address and the tainted body is the payload the proxy forwards; the probe's dispute, stood 2026-10-19
 		if err != nil {
+			unsent := !connected.Load() || retry.Unsent(err)
 			if r.Context().Err() != nil {
-				s.settle(c, "client_canceled", "caller left")
+				if unsent {
+					c.addNote("caller left before LiteLLM was reached: booked 0 EUR")
+					s.finish(c, zeroCost, "client_canceled")
+				} else {
+					s.settle(c, "client_canceled", "caller left")
+				}
 				w.Header().Set(HeaderDecision, "client_canceled")
 				writeError(w, statusClientCanceled, "client_canceled", err.Error())
 				return
 			}
-			// the provider may have run part of the call: book the hold
-			s.finish(c, nil, "")
+			// once it was sent the provider may have run part of the call:
+			// book the hold
+			var cost *float64
+			if unsent {
+				cost = zeroCost
+			}
+			s.finish(c, cost, "")
 			s.refuse(w, c.pid, c.task.ID, c.kind, "error_upstream", err.Error(), c.alias, http.StatusBadGateway, "upstream_error")
 			return
 		}

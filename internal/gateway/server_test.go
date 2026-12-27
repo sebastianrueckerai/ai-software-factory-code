@@ -443,15 +443,14 @@ func TestChatCompletions(t *testing.T) {
 	tests := []struct {
 		name string
 
-		authErr     error
-		task        *gateway.Task
-		reqBody     string
-		mintErr     error
-		upstreamURL string // "" = stub URL; "closed" = unreachable port
-		resp        stubResp
-		noPolicy    bool            // no policy version loaded yet
-		oldPolicy   bool            // the version in force is a row from before the tree
-		refusal     *policy.Refusal // the store's refusal of the hold
+		authErr   error
+		task      *gateway.Task
+		reqBody   string
+		mintErr   error
+		resp      stubResp
+		noPolicy  bool            // no policy version loaded yet
+		oldPolicy bool            // the version in force is a row from before the tree
+		refusal   *policy.Refusal // the store's refusal of the hold
 
 		wantStatus      int
 		wantDecision    string
@@ -846,11 +845,7 @@ func TestChatCompletions(t *testing.T) {
 			}
 			minter := &fakeMinter{err: tt.mintErr}
 
-			url := stub.URL
-			if tt.upstreamURL == "closed" {
-				url = "http://127.0.0.1:1"
-			}
-			s := taskServer(fakeAuth{id: testIdentity, err: tt.authErr}, store, minter, url)
+			s := taskServer(fakeAuth{id: testIdentity, err: tt.authErr}, store, minter, stub.URL)
 
 			rr := doChat(t, s.Routes("test"), tt.reqBody)
 			if rr.Code != tt.wantStatus {
@@ -1564,12 +1559,35 @@ func TestABrokenClientIsACallerThatLeft(t *testing.T) {
 	}
 }
 
-// The existing "litellm unreachable refuses 502" case in TestChatCompletions
-// is the regression for this same site with the client still connected: a
-// real transport failure must keep answering 502 error_upstream.
-
-// The existing "key mint failure refuses 502" case in TestChatCompletions is
-// the regression for this site with the client still connected.
+// A LiteLLM that refuses the connection ran nothing, so the call books 0.
+// One that took the request and answered nothing may have run it: the hold
+// is booked, 199 input tokens at 1e-6 and 32768 output tokens at 4e-6.
+func TestACallThatNeverReachedLiteLLMBooksNothing(t *testing.T) {
+	aborts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	t.Cleanup(aborts.Close)
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	for name, tc := range map[string]struct {
+		url       string
+		wantSpent float64
+	}{
+		"refused":        {closed.URL, 2},
+		"sent, then cut": {aborts.URL, 2.131271},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+			s := taskServer(fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}}, store, &fakeMinter{}, tc.url)
+			rr := doChat(t, s.Routes("test"), chatBody("small"))
+			audits := store.auditRows()
+			if rr.Code != http.StatusBadGateway || audits[len(audits)-1].Decision != "error_upstream" {
+				t.Fatalf("answered %d %s, audited %q, want 502 error_upstream", rr.Code, rr.Body, audits[len(audits)-1].Decision)
+			}
+			if task, _, _ := store.Task(context.Background(), "42"); task.SpentEUR != tc.wantSpent || store.openHolds() != 0 {
+				t.Fatalf("spent %v, %d holds open; want %v, none", task.SpentEUR, store.openHolds(), tc.wantSpent)
+			}
+		})
+	}
+}
 
 // An option the price book leaves out of its rates is refused before LiteLLM sees it: it
 // would bill what the hold never priced.
