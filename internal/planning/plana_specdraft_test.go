@@ -72,7 +72,7 @@ func TestTheSpecIsPutFieldByFieldAndHandedIn(t *testing.T) {
 	wantText(t, "the same outcome", w.draft(policy.ToolPutSpec, map[string]any{"outcome": shortOutcome}),
 		"spec is unchanged: it holds every field given. No findings on this spec.\nThe filing would pass: file it with file_spec.")
 	wantText(t, "the read", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "spec"}),
-		"The spec, as put_spec takes it, 0 findings.\n```json\n{\n"+
+		"The spec, in the form of put_spec, 0 findings.\n```json\n{\n"+
 			`  "outcome": "`+shortOutcome+`",`+"\n"+
 			`  "glossary": [`+"\n"+
 			`    "slug: the short key a link gets",`+"\n"+

@@ -600,7 +600,7 @@ func (c *checkinServe) gitLog(args string) (string, bool, error) {
 	var argv []string
 	for _, a := range strings.Fields(args) {
 		if strings.HasPrefix(a, "-") && !allowed[a] {
-			return "", false, fmt.Errorf("git_log takes only -n, --oneline and -- <path>, not %s", a)
+			return "", false, fmt.Errorf("git_log accepts only -n, --oneline and -- <path>, not %s", a)
 		}
 		argv = append(argv, a)
 	}

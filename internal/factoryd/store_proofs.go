@@ -171,6 +171,26 @@ func (s *proofsStore) JudgePlanProofs(ctx context.Context, id string, judged []g
 	return tx.Commit()
 }
 
+// RerunPlanProofs stores a new run at main of each row of ran of plan id,
+// found by its idx: its result and output, and the judgment of the earlier
+// run goes. A row that is not stored any more, as one a gate opened during
+// the run, stays as it is.
+func (s *proofsStore) RerunPlanProofs(ctx context.Context, id string, ran []gateresults.PlanProof) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
+	for _, pp := range ran {
+		if _, err := tx.ExecContext(ctx, `UPDATE plan_proofs SET result = $3, output = $4,
+				judgment = '', blocker = '', judgment_reason = '', recommendation = '', asserts = ''
+			WHERE task_id = $1 AND idx = $2 AND state = 'stored'`, id, pp.Idx, pp.Result, pp.Output); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // DropPlanProof takes kept hold-out idx of plan id off the plan for
 // reason: a row okayed, filed, stored or opened moves to dropped, so the
 // prover writes no test for it and the criteria gate neither runs it nor
@@ -276,7 +296,7 @@ var ErrNoHoldout = errors.New("no such hold-out")
 
 // ErrHoldoutClick refuses a click the hold-out's state takes not: a row
 // decided already.
-var ErrHoldoutClick = errors.New("the hold-out takes no such click now")
+var ErrHoldoutClick = errors.New("the hold-out's state allows no such click now")
 
 // holdoutMet says, of the plan_proofs row in its query, whether a
 // criteria gate of its plan's cards found it green: its gate_criteria

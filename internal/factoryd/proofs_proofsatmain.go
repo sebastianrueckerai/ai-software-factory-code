@@ -278,7 +278,7 @@ func (r *proofs) askTestRun(ctx context.Context, t kernel.Task, by string) ([]ca
 	case len(runs) == 0:
 		return nil, ErrActRefused("no promise of this plan has a test the factory can run: build the missing part, or drop the promise")
 	case r.planClosed(ctx, id):
-		return nil, ErrActRefused("the plan is closed: its promises take no run")
+		return nil, ErrActRefused("the plan is closed, so its promises cannot run")
 	case kernel.Final(home.Status) && !r.planAtRest(ctx, plan):
 		return nil, ErrActRefused("the plan is being planned again: its new cards bring their own tests")
 	case r.gateRunning(id) || len(asked) > 0 && (asked[0].Detail["outcome"] == gateAsked || asked[0].Detail["outcome"] == gateStarted):

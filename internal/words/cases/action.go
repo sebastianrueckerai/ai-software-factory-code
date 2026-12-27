@@ -468,7 +468,7 @@ func init() {
 			case len(f.AuditConfirmable) == 0:
 				return "the head's newest audit holds no finding at a file a human could confirm: reverify runs the audit on the head again"
 			case strings.TrimSpace(r.Note) == "":
-				return "a one-line reason is required"
+				return "give a one-line reason"
 			case len(ConfirmAuditFindings(r.Args)) == 0:
 				return "no finding is ticked: tick at least one finding to clear"
 			}
@@ -570,7 +570,7 @@ func init() {
 			case strings.TrimSpace(r.Note) == "":
 				return "a denial carries its reason: the note"
 			case a != "" && a != "request_changes" && a != "reject":
-				return "`deny_merge` takes its action (`request_changes` or `reject`)"
+				return "`deny_merge` needs its action: `request_changes` or `reject`"
 			}
 			return ""
 		}},
@@ -610,7 +610,7 @@ func init() {
 			case !plans.ClosablePlan(kernel.Task{Track: policy.TrackPlan, Status: f.PlanStatus}):
 				return "the plan is not at rest, so it cannot be closed to restart it: wait for its cards to end, or replan it"
 			case strings.TrimSpace(r.Note) == "":
-				return "`restart_plan` carries the shape the new plan takes: the note"
+				return "`restart_plan` needs a note: the shape of the new plan"
 			}
 			return ""
 		}},
@@ -619,7 +619,7 @@ func init() {
 			case criteriaCaseRefusal(f, ActAnswerCriteria) != "":
 				return criteriaCaseRefusal(f, ActAnswerCriteria)
 			case verdict != "met" && verdict != "not_met" && verdict != "waive":
-				return "an answer to a promise takes one verdict: `answer_criteria` with `met`, `answer_criteria` with `not_met` or `answer_criteria` with `waive`"
+				return "an answer to a promise needs one verdict: `answer_criteria` with `met`, `answer_criteria` with `not_met` or `answer_criteria` with `waive`"
 			case argString(r.Args, "criterion") == "":
 				return "`answer_criteria` names the criterion"
 			case verdict != "met" && strings.TrimSpace(r.Note) == "":
@@ -657,6 +657,9 @@ func init() {
 		{Name: ActSettle, Rungs: rungs(0, 1, 2, 3), Applies: func(f CaseFacts, r Resolution) string {
 			if f.Kind != casekinds.CaseMonitorFlag && f.Kind != casekinds.CasePlanHeld && argString(r.Args, "park") == "" {
 				return "settle ends a monitor flag's ask alone, a held plan's ask, or the ask a park settles, and this ask is none of them"
+			}
+			if f.Flag == "proof_cannot_pass" && len(f.Holdouts) > 0 {
+				return keepsRefusal(f, r)
 			}
 			return ""
 		}},
@@ -729,7 +732,7 @@ func lifts(f CaseFacts, r Resolution) bool {
 
 // reportRuns refuses a handover and a replan on a report card: its run
 // takes neither, and runs the report again on its own model.
-const reportRuns = "a report card runs its report again on its own model, and takes no handover or replan: resume it, continue it with a note as guidance, give it room when it lacks it, or close it"
+const reportRuns = "a report card runs its report again on its own model, and it allows no handover or replan: resume it, continue it with a note as guidance, give it room when it lacks it, or close it"
 
 // lacksRoom says the card's next session lacks the room an extend gives
 // (sessionRoom): sessions, agent time or money, never a spending cap's.
@@ -781,7 +784,7 @@ func checksRunRefusal(f CaseFacts, rung int, action string, args map[string]any)
 	case slices.Contains(f.Partial, "checks"):
 		return factsUnread("the checks on the head", "they still run", action, rung)
 	case f.Checks == "pending":
-		return fmt.Sprintf("the checks on %s are pending: a replan would close pull request #%d before they judge its work, so %s takes no `replan` until they settle. "+
+		return fmt.Sprintf("the checks on %s are pending: a replan would close pull request #%d before they judge its work, so %s cannot use `replan` until they settle. "+
 			"Once they settle red on a test outside the diff, `rerun_checks` runs them again", textutil.ShortSHA(f.Head), f.PR, casekinds.Who(rung))
 	}
 	return ""
@@ -929,9 +932,9 @@ func CriteriaWordRefusal(k casekinds.CaseKind, autonomy string) string {
 	return human + "hand the case up (`hand_up`) with `" + ActAnswerCriteria + "` as the recommendation"
 }
 
-// DropHoldouts is the holdouts argument of drop_promise and return_test:
-// the numbers of the extra promises it takes; false for one that is no
-// list of numbers.
+// DropHoldouts is the holdouts argument of drop_promise, return_test and
+// settle: the numbers of the extra promises it takes; false for one that is
+// no list of numbers.
 func DropHoldouts(args map[string]any) ([]int, bool) {
 	var out []int
 	b, err := json.Marshal(args["holdouts"])
@@ -947,24 +950,13 @@ func HoldoutName(n int) string { return fmt.Sprintf("holdout %d", n) }
 // their tests back names them by number, those, and its refusal what the
 // ask's other answers do.
 func holdoutsRefusal(f CaseFacts, r Resolution, those string) string {
-	var on []string
-	for _, n := range f.Holdouts {
-		on = append(on, HoldoutName(n))
-	}
-	named, ok := DropHoldouts(r.Args)
-	i := slices.IndexFunc(named, func(n int) bool { return !slices.Contains(f.Holdouts, n) })
-	switch {
-	case !ok:
-		return fmt.Sprintf("this answer's `holdouts` is no list of integers: list in it the numbers of %s among %s, such as [%d] for %s",
-			those, textutil.AndList(on), f.Holdouts[0], on[0])
-	case i >= 0:
-		return fmt.Sprintf("this ask names no extra promise %s: list in `holdouts` the numbers of %s among %s", HoldoutName(named[i]), those, textutil.AndList(on))
-	case len(named) > 0:
-		return ""
+	named, why := askedHoldouts(f, r, those)
+	if why != "" || len(named) > 0 {
+		return why
 	}
 	others := []string{"`" + ActContinue + "` keeps them, and the card goes on with your note"}
 	if f.Kind == casekinds.CaseMonitorFlag {
-		others[0] = "`" + ActSettle + "` keeps them all and ends the ask"
+		others[0] = "`" + ActSettle + "` with all of them in `holdouts` keeps them and ends the ask"
 	}
 	replan, _ := ActionByName(ActReplan)
 	switch {
@@ -973,7 +965,59 @@ func holdoutsRefusal(f CaseFacts, r Resolution, those string) string {
 	case f.Planner:
 		others = append(others, "a replan is pending, so the plan is back at its planner already")
 	}
-	return fmt.Sprintf("this answer lists no extra promise in `holdouts`: list %s among %s; %s", those, textutil.AndList(on), strings.Join(others, "; "))
+	return fmt.Sprintf("this answer lists no extra promise in `holdouts`: list %s among %s; %s", those, holdoutNames(f.Holdouts), strings.Join(others, "; "))
+}
+
+// askedHoldouts are the extra promises r names by number, those, and why
+// they are no list of numbers of f's ask, "" when they are.
+func askedHoldouts(f CaseFacts, r Resolution, those string) (named []int, why string) {
+	named, ok := DropHoldouts(r.Args)
+	i := slices.IndexFunc(named, func(n int) bool { return !slices.Contains(f.Holdouts, n) })
+	switch {
+	case !ok:
+		return nil, fmt.Sprintf("this answer's `holdouts` is no list of integers: list in it the numbers of %s among %s, such as [%d] for %s",
+			those, holdoutNames(f.Holdouts), f.Holdouts[0], HoldoutName(f.Holdouts[0]))
+	case i >= 0:
+		return nil, fmt.Sprintf("this ask names no extra promise %s: list in `holdouts` the numbers of %s among %s", HoldoutName(named[i]), those, holdoutNames(f.Holdouts))
+	}
+	return named, ""
+}
+
+// holdoutNames are the extra promises ns by name, as one list.
+func holdoutNames(ns []int) string {
+	var names []string
+	for _, n := range ns {
+		names = append(names, HoldoutName(n))
+	}
+	return textutil.AndList(names)
+}
+
+// keepsRefusal is why settle r does not end the ask of f, whose tests it
+// keeps: its list must hold every extra promise of the ask, so an answer
+// that means to change one learns here which answer does.
+func keepsRefusal(f CaseFacts, r Resolution) string {
+	named, why := askedHoldouts(f, r, "the tests to keep")
+	if why != "" {
+		return why
+	}
+	out := slices.DeleteFunc(slices.Clone(f.Holdouts), func(n int) bool { return slices.Contains(named, n) })
+	if len(out) == 0 {
+		return ""
+	}
+	numbers := func(ns []int) string { return strings.ReplaceAll(fmt.Sprint(ns), " ", ", ") }
+	it, its, stay := "it", "its test", ""
+	if len(out) > 1 {
+		it, its = "them", "their tests"
+	}
+	if len(named) > 0 {
+		stay = ": the others stay"
+	}
+	why = fmt.Sprintf("`%s` keeps every test of this ask, and your list leaves out %s. To take %s off the plan, answer `%s` with `holdouts` %s%s. ",
+		ActSettle, holdoutNames(out), it, ActDropPromise, numbers(out), stay)
+	if !slices.ContainsFunc(out, func(n int) bool { return !slices.Contains(f.Returnable, n) }) {
+		why += fmt.Sprintf("To send %s back to the prover, answer `%s` with `holdouts` %s and a note. ", its, ActReturnTest, numbers(out))
+	}
+	return why + fmt.Sprintf("To keep %s, add %s to the list", it, it)
 }
 
 // argString is args' key as a string, "" for none.
@@ -1003,14 +1047,14 @@ var RequestEnds = []string{ActApproveMerge, ActDenyMerge}
 var mergeDecisions = append(slices.Clone(RequestEnds), ActGrantCriteria)
 
 // Probe is action a's smallest answer on facts f: its probe, the
-// clearing of the audit's first finding, and the drop of every extra
-// promise the ask names.
+// clearing of the audit's first finding, and every extra promise the ask
+// names for the actions that name them.
 func Probe(a Action, f CaseFacts) Resolution {
 	p := probes[a.Name]
 	if a.Name == ActConfirmAudit && len(f.AuditConfirmable) > 0 {
 		p.Args = map[string]any{"findings": f.AuditConfirmable[0]}
 	}
-	if a.Name == ActDropPromise || a.Name == ActReturnTest {
+	if (a.Name == ActDropPromise || a.Name == ActReturnTest || a.Name == ActSettle) && len(f.Holdouts) > 0 {
 		p.Args = map[string]any{"holdouts": f.Holdouts}
 	}
 	return p
@@ -1097,7 +1141,7 @@ func EndedRefusal(status, also, action string) string {
 	if _, known := ActionByName(action); !known {
 		return fmt.Sprintf("ended %s, so `%s` changes nothing: an ended card does no more work, and a new card carries the work on", status, action)
 	}
-	return fmt.Sprintf("ended %s, so its ask takes no `%s`: an ended card does no more work, and a new card carries the work on", status, action)
+	return fmt.Sprintf("ended %s, so its ask allows no `%s`: an ended card does no more work, and a new card carries the work on", status, action)
 }
 
 // EndedAlso is the one more action a case of kind and flag takes on an

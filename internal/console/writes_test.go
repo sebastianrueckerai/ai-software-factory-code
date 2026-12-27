@@ -244,7 +244,7 @@ func TestChatNewCardNeedsATrackAndItsReason(t *testing.T) {
 	r, g := newWritesRig(t)
 	instructed(t, r.pg, "sf/code", "sebastian", "new_card", "escalate")
 	// the run refuses, and the chat's call keeps the card (keptRefusal)
-	runNoTrack, runNoReason := "track: direct builds at once, plan plans first, human is a person's card.", "`track_reason`: why the card takes track direct, one line."
+	runNoTrack, runNoReason := "track: direct builds at once, plan plans first, human is a person's card.", "Pass `track_reason`: one line on why the card runs on track direct."
 	noTrack, noReason := runNoTrack+cardKept, runNoReason+cardKept
 	ck, s := r.loggedIn(t)
 	for args, refusal := range map[string]string{
@@ -371,7 +371,7 @@ func TestPoolProposalAccess(t *testing.T) {
 		{`{"correction":{"eur":12}} trailing`, `The correction is one JSON object {"correction":{"eur":12}} and nothing else.`},
 		{`{"correction":{"eur":1e999}}`, "a pool change's amount is a finite number in EUR"},
 		{`{"correction":{"eur":12.005}}`, "a pool change's amount is whole cents"},
-		{`{"correction":{"eur":-3}}`, "a set takes an amount above 0 EUR: a pool of 0 takes the policy's figure"},
+		{`{"correction":{"eur":-3}}`, "Give an amount above 0 EUR for a set. A pool of 0 uses the policy's figure."},
 		{`{"correction":{"eur":900000000001}}`, "a pool change's amount is too large"},
 		{strings.Repeat(" ", 8<<10) + `{"correction":{"eur":12}}`, "The correction's body is over 8192 bytes. Press the proposal again."},
 	}
@@ -396,7 +396,7 @@ func TestPoolProposalAccess(t *testing.T) {
 	g.replies = [][]string{{fetchCall(1, "set_autonomy", `{"autonomy":"assisted"}`)}}
 	_, _, tokens = chatPost(t, r, ck, s, chatPath, url.Values{"message": {"go assisted"}})
 	if code, body, _ := chatPostRaw(t, r, ck, s, chatPath+"/proposals/"+tokens[0], `{"correction":{"eur":11}}`); code != http.StatusBadRequest ||
-		body[0] != "A set_autonomy proposal takes no correction: only the pool's amount may be corrected." {
+		body[0] != "You cannot correct a set_autonomy proposal. You can correct only the pool's amount." {
 		t.Fatalf("the correction of a set_autonomy proposal = %d %q, want 400", code, body)
 	}
 

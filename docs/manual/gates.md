@@ -2064,9 +2064,21 @@ settles. What follows:
   rung 1 and goes to the project agent, whose statement carries each
   promise, an extra one with its number (`holdout <idx>`), its run at
   main, the judgment, the recommendation and the end of the output. Its
-  offers say what each action does to the tests: `settle` ends the ask and
-  every test stays as it is, `return_test` sends tests back to the prover,
-  and `drop_promise` takes promises off the plan, each with its test. It may replan the plan, which a done plan takes for
+  offers say what each action does to the tests: `settle` keeps every test
+  that its `holdouts` lists, ends the ask and changes no test,
+  `return_test` sends tests back to the prover, and `drop_promise` takes
+  promises off the plan, each with its test; the tests that either of the
+  two does not list stay. The list of `settle` must hold every extra
+  promise of the ask, and the human's press "It is fine, go on" lists them
+  all. A list that leaves one out is refused before anything changes, with
+  the answers that do more ("`settle` keeps every test of this ask, and
+  your list leaves out holdout 15. To take it off the plan, answer
+  `drop_promise` with `holdouts` [15]: the others stay. To send its test
+  back to the prover, answer `return_test` with `holdouts` [15] and a note.
+  To keep it, add it to the list"); the send-back stands there only while
+  each test left out can still go back. An ask on criteria alone lists no
+  extra promise, and its `settle` needs no list. The project agent may
+  replan the plan, which a done plan takes for
   this flag alone, or drop a promise the cards cannot make pass. The
   human's face states "The plan's cards cannot make one of its tests
   pass.", counting the tests, and asks "Send the plan back to the
@@ -2081,7 +2093,7 @@ settles. What follows:
   extra promise of the ask. Rung 2's answer names by number those it
   drops: one that names none, or a number the ask does not hold, is
   refused with the ask's numbers and what the other answers do (`settle`
-  keeps them; `replan` has the planner change the cards, or the plan is
+  with all of them in `holdouts` keeps them; `replan` has the planner change the cards, or the plan is
   back at its planner already while a replan is pending), and one whose
   `holdouts` is no list of integers with the form it takes. A drop of
   some ends the ask too: the result names each promise it took off by
@@ -2126,6 +2138,23 @@ settles. What follows:
   `return_test`.
 - `unclear`: stored, and the proof goes on as before.
 
+A label `cannot_pass` judges the code and the cards of its own revision,
+so a replan makes it old: an earlier revision settled it, and the new one
+has neither settled it nor run its test (`oldLabel`). An old label never
+climbs, never goes back to the planner and never sends its test back. The
+prover's run at main (`RunFiledProofs`) runs each stored test with an old
+label again, as it is stored and in the same runner pod as the new
+filings. The row takes the new result and output and loses its label
+(`RerunPlanProofs`, for a row still `stored`: a test a gate opened
+meanwhile stays as it is), and the judgment that follows judges it
+against the cards as they stand. A revision that owes no new test gets
+that run too: the criteria pass opens the ended prover once for the
+revision (`prover_again`), and its run starts no session. A prover that
+started for an earlier revision leaves the old labels to that next run,
+as its commit may be older than the replan. A test whose criterion the
+replan changed is filed anew instead, and one whose criterion the plan no
+longer holds is not run.
+
 A `can_pass` can still be wrong. A hold-out whose test opens red at the
 integration card stays the card's sessions' to fix; when they cannot and
 the check-in hands the card to a human, the ask (`checkin_human`) also
@@ -2147,8 +2176,10 @@ on its own. A call
 that fails, or finds no time before its activity's deadline, leaves the
 rows as the run at main stored them, and the event `proofs_not_judged`
 on the plan names the revision. The criteria pass, every minute, judges
-the stored rows of every plan that holds one unjudged and owes no proof,
-or whose prover ended for good (`PlansOwedProofs`), so a judgment lost
+the stored rows of every plan that holds one unjudged and whose prover
+ended for good, or waits for an answer while the plan owes no proof
+(`PlansOwedProofs`). While the prover is queued or runs, its own run
+judges them, so one filing costs one call. So a judgment lost
 to a deadline, to a provider's refusal or to a refused answer runs again
 within a minute. The judgment of a revision ends after 3 calls without
 an answer, or at once when the policy names no review model for the

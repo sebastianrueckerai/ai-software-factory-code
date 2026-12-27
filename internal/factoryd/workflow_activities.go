@@ -761,7 +761,7 @@ func (r *flow) needOf(ctx context.Context, v policy.Version, t kernel.Task, mode
 			if len(calls) > 1 {
 				what = fmt.Sprintf("%d calls at once: %s", len(calls), strings.Join(asked, ", "))
 			}
-			need, measure = eur, fmt.Sprintf("%s, the largest of the newest %d sessions' openings on %s, as the holds take them", what, len(o.Sessions), on)
+			need, measure = eur, fmt.Sprintf("%s, the largest of the newest %d sessions' openings on %s, as the holds count them", what, len(o.Sessions), on)
 		}
 		frontier := r.frontier(model)
 		if floor := v.Document.Budget.SessionFloor(frontier); floor > need {

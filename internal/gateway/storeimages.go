@@ -41,7 +41,7 @@ func (s *Server) storeImages(c *toolCaller, in StoreImagesIn) *mcp.CallToolResul
 		name = after
 	}
 	if name == "" {
-		return s.refuseTool(c, tool, "refused_arguments", "name is required: an image's name or a part of its reference, such as golang or node:24")
+		return s.refuseTool(c, tool, "refused_arguments", "pass name: an image's name or a part of its reference, such as golang or node:24")
 	}
 	var refs []string
 	for _, l := range s.opts.StoreImages {

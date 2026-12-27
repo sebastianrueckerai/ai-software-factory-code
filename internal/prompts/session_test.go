@@ -90,7 +90,7 @@ func TestAStepChangeReachesThePermissionsOrIsRefused(t *testing.T) {
 	}{
 		"no harness":     {"project-agent", policy.StepChange{AddSkills: []string{"project-agent/escalate"}}, "is no harness session"},
 		"foreign tool":   {"planner-spec", policy.StepChange{RemoveTools: []string{"edit"}}, "remove_tools names edit"},
-		"no tool left":   {"planner-spec", policy.StepChange{RemoveTools: []string{"glob", "grep", "outline", "read", "uses"}}, "takes every built-in tool"},
+		"no tool left":   {"planner-spec", policy.StepChange{RemoveTools: []string{"glob", "grep", "outline", "read", "uses"}}, "removes every built-in tool"},
 		"no file":        {"coding-card", policy.StepChange{AddSkills: []string{"coding/nope"}}, "has no file skills/coding/nope.md"},
 		"same base name": {"coding-card", policy.StepChange{AddSkills: []string{"planner/code-reading"}}, "share the base name code-reading"},
 	} {

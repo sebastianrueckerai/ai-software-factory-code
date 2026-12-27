@@ -389,7 +389,8 @@ resources page, a period that recurs and no instant.
   one, within a minute. The project agent's `answer` takes the same
   `action`, its `args` (a handover's model, an extend's `sessions`
   and `money`, the numbered extra promises of `drop_promise` and
-  `return_test` as `holdouts`, the note of `return_test` as `text`); on a human card's case, `text` that is a choice's label
+  `return_test`, and every one of a judgment's ask for `settle`, as
+  `holdouts`, the note of `return_test` as `text`); on a human card's case, `text` that is a choice's label
   or value, with no `action` or `continue`, takes that choice. The tool gives a card no room: `give_room` does. Every answer meets the same gates first: a running card's
   words steer its session, and an action on a card no answer fits is
   refused. The action table marks the actions whose effect cannot be

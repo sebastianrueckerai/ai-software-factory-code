@@ -180,8 +180,9 @@ const judgedMargin = 30 * time.Second
 // one call on the review model of the plan's class, stores the judgments
 // and settles each judged row no proofs_judged event of this revision
 // names (settleJudged), so a store later in the same revision settles its
-// own: a retry calls no model for rows judged already and settles what an
-// earlier try did not, and the prover
+// own, but an old label (oldLabel), which counts only once the prover's run
+// ran its test again (RunFiledProofs): a retry calls no model for rows
+// judged already and settles what an earlier try did not, and the prover
 // pass runs it for a plan whose judgment never ran. A row unjudged is one
 // with no judgment, or a test that passed at main with no answer of what
 // it asserts (unjudgedProof). A call that fails, or finds no time before
@@ -235,20 +236,14 @@ func (r *proofs) judgeProofs(ctx context.Context, plan kernel.Task) (sent bool, 
 	if err != nil {
 		return false, err
 	}
-	replanned, settled := false, map[string]bool{}
-	for _, e := range events {
-		if e.Kind != kernel.EventProofsJudged {
-			continue
-		}
-		if judgedRevision(e) == revision {
-			for _, entry := range settledProofs(e) {
-				settled[entry] = true
-			}
-			continue
-		}
-		replanned = replanned || e.Detail["replanned"] == true
-	}
-	rows = slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool { return settled[settledKey(proofEntry(pp), pp.Repairs)] })
+	replanned := slices.ContainsFunc(events, func(e kernel.Event) bool {
+		return e.Kind == kernel.EventProofsJudged && detailNumber(e.Detail["revision"]) != revision && e.Detail["replanned"] == true
+	})
+	settled, ran := proofRevisions(events)
+	rows = slices.DeleteFunc(rows, func(pp gateresults.PlanProof) bool {
+		at, ok := settled[settledKey(proofEntry(pp), pp.Repairs)]
+		return ok && at == revision || oldLabel(pp, settled, ran, revision)
+	})
 	if len(rows) == 0 {
 		return false, nil // each of this revision's judgments is settled
 	}
@@ -270,25 +265,52 @@ func settledProofs(e kernel.Event) []string {
 	return out
 }
 
-// proofSendBack moves a plan's stored proofs back to their prover, with
-// the note of the answer that sent them ("" for the judgment's): the
-// store's proofs part answers it.
-type proofSendBack interface {
+// proofRevisions are, of a plan's events, the newest revision that settled
+// each proof's judgment (proofs_judged), by its settledKey, 0 for an event
+// of before the field, and the newest that ran each proof's test at main
+// (proofs_filed with a run), by its entry id.
+func proofRevisions(events []kernel.Event) (settled, ran map[string]int) {
+	settled, ran = map[string]int{}, map[string]int{}
+	for _, e := range events {
+		revision := detailNumber(e.Detail["revision"])
+		switch e.Kind {
+		case kernel.EventProofsJudged:
+			for _, key := range settledProofs(e) {
+				settled[key] = max(settled[key], revision)
+			}
+		case kernel.EventProofsFiled:
+			entries, _ := e.Detail["proofs"].([]any)
+			for _, entry := range entries {
+				m, _ := entry.(map[string]any)
+				if id, _ := m["criterion"].(string); e.Detail["run"] != nil {
+					ran[id] = max(ran[id], revision)
+				}
+			}
+		}
+	}
+	return settled, ran
+}
+
+// oldLabel says pp's label cannot_pass judges the code of a revision before
+// revision: an earlier one settled it, and revision neither settled it nor
+// ran its test again.
+func oldLabel(pp gateresults.PlanProof, settled, ran map[string]int, revision int) bool {
+	at, ok := settled[settledKey(proofEntry(pp), pp.Repairs)]
+	return ok && at < revision && ran[proofEntry(pp)] < revision && pp.Judgment == gateresults.JudgmentCannotPass
+}
+
+// proofRows is what the store's proofs part answers beside the shared
+// Store: it moves a plan's stored proofs back to their prover, with the
+// note of the answer that sent them ("" for the judgment's), and it stores
+// the new run of a stored test that ran again as it is.
+type proofRows interface {
 	SendBackPlanProofs(ctx context.Context, id string, idxs []int, note string) error
+	RerunPlanProofs(ctx context.Context, id string, ran []gateresults.PlanProof) error
 }
 
 // settledKey names the judgment of proof entry after its repairs: the
 // test the prover filed again after a repair is a judgment of its own.
 func settledKey(entry string, repairs int) string { return fmt.Sprintf("%s %d", entry, repairs) }
-
-// judgedRevision is the plan revision a proofs_judged event settled, 0
-// for an event of before the field.
-func judgedRevision(e kernel.Event) int {
-	if n, ok := e.Detail["revision"].(float64); ok {
-		return int(n)
-	}
-	return 0
-}
 
 // AskJudgment is the one model call: plan p's spec, outline and cards and
 // rows in, on alias, each row's judgment out.
@@ -351,7 +373,7 @@ func (r *proofs) settleJudged(ctx context.Context, plan kernel.Task, judged []ga
 		}
 	}
 	if len(back) > 0 {
-		if err := r.sendBack.SendBackPlanProofs(ctx, plan.ID, back, ""); err != nil {
+		if err := r.rows.SendBackPlanProofs(ctx, plan.ID, back, ""); err != nil {
 			return false, err
 		}
 		r.timeline.RecordEvent(ctx, plan.ID, kernel.EventProofsSentBack, map[string]any{"proofs": backIDs, "revision": revision})
@@ -498,7 +520,7 @@ func (r *proofs) returnTests(ctx context.Context, t kernel.Task, f cases.CaseFac
 		back, ids, sent = append(back, idx), append(ids, proofEntry(pp)), append(sent, name+" "+holdoutClaim(pp))
 	}
 	note := strings.TrimSpace(in.Res.Note)
-	if err := r.sendBack.SendBackPlanProofs(ctx, t.ID, back, note); err != nil {
+	if err := r.rows.SendBackPlanProofs(ctx, t.ID, back, note); err != nil {
 		return nil, err
 	}
 	r.timeline.RecordEvent(ctx, t.ID, kernel.EventProofsSentBack, map[string]any{"proofs": ids, "revision": revision, "by": in.By})

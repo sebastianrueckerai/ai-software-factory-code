@@ -726,7 +726,7 @@ func docEditNext(path, current string, present bool, edit docEdit) (string, bool
 	case edit.Content != "" && edit.Old != "":
 		return "", false, refuse(http.StatusBadRequest, "content writes a new file and old and new edit an existing one: send one of the two")
 	case edit.Content == "" && edit.Old == "":
-		return "", false, refuseAgent(http.StatusBadRequest, "An edit names the passage `old` and its replacement `new`. A new file takes `content`.")
+		return "", false, refuseAgent(http.StatusBadRequest, "For an edit, pass the passage as `old` and its replacement as `new`. For a new file, pass `content`.")
 	}
 	next := edit.Content
 	hash := factoryd.ContentHash(current)
@@ -743,7 +743,7 @@ func docEditNext(path, current string, present bool, edit docEdit) (string, bool
 	case present:
 		next = strings.Replace(current, edit.Old, edit.New, 1)
 	case edit.Old != "":
-		return "", false, refuse(http.StatusNotFound, path+" does not exist on master: a new file takes content")
+		return "", false, refuse(http.StatusNotFound, path+" does not exist on master: pass content to make a new file")
 	case edit.Base != "":
 		return "", false, refuse(http.StatusConflict, path+" does not exist on master: write it without base_sha256")
 	}

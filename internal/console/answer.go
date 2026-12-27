@@ -245,7 +245,7 @@ func (c *Console) resolveChoice(ctx context.Context, a actor, id, choice string,
 
 // inboxAskRefusal answers an ask without choices in the inbox, where no
 // human types an answer.
-const inboxAskRefusal = "The inbox takes buttons only: give choices, or "
+const inboxAskRefusal = "An ask in the inbox needs buttons: give choices, or "
 
 // askMember is the ask tool: the question kept in this thread as an ask
 // row, its choices offered as presses. The row rides the answer's own

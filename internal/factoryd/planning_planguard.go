@@ -58,7 +58,7 @@ func HoldoutsWait(revision int, open []gateresults.PlanProof) string {
 	if len(open) == 1 {
 		wait, pages = "waits", "its page"
 	}
-	lines := []string{fmt.Sprintf("%s of revision %d %s for the human's Keep it or Drop it on %s, and the plan takes no confirmation before each is decided:",
+	lines := []string{fmt.Sprintf("%s of revision %d %s for the human's Keep it or Drop it on %s, and nobody can confirm the plan before each is decided:",
 		textutil.Plural(len(open), "extra promise", "extra promises"), revision, wait, pages)}
 	for _, p := range open {
 		lines = append(lines, cardfaces.HoldoutFactOf(p).Line())

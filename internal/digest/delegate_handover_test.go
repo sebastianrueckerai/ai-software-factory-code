@@ -120,7 +120,7 @@ func TestADelegatedCardsIssueCarriesTheAgentsTextNeutralised(t *testing.T) {
 	}
 	// 255 characters, 257 once the link is defanged: the refusal says why
 	code, body := d.post(`{"task_id":"t-parent","title":"` + strings.Repeat("a", 235) + ` https://evil.test/x","brief":"b","acceptance":["a"]}`)
-	if want := "the title is 257 characters with its links defanged (hxxps://host[.]example), over the 255 a title takes: shorten it or drop the links"; code != http.StatusBadRequest || body != want {
+	if want := "the title is 257 characters with its links defanged (hxxps://host[.]example), over the limit of 255: shorten it or drop the links"; code != http.StatusBadRequest || body != want {
 		t.Fatalf("a title the links push past 255 = %d %q, want 400 %q", code, body, want)
 	}
 	if got := len(d.wf.Started()); got != 1 {

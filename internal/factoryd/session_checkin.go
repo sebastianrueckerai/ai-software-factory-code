@@ -353,7 +353,7 @@ func momentAnswerSchema(ask *gateresults.CheckInAsk) map[string]any {
 // decisionMeanings describes the decisions the statement does not: the
 // answer's description names only the decisions its check-in offers.
 var decisionMeanings = map[string]string{
-	cases.ActContinue:          "the session runs on, and the agent takes your guidance as its next instruction.",
+	cases.ActContinue:          "the session runs on with your guidance as the agent's next instruction.",
 	sessionfacts.CheckHandover: "the session stops and the next one starts from your note.",
 	cases.RungHandUp:           "no session can fix the cause: only a human can act, or a red check failed for a cause outside the repository.",
 }
@@ -426,7 +426,7 @@ func toolSchema(props map[string]any, required ...string) map[string]any {
 // sessionAnswer is a session or a dead session's moment's final answer.
 type sessionAnswer struct {
 	Decision   string `json:"decision"`
-	Guidance   string `json:"guidance,omitempty" desc:"on continue, the exact instruction the agent takes next. Without it, the session runs on as it is. On replan, the parts of the cut."`
+	Guidance   string `json:"guidance,omitempty" desc:"on continue, the agent's exact next instruction. Without it, the session runs on as it is. On replan, the parts of the cut."`
 	ReasonKind string `json:"reason_kind,omitempty"`
 	Reason     string `json:"reason,omitempty" desc:"why you decided, in one sentence. A hand_up and a replan need it. A human reads it on a hand_up, the planner on a replan, and the agent on a continue after its cut request."`
 	Handover   string `json:"handover,omitempty" desc:"the note the next session starts from. A handover needs it."`

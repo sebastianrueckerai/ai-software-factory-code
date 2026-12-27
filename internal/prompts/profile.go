@@ -233,7 +233,7 @@ func (c *catalog) checkStepChange(step string, change policy.StepChange) error {
 	}
 	r := c.resolve(step, change)
 	if len(r.Tools.Builtin) == 0 {
-		return bad("remove_tools takes every built-in tool: keep at least one of %s", strings.Join(p.Tools.Builtin, ", "))
+		return bad("remove_tools removes every built-in tool: keep at least one of %s", strings.Join(p.Tools.Builtin, ", "))
 	}
 	for i, skill := range r.Skills {
 		for _, prev := range r.Skills[:i] {

@@ -144,7 +144,7 @@ func TestTheAPIRefusesARepositoryWhereNoAgentWorks(t *testing.T) {
 	a := newAPIWorld(t)
 	before := len(a.fj.Calls("POST"))
 	for repo, want := range map[string]string{
-		"sf/infra":     "project infra takes no agent tasks (agents: none in projects/infra.yaml): file an issue for a human",
+		"sf/infra":     "project infra accepts no agent tasks (agents: none in projects/infra.yaml): file an issue for a human",
 		"sf/elsewhere": "no active project has the repository sf/elsewhere",
 		"demo/demo":    "no active project has the repository demo/demo",
 	} {

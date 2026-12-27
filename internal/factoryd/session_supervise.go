@@ -329,7 +329,7 @@ func (s *Supervisor) quietStep(now time.Time) string {
 	open := fmt.Sprintf(", a model call open for %s", now.Sub(s.step).Round(time.Second))
 	switch {
 	case s.arguments:
-		return open + fmt.Sprintf(" whose tool call's arguments began %s ago, past the %s a whole answer takes", now.Sub(s.streamedAt).Round(time.Second), s.cfg.ModelCallBound)
+		return open + fmt.Sprintf(" whose tool call's arguments began %s ago, past the %s that a whole answer may last", now.Sub(s.streamedAt).Round(time.Second), s.cfg.ModelCallBound)
 	case s.streamedAt.IsZero():
 		return open + " that streamed nothing since it started"
 	}

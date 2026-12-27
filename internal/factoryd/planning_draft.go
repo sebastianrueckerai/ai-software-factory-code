@@ -1389,7 +1389,7 @@ func readSpec(st replanState, d PlanDraft) AnswerFiled {
 	}
 	body, _ := json.MarshalIndent(s.SpecPut, "", "  ")
 	var b strings.Builder
-	fmt.Fprintf(&b, "The spec, as %s takes it, %s.\n```json\n%s\n```\n", policy.ToolPutSpec, textutil.Plural(len(d.Items[i].Findings), "finding", "findings"), body)
+	fmt.Fprintf(&b, "The spec, in the form of %s, %s.\n```json\n%s\n```\n", policy.ToolPutSpec, textutil.Plural(len(d.Items[i].Findings), "finding", "findings"), body)
 	b.WriteString(findingsBlock(d.Items[i].Findings))
 	if st.newest != nil {
 		if was, _ := json.MarshalIndent(filedSpec(*st.newest).SpecPut, "", "  "); string(was) != string(body) {
@@ -1558,7 +1558,7 @@ func (r *planning) dropItem(ctx context.Context, f planFiling, step string, raw 
 		if err != nil {
 			return AnswerFiled{}, err
 		}
-		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: card %s (#%d) is %s. Only a human closes a held card, so it stays in the plan and takes the entry this revision gives it. "+
+		return AnswerFiled{Findings: []string{fmt.Sprintf("%s: card %s (#%d) is %s. Only a human closes a held card, so it stays in the plan and gets the entry this revision gives it. "+
 			"If the plan no longer needs it, ask in a question of this revision that the human close it or press “Release the hold” on the opened card", tool, a.ID, k.IssueNumber, v.Line)}}, nil
 	}
 	var d PlanDraft
@@ -1913,11 +1913,11 @@ func draftRows(f planFiling, p plans.Plan, d PlanDraft, step, of string) string 
 		}
 		b.WriteString(".")
 		if at := cutAt(f, d); at >= 0 {
-			cuts := "This run"
+			run := "This run"
 			if cutsNext(step) {
-				cuts = "This run's cards step"
+				run = "This run's cards step"
 			}
-			fmt.Fprintf(&b, " %s cuts stage %s, %d of %d.", cuts, stages[at].ID, at+1, len(stages))
+			fmt.Fprintf(&b, " %s plans stage %s, %d of %d.", run, stages[at].ID, at+1, len(stages))
 		}
 		b.WriteString("\n")
 	}

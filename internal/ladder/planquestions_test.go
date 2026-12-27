@@ -251,7 +251,7 @@ func TestAPlanConfirmationSaysItsExtraPromisesWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const wait = "2 extra promises of revision 1 wait for the human's Keep it or Drop it on their pages, and the plan takes no confirmation before each is decided:\n" +
+	const wait = "2 extra promises of revision 1 wait for the human's Keep it or Drop it on their pages, and nobody can confirm the plan before each is decided:\n" +
 		"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409\n" +
 		"- holdout 3: An edge a to b and b to a both draw\n  inputs: edges a-b and b-a\n  expected: two arrows\n"
 	if !strings.Contains(got, wait) {

@@ -390,7 +390,7 @@ func TestTheAgentsDropNamesTheExtraPromisesItTakesOff(t *testing.T) {
 	const on = "holdout 1, holdout 2 and holdout 3"
 	for args, want := range map[string]string{
 		`{"summary":"Placeholder","title":"Placeholder"}`: "this answer lists no extra promise in `holdouts`: list those to drop among " + on +
-			"; `settle` keeps them all and ends the ask; `replan` keeps them and has the planner change the cards, and the factory agent may take ",
+			"; `settle` with all of them in `holdouts` keeps them and ends the ask; `replan` keeps them and has the planner change the cards, and the factory agent may take ",
 		`{"holdouts":[2,4]}`:         "this ask names no extra promise holdout 4: list in `holdouts` the numbers of those to drop among " + on + ", and the factory agent may take ",
 		`{"holdouts":["holdout-2"]}`: "this answer's `holdouts` is no list of integers: list in it the numbers of those to drop among " + on + ", such as [1] for holdout 1, and the factory agent may take ",
 	} {
@@ -514,13 +514,13 @@ func TestTheAgentSendsATestOfTheAskBackToItsProver(t *testing.T) {
 	ctx := context.Background()
 	statement, err := r.runner.RungTwoStatement(ctx, found[0].ID, r.pg)
 	offer := "\n- return_test, which sends the tests of the extra promises its `holdouts` lists back to the prover with your note, once for each test: " +
-		"the prover writes it again and the review model judges it again\n"
+		"the prover writes it again and the review model judges it again. The tests it does not list stay.\n"
 	if err != nil || !factoryd.StatementOffers(statement, cases.ActReturnTest) || !strings.Contains(statement, offer) {
 		t.Fatalf("the statement = %q, %v; want it to offer return_test with %q", statement, err, offer)
 	}
 	for _, effect := range []string{
-		"\n- settle, which ends the ask and changes nothing: every test of the ask stays as it is, and none goes back to the prover\n",
-		"\n- drop_promise, which takes the extra promises its `holdouts` lists off the plan for good, each with its test\n",
+		"\n- settle, which keeps every test that its `holdouts` lists, ends the ask and changes no test. The list must hold every test of this ask.\n",
+		"\n- drop_promise, which takes the extra promises its `holdouts` lists off the plan for good, each with its test. The tests it does not list stay.\n",
 	} {
 		if !strings.Contains(statement, effect) {
 			t.Fatalf("the statement = %q, want the offer %q", statement, effect)
@@ -570,5 +570,77 @@ func TestTheAgentSendsATestOfTheAskBackToItsProver(t *testing.T) {
 	}
 	if ended, err := r.pg.CaseByID(ctx, found[0].ID); err != nil || ended.Status != cases.CaseResolved {
 		t.Fatalf("the ask = %+v, %v; want it resolved", ended, err)
+	}
+}
+
+// A settle of a proof_cannot_pass ask names every test it keeps: one that
+// names none, leaves holdout 3 out, or names one the ask does not hold is
+// refused with the answers that take the missing ones off the plan or send
+// them back, and the ask stays open. The agent's full list ends the ask
+// with every row as it was.
+func TestASettleOfTheAskNamesEveryTestItKeeps(t *testing.T) {
+	r, found := cannotPassAsk(t)
+	ctx := context.Background()
+	before := r.rowStates(t)
+	settle := func(args map[string]any) error {
+		_, err := r.runner.Act(ctx, factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Hold: true,
+			Res: cases.Resolution{Action: cases.ActSettle, Args: args}})
+		return err
+	}
+	for _, refused := range []struct {
+		args map[string]any
+		want string
+	}{
+		{nil, "`settle` keeps every test of this ask, and your list leaves out holdout 1, holdout 2 and holdout 3. To take them off the plan, answer `drop_promise` with `holdouts` [1, 2, 3]. " +
+			"To send their tests back to the prover, answer `return_test` with `holdouts` [1, 2, 3] and a note. To keep them, add them to the list, and the factory agent may take "},
+		{map[string]any{"holdouts": []any{1.0, 2.0}}, "`settle` keeps every test of this ask, and your list leaves out holdout 3. To take it off the plan, answer `drop_promise` with `holdouts` [3]: the others stay. " +
+			"To send its test back to the prover, answer `return_test` with `holdouts` [3] and a note. To keep it, add it to the list, and the factory agent may take "},
+		{map[string]any{"holdouts": []any{1.0, 2.0, 3.0, 4.0}}, "this ask names no extra promise holdout 4: list in `holdouts` the numbers of the tests to keep among holdout 1, holdout 2 and holdout 3"},
+		{map[string]any{"holdouts": "all"}, "this answer's `holdouts` is no list of integers: list in it the numbers of the tests to keep among holdout 1, holdout 2 and holdout 3, such as [1] for holdout 1"},
+	} {
+		if err := settle(refused.args); err == nil || !strings.HasPrefix(err.Error(), refused.want) {
+			t.Errorf("args %v: %v; want the refusal %q", refused.args, err, refused.want)
+		}
+	}
+	if c, err := r.pg.CaseByID(ctx, found[0].ID); err != nil || c.Status == cases.CaseResolved {
+		t.Fatalf("the ask after the refusals = %+v, %v; want it open", c, err)
+	}
+	if err := settle(map[string]any{"holdouts": []any{3.0, 1.0, 2.0}}); err != nil {
+		t.Fatalf("the settle that names all three = %v, want it taken", err)
+	}
+	if c, err := r.pg.CaseByID(ctx, found[0].ID); err != nil || c.Status != cases.CaseResolved || c.Resolution.Action != cases.ActSettle {
+		t.Fatalf("the ask = %+v, %v; want it resolved with settle", c, err)
+	}
+	if got := r.rowStates(t); !slices.Equal(got, before) {
+		t.Fatalf("rows after the settle = %q, want %q", got, before)
+	}
+}
+
+// The human's press of the ask's settle names all three tests, and Act
+// takes it; the same press with one number gone is refused.
+func TestTheHumansSettleOfTheAskNamesItsTests(t *testing.T) {
+	r, found := cannotPassAsk(t)
+	facts := cases.Facts{CaseFacts: cases.FactsOf(found[0])}
+	face := factoryd.FaceOf(found[0], facts)
+	i := slices.IndexFunc(face.Answers, func(a cases.Answer) bool { return a.Action == cases.ActSettle })
+	if i < 0 {
+		t.Fatalf("the face offers %+v, want a settle among them", face.Answers)
+	}
+	press := func(values map[string]string) error {
+		res, err := face.Answers[i].Press(facts, values, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = r.runner.Act(context.Background(), factoryd.ActInput{TaskID: r.plan(), CaseID: found[0].ID, By: "sebastian", Rung: 3, Res: res})
+		return err
+	}
+	if err := press(map[string]string{"holdouts": "1 3"}); err == nil || !strings.HasPrefix(err.Error(), "`settle` keeps every test of this ask, and your list leaves out holdout 2. ") {
+		t.Fatalf("a press of 1 and 3 = %v, want it refused for holdout 2", err)
+	}
+	if err := press(nil); err != nil {
+		t.Fatalf("the press = %v, want it taken", err)
+	}
+	if c, err := r.pg.CaseByID(context.Background(), found[0].ID); err != nil || c.Status != cases.CaseResolved {
+		t.Fatalf("the ask = %+v, %v; want it resolved", c, err)
 	}
 }

@@ -215,7 +215,7 @@ func (r *gates) lostTestsAt(ctx context.Context, repo kernel.Repo, base, head st
 				return nil, err
 			}
 			if !ok {
-				unread[at.p] = fmt.Sprintf("%s at %s is past the %d MiB a read takes: compare its tests in the diff", at.p, textutil.ShortSHA(at.ref), forge.MaxForgejoAnswer>>20)
+				unread[at.p] = fmt.Sprintf("%s at %s is over the read limit of %d MiB: compare its tests in the diff", at.p, textutil.ShortSHA(at.ref), forge.MaxForgejoAnswer>>20)
 				delete(was, old)
 			}
 		}

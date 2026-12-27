@@ -106,7 +106,7 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 		b := brief.Text{Title: sanitize.Outbound(in.Title, hosts), Why: sanitize.Outbound(in.Why, hosts), Summary: sanitize.Outbound(in.Summary, hosts),
 			Body: sanitize.Outbound(cardfaces.WithoutAcceptance(in.Brief)+"\n\nAcceptance:\n- "+strings.Join(items, "\n- "), hosts)}
 		if n := utf8.RuneCountInString(b.Title); n > 255 {
-			http.Error(w, fmt.Sprintf("the title is %d characters with its links defanged (hxxps://host[.]example), over the 255 a title takes: shorten it or drop the links", n),
+			http.Error(w, fmt.Sprintf("the title is %d characters with its links defanged (hxxps://host[.]example), over the limit of 255: shorten it or drop the links", n),
 				http.StatusBadRequest)
 			return
 		}

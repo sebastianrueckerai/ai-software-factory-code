@@ -176,6 +176,31 @@ func stillOwed(owed []proofDue, rows []gateresults.PlanProof) []proofDue {
 	})
 }
 
+// oldLabels are the stored proofs of plan id, p at revision, that no
+// session owes a new test and whose cannot_pass label a judgment of an
+// earlier revision settled (oldLabel), with the proof each is of: main and
+// the cards may have moved since, so the test runs again before the label
+// counts in revision.
+func (r *proofs) oldLabels(ctx context.Context, id string, p plans.Plan, rows []gateresults.PlanProof, revision int) (dues []proofDue, old []gateresults.PlanProof, err error) {
+	labelled := func(pp gateresults.PlanProof) bool {
+		return pp.State == gateresults.ProofStored && pp.Judgment == gateresults.JudgmentCannotPass
+	}
+	if !slices.ContainsFunc(rows, labelled) {
+		return nil, nil, nil
+	}
+	events, err := r.store.TaskEvents(ctx, id, proverEvents)
+	if err != nil {
+		return nil, nil, err
+	}
+	settled, ran := proofRevisions(events)
+	for _, d := range proofsDue(p, rows) {
+		if i := rowOf(rows, d); i >= 0 && labelled(rows[i]) && standing(p, d, rows[i]) && oldLabel(rows[i], settled, ran, revision) {
+			dues, old = append(dues, d), append(old, rows[i])
+		}
+	}
+	return dues, old, nil
+}
+
 // inRepair counts the proofs plan p owes on rows whose test went back to
 // the prover.
 func inRepair(p plans.Plan, rows []gateresults.PlanProof) int {
@@ -490,7 +515,12 @@ func (r *proofs) FileProofs(ctx context.Context, taskID string, proofs []FiledPr
 // has ended: the rows of owed proofs filed with no result yet, in one
 // runner pod of the prover's own sandbox (runAtMain), on the room the
 // workflow's wait step held (roomWaited), as a session's pod takes it
-// (roomFor). A run that ran no test counts nothing and answers NotStarted.
+// (roomFor). The same pod runs each stored test with an old label again as
+// it is stored (oldLabels), and its row takes the new result and loses the
+// label (RerunPlanProofs), so the judgment that follows judges it anew. A
+// prover opened for an earlier revision leaves those to its next run, as
+// its commit may be older than this revision. A run that ran no test
+// counts nothing and answers NotStarted.
 // Else each row keeps its test's result and output, the run counts, a
 // proofs_filed event with its number, and every filed row is stored
 // (storeProofs); once the plan owes nothing more the review model judges
@@ -534,6 +564,14 @@ func (r *proofs) RunFiledProofs(ctx context.Context, taskID string, roomWaited b
 			runDues, toRun = append(runDues, dues[i]), append(toRun, pp)
 		}
 	}
+	fresh := len(toRun)
+	if t.PlanRevision >= revision {
+		oldDues, old, err := r.oldLabels(ctx, plan.ID, p, rows, revision)
+		if err != nil {
+			return activityio.FiledRun{}, err
+		}
+		runDues, toRun = append(runDues, oldDues...), append(toRun, old...)
+	}
 	if len(toRun) > 0 {
 		filing, runs, err := r.filings(ctx, t, revision)
 		if err != nil {
@@ -550,7 +588,10 @@ func (r *proofs) RunFiledProofs(ctx context.Context, taskID string, roomWaited b
 		for i := range toRun {
 			toRun[i].Result, toRun[i].Output = ran[i].result, ran[i].output
 		}
-		if err := r.store.FilePlanProofs(ctx, plan.ID, toRun); err != nil {
+		if err := r.store.FilePlanProofs(ctx, plan.ID, toRun[:fresh]); err != nil {
+			return activityio.FiledRun{}, err
+		}
+		if err := r.rows.RerunPlanProofs(ctx, plan.ID, toRun[fresh:]); err != nil {
 			return activityio.FiledRun{}, err
 		}
 		detail := filingDetail(t.ID, filing, runDues, proofsOf(runDues, toRun), toRun, nil)
@@ -759,14 +800,15 @@ func (r *proofs) proverSummary(ctx context.Context, t kernel.Task) (string, erro
 
 // proverSessionDue tells whether prover t runs a session in this attempt
 // of its activity: none for a plan that ended (planEnded), whose prover
-// ends in factoryd's words, none while a filing is the run's to run at
-// main or to store (filingDue), nor on a retry the time no longer holds
-// (sessionDue), why that retry runs none.
+// ends in factoryd's words, none while a test is the run's to run at
+// main or to store (dueFiling), none when the plan owes no proof, nor on a
+// retry the time no longer holds (sessionDue), why that retry runs none.
 func (r *proofs) proverSessionDue(ctx context.Context, t kernel.Task) (due bool, why string, err error) {
 	if ended, err := r.planEnded(ctx, t.Parent); err != nil || ended != "" {
 		return false, "", err
 	}
-	if due, err := r.filingDue(ctx, t.Parent); err != nil || due {
+	s, err := r.planProofState(ctx, t.Parent)
+	if err != nil || dueFiling(s) || s.stored >= s.wanted {
 		return false, "", err
 	}
 	info := activity.GetInfo(ctx)
@@ -786,20 +828,21 @@ func sessionDue(attempt int32, deadline time.Time) (due bool, why string) {
 		max(left, 0).Round(time.Second), minReportTime)
 }
 
-// filingDue says plan id holds a filed test of an owed proof that the
-// prover's run is to run at main and store (RunFiledProofs).
+// filingDue says plan id holds a test that the prover's run is to run at
+// main (dueFiling, RunFiledProofs).
 func (r *proofs) filingDue(ctx context.Context, id string) (bool, error) {
 	s, err := r.planProofState(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	return dueFiling(s.plan, s.rows), nil
+	return dueFiling(s), nil
 }
 
-// dueFiling is filingDue on plan p's rows.
-func dueFiling(p plans.Plan, rows []gateresults.PlanProof) bool {
-	_, filed := filedOf(proofsOwed(p, rows), rows)
-	return len(filed) > 0
+// dueFiling says plan state s holds a filed test of an owed proof, or,
+// once the plan owes none, a stored test with an old label.
+func dueFiling(s proofState) bool {
+	_, filed := filedOf(proofsOwed(s.plan, s.rows), s.rows)
+	return len(filed) > 0 || s.stored >= s.wanted && s.old > 0
 }
 
 // proverLastMessage is why a prover's run ended whose session ended on a
@@ -818,7 +861,7 @@ func (r *proofs) proverOwes(ctx context.Context, t kernel.Task, why string) (*ac
 	if err != nil || s.stored >= s.wanted {
 		return nil, err
 	}
-	if dueFiling(s.plan, s.rows) {
+	if dueFiling(s) {
 		return nil, nil
 	}
 	return &activityio.Unproved{Why: textutil.Truncate(why, activityio.MaxCardLine), Owed: s.wanted, Stored: s.stored, Repairing: inRepair(s.plan, s.rows)}, nil
@@ -1108,13 +1151,15 @@ func (r *proofs) storeProofs(ctx context.Context, t kernel.Task, plan kernel.Tas
 // proverPass is the pass over the open plans whose cards are filed
 // (PlansOwedProofs), the one place that finishes a plan's proofs. For each
 // plan that owes no proof, or whose prover ended, it judges the stored
-// proofs that carry no judgment yet, so a judgment the prover's activity
-// lost, by its deadline, a provider refusal or an answer the ladder
+// proofs that carry no judgment yet, unless a run of its prover is due or
+// under way, which judges them itself (RunFiledProofs), so a judgment the
+// prover's activity lost, by its deadline, a provider refusal or an answer the ladder
 // refused, runs here (judgeProofs), and it
 // opens the plan's prover for the proofs the plan still owes: the first
 // time once its foundation card is done, or at once for a plan without
 // one, again once that judgment sent a test back to an ended prover, and
-// again after a replan that left a criterion without a proof,
+// again after a replan that left a criterion without a proof or a stored
+// test with an old label (oldLabels), whose run then needs no session,
 // once for each revision (proverAgain), or once for each revision its
 // prover ended with proofs still owed and no case open (proverOwedSilent,
 // ranOwed). A plan the policy cannot serve,
@@ -1154,7 +1199,7 @@ func (r *proofs) proverPass(ctx context.Context) {
 				continue
 			}
 		}
-		if slices.ContainsFunc(s.rows, unjudgedProof) && (s.stored >= s.wanted || !open || kernel.Final(prover.Status) && !again) {
+		if slices.ContainsFunc(s.rows, unjudgedProof) && (!open || kernel.Final(prover.Status) && !again || strings.HasPrefix(prover.Status, "waiting") && s.stored >= s.wanted) {
 			sent, err := r.judgeProofs(ctx, plan)
 			if err != nil {
 				log.Printf("prover pass: plan %s: the judgment of its proofs: %v", id, err)
@@ -1245,11 +1290,12 @@ func unjudgedProof(pp gateresults.PlanProof) bool {
 }
 
 // proverAgain says plan state s needs its ended prover again: a proof it
-// owes has no stored row, and the prover's last run was for an earlier
-// revision, so a replan that added or changed a criterion gets its tests
-// and nothing else opens a second run.
+// owes has no stored row, or a stored test has an old label, and the
+// prover's last run was for an earlier revision, so a replan that added or
+// changed a criterion gets its tests, one that keeps a labelled test gets
+// it run again, and nothing else opens a second run.
 func proverAgain(prover kernel.Task, s proofState) bool {
-	return s.stored < s.wanted && prover.PlanRevision < s.revision
+	return (s.stored < s.wanted || s.old > 0) && prover.PlanRevision < s.revision
 }
 
 // proverOwedSilent says ended prover task prover of plan state s is due
@@ -1341,6 +1387,7 @@ type proofState struct {
 	plan           plans.Plan
 	rows           []gateresults.PlanProof
 	stored, wanted int
+	old            int // the stored tests with an old label (oldLabels)
 	// revision is the plan's newest revision, the round its proofs are owed
 	// for.
 	revision int
@@ -1365,7 +1412,9 @@ func (r *proofs) planProofState(ctx context.Context, id string) (proofState, err
 		return proofState{}, err
 	}
 	s.stored, s.wanted = planProofCounts(s.plan, s.rows)
-	return s, nil
+	_, old, err := r.oldLabels(ctx, id, s.plan, s.rows, s.revision)
+	s.old = len(old)
+	return s, err
 }
 
 // proverUnfit is why v cannot run a prover: no prover class of session

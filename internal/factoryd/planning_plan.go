@@ -1430,7 +1430,7 @@ func pendingPlan(ctx context.Context, store Store, taskID string) (kernel.Approv
 
 // ErrDecisionRequired refuses a confirmation answered with words alone:
 // the words are findings, the decision is the field.
-var ErrDecisionRequired = errors.New("the confirmation takes a decision, confirm or revise")
+var ErrDecisionRequired = errors.New("the confirmation needs a decision: confirm or revise")
 
 // ErrDecisionReserved refuses a decision on a real question: the field is
 // the confirmation's alone.
