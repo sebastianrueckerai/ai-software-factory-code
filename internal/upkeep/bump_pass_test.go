@@ -1,16 +1,21 @@
 package upkeep_test
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 const (
@@ -18,11 +23,8 @@ const (
 		"4444444444444444444444444444444444444444444444444444444444444444"
 	bumpGosecLine = "gosec v2.30.1 gosec_2.30.1_linux_amd64.tar.gz https://github.com/securego/gosec/releases/download/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz " +
 		"5e3f43c2a1e3b2f8b0c6d0e4a2a1b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4\n"
-	bumpCraneLine = "crane v0.22.2 go-containerregistry_Linux_x86_64.tar.gz https://github.com/google/go-containerregistry/releases/download/v0.22.2/go-containerregistry_Linux_x86_64.tar.gz " +
-		"0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda1\n"
 	bumpNodePath  = "/api/packages/upstream/generic/node/v24.22.3/node-v24.22.3-linux-x64.tar.xz"
 	bumpGosecPath = "/api/packages/upstream/generic/gosec/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz"
-	bumpCranePath = "/api/packages/upstream/generic/crane/v0.22.2/go-containerregistry_Linux_x86_64.tar.gz"
 	bumpGosecURL  = "https://github.com/securego/gosec/releases/download/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz"
 	bumpCraneURL  = "https://github.com/google/go-containerregistry/releases/download/v0.22.2/go-containerregistry_Linux_x86_64.tar.gz"
 )
@@ -43,106 +45,404 @@ var (
 		"finding: upstream-files: " + bumpCraneURL + ": the upload failed\n"
 )
 
-// The bump runs the project's commands at main in the update pod, copies
-// what they add into the store, commits the changed files on the bot's fork
-// at the card's branch and opens the pull request, then the card.
-func TestTheBumpFilesTheCardOfItsPullRequest(t *testing.T) {
-	b := newBumpRig(t, bumpMoved)
+// bumpAtMove answers list for the list command alone and move for an apply.
+func (b *bumpRig) bumpAtMove(list, move bumpUpdated) {
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		switch {
+		case kind == "copy pod":
+			b.copies = append(b.copies, secret)
+			return "", 0
+		case secret["apply"] == "":
+			return bumpUpdateLog(b.t, list), 0
+		}
+		b.updates = append(b.updates, secret)
+		return bumpUpdateLog(b.t, move), 0
+	}
+}
+
+// updateCards are the project's update cards, oldest first.
+func updateCards(t *testing.T, b *bumpRig) []kernel.Task {
+	t.Helper()
+	cards := slices.DeleteFunc(bumpCards(t, b), func(c kernel.Task) bool { return c.Source != kernel.SourceBump })
+	slices.SortFunc(cards, func(a, c kernel.Task) int { return int(a.IssueNumber - c.IssueNumber) })
+	return cards
+}
+
+func titles(cards []kernel.Task) []string {
+	var out []string
+	for _, c := range cards {
+		title, _, _ := strings.Cut(c.Objective, "\n\n")
+		out = append(out, title)
+	}
+	return out
+}
+
+// filedMove is the move of card id's newest bump_filed event.
+func filedMove(t *testing.T, b *bumpRig, id string) upkeep.Move {
+	t.Helper()
+	events := bumpEvents(t, b, id, kernel.EventBumpFiled)
+	if len(events) == 0 {
+		t.Fatalf("card %s has no bump_filed event", id)
+	}
+	raw, _ := json.Marshal(events[0].Detail["filed"])
+	var f upkeep.BumpFiled
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	return f.Move
+}
+
+func (b *bumpRig) exec(query string, args ...any) {
+	b.t.Helper()
+	if _, err := b.store.DB().ExecContext(b.t.Context(), query, args...); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// The finder files one queued card for each listed unit: no pull request,
+// no branch and no apply. The same list again files nothing.
+func TestTheFinderFilesACardForEachListedUnitOnce(t *testing.T) {
+	list := bumpUpdated{units: []upkeep.Move{bumpGoMove, bumpNodeMove, bumpSlimA}}
+	b := newBumpRig(t, list)
 	res, err := b.run()
 	if err != nil {
 		t.Fatal(err)
 	}
-	card := bumpOnlyCard(t, b)
-	// a link to a host the text may not name is defanged; the card's text is
-	// the lookup's report alone
-	if card.Kind != "agent" || card.Source != kernel.SourceBump || card.PRNumber != 1 || card.IssueNumber != 2 || card.Track != policy.TrackDirect ||
-		card.Objective != "Update the fixed versions of outside software every week\n\n"+bumpMovedText {
-		t.Fatalf("card %+v", card)
-	}
-	want := upkeep.RoutineRunResult{Outcome: "filed", Note: "moved node v24.22.2 → v24.22.3", TaskID: card.ID, Issue: 2}
-	if res.Bump == nil || res.Outcome != want.Outcome || res.Note != want.Note || res.TaskID != want.TaskID || res.Issue != want.Issue {
+	note := "filed go 1.26.10 → 1.26.11, node v24.22.2 → v24.22.3, docker.io/library/debian bookworm-slim: a new digest"
+	if want := (upkeep.RoutineRunResult{Outcome: "filed", Note: note}); res != want {
 		t.Errorf("result %+v, want %+v", res, want)
 	}
-	if res.Bump != nil && (res.Bump.Card.TaskID != card.ID || res.Bump.Card.Issue != 2 || res.Bump.Card.PR != 1 || !slices.Equal(res.Bump.Card.Moves, bumpMoved.units)) {
-		t.Errorf("the loop's card %+v, want the card filed with its pull request and moves", res.Bump.Card)
+	cards := updateCards(t, b)
+	if want := []string{"Move go from 1.26.10 to 1.26.11", "Move node from v24.22.2 to v24.22.3", "Move docker.io/library/debian bookworm-slim to a new digest"}; !slices.Equal(titles(cards), want) {
+		t.Fatalf("cards %q, want %q", titles(cards), want)
 	}
-	summary := "Summary: The factory's update moved 1 unit in this card's pull request. Its checks and review judge it, and no agent works on it. When a check still fails after one re-run, the factory closes the pull request.\n"
-	if is := b.fj.Issue(bumpRepo, 2); is == nil || !strings.Contains(is.Body, summary) {
-		t.Errorf("issue #2 %+v, want the summary %q", is, summary)
-	}
-	if !slices.Equal(b.wf.started, []string{card.ID}) {
-		t.Errorf("started %v, want the card's run", b.wf.started)
-	}
-	branch := "factory/" + card.ID
-	for path, want := range map[string]string{"upstream-files.txt": bumpMoved.files["upstream-files.txt"], "go.mod": bumpMoved.files["go.mod"], "go.sum": "main's go.sum\n"} {
-		if got, ok := b.fj.File(bumpFork, branch, path); !ok || got != want {
-			t.Errorf("fork branch %s: %s = %q, %v, want %q", branch, path, got, ok, want)
+	for _, c := range cards {
+		if c.Status != "queued" || c.PRNumber != 0 || c.Kind != "agent" || c.Track != policy.TrackDirect || c.Process == "" {
+			t.Errorf("card %+v, want a queued agent card of the project's process with no pull request", c)
+		}
+		if b.fj.Branch(bumpFork, "factory/"+c.ID) != "" {
+			t.Errorf("card %s has a branch before its start", c.ID)
 		}
 	}
-	pr := bumpPull(t, b, 1)
-	if pr.Pull.Head != branch || pr.Pull.HeadRepo != bumpFork || pr.Pull.Base != "main" || pr.Title != "Update the fixed versions of outside software every week" ||
-		pr.Body != bumpMovedText+"\n\nCloses #2\n\nOpened by the factory for card #2." {
-		t.Errorf("pull request %+v %+v", pr, pr.Pull)
+	if len(b.updates) != 1 || b.updates[0]["apply"] != "" || len(b.copies) != 0 {
+		t.Errorf("update pods %v, %d copies: want the list alone", b.updates, len(b.copies))
 	}
-	if len(b.copies) != 1 {
-		t.Fatalf("%d copy pods, want one", len(b.copies))
+	if runs := bumpRuns(t, b); len(runs) != 1 || runs[0].Ended.IsZero() || runs[0].Outcome != "filed" {
+		t.Errorf("runs %+v, want one that ended itself", runs)
 	}
-	for key, want := range map[string]string{"upstream-files.txt": bumpMoved.files["upstream-files.txt"], "go.mod": bumpMoved.files["go.mod"],
-		"go.sum": "main's go.sum\n", "upstream-copy": "main's scripts/upstream-copy\n", "upstream-files": "main's scripts/upstream-files\n"} {
-		if got := b.copies[0][key]; got != want {
-			t.Errorf("the copy's %s = %q, want %q", key, got, want)
-		}
-	}
-	// the store answers for the new pin after the copy, before the pull request opens
-	if want := []string{"update pod", "copy pod", "HEAD " + bumpNodePath}; !slices.Equal(b.events, want) || b.pullsAtRead[0] {
-		t.Errorf("events %q, pull request open at the store's read %v: want the update, the copy and the store's answer, then the pull request", b.events, b.pullsAtRead)
-	}
-	if len(b.updates) != 1 || b.updates[0]["names"] != "" || b.updates[0]["refused"] != "{}" {
-		t.Errorf("update pods %q: want one for every unit with no pin refused", b.updates)
-	}
-	if runs := bumpRuns(t, b); len(runs) != 1 || runs[0].Outcome != "filed" || runs[0].TaskID != card.ID || runs[0].Note != "moved node v24.22.2 → v24.22.3" {
-		t.Errorf("runs %+v: want one filed with the card and the unit it moved in its note", runs)
+	res, err = b.runAt(bumpDue.Add(24 * time.Hour))
+	if err != nil || res.Outcome != "no change" || res.Note != "no new move" || len(updateCards(t, b)) != 3 {
+		t.Errorf("the second run %+v %v, %d cards: want no change and the 3 cards", res, err, len(updateCards(t, b)))
 	}
 }
 
-// A group moves only when the store holds the copy of each new pin. The
-// lookup runs again with the refused groups held, and the pull request
-// carries the second lookup's files and text and the first copy's findings.
-func TestTheBumpHoldsTheGroupsWhoseCopiesTheStoreLacks(t *testing.T) {
-	node := bumpMoved.files["upstream-files.txt"]
-	first := bumpUpdated{files: map[string]string{"upstream-files.txt": bumpGosecLine + bumpCraneLine + node},
-		units: []upkeep.Move{{Group: "gosec v2.30.0", From: "v2.30.0", To: "v2.30.1"}, {Group: "crane v0.22.1", From: "v0.22.1", To: "v0.22.2"}, bumpNodeMove}}
-	second := bumpUpdated{files: map[string]string{"upstream-files.txt": node}, units: []upkeep.Move{bumpNodeMove}, text: "Moved:\n- node v24.22.2 → v24.22.3\n"}
-	b := newBumpRig(t, first, second)
-	b.copyLogs = []string{bumpCopyFailed, ""}
-	b.fj.Fail("HEAD "+bumpGosecPath, http.StatusNotFound, "")
-	b.fj.Fail("HEAD "+bumpCranePath, http.StatusNotFound, "")
+var (
+	bumpGoNext = upkeep.Move{Group: "go", From: "1.26.10", To: "1.26.12"}
+	bumpSlimA  = upkeep.Move{Group: "docker.io/library/debian:bookworm-slim", From: "bookworm-slim", To: "bookworm-slim@aaaaaaaaaaaa"}
+	bumpSlimB  = upkeep.Move{Group: "docker.io/library/debian:bookworm-slim", From: "bookworm-slim", To: "bookworm-slim@bbbbbbbbbbbb"}
+)
+
+// A queued card goes to a newer listed version in place, and closes when
+// the list no longer names its unit, with its move left to a later run.
+func TestAQueuedCardFollowsTheList(t *testing.T) {
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove}}, bumpUpdated{units: []upkeep.Move{bumpGoNext}},
+		bumpUpdated{units: []upkeep.Move{{Group: "go", From: "1.26.10", To: "1.26.12", Why: "go mod tidy: exit status 1"}}}, bumpUpdated{})
 	if _, err := b.run(); err != nil {
 		t.Fatal(err)
 	}
-	refused := []string{"{}", `{"crane/v0.22.2/go-containerregistry_Linux_x86_64.tar.gz":"the copy before the pull request did not make it",` +
-		`"gosec/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz":"the copy before the pull request did not make it"}`}
+	first := updateCards(t, b)[0]
+	res, err := b.runAt(bumpDue.Add(24 * time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := updateCards(t, b)
+	if res.Note != "moved open cards to go 1.26.10 → 1.26.12" || len(cards) != 1 || cards[0].ID != first.ID || titles(cards)[0] != "Move go from 1.26.10 to 1.26.12" ||
+		filedMove(t, b, first.ID) != bumpGoNext {
+		t.Fatalf("note %q, cards %q, move %+v: want the same card at 1.26.12", res.Note, titles(cards), filedMove(t, b, first.ID))
+	}
+	if is := b.fj.Issue(bumpRepo, first.IssueNumber); is.Title != "Move go from 1.26.10 to 1.26.12" || !strings.Contains(is.Body, "from 1.26.10 to 1.26.12") {
+		t.Errorf("issue %+v, want the new version", is)
+	}
+	// a move the list could not make this time keeps its card
+	if _, err := b.runAt(bumpDue.Add(48 * time.Hour)); err != nil || b.fj.Issue(bumpRepo, first.IssueNumber).State == "closed" {
+		t.Errorf("%v: a unit listed as failed closed its card", err)
+	}
+	res, err = b.runAt(bumpDue.Add(72 * time.Hour))
+	if err != nil || b.fj.Issue(bumpRepo, first.IssueNumber).State != "closed" || !strings.HasPrefix(res.Note, "closed, since the list names their unit no more: ") {
+		t.Fatalf("result %+v %v: want the card of the unlisted unit closed", res, err)
+	}
+	if err := b.runner.BumpDrop(t.Context(), first.ID, "closed"); err != nil {
+		t.Fatal(err)
+	}
+	if drops := bumpDrops(t, b); len(drops) != 0 {
+		t.Errorf("drops %+v, want none: the unit has no move, which is no fault of the version", drops)
+	}
+}
+
+func bumpDrops(t *testing.T, b *bumpRig) []upkeep.BumpDrop {
+	t.Helper()
+	drops, err := b.store.BumpDrops(t.Context(), bumpProject, "weekly-bump")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return drops
+}
+
+// inReview starts the one update card of b by its move to node v24.22.3 and
+// opens its pull request, as its run does, with attempts sessions behind it.
+func (b *bumpRig) inReview(attempts int) (kernel.Task, *forgetest.Issue) {
+	b.t.Helper()
+	card := updateCards(b.t, b)[0]
+	b.exec(`UPDATE tasks SET status = 'running', admitted_at = now() WHERE id = $1`, card.ID)
+	moved, err := b.runner.BumpMove(b.t.Context(), card.ID)
+	if err != nil || moved.Commit == "" {
+		b.t.Fatalf("the move %+v: %v", moved, err)
+	}
+	pr := b.fj.AddPull(bumpRepo, bumpFork, "factory/"+card.ID, "main", b.fj.BotUser, "Move node from v24.22.2 to v24.22.3")
+	b.exec(`UPDATE tasks SET status = 'in-review', pr_number = $2, attempts = $3 WHERE id = $1`, card.ID, pr.Number, attempts)
+	return updateCards(b.t, b)[0], pr
+}
+
+// A card in review no session worked on takes a newer version as one more
+// commit on its pull request; one a session worked on stays as it is.
+func TestACardInReviewTakesANewerVersionBeforeItsFirstSession(t *testing.T) {
+	next := upkeep.Move{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.4"}
+	for attempts, want := range []string{"v24.22.4\n", "v24.22.3\n"} {
+		t.Run(n2s(attempts)+" sessions", func(t *testing.T) {
+			b := newBumpRig(t)
+			step := func(m upkeep.Move) {
+				b.bumpAtMove(bumpUpdated{units: []upkeep.Move{m}}, bumpUpdated{units: []upkeep.Move{m}, files: map[string]string{"web/node": m.To + "\n"}, text: "Moved node to " + m.To})
+			}
+			step(bumpNodeMove)
+			if _, err := b.run(); err != nil {
+				t.Fatal(err)
+			}
+			card, pr := b.inReview(attempts)
+			head := b.fj.Branch(bumpFork, "factory/"+card.ID)
+			step(next)
+			if _, err := b.runAt(bumpDue.Add(24 * time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			now := b.fj.Branch(bumpFork, "factory/"+card.ID)
+			got, _ := b.fj.File(bumpFork, "factory/"+card.ID, "web/node")
+			if cards := updateCards(t, b); got != want || len(cards) != 1 || cards[0].ID != card.ID || cards[0].PRNumber != pr.Number || pr.State == "closed" || (now != head) != (attempts == 0) {
+				t.Errorf("the branch holds %q, moved %v, cards %q, pull request %s; want %q on the same open pull request", got, now != head, titles(cards), pr.State, want)
+			}
+			if attempts == 0 && (pr.Title != "Move node from v24.22.2 to v24.22.4" || filedMove(t, b, card.ID) != next) {
+				t.Errorf("pull request %q, move %+v, want v24.22.4 on both", pr.Title, filedMove(t, b, card.ID))
+			}
+			if attempts == 1 && filedMove(t, b, card.ID) != bumpNodeMove {
+				t.Errorf("move %+v, want the one the session works on", filedMove(t, b, card.ID))
+			}
+		})
+	}
+}
+
+// A dropped version gets no card, and the next one does; a digest is a
+// version of its own.
+func TestADroppedVersionGetsNoCardAndTheNextOneDoes(t *testing.T) {
+	for name, c := range map[string]struct{ dropped, next upkeep.Move }{"version": {bumpGoMove, bumpGoNext}, "digest": {bumpSlimA, bumpSlimB}} {
+		t.Run(name, func(t *testing.T) {
+			b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{c.dropped}}, bumpUpdated{units: []upkeep.Move{c.next}})
+			b.exec(`INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, dropped_at) VALUES ($1, 'weekly-bump', $2, $3, $4, 3, 41, '[]', now())`,
+				bumpProject, c.dropped.Group, c.dropped.To, c.dropped.From)
+			if res, err := b.run(); err != nil || res.Outcome != "no change" || len(updateCards(t, b)) != 0 {
+				t.Fatalf("result %+v %v, cards %q: want no card for the dropped version", res, err, titles(updateCards(t, b)))
+			}
+			if _, err := b.runAt(bumpDue.Add(24 * time.Hour)); err != nil || len(updateCards(t, b)) != 1 {
+				t.Errorf("%v, cards %q: want one for the next version", err, titles(updateCards(t, b)))
+			}
+		})
+	}
+}
+
+// The scan's units come first: their cards carry priority 2 and what the
+// scan found, a queued one is raised, and the nightly run lowers none.
+func TestTheScansUnitsComeFirst(t *testing.T) {
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpNodeMove, bumpGoMove}}, bumpUpdated{units: []upkeep.Move{bumpNodeMove, bumpGoMove, bumpSlimA}})
+	if _, err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	found := "The daily scan of main abc found:\n- GO-2026-1 in Go stdlib 1.26.10"
+	if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: upkeep.TriggerScan, Due: bumpDue.Add(time.Hour),
+		Units: []string{"go", bumpSlimA.Group}, Found: found}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.runAt(bumpDue.Add(24 * time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	cards := updateCards(t, b)
+	for _, c := range cards {
+		got[filedMove(t, b, c.ID).Group] = c.Priority
+	}
+	if want := map[string]int{"node v24.22.2": 0, "go": 2, bumpSlimA.Group: 2}; !maps.Equal(got, want) {
+		t.Errorf("priorities %v, want %v", got, want)
+	}
+	if len(cards) == 3 && !strings.Contains(cards[2].Objective, found+"\n\nA unit is a set") {
+		t.Errorf("card %q, want what the scan found first", cards[2].Objective)
+	}
+}
+
+// A card's start makes its move from the main of that moment, not of its
+// filing: the copy into the store, one commit on the card's branch cut from
+// that main, and the card's text with what the update printed.
+func TestACardsStartMovesTheMainOfThatMoment(t *testing.T) {
+	b := newBumpRig(t)
+	b.bumpAtMove(bumpUpdated{units: []upkeep.Move{bumpNodeMove}}, bumpMoved)
+	if _, err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	card := updateCards(t, b)[0]
+	b.exec(`UPDATE tasks SET status = 'running', admitted_at = now() WHERE id = $1`, card.ID)
+	later := b.fj.Commit(bumpRepo, "main", "a later merge", map[string]string{"later.txt": "later\n"})
+	moved, err := b.runner.BumpMove(t.Context(), card.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := "factory/" + card.ID
+	for path, want := range map[string]string{"later.txt": "later\n", "upstream-files.txt": bumpMoved.files["upstream-files.txt"], "go.mod": bumpMoved.files["go.mod"], "go.sum": "main's go.sum\n"} {
+		if got, ok := b.fj.File(bumpFork, branch, path); !ok || got != want {
+			t.Errorf("branch %s: %s = %q, %v, want %q", branch, path, got, ok, want)
+		}
+	}
+	card = updateCards(t, b)[0]
+	if moved.Current != "" || moved.Commit != b.fj.Branch(bumpFork, branch) || card.SHA != later || !strings.HasSuffix(card.Objective, bumpMovedText) {
+		t.Errorf("moved %+v, base %s, card %q: want the branch's commit on main %s and the update's text", moved, card.SHA, card.Objective, later)
+	}
+	if len(b.updates) != 1 || b.updates[0]["names"] != "node v24.22.2\n" || len(b.copies) != 1 || b.copies[0]["upstream-files.txt"] != bumpMoved.files["upstream-files.txt"] ||
+		b.copies[0]["go.sum"] != "main's go.sum\n" {
+		t.Errorf("update pods %v, copies %v: want the one unit applied and its new pin copied", b.updates, b.copies)
+	}
+	// a second attempt cuts the branch again
+	if again, err := b.runner.BumpMove(t.Context(), card.ID); err != nil || again.Commit != b.fj.Branch(bumpFork, branch) {
+		t.Errorf("the second attempt %+v %v", again, err)
+	}
+	// a main that holds the version leaves nothing to move
+	b.bumpAtMove(bumpUpdated{}, bumpUpdated{})
+	if at, err := b.runner.BumpMove(t.Context(), card.ID); err != nil || at.Commit != "" || at.Current != "main "+later[:7]+" has nothing left to move for node" {
+		t.Errorf("at main's own version %+v %v", at, err)
+	}
+}
+
+// The toolchain of the structure rules' program moves with Go: it stands
+// below .forgejo, and no workflow runs from it.
+func TestAMoveMayChangeTheRuleProgram(t *testing.T) {
+	const layers = ".forgejo/layers/go.mod"
+	b := newBumpRig(t)
+	b.bumpAtMove(bumpUpdated{units: []upkeep.Move{bumpGoMove}}, bumpUpdated{units: []upkeep.Move{bumpGoMove}, files: map[string]string{layers: "toolchain go1.26.11\n"}})
+	if _, err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	card := updateCards(t, b)[0]
+	if _, err := b.runner.BumpMove(t.Context(), card.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := b.fj.File(bumpFork, "factory/"+card.ID, layers); got != "toolchain go1.26.11\n" {
+		t.Errorf("%s = %q, want the move", layers, got)
+	}
+	b.bumpAtMove(bumpUpdated{}, bumpUpdated{units: []upkeep.Move{bumpGoMove}, files: map[string]string{".forgejo/workflows/ci.yml": "on: push\n"}})
+	if _, err := b.runner.BumpMove(t.Context(), card.ID); err == nil || !activityio.IsTerminal(err) || !strings.Contains(err.Error(), "the update changed .forgejo/workflows/ci.yml under .forgejo/") {
+		t.Errorf("a changed workflow: %v, want it refused for good", err)
+	}
+}
+
+// A move whose new pin the store lacks after the copy is not made: the
+// update runs again with the pin refused, and the card's end names it.
+func TestAMoveWhoseCopyTheStoreLacksIsNotMade(t *testing.T) {
+	gosec := upkeep.Move{Group: "gosec v2.30.0", From: "v2.30.0", To: "v2.30.1"}
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{gosec}}, bumpUpdated{units: []upkeep.Move{gosec}, files: map[string]string{"upstream-files.txt": bumpGosecLine}}, bumpUpdated{})
+	b.copyLogs = []string{bumpCopyFailed}
+	b.fj.Fail("HEAD "+bumpGosecPath, http.StatusNotFound, "")
+	if _, err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	card := updateCards(t, b)[0]
+	_, err := b.runner.BumpMove(t.Context(), card.ID)
+	if err == nil || !activityio.IsTerminal(err) || !strings.Contains(err.Error(), "The store lacks these new pins after the copy, so their units stay: gosec/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz (the copy before the pull request did not make it)") {
+		t.Errorf("the move: %v, want a terminal error naming the pin", err)
+	}
+	refused := []string{"{}", "{}", `{"gosec/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz":"the copy before the pull request did not make it"}`}
 	if got := bumpField(b.updates, "refused"); !slices.Equal(got, refused) {
-		t.Errorf("refused %q, want %q: the second lookup refuses the two new pins the store lacks, not node's", got, refused)
+		t.Errorf("refused %q, want %q", got, refused)
 	}
-	// the three new pins are read in no fixed order
-	reads := slices.Clone(b.events[2:5])
-	slices.Sort(reads)
-	if want := []string{"HEAD " + bumpCranePath, "HEAD " + bumpGosecPath, "HEAD " + bumpNodePath}; !slices.Equal(reads, want) ||
-		!slices.Equal(b.events[:2], []string{"update pod", "copy pod"}) || !slices.Equal(b.events[5:], []string{"update pod", "copy pod", "HEAD " + bumpNodePath}) {
-		t.Errorf("events %q, want the update, the copy, the three new pins' reads, then the second lookup, copy and node's read", b.events)
+	if b.fj.Branch(bumpFork, "factory/"+card.ID) != "" {
+		t.Error("the card has a branch without a move")
 	}
-	if got := b.copies[1]["upstream-files.txt"]; got != node {
-		t.Errorf("the second copy got %q, want the second lookup's list", got)
+}
+
+// The end of a card drops its move when the card closed or a session
+// worked on it, and leaves a failure before any session, and a close the
+// factory marked, to the next run.
+func TestOnlyAnEndOfTheMovesOwnDropsIt(t *testing.T) {
+	red := []activityio.FailedCheck{{Name: "pr / test (pull_request)", Tail: "--- FAIL: TestX"}}
+	for _, c := range []struct {
+		name, final string
+		attempts    int
+		outside     bool
+		want        int
+	}{
+		{"closed", "closed", 0, false, 1},
+		{"failed after a session", "failed", 2, false, 1},
+		{"failed before any session", "failed", 0, false, 0},
+		{"closed for a cause outside the card", "closed", 2, true, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove}})
+			if _, err := b.run(); err != nil {
+				t.Fatal(err)
+			}
+			card := updateCards(t, b)[0]
+			b.exec(`UPDATE tasks SET attempts = $2, pr_number = 41 WHERE id = $1`, card.ID, c.attempts)
+			for range 2 {
+				if err := b.runner.BumpRed(t.Context(), card.ID, red); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n := len(bumpEvents(t, b, card.ID, kernel.EventBumpRed)); n != 1 {
+				t.Errorf("%d bump_red events, want one", n)
+			}
+			if c.outside {
+				if err := factoryd.CloseUpdateCard(t.Context(), b.store, b.runner.Forgejo, b.runner.Timeline, card, "The provider refused.", true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := b.runner.BumpDrop(t.Context(), card.ID, c.final); err != nil {
+				t.Fatal(err)
+			}
+			drops := bumpDrops(t, b)
+			if len(drops) != c.want || c.want == 1 && (drops[0].Move != bumpGoMove || drops[0].PR != 41 || !slices.Equal(drops[0].Checks, red)) {
+				t.Errorf("drops %+v, want %d with the move, its pull request and its checks", drops, c.want)
+			}
+		})
 	}
-	pr := bumpPull(t, b, 1)
-	head := "Moved:\n- node v24.22.2 → v24.22.3\n\nThe copy into the store before the checks could not copy:\n- upstream-files: hxxps://github[.]com/securego/gosec/releases/download/v2.30.1/gosec_2.30.1_linux_amd64.tar.gz: the upload failed\n" +
-		"- upstream-files: hxxps://github[.]com/google/go-containerregistry/releases/download/v0.22."
-	if !strings.HasPrefix(pr.Body, head) || strings.Count(pr.Body, "\n- ") != 3 {
-		t.Errorf("body %q, want it to start with %q and list the node move and the two findings", pr.Body, head)
+}
+
+// Monday's scheduled run reports the units that stay at their version, each
+// with why; another day's sends nothing.
+func TestMondaysRunReportsTheUnitsThatStay(t *testing.T) {
+	kept := upkeep.Move{Group: "golang.org/x/net", From: "v0.63.0", To: "v0.65.0", Why: "go mod tidy: exit status 1"}
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove, kept}})
+	b.exec(`INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, dropped_at) VALUES ($1, 'weekly-bump', 'go', '1.26.11', '1.26.10', 3, 41, '[{"Name":"test","Tail":"x"}]', now())`, bumpProject)
+	monday := bumpDue.Add(5 * 24 * time.Hour)
+	res, err := b.runAt(monday)
+	if err != nil || res.Outcome != "reported" {
+		t.Fatalf("Monday's run %+v %v, want it reported", res, err)
 	}
-	if got, _ := b.fj.File(bumpFork, "factory/"+bumpOnlyCard(t, b).ID, "upstream-files.txt"); got != node {
-		t.Errorf("committed %q, want the second lookup's list", got)
+	if res, err := b.runAt(monday.Add(24 * time.Hour)); err != nil || res.Outcome != "no change" {
+		t.Fatalf("Tuesday's run %+v %v, want no change", res, err)
+	}
+	ran, err := b.store.QueryEvents(t.Context(), `SELECT `+factoryd.EventColumns+` FROM events WHERE kind = $1 ORDER BY id`, kernel.EventRoutineRan)
+	if err != nil || len(ran) != 2 {
+		t.Fatalf("%d routine_ran events (%v), want two", len(ran), err)
+	}
+	want := "Nothing for you. Update the fixed versions of outside software every week: the units that stay at their version. A unit is a set of pinned versions that move together.\n\n" +
+		"Tried, and main keeps the old version. The update tries the next version:\n- go 1.26.10 → 1.26.11: it failed the checks \"test\" in pull request #41\n\n" +
+		"The update could not make these moves. It tries them again each run:\n- golang.org/x/net v0.63.0 → v0.65.0: go mod tidy: exit status 1"
+	if ran[0].Detail["poke"] != want || ran[1].Detail["poke"] != nil {
+		t.Errorf("Monday told %q, Tuesday %v; want %q and nothing", ran[0].Detail["poke"], ran[1].Detail["poke"], want)
 	}
 }
 
@@ -167,16 +467,13 @@ func bumpHeldCards(t *testing.T, b *bumpRig) []kernel.Task {
 // names the move with why it stays.
 func TestAUnitTheListKeptFilesNoCardAndTheNoteSaysWhy(t *testing.T) {
 	kept := upkeep.Move{Group: "golang.org/x/net", From: "v0.63.0", To: "v0.65.0", Why: "go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving"}
-	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{kept}, text: "The factory's lookup moved the pins below.\n"})
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{kept}})
 	res, err := b.run()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "no unit moved. The update could not move golang.org/x/net v0.63.0 → v0.65.0: go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving."; res.Bump != nil || res.Note != want {
-		t.Errorf("result %+v, want no loop and the note %q", res, want)
-	}
-	if cards := slices.DeleteFunc(bumpCards(t, b), func(c kernel.Task) bool { return c.Source != kernel.SourceBump }); len(cards) != 0 {
-		t.Errorf("cards %+v, want none", cards)
+	if want := "no new move; not tried: golang.org/x/net v0.63.0 → v0.65.0 (go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving)"; res.Note != want || len(updateCards(t, b)) != 0 {
+		t.Errorf("result %+v, cards %q: want no card and the note %q", res, titles(updateCards(t, b)), want)
 	}
 }
 

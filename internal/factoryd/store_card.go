@@ -6,8 +6,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // cardStore is the card part's store: its SQL on the base's pool.
@@ -44,37 +46,33 @@ func (s *cardStore) RoutineRunOfTask(ctx context.Context, taskID string) (kernel
 	return r, err == nil, err
 }
 
-// BumpRunsInFlight are the runs of bump routines that are in flight, oldest
-// first: a run that filed a card of source bump and has not ended, whatever
-// its card did.
-func (s *cardStore) BumpRunsInFlight(ctx context.Context) ([]kernel.RoutineRun, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+RoutineRunColumns+` FROM routine_runs r WHERE ended IS NULL AND task_id <> ''
-		AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND t.source = $1) ORDER BY project, routine, run`, kernel.SourceBump)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []kernel.RoutineRun
-	for rows.Next() {
-		r, err := ScanRoutineRun(rows.Scan)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+// UpdateTurn is UpdateTurns.UpdateTurn. An update card is in flight from
+// its admission until its merge or its end. A queued one a hold keeps, or
+// one with no issue yet, is ahead of no card.
+func (s *cardStore) UpdateTurn(ctx context.Context, t kernel.Task, since time.Time) (int64, float64, error) {
+	var ahead int64
+	var spent float64
+	err := s.db.QueryRowContext(ctx, `SELECT
+		COALESCE((SELECT o.issue_number FROM tasks o, tasks me
+			WHERE me.id = $1 AND o.id <> me.id AND o.repository = $2 AND o.source = $3 AND o.status <> ALL($4) AND o.status <> 'merged'
+				AND (o.status <> 'queued' OR o.admitted_at IS NOT NULL
+					OR o.hold_at IS NULL AND o.issue_number > 0 AND (-o.priority, o.created_at, o.issue_number, o.id) < (-me.priority, me.created_at, me.issue_number, me.id))
+			ORDER BY (o.status = 'queued' AND o.admitted_at IS NULL), o.priority DESC, o.created_at, o.issue_number, o.id LIMIT 1), 0),
+		COALESCE((SELECT sum(spent_eur) FROM tasks WHERE repository = $2 AND source = $3 AND admitted_at >= $5), 0)::float8`,
+		t.ID, t.Repository, kernel.SourceBump, cases.FinalStatuses, since).Scan(&ahead, &spent)
+	return ahead, spent, err
 }
 
 // RoutineRunColumns are the columns of a routine_runs row in the order
 // ScanRoutineRun reads them.
-const RoutineRunColumns = `project, routine, run, due, started, ended, trigger, task_id, issue_number, outcome, note, cost_eur::float8, loop_workflow_id, loop_run_id`
+const RoutineRunColumns = `project, routine, run, due, started, ended, trigger, task_id, issue_number, outcome, note, cost_eur::float8`
 
 // ScanRoutineRun scans one row of RoutineRunColumns into a RoutineRun,
 // Ended from its null time; every read of a run row goes through it.
 func ScanRoutineRun(scan func(dest ...any) error) (kernel.RoutineRun, error) {
 	var r kernel.RoutineRun
 	var ended sql.NullTime
-	err := scan(&r.Project, &r.Routine, &r.Run, &r.Due, &r.Started, &ended, &r.Trigger, &r.TaskID, &r.Issue, &r.Outcome, &r.Note, &r.CostEUR, &r.LoopWorkflowID, &r.LoopRunID)
+	err := scan(&r.Project, &r.Routine, &r.Run, &r.Due, &r.Started, &ended, &r.Trigger, &r.TaskID, &r.Issue, &r.Outcome, &r.Note, &r.CostEUR)
 	r.Ended = ended.Time
 	return r, err
 }

@@ -337,8 +337,8 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 		return t.nextHead(name, commit, head, g, review, activityio.HeadMoved)
 	}
 	if checks.State == activityio.ChecksFailure {
-		// a red head runs again when it comes back red; a bump card's
-		// runs again at once, each head but its re-run's, so a head
+		// a red head runs again when it comes back red; the update's own
+		// move runs again at once, each head but its re-run's, so a head
 		// the merge queue's sync made gets its own re-run too
 		again := commit == t.redHead && commit != t.rerunHead
 		if t.bump {
@@ -365,7 +365,9 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 		return nil, verdict{final: "failed", reason: fmt.Sprintf("checks did not finish within %s", t.checksBound())}, true
 	case activityio.ChecksFailure:
 		if t.bump {
-			return nil, t.bumpRed(checks.Failed), true
+			if v, stop := t.bumpRed(checks.Failed); stop {
+				return nil, v, true
+			}
 		}
 		findings := checks.Findings
 		if len(findings) == 0 {
@@ -1042,18 +1044,58 @@ func changeSetOptions() workflow.ActivityOptions {
 	}
 }
 
-// bumpRed is a bump card's verdict on its checks still red after their one
-// re-run, failed: it records them (ActivityBumpRed), and the card closes,
-// which closes its pull request and deletes its branch. The bump's run
-// reads the record and reports what comes next.
-func (t *taskRun) bumpRed(failed []activityio.FailedCheck) verdict {
-	if err := workflow.ExecuteActivity(t.short, ActivityBumpRed, t.taskID, failed).Get(t.ctx, nil); err != nil {
-		return verdict{final: "failed", reason: "record the red checks: " + activityio.ErrMessage(err)}
-	}
-	return verdict{final: "closed", reason: fmt.Sprintf("the checks %s failed after one re-run, so the factory closes the pull request, and the update's run reports what comes next", CheckNames(failed))}
+// The activities of an update card (kernel.SourceBump).
+const (
+	ActivityBumpMove = "BumpMove"
+	ActivityBumpRed  = "BumpRed"
+	ActivityBumpDrop = "BumpDrop"
+)
+
+// bumpMoveBound is how long the move of an update card may take: the bound
+// of its pods, 93 minutes, and the wait for them.
+const bumpMoveBound = 2 * time.Hour
+
+// BumpMoved is what BumpMove did: the commit that holds the move on the
+// card's branch, or why there is nothing to move.
+type BumpMoved struct {
+	Commit, Current string
 }
 
-const ActivityBumpRed = "BumpRed"
+// bumpMove makes the move of an update card at its start (ActivityBumpMove)
+// and is the commit to verify, or the card's end: done when main holds the
+// version, failed when the move cannot be made.
+func (t *taskRun) bumpMove() (commit, final, why string) {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "running").Get(t.ctx, nil); err != nil {
+		return "", "failed", "set running: " + activityio.ErrMessage(err)
+	}
+	var moved BumpMoved
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, FollowOptions(bumpMoveBound, 0)), ActivityBumpMove, t.taskID).Get(t.ctx, &moved); err != nil {
+		return "", "failed", "the update could not make the move: " + FailureWords(err)
+	}
+	if final, why, ok := t.decided(); ok {
+		return "", final, why
+	}
+	if moved.Current != "" {
+		return "", "done", moved.Current
+	}
+	return moved.Commit, "", ""
+}
+
+// bumpRed takes failed, the checks of an update card's move still red after
+// their one re-run. When each fails on main too, no move is their cause: the
+// card ends failed, and the next run tries the move again. Else it records
+// them (ActivityBumpRed), and the card goes on as any other: the findings
+// go to a session.
+func (t *taskRun) bumpRed(failed []activityio.FailedCheck) (v verdict, stop bool) {
+	if len(failed) > 0 && !slices.ContainsFunc(failed, func(c activityio.FailedCheck) bool { return !c.OnMain }) {
+		return verdict{final: "failed", reason: fmt.Sprintf("the checks %s fail on main too, so the move is not their cause. The update's next run tries the move again", CheckNames(failed))}, true
+	}
+	if err := workflow.ExecuteActivity(t.short, ActivityBumpRed, t.taskID, failed).Get(t.ctx, nil); err != nil {
+		return verdict{final: "failed", reason: "record the red checks: " + activityio.ErrMessage(err)}, true
+	}
+	t.bump = false
+	return verdict{}, false
+}
 
 // CheckNames are the names of checks, quoted and joined, each that fails
 // on main too marked so.

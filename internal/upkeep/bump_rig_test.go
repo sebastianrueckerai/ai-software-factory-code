@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -108,9 +107,6 @@ type bumpRig struct {
 	events []string
 	// updates and copies are the secrets the update and copy pods held.
 	updates, copies []map[string]string
-	// pullsAtRead says for each read of the store whether the code
-	// repository held a pull request then.
-	pullsAtRead []bool
 }
 
 func newBumpRig(t *testing.T, results ...bumpUpdated) *bumpRig {
@@ -204,15 +200,12 @@ func bumpMainFiles() []string {
 	return []string{"upstream-files.txt", "upstream-images.txt", "go.mod", "go.sum", "opencode-plugin/package.json", "opencode-plugin/package-lock.json", "scripts/upstream-copy", "scripts/upstream-files"}
 }
 
-// storeRead notes a read of the store and whether the code repository held a
-// pull request then.
+// storeRead notes a read of the store.
 func (b *bumpRig) storeRead(int) {
-	open := b.fj.Issue(bumpRepo, 1) != nil
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	reqs := b.fj.Requests()
 	b.events = append(b.events, reqs[len(reqs)-1].Method+" "+reqs[len(reqs)-1].Path)
-	b.pullsAtRead = append(b.pullsAtRead, open)
 }
 
 // answer is the log and the exit of a pod of kind that held secret.
@@ -328,6 +321,9 @@ func (b *bumpRig) endPod(ns string, body []byte, secret map[string]string) {
 	b.kube.Put(path, `{"status":{"phase":"`+phase+`","containerStatuses":[{"state":{"terminated":{"exitCode":`+strconv.Itoa(int(exit))+`}}}]}}`)
 }
 
+// bumpMainShort is the first 7 characters of main's head.
+func (b *bumpRig) bumpMainShort() string { return b.fj.Branch(bumpRepo, "main")[:7] }
+
 // run is the weekly bump's run at due.
 func (b *bumpRig) run() (upkeep.RoutineRunResult, error) {
 	return b.runAt(bumpDue)
@@ -407,26 +403,6 @@ func bumpCards(t *testing.T, b *bumpRig) []kernel.Task {
 	return cards
 }
 
-// bumpOnlyCard is the one card of the code project.
-func bumpOnlyCard(t *testing.T, b *bumpRig) kernel.Task {
-	t.Helper()
-	cards := bumpCards(t, b)
-	if len(cards) != 1 {
-		t.Fatalf("%d cards, want one", len(cards))
-	}
-	return cards[0]
-}
-
-// bumpPull is pull request n of the code repository.
-func bumpPull(t *testing.T, b *bumpRig, n int64) *forgetest.Issue {
-	t.Helper()
-	pr := b.fj.Issue(bumpRepo, n)
-	if pr == nil || pr.Pull == nil {
-		t.Fatalf("no pull request #%d", n)
-	}
-	return pr
-}
-
 // bumpRuns are the weekly bump's runs in the store, newest first.
 func bumpRuns(t *testing.T, b *bumpRig) []kernel.RoutineRun {
 	t.Helper()
@@ -454,31 +430,4 @@ func bumpEvents(t *testing.T, b *bumpRig, id, kind string) []kernel.Event {
 		t.Fatal(err)
 	}
 	return events
-}
-
-// bumpSetCard puts card id in status with spent EUR settled on its ledger, which only grows.
-func bumpSetCard(t *testing.T, b *bumpRig, id, status string, spent float64) {
-	t.Helper()
-	if err := bumpSetCardErr(t.Context(), b, id, status, spent); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func bumpSetCardErr(ctx context.Context, b *bumpRig, id, status string, spent float64) error {
-	db := b.store.DB()
-	var have float64
-	if err := db.QueryRowContext(ctx, `SELECT COALESCE(sum(eur), 0)::float8 FROM ledger WHERE task_id = $1`, id).Scan(&have); err != nil {
-		return err
-	}
-	if spent < have {
-		return fmt.Errorf("card %s has settled %v, more than %v: the ledger only grows", id, have, spent)
-	}
-	if spent > have {
-		if _, err := db.ExecContext(ctx, `INSERT INTO ledger (task_id, kind, ref, eur) VALUES ($1, 'model', 'small', $2)`, id, spent-have); err != nil {
-			return err
-		}
-	}
-	_, err := db.ExecContext(ctx, `UPDATE tasks SET status = $2, finished_at = CASE WHEN $3 THEN now() END, spent_eur = (SELECT COALESCE(sum(eur), 0) FROM ledger WHERE task_id = $1) WHERE id = $1`,
-		id, status, kernel.Final(status))
-	return err
 }

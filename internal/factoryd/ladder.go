@@ -487,6 +487,7 @@ func (r *ladder) waitsOnRung(ctx context.Context, c cases.Case) (cases.TripOutco
 // spent or unreadable or rung 2 worked the case already; from rung 2, or
 // after any of those, to the human, with the recommendation the rung
 // before made, and a case no rung judged with the agent's view saying why.
+// An update card's case never reaches the human: closeUpdate ends it.
 // The card keeps its status while a rung works: only the face moves it. A
 // case at the human climbs nowhere, but rung 2's hand-up on it faces it
 // again, unless no rung judged it, and its face stands.
@@ -553,9 +554,6 @@ func (r *ladder) Climb(ctx context.Context, t kernel.Task, c cases.Case, f cases
 		}
 		unjudged = cmp.Or(spent, unjudged)
 	}
-	if !again && endsAdapt(t, live) {
-		return r.closeAdapt(ctx, t, live)
-	}
 	steps, err := r.store.CaseSteps(ctx, c.ID)
 	if err != nil {
 		return cases.TripOutcome{}, err
@@ -569,6 +567,9 @@ func (r *ladder) Climb(ctx context.Context, t kernel.Task, c cases.Case, f cases
 	}
 	if again && unjudged != nil {
 		return cases.TripOutcome{CaseID: c.ID, Comment: live.CommentID, Rung: 3}, nil
+	}
+	if !again && t.Source == kernel.SourceBump {
+		return r.closeUpdate(ctx, t, live, unjudged != nil && unjudged.Mark != "")
 	}
 	switch {
 	case unjudged != nil && unjudged.Mark == "" && up != nil:
@@ -2476,24 +2477,44 @@ func (r *ladder) openTrip(ctx context.Context, in cases.TripInput) (cases.TripOu
 	return r.OpenTrip(ctx, in, TripAttempt{ID: info.WorkflowExecution.RunID + "/" + info.ActivityID, N: info.Attempt})
 }
 
-const adaptEnded = "The sessions on this card did not get the checks green, and the factory agent could not solve it. The factory closes this card and its pull request, and main keeps the old version. The next run tries the unit again."
+// updateEnded and updateAgain are the comments of an update card the
+// factory closes instead of asking a human: on a stop of its own, and on
+// one whose cause lies outside the card.
+const (
+	updateEnded = "The factory could not make this move pass, and no human is asked about an update. The factory closes this card and its pull request, and main keeps the old version. The update tries the next version."
+	updateAgain = "A cause outside this card stopped it, and no human is asked about an update. The factory closes this card and its pull request, and main keeps the old version for now. The update's next run tries the same version again."
+)
 
-// endsAdapt says case c, a stop no rung answered, ends its card t: t is an
-// adapt card, and a human has no answer to give that the sessions and the
-// project agent lack.
-func endsAdapt(t kernel.Task, c cases.Case) bool {
-	return t.Source == kernel.SourceAdapt && cases.KindRow(c.Kind).AdaptStop
-}
-
-// closeAdapt ends adapt card t instead of facing its stop c to a human: the
-// factory closes the card's issue, which ends its run with the pull
-// request closed and the branch deleted, and main keeps the old version.
-// The case is withdrawn.
-func (r *ladder) closeAdapt(ctx context.Context, t kernel.Task, c cases.Case) (cases.TripOutcome, error) {
-	if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, t, adaptEnded); err != nil {
+// closeUpdate ends update card t instead of facing its case c to a human.
+// A cause outside the card (CaseKindRow.Outside, or outside: no rung could
+// judge the case) leaves the move to the next run. A monitor flag stops
+// nothing, so its case ends and the card goes on.
+func (r *ladder) closeUpdate(ctx context.Context, t kernel.Task, c cases.Case, outside bool) (cases.TripOutcome, error) {
+	out := cases.TripOutcome{CaseID: c.ID, Rung: 3}
+	if c.Kind == casekinds.CaseMonitorFlag {
+		return out, CaseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an update card, about which the factory asks no human"))
+	}
+	comment, again := updateEnded, outside || cases.KindRow(c.Kind).Outside
+	if again {
+		comment = updateAgain
+	}
+	if err := CloseUpdateCard(ctx, r.store, r.forgejo, r.timeline, t, comment, again); err != nil {
 		return cases.TripOutcome{}, err
 	}
-	return cases.TripOutcome{CaseID: c.ID, Rung: 3}, CaseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an adapt card: no rung solved the stop, so the factory closed the card"))
+	return out, CaseEnded(r.store.WithdrawCase(ctx, c.ID, "the card is an update card: no rung solved the stop, so the factory closed the card"))
+}
+
+// CloseUpdateCard closes update card t as the factory with comment: its run
+// ends with the pull request closed and the branch deleted. again leaves
+// the card's move to the update's next run (kernel.EventBumpAgain), else
+// the end drops it (BumpDrop).
+func CloseUpdateCard(ctx context.Context, store Store, forgejo *forge.Forgejo, tl *Timeline, t kernel.Task, comment string, again bool) error {
+	if again {
+		if err := tl.WriteRow(ctx, t.ID, kernel.EventBumpAgain, kernel.FactoryDecider, kernel.ViaFactoryd, map[string]any{"why": comment}); err != nil {
+			return err
+		}
+	}
+	return CloseIssueAsFactory(ctx, store, forgejo, t, comment)
 }
 
 // OpenStatuses are the statuses of a card whose work is not over.

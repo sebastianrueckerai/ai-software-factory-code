@@ -235,7 +235,7 @@ func (r *flow) EnsureIssue(ctx context.Context, taskID string) error {
 // switch to the plan track woke it from, and mirrors the state onto the
 // issue. A queued card whose run takes its pull request into review
 // starts on the way, as a card back from a person's wait enters review:
-// one filed with its pull request on its row (the weekly bump's), whose
+// one filed with its pull request on its row, whose
 // run began once the work bound admitted it, or one parked in the queue
 // with its pull request open whose run starts again.
 func (r *flow) SetState(ctx context.Context, taskID, state string) error {
@@ -1010,8 +1010,8 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 		_, body, _ := strings.Cut(t.Objective, "\n\n")
 		s.directories = alerts.CardOf(body).Directories
 	}
-	if t.Source == kernel.SourceAdapt {
-		if s.pins, err = r.pinFiles(ctx, repo); err != nil {
+	if t.Source == kernel.SourceBump {
+		if s.pins, err = pinFiles(ctx, r.forgejo, repo); err != nil {
 			return activityio.SessionResult{}, named("pin files", err)
 		}
 	}
@@ -1772,7 +1772,8 @@ func (r *flow) lastToolRefusal(ctx context.Context, taskID string) (tool, refusa
 // waiting-poster, mirrored on the issue, and the request's ask on the
 // board. It returns the comment's id: only later comments answer it. A
 // retry of the activity finds its own anchor by its mark and posts
-// nothing again.
+// nothing again. An update card's author is the factory, which has no
+// answer, so the card closes instead, and its run ends on the close.
 func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *casekinds.AskFacts) (int64, error) {
 	lock := r.requestLock(taskID)
 	lock.Lock()
@@ -1780,6 +1781,9 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
+	}
+	if t.Source == kernel.SourceBump {
+		return 0, CloseUpdateCard(ctx, r.store, r.forgejo, r.timeline, t, updateEnded, false)
 	}
 	// a card that ended or moved on asks its author nothing; one before its
 	// first session waits queued, or waiting-human once a human let its
@@ -2069,9 +2073,8 @@ func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (gate
 	if existing != nil {
 		ref = *existing
 	} else {
-		objective := r.untrusted(t, t.Objective)
-		body := fmt.Sprintf("%s\n\nCloses #%d\n\nOpened by the factory for card #%d.", objective, t.IssueNumber, t.IssueNumber)
-		if ref, err = r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, textutil.FirstLine(objective), body); err != nil {
+		title, body := PullRequestText(r.untrusted(t, t.Objective), t.IssueNumber)
+		if ref, err = r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, title, body); err != nil {
 			return gateresults.PullRequest{}, err
 		}
 	}
@@ -2080,6 +2083,12 @@ func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (gate
 	}
 	r.record(ctx, taskID, "pr_opened", map[string]any{"number": ref.Number, "url": ref.URL, "commit": commit, "reused": existing != nil})
 	return gateresults.PullRequest{Number: ref.Number, URL: ref.URL}, nil
+}
+
+// PullRequestText is the title and the description of the pull request of
+// the card of issue issue, from objective, the card's text.
+func PullRequestText(objective string, issue int64) (title, body string) {
+	return textutil.FirstLine(objective), fmt.Sprintf("%s\n\nCloses #%d\n\nOpened by the factory for card #%d.", objective, issue, issue)
 }
 
 // refuseWorkflowDirChange returns a terminal error when any workflow
@@ -2271,7 +2280,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 		return activityio.RunState{}, err
 	}
 	st := activityio.RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: AuthorStanding(t), Report: kernel.IsReport(t), Stronger: t.Source == kernel.SourceScreening,
-		Roll: t.Source == kernel.SourceRoll, FactoryPR: FactoryPRSources(t.Source), Bump: t.Source == kernel.SourceBump, Source: t.Source, PlanCard: kernel.IsPlanCard(t)}
+		Roll: t.Source == kernel.SourceRoll, FactoryPR: FactoryPRSources(t.Source), Bump: t.Source == kernel.SourceBump && t.Usage.Attempts == 0, Source: t.Source, PlanCard: kernel.IsPlanCard(t)}
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason
 	}
@@ -3392,7 +3401,7 @@ func (r *flow) AlertPreCheck(ctx context.Context, taskID string) (bool, error) {
 // #N"), but a plan card's, done each time a
 // revision files its cards, and not again when the chain covers a merged
 // card (an issue a person reopened since stays open); a merged task's
-// branch on the fork is deleted, and a bump card's at any end. Both return a transient error, so a Forgejo blip retries them before the task
+// branch on the fork is deleted, and an update card's at any end. Both return a transient error, so a Forgejo blip retries them before the task
 // turns final, while one Forgejo refuses is logged and passed: no retry
 // fixes it, and failing here would have the heal pass restart the
 // workflow every minute. Then completion (credentials revoked, keys blocked, final status,
@@ -3494,10 +3503,9 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 				return err
 			}
 		}
-		// a bump card's branch holds the program's move alone, an adapt
-		// card's that move and a session's work, and no later card takes
-		// either up
-		if merged || t.Source == kernel.SourceBump || t.Source == kernel.SourceAdapt {
+		// an update card's branch holds one move and the work on it, and
+		// no later card takes either up
+		if merged || t.Source == kernel.SourceBump {
 			fork := r.forgejo.Fork(repo)
 			if err := cleanup(taskID, "delete its branch", r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(t))); err != nil {
 				return err
@@ -3708,11 +3716,11 @@ func (p *flow) activities() map[string]any {
 	}
 }
 
-// pinFiles are the files an adapt card's session may not change: the pins
+// pinFiles are the files an update card's session may not change: the pins
 // of factory/update.yaml at main of repo, whose lines hold the versions the
 // card's branch moves. A main with no such file has none.
-func (r *flow) pinFiles(ctx context.Context, repo kernel.Repo) ([]string, error) {
-	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, policy.UpdatePath)
+func pinFiles(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo) ([]string, error) {
+	raw, err := forgejo.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, policy.UpdatePath)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil
 	}

@@ -203,9 +203,8 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 			left = append(left, f)
 			continue
 		}
-		if i := slices.IndexFunc(drops, func(d BumpDrop) bool { return d.Group == unit.Group && d.To == unit.To }); i >= 0 {
-			d := drops[i]
-			if w := fmt.Sprintf("The update's move of %s to %s failed its checks in pull request #%d, so main keeps %s.", d.Group, d.To, d.PR, d.From); !slices.Contains(failed, w) {
+		if d, ok := dropped(drops, unit); ok {
+			if w := fmt.Sprintf("The update does not try the move of %s to %s again: %s. Main keeps %s.", d.Group, d.To, d.why(), d.From); !slices.Contains(failed, w) {
 				failed = append(failed, w)
 			}
 			left = append(left, f)
@@ -247,33 +246,15 @@ func (r *Jobs) scanUnits(ctx context.Context, p kernel.Project, head string, fin
 	if !slices.ContainsFunc(findings, func(f Finding) bool { return len(f.Fixed) > 0 }) {
 		return policy.Routine{}, nil, "", nil
 	}
-	i := slices.IndexFunc(r.Policy().Tree.ProjectRoutines(p.Name), func(rt policy.Routine) bool { return rt.Updates() })
-	if i < 0 {
+	update, ok := r.Policy().Tree.UpdateRoutine(p.Repository)
+	if !ok {
 		return policy.Routine{}, nil, fmt.Sprintf("Project %s has no routine of pass update, which would move the package.", p.Name), nil
 	}
-	update := r.Policy().Tree.ProjectRoutines(p.Name)[i]
-	repo := p.Repo()
-	raw, err := r.Forgejo.FileAt(ctx, repo.Owner, repo.Name, head, policy.UpdatePath)
-	if errors.Is(err, kernel.ErrNotFound) {
-		return update, nil, fmt.Sprintf("Main %s holds no %s, whose list would name the unit that moves the package.", textutil.ShortSHA(head), policy.UpdatePath), nil
+	res, err := r.updateList(ctx, p, head)
+	if activityio.IsTerminal(err) {
+		return update, nil, "The update's list failed: " + activityio.ErrMessage(err) + ".", nil
 	}
 	if err != nil {
-		return update, nil, "", fmt.Errorf("main's %s: %w", policy.UpdatePath, err)
-	}
-	file, bad := policy.ParseUpdateFile(raw)
-	if len(bad) > 0 {
-		return update, nil, fmt.Sprintf("Main %s's %s is broken: %s.", textutil.ShortSHA(head), policy.UpdatePath, strings.Join(bad, "; ")), nil
-	}
-	image, _, err := r.TaskImage(ctx, kernel.Task{Repository: p.Repository})
-	if err != nil {
-		return update, nil, "", err
-	}
-	file.Apply = nil
-	res, err := r.Upstream.Update(ctx, UpdateRun{Repo: repo, URL: r.repoURL(repo), Commit: head, Image: image, File: file})
-	if err != nil {
-		if activityio.IsTerminal(err) {
-			return update, nil, "The update's list failed: " + err.Error(), nil
-		}
 		return update, nil, "", err
 	}
 	units := map[ScanPackage]Move{}

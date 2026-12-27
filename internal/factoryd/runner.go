@@ -1352,15 +1352,6 @@ func CountOutcome(ctx context.Context, m *telemetry.Metrics, store interface {
 		attribute.String("process", process), attribute.String("track", track)))
 }
 
-// The statuses of a workflow execution, as Workflows.ExecutionStatus names
-// them.
-const (
-	ExecutionRunning = "running" // it runs now
-	ExecutionDone    = "done"    // it completed
-	ExecutionDead    = "dead"    // it failed, timed out, was cancelled, terminated or went on in a new run
-	ExecutionGone    = "gone"    // Temporal holds no execution of that ID
-)
-
 // signalTimeout bounds one signal attempt. A press waits on its signal, so
 // an unreachable frontend must fail the press within the bound, never hang
 // it until the server's write timeout kills the response mid flight.

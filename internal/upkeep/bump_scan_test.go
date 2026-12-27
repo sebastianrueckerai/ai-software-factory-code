@@ -202,7 +202,7 @@ func TestAFixWhoseMoveTheUpdateDroppedGoesOnTheCard(t *testing.T) {
 	}
 	cards := slices.DeleteFunc(bumpCards(t, b), func(c kernel.Task) bool { return c.Source != kernel.SourceRoutine || c.Kind != "human" })
 	want := "- Go stdlib 1.26.10: GO-2026-1, fixed in 1.26.11\n\n" +
-		"The update's move of go to 1.26.11 failed its checks in pull request #41, so main keeps 1.26.10.\n\nEach daily scan writes this list again"
+		"The update does not try the move of go to 1.26.11 again: its card closed without a merge, and pull request #41 says why. Main keeps 1.26.10.\n\nEach daily scan writes this list again"
 	if len(cards) != 1 || !strings.Contains(cards[0].Objective, want) {
 		t.Fatalf("cards %+v, want one scan card whose finding names the dropped move", cards)
 	}

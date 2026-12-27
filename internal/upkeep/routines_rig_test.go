@@ -140,10 +140,6 @@ func (w *fakeWorkflows) RunningRuns(context.Context) ([]activityio.RunningRun, e
 
 func (w *fakeWorkflows) Alive(context.Context, string) (bool, error) { return false, nil }
 
-func (w *fakeWorkflows) ExecutionStatus(context.Context, string, string) (string, error) {
-	return factoryd.ExecutionGone, nil
-}
-
 func (w *world) exec(q string, args ...any) {
 	w.t.Helper()
 	if _, err := w.pg.DB().ExecContext(w.t.Context(), q, args...); err != nil {

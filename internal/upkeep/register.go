@@ -19,7 +19,7 @@ import (
 )
 
 // Jobs runs the factory's scheduled jobs on top of the engine: a routine's
-// run with its passes, the update's loop and trials, the follow's moves and
+// run with its passes, the moves of the update cards, the follow's moves and
 // the copy of what a pull request adds to the build inputs.
 type Jobs struct {
 	Store factoryd.Store
@@ -60,6 +60,10 @@ type Jobs struct {
 	// template and counts the cards it filed (Registrar.TemplateUpdates).
 	TemplatePass func(ctx context.Context) (cards int, err error)
 
+	// updateMu keeps the finder's runs apart (updatePass): two of them, the
+	// scan's and the schedule's, would file one move twice (one factoryd
+	// replica)
+	updateMu sync.Mutex
 	// followLocks holds a *sync.Mutex by project, so one follow run or Try
 	// again at a time decides which move starts (one factoryd replica)
 	followLocks sync.Map
@@ -82,23 +86,20 @@ func Register(w interface {
 	w.RegisterWorkflowWithOptions(RoutineRunWorkflow, workflow.RegisterOptions{Name: "RoutineRunWorkflow"})
 	w.RegisterWorkflowWithOptions(FollowMoveWorkflow, workflow.RegisterOptions{Name: "FollowMove"})
 	for name, fn := range map[string]any{
-		ActivityRoutineRun:       j.RoutineRun,
-		ActivityRoutineRunFailed: j.RoutineRunFailed,
-		taskflow.ActivityBumpRed: j.BumpRed,
-		ActivityBumpTrial:        j.BumpTrial,
-		ActivityBumpAdapt:        j.BumpAdapt,
-		ActivityBumpCard:         j.BumpCard,
-		ActivityBumpClose:        j.BumpClose,
-		ActivityBumpReport:       j.BumpReport,
-		ActivityFollowChecks:     j.FollowChecks,
-		ActivityFollowLand:       j.FollowLand,
-		ActivityFollowJudge:      j.FollowJudge,
-		ActivityFollowEnd:        j.FollowEnd,
-		ActivityFollowAsk:        j.FollowAsk,
-		ActivityFollowPR:         j.FollowPR,
-		ActivityFollowClose:      j.FollowClose,
-		ActivityFollowReturn:     j.FollowReturn,
-		ActivityFollowFail:       j.FollowFail,
+		ActivityRoutineRun:        j.RoutineRun,
+		ActivityRoutineRunFailed:  j.RoutineRunFailed,
+		taskflow.ActivityBumpMove: j.BumpMove,
+		taskflow.ActivityBumpRed:  j.BumpRed,
+		taskflow.ActivityBumpDrop: j.BumpDrop,
+		ActivityFollowChecks:      j.FollowChecks,
+		ActivityFollowLand:        j.FollowLand,
+		ActivityFollowJudge:       j.FollowJudge,
+		ActivityFollowEnd:         j.FollowEnd,
+		ActivityFollowAsk:         j.FollowAsk,
+		ActivityFollowPR:          j.FollowPR,
+		ActivityFollowClose:       j.FollowClose,
+		ActivityFollowReturn:      j.FollowReturn,
+		ActivityFollowFail:        j.FollowFail,
 	} {
 		w.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
 	}

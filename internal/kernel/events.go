@@ -398,13 +398,17 @@ const EventGateHead = "gate_head"
 // "spent"}.
 const EventCut = "cut"
 
-// The events of a bump card: EventBumpFiled holds the moves of its pull
-// request, recorded under the card's ID before the card is filed
-// (bumpTaskID). EventBumpRed holds its checks still red after their one
-// re-run, recorded when the card closes on them.
+// The events of an update card (SourceBump): EventBumpFiled holds the move
+// the card makes, recorded under its ID before the card is filed
+// (bumpTaskID) and again each time the card takes a newer version, so the
+// newest counts. EventBumpRed holds its checks still red after their one
+// re-run, before its first session. EventBumpAgain says the factory closed
+// the card for a cause that is not the move's, so the update tries the move
+// again: detail {"why"}.
 const (
 	EventBumpFiled = "bump_filed"
 	EventBumpRed   = "bump_red"
+	EventBumpAgain = "bump_again"
 )
 
 // EventSessionTime is where one session's time went, the session-time

@@ -145,16 +145,12 @@ const SourceRollFailed = "roll-failed"
 // SourceRoutine is the source of a card a routine's run files.
 const SourceRoutine = "routine"
 
-// SourceBump is the source of the card a run of a routine of pass update
-// files with the bump's pull request (bumpPass): a factory pull request's
-// card, which no session works on.
+// SourceBump is the source of an update card: one unit's move to one
+// version, filed by a run of a routine of pass update. The factory makes
+// the move at the card's start, and a session works on it only when the
+// move's checks stay red. The push rules keep its sessions off the pin
+// files (RefusePinChange). It never waits for a human (CloseUpdateCard).
 const SourceBump = "bump"
-
-// SourceAdapt is the source of the card a run of a routine of pass update
-// files for a group a trial dropped: an ordinary card, whose branch holds
-// the group's move and whose session adapts the code to it. The push rules
-// keep its session off the pin files (RefusePinChange).
-const SourceAdapt = "adapt"
 
 // Report tasks are sessions of a report class in report mode
 // on their parent's issue: the read token only, no push, the last message

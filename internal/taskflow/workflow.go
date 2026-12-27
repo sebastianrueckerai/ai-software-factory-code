@@ -585,8 +585,7 @@ const (
 	// A run from before runs a planner session.
 	versionPlanRetry workflow.Version = 1
 	// versionFactoryPRUnbound (change id "factory-pr-unbound"): the card of
-	// every pull request factoryd opened, a follow move's and a bump's
-	// too, takes no person's replan in its waits. A run from before takes
+	// every pull request factoryd opened, a follow move's too, takes no person's replan in its waits. A run from before takes
 	// one on a follow card.
 	versionFactoryPRUnbound workflow.Version = 1
 	// versionGateAsked (change id "gate-asked", read at the gate
@@ -707,8 +706,8 @@ type taskRun struct {
 	planCard          bool                 // the task is its key's card in its parent plan (RunState.PlanCard)
 	rolling           bool                 // a roll task's run: a fold wakes the approval wait
 	orphanPR          bool                 // the card of a pull request factoryd opened outside a card's workflow: verify opens none
-	bump              bool                 // a bump card (RunState.Bump)
-	bumpRerun         string               // the head the bump card's last re-run of its red checks made
+	bump              bool                 // an update card whose pull request holds the update's move alone (RunState.Bump), until its checks are red after their re-run
+	bumpRerun         string               // the head the update card's last re-run of its red checks made
 	redHead           string               // the last head whose checks failed
 	rerunHead         string               // the head the last RerunChecks made
 	// beside are the gates scheduled beside the checks wait, in their
@@ -1189,6 +1188,19 @@ func (t *taskRun) lifecycle() (string, error) {
 		}
 		t.pr = st.PR
 		return t.factoryPR(st.Head)
+	case st.Bump && st.PR.Number == 0:
+		// the update card starts: the factory makes the move, and the pull
+		// request opens
+		commit, final, why := t.bumpMove()
+		if final != "" {
+			return t.finish(final, why)
+		}
+		v := t.verify(commit)
+		if v.final != "" {
+			return t.finish(v.final, v.reason)
+		}
+		startRef = t.adopted(v, commit)
+		apply(v)
 	case st.Status == "waiting-human" && st.Screening:
 		// the screening's human, asked again; the answer runs the next
 		// session, whose rebuilt answers are screened again. One who

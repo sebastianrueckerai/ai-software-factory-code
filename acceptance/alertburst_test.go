@@ -381,9 +381,6 @@ func (w *acceptanceWorkflows) Reopen(_ context.Context, taskID, _ string, _ acti
 func (w *acceptanceWorkflows) Terminate(context.Context, string, string, string) error { return nil }
 
 func (w *acceptanceWorkflows) Alive(context.Context, string) (bool, error) { return true, nil }
-func (w *acceptanceWorkflows) ExecutionStatus(context.Context, string, string) (string, error) {
-	return factoryd.ExecutionRunning, nil
-}
 func (w *acceptanceWorkflows) RunningRuns(context.Context) ([]activityio.RunningRun, error) {
 	return nil, nil
 }

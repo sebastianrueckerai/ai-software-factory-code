@@ -27,48 +27,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
-// HealBumpRuns keeps the loop of each bump run in flight alive: its
-// execution, which the run's activity named, is started again when it
-// ended without ending the run, a failure or a termination of the
-// workflow. The loop's activities are safe to run twice, so the new
-// execution walks the cards the old one filed, by their IDs, and goes on.
-// A loop that completed left no run in flight; one it left is ended
-// failed, as no start reaches a completed ID.
-func HealBumpRuns(ctx context.Context, store Store, wf Workflows) {
-	runs, err := store.BumpRunsInFlight(ctx)
-	if err != nil {
-		log.Printf("heal pass: the bump runs in flight: %s", MaskedErr(err))
-		return
-	}
-	for _, run := range runs {
-		if run.LoopWorkflowID == "" {
-			continue
-		}
-		status, err := wf.ExecutionStatus(ctx, run.LoopWorkflowID, run.LoopRunID)
-		if err != nil {
-			log.Printf("heal pass: routine %s/%s run %d: the status of its loop: %s", run.Project, run.Routine, run.Run, MaskedErr(err))
-			continue
-		}
-		if status == ExecutionRunning {
-			continue
-		}
-		in := activityio.RoutineRunInput{Project: run.Project, Routine: run.Routine, Trigger: run.Trigger, Due: run.Due}
-		if status == ExecutionDone {
-			// the workflow completed and ended its run: a row still in
-			// flight is one it wrote nothing to
-			if err := store.EndRoutineRun(ctx, run.Project, run.Routine, run.Run, "failed", "the loop's workflow completed without ending the run", run.TaskID, run.Issue, 0); err != nil {
-				log.Printf("heal pass: routine %s/%s run %d: end the run its loop left: %s", run.Project, run.Routine, run.Run, MaskedErr(err))
-			}
-			continue
-		}
-		if err := wf.StartRoutineRun(ctx, in); err != nil {
-			log.Printf("heal pass: routine %s/%s run %d: start the loop again: %s", run.Project, run.Routine, run.Run, MaskedErr(err))
-			continue
-		}
-		log.Printf("heal pass: routine %s/%s run %d: its loop's workflow %s, started again", run.Project, run.Routine, run.Run, status)
-	}
-}
-
 // HealParkedAsk gives card t its ask back when it waits on a human with
 // none: the residue an answer row that named no action left when it ended
 // a reply-alone ask, or an ask a lost write never opened. Any live case

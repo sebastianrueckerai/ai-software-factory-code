@@ -297,7 +297,7 @@ var (
 )
 
 // storeLacks is "" when the store holds every reference part res moves to,
-// else the report line that names the first one it lacks: the bump copies
+// else the report line that names the first one it lacks: the update copies
 // each new version into the store before its pull request, and a reference
 // the copy did not reach has no pull request to move to.
 func (r *Jobs) storeLacks(ctx context.Context, tree mainTree, res follow.Result) (string, error) {
@@ -306,7 +306,7 @@ func (r *Jobs) storeLacks(ctx context.Context, tree mainTree, res follow.Result)
 		return "", activityio.TerminalError("the follow program refuses main at %s: %v", textutil.ShortSHA(tree.head), err)
 	}
 	line := func(key, what string) string {
-		return fmt.Sprintf("part %s: the store lacks %s, which %s moves to: the bump's copy did not run for it, so no pull request opens", res.Part.Name, what, key)
+		return fmt.Sprintf("part %s: the store lacks %s, which %s moves to: the update's copy did not run for it, so no pull request opens", res.Part.Name, what, key)
 	}
 	for _, t := range targets {
 		err, stop := r.storeHolds(ctx, tree.store.HTTPStore, t)

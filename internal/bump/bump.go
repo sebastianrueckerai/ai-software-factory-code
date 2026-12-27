@@ -21,7 +21,7 @@ import (
 var Files = slices.Concat(PinFiles, []string{"go.mod", "go.sum", ".forgejo/layers/go.mod", "opencode-plugin/package.json", "opencode-plugin/package-lock.json"})
 
 // PinFiles are the files whose lines are pins: the two lists and the
-// Dockerfiles. A session on an adapt card may change no one of them (the
+// Dockerfiles. The session of an update card may change no one of them (the
 // push rule RefusePinChange), so it cannot move a pin back to pass.
 var PinFiles = slices.Concat([]string{"upstream-images.txt", "upstream-files.txt"}, Dockerfiles)
 

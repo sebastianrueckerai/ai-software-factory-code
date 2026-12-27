@@ -2,6 +2,7 @@ package upkeep
 
 import (
 	"context"
+	"time"
 )
 
 func (r *Jobs) followRoutine(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
@@ -12,21 +13,23 @@ func (r *Jobs) followRoutine(ctx context.Context, rr *routineRun) (RoutineRunRes
 	return rr.end(outcome, note, "")
 }
 
+// updateRoutine runs the finder and ends the run. Monday's scheduled run
+// reports the units that stay at their version.
 func (r *Jobs) updateRoutine(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
-	// the run's one inbox row is its report (BumpReport)
-	b, note, err := r.updatePass(ctx, rr.p, rr.rt, rr.run.Run, rr.run.Started, rr.loc, rr.in)
+	did, err := r.updatePass(ctx, rr.p, rr.rt, rr.run.Run, rr.in)
 	if err != nil {
 		return RoutineRunResult{}, err
 	}
-	if b == nil {
-		return rr.end("no change", note, "")
+	if rr.in.Trigger == "cron" && rr.in.Due.In(rr.loc).Weekday() == time.Monday {
+		if report := did.weekly(rr.rt.Title); report != "" {
+			return rr.end("reported", did.note(), rr.told(report))
+		}
 	}
-	res, err := rr.filed(b.Card.TaskID, b.Card.Issue, note, "")
-	if err != nil {
-		return RoutineRunResult{}, err
+	outcome := "filed"
+	if len(did.filed)+len(did.moved) == 0 {
+		outcome = "no change"
 	}
-	res.Bump = b
-	return res, nil
+	return rr.end(outcome, did.note(), "")
 }
 
 func (r *Jobs) scanRoutine(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {

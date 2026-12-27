@@ -54,8 +54,8 @@ type Routine struct {
 	Brief string `yaml:"brief,omitempty" json:"brief,omitempty"`
 	// Pass names the pass a pull-request routine runs: template,
 	// policy.yaml's over every project, or update, the project's own list
-	// and apply commands of factory/update.yaml in a pod with no model,
-	// whose pull request's card no agent works on, or follow, a program's move of one part of the
+	// and apply commands of factory/update.yaml in a pod with no model, a
+	// card for each unit's move, or follow, a program's move of one part of the
 	// project's parts to the upstream lists, whose pull request no agent
 	// answers; or the work a report routine reports: long-waits, its list,
 	// agentdoc, the regeneration of the agent context map and the card
@@ -77,16 +77,12 @@ type Routine struct {
 	// quiet. A human card pokes in any case, and a report must use inbox:
 	// its report is the poke.
 	Tell string `yaml:"tell,omitempty" json:"tell,omitempty"`
-	// BudgetEUR bounds the spend of one run of an update routine, in EUR: the
-	// sum of what the run's cards spent. Once it is passed, the run files
-	// no further card that tries a group alone. 0, the default, sets no
-	// bound beyond each card's own budget and the run's day.
+	// BudgetEUR bounds what the project's update cards spend in a rolling
+	// day, in EUR. An update card is one unit's move to one version, which
+	// an update routine files. Once the cards that started in the last 24
+	// hours spent it, no further one starts. 0, the default, sets no bound
+	// beyond each card's own budget.
 	BudgetEUR float64 `yaml:"budget_eur,omitempty" json:"budget_eur,omitempty"`
-	// AdaptCards bounds the adapt cards of one run of an update routine: a
-	// group that a trial dropped becomes an ordinary card, with the move on
-	// its branch, while the run has filed fewer than this many. 0, the
-	// default, files none: a dropped group stays dropped.
-	AdaptCards int `yaml:"adapt_cards,omitempty" json:"adapt_cards,omitempty"`
 	// Stages are the stages a code-review run does: numbers, findings
 	// and comparison. Absent: all three.
 	Stages []string `yaml:"stages,omitempty" json:"stages,omitempty"`
@@ -234,7 +230,7 @@ func (r Routine) Validate(where string) error {
 	case r.WhileOpen == WhileOpenFold && r.Files != FilesPullRequest:
 		return fmt.Errorf("%s: while_open fold is a pull-request routine's, whose pass folds into its open pull request: this one files %s, so hold or file", at, r.Files)
 	case r.WhileOpen == WhileOpenFold && r.Updates():
-		return fmt.Errorf("%s: while_open fold is the template pass's, which folds into its open pull request: the update files a card each run, so hold or file", at)
+		return fmt.Errorf("%s: while_open fold is the template pass's, which folds into its open pull request: the update files a card for each unit, so leave while_open out", at)
 	case r.Brief != "" && r.Pass == PassAgentdoc:
 		return fmt.Errorf("%s: brief %q: the agentdoc pass has no brief: its report names the files its commit moved", at, r.Brief)
 	case r.Brief != "" && r.Pass == PassScan:
@@ -250,11 +246,7 @@ func (r Routine) Validate(where string) error {
 	case r.BudgetEUR < 0:
 		return fmt.Errorf("%s: budget_eur %v: an amount in EUR, 0 or more", at, r.BudgetEUR)
 	case r.BudgetEUR > 0 && !r.Updates():
-		return fmt.Errorf("%s: budget_eur is an update routine's: its run files a card for each unit it tries alone, and this routine's run files one card at most", at)
-	case r.AdaptCards < 0:
-		return fmt.Errorf("%s: adapt_cards %d: a count of cards, 0 or more", at, r.AdaptCards)
-	case r.AdaptCards > 0 && !r.Updates():
-		return fmt.Errorf("%s: adapt_cards is an update routine's: its run files an adapt card for each unit a trial dropped, and this routine's run tries no unit", at)
+		return fmt.Errorf("%s: budget_eur is an update routine's: it bounds the cards of the units, and this routine's run files one card at most", at)
 	case r.WhileOpen != "" && r.Pass == PassAgentdoc:
 		return fmt.Errorf("%s: while_open is a card's rule, and the agentdoc pass files no card: it commits the regeneration", at)
 	case r.Missed != "" && !r.HasCron():
@@ -518,6 +510,17 @@ func (t Tree) ProjectRoutines(project string) []Routine {
 		}
 	}
 	return rs
+}
+
+// UpdateRoutine is the routine of pass update of repository's project, ok
+// false when it has none.
+func (t Tree) UpdateRoutine(repository string) (Routine, bool) {
+	_, p, _ := t.ProjectOf(repository)
+	i := slices.IndexFunc(p.Routines, Routine.Updates)
+	if i < 0 {
+		return Routine{}, false
+	}
+	return p.Routines[i], true
 }
 
 // Brief is the text of the tree's file name, a routine's brief.

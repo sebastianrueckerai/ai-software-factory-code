@@ -142,8 +142,8 @@ func outcomeWords(outcome string) string {
 // force), records the class on the
 // task and comments it on the pull request. A forbidden class is returned,
 // not an error: the workflow fails the task with the reason. It is
-// forbidden to agents only: on a card of a pull request factoryd opened
-// it requires a human's approval (Factory). A diff past MaxDiffRead,
+// forbidden to agents only: on a card of a pull request factoryd opened,
+// and on an update card no session worked on, it requires a human's approval (Factory). A diff past MaxDiffRead,
 // which no gate reads, requires one too, and Unread says why.
 func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit string, pin int64) (gateresults.PolicyGate, error) {
 	t, repo, err := r.Task(ctx, taskID)
@@ -211,7 +211,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	g := gateresults.PolicyGate{Class: c.Class.Name, Outcome: c.Class.Outcome, Paths: c.Paths, Migrations: c.Migrations,
 		Changed: len(paths), Lines: lines, OutsideK8s: outside, LargeLines: v.Document.Risk.LargeLines, PolicyVersion: v.ID, MergeRule: policy.MergeHuman,
 		Files: nfiles, Insertions: insertions, Deletions: deletions}
-	if g.Outcome == policy.OutcomeForbidden && FactoryPRSources(t.Source) {
+	if g.Outcome == policy.OutcomeForbidden && (FactoryPRSources(t.Source) || t.Source == kernel.SourceBump && t.Usage.Attempts == 0) {
 		g.Outcome, g.Factory = policy.OutcomeRequiresApproval, true
 	}
 	g.Bound = EffectiveLineBound(v.Document, t.Usage)
@@ -222,7 +222,17 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		}
 	}
 	g.Cheats = cheats(diffFiles)
-	if arch := v.Document.Risk.ArchitectPaths(paths); len(arch) > 0 {
+	arch := v.Document.Risk.ArchitectPaths(paths)
+	if len(arch) > 0 && t.Source == kernel.SourceBump {
+		// the pin files are the factory's own move: the push rules keep
+		// the card's sessions off them
+		pins, err := pinFiles(ctx, r.forgejo, repo)
+		if err != nil {
+			return gateresults.PolicyGate{}, err
+		}
+		arch = slices.DeleteFunc(arch, func(p string) bool { return slices.Contains(pins, p) })
+	}
+	if len(arch) > 0 {
 		slices.Sort(arch)
 		refused, err := r.architectRefused(ctx, t, arch, RulesFileOf(v, t.Repository))
 		if err != nil {

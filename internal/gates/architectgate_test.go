@@ -178,6 +178,46 @@ func TestTheRuleProgramIsTheArchitects(t *testing.T) {
 	}
 }
 
+// The pin files of factory/update.yaml are the factory's move on an update
+// card, which its sessions cannot push to: the gate passes them, and no
+// other file of the rule program, before a session and after one.
+func TestAnUpdateCardMovesTheRuleProgramsPins(t *testing.T) {
+	const pin, program = ".forgejo/layers/go.mod", ".forgejo/layers/main.go"
+	for name, tc := range map[string]struct {
+		source   string
+		attempts int
+		paths    []string
+		want     []string
+	}{
+		"the move alone":             {kernel.SourceBump, 0, []string{pin}, nil},
+		"the move after a session":   {kernel.SourceBump, 1, []string{pin}, nil},
+		"a session's own change":     {kernel.SourceBump, 1, []string{pin, program}, []string{factoryd.ArchitectFinding([]string{program}, &layers)}},
+		"another card's same change": {kernel.SourceAPI, 0, []string{pin}, []string{factoryd.ArchitectFinding([]string{pin}, &layers)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, func(tr *policy.Tree) {
+				architectTree(tr)
+				d := &tr.Document.Risk
+				d.Rules = slices.Insert(d.Rules, 0, policy.RiskRule{Class: "architecture", Paths: []string{".forgejo/layers/**"}})
+			})
+			r.fj.Commit(repoFull, "main", "the update file", map[string]string{policy.UpdatePath: "list: [l]\napply: [a]\npins: [" + pin + "]\n"})
+			files := map[string]string{"main.go": "package main\n"}
+			for _, p := range tc.paths {
+				files[p] = "changed\n"
+			}
+			g1Pull(r, files)
+			r.card(func(c *kernel.Task) { c.Source = tc.source })
+			if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE tasks SET attempts = $1`, tc.attempts); err != nil {
+				t.Fatal(err)
+			}
+			g, err := g1Policy(r)
+			if err != nil || !slices.Equal(g.Cheats, tc.want) {
+				t.Fatalf("findings %q (%v), want %q", g.Cheats, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestACardOutsideArchitectureIsUnaffected(t *testing.T) {
 	r := newRig(t, architectTree)
 	g1Pull(r, map[string]string{"README.md": "x\n"})

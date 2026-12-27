@@ -301,7 +301,7 @@ func retryMarker(id string) string {
 }
 
 // RetryRefusal is the refusal of a retry of card old that its row alone
-// decides: a plan that did not fail, a report, the bump's card, no work
+// decides: a plan that did not fail, a report, an update card, no work
 // card, or a card that did not fail. name writes an action the text
 // points to as its reader knows it: a tool's name for an agent, a
 // button's name for a human.
@@ -313,10 +313,8 @@ func RetryRefusal(old kernel.Task, name func(action string) string) error {
 		return nil
 	case kernel.IsReport(old):
 		return ErrNoRetry(fmt.Sprintf("Task %s is the %s report of task %s, not a work card: retry that card if it failed.", old.ID, old.Source, old.Parent))
-	case old.Source == kernel.SourceAdapt:
-		return ErrNoRetry(fmt.Sprintf("Card #%d adapts the code to a move of the bump, and the factory closed it when its sessions did not get the checks green: run the routine again, and its lookup tries the group again.", old.IssueNumber))
 	case old.Source == kernel.SourceBump:
-		return ErrNoRetry(fmt.Sprintf("Card #%d is the bump's card, which no agent works on: run its routine again, and its lookup tries every group again.", old.IssueNumber))
+		return ErrNoRetry(fmt.Sprintf("Card #%d moves a pinned version. Only the project's update routine files such cards, so run that routine now. It files no new card for a version that did not pass: that unit waits for its next version.", old.IssueNumber))
 	case old.Track != policy.TrackDirect || !(kernel.IsPlanCard(old) || slices.Contains([]string{kernel.SourceWebhook, kernel.SourceAPI, kernel.SourceRoutine}, old.Source)):
 		return ErrNoRetry(fmt.Sprintf("Card #%d is no work card of a person, a routine or a plan: file the work as a new card if it is still needed.", old.IssueNumber))
 	case old.Status != "failed":

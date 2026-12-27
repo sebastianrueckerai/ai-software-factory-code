@@ -6,6 +6,7 @@ import (
 
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -205,7 +206,7 @@ func (t *taskRun) closeIntoSuccessor(findings string) (final, reason string) {
 }
 
 // finish is the one exit of every path: a roll's done waits its rollout,
-// then the one Finish activity every path shares, which decides the
+// an update card without a merge drops its move (ActivityBumpDrop), then the one Finish activity every path shares, which decides the
 // card's state. It retries for a day (backoff capped at five minutes). A
 // Finish still failing then fails the workflow; the heal pass starts a
 // new run, which reconciles the task and decides it again (one found
@@ -221,6 +222,11 @@ func (t *taskRun) finish(final, reason string) (string, error) {
 		final, reason = t.awaitRollout(reason)
 	}
 	ctx := workflow.WithActivityOptions(t.ctx, FinishOptions())
+	if t.source == kernel.SourceBump && final != "done" {
+		if err := workflow.ExecuteActivity(ctx, ActivityBumpDrop, t.taskID, final).Get(t.ctx, nil); err != nil {
+			return "", err
+		}
+	}
 	if err := workflow.ExecuteActivity(ctx, stepnames.ActivityFinish, t.taskID, final, reason).Get(t.ctx, nil); err != nil {
 		return "", err
 	}

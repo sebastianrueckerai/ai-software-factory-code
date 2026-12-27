@@ -522,10 +522,9 @@ func (b *builder) oldCard() kernel.Task {
 var weeklyBump = policy.Routine{Name: "weekly-bump", Title: "Update the fixed versions of outside software every week", Files: policy.FilesAgent,
 	Why: "Outside software held at one version misses its makers' fixes, so each week an agent updates it and the checks prove the update."}
 
-// bumpPass is the weekly bump as a routine of pass update: the project's
-// commands move the pins, and no agent works on its card.
-var bumpPass = policy.Routine{Name: "weekly-bump", Title: "Update the fixed versions of outside software every week", Files: policy.FilesPullRequest, Pass: policy.PassUpdate,
-	Why: "A program moves the pins each week, and the checks decide which group lands."}
+// update is the project's update routine, which files a card for each move.
+var update = policy.Routine{Name: "update", Title: "Update the fixed versions of outside software", Files: policy.FilesPullRequest, Pass: policy.PassUpdate,
+	Why: "Outside software held at one version misses its makers' fixes, so each night the factory moves each unit that has a newer version."}
 
 var agentSources = []agentSource{
 	{kernel.SourceWebhook, func(b *builder, n int64, status string) kernel.Task {
@@ -562,19 +561,12 @@ var agentSources = []agentSource{
 		return t
 	}, cases.BriefFacts{Name: weeklyBump.Title, Of: weeklyBump.Name, Why: weeklyBump.Why}},
 	{kernel.SourceBump, func(b *builder, n int64, status string) kernel.Task {
-		brief := cases.SourceBriefs[kernel.SourceBump](cases.BriefFacts{Name: bumpPass.Title, Of: bumpPass.Name, Why: bumpPass.Why})
-		brief.Body = "The bump moved these groups to their newest release:\n- buildkit v0.34.2 → v0.35.1\n- go 1.26.10 → 1.26.11"
+		brief := cases.SourceBriefs[kernel.SourceBump](cases.BriefFacts{Name: "Move go from 1.26.10 to 1.26.11", Of: update.Name, Why: update.Why})
+		brief.Body = upkeep.BumpText(upkeep.Move{Group: "go", From: "1.26.10", To: "1.26.11"})
 		t := b.briefed(n, status, kernel.SourceBump, 3*time.Hour, brief)
 		t.Author, t.AuthorWriter = "factory-agent", false
 		return t
-	}, cases.BriefFacts{Name: bumpPass.Title, Of: bumpPass.Name, Why: bumpPass.Why}},
-	{kernel.SourceAdapt, func(b *builder, n int64, status string) kernel.Task {
-		brief := cases.SourceBriefs[kernel.SourceAdapt](cases.BriefFacts{Name: "Adapt the code to go 1.26.10 → 1.26.11", Of: bumpPass.Name})
-		brief.Body = upkeep.AdaptBody(upkeep.AdaptFacts{Moves: []string{"go 1.26.10 → 1.26.11"}, Trial: 41, Checks: []activityio.FailedCheck{{Name: "test / go test", Tail: "--- FAIL: TestPlan (0.01s)"}}})
-		t := b.briefed(n, status, kernel.SourceAdapt, 3*time.Hour, brief)
-		t.Author, t.AuthorWriter = "factory-agent", false
-		return t
-	}, cases.BriefFacts{Name: "Adapt the code to go 1.26.10 → 1.26.11", Of: bumpPass.Name}},
+	}, cases.BriefFacts{Name: "Move go from 1.26.10 to 1.26.11", Of: update.Name, Why: update.Why}},
 	{kernel.SourceScreening, helper(kernel.SourceScreening), cases.BriefFacts{}},
 	{kernel.SourceProver, helper(kernel.SourceProver), cases.BriefFacts{}},
 	{policy.SourceToolRequest, func(b *builder, n int64, status string) kernel.Task {

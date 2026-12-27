@@ -93,7 +93,7 @@ type sessionSpec struct {
 	image *imagegen.Manifest
 	// policy is the task's pinned version's: its limits and detectors
 	policy policy.Document
-	// pins are the files an adapt card's session may not change (pinFiles)
+	// pins are the files an update card's session may not change (pinFiles)
 	pins []string
 	// attempt is the session's attempt number (1 for the first)
 	attempt int

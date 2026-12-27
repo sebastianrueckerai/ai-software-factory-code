@@ -23,7 +23,8 @@ import (
 // BoundedWorkflows is Workflows under the work bound (roadmap 225), the
 // one admission step every start passes: a queued card starts only while
 // fewer than its project's work_in_progress cards hold a work slot, no
-// human's hold keeps it (CardHold), every card it depends on is done (or
+// human's hold keeps it (CardHold), no other update card of its project is
+// ahead of it when it is one (updateWait), every card it depends on is done (or
 // one ended closed, which its workflow takes to a person), and its
 // project's month budget has headroom; else it stays
 // queued, holding no slot, until a slot frees (a finished or parked card
@@ -63,17 +64,37 @@ type BoundedWorkflows struct {
 	// (promiseAdmitted) until its session pod takes it. Nil bounds nothing
 	// but the projects (tests).
 	Placer *Placer
+	// Updates reads whose turn it is among a project's update cards; nil
+	// bounds none (tests).
+	Updates UpdateTurns
+}
+
+// UpdateTurns reads the turns of a project's update cards
+// (kernel.SourceBump).
+type UpdateTurns interface {
+	// UpdateTurn is the issue of the update card of t's project that t
+	// waits on, 0 for none: one in flight, else the first of the queued
+	// ones ahead of t, the highest priority, then the oldest. spentEUR is
+	// what the project's update cards admitted since since spent.
+	UpdateTurn(ctx context.Context, t kernel.Task, since time.Time) (ahead int64, spentEUR float64, err error)
 }
 
 // The refusals admit records on a queued card beside the work bound's
 // (admissionWait): it has no issue yet, it waits on an open dependency
 // (QueueWaitsOn and the dependency's number, then QueuePlanFailed when it
-// is the card's own plan and failed), or its project spent its month cap.
+// is the card's own plan and failed), its project spent its month cap, or
+// it is an update card and the update cards of the last updateDay spent
+// the update routine's budget_eur. An update card behind another one of
+// its project waits on it with QueueWaitsOn too.
 const (
 	QueueWaitsOn    = "waits on #"
 	QueuePlanFailed = ", the plan, which failed: the plan's card asks"
 	QueueMonthCap   = "project month cap"
+	QueueUpdateCap  = "update budget"
 )
+
+// updateDay is the rolling window an update routine's budget_eur bounds.
+const updateDay = 24 * time.Hour
 
 // admitMu holds the count-and-stamp of an admission together: with one
 // factoryd, two admissions can never take one slot (allDoneMu's pattern).
@@ -141,6 +162,12 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 	}
 	admitMu.Lock()
 	defer admitMu.Unlock()
+	if why, err := w.updateWait(ctx, t, at); err != nil || why != "" {
+		if err == nil {
+			err = w.Store.SetQueueReason(ctx, taskID, why, at)
+		}
+		return false, err
+	}
 	if !IsSlotFree(t) {
 		why, _, err := slotWait(ctx, w.Store, w.Policy(), room, t, false)
 		if err != nil || why != "" {
@@ -160,6 +187,27 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 		w.Placer.promiseAdmitted(ctx, t)
 	}
 	return true, nil
+}
+
+// updateWait is why update card t may not start at now, "" when it may and
+// for every other card: another update card of its project is ahead of it,
+// or the update cards of the last updateDay spent the budget of the
+// project's update routine. The caller holds admitMu.
+func (w BoundedWorkflows) updateWait(ctx context.Context, t kernel.Task, now time.Time) (string, error) {
+	if t.Source != kernel.SourceBump || w.Updates == nil {
+		return "", nil
+	}
+	ahead, spent, err := w.Updates.UpdateTurn(ctx, t, now.Add(-updateDay))
+	if err != nil {
+		return "", err
+	}
+	if ahead != 0 {
+		return QueueWaitsOn + strconv.FormatInt(ahead, 10), nil
+	}
+	if rt, ok := w.Policy().UpdateRoutine(t.Repository); ok && rt.BudgetEUR > 0 && spent >= rt.BudgetEUR {
+		return QueueUpdateCap, nil
+	}
+	return "", nil
 }
 
 // slotRoom reports whether card taskID's project and the nodes have a

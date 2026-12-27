@@ -147,11 +147,8 @@ func (f *fakeFlows) Signal(_ context.Context, taskID, signal string, sig activit
 func (f *fakeFlows) StartRoutineRun(context.Context, activityio.RoutineRunInput) error   { return nil }
 func (f *fakeFlows) Reopen(context.Context, string, string, activityio.TaskSignal) error { return nil }
 func (f *fakeFlows) Alive(context.Context, string) (bool, error)                         { return false, nil }
-func (f *fakeFlows) ExecutionStatus(context.Context, string, string) (string, error) {
-	return factoryd.ExecutionDead, nil
-}
-func (f *fakeFlows) Terminate(context.Context, string, string, string) error      { return nil }
-func (f *fakeFlows) RunningRuns(context.Context) ([]activityio.RunningRun, error) { return nil, nil }
+func (f *fakeFlows) Terminate(context.Context, string, string, string) error             { return nil }
+func (f *fakeFlows) RunningRuns(context.Context) ([]activityio.RunningRun, error)        { return nil, nil }
 
 // liteHub is a LiteLLM admin with no keys, as an empty hub holds.
 func liteHub(t *testing.T) *httptest.Server {

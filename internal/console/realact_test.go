@@ -493,8 +493,5 @@ func TestAPressOnAnEndedCaseRunsNoWork(t *testing.T) {
 
 func (raWorkflows) Terminate(context.Context, string, string, string) error { return nil }
 
-func (raWorkflows) Alive(context.Context, string) (bool, error) { return true, nil }
-func (raWorkflows) ExecutionStatus(context.Context, string, string) (string, error) {
-	return factoryd.ExecutionRunning, nil
-}
+func (raWorkflows) Alive(context.Context, string) (bool, error)                  { return true, nil }
 func (raWorkflows) RunningRuns(context.Context) ([]activityio.RunningRun, error) { return nil, nil }

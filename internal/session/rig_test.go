@@ -143,10 +143,6 @@ func (b *flowBook) RunningRuns(context.Context) ([]activityio.RunningRun, error)
 
 func (b *flowBook) Alive(context.Context, string) (bool, error) { return false, nil }
 
-func (b *flowBook) ExecutionStatus(context.Context, string, string) (string, error) {
-	return factoryd.ExecutionGone, nil
-}
-
 // rigStore is the Postgres store with the project the sessions run on:
 // no project part registers one in a session test.
 type rigStore struct {

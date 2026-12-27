@@ -110,6 +110,10 @@ type rig struct {
 	checksResults     []activityio.ChecksResult // WaitChecks's answers, the last repeating
 	duringSession     map[int]func()            // run while session n (from 1) runs
 	branchHead        string
+	moved             taskflow.BumpMoved // BumpMove's answer, or moveErr
+	moveErr           error
+	bumpReds          [][]activityio.FailedCheck
+	bumpDrops         []string         // the ends BumpDrop heard
 	depStates         []plans.DepState // Dependencies' answers, the last repeating
 	depAsks           int
 }
@@ -274,7 +278,15 @@ func (h *rig) stubs() map[string]any {
 			h.reruns++
 			return fmt.Sprintf("c%d", h.reruns+1), nil
 		},
-		taskflow.ActivityBumpRed: func(context.Context, string, []activityio.FailedCheck) error { return nil },
+		taskflow.ActivityBumpMove: func(context.Context, string) (taskflow.BumpMoved, error) { return h.moved, h.moveErr },
+		taskflow.ActivityBumpRed: func(_ context.Context, _ string, failed []activityio.FailedCheck) error {
+			h.bumpReds = append(h.bumpReds, failed)
+			return nil
+		},
+		taskflow.ActivityBumpDrop: func(_ context.Context, _, final string) error {
+			h.bumpDrops = append(h.bumpDrops, final)
+			return nil
+		},
 		stepnames.ActivityGateAudit: func(context.Context, gateresults.PullRequest, string, gateresults.GateResults, int) (gateresults.AuditResult, error) {
 			return gateresults.AuditResult{}, nil
 		},

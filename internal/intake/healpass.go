@@ -143,7 +143,6 @@ func HealPass(ctx context.Context, store factoryd.Store, wf factoryd.Workflows, 
 		factoryd.PullQueued(ctx, store, wf)
 	}
 	factoryd.SignalQueueHeads(ctx, store, wf)
-	factoryd.HealBumpRuns(ctx, store, wf)
 	factoryd.EndStrayRuns(ctx, store, wf, in.Policy, time.Now())
 	factoryd.ReconcileCases(ctx, store, in.Projects)
 }

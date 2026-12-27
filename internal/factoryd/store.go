@@ -727,12 +727,10 @@ type Store interface {
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
 	// RoutineRunOfTask and EndRoutineRun end the run of a routine's card
 	// when the card ends (TaskEnded), and RepointRoutineRun hands the run
-	// to the agent card a go files (Runner.Go). BumpRunsInFlight finds the
-	// loops of bump runs (HealBumpRuns).
+	// to the agent card a go files (Runner.Go).
 	RoutineRunOfTask(ctx context.Context, taskID string) (kernel.RoutineRun, bool, error)
 	EndRoutineRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64) error
 	RepointRoutineRun(ctx context.Context, taskID, newTaskID string, issue int64) error
-	BumpRunsInFlight(ctx context.Context) ([]kernel.RoutineRun, error)
 	// Project is the project row of name.
 	Project(ctx context.Context, name string) (kernel.Project, bool, error)
 	// Record writes an event row: the runner's Timeline records factoryd's
@@ -3012,13 +3010,14 @@ func (s *storeBase) DeployedCommit(ctx context.Context, deployment string) (stri
 
 // CountQueue counts repository's queued cards not yet admitted (roadmap
 // 239's queue cap): a card past its start counts in no queue, whatever
-// its wait. QueueRefusal, the ready check, and the roadmap refill call it.
+// its wait, and neither does an update card, which waits its turn among the
+// update cards. QueueRefusal, the ready check, and the roadmap refill call it.
 func (s *storeBase) CountQueue(ctx context.Context, repository string) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `
 		SELECT count(*) FROM tasks
-		WHERE repository = $1 AND `+boundCards+`
-			AND status = 'queued' AND admitted_at IS NULL`, repository).Scan(&n) // #nosec G202 -- boundCards is built from constants
+		WHERE repository = $1 AND `+boundCards+` AND source <> $2
+			AND status = 'queued' AND admitted_at IS NULL`, repository, kernel.SourceBump).Scan(&n) // #nosec G202 -- boundCards is built from constants
 	return n, err
 }
 

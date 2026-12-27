@@ -873,8 +873,7 @@ const BoundDefault = "default"
 
 // DefaultBounds are the bounds a policy without them gets: a merge attempt is one API call under a 2-minute timeout, its
 // retries on workflow timers. FollowChecks, FollowLand,
-// FollowJudge, FollowReturn, RevertRoll, WatchRoll, RoutineRun, BumpTrial
-// and BumpAdapt
+// FollowJudge, FollowReturn, RevertRoll, WatchRoll, RoutineRun and BumpMove
 // are bound a minute under the timeouts factoryd's workflows give them, so
 // the watcher fires before the deadline ends the run.
 // RunSession, RunReport, Screen, SuperviseGate, ModelReview and GateAudit
@@ -883,7 +882,7 @@ const BoundDefault = "default"
 var DefaultBounds = map[string]int{
 	"GateReproduction": 900, "GateCriteria": 900, "ProofsAtMain": 900, "RunFiledProofs": 900, "Merge": 90,
 	"FollowChecks": 1450, "RevertRoll": 1450, "WatchRoll": 840, "FollowLand": 1450, "FollowJudge": 2940, "FollowReturn": 3550,
-	"RoutineRun": 5520, "BumpTrial": 5520, "BumpAdapt": 5520, BoundDefault: 120,
+	"RoutineRun": 5520, "BumpMove": 7140, BoundDefault: 120,
 }
 
 // BoundActivities are factoryd's activity names, the keys bounds takes

@@ -74,25 +74,22 @@ type RoutineStore interface {
 	// OpenRoutineRun is the newest run of the routine numbered below
 	// before that is in flight, with its card.
 	OpenRoutineRun(ctx context.Context, project, routine string, before int) (kernel.RoutineRun, kernel.Task, bool, error)
-	// SetBumpLoopRun names the workflow execution that runs the loop of
-	// run, workflowID and runID.
-	SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error
-	// BumpRunsInFlight are the runs of bump routines that are in flight,
-	// oldest first, each with the execution that runs its loop.
-	BumpRunsInFlight(ctx context.Context) ([]kernel.RoutineRun, error)
 	RoutineMergeCursor(ctx context.Context) (int64, error)
 	// CountRoutineMerges adds merged[project] to the merges of every state
 	// row of each project and moves the merge pass's cursor to through, in
 	// one transaction.
 	CountRoutineMerges(ctx context.Context, through int64, merged map[string]int) error
-	// BumpDrops are the groups the bump runs of the routine dropped, one
-	// for each group and version, oldest first.
+	// BumpDrops are the moves the update routine does not try again, one
+	// for each unit and version, oldest first.
 	BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error)
-	// EndBumpRun ends bump run run in one transaction: each of drops over
-	// an earlier drop of its group and version, and the run's end as
-	// EndRoutineRun writes it. ended false says the run had ended already
-	// and nothing changed.
-	EndBumpRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64, drops []BumpDrop) (ended bool, err error)
+	// DropBump records d, whose card run run of routine filed, over an
+	// earlier drop of its unit and version.
+	DropBump(ctx context.Context, project, routine string, run int, d BumpDrop) error
+	// RetargetBump writes objective on update card taskID and raises its
+	// priority to at least priority, false for a card that is in none of
+	// the statuses from, was admitted and still queues, or has a session
+	// behind it or before it: one ran, or the card's checks are red.
+	RetargetBump(ctx context.Context, taskID, objective string, priority int, from []string) (bool, error)
 }
 
 const routineStateColumns = `project, routine, merges, skip_next, skip_by, runs, needs_me, needs_me_by`
@@ -265,14 +262,13 @@ func (s *Store) RoutineRuns(ctx context.Context, project, routine string, limit 
 
 // OpenRoutineRun is the newest run of the routine numbered below before
 // that is in flight, with its card, ok false for none: a run that filed a
-// card and has not ended, unless its card is a routine card that ended,
-// whose run ends with it. A bump's run stays in flight while its loop
-// runs, whatever its combined card did. A later run holds while one is in
-// flight, and the schedule listing shows its card.
+// card and has not ended, unless its card ended, whose run ends with it. A
+// later run holds while one is in flight, and the schedule listing shows
+// its card.
 func (s *Store) OpenRoutineRun(ctx context.Context, project, routine string, before int) (kernel.RoutineRun, kernel.Task, bool, error) {
 	run, err := factoryd.ScanRoutineRun(s.DB().QueryRowContext(ctx, `SELECT `+factoryd.RoutineRunColumns+` FROM routine_runs r WHERE project = $1 AND routine = $2 AND run < $3
-		AND ended IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND (t.source = $4 OR t.status <> ALL($5)))
-		ORDER BY run DESC LIMIT 1`, project, routine, before, kernel.SourceBump, cases.FinalStatuses).Scan)
+		AND ended IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = r.task_id AND t.status <> ALL($4))
+		ORDER BY run DESC LIMIT 1`, project, routine, before, cases.FinalStatuses).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return kernel.RoutineRun{}, kernel.Task{}, false, nil
 	}
@@ -392,50 +388,34 @@ func (s *Store) BumpDrops(ctx context.Context, project, routine string) ([]BumpD
 			return nil, err
 		}
 		if err := json.Unmarshal(checks, &d.Checks); err != nil {
-			return nil, fmt.Errorf("bump drop %s %s: checks: %w", d.Group, d.To, err)
+			return nil, fmt.Errorf("dropped move %s %s: checks: %w", d.Group, d.To, err)
 		}
 		out = append(out, d)
 	}
 	return out, rows.Err()
 }
 
-func (s *Store) EndBumpRun(ctx context.Context, project, routine string, run int, outcome, note, taskID string, issue int64, costEUR float64, drops []BumpDrop) (bool, error) {
-	tx, err := s.DB().BeginTx(ctx, nil)
+func (s *Store) DropBump(ctx context.Context, project, routine string, run int, d BumpDrop) error {
+	checks, err := json.Marshal(d.Checks)
 	if err != nil {
-		return false, err
+		return err
 	}
-	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
-	res, err := tx.ExecContext(ctx, `UPDATE routine_runs SET ended = now(), outcome = $4, note = $5, task_id = $6, issue_number = $7, cost_eur = $8
-		WHERE project = $1 AND routine = $2 AND run = $3 AND ended IS NULL`, project, routine, run, outcome, note, taskID, issue, costEUR)
-	if err != nil {
-		return false, err
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		var one int
-		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM routine_runs WHERE project = $1 AND routine = $2 AND run = $3`, project, routine, run).Scan(&one); errors.Is(err, sql.ErrNoRows) {
-			return false, fmt.Errorf("routine run %s/%s #%d: %w", project, routine, run, kernel.ErrNotFound)
-		}
-		return false, err
-	}
-	for _, d := range drops {
-		checks, err := json.Marshal(d.Checks)
-		if err != nil {
-			return false, err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, dropped_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-			ON CONFLICT (project, routine, grp, version) DO UPDATE SET from_version = EXCLUDED.from_version, run = EXCLUDED.run,
-				pr = EXCLUDED.pr, checks = EXCLUDED.checks, dropped_at = EXCLUDED.dropped_at`,
-			project, routine, d.Group, d.To, d.From, run, d.PR, checks, d.At); err != nil {
-			return false, err
-		}
-	}
-	return true, tx.Commit()
+	_, err = s.DB().ExecContext(ctx, `INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, dropped_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		ON CONFLICT (project, routine, grp, version) DO UPDATE SET from_version = EXCLUDED.from_version, run = EXCLUDED.run,
+			pr = EXCLUDED.pr, checks = EXCLUDED.checks, dropped_at = EXCLUDED.dropped_at`,
+		project, routine, d.Group, d.To, d.From, run, d.PR, checks, d.At)
+	return err
 }
 
-// SetBumpLoopRun names the workflow execution that runs the loop of run.
-func (s *Store) SetBumpLoopRun(ctx context.Context, project, routine string, run int, workflowID, runID string) error {
-	res, err := s.DB().ExecContext(ctx, `UPDATE routine_runs SET loop_workflow_id = $4, loop_run_id = $5 WHERE project = $1 AND routine = $2 AND run = $3`,
-		project, routine, run, workflowID, runID)
-	return factoryd.RoutineRunChanged(res, err, project, routine, run)
+func (s *Store) RetargetBump(ctx context.Context, taskID, objective string, priority int, from []string) (bool, error) {
+	res, err := s.DB().ExecContext(ctx, `UPDATE tasks SET objective = $2, priority = GREATEST(priority, $3)
+		WHERE id = $1 AND source = $4 AND attempts = 0 AND status = ANY($5) AND (status <> 'queued' OR admitted_at IS NULL)
+			AND NOT EXISTS (SELECT 1 FROM events e WHERE e.task_id = $1 AND e.kind = $6)`,
+		taskID, objective, priority, kernel.SourceBump, from, kernel.EventBumpRed)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }

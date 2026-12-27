@@ -40,8 +40,8 @@ type UpdateFile struct {
 	// one label, as in Cilium's matchPattern, and never for a whole label.
 	Egress []string `yaml:"egress,omitempty"`
 	// Pins are the files whose lines hold the versions apply moves, by
-	// their paths in the repository. An adapt card's session may not
-	// change them: its branch holds the move.
+	// their paths in the repository. The session of an update card may
+	// not change them: the card's branch holds the move.
 	Pins []string `yaml:"pins,omitempty"`
 }
 
