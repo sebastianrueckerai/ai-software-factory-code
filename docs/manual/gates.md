@@ -114,7 +114,8 @@ activities, each with a timeline step and a comment on the pull request:
    first and a minute at most, for 6 minutes; then the head has no verdict and
    a human judges it. The gateway marks such an error with the header
    `X-Gateway-Unsent`, and so it marks a provider's 5xx without a price, for
-   which it booked nothing. A call that may have run goes once more alone, since
+   which it booked nothing. A 504 carries no mark, since the provider may have
+   run the call past LiteLLM's wait. A call that may have run goes once more alone, since
    each try is paid. Every typed answer of factoryd takes the answer ladder, the
    review's inside its round: the answer is checked against its tool's
    schema (every required field, enum, cap and no unknown field, a text

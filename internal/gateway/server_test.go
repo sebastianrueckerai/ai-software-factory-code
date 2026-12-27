@@ -1563,6 +1563,20 @@ func TestABrokenClientIsACallerThatLeft(t *testing.T) {
 	}
 }
 
+// A provider's 5xx without a price may be asked again, but for the 504: the
+// provider may have run that call past LiteLLM's wait.
+func TestAnUnpricedErrorOfTheProviderIsMarkedButForItsTimeout(t *testing.T) {
+	for code, want := range map[int]string{http.StatusInternalServerError: "1", http.StatusBadGateway: "1", http.StatusServiceUnavailable: "1", http.StatusGatewayTimeout: ""} {
+		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "{}", code) }))
+		store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+		rr := doChat(t, taskServer(fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}}, store, &fakeMinter{}, up.URL).Routes("test"), chatBody("small"))
+		up.Close()
+		if got := rr.Header().Get(gateway.HeaderUnsent); rr.Code != code || got != want {
+			t.Errorf("a %d is answered as %d with %s = %q, want %q", code, rr.Code, gateway.HeaderUnsent, got, want)
+		}
+	}
+}
+
 // A LiteLLM that refuses the connection ran nothing, so the call books 0.
 // One that took the request and answered nothing may have run it: the hold
 // is booked, 199 input tokens at 1e-6 and 32768 output tokens at 4e-6, and

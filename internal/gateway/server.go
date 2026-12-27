@@ -156,7 +156,8 @@ const (
 	// HeaderUnsent marks the gateway's error for a model call that nothing is
 	// booked for, so the same call may go again: it was never sent, since
 	// LiteLLM or the database was away, or LiteLLM answered it with a 5xx
-	// and no price.
+	// and no price. A 504 carries no mark: the provider may have run the call
+	// past LiteLLM's wait.
 	HeaderUnsent = "X-Gateway-Unsent"
 	// HeaderFactoryThread names the chat thread a factoryd call serves
 	// (roadmap 239): its audit row carries it, the thread's token read.
@@ -1703,7 +1704,7 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 				}
 			}
 			s.auditCall(c, "error_upstream", fmt.Sprintf("upstream %d: %s", res.StatusCode, cmp.Or(s.upstreamMessage(respBody), "(empty body)")), &c.task.SpentEUR)
-			if res.StatusCode >= 500 && *cost == 0 {
+			if res.StatusCode >= 500 && res.StatusCode != http.StatusGatewayTimeout && *cost == 0 {
 				w.Header().Set(HeaderUnsent, "1")
 			}
 			w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
