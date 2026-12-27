@@ -456,7 +456,7 @@ func (s *Server) Routes(version string) http.Handler {
 	mux.Handle("POST /v1/hold/clear", http.HandlerFunc(s.handleHoldClear))
 	mux.Handle("/mcp", s.mcpHandler())
 	mux.Handle("/healthz", health.Handler("factory-gateway", version))
-	return telemetry.Handler(s.tel.tp, "factory-gateway", mux)
+	return fromCaller(telemetry.Handler(s.tel.tp, "factory-gateway", mux))
 }
 
 // bodySlack covers the bytes the output limit adds to the body after the
@@ -470,9 +470,10 @@ const bodySlack = 64
 // reasoning model spends tokens thinking before it answers, so a call that
 // cannot fit policy.MinCallTokens is refused.
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
-	ctx, waits := r.Context(), s.unreached()
+	ctx := r.Context()
+	waits := s.unreached(ctx)
 
-	pv, polErr := s.currentPolicy(ctx)
+	pv, polErr := s.policyNow(ctx, waits)
 	var pid *int64
 	if pv != nil {
 		pid = &pv.ID
@@ -500,7 +501,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	orderTools(chatReq.fields, prompts.ToolOrder(r.Header.Get("X-Factory-Step")))
-	task, ok, err := s.opts.Store.Task(ctx, id.TaskID)
+	task, ok, err := s.taskNow(ctx, waits, id.TaskID)
 	if err != nil {
 		s.refuse(w, pid, id.TaskID, purpose, "error_store", err.Error(), chatReq.Model, http.StatusInternalServerError, "server_error")
 		return
@@ -604,7 +605,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		// factoryd call keeps the full headroom
 		req.ReserveEUR = pv.Document.Limits.GateReserve()
 	}
-	hold, err := s.opts.Store.TakeHold(ctx, req, s.now())
+	hold, err := s.takeHold(ctx, waits, req)
 	var refusal *policy.Refusal
 	var note string
 	if errors.As(err, &refusal) && refusal.Decision == policy.RefusedPremiumCap {
@@ -618,7 +619,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.Ref, req.PremiumEUR = policy.LedgerRef(purpose, policy.Big), 0
-		hold, err = s.opts.Store.TakeHold(ctx, req, s.now())
+		hold, err = s.takeHold(ctx, waits, req)
 	}
 	if errors.As(err, &refusal) {
 		reason := refusal.Reason
@@ -825,26 +826,87 @@ func (s *Server) listPrice(ctx context.Context, waits retry.Waits, alias string)
 	return price, err
 }
 
-// unreachedWait bounds a model call's whole wait for a LiteLLM that takes
-// no connection. opencode's runtime ends a request that reads no byte for 5
-// minutes (policy.ToolCallLimit), so the rest is the answer's start.
+// unreachedWait bounds a model call's whole wait for LiteLLM and the
+// database, from when its caller sent it. opencode's runtime ends a request
+// that reads no byte for 5 minutes (policy.ToolCallLimit), so the rest is
+// the answer's start.
 const unreachedWait = policy.ToolCallLimit - time.Minute
 
-// unreached is the waits of one model call that starts now.
-func (s *Server) unreached() retry.Waits {
-	return retry.Waits{By: time.Now().Add(cmp.Or(s.opts.UnreachedWait, unreachedWait)), First: cmp.Or(s.opts.UnreachedEvery, time.Second), Most: 10 * time.Second}
+// unreached is the waits of the request of ctx.
+func (s *Server) unreached(ctx context.Context) retry.Waits {
+	return retry.Waits{By: beganOf(ctx).Add(cmp.Or(s.opts.UnreachedWait, unreachedWait)), First: cmp.Or(s.opts.UnreachedEvery, time.Second), Most: 10 * time.Second}
 }
 
-// reach runs ask, one question of a model call to LiteLLM, again within
-// waits while LiteLLM takes no connection: such a question never arrived.
+// reach runs ask, one question of a call to LiteLLM or the database, again
+// within waits while the other side is away.
 func reach(ctx context.Context, waits retry.Waits, ask func() error) error {
 	return retry.Do(ctx, waits, func(err error) bool {
-		if !retry.Unsent(err) {
+		if !retry.Unsent(err) && !storeAway(err) {
 			return false
 		}
-		log.Printf("a model call waits for LiteLLM until %s: %v", waits.By.UTC().Format(time.RFC3339), err)
+		log.Printf("a call waits for LiteLLM or the database until %s: %v", waits.By.UTC().Format(time.RFC3339), err)
 		return true
 	}, ask)
+}
+
+// policyNow is currentPolicy within waits.
+func (s *Server) policyNow(ctx context.Context, waits retry.Waits) (v *policy.Version, err error) {
+	err = reach(ctx, waits, func() error {
+		v, err = s.currentPolicy(ctx)
+		return err
+	})
+	return v, err
+}
+
+// taskNow is the store's Task within waits.
+func (s *Server) taskNow(ctx context.Context, waits retry.Waits, id string) (t Task, ok bool, err error) {
+	err = reach(ctx, waits, func() error {
+		t, ok, err = s.opts.Store.Task(ctx, id)
+		return err
+	})
+	return t, ok, err
+}
+
+// takeHold is the store's TakeHold within waits. A try whose commit got no
+// answer may have left its hold, which goes at 0 EUR.
+func (s *Server) takeHold(ctx context.Context, waits retry.Waits, req policy.HoldRequest) (h policy.Hold, err error) {
+	var unsure []policy.Hold
+	err = reach(ctx, waits, func() error {
+		h, err = s.opts.Store.TakeHold(ctx, req, s.now())
+		if err != nil && h.ID != 0 {
+			unsure = append(unsure, h)
+		}
+		return err
+	})
+	for _, h := range unsure {
+		s.release(h, zeroCost, policy.Usage{}, func(policy.Booking, error, bool) {})
+	}
+	return h, err
+}
+
+// releaseFor bounds the tries of a hold's release while the database is
+// away: well inside policy.HoldTTL, after which the sweep books the hold in full.
+const releaseFor = 10 * time.Minute
+
+// release books h and runs then with what came of it. While the database is
+// away it goes on in the background, and then learns that it waited.
+func (s *Server) release(h policy.Hold, cost *float64, u policy.Usage, then func(b policy.Booking, err error, waited bool)) {
+	var b policy.Booking
+	book := func() (err error) {
+		b, err = s.opts.Store.ReleaseHold(context.Background(), h, cost, u)
+		return err
+	}
+	err := book()
+	if err == nil || !storeAway(err) {
+		then(b, err, false)
+		return
+	}
+	log.Printf("task %s: hold %d is released once the database answers: %v", h.TaskID, h.ID, err)
+	go func() {
+		waits := retry.Waits{By: time.Now().Add(releaseFor), First: cmp.Or(s.opts.UnreachedEvery, time.Second), Most: 10 * time.Second}
+		err := retry.Do(context.Background(), waits, storeAway, book)
+		then(b, err, true)
+	}()
 }
 
 // identify is the caller: factoryd by the gateway-factoryd token, with
@@ -1402,20 +1464,28 @@ func (s *Server) finish(c *modelCall, cost *float64, decision string) {
 			reason = c.note + ": " + reason
 		}
 	}
-	b, err := s.opts.Store.ReleaseHold(context.Background(), c.hold, cost, c.usage)
-	if err != nil {
-		reason = fmt.Sprintf("hold %d not released: %v", c.hold.ID, err)
-		log.Printf("task %s: %s", c.task.ID, reason)
-		b.Spent = c.task.SpentEUR
-	}
-	c.overHold = b.OverHold
-	if c.up != nil {
-		c.up.booked(b.Booked, b.OverHold)
-	}
-	if decision == "" {
-		return
-	}
-	s.auditCall(c, decision, reason, &b.Spent)
+	// a release that goes on in the background has its own copy: the caller
+	// goes on with c, and its span ends
+	late := *c
+	late.up = nil
+	s.release(c.hold, cost, c.usage, func(b policy.Booking, err error, waited bool) {
+		c, reason := c, reason
+		if waited {
+			c = &late
+		}
+		if err != nil {
+			reason = fmt.Sprintf("hold %d not released: %v", c.hold.ID, err)
+			log.Printf("task %s: %s", c.task.ID, reason)
+			b.Spent = c.task.SpentEUR
+		}
+		c.overHold = b.OverHold
+		if c.up != nil {
+			c.up.booked(b.Booked, b.OverHold)
+		}
+		if decision != "" {
+			s.auditCall(c, decision, reason, &b.Spent)
+		}
+	})
 }
 
 const (

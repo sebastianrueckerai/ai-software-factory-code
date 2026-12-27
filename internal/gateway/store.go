@@ -4,11 +4,16 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -246,6 +251,22 @@ func (s *PGStore) FreezeStands(ctx context.Context, class string) (reset, words 
 
 func (s *PGStore) CurrentPolicy(ctx context.Context) (policy.Version, bool, error) {
 	return policy.Current(ctx, s.db)
+}
+
+// storeAway says err is the database being away, as while it restarts or
+// moves to another node: no connection, one that broke, or a server that
+// shuts down, starts or takes no writes any more.
+func storeAway(err error) bool {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		class := pe.Code[:min(2, len(pe.Code))]
+		// 08: connection; 53300: too many connections; 57P: shut down,
+		// crashed or starting; 25006: a primary that became a standby
+		return class == "08" || pe.Code == "53300" || strings.HasPrefix(pe.Code, "57P") || pe.Code == "25006"
+	}
+	var op *net.OpError
+	return errors.As(err, &op) || errors.As(err, new(*pgconn.ConnectError)) || errors.Is(err, driver.ErrBadConn) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func (s *PGStore) TakeHold(ctx context.Context, r policy.HoldRequest, at time.Time) (policy.Hold, error) {

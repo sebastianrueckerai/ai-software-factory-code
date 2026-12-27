@@ -210,6 +210,9 @@ func TestTheProxyWaitsOutARestartOfTheGateway(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		mu.Lock()
 		seen = append(seen, r.Header.Get("Authorization")+" "+string(body))
+		if waited, err := time.ParseDuration(r.Header.Get(policy.HeaderWaited)); err != nil || r.URL.Path == "/v1/chat/completions" && waited < 90*time.Millisecond {
+			t.Errorf("%s says the proxy waited %s (%v), want the restart's 100 ms", r.URL.Path, waited, err)
+		}
 		mu.Unlock()
 		if r.URL.Path == "/cut" {
 			io.WriteString(w, "half")

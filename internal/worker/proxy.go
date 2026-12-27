@@ -194,7 +194,8 @@ func (p *IdentityProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if client == nil {
 		client = http.DefaultClient
 	}
-	waits := retry.Waits{By: time.Now().Add(cmp.Or(p.RetryFor, gatewayRetryFor)), First: cmp.Or(p.RetryEvery, gatewayRetryEvery), Most: 10 * time.Second}
+	began := time.Now()
+	waits := retry.Waits{By: began.Add(cmp.Or(p.RetryFor, gatewayRetryFor)), First: cmp.Or(p.RetryEvery, gatewayRetryEvery), Most: 10 * time.Second}
 	var res *http.Response
 	err = retry.Do(r.Context(), waits, func(err error) bool { return held && retry.Unsent(err) }, func() error {
 		// the kubelet may have rotated the file during a wait
@@ -202,6 +203,7 @@ func (p *IdentityProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			token = fresh
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(policy.HeaderWaited, time.Since(began).String())
 		if req.GetBody != nil {
 			req.Body, _ = req.GetBody() // #nosec G104 -- a bytes.Reader's GetBody returns no error
 		}

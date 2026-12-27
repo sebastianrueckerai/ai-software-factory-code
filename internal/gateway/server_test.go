@@ -21,6 +21,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -1648,6 +1650,79 @@ func TestAModelCallWaitsOutARestartOfLiteLLM(t *testing.T) {
 				t.Fatalf("spent %v, %d holds open; want %v, none", task.SpentEUR, store.openHolds(), wantSpent)
 			}
 		})
+	}
+}
+
+// awayStore is a database that is away for the first n calls of each kind.
+type awayStore struct {
+	*memStore
+	mu   sync.Mutex
+	left map[string]int
+}
+
+func (s *awayStore) away(call string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.left[call] == 0 {
+		return nil
+	}
+	s.left[call]--
+	return &pgconn.PgError{Code: "57P01", Message: "terminating connection due to administrator command"}
+}
+
+func (s *awayStore) CurrentPolicy(ctx context.Context) (policy.Version, bool, error) {
+	if err := s.away("policy"); err != nil {
+		return policy.Version{}, false, err
+	}
+	return s.memStore.CurrentPolicy(ctx)
+}
+
+func (s *awayStore) Task(ctx context.Context, id string) (gateway.Task, bool, error) {
+	if err := s.away("task"); err != nil {
+		return gateway.Task{}, false, err
+	}
+	return s.memStore.Task(ctx, id)
+}
+
+// TakeHold's failed tries stored their hold: only the commit's answer is
+// lost.
+func (s *awayStore) TakeHold(ctx context.Context, r policy.HoldRequest, at time.Time) (policy.Hold, error) {
+	h, err := s.memStore.TakeHold(ctx, r, at)
+	if lost := s.away("hold"); err == nil && lost != nil {
+		return h, lost
+	}
+	return h, err
+}
+
+func (s *awayStore) ReleaseHold(ctx context.Context, h policy.Hold, cost *float64, u policy.Usage) (policy.Booking, error) {
+	if err := s.away("release"); err != nil {
+		return policy.Booking{}, err
+	}
+	return s.memStore.ReleaseHold(ctx, h, cost, u)
+}
+
+// Postgres moves to another node under a model call. The call waits before
+// LiteLLM sees it, the hold of the unanswered commit goes at 0 EUR, and the
+// release after the answer books the answer's cost in the background: 2 +
+// 0.1 = 2.1 EUR and no hold left.
+func TestAModelCallWaitsOutASwitchoverOfTheDatabase(t *testing.T) {
+	stub := newStubUpstream(t)
+	stub.setResp(stubResp{status: http.StatusOK, body: `{"choices":[]}`, headers: map[string]string{"x-litellm-response-cost": "0.1"}})
+	mem := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
+	store := &awayStore{memStore: mem, left: map[string]int{"policy": 2, "task": 2, "hold": 1, "release": 2}}
+	s := gateway.NewServer(gateway.ServerOptions{Auth: fakeAuth{id: gateway.Identity{TaskID: "42", SAUID: "sa"}}, Store: store, Minter: &fakeMinter{},
+		LiteLLMURL: stub.URL, Prices: testPrices, UnreachedWait: 10 * time.Second, UnreachedEvery: time.Millisecond})
+	rr := doChat(t, s.Routes("test"), chatBody("small"))
+	if _, bodies, _ := stub.seen(); rr.Code != http.StatusOK || rr.Body.String() != `{"choices":[]}` || len(bodies) != 1 {
+		t.Fatalf("answered %d %s after %d model requests, want the model's one answer", rr.Code, rr.Body, len(bodies))
+	}
+	for end := time.Now().Add(10 * time.Second); mem.openHolds() > 0 || len(mem.auditRows()) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d holds open and %d audit rows 10 s after the answer", mem.openHolds(), len(mem.auditRows()))
+		}
+	}
+	if task, _, _ := mem.Task(context.Background(), "42"); task.SpentEUR != 2.1 {
+		t.Fatalf("spent %v, want 2.1", task.SpentEUR)
 	}
 }
 
