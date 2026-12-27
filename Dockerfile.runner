@@ -34,7 +34,7 @@ RUN sum=$(sha256sum /tmp/package-lock.json | awk '{print $1}') \
 
 # The plugin lockfile's packages, installed offline from that cache: the
 # runner takes the TypeScript and the types of Node from them.
-FROM ${UPSTREAM}docker.io/library/node:22-bookworm-slim@sha256:d20a7b8b4184bf74fe77499b5460a3d69e582bc733d50287e40c3fe791764851 AS check-tools
+FROM ${UPSTREAM}docker.io/library/node:22-bookworm-slim@sha256:3f85f6ebae3420802287ac84c5d8f12390b5b594d1348c23940151ea59a2e3e6 AS check-tools
 WORKDIR /check-tools
 COPY opencode-plugin/package.json opencode-plugin/package-lock.json ./
 COPY --from=npm-cache /npm-cache /npm-cache

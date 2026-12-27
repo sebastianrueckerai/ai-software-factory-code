@@ -129,7 +129,7 @@ RUN sum=$(sha256sum /tmp/package-lock.json | awk '{print $1}') \
 # itself, pinned at build time rather than resolved by a session. The cache
 # comes from the store, and npm ci runs --offline against it (roadmap 203,
 # step 2): a missing or wrong store copy fails the install.
-FROM ${UPSTREAM}docker.io/library/node:22-bookworm-slim@sha256:d20a7b8b4184bf74fe77499b5460a3d69e582bc733d50287e40c3fe791764851 AS opencode-plugin
+FROM ${UPSTREAM}docker.io/library/node:22-bookworm-slim@sha256:3f85f6ebae3420802287ac84c5d8f12390b5b594d1348c23940151ea59a2e3e6 AS opencode-plugin
 ARG OPENCODE_VERSION
 WORKDIR /opencode-home/.config/opencode
 COPY opencode-plugin/package.json opencode-plugin/package-lock.json ./
