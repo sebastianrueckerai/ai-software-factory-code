@@ -1340,9 +1340,9 @@ func (p *ChainPoller) repair(ctx context.Context, repository string, run forge.A
 // platformRerun runs the red runs of a red head again that the platform
 // may have turned red (factoryd.RerunPlatformRed), with no alert and no
 // card. A failed run of the factory's own main is the roller's, which runs
-// every one again once (Roller.pause). It answers true while such a re-run stands or the answer is not
-// read yet: one asked now, a red run of stuck whose jobs run again, or
-// a read that failed within factoryd.PlatformReadWait of the run's end. A
+// every one again once (Roller.pause). It answers true while such a re-run
+// stands or the answer is not read yet: one asked now, a red run of stuck
+// whose jobs run again, or a read that failed within factoryd.PlatformReadWait of the run's end. A
 // run it judged on what it read is judged once per attempt: its death
 // records were stored before its cancel.
 func (p *ChainPoller) platformRerun(ctx context.Context, repository string, stuck []forge.ActionRun) bool {

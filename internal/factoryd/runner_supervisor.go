@@ -41,8 +41,7 @@ import (
 // fails with neither a gateway refusal nor its timeout is made once more
 // on its rung, as a transport error or an upstream 5xx passes, and again and
 // again within the ctx's patience while the model is away (modelAway). Past
-// the rungs,
-// or when a rung finds no time or its call fails, a text over its cap is
+// the rungs, or when a rung finds no time or its call fails, a text over its cap is
 // cut at it; otherwise a rung with no time is a context.DeadlineExceeded,
 // a failed call is the error, and any other fault is rung 4: a
 // *BadAnswerError naming the step, the card and the last refusal, which
