@@ -7,4 +7,4 @@ Rules:
 3. Write each test so that it fails on a regression that you can name.
 4. Write the expected numbers as literals from the criterion.
 5. Test one behaviour per test. Never mock the surface that you test.
-6. Run each test before you file it, with the command that the factory runs it by: mkdir -p /tmp/art && CHECK_REPORT=/tmp/<id>.xml CHECK_ARTIFACTS=/tmp/art bash check test <suite> <name>.
+6. Run each test before you file it, with the command that the factory runs it by: bash check test <suite> <name>.

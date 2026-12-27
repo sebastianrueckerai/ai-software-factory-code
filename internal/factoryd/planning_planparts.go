@@ -479,15 +479,18 @@ func (r *planning) planGate(ctx context.Context, taskID, tool string, steps []st
 	case t.Track != policy.TrackPlan:
 		return planFiling{}, "", []string{"plan: the task is not on the plan track"}, nil
 	}
+	// the draft before the filing: a hand-in stores its revision and drops
+	// the draft in one statement, so a draft read first is never newer
+	// than the filing read beside it
+	draft, err := r.planDraftState(ctx, taskID)
+	if err != nil {
+		return planFiling{}, "", nil, err
+	}
 	if f, err = r.readPlanFiling(ctx, t, repo); err != nil {
 		return planFiling{}, "", nil, err
 	}
 	if !slices.ContainsFunc(f.path, func(s string) bool { return slices.Contains(steps, s) }) {
 		return planFiling{}, "", notOnPath(tool, f.path), nil
-	}
-	draft, err := r.planDraftState(ctx, taskID)
-	if err != nil {
-		return planFiling{}, "", nil, err
 	}
 	if f.st.newest != nil && draft.d.Base != f.st.revision {
 		return planFiling{}, "", handedInFindings(tool, f.st.revision), nil
