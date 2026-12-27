@@ -267,8 +267,8 @@ each with the field repair of its answers, checked with the hold), the alias (an
 must be the class's alias for the purpose, or under a typed answer's
 purpose that climbs (`review`, `audit`, `gate-supervisor`, `brief`,
 `title`, `track`, `answer-screener`, `thin-issue`, `intent-check`) a rung of its answer ladder: that
-alias, `big` above `small`, and `premium`; the digest's liveness probe
-and the field repair (`field-repair`, [Gates](gates.md)) stay on `small`; else 403 `refused_capability`),
+alias, `big` above `small`, and `premium`; the field repair
+(`field-repair`, [Gates](gates.md)) stays on `small`; else 403 `refused_capability`),
 the task headroom (else 402 `refused_budget`), the day headroom (else
 402 `refused_day_cap`), the month headroom (else 402
 `refused_month_cap`) and the project's month headroom (else 402
@@ -1280,19 +1280,23 @@ marker reads `// pin` in place of `# pin`:
 | `# pin copy <package>` | the file the line names is replaced by the store's copy of the file line, checked against its sha256 |
 
 A value that fits no shape, a key with no line or several, a marker outside every
-part or in two, a marker in a part of lane `hand`, an unmarked `sha256:<64 hex>`
-(outside a `hand` part, a copy, the lists, `factory/projects/`, an all-zero
+part or in two, a marker in a part with `by_hand`, an unmarked `sha256:<64 hex>`
+(outside a part with `by_hand`, a copy, the lists, `factory/projects/`, an all-zero
 placeholder and a reference into `git.aisoftwarefactory.world/sf/`) and a value
 that is newer than the list's all stop the program, each naming file, line and key.
 
-The project file's `parts:` lists the parts in the order of their moves. Each has
-a name, a lane and paths (files or directories). Lane `alone` merges once the checks
-are green, `human` waits for a human's merge, `hand` is never moved: its paths are
-where digests may stand with no marker, and they may overlap one another. A part
-may also name `notes`, the https address of the maker's release notes, and `after`,
-the words a human reads on the part's cards, and `needs`, the name of a part of lane
-`alone` or `human` above it that moves first: while that part is behind the lists, this
-one waits. A part of lane `alone` or `human` needs paths.
+The project file's `parts:` lists the parts in the order of their moves. The keys of a part:
+
+| Key | Meaning |
+|---|---|
+| `name` | the part's name |
+| `paths` | files or directories; every marker under them belongs to the part. Needed unless `by_hand` is set |
+| `notes` | the https address of the maker's release notes, which the card links |
+| `needs` | a part above it that moves first: while that part is behind, this one waits |
+| `data` | the smallest version step that can change the part's stored data, `minor` or `major`. Leave it out for a part that stores none. A digest or a tag that is no version counts as such a step |
+| `restore` | `proven` once a restore of the part's data was proven on a trial cluster. Without it, the factory makes no move that `data` names |
+| `node_job` | `true`: the job `node-update` carries the version to the nodes. The part's name is the job's name of it, `talos` or `kubernetes` |
+| `by_hand` | `true`: a human moves the part by the runbook. Its paths may hold digests with no marker, and they may overlap |
 
 `factoryd follow [-w] <dir>` prints for each part what is behind and which files it
 would write, and writes them with `-w`. The store is read with `REGISTRY_USER` and
@@ -1304,93 +1308,82 @@ from `--base`'s is exactly its list line. A part may stay behind; the last line 
 the references behind. The check reaches no network, so it proves a file-derived
 image's tag and a copy's sha256, and leaves the digest to the store test.
 
-## The follow routine
+## The move of a part
 
-A project file runs the follow program with a pull-request routine of `pass: follow`.
-The project may run no agents: a program does the work, no session starts, and every
-failure goes to a human card. The project needs at least one part that is not of lane
-`hand`. `while_open` is refused, since the routine files no card of its own.
+A project with `parts` and a pull-request routine of `pass: update` moves its cluster
+with cards. The finder of the update files one card for each part that is behind the
+upstream lists, and one card runs at a time, so a failed test has one cause. The finder,
+the turn, the budget and the drops are those of every update
+([Operations](operations.md)). No session works on such a card, so the project may run
+no agents. Its source is `part`.
 
-One run moves one part, and one move is in flight at a time, so a failed judgment has
-one cause. A move is in flight from its start to its end, except while its pull request
-of lane `human` waits for a human's merge. A run does this:
+Three terms:
 
-1. If a move is in flight, the run ends as held and its line names the part and the pull
-   request.
-2. If a failure card is open whose move the factory could not return, the run ends as held
-   and its line names the card: the cluster may still run that move.
-   "Run now" by a human does the same.
-3. The run clones main as the bot and runs the program. If nothing is behind, it ends with
-   the line `nothing is behind`, and the count of `hand` parts.
-4. A part waits while its move waits for a human's merge, while its failure card is open,
-   and while the part it `needs` is behind. The run's line names each part that waits and
-   what it waits for. The run takes the first other part in the list that is behind and has
-   no attempt for its target. An attempt is a pull request of the branch
-   `factory/follow-<part>-<10 hex of the changes>`, in any state. A newer version in the lists changes the changes, so it is a new target.
-5. The run checks that the store holds every reference the part moves to: an image or OCI
-   chart by its digest, a chart archive and a file copy by their package paths, a file-derived
-   image by its tag. A reference the store lacks ends the run with a line that names it and says
-   that the update's copy did not run for it. Nothing is filed.
-6. The run commits the changes on the bot's fork, opens the pull request with the
-   versions and the `notes` link, and starts the Temporal workflow `FollowMove` (id
-   `follow/<project>/<part>`). Its line names part, versions and pull request.
+- The **test** of a move is what the factory checks on the cluster after the merge.
+- The **canary** is a small card on the project `canary` (repository `canary/canary`).
+  An agent writes one line into `canary.txt`, and the pull request goes through every
+  gate. Its merge proves that the cluster still runs sessions, checks and merges.
+- The **pause** stops every project: no session starts and no card merges. Running
+  sessions end by themselves. Only the cards of the project `canary` go on.
 
-The workflow moves the part through these steps. Each step is a comment on the pull
-request and a `follow_step` event.
+The finder files no card for two kinds of part, and its report names both: one whose
+`needs` is behind, and one whose move can change stored data while `restore: proven` is
+missing ("waits for its restore proof").
 
-1. It waits for the checks of the pull request: none may have failed or stay pending, for at
-   most 20 minutes. A head with no status at all is waited for one minute, unless no workflow
-   of the repository's main names a pull request trigger: then no status will come, and the
-   merge does not wait. The infra repository runs no check on a pull request, since the move's
-   head is the program's own output and is pinned. Before the pull request opens, the pass checks
-   that the store holds every reference the part moves to (step 5 of the run).
-2. Lane `alone`: the bot merges. Lane `human`: the factory files a card with the versions,
-   the `notes` link, the `after` words and the acts Merge and Reject. Reject closes the
-   pull request and leaves the part until the lists carry its next version. Once the card
-   is filed, the routine's next run starts at once, so the other parts move while it waits.
-   The card's Merge is refused while the move of another part is in flight, with the part and
-   its pull request. The workflow reads the pull request every 5 minutes. After 14 days
-   without a decision, the factory closes the pull request and the move ends.
-3. The judgment first waits for the project's chain to be green on the merge commit or on a
-   later commit of main that holds it, by the rule the chain poller holds a head to: the CI runs
-   of the push and the contexts in `chain.requires`. A red run or context fails the move at once,
-   and the failure text names the run with its link, or the context with its text. A run or context
-   that is still waiting is waited for, for at most 30 minutes. Then one pass of the dependency
-   probes (object storage, provider API, Forgejo, Postgres, Temporal and OpenBao unsealed) and one
-   call of the `small` class through the gateway must answer. Then no alert of the project's
-   namespaces may be first raised in the 10 minutes after the merge: one open before it does not
-   count, however often it fires again, and neither does one whose rule carries the label `provider: "true"`. A firing that a rollout window holds counts once the
-   alert intake files it and never once it judges it noise, and the judgment waits for that, as a
-   roll's watch does (32 minutes after the firing at the latest).
-4. A good move ends the run as `done` and starts the routine's next run at once, so the
-   chain goes on while a part is behind. A failed move starts none, so a cluster that fails
-   every judgment does not fail every part in turn: the next run is the schedule's. Every
-   move's end, done, failed or closed, deletes its branch on the bot's fork once its pull
-   request is merged or closed; Forgejo still finds the pull request by the branch's name,
-   so the target keeps its attempt.
+The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does this:
 
-The merge is pinned to the commit the pass pushed. The checks, the merge call
-(`head_commit_id`) and a human's Merge press name that head and no other: a push to
-the branch afterwards fails the move, or is refused on the card with both heads. The
-judgment accepts Flux's success on the merge commit or on a later commit of main that
-contains it, since Flux posts on the revision it applied.
+1. It opens the pull request on the main of that moment. The card fails when the store
+   lacks a reference, or when no project `canary` is ready.
+2. For a move that can change stored data, it starts the pause and waits until no session
+   runs. After 4 hours the move is put off: the card closes, and the next run files it
+   again. After three put-off nights in a row the wait is 8 hours. The pause ends no
+   session.
+3. For such a move it then asks `part-guard` for a backup and waits an hour at most.
+4. It merges as the bot, at the head that the factory pushed and at no other.
+5. For a part with `node_job` it waits, up to 7 days, until the job `node-update` reports
+   the version as done on every node, or as failed.
+6. It tests the cluster. The project's chain must be green on the merge commit, or on a
+   later commit of main that holds it, within 30 minutes. The dependencies must answer
+   (object storage, provider API, Forgejo, Postgres, Temporal, OpenBao). The canary must
+   merge within an hour. A part with `node_job` files none here, since the job has a canary for each
+   node. After 10 more minutes the dependencies must answer again, no alert of the project's
+   namespaces may be new since the merge, and the platform may have ended no session.
+   An alert that was open before the merge does not count, and neither does a dependency
+   that did not answer just before it, nor an alert with the label `provider: "true"`.
+7. When a test fails, the factory puts the old versions back. It has `part-guard` restore the backup
+   if it made one, reverts the merge on main and waits until the chain is green. The card
+   ends failed, and the version is dropped: the update waits for the part's next one. A
+   move that never merged drops nothing.
+8. When the return fails, a human decides on the card: "Merge the revert" tries the return
+   again, and "Keep the change" ends the card. Until then no other part moves, and a pause
+   stays.
 
-A move that fails is returned. The factory reverts the merge commit on a pull request of
-the bot, checks and merges it as it merged the move, and waits for Flux's statuses on the
-revert. A red check before the merge has nothing to return: the factory closes the pull
-request. In both cases the factory files one failure card for the part. It names the
-part, both versions, what failed with its text, whether the return held, and the part's
-`after` words and `notes` link. A return limit applies: a schema that moved does not go
-back. The card offers Try the move again and End the card. Try again opens a new attempt
-for the versions the lists carry now, on the same branch with a counter (`-2`, `-3`), and
-closes the card. End the card leaves the target tried. While the card is open, its part
-waits, and the card closes by itself once the lists carry another version of the part. A
-card whose return did not hold, or whose judgment did not run, holds every run instead,
-since the cluster may still run that move.
+The card stays in review until the test is over, also after its merge. Each step is a
+`part_step` event on it.
+
+`part-guard` is a CronJob of the infra repository, since factoryd has no rights on the
+platform. The two talk through ConfigMaps. factoryd writes `factory/part-move`: `id` (the
+card), `part`, `phase` and `deadline` (UTC). The guard answers in `part-guard/state`: `id`,
+`deadline` (of the ask that it answers), `phase` and `why`.
+
+| `phase` of the ask | What the guard does | Its answer | At the deadline |
+|---|---|---|---|
+| `backup` | stops Flux for the part and makes a backup | `backed-up` or `failed` | it ends by itself and starts Flux again (1 hour) |
+| `merge` | lets Flux apply the new version | none | it restores the backup, since no verdict came (3 hours after the merge) |
+| `restore` | restores the backup now | `restored` or `failed` | the factory asks a human (1 hour) |
+| `reverted` | starts Flux again: main holds the old version | none | |
+| `ended` | starts Flux again and cleans up: the move is over | none | |
+
+The job `node-update` asks for its canary the same way. It writes `id`, `node` and `target`
+into `factory/node-canary-request`. factoryd files one canary card for each `id`, pinned to
+that node, which may be cordoned, and writes `id` and `result` (`proven` or `failed`) into
+`factory/node-canary-result`. The canary is proven once it merged and the cluster ran each
+of its sessions on that node. It has 3 hours. The pin is an event that only factoryd
+writes, and only a card of source `canary` is read for one. factoryd may write these three
+ConfigMaps by name and no other.
 
 `hold` in the lists is a human's edit. A line with `hold` never moves, and the update
-names its newer version in its pull request, so the follow routine and the update leave it
-alone. A move that failed is never tried again by itself.
+names its newer version in its report.
 
 ## Routines that run on demand
 

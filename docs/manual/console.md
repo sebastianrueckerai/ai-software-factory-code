@@ -323,7 +323,7 @@ resources page, a period that recurs and no instant.
   per activity and `default`; without it RunSession 1260, WaitChecks 3000,
   GateReproduction, GateCriteria, ProofsAtMain and RunFiledProofs 900, ModelReview 180,
   Merge 90, SuperviseGate 360, RoutineRun and the
-  follow move's FollowChecks, FollowLand, FollowJudge and FollowReturn a
+  steps of a part's move, PartOpen to PartReturn, a
   minute under their timeouts, every other activity 120).
   `supervisor_trip` is every detector trip the supervisor decided;
   `continue` is `noise`, any other action `real`. The
@@ -1640,8 +1640,8 @@ provider answered 5xx or did not answer (the server span's
 `upstream.failed`, which the gateway sets where the provider's answer
 comes back) have their own rule, Model and tool providers fail above 5 %
 of the gateway's requests, of severity `warning` and with the label
-`provider: "true"`, by which no roll's watch and no follow move's
-judgment counts it; factoryd and
+`provider: "true"`, by which no roll's watch and no test of a
+part's move counts it; factoryd and
 the gateway each started 3 times in 10 minutes (the kubelet's `Started`
 events: a crash restart and a replaced pod both count), the CI queue's p95
 above 5 minutes (`factory.ci.job.queue.bucket`: SigNoz stores a histogram

@@ -207,7 +207,11 @@ keeps a project's pins current. Its terms:
   with its images.
 - An **update card** moves one unit to one version. Its source is `bump`
   and its title is "Move X from a to b".
-- The **finder** is the routine's run, each night at 01:00
+- A **part** is a group of files of a project whose repository describes a
+  cluster. Its update card has the source `part`, and no agent works on it:
+  the factory merges the move, tests the cluster and takes a bad move back
+  ([The move of a part](policy.md#the-move-of-a-part)).
+- The **finder** is the routine's run, on the routine's schedule
   (`internal/upkeep/bumppass.go`). It files the update cards.
 - A **dropped** version is one that did not pass. The update does not try
   it again and waits for the unit's next version.
@@ -216,8 +220,8 @@ The project's own commands look up and write the versions. The checks
 decide which move lands. A model works on a move only when its checks stay
 red:
 
-- **The update file.** Every project with a routine of `pass: update`
-  keeps `factory/update.yaml` at the root of its repository, and its
+- **The update file.** Every project with a routine of `pass: update` and
+  no `parts` keeps `factory/update.yaml` at the root of its repository, and its
   template brings one. It names two commands and the hosts they reach.
   `list` writes the move of every unit it can move and prints each moved
   unit as one JSON line: `{"name": ..., "from": ..., "to": ...}`. A line
@@ -386,7 +390,7 @@ red:
   older. Its card says "waits for #N". The units that the daily scan names
   have priority 2, so a vulnerable unit goes first among the update cards,
   not among all cards. A card is in flight from its admission to its merge
-  or its end. Queued update cards do not count for `queue_cap` and
+  or its end, a part's card until its test is over. Queued update cards do not count for `queue_cap` and
   `refill_below`.
 - **The budget.** `budget_eur` bounds what the project's update cards that
   started in the last 24 hours spent. At the bound no further one starts,

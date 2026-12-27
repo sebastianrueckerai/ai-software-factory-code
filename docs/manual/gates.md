@@ -119,8 +119,7 @@ activities, each with a timeline step and a comment on the pull request:
    class's bigger one (`big` above `small`), rung 3 `premium`, each with
    the model's own answer and the refusal lines after it ("answered in
    text, not through the answer tool"), a rung on the model of the one
-   before skipped; the follow move's liveness probe, under `digest`,
-   asks `small` on every rung. A fault of form in one text climbs no
+   before skipped. A fault of form in one text climbs no
    rung: a text past its cap ("left: 87 characters, at most 79"), and
    the answer type's own faults of one text (the card editor's sentence
    counts, sums of money and repeated sentences). The field repair writes that text again, each

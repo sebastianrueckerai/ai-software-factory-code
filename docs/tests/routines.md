@@ -4,7 +4,7 @@ The part runs the factory's scheduled work: the clocks that start a routine's ru
 schedules, merge counters, event triggers, Run now), the run itself (one row per due, the
 skip, the missed and hold rules, the pass that files), the routine's rows in the store, the
 board's routine cards, and the run workflow. It sits in `internal/upkeep` beside the
-update, scan and follow passes, whose rows `upkeep.md` holds; the agentdoc pass is
+update and scan passes, whose rows `upkeep.md` holds; the agentdoc pass is
 this part's.
 The damage column names the measure's six and who notices within a week: a human on their
 screen (a board card, a press, the inbox), the factory in its own work (a run that never
