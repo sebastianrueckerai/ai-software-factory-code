@@ -91,8 +91,9 @@ const (
 	// PartPauseLong is the longest wait until no session and no check runs.
 	PartPauseLong = 8 * time.Hour
 	// PartBackupBound bounds the backup before a move that can change
-	// stored data, and the restore after a failed one.
-	PartBackupBound = time.Hour
+	// stored data, and the restore after a failed one: the longest step of the
+	// guard, LONGEST=3900 seconds in guard.sh, and 10 minutes.
+	PartBackupBound = 75 * time.Minute
 	// PartNodesBound is how long after the merge the job node-update may work on
 	// the nodes, and on their way back too. The whole factory is paused so long: the two hours of the night
 	// in which the job starts nothing, and several times the 41 minutes that
@@ -342,7 +343,7 @@ func (t *taskRun) nodesRest(m *partMove, back *PartReturned) (paused bool) {
 	if merged.IsZero() { // the merge step broke off
 		merged = workflow.Now(t.ctx)
 	}
-	if err := t.partStep(ActivityPartIdle, PartNodesBound+partSlack, &idled, merged, back.NoKeep); err != nil {
+	if err := t.partStep(ActivityPartIdle, PartNodesBound+partSlack, &idled, merged); err != nil {
 		idled.Why = "The wait for the job node-update broke off: " + FailureWords(err)
 	}
 	if err := t.unpause(); err != nil {

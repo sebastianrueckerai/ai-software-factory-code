@@ -223,6 +223,29 @@ func TestKubernetesMovesOnlyOnceEveryNodeRunsMainsTalos(t *testing.T) {
 	}
 }
 
+// After a try that it gave up the job node-update starts nothing for a day, so a
+// move before that would hold the pause for nothing. Nothing opens and nothing is
+// dropped.
+func TestAMoveOfTheNodesWaitsForTheirJobsNextTry(t *testing.T) {
+	r := newFollowRig(t, followBehind(), func(parts []policy.Part) { parts[0].NodeJob = true })
+	r.mustRun("cron")
+	c := r.card("litellm")
+	r.exec(`UPDATE tasks SET status = 'running', admitted_at = now() WHERE id = $1`, c.ID)
+	// the bubble's clock starts at 2000-01-01T00:00:00Z, which is 946684800
+	r.maps.put("node-update/state", map[string]string{"phase": "idle", "retry_after": "946688400"})
+	const why = "the job node-update starts nothing before 2000-01-01T01:00:00Z, since it gave up its last try. The next run tries this move again"
+	if _, err := step[taskflow.PartOpened](t, r, taskflow.ActivityPartOpen, c.ID); err == nil || !strings.Contains(err.Error(), why) || !strings.Contains(err.Error(), "retryable: false") {
+		t.Fatalf("the open = %v, want %q", err, why)
+	}
+	if drops, err := r.pg.BumpDrops(t.Context(), followProject, "follow"); err != nil || len(drops) != 0 {
+		t.Fatalf("drops %v, %v; want none", drops, err)
+	}
+	r.maps.put("node-update/state", map[string]string{"phase": "idle", "retry_after": "946684800"})
+	if opened := must[taskflow.PartOpened](t)(step[taskflow.PartOpened](t, r, taskflow.ActivityPartOpen, c.ID)); opened.PR.Number == 0 {
+		t.Fatalf("opened = %+v once the time passed", opened)
+	}
+}
+
 // A move of the nodes pauses every project as a data move does, and its card
 // and the pause name the nodes. The end of the move lifts the pause while the
 // card still waits for a human.

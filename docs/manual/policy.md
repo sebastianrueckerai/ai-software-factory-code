@@ -1369,7 +1369,8 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
 1. It opens the pull request on the main of that moment. The card fails when the store
    lacks a reference, or when the project `canary` is not ready. A move of the part
    `kubernetes` also fails while a node runs another Talos than the one that main names, since
-   `node-update` would wait for that node. The next run tries it again.
+   `node-update` would wait for that node. The next run tries it again. No move of the nodes starts
+   either while `retry_after` in the state of `node-update` lies ahead: the job starts nothing until then.
 2. It waits for the checks of the pull request. Red ones run once more. When they are red
    again, the version is dropped, unless they are red on main too.
 3. For a move that can change stored data, and for a part with `node_job`, whose nodes
@@ -1377,7 +1378,7 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    no pod of the factory's own upkeep runs. After 4 hours the move is put off: the card closes, and the next run files it
    again. After three put-off nights in a row the wait is 8 hours. The pause ends
    none of them. A human who closes the card ends the wait and the pause at once.
-4. For a move that can change stored data it then asks `part-guard` for a backup and waits an hour at most.
+4. For a move that can change stored data it then asks `part-guard` for a backup and waits 75 minutes at most.
 5. It merges as the bot, at the files that the factory pushed and no others.
 6. For a part with `node_job` it waits, up to 6 hours, for the job `node-update`. The move is
    done when `done_<part>` in the ConfigMap `node-update/state` equals the card's target
@@ -1423,6 +1424,8 @@ How the pause ends:
   A slow Flux or a state that nobody can read takes no good move back: only `touched` does. A run
   that starts again asks too, also when it finds the card closed. When nothing merged and the guard
   still names the card, "Merge the revert" restores the backup and writes `reverted`.
+  An ask whose deadline
+  passed with no answer is written again, since the guard ignores one that is a day old.
   The guard refuses `ended` and `reverted` while a failed restore left the old data in place: Keep
   is no answer then, and "Merge the revert" asks for the restore again.
 - **A part with `node_job`.** Nothing restores data there, so the pause ends with the work on the
@@ -1480,9 +1483,9 @@ pause stands and the move goes back like any failed one.
 
 | `phase` of the ask | What the guard does | Its answer | At the deadline |
 |---|---|---|---|
-| `backup` | stops Flux for the part and makes a backup | `backed-up` or `failed` | it ends by itself and starts Flux again (1 hour) |
+| `backup` | stops Flux for the part and makes a backup | `backed-up` or `failed` | it ends by itself and starts Flux again (75 minutes) |
 | `merge` | lets Flux apply the new version | none | it restores the backup, since no verdict came (3 hours after the merge) |
-| `restore` | restores the backup now | `restored` or `failed` | the factory asks a human (1 hour) |
+| `restore` | restores the backup now | `restored` or `failed` | the factory asks a human (75 minutes) |
 | `reverted` | empties `touched`, starts Flux again and empties `held` once Flux applied main: main holds the old version | `failed` when the restore did not end | the factory asks a human (40 minutes) |
 | `ended` | the same as `reverted`, and restores nothing: the move is over. Each data move ends with it or with `reverted` | `failed` when the old data is back | the factory asks a human (40 minutes) |
 

@@ -10,6 +10,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -171,6 +172,11 @@ func (r *Jobs) PartOpen(ctx context.Context, taskID string) (taskflow.PartOpened
 	if i := slices.IndexFunc(list.Kept, of); i >= 0 {
 		return taskflow.PartOpened{}, activityio.TerminalError("the part %s %s", m.part.Name, list.Kept[i].Why)
 	}
+	if m.part.NodeJob {
+		if why, err := r.nodeJobWaits(ctx); err != nil || why != "" {
+			return taskflow.PartOpened{}, cmp.Or(err, activityio.TerminalError("%s", why))
+		}
+	}
 	i := slices.IndexFunc(list.Units, of)
 	if i >= 0 && m.part.NodeJob && strings.Contains(list.Units[i].To, ", ") {
 		return taskflow.PartOpened{}, activityio.TerminalError("the part %s moves to several versions (%s), and the job node-update moves the nodes to one: give each version a part of its own", m.part.Name, list.Units[i].To)
@@ -234,6 +240,20 @@ func (r *Jobs) talosBehind(ctx context.Context, tree mainTree, parts []policy.Pa
 		if n.OS != "Talos ("+pin+")" {
 			return fmt.Sprintf("the node %s runs %s, and main names Talos %s. Kubernetes moves only once every node runs that Talos, so the next run tries this move again. The log of the job node-update says what keeps the node back", n.Name, n.OS, pin), nil
 		}
+	}
+	return "", nil
+}
+
+// nodeJobWaits says until when the job node-update starts nothing after a try that
+// it gave up, "" when it may start: the move would hold the pause until then.
+func (r *Jobs) nodeJobWaits(ctx context.Context) (string, error) {
+	state, err := r.Parts.Kube.ConfigMapData(ctx, nodeUpdateNamespace, stateMap)
+	if err != nil {
+		return "", fmt.Errorf("the state of the job node-update: %w", err)
+	}
+	seconds, _ := strconv.ParseInt(state["retry_after"], 10, 64) // empty before the first such try
+	if until := time.Unix(seconds, 0); time.Now().Before(until) {
+		return fmt.Sprintf("the job node-update starts nothing before %s, since it gave up its last try. The next run tries this move again", alerts.Stamp(until)), nil
 	}
 	return "", nil
 }
@@ -352,14 +372,15 @@ func (r *Jobs) setPhase(ctx context.Context, m partRun, phase string, deadline t
 // askGuard writes phase of m's move and waits until the guard answers want
 // for it. It is why the guard did not: it failed, or gave no answer within
 // taskflow.PartBackupBound. An ask that stands is waited for again, unless
-// the guard answered that it failed.
+// the guard answered that it failed, or its deadline passed with no answer: the
+// guard ignores an ask that is old.
 func (r *Jobs) askGuard(ctx context.Context, m partRun, phase, want string) (string, error) {
 	have, err := r.Parts.Kube.ConfigMapData(ctx, r.Parts.Namespace, partMoveMap)
 	if err != nil {
 		return "", fmt.Errorf("the ConfigMap %s: %w", partMoveMap, err)
 	}
 	asked, err := time.Parse(time.RFC3339, have["deadline"])
-	if state := r.guardState(ctx, m, asked); err != nil || have["id"] != m.ID || have["phase"] != phase || state["phase"] == guardFailed {
+	if state := r.guardState(ctx, m, asked); err != nil || have["id"] != m.ID || have["phase"] != phase || state["phase"] == guardFailed || state == nil && !time.Now().Before(asked) {
 		asked = time.Now().Add(taskflow.PartBackupBound).Truncate(time.Second)
 		if err := r.setPhase(ctx, m, phase, asked); err != nil {
 			return "", err
@@ -548,15 +569,14 @@ type nodeJobState struct {
 	unread                   error
 }
 
-// nodeJob is the job's state while main names the version pin of m's part. An
-// end with a version tells as well as seen_ that the job read it.
+// nodeJob is the job's state while main names the version pin of m's part.
 func (r *Jobs) nodeJob(ctx context.Context, m partRun, pin string) nodeJobState {
 	s, err := r.Parts.Kube.ConfigMapData(ctx, nodeUpdateNamespace, stateMap)
 	if err != nil {
 		return nodeJobState{unread: err}
 	}
 	state := nodeJobState{done: s["done_"+m.part.Name] == m.version(), failed: s["failed_"+m.part.Name] == m.version(), node: s["node"], phase: s["phase"]}
-	if state.read = s["seen_"+m.part.Name] == pin || pin == m.version() && (state.done || state.failed); state.read {
+	if state.read = s["seen_"+m.part.Name] == pin; state.read {
 		state.idle, state.stopped = s["phase"] == "" || s["phase"] == "idle", s["stopped"]
 	}
 	return state
@@ -790,14 +810,22 @@ func (r *Jobs) PartEnd(ctx context.Context, taskID string) (taskflow.PartEnded, 
 // PartIdle waits until the job node-update rests after the failed move of card
 // taskID: it drains and restarts a node also after it reported the version as
 // failed. An idle job rests once it is through with the version, or once main
-// holds the old pin again, which back tells; else it goes on with the next node.
+// holds the old pin again; else it goes on with the next node.
 // The wait ends taskflow.PartNodesBound after the merge at merged.
-func (r *Jobs) PartIdle(ctx context.Context, taskID string, merged time.Time, back bool) (taskflow.PartIdled, error) {
+func (r *Jobs) PartIdle(ctx context.Context, taskID string, merged time.Time) (taskflow.PartIdled, error) {
 	defer beat(ctx)()
 	m, err := r.partOf(ctx, taskID)
 	if err != nil {
 		return taskflow.PartIdled{}, err
 	}
+	tree, err := r.followBehind(ctx, m.p)
+	if err != nil {
+		return taskflow.PartIdled{}, err
+	}
+	// a return that broke off may have put the old pin back
+	back := !slices.ContainsFunc(tree.results, func(t follow.Result) bool {
+		return t.Part.Name == m.part.Name && slices.ContainsFunc(t.Markers, func(k follow.Marker) bool { return strings.Contains(k.Have, m.version()) })
+	})
 	over := func(s nodeJobState) (bool, time.Duration) {
 		return s.idle && (back || s.done || s.failed || s.stopped != ""), nodeJobRun
 	}
@@ -990,7 +1018,7 @@ func (r *Jobs) PartReturn(ctx context.Context, taskID string, landed taskflow.Pa
 	if restore {
 		if failed, err := r.askGuard(ctx, m, phaseRestore, guardRestored); err != nil || failed != "" {
 			hold := r.letGo(ctx, m)
-			return taskflow.PartReturned{Took: true, NoKeep: hold != nil && hold.restored, Why: "The restore of the part's data failed: " + failed}, err
+			return taskflow.PartReturned{Took: true, NoKeep: hold != nil && hold.restored, ByHand: true, Why: "The restore of the part's data failed: " + failed}, err
 		}
 		r.partStep(ctx, m, "the part's data of before the move is restored.")
 	}

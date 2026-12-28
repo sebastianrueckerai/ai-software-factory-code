@@ -35,7 +35,6 @@ type partRig struct {
 	judgeWhy string
 	ends     []taskflow.PartEnded // the last one stays
 	idled    taskflow.PartIdled
-	pinBack  []bool // what each wait for the nodes was told
 	judgeErr error
 	during   map[string]func() // run in a step
 	returns  []taskflow.PartReturned
@@ -103,9 +102,8 @@ func newPartRig(t *testing.T, change func(*partRig)) *partRig {
 			p.ends = p.ends[min(1, len(p.ends)-1):]
 			return e, nil
 		},
-		taskflow.ActivityPartIdle: func(_ context.Context, _ string, _ time.Time, back bool) (taskflow.PartIdled, error) {
+		taskflow.ActivityPartIdle: func(_ context.Context, _ string, _ time.Time) (taskflow.PartIdled, error) {
 			step("idle")
-			p.pinBack = append(p.pinBack, back)
 			return p.idled, p.idleErr
 		},
 		taskflow.ActivityPartUnpause: func(context.Context, string) error { step("unpause"); return nil },
@@ -386,9 +384,6 @@ func TestABrokenReturnDoesNotOfferToKeepTheChange(t *testing.T) {
 			p.answerRevertAfter(3*time.Hour, 701, cases.ActMergeRevert)
 			p.want(t, "failed", "the chain is red. The factory put 1.0 back", []bool{true}, tc.steps...)
 			p.asked(t, broke+tc.way)
-			if p.opened.Nodes && !slices.Equal(p.pinBack, []bool{false, true}) {
-				t.Errorf("the waits were told %v, want the pin back only once the return says so", p.pinBack)
-			}
 		})
 	}
 }
@@ -435,14 +430,11 @@ func TestAFailedMoveOfTheNodesEndsItsPauseAfterTheReturn(t *testing.T) {
 		p.answerRevertAfter(3*time.Hour, 701, cases.ActMergeRevert)
 		p.want(t, "failed", "a node failed. The factory put 1.0 back. No node runs 1.1", []bool{true}, append(steps, "return", "idle", "unpause", "unpause")...)
 		p.asked(t, "The move failed: a node failed. The factory put 1.0 back. "+said+lookAgain)
-		if !slices.Equal(p.pinBack, []bool{true, true}) {
-			t.Errorf("the waits were told %v, want that the pin is back", p.pinBack)
-		}
 	}
 }
 
 // A revert that did not merge leaves the new version on main, so the job may go
-// on, and its wait is told so. When a human must decide, the factory works on,
+// on. When a human must decide, the factory works on,
 // and the question names no pause.
 func TestAStuckMoveOfTheNodesLiftsThePause(t *testing.T) {
 	p := newPartRig(t, func(p *partRig) {
@@ -454,9 +446,6 @@ func TestAStuckMoveOfTheNodesLiftsThePause(t *testing.T) {
 	p.want(t, "done", asked+"; a human kept the change, so it stays live and pull request #10 is closed", nil,
 		"open", "pause", "land", "nodes", "judge", "return", "idle", "unpause", "unpause")
 	p.asked(t, asked)
-	if !slices.Equal(p.pinBack, []bool{false}) {
-		t.Errorf("the wait was told %v, want that main names the new version", p.pinBack)
-	}
 }
 
 // A human's close of the card before the merge ends it, and a backup that

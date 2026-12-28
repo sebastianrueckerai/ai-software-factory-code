@@ -75,7 +75,7 @@ func TestAFailedMoveOfTheNodesNamesWhatRunsNow(t *testing.T) {
 		"No node runs 1.108.17": {{Name: "sf-1", OS: old, Kubelet: "1.108.1"}},
 	} {
 		r.maps.nodes = nodes
-		if got := must[taskflow.PartIdled](t)(step[taskflow.PartIdled](t, r, taskflow.ActivityPartIdle, id, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), true)); got.Runs != want {
+		if got := must[taskflow.PartIdled](t)(step[taskflow.PartIdled](t, r, taskflow.ActivityPartIdle, id, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))); got.Runs != want {
 			t.Errorf("runs = %q, want %q", got.Runs, want)
 		}
 	}
@@ -178,7 +178,7 @@ func TestADataMoveTellsTheGuardItsPhases(t *testing.T) {
 func TestADataMoveNeedsItsBackup(t *testing.T) {
 	for answer, want := range map[string]string{
 		"failed": "the backup of the part's data failed: no space left",
-		"":       "the backup of the part's data failed: the job part-guard, which backs up and restores a part's data, did not answer within 60 minutes. Read its log in the namespace part-guard",
+		"":       "the backup of the part's data failed: the job part-guard, which backs up and restores a part's data, did not answer within 75 minutes. Read its log in the namespace part-guard",
 	} {
 		r := newFollowRig(t, followBehind(), provenData)
 		r.maps.answer = guard(map[string]string{"backup": answer})
@@ -195,7 +195,7 @@ func TestAFailedDataMoveRestoresItsBackup(t *testing.T) {
 	r, id, landed := partLanded(t, followFluxRed, provenData)
 	r.maps.writes = nil
 	r.maps.answer = guard(map[string]string{"restore": "failed"})
-	if got := r.back(id, landed, "the chain is red"); got.Why != "The restore of the part's data failed: no space left" || got.PR != 0 {
+	if got := r.back(id, landed, "the chain is red"); got.Why != "The restore of the part's data failed: no space left" || got.PR != 0 || !got.ByHand {
 		t.Fatalf("returned = %+v, want the failed restore and no revert", got)
 	}
 	// a human's Merge the revert asks the guard again
@@ -207,6 +207,31 @@ func TestAFailedDataMoveRestoresItsBackup(t *testing.T) {
 	r.back(id, landed, "the chain is red")
 	if want := []string{"restore", "restore", "reverted", "reverted"}; !slices.Equal(r.maps.writes, want) {
 		t.Fatalf("phases %v, want %v", r.maps.writes, want)
+	}
+}
+
+// The guard ignores an ask that is a day old, so a return writes a new one once
+// the deadline of the old one passed with no answer. One that still runs is waited
+// for as it is.
+func TestAReturnAsksAgainWhenItsOldAskGotNoAnswer(t *testing.T) {
+	// the bubble's clock starts at 2000-01-01
+	for deadline, want := range map[string][]string{"1999-12-30T00:00:00Z": {"restore", "reverted"}, "2000-01-01T00:30:00Z": {"reverted"}} {
+		r, id, landed := partLanded(t, followFluxRed, provenData)
+		r.maps.writes = nil
+		r.maps.put("factory/part-move", map[string]string{"id": id, "part": "litellm", "phase": "restore", "deadline": deadline})
+		var first time.Time
+		r.maps.read = func(all map[string]map[string]string) {
+			if first.IsZero() {
+				first = time.Now()
+			}
+			ask := all["factory/part-move"]
+			if by, err := time.Parse(time.RFC3339, ask["deadline"]); err == nil && ask["phase"] == "restore" && time.Now().Before(by.Add(24*time.Hour)) && time.Since(first) >= 5*time.Minute {
+				all["part-guard/state"] = map[string]string{"id": id, "deadline": ask["deadline"], "phase": "restored"}
+			}
+		}
+		if got := r.back(id, landed, "the chain is red"); got.Why != "" || !slices.Equal(r.maps.writes, want) {
+			t.Errorf("an ask until %s: returned = %+v with phases %v, want %v", deadline, got, r.maps.writes, want)
+		}
 	}
 }
 
@@ -478,7 +503,8 @@ func TestAJudgmentAfterARestoreFails(t *testing.T) {
 // for 5 minutes. A job that is idle while main names the new version may start the
 // next node any time later, unless it is through with that version. The wait ends
 // 6 hours after the merge, whenever it began. Idle counts only once the job has read
-// the version that main names, since it tells of an older one before that.
+// the version that main names, since it tells of an older one before that. Main
+// itself is asked for that version, since a return that broke off knows it not.
 func TestTheWaitForTheNodesEndsOnceTheirJobRests(t *testing.T) {
 	type span struct {
 		until time.Duration
@@ -502,9 +528,9 @@ func TestTheWaitForTheNodesEndsOnceTheirJobRests(t *testing.T) {
 	}{
 		"the pin is back and the job idle": {spans: []span{{0, at("idle")}}, end: 5 * time.Minute},
 		"the pin is back, not read yet":    {spans: []span{{2 * time.Minute, at("idle", seen, v, failed, v)}, {0, at("idle", failed, v)}}, end: 7 * time.Minute},
-		"a broken return put the pin back": {spans: []span{{0, at("idle", failed, v)}}, new: true, end: 5 * time.Minute},
 		"the job never reads the pin":      {spans: []span{{0, at("idle", seen, v)}}, end: 6 * time.Hour, why: "6 hours after the merge, the job node-update has not read the version that main names" + goes},
 		"a node still goes back":           {spans: []span{{40 * time.Minute, at("waiting", failed, v)}, {0, at("idle", failed, v)}}, end: 45 * time.Minute},
+		"through with it at once":          {spans: []span{{0, at("idle", seen, v, failed, v)}}, new: true, end: 5 * time.Minute},
 		"idle between two nodes":           {spans: []span{{3 * time.Hour, at("idle", seen, v)}, {4 * time.Hour, at("booting", seen, v)}, {0, at("idle", seen, v, failed, v)}}, new: true, end: 4*time.Hour + 5*time.Minute},
 		"the job stopped by itself":        {spans: []span{{0, at("idle", seen, v, "stopped", "cordoned:sf-2")}}, new: true, end: 5 * time.Minute},
 		"a node that never settles":        {spans: []span{{0, at("settling")}}, ago: 2 * time.Hour, end: 4 * time.Hour, why: "6 hours after the merge, the job node-update still works on sf-2 (settling)" + goes},
@@ -514,6 +540,9 @@ func TestTheWaitForTheNodesEndsOnceTheirJobRests(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := newFollowRig(t, followBehind(), func(parts []policy.Part) { parts[0].NodeJob = true })
 			c, _ := r.open("litellm")
+			if tc.new {
+				r.fj.Commit(followRepo, "main", "the move", map[string]string{followLitellm: followLitellmAt(v, "1")})
+			}
 			start := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC) // the bubble's
 			var last time.Duration
 			r.maps.read = func(all map[string]map[string]string) {
@@ -521,7 +550,7 @@ func TestTheWaitForTheNodesEndsOnceTheirJobRests(t *testing.T) {
 				i := slices.IndexFunc(tc.spans, func(s span) bool { return s.until == 0 || last < s.until })
 				all["node-update/state"] = tc.spans[i].state
 			}
-			idled := must[taskflow.PartIdled](t)(step[taskflow.PartIdled](t, r, taskflow.ActivityPartIdle, c.ID, start.Add(-tc.ago), !tc.new))
+			idled := must[taskflow.PartIdled](t)(step[taskflow.PartIdled](t, r, taskflow.ActivityPartIdle, c.ID, start.Add(-tc.ago)))
 			if idled.Why != tc.why {
 				t.Errorf("why = %q, want %q", idled.Why, tc.why)
 			}
