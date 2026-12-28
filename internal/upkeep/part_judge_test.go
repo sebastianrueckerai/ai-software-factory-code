@@ -3,6 +3,7 @@ package upkeep_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -64,7 +65,7 @@ func TestAMovePassesOnceItsCanaryMerged(t *testing.T) {
 		"merged as " + merge + ".",
 		"the chain is green on " + merge + " or a later commit of main that holds it.",
 		"the canary card merged.",
-		"no alert and no dead session followed the merge: the move is settled.",
+		"no alert counts against the move and no session died after the merge: the move is settled.",
 	}
 	if got := r.steps(id); !slices.Equal(got, want) {
 		t.Fatalf("steps %q, want %q", got, want)
@@ -154,8 +155,7 @@ func TestTheJudgmentHoldsOnlyWhatAnsweredBeforeTheMerge(t *testing.T) {
 }
 
 // The intake holds each alert of the move until the card ends, so the judgment
-// reads which of them still fires, whatever the intake made of it. An event tells
-// what happened, not what stands.
+// reads which of them still fires, whatever the intake made of it.
 func TestTheJudgmentCountsTheAlertsThatStillFire(t *testing.T) {
 	const counts = "the alert “5xx rate above 5 %” of namespace platform fired after the merge and still fires: 5xx at 30 %"
 	for name, tc := range map[string]struct {
@@ -166,7 +166,6 @@ func TestTheJudgmentCountsTheAlertsThatStillFire(t *testing.T) {
 		"held and cleared":   {map[string]any{"roll_window": "the move of card #1", "part_move": 1, "resolved_at": "2100-01-01T00:00:00Z"}, ""},
 		"filed and firing":   {map[string]any{"issue": 41}, counts},
 		"filed, but cleared": {map[string]any{"issue": 41, "resolved_at": "2100-01-01T00:00:00Z"}, ""},
-		"an event":           {map[string]any{"issue": 41, "event": true}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, id, landed := partLanded(t, followFluxGreen)
@@ -176,6 +175,73 @@ func TestTheJudgmentCountsTheAlertsThatStillFire(t *testing.T) {
 				t.Fatalf("why = %q, want %q", why, tc.want)
 			}
 		})
+	}
+}
+
+// The alert intake alone decides on an event, such as the failed run of a
+// CronJob: the next run decides, up to 12 minutes after the alert, and two sweeps
+// of a minute. The judgment waits for that word 14 minutes after the alert was
+// raised at the latest. It is the same for each kind of part.
+func TestTheJudgmentWaitsForTheIntakesWordOnAnEvent(t *testing.T) {
+	const ran = "BackoffLimitExceeded on openbao-config-29974250"
+	kinds := map[string]func([]policy.Part){
+		"plain": func([]policy.Part) {},
+		"data":  provenData,
+		"nodes": func(parts []policy.Part) { parts[0].NodeJob = true },
+	}
+	for name, tc := range map[string]struct {
+		then   map[string]any // what the intake adds to the row once the next run ran
+		noise  bool
+		early  bool // the card has a series from before the merge
+		raised time.Duration
+		want   string
+	}{
+		"the next run fails too":             {then: map[string]any{"issue": 1}, raised: 7 * time.Minute, want: "the alert “Job failed” of namespace platform fired after the merge, and the factory filed a card for it: " + ran},
+		"the next run completes":             {noise: true, raised: 7 * time.Minute},
+		"the intake closed its card again":   {then: map[string]any{"issue": 1, "closed": "cleared"}, raised: 7 * time.Minute},
+		"it was raised before the merge":     {then: map[string]any{"issue": 1}, raised: -time.Second},
+		"it failed before the merge already": {then: map[string]any{"issue": 1}, early: true, raised: 7 * time.Minute},
+		"nobody decides":                     {raised: time.Second, want: "the alert “Job failed” of namespace platform, raised at "},
+	} {
+		for kind, edit := range kinds {
+			t.Run(name+", "+kind, func(t *testing.T) {
+				r, id, landed := partLanded(t, followFluxGreen, edit)
+				raised := landed.At.Add(tc.raised)
+				row := func(extra map[string]any) alerts.Alert {
+					d := map[string]any{"event": true, "summary": ran}
+					maps.Copy(d, extra)
+					a := followAlertAt("Job failed", "platform", raised, d)
+					a.TaskID = "t-alert"
+					return a
+				}
+				held, then := row(map[string]any{"job_hold": alerts.Stamp(raised.Add(12 * time.Minute))}), row(tc.then)
+				if tc.noise {
+					then.Verdict = alerts.VerdictNoise
+				}
+				r.alerts.rows, r.alerts.then = []alerts.Alert{held}, []alerts.Alert{then}
+				if tc.then == nil && !tc.noise {
+					r.alerts.then = nil
+				}
+				if tc.early {
+					a := followAlertAt("Job failed", "platform", landed.At.Add(-time.Minute), map[string]any{"event": true, "issue": 1})
+					a.TaskID = "t-alert"
+					r.alerts.rows, r.alerts.then = append(r.alerts.rows, a), append(r.alerts.then, a)
+				}
+				why := r.judge(id, landed)
+				if !strings.HasPrefix(why, tc.want) || tc.want == "" && why != "" {
+					t.Fatalf("why = %q, want %q", why, tc.want)
+				}
+				if tc.then == nil && !tc.noise {
+					// raised + 14 minutes, and one read of 15 seconds
+					_, at, _ := strings.Cut(why, "is still held at ")
+					at, rest, _ := strings.Cut(at, ": ")
+					end, err := time.Parse(time.RFC3339, at)
+					if over := end.Sub(raised.Truncate(time.Second)); err != nil || over < 14*time.Minute || over > 14*time.Minute+16*time.Second || rest != "the alert intake neither filed it nor judged it noise" {
+						t.Fatalf("why = %q (%v): it ended %s after the alert, want 14 minutes", why, err, over)
+					}
+				}
+			})
+		}
 	}
 }
 

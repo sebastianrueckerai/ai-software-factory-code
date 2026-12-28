@@ -34,7 +34,7 @@ const rollWatchStrikes = 2
 // WatchRoll is the watch time that follows a confirmed rollout: from the
 // time it was confirmed until window passed, the smoke checks and the
 // alerts of the factory's namespace first raised in that time
-// (awaitAlertJudgment, whose wait for the intake's judgment of a held
+// (AwaitAlertJudgment, whose wait for the intake's judgment of a held
 // firing outlasts the window). It answers at once what it finds; an alert
 // row that does not read counts nothing.
 func (r *roll) WatchRoll(ctx context.Context, taskID string, from time.Time, window time.Duration) (cases.RollWatched, error) {
@@ -49,11 +49,11 @@ func (r *roll) WatchRoll(ctx context.Context, taskID string, from time.Time, win
 			strikes = 0
 		}
 		if r.Rollout != nil && r.Rollout.Alerts != nil {
-			why, _, err := countedAlert(ctx, r.Rollout.Alerts, namespaces, from, until)
+			counted, _, err := countedAlert(ctx, r.Rollout.Alerts, namespaces, from, until, false)
 			if err != nil {
 				log.Printf("roll %s: watch: %v", taskID, err)
-			} else if why != "" {
-				return cases.RollWatched{Why: why}, nil
+			} else if counted != nil {
+				return cases.RollWatched{Why: afterRollout(*counted)}, nil
 			}
 		}
 		now := time.Now()
@@ -68,12 +68,20 @@ func (r *roll) WatchRoll(ctx context.Context, taskID string, from time.Time, win
 	if r.Rollout == nil || r.Rollout.Alerts == nil {
 		return cases.RollWatched{}, nil
 	}
-	why, err := awaitAlertJudgment(ctx, r.Rollout.Alerts, namespaces, from, until)
+	counted, why, err := AwaitAlertJudgment(ctx, r.Rollout.Alerts, namespaces, from, until, false)
 	if err != nil && ctx.Err() == nil {
 		log.Printf("roll %s: watch: %v", taskID, err)
 		return cases.RollWatched{}, nil
 	}
+	if counted != nil {
+		why = afterRollout(*counted)
+	}
 	return cases.RollWatched{Why: why}, err
+}
+
+// afterRollout is why a, which counts against a rollout, fails it.
+func afterRollout(a alerts.Alert) string {
+	return fmt.Sprintf("the alert “%s” of namespace %s fired after the rollout: %s", a.Source, a.Detail["namespace"], a.Detail["summary"])
 }
 
 // rollSmoke is the factory's smoke check: why it does not answer, "" when
@@ -185,14 +193,25 @@ type AlertRowReader interface {
 // until before until that no one judged noise, firing now or resolved
 // since, but a provider's (alerts.ProviderLabel): an alert raised before
 // since fired before the change judged, and a later firing of it never
-// counts against it.
+// counts against it. An event that the alert intake put on the card of one
+// raised before since, as the next failed run of the same CronJob, is such a
+// later firing.
 func PlatformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []string, since, until time.Time) ([]alerts.Alert, error) {
 	all, err := rows.NewestAlertRows(ctx, alerts.AlertSigNoz, "")
 	if err != nil {
 		return nil, fmt.Errorf("alerts: %w", err)
 	}
+	before := map[string]bool{}
+	for _, a := range all {
+		if a.RaisedAt.Before(since) && a.Detail["issue"] != nil {
+			before[a.TaskID] = true
+		}
+	}
 	var out []alerts.Alert
 	for _, a := range all {
+		if a.Event() && before[a.TaskID] {
+			continue
+		}
 		ns, _ := a.Detail["namespace"].(string)
 		if slices.Contains(namespaces, ns) && !a.RaisedAt.Before(since) && a.RaisedAt.Before(until) && a.Verdict != alerts.VerdictNoise && !a.OfProvider() {
 			out = append(out, a)
@@ -201,47 +220,59 @@ func PlatformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []
 	return out, nil
 }
 
-// countedAlert is why the first of the PlatformAlertsSince alerts counts
-// against a rollout, "" for none, and held the firings among them that a rollout's window holds
-// (alerts.Alert.Held): the alert intake judges those, and they count once
-// it files them and never once it judges them noise. One that a part's move
-// holds is that move's, and never counts here.
-func countedAlert(ctx context.Context, rows AlertRowReader, namespaces []string, since, until time.Time) (why string, held []alerts.Alert, err error) {
+// countedAlert is the first of the PlatformAlertsSince alerts that counts
+// against a rollout, nil for none, and held the firings among them that the
+// alert intake has not judged yet (alerts.Alert.Held): they count once it files
+// them and never once it judges them noise. One that a part's move holds is that
+// move's, and never counts against a rollout.
+//
+// move asks for the move of a part. Its window holds an alert on a condition
+// until the move is over, so that one never waits here: it counts while it
+// fires. Only an event waits for the intake, whose word on it asks for no end of
+// the move. One whose card the intake closed again, its cause gone, counts not.
+func countedAlert(ctx context.Context, rows AlertRowReader, namespaces []string, since, until time.Time, move bool) (counted *alerts.Alert, held []alerts.Alert, err error) {
 	fired, err := PlatformAlertsSince(ctx, rows, namespaces, since, until)
 	if err != nil {
-		return "", nil, err
+		return nil, nil, err
 	}
 	for _, a := range fired {
-		if !a.Held() {
-			return fmt.Sprintf("the alert “%s” of namespace %s fired after the rollout: %s", a.Source, a.Detail["namespace"], a.Detail["summary"]), nil, nil
+		waits := a.Held()
+		if move {
+			if _, fires := FiringSince(a); !a.Event() && !fires || a.Event() && a.Detail["closed"] == "cleared" {
+				continue
+			}
+			waits = a.Event() && a.Verdict == "" && a.Detail["issue"] == nil
+		}
+		if !waits {
+			return &a, nil, nil
 		}
 		if a.Detail["part_move"] == nil {
 			held = append(held, a)
 		}
 	}
-	return "", held, nil
+	return nil, held, nil
 }
 
-// awaitAlertJudgment is why the first alert of namespaces first raised from
-// since until before until counts against a rollout, "" when none does, once
-// the alert intake judged every held firing among them (countedAlert). It
-// reads again every RollPoll until then, alerts.HeldJudged after the newest
-// held firing was raised at the latest, when the firing still held is the
-// answer.
-func awaitAlertJudgment(ctx context.Context, rows AlertRowReader, namespaces []string, since, until time.Time) (string, error) {
+// AwaitAlertJudgment is the first alert of namespaces first raised from
+// since until before until that counts against a rollout, or with move against
+// the move of a part, nil when none does, once the alert intake judged every
+// held firing among them (countedAlert). It reads again every RollPoll until
+// then, the newest alerts.Alert.JudgedBy at the latest, when stuck names the
+// firing still held.
+func AwaitAlertJudgment(ctx context.Context, rows AlertRowReader, namespaces []string, since, until time.Time, move bool) (counted *alerts.Alert, stuck string, err error) {
 	for {
-		why, held, err := countedAlert(ctx, rows, namespaces, since, until)
-		if err != nil || why != "" || len(held) == 0 {
-			return why, err
+		counted, held, err := countedAlert(ctx, rows, namespaces, since, until, move)
+		if err != nil || counted != nil || len(held) == 0 {
+			return counted, "", err
 		}
-		newest := slices.MaxFunc(held, func(a, b alerts.Alert) int { return a.RaisedAt.Compare(b.RaisedAt) })
-		if now := time.Now(); !now.Before(newest.RaisedAt.Add(alerts.HeldJudged)) {
-			return fmt.Sprintf("the alert “%s” of namespace %s, raised at %s in a rollout's window, is still held at %s: the alert intake neither filed it nor judged it noise",
+		newest := slices.MaxFunc(held, func(a, b alerts.Alert) int { return a.JudgedBy().Compare(b.JudgedBy()) })
+		if now := time.Now(); !now.Before(newest.JudgedBy()) {
+			return nil, fmt.Sprintf("the alert “%s” of namespace %s, raised at %s, is still held at %s: the alert intake neither filed it nor judged it noise",
 				newest.Source, newest.Detail["namespace"], alerts.Stamp(newest.RaisedAt), alerts.Stamp(now)), nil
 		}
 		activity.RecordHeartbeat(ctx)
 		if err := Pause(ctx, RollPoll); err != nil {
-			return "", err
+			return nil, "", err
 		}
 	}
 }
