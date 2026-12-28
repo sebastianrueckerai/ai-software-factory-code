@@ -314,9 +314,14 @@ red:
   source of Talos at the release's tag (`pkg/machinery/constants/constants.go` and
   `pkg/images/list.go`) and runs nothing of the release: the page of a release on GitHub does not
   name the set each time. A newer patch of Kubernetes alone moves nothing.
+  `cilium-envoy` carries `named-by quay.io/cilium/cilium`: Cilium's agent runs with the build of envoy
+  that its chart pins, and the lookup reads that tag from the chart's values in Cilium's source at the
+  release's tag (`install/kubernetes/cilium/values.yaml`). The table `naming` (`internal/bump/sources.go`)
+  names these two images and how each is read, and a line named-by any other image stays.
   When the lookup fails, or the release names no version for one of these lines or an older
-  one than the list holds, Talos and all of them stay, and the text says why. A `hold` on Talos or on any of
-  them holds them all.
+  one than the list holds, the release and all the lines that follow it stay, and the text says why. For an
+  envoy of the same version the time of the build in its tag decides which is older. A `hold` on the followed
+  image or on any line that follows it holds them all.
   Then `group <name>` puts the line in a group. A line of
   `upstream-files.txt` takes the same words after its sha256. The lines of
   both lists that name one group move together: the lookup looks up each
@@ -383,10 +388,8 @@ red:
   `upstream-bump -held apply name...`, never by hand: a name, as `list`
   prints it, moves its line to the newest version of its major, with `step`
   of the next minor, and `name:tag` to that tag, of its major, no older and
-  not past that minor, which a derived line
-  takes: cilium-envoy at the tag Cilium's chart
-  pins. The name of Talos brings the Kubernetes, etcd, coredns and pause that its
-  release names, and the name of one of those is refused. The line's group moves with it, as `apply` moves a unit, and the
+  not past that minor. The name of Talos brings the Kubernetes, etcd, coredns and pause that its
+  release names, the name of Cilium its envoy, and the name of a line that follows is refused. The line's group moves with it, as `apply` moves a unit, and the
   command prints each moved line, then the round's arguments (`round
   TALOS K8S`); a name of no held line writes nothing. The update pod names
   its units after `apply`, where the program refuses a flag, so an

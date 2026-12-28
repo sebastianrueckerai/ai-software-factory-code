@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // A source lists the tags a maker offers for one line: an image's tags,
@@ -154,9 +156,19 @@ func imageSource(name string) source {
 	return registryTags{name}
 }
 
-// talosImage is the one image whose releases name the versions of other images: a
-// Talos release is tested with one set of Kubernetes, etcd, coredns and pause.
-const talosImage = "ghcr.io/siderolabs/talosctl"
+// naming are the images whose releases name the versions of other images, by the
+// name of the image on the list: what the texts call its maker's product, and the
+// read of the tags that its release tag names, by image. An image that the release
+// does not name is missing.
+var naming = map[string]struct {
+	product string
+	names   func(ctx context.Context, w *Web, tag string) (map[string]string, error)
+}{
+	// a Talos release is tested with one set of Kubernetes, etcd, coredns and pause
+	"ghcr.io/siderolabs/talosctl": {"Talos", talosNames},
+	// Cilium's agent runs with the build of envoy that its chart pins
+	"quay.io/cilium/cilium": {"Cilium", ciliumNames},
+}
 
 // The program's source at the tag holds the set as text, which talosctl images
 // default prints. The release's own page names it too, but not on each release:
@@ -166,8 +178,7 @@ var (
 	goString   = regexp.MustCompile(`(?m)^\s*(?:const\s+)?(\w+)\s*=\s*"([^"\s]+)"\s*$`)
 )
 
-// talosNames are the tags that Talos release tag names, by image. An image whose
-// name or version the source no longer holds is missing.
+// talosNames are the tags that Talos release tag names.
 func talosNames(ctx context.Context, w *Web, tag string) (map[string]string, error) {
 	held := map[string]string{}
 	for _, f := range talosFiles {
@@ -194,6 +205,28 @@ func talosNames(ctx context.Context, w *Web, tag string) (map[string]string, err
 		names[name] = version
 	}
 	return names, nil
+}
+
+// ciliumNames is the envoy tag that Cilium release tag names, in the values of its
+// chart in Cilium's source at the tag. The published chart has the same one.
+func ciliumNames(ctx context.Context, w *Web, tag string) (map[string]string, error) {
+	u := "https://raw.githubusercontent.com/cilium/cilium/" + tag + "/install/kubernetes/cilium/values.yaml"
+	b, _, err := w.get(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	var values struct {
+		Envoy struct {
+			Image struct{ Repository, Tag string }
+		}
+	}
+	if err := yaml.Unmarshal(b, &values); err != nil {
+		return nil, fmt.Errorf("GET %s: %w", u, err)
+	}
+	if values.Envoy.Image.Tag == "" {
+		return map[string]string{}, nil
+	}
+	return map[string]string{values.Envoy.Image.Repository: values.Envoy.Image.Tag}, nil
 }
 
 // fileSource is where the versions of a file's URL are listed, and the tag
