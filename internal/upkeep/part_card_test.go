@@ -2,6 +2,7 @@ package upkeep_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -187,9 +188,9 @@ func TestACardWhoseDataIsRestoredEndsWithItsReturnAlone(t *testing.T) {
 			})
 		}
 	}
-	const wayOut = "Remove the cause, then choose “Merge the revert”: the factory finishes the return.\n\nChoose an answer of this card on the board. A reply alone changes nothing."
-	stands := func(c *cardRun, said string) {
-		if !c.paused() || g.state["held"] != c.id || !strings.Contains(c.said(), said) || !strings.HasSuffix(c.said(), wayOut) {
+	const wayOut = "The new version cannot stay. %s, then choose “Merge the revert”.\n\nChoose an answer of this card on the board. A reply alone changes nothing."
+	stands := func(c *cardRun, said, act string) {
+		if !c.paused() || g.state["held"] != c.id || !strings.Contains(c.said(), said) || !strings.HasSuffix(c.said(), fmt.Sprintf(wayOut, act)) {
 			t.Errorf("paused %v, guard %v, case %q", c.paused(), g.state, c.said())
 		}
 		if err := c.answer(cases.ActKeepRoll); err == nil || !strings.Contains(err.Error(), "the change cannot stay") {
@@ -198,7 +199,7 @@ func TestACardWhoseDataIsRestoredEndsWithItsReturnAlone(t *testing.T) {
 	}
 	final, reason := r.runCard(map[time.Duration]func(*cardRun){
 		20 * time.Hour: func(c *cardRun) {
-			stands(c, "The move failed: ")
+			stands(c, "The move failed: ", "Remove the cause")
 			if err := c.answer(cases.ActClose); err != nil {
 				t.Error(err)
 			}
@@ -208,7 +209,7 @@ func TestACardWhoseDataIsRestoredEndsWithItsReturnAlone(t *testing.T) {
 			c.env.SignalWorkflow(stepnames.SignalIssueClosed, activityio.TaskSignal{Author: "sebastian"})
 		},
 		30 * time.Hour: func(c *cardRun) {
-			stands(c, "The move cannot end: ")
+			stands(c, "The move cannot end: ", "Follow “By hand” in k8s/platform/part-guard/README.md")
 			r.f.Seeded[policy.SecretGate] = token
 			if err := c.answer(cases.ActMergeRevert); err != nil {
 				t.Error(err)
@@ -231,7 +232,7 @@ func TestACardWhoseDataIsRestoredEndsWithItsReturnAlone(t *testing.T) {
 // The card ends once the job rests.
 func TestACardOfTheNodesEndsItsPauseBeforeItAsks(t *testing.T) {
 	r := newFollowRig(t, followBehind(), func(parts []policy.Part) { parts[0].NodeJob = true })
-	state := map[string]string{"phase": "waiting", "node": "sf-2", "failed_litellm": "1.108.17"}
+	state := map[string]string{"phase": "waiting", "node": "sf-2", "failed_litellm": "1.108.17", "seen_litellm": "1.102.4"}
 	r.maps.read = func(all map[string]map[string]string) { all["node-update/state"] = state }
 	final, reason := r.runCard(map[time.Duration]func(*cardRun){
 		5 * time.Hour: func(c *cardRun) {
@@ -246,7 +247,7 @@ func TestACardOfTheNodesEndsItsPauseBeforeItAsks(t *testing.T) {
 			if err := c.answer(cases.ActKeepRoll); err == nil {
 				t.Error("Keep the change was taken after the revert merged")
 			}
-			state = map[string]string{"phase": "idle", "failed_litellm": "1.108.17"}
+			state = map[string]string{"phase": "idle", "failed_litellm": "1.108.17", "seen_litellm": "1.102.4"}
 			if err := c.answer(cases.ActMergeRevert); err != nil {
 				t.Error(err)
 			}

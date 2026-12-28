@@ -93,6 +93,23 @@ func TestAMoveThatNeverMergedReturnsNothing(t *testing.T) {
 	}
 }
 
+// A run that starts again finds nothing merged while the guard still holds the
+// move. Only the restore and the word reverted end that.
+func TestAMoveThatNeverMergedIsReturnedWhileTheGuardHoldsIt(t *testing.T) {
+	for _, phase := range []string{"backup", "ended"} {
+		r := newFollowRig(t, followBehind(), provenData)
+		r.statuses(followFluxGreen, followFluxGreen)
+		c, _ := r.open("litellm")
+		r.report(r.fj.Branch(followRepo, "main"), followFluxGreen...)
+		r.maps.put("factory/part-move", map[string]string{"id": c.ID, "phase": phase, "deadline": "1999-12-31T01:00:00Z"})
+		g := r.guardScript(map[string]string{"held": c.ID, "touched": c.ID, "id": c.ID, "deadline": "1999-12-31T01:00:00Z", "answered": phase, "phase": "failed"})
+		got := r.back(c.ID, taskflow.PartLanded{}, "the move cannot end")
+		if got.Why != "" || got.PR != 0 || got.Said != "The factory put 1.102.4 back" || !slices.Equal(r.maps.writes, []string{"restore", "reverted"}) || g.state["held"] != "" {
+			t.Errorf("from %s: returned = %+v with phases %v over the guard's %v, want the restore and Flux running", phase, got, r.maps.writes, g.state)
+		}
+	}
+}
+
 // Whether the revert needs the gate's approval is main's protection's
 // question. Without the gate's token it waits, and the return says so.
 func TestTheRevertCarriesTheGatesApprovalExactlyWhenMainAsksForOne(t *testing.T) {
@@ -317,24 +334,26 @@ func TestTheReturnOfARestoredForgejoWaitsUntilFluxRuns(t *testing.T) {
 // card does not end before. The data of before the move is back: no end but the
 // return fits it, and the ask stays as it is.
 func TestNoCardOfADataMoveEndsOverASuspendedFlux(t *testing.T) {
-	const byHand = ". Flux is stopped, so no change of the platform reaches the cluster. Follow the section “By hand” of k8s/platform/part-guard/README.md in the infra repository"
-	const holds = "the job part-guard does not let Flux go on. Read its log in the namespace part-guard" + byHand
+	const holds = "the job part-guard does not let Flux go on. Read its log in the namespace part-guard. Flux is stopped, so no change of the platform reaches the cluster"
+	const unread = "the factory cannot read the state of the job part-guard (not found), so it does not know whether Flux runs. Check that job in the namespace part-guard"
 	for name, tc := range map[string]struct {
 		ask    string
 		state  map[string]string // "id" stands for the card
 		stuck  bool
+		gone   bool // the guard has no state
 		end    taskflow.PartEnded
 		phase  string // of the ask after it
 		within time.Duration
 	}{
 		"nothing was restored":          {ask: "merge", phase: "ended"},
-		"the revert is not merged yet":  {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true}, phase: "restore"},
-		"the old data took its place":   {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "swapped": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true}, phase: "restore"},
+		"the revert is not merged yet":  {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true, ByHand: true}, phase: "restore"},
+		"the old data took its place":   {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "swapped": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true, ByHand: true}, phase: "restore"},
 		"main holds the old version":    {ask: "reverted", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, phase: "reverted", within: 8 * time.Minute},
-		"Flux applies nothing":          {ask: "reverted", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, stuck: true, end: taskflow.PartEnded{Why: holds, NoKeep: true}, phase: "reverted", within: 41 * time.Minute},
+		"Flux applies nothing":          {ask: "reverted", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, stuck: true, end: taskflow.PartEnded{Why: holds, NoKeep: true, ByHand: true}, phase: "reverted", within: 41 * time.Minute},
 		"the restore touched no data":   {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "id": "id", "deadline": "2000-01-01T01:00:00Z", "answered": "restore", "phase": "failed"}, phase: "ended", within: 8 * time.Minute},
-		"a human said ended by hand":    {ask: "ended", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true}, phase: "ended"},
+		"a human said ended by hand":    {ask: "ended", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true, ByHand: true}, phase: "ended"},
 		"the guard holds another move":  {ask: "merge", state: map[string]string{"held": "t-other", "touched": "t-other", "restored": "t-other"}, phase: "ended"},
+		"nobody can read the guard":     {ask: "merge", gone: true, end: taskflow.PartEnded{Why: unread}, phase: "ended", within: 41 * time.Minute},
 		"the ask is another card's now": {ask: "", phase: ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -353,7 +372,12 @@ func TestNoCardOfADataMoveEndsOverASuspendedFlux(t *testing.T) {
 			r.maps.put("factory/part-move", ask)
 			var last time.Duration
 			read := r.maps.read
-			r.maps.read = func(all map[string]map[string]string) { read(all); last = time.Since(start) }
+			r.maps.read = func(all map[string]map[string]string) {
+				read(all)
+				if last = time.Since(start); tc.gone {
+					delete(all, "part-guard/state")
+				}
+			}
 			if got := must[taskflow.PartEnded](t)(step[taskflow.PartEnded](t, r, taskflow.ActivityPartEnd, c.ID)); got != tc.end {
 				t.Errorf("end = %+v, want %+v", got, tc.end)
 			}
@@ -446,21 +470,22 @@ func TestAJudgmentAfterARestoreFails(t *testing.T) {
 // on its way back, so the wait after a failed move ends only once the job rests
 // for 5 minutes. A job that is idle while main names the new version may start the
 // next node any time later, unless it is through with that version. The wait ends
-// 6 hours after the merge, whenever it began.
+// 6 hours after the merge, whenever it began. Idle counts only once the job has read
+// the version that main names, since it tells of an older one before that.
 func TestTheWaitForTheNodesEndsOnceTheirJobRests(t *testing.T) {
 	type span struct {
 		until time.Duration
 		state map[string]string
 	}
+	const failed, seen, old, v = "failed_litellm", "seen_litellm", "1.102.4", "1.108.17"
 	at := func(phase string, more ...string) map[string]string {
-		s := map[string]string{"phase": phase, "node": "sf-2"}
+		s := map[string]string{"phase": phase, "node": "sf-2", seen: old}
 		for i := 0; i < len(more); i += 2 {
 			s[more[i]] = more[i+1]
 		}
 		return s
 	}
-	const failed, v = "failed_litellm", "1.108.17"
-	const goes = ". The pause ends now, so a restart can end sessions and checks. Read the job's log in the namespace node-update and repair the node"
+	const goes = ". The pause ends now, so a restart can end sessions and checks. Read the job's log in the namespace node-update and remove the cause"
 	for name, tc := range map[string]struct {
 		spans []span // the last one stays
 		new   bool   // main names the new version still
@@ -469,11 +494,14 @@ func TestTheWaitForTheNodesEndsOnceTheirJobRests(t *testing.T) {
 		why   string
 	}{
 		"the pin is back and the job idle": {spans: []span{{0, at("idle")}}, end: 5 * time.Minute},
+		"the pin is back, not read yet":    {spans: []span{{2 * time.Minute, at("idle", seen, v, failed, v)}, {0, at("idle", failed, v)}}, end: 7 * time.Minute},
+		"a broken return put the pin back": {spans: []span{{0, at("idle", failed, v)}}, new: true, end: 5 * time.Minute},
+		"the job never reads the pin":      {spans: []span{{0, at("idle", seen, v)}}, end: 6 * time.Hour, why: "6 hours after the merge, the job node-update has not read the version that main names" + goes},
 		"a node still goes back":           {spans: []span{{40 * time.Minute, at("waiting", failed, v)}, {0, at("idle", failed, v)}}, end: 45 * time.Minute},
-		"idle between two nodes":           {spans: []span{{3 * time.Hour, at("idle")}, {4 * time.Hour, at("booting")}, {0, at("idle", failed, v)}}, new: true, end: 4*time.Hour + 5*time.Minute},
-		"the job stopped by itself":        {spans: []span{{0, at("idle", "stopped", "cordoned:sf-2")}}, new: true, end: 5 * time.Minute},
+		"idle between two nodes":           {spans: []span{{3 * time.Hour, at("idle", seen, v)}, {4 * time.Hour, at("booting", seen, v)}, {0, at("idle", seen, v, failed, v)}}, new: true, end: 4*time.Hour + 5*time.Minute},
+		"the job stopped by itself":        {spans: []span{{0, at("idle", seen, v, "stopped", "cordoned:sf-2")}}, new: true, end: 5 * time.Minute},
 		"a node that never settles":        {spans: []span{{0, at("settling")}}, ago: 2 * time.Hour, end: 4 * time.Hour, why: "6 hours after the merge, the job node-update still works on sf-2 (settling)" + goes},
-		"the job is idle and goes on":      {spans: []span{{0, at("idle")}}, new: true, end: 6 * time.Hour, why: "6 hours after the merge, the job node-update may move the next node, since main names the new version" + goes},
+		"the job is idle and goes on":      {spans: []span{{0, at("idle", seen, v)}}, new: true, end: 6 * time.Hour, why: "Main still names the new version 6 hours after the merge, so the job node-update may move the next node. The pause ends now. Merge the revert to stop the job"},
 		"the 6 hours are over":             {spans: []span{{0, at("settling")}}, ago: 7 * time.Hour, why: "6 hours after the merge, the job node-update still works on sf-2 (settling)" + goes},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -535,10 +563,11 @@ func TestTheCommitThatRanTheChecksAgainMerges(t *testing.T) {
 // that touched this move's part is past any ask: the move fails, the pause
 // stands, and the return asks for the restore and waits for it. One that
 // touched nothing, or another move's part, leaves the move and lifts the
-// pause with the card's end. An attempt taken up after the ask ended reads the
+// pause with the card's end. So does one whose Flux is slow or whose state nobody
+// can read: the card's end waits for it. An attempt taken up after the ask ended reads the
 // same answer.
 func TestAMoveJudgedGoodGoesBackOnceTheGuardBeganToRestore(t *testing.T) {
-	for name, touched := range map[string]string{"this move": "", "nothing": "none", "another move": "t-other"} {
+	for name, state := range map[string]map[string]string{"this move": {"touched": "id"}, "nothing": {}, "another move": {"touched": "t-other"}, "nothing, and Flux is slow": {"held": "id"}, "nobody knows what": nil} {
 		t.Run(name, func(t *testing.T) {
 			r, id, landed := partLanded(t, followFluxGreen, provenData)
 			if _, err := r.pg.StartPause(context.Background(), id, "litellm", time.Now()); err != nil {
@@ -551,14 +580,12 @@ func TestAMoveJudgedGoodGoesBackOnceTheGuardBeganToRestore(t *testing.T) {
 				}
 				return p.CardID == id
 			}
-			state := map[string]string{"touched": touched}
-			switch name {
-			case "this move":
-				state["touched"] = id
-			case "nothing":
-				state["touched"] = ""
+			r.maps.read = func(all map[string]map[string]string) {
+				delete(all, "part-guard/state")
+				if state != nil {
+					all["part-guard/state"] = map[string]string{"touched": strings.Replace(state["touched"], "id", id, 1), "held": strings.Replace(state["held"], "id", id, 1)}
+				}
 			}
-			r.maps.put("part-guard/state", state)
 			r.maps.writes = nil
 			first, again := r.fault(id, landed), r.fault(id, landed)
 			if !slices.Equal(r.maps.writes, []string{"ended"}) || first != again {
@@ -577,7 +604,7 @@ func TestAMoveJudgedGoodGoesBackOnceTheGuardBeganToRestore(t *testing.T) {
 			if !strings.Contains(first.Why, "began to restore the backup") || first.Again || !paused() {
 				t.Fatalf("fault %+v, paused %v; want the move's own failure under the pause", first, paused())
 			}
-			r.maps.answer = guard(map[string]string{"restore": "restored"})
+			r.maps.read, r.maps.answer = nil, guard(map[string]string{"restore": "restored"})
 			if got := r.back(id, landed, first.Why); got.Said != "The factory put 1.102.4 back" || !r.pull(got.PR).Merged || !slices.Equal(r.maps.writes, []string{"ended", "restore", "reverted"}) {
 				t.Fatalf("returned = %+v with phases %v, want the restore and the revert", got, r.maps.writes)
 			}

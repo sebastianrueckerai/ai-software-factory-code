@@ -1383,8 +1383,8 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    done when `done_<part>` in the ConfigMap `node-update/state` equals the card's target
    version, and failed when `failed_<part>` equals it. The parts are `talos` and
    `kubernetes`. A job that stopped by itself, as on a node that it cannot drain or one that a
-   human cordoned, names the stop in `stopped`. When it works on no node and keeps that stop for
-   5 minutes, the wait ends and drops no version: the next run tries the move again.
+   human cordoned, names the stop in `stopped`. When it has read the new version (`seen_<part>`),
+   works on no node and keeps that stop for 5 minutes, the wait ends and drops no version: the next run tries the move again.
 7. It tests the cluster. The project's chain must be green on the merge commit, or on a
    later commit of main that holds it, within 30 minutes. A CI run that failed while the
    part restarted runs again once first, when the dependencies answer or 10 minutes after its
@@ -1409,8 +1409,9 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    again.
 9. When the return fails, a human decides on the card: "Merge the revert" tries the return
    again, and "Keep the change" ends the card. Until the card ends, no other part moves.
-   "Keep the change" is no answer once main holds the old version or the old data is back:
-   then the return is the one way on, and the question says so.
+   "Keep the change" is no answer once main holds the old version or the old data is back, nor
+   after a return that broke off, which may have put either back: then the return is the one
+   way on, and the question says so.
 
 How the pause ends:
 
@@ -1419,11 +1420,17 @@ How the pause ends:
   a good judgment, a return, "Keep the change" and a close. While the answer is no, the pause
   stands. Once the ask fits, the card waits 40 minutes at most for the guard: two of its runs, and
   the 30 minutes that it gives Flux. Then it asks a human. So no card ends while Flux is stopped.
+  A slow Flux or a state that nobody can read takes no good move back: only `touched` does. A run
+  that starts again asks too, also when it finds the card closed. When nothing merged and the guard
+  still names the card, "Merge the revert" restores the backup and writes `reverted`.
 - **A part with `node_job`.** Nothing restores data there, so the pause ends with the work on the
   nodes, before any question to a human. The job drains and restarts a node also after it wrote
   `failed_<part>`. The wait ends when `phase` was empty or `idle` for 5 minutes and one more thing
   holds: main names the old version again, or the job wrote `done_<part>`, `failed_<part>` or
-  `stopped`. Without that, an idle job may start the next node later. 6 hours after the merge the
+  `stopped`. Without that, an idle job may start the next node later. An idle `phase` and `stopped`
+  count only once `seen_<part>` equals the version that main names, or the job ended with that
+  version: before that, both tell of an older one. The 5 minutes stand beside that, since a run
+  writes `seen_<part>` first and clears an old stop after it. 6 hours after the merge the
   wait ends all the same, and a human reads on the card which node the job works on. The end of
   the pause is a step of its own after the wait, whatever the wait came to. Only the pin goes
   back: the job takes back at most the node that failed, and Kubernetes never. So the end of the

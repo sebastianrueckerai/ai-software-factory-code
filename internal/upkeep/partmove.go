@@ -505,7 +505,7 @@ func (r *Jobs) PartNodes(ctx context.Context, taskID string, landed taskflow.Par
 	if landed.Why, err = r.followChain(ctx, m.repo, landed); err != nil || landed.Why != "" {
 		return landed, err
 	}
-	state, rests, err := r.awaitNodeJob(ctx, m, landed.At, func(s nodeJobState) (bool, time.Duration) {
+	state, rests, err := r.awaitNodeJob(ctx, m, m.version(), landed.At, func(s nodeJobState) (bool, time.Duration) {
 		if s.done || s.failed {
 			return true, 0
 		}
@@ -530,40 +530,49 @@ func (r *Jobs) PartNodes(ctx context.Context, taskID string, landed taskflow.Par
 }
 
 // version is the version that m's move brings, without its digest.
-func (m partRun) version() string {
-	v, _, _ := strings.Cut(m.filed.Move.To, "@")
+func (m partRun) version() string { return tagOf(m.filed.Move.To) }
+
+func tagOf(version string) string {
+	v, _, _ := strings.Cut(version, "@")
 	return v
 }
 
 // nodeJobState is the state of the job node-update for one version of a part:
-// idle, it works on no node, done or failed, how it ended with the version, and
-// stopped, the last stop that it reported and whose cause still stands.
+// read, the job has read the version that main names, and only then is it idle,
+// it works on no node, or stopped, the last stop that it reported and whose cause
+// still stands: before that both speak of an older version. done and failed are
+// how it ended with the move's version.
 type nodeJobState struct {
-	idle, done, failed   bool
-	stopped, node, phase string
-	unread               error
+	read, idle, done, failed bool
+	stopped, node, phase     string
+	unread                   error
 }
 
-func (r *Jobs) nodeJob(ctx context.Context, m partRun) nodeJobState {
+// nodeJob is the job's state while main names the version pin of m's part. An
+// end with a version tells as well as seen_ that the job read it.
+func (r *Jobs) nodeJob(ctx context.Context, m partRun, pin string) nodeJobState {
 	s, err := r.Parts.Kube.ConfigMapData(ctx, nodeUpdateNamespace, stateMap)
 	if err != nil {
 		return nodeJobState{unread: err}
 	}
-	return nodeJobState{idle: s["phase"] == "" || s["phase"] == "idle", done: s["done_"+m.part.Name] == m.version(), failed: s["failed_"+m.part.Name] == m.version(),
-		stopped: s["stopped"], node: s["node"], phase: s["phase"]}
+	state := nodeJobState{done: s["done_"+m.part.Name] == m.version(), failed: s["failed_"+m.part.Name] == m.version(), node: s["node"], phase: s["phase"]}
+	if state.read = s["seen_"+m.part.Name] == pin || pin == m.version() && (state.done || state.failed); state.read {
+		state.idle, state.stopped = s["phase"] == "" || s["phase"] == "idle", s["stopped"]
+	}
+	return state
 }
 
 // nodeJobRun is longer than the 2 minutes between two runs of the job
-// node-update and a run's look at the cluster: a job that rests for so long has
-// no older run left that read another state of main.
+// node-update and a run's look at the cluster: a run writes the version that it
+// read first, and clears an older stop or starts a node only after that.
 const nodeJobRun = 5 * time.Minute
 
 // awaitNodeJob waits until over holds of the job's state for as long as it says.
 // rests is false once taskflow.PartNodesBound passed since the merge at merged.
-func (r *Jobs) awaitNodeJob(ctx context.Context, m partRun, merged time.Time, over func(nodeJobState) (bool, time.Duration)) (state nodeJobState, rests bool, err error) {
+func (r *Jobs) awaitNodeJob(ctx context.Context, m partRun, pin string, merged time.Time, over func(nodeJobState) (bool, time.Duration)) (state nodeJobState, rests bool, err error) {
 	var since time.Time
 	for until := merged.Add(taskflow.PartNodesBound); ; {
-		state, now := r.nodeJob(ctx, m), time.Now()
+		state, now := r.nodeJob(ctx, m, pin), time.Now()
 		is, rest := over(state)
 		if is = is && state.unread == nil; !is {
 			since = time.Time{}
@@ -633,13 +642,11 @@ func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.Par
 // restoreBegan ends the ask of m's move, judged good, and is why the move goes
 // back all the same: the guard's deadline ran out before the ask ended was
 // written, and the guard is past the point where it reads the ask. "" says that
-// no restore comes.
+// the guard touched nothing, or that nobody can read whether it did: PartEnd
+// waits for it.
 func (r *Jobs) restoreBegan(ctx context.Context, m partRun) (string, error) {
 	hold, err := r.endAsk(ctx, m)
-	if err == nil && hold != nil && !hold.touched {
-		hold, err = r.awaitLetGo(ctx, m)
-	}
-	if err != nil || hold == nil {
+	if err != nil || hold == nil || !hold.touched {
 		return "", err
 	}
 	return guardNamespace + " began to restore the backup before the factory had judged the move, so the old version comes back", nil
@@ -663,10 +670,10 @@ func (r *Jobs) phaseOf(ctx context.Context, m partRun) (string, error) {
 
 // guardHold is what keeps the guard on a move: why, touched, it stopped the
 // move's part, and restored, the data of before the move is back, so the version
-// that main took cannot stay.
+// that main took cannot stay. unread says that nobody knows any of it.
 type guardHold struct {
-	why               string
-	touched, restored bool
+	why                       string
+	touched, restored, unread bool
 }
 
 // letGo is the one answer to whether the guard let m's move go, nil when it did:
@@ -676,7 +683,7 @@ func (r *Jobs) letGo(ctx context.Context, m partRun) *guardHold {
 	state, err := r.Parts.Kube.ConfigMapData(ctx, guardNamespace, stateMap)
 	switch {
 	case err != nil:
-		return &guardHold{why: "the state of the job " + guardNamespace + " cannot be read: " + err.Error()}
+		return &guardHold{unread: true, why: fmt.Sprintf("the factory cannot read the state of the job %[1]s (%[2]v), so it does not know whether Flux runs. Check that job in the namespace %[1]s", guardNamespace, err)}
 	case state["touched"] != m.ID && state["held"] != m.ID:
 		return nil
 	}
@@ -760,8 +767,10 @@ func (r *Jobs) PartEnd(ctx context.Context, taskID string) (taskflow.PartEnded, 
 	if err != nil || hold == nil {
 		return taskflow.PartEnded{}, err
 	}
-	return taskflow.PartEnded{NoKeep: hold.restored, Why: hold.why + ". Flux is stopped, so no change of the platform reaches the cluster. " +
-		"Follow the section “By hand” of k8s/platform/part-guard/README.md in the infra repository"}, nil
+	if !hold.unread {
+		hold.why += ". Flux is stopped, so no change of the platform reaches the cluster"
+	}
+	return taskflow.PartEnded{NoKeep: hold.restored, ByHand: !hold.unread, Why: hold.why}, nil
 }
 
 // PartIdle waits until the job node-update rests after the failed move of card
@@ -778,16 +787,24 @@ func (r *Jobs) PartIdle(ctx context.Context, taskID string, merged time.Time, ba
 	over := func(s nodeJobState) (bool, time.Duration) {
 		return s.idle && (back || s.done || s.failed || s.stopped != ""), nodeJobRun
 	}
-	if state := r.nodeJob(ctx, m); !state.idle {
+	pin := m.version()
+	if back {
+		pin = tagOf(m.filed.Move.From)
+	}
+	if state := r.nodeJob(ctx, m, pin); !state.idle {
 		r.partStep(ctx, m, "the pause stands until the nodes are free: "+state.busy()+".")
 	}
-	state, rests, err := r.awaitNodeJob(ctx, m, merged, over)
+	state, rests, err := r.awaitNodeJob(ctx, m, pin, merged, over)
 	if err != nil {
 		return taskflow.PartIdled{}, err
 	}
 	idled := taskflow.PartIdled{Runs: r.nodesRun(ctx, m)}
-	if !rests {
-		idled.Why = fmt.Sprintf("%d hours after the merge, %s. The pause ends now, so a restart can end sessions and checks. Read the job's log in the namespace node-update and repair the node", int(taskflow.PartNodesBound.Hours()), state.busy())
+	switch {
+	case rests:
+	case state.idle:
+		idled.Why = fmt.Sprintf("Main still names the new version %d hours after the merge, so the job node-update may move the next node. The pause ends now. Merge the revert to stop the job", int(taskflow.PartNodesBound.Hours()))
+	default:
+		idled.Why = fmt.Sprintf("%d hours after the merge, %s. The pause ends now, so a restart can end sessions and checks. Read the job's log in the namespace node-update and remove the cause", int(taskflow.PartNodesBound.Hours()), state.busy())
 	}
 	return idled, nil
 }
@@ -797,13 +814,13 @@ func (r *Jobs) PartUnpause(ctx context.Context, taskID string) error {
 	return r.Parts.Pauses.EndPause(ctx, taskID)
 }
 
-// busy says what the job does.
+// busy says what the job does that is not idle.
 func (s nodeJobState) busy() string {
 	switch {
 	case s.unread != nil:
 		return "the state of the job node-update cannot be read (" + s.unread.Error() + ")"
-	case s.idle:
-		return "the job node-update may move the next node, since main names the new version"
+	case !s.read:
+		return "the job node-update has not read the version that main names"
 	}
 	return "the job node-update still works on " + s.node + " (" + s.phase + ")"
 }
@@ -905,7 +922,8 @@ func (r *Jobs) awaitCanary(ctx context.Context, m partRun, landed taskflow.PartL
 // data is restored first, before any read of Forgejo, which may be the part
 // that is broken. Then main takes a revert of the merge, unless the restore
 // brought back the main from before it, and the project's chain must be
-// green again. A move that never merged leaves nothing to return. landed
+// green again. A move that never merged leaves nothing to return, unless the
+// guard holds it, which only a restore ends. landed
 // without a commit says that the merge step broke off: the new version may
 // run once the guard's ask is past the backup.
 func (r *Jobs) PartReturn(ctx context.Context, taskID string, landed taskflow.PartLanded, fault taskflow.PartFault) (taskflow.PartReturned, error) {
@@ -933,7 +951,7 @@ func (r *Jobs) PartReturn(ctx context.Context, taskID string, landed taskflow.Pa
 		if err := merged(); err != nil {
 			return taskflow.PartReturned{}, err
 		}
-		if merge == "" {
+		if hold := r.letGo(ctx, m); merge == "" && (hold == nil || hold.unread) {
 			return taskflow.PartReturned{Said: "Nothing merged, so the cluster keeps " + m.filed.Move.From}, nil
 		}
 	}
@@ -990,7 +1008,10 @@ func (r *Jobs) PartReturn(ctx context.Context, taskID string, landed taskflow.Pa
 		if hold, err := r.awaitLetGo(ctx, m); err != nil {
 			return taskflow.PartReturned{}, err
 		} else if hold != nil {
-			return taskflow.PartReturned{PR: revert, Took: true, NoKeep: true, Why: fmt.Sprintf("Main holds %s again, but Flux is stopped: %s", m.filed.Move.From, hold.why)}, nil
+			if !hold.unread {
+				hold.why = "Flux is stopped: " + hold.why
+			}
+			return taskflow.PartReturned{PR: revert, Took: true, NoKeep: true, ByHand: !hold.unread, Why: fmt.Sprintf("Main holds %s again, but %s", m.filed.Move.From, hold.why)}, nil
 		}
 	}
 	if stuck, err := r.followChain(ctx, m.repo, taskflow.PartLanded{Commit: head, At: time.Now()}); err != nil || stuck != "" {

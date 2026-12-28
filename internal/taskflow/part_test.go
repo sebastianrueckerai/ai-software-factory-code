@@ -42,6 +42,7 @@ type partRig struct {
 	faults   []taskflow.PartFault // what each return was asked for
 	landings []taskflow.PartLanded
 	landErr  error
+	backErrs []error // of the first returns
 	again    bool
 }
 
@@ -88,6 +89,9 @@ func newPartRig(t *testing.T, change func(*partRig)) *partRig {
 		taskflow.ActivityPartReturn: func(_ context.Context, _ string, l taskflow.PartLanded, f taskflow.PartFault) (taskflow.PartReturned, error) {
 			step("return")
 			p.faults, p.landings = append(p.faults, f), append(p.landings, l)
+			if len(p.backErrs) >= len(p.faults) {
+				return taskflow.PartReturned{}, p.backErrs[len(p.faults)-1]
+			}
 			return p.returns[min(len(p.faults), len(p.returns))-1], nil
 		},
 		taskflow.ActivityPartEnd: func(context.Context, string) (taskflow.PartEnded, error) {
@@ -220,8 +224,11 @@ func TestACloseEndsThePauseAtOnce(t *testing.T) {
 
 const (
 	pauseStands = ". The whole factory waits for your answer: no session, check or merge starts, since a later restore would undo new work"
-	orKeep      = ". Choose “Merge the revert” to try the return again, or “Keep the change” to keep the new version"
-	dataIsBack  = ". The old data is back, so the new version cannot stay. Remove the cause, then choose “Merge the revert”: the factory finishes the return"
+	keepIt      = "“Keep the change” to keep the new version"
+	orKeep      = ". Choose “Merge the revert” to put the old version back, or " + keepIt
+	mustGo      = ". The new version cannot stay. "
+	remove      = "Remove the cause, then choose “Merge the revert”"
+	byHand      = "Follow “By hand” in k8s/platform/part-guard/README.md, then choose “Merge the revert”"
 	lookAgain   = ". Remove the cause, then choose “Merge the revert”: the factory looks again. A close of this card ends it as it is"
 )
 
@@ -232,7 +239,7 @@ func (p *partRig) asked(t *testing.T, want ...string) {
 	var got []string
 	for _, in := range p.tripInputs {
 		got = append(got, in.Reason)
-		if noKeep := !strings.HasSuffix(in.Reason, orKeep); in.Extra[cases.FactNoKeep] != noKeep {
+		if noKeep := !strings.HasSuffix(in.Reason, keepIt); in.Extra[cases.FactNoKeep] != noKeep {
 			t.Errorf("no_keep = %v for %q", in.Extra[cases.FactNoKeep], in.Reason)
 		}
 	}
@@ -258,8 +265,8 @@ func TestAStuckDataMoveSaysThatThePauseStands(t *testing.T) {
 // the human chose: Keep over a restore that ran on, a close, and a judgment that
 // passed. The one way out is the return.
 func TestADataMoveDoesNotEndWhileTheGuardHoldsIt(t *testing.T) {
-	held := taskflow.PartEnded{Why: "Flux is stopped", NoKeep: true}
-	const ask = "The move cannot end: Flux is stopped" + pauseStands + dataIsBack
+	held := taskflow.PartEnded{Why: "Flux is stopped", NoKeep: true, ByHand: true}
+	const ask = "The move cannot end: Flux is stopped" + pauseStands + mustGo + byHand
 	for name, tc := range map[string]struct {
 		change func(*partRig)
 		steps  []string
@@ -287,7 +294,7 @@ func TestADataMoveDoesNotEndWhileTheGuardHoldsIt(t *testing.T) {
 				p.answerRevertAfter(2*time.Hour, 702, cases.ActMergeRevert)
 			},
 			steps:  []string{"judge", "return", "end", "return", "end"},
-			asks:   []string{"The move failed: the chain is red. The revert did not merge: a conflict" + pauseStands + dataIsBack, ask},
+			asks:   []string{"The move failed: the chain is red. The revert did not merge: a conflict" + pauseStands + mustGo + remove, ask},
 			reason: "the chain is red. The factory put 1.0 back",
 		},
 		"the judgment passed": {
@@ -342,6 +349,66 @@ func TestAMoveThatCannotBeReadStillAsksTheGuard(t *testing.T) {
 	p.want(t, "failed", "the move did not start: the project file names no part litellm", []bool{false}, "end")
 }
 
+// A run that starts again on a closed card does not know its move, and an
+// earlier run may have asked the guard: the card asks before it ends.
+func TestAClosedCardAsksTheGuardWhenItsRunStartsAgain(t *testing.T) {
+	for _, state := range []activityio.RunState{{PRClosed: true}, {IssueClosed: true}} {
+		p := newPartRig(t, func(p *partRig) {
+			state.Status, state.Source, state.Part = "in-review", p.state.Source, true
+			p.state = state
+			p.ends = []taskflow.PartEnded{{Why: "Flux is stopped", ByHand: true}, {}}
+		})
+		p.answerRevertAfter(time.Hour, 701, cases.ActMergeRevert)
+		p.want(t, "failed", "Flux is stopped. The factory put 1.0 back", []bool{true}, "end", "return", "end")
+		p.asked(t, "The move cannot end: Flux is stopped"+pauseStands+". "+byHand+" to put the old version back, or "+keepIt)
+	}
+}
+
+// A return that broke off may have put the old version back, so Keep the change
+// is no answer: the card would end done over an old version on main.
+func TestABrokenReturnDoesNotOfferToKeepTheChange(t *testing.T) {
+	const broke = "The move failed: the chain is red. The return did not run: Forgejo is away"
+	for name, tc := range map[string]struct {
+		change func(*partRig)
+		way    string
+		steps  []string
+	}{
+		"no data":     {func(*partRig) {}, lookAgain, []string{"open", "land", "judge", "return", "return"}},
+		"stored data": {func(p *partRig) { p.opened.Data = true }, pauseStands + mustGo + remove, []string{"open", "pause", "backup", "land", "judge", "return", "return", "end"}},
+		"the nodes": {func(p *partRig) { p.opened.Nodes = true }, lookAgain,
+			[]string{"open", "pause", "land", "nodes", "judge", "return", "idle", "unpause", "return", "idle", "unpause", "unpause"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPartRig(t, func(p *partRig) {
+				p.judgeWhy, p.backErrs = "the chain is red", []error{activityio.TerminalError("Forgejo is away")}
+				tc.change(p)
+			})
+			p.answerRevertAfter(3*time.Hour, 701, cases.ActMergeRevert)
+			p.want(t, "failed", "the chain is red. The factory put 1.0 back", []bool{true}, tc.steps...)
+			p.asked(t, broke+tc.way)
+			if p.opened.Nodes && !slices.Equal(p.pinBack, []bool{false, true}) {
+				t.Errorf("the waits were told %v, want the pin back only once the return says so", p.pinBack)
+			}
+		})
+	}
+}
+
+// When only the end of the pause failed, the card's close is what helps, and the
+// question names no other way.
+func TestAPauseThatDoesNotEndAsksForTheCardsClose(t *testing.T) {
+	p := newPartRig(t, func(p *partRig) { p.opened.Nodes, p.nodesWhy = true, "a node failed" })
+	tries := 0
+	p.env.RegisterActivityWithOptions(func(context.Context, string) error {
+		if tries++; tries == 1 {
+			return activityio.TerminalError("no store")
+		}
+		return nil
+	}, activity.RegisterOptions{Name: taskflow.ActivityPartUnpause, DisableAlreadyRegisteredCheck: true})
+	p.answerRevertAfter(3*time.Hour, 701, cases.ActMergeRevert)
+	p.want(t, "failed", "a node failed. The factory put 1.0 back", []bool{true}, "open", "pause", "land", "nodes", "return", "idle", "return", "idle")
+	p.asked(t, "The move failed: a node failed. The factory put 1.0 back. The whole factory is still paused, because the end of the pause failed (no store). Close this card to end the pause")
+}
+
 // A failed move of the nodes ends its pause after its return, once the job
 // rests. A job that stopped by itself drops no version. The pause ends too when
 // the wait does not, and the human's question comes after that: the pin is back,
@@ -356,7 +423,7 @@ func TestAFailedMoveOfTheNodesEndsItsPauseAfterTheReturn(t *testing.T) {
 		"These nodes run 1.1: sf-1. The job works on sf-2": func(p *partRig) {
 			p.idled = taskflow.PartIdled{Runs: "These nodes run 1.1: sf-1", Why: "The job works on sf-2"}
 		},
-		"the wait for the job node-update broke off: the project file names no part talos": func(p *partRig) {
+		"The wait for the job node-update broke off: the project file names no part talos": func(p *partRig) {
 			p.idleErr = activityio.TerminalError("the project file names no part talos")
 		},
 	} {

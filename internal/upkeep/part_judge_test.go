@@ -217,8 +217,9 @@ func TestANodesMoveWaitsForItsJob(t *testing.T) {
 
 // The job stops by itself, as on a node that it cannot drain or one that a human
 // cordoned. While it works on no node, the wait ends after 5 minutes of that
-// stop, and the version is not to blame. The stop of an earlier try goes when the
-// job starts, and one in the middle of a node is waited out.
+// stop, and the version is not to blame. A stop counts only once the job has read
+// the new version, since until then it tells of an older one. One that goes when the
+// job starts ends nothing, and one in the middle of a node is waited out.
 func TestANodesMoveEndsWhenItsJobStops(t *testing.T) {
 	r, id, landed := partLanded(t, followFluxGreen, func(parts []policy.Part) { parts[0].NodeJob = true })
 	// the bubble's clock starts here
@@ -231,10 +232,13 @@ func TestANodesMoveEndsWhenItsJobStops(t *testing.T) {
 		again bool
 		why   string
 	}{
-		"it gave up": {state: map[string]string{"phase": "idle", "stopped": "gaveup:sf-2"}, took: 5 * time.Minute, again: true,
+		"it gave up": {state: map[string]string{"seen_litellm": "1.108.17", "phase": "idle", "stopped": "gaveup:sf-2"}, took: 5 * time.Minute, again: true,
 			why: "the job node-update stopped by itself (gaveup:sf-2) and moves no node to litellm 1.108.17. Its log in the namespace node-update says why"},
-		"an earlier stop": {state: map[string]string{"phase": "idle", "stopped": "gaveup:sf-2"}, then: map[string]string{"phase": "waiting"}, took: 6 * time.Hour, why: late},
-		"a stop at work":  {state: map[string]string{"phase": "booting", "stopped": "gone:sf-2"}, took: 6 * time.Hour, why: late},
+		"an old stop that stands on": {state: map[string]string{"seen_litellm": "1.102.4", "phase": "idle", "stopped": "gaveup:sf-2"}, then: map[string]string{"seen_litellm": "1.108.17", "phase": "idle", "stopped": "gaveup:sf-2"}, took: 9 * time.Minute, again: true,
+			why: "the job node-update stopped by itself (gaveup:sf-2) and moves no node to litellm 1.108.17. Its log in the namespace node-update says why"},
+		"a job that never reads the pin": {state: map[string]string{"seen_litellm": "1.102.4", "phase": "idle", "stopped": "gaveup:sf-2"}, took: 6 * time.Hour, why: late},
+		"an earlier stop":                {state: map[string]string{"seen_litellm": "1.108.17", "phase": "idle", "stopped": "gaveup:sf-2"}, then: map[string]string{"seen_litellm": "1.108.17", "phase": "waiting"}, took: 6 * time.Hour, why: late},
+		"a stop at work":                 {state: map[string]string{"seen_litellm": "1.108.17", "phase": "booting", "stopped": "gone:sf-2"}, took: 6 * time.Hour, why: late},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var last time.Duration

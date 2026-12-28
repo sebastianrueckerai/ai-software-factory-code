@@ -343,7 +343,7 @@ func init() {
 		},
 			Why: func(f cases.Facts) string {
 				if f.NoKeep {
-					return "The old version or its data is back, so the change cannot stay. A human removes what holds the return."
+					return "The return of the old version began, so the change cannot stay. Remove what holds the return, then choose “Merge the revert”."
 				}
 				return "The cluster may still run versions that failed their test, and only a human decides whether they stay."
 			},

@@ -1162,7 +1162,7 @@ func EndedAlso(kind casekinds.CaseKind, planner bool, flag string) string {
 // cannot stay.
 func keepRoll(f CaseFacts, r Resolution) string {
 	if f.NoKeep {
-		return "the old version or its data is back, so the change cannot stay. `" + ActMergeRevert + "` finishes the return"
+		return "the return of the old version began, so the change cannot stay. `" + ActMergeRevert + "` finishes the return"
 	}
 	return rollRevertOnly(ActKeepRoll)(f, r)
 }
