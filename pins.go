@@ -167,14 +167,15 @@ func ParseImages(list string) ([]Image, error) {
 			leads[l.name()] = true
 		}
 	}
-	return slices.DeleteFunc(out, func(l Image) bool {
+	out = slices.DeleteFunc(out, func(l Image) bool {
 		of, follows := strings.CutPrefix(l.Reach, ReachNamedBy)
 		if !follows || leads[of] {
 			return false
 		}
 		errs = append(errs, fmt.Errorf("%q: named-by names %s, and no line with a version of its own is that image", l.Ref, of))
 		return true
-	}), errors.Join(errs...)
+	})
+	return out, errors.Join(errs...)
 }
 
 // name is the image of l without its tag and digest.
