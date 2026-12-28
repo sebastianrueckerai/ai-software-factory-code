@@ -55,6 +55,8 @@ the replan is the planning part's.
 | Entry point | Behaviour | Damage | Who notices | Test |
 |---|---|---|---|---|
 | queue | one card of a project holds the merge queue's turn; the turn ends at the merge, and a card that waits for a human leaves the queue and takes its turn again before it merges | 1,3 | the factory (two cards merging against main at once, or a card queued forever) | queue_test.go |
+| waitChecks | a checks wait that a pause held back starts again, as often as it takes, and the card does not end | 3 | the factory (each open card fails while the nodes restart) | checks_test.go |
+| mergeAtTurn | a merge that the pause of a part's move holds waits and is asked for again, and a human's close ends the wait | 3 | the factory (a roll or a card that never merges after the move) | queue_test.go |
 | queue | after the cheap turn the approval asks on the synced head and names the gated head whose checks hold, which the merge reads too | 3,6 | the project agent (an ask it cannot answer until the synced head's own checks run) | queue_test.go |
 | queue | a push after the cheap turn is refused at the merge as a moved head, and the approval asks again on the pushed head with no checked head | 1 | a human (a change merged on checks that never ran on it) | queue_test.go |
 | queue | an `ask_again` in the approval wait takes a pushed head through its own checks to a request of its own, and asks again on the request's own head when the branch did not move | 3 | a human (a card at its approval with no request to answer) | queue_test.go |
@@ -71,6 +73,7 @@ the replan is the planning part's.
 | Entry point | Behaviour | Damage | Who notices | Test |
 |---|---|---|---|---|
 | TaskWorkflow | a roll's rollout unconfirmed past the cap or found failing is reverted by the factory's own pull request and the roll ends failed naming it | 1 | the factory (a deploy that stays broken after a failed rollout, paid sessions on a roll) | roll_test.go |
+| TaskWorkflow | a gate, a plan's request and the return of a part survive a part of the cluster that is away for 5 minutes, a roll's revert and a part's return one of 6, and no human is asked | 1,3 | the factory (a card that fails by a restart) | `away_test.go`, `part_test.go` |
 | HealPass | the heal ends the run of a card closed, failed or done longer than the quiet wait, and no other: not a card that just ended, a merged or a running one, nor a run no card owns | 1,3 | the factory (a live card's run ended, or a dead one kept for ever) | strayruns_test.go |
 
 ## The end

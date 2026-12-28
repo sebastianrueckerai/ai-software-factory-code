@@ -57,7 +57,7 @@ func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.
 			Store: strings.TrimSuffix(r.GitBaseURL, "/") + "/api/packages/" + upstreamOrg + "/generic/" + databasePackage + "/" + db.Version}
 		run.CallAnalysis = r.Policy().Tree.Projects[p.Name].ScanCallAnalysis
 		res, err := r.Upstream.Scan(ctx, run)
-		if err == nil || !run.CallAnalysis || ctx.Err() != nil {
+		if err == nil || !run.CallAnalysis || ctx.Err() != nil || errors.As(err, new(errPaused)) {
 			return res, err
 		}
 		failure := lastReason(err)
@@ -80,8 +80,8 @@ func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.
 				continue
 			}
 		}
-		if ctx.Err() != nil {
-			return "", "", ctx.Err()
+		if ctx.Err() != nil || errors.As(err, new(errPaused)) {
+			return "", "", cmp.Or(ctx.Err(), err)
 		}
 		unscanned = append(unscanned, fmt.Sprintf("%s: %v", p.Name, err))
 	}
@@ -106,8 +106,8 @@ func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.
 				continue
 			}
 			if done[i].res, err = scan(s.p, s.head); err != nil {
-				if ctx.Err() != nil {
-					return "", "", ctx.Err()
+				if ctx.Err() != nil || errors.As(err, new(errPaused)) {
+					return "", "", cmp.Or(ctx.Err(), err)
 				}
 				unscanned = append(unscanned, fmt.Sprintf("%s: %v", s.p.Name, err))
 				done[i].res = ScanResult{}
@@ -187,6 +187,7 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 		}
 	}
 	var lines, moved, found, failed []string
+	needs := map[string][]string{}
 	var left []Finding
 	noUnit := false
 	for _, f := range findings {
@@ -197,15 +198,18 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 			continue
 		}
 		if unit.Why != "" {
-			if w := fmt.Sprintf("The update's move of %s to %s failed: %s. Main keeps %s.", unit.Group, unit.To, unit.Why, unit.From); !slices.Contains(failed, w) {
+			w := fmt.Sprintf("The update's move of %s to %s failed: %s. Main keeps %s.", unit.Group, unit.To, unit.Why, unit.From)
+			if unit.To == "" {
+				w = fmt.Sprintf("The update could not look up a newer version of %s: %s. Main keeps the version it has.", unit.Group, unit.Why)
+			}
+			if !slices.Contains(failed, w) {
 				failed = append(failed, w)
 			}
 			left = append(left, f)
 			continue
 		}
-		if i := slices.IndexFunc(drops, func(d BumpDrop) bool { return d.Group == unit.Group && d.To == unit.To }); i >= 0 {
-			d := drops[i]
-			if w := fmt.Sprintf("The update's move of %s to %s failed its checks in pull request #%d, so main keeps %s.", d.Group, d.To, d.PR, d.From); !slices.Contains(failed, w) {
+		if d, ok := dropped(drops, unit); ok {
+			if w := fmt.Sprintf("The update does not try the move of %s to %s again: %s. Main keeps %s.", d.Group, d.To, d.why(), d.From); !slices.Contains(failed, w) {
 				failed = append(failed, w)
 			}
 			left = append(left, f)
@@ -213,6 +217,9 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 		}
 		if !slices.Contains(moved, unit.Group) {
 			moved = append(moved, unit.Group)
+		}
+		for _, v := range f.Fixed {
+			needs[unit.Group] = append(needs[unit.Group], f.Package.Name+" "+v)
 		}
 		found = append(found, findingWords(f)+", fixed in "+strings.Join(f.Fixed, ", "))
 	}
@@ -231,7 +238,7 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 	}
 	slices.Sort(moved)
 	text := fmt.Sprintf("The daily scan of main %s found:\n- %s", textutil.ShortSHA(head), strings.Join(found, "\n- "))
-	err = r.Workflows.StartRoutineRun(ctx, activityio.RoutineRunInput{Project: p.Name, Routine: update.Name, Trigger: TriggerScan, Due: due, Units: moved, Found: text})
+	err = r.Workflows.StartRoutineRun(ctx, activityio.RoutineRunInput{Project: p.Name, Routine: update.Name, Trigger: TriggerScan, Due: due, Units: moved, Needs: needs, Found: text})
 	if err != nil {
 		return nil, fmt.Errorf("start %s's update routine %s for %s: %w", p.Name, update.Name, strings.Join(moved, ", "), err)
 	}
@@ -247,33 +254,18 @@ func (r *Jobs) scanUnits(ctx context.Context, p kernel.Project, head string, fin
 	if !slices.ContainsFunc(findings, func(f Finding) bool { return len(f.Fixed) > 0 }) {
 		return policy.Routine{}, nil, "", nil
 	}
-	i := slices.IndexFunc(r.Policy().Tree.ProjectRoutines(p.Name), func(rt policy.Routine) bool { return rt.Updates() })
-	if i < 0 {
+	update, ok := r.Policy().Tree.UpdateRoutine(p.Repository)
+	if !ok {
 		return policy.Routine{}, nil, fmt.Sprintf("Project %s has no routine of pass update, which would move the package.", p.Name), nil
 	}
-	update := r.Policy().Tree.ProjectRoutines(p.Name)[i]
-	repo := p.Repo()
-	raw, err := r.Forgejo.FileAt(ctx, repo.Owner, repo.Name, head, policy.UpdatePath)
-	if errors.Is(err, kernel.ErrNotFound) {
-		return update, nil, fmt.Sprintf("Main %s holds no %s, whose list would name the unit that moves the package.", textutil.ShortSHA(head), policy.UpdatePath), nil
+	if len(r.Policy().Projects[p.Name].Parts) > 0 {
+		return update, nil, "The update of " + p.Name + " moves the parts of the cluster, and names no package of them.", nil
+	}
+	res, err := r.updateList(ctx, p, head, nil)
+	if activityio.IsTerminal(err) {
+		return update, nil, "The update's list failed: " + activityio.ErrMessage(err) + ".", nil
 	}
 	if err != nil {
-		return update, nil, "", fmt.Errorf("main's %s: %w", policy.UpdatePath, err)
-	}
-	file, bad := policy.ParseUpdateFile(raw)
-	if len(bad) > 0 {
-		return update, nil, fmt.Sprintf("Main %s's %s is broken: %s.", textutil.ShortSHA(head), policy.UpdatePath, strings.Join(bad, "; ")), nil
-	}
-	image, _, err := r.TaskImage(ctx, kernel.Task{Repository: p.Repository})
-	if err != nil {
-		return update, nil, "", err
-	}
-	file.Apply = nil
-	res, err := r.Upstream.Update(ctx, UpdateRun{Repo: repo, URL: r.repoURL(repo), Commit: head, Image: image, File: file})
-	if err != nil {
-		if activityio.IsTerminal(err) {
-			return update, nil, "The update's list failed: " + err.Error(), nil
-		}
 		return update, nil, "", err
 	}
 	units := map[ScanPackage]Move{}

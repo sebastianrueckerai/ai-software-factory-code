@@ -222,7 +222,17 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		}
 	}
 	g.Cheats = cheats(diffFiles)
-	if arch := v.Document.Risk.ArchitectPaths(paths); len(arch) > 0 {
+	arch := v.Document.Risk.ArchitectPaths(paths)
+	if len(arch) > 0 && t.Source == kernel.SourceBump {
+		// the pin files are the factory's own move: the push rules keep
+		// the card's sessions off them
+		pins, err := pinFiles(ctx, r.forgejo, repo)
+		if err != nil {
+			return gateresults.PolicyGate{}, err
+		}
+		arch = slices.DeleteFunc(arch, func(p string) bool { return slices.Contains(pins, p) })
+	}
+	if len(arch) > 0 {
 		slices.Sort(arch)
 		refused, err := r.architectRefused(ctx, t, arch, RulesFileOf(v, t.Repository))
 		if err != nil {
@@ -248,6 +258,9 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	} else if ok {
 		g.MergeRule = p.MergeRule
 	}
+	if g.OwnMove, err = OwnMove(ctx, r.forgejo, r.store, t, repo, commit); err != nil {
+		return gateresults.PolicyGate{}, err
+	}
 	if err := r.store.SetTaskRisk(ctx, t.ID, g.Class); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
@@ -261,6 +274,8 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		msg += "Agents may not change these paths:\n" + listPaths(g.Paths)
 	case g.Large():
 		msg += fmt.Sprintf("A large change, over the policy's %d lines: a human merges it with “Merge it”, or returns it to the agent with “Send it back”.", g.LargeLines)
+	case g.Outcome == policy.OutcomeAuto && g.MergeRule == policy.MergeAuto && g.OwnMove:
+		msg += "The project's merge rule is auto, and this pull request holds the factory's own move alone: factory-merge merges it once the checks are green."
 	case g.Outcome == policy.OutcomeAuto && g.MergeRule == policy.MergeAuto:
 		msg += "The project's merge rule is auto: factory-merge merges when the model review holds no finding and the reproduction failed at the base and passes at the head, " +
 			"or the agent recorded the fault it fixed and the review finds the change a strict improvement. Otherwise a human approves the merge."
@@ -274,12 +289,37 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		return gateresults.PolicyGate{}, err
 	}
 	detail := map[string]any{"pr": pr, "class": g.Class, "outcome": g.Outcome,
-		"paths": g.Paths, "migrations": g.Migrations, "changed": g.Changed, "lines": g.Lines, "policy_version": v.ID, "merge_rule": g.MergeRule, "cheats": g.Cheats, "images": g.FactoryFiles}
+		"paths": g.Paths, "migrations": g.Migrations, "changed": g.Changed, "lines": g.Lines, "policy_version": v.ID, "merge_rule": g.MergeRule, "cheats": g.Cheats, "images": g.FactoryFiles, "own_move": g.OwnMove}
 	if g.Unread != "" {
 		detail["unread"] = g.Unread
 	}
 	r.record(ctx, t.ID, "gate_policy", gateresults.GateEnd(t, gateresults.GatePolicy, detail))
 	return g, nil
+}
+
+// OwnMove reports whether head commit of update card t changes main as the
+// commit of the factory's move does, by the change sets of both: a merge of main
+// and an empty commit leave it so, and every other change of the branch does not.
+// A change set that cannot be read is no own move.
+func OwnMove(ctx context.Context, f *forge.Forgejo, store Store, t kernel.Task, repo kernel.Repo, commit string) (bool, error) {
+	if t.Source != kernel.SourceBump {
+		return false, nil
+	}
+	filed, err := store.TaskEventsOfKind(ctx, t.ID, kernel.EventBumpFiled, 1)
+	if err != nil || len(filed) == 0 {
+		return false, err
+	}
+	card, _ := filed[0].Detail["filed"].(map[string]any)
+	move, _ := card["Head"].(string)
+	if move == "" || move == commit {
+		return move != "", nil
+	}
+	want, err := changeSetAt(ctx, f, repo, f.Fork(repo), move)
+	if err != nil {
+		return false, readable(err)
+	}
+	have, err := changeSetAt(ctx, f, repo, f.Fork(repo), commit)
+	return err == nil && have == want, readable(err)
 }
 
 // ArchitectFinding is the policy gate's finding on a card that changes
@@ -773,7 +813,7 @@ func (r *gates) reproPod(ctx context.Context, t kernel.Task, spec map[string]any
 		return rep, err
 	}
 	if cause := endCause(err); cause != "" {
-		return rep, errors.New("the platform ended the reproduction pod (" + cause + ") before it reported")
+		return rep, passingError{errors.New("the platform ended the reproduction pod (" + cause + ") before it reported")}
 	}
 	return rep, errors.New("the reproduction pod exited without a report")
 }
@@ -2467,6 +2507,17 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	if st.Merged {
 		return r.mergedAlready(ctx, t, pr, commit, approver, st), nil
 	}
+	// a part's move that can change stored data holds every merge, a roll's
+	// too: a deploy would change the cluster while it runs
+	if why, err := r.Placer.paused(ctx, t.ID); err != nil {
+		return gateresults.MergeResult{}, err
+	} else if why != "" {
+		if t.Gate == gateresults.GateMergeQueue {
+			return gateresults.MergeResult{Paused: why}, nil
+		}
+		r.record(ctx, t.ID, "queue_paused", map[string]any{"project": t.Repository, "why": why})
+		return gateresults.MergeResult{Paused: why}, r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
+	}
 	if err := r.refuseWip(ctx, repo, commit); activityio.IsWipHead(err) {
 		return r.refuseMerge(ctx, t, repo, pr, commit, approver, activityio.ErrMessage(err)), nil
 	} else if err != nil {
@@ -2774,12 +2825,20 @@ func (r *gates) ChangeSet(ctx context.Context, taskID, commit string) (string, e
 		return "", err
 	}
 	set, err := r.changeSet(ctx, t, repo, commit)
-	if ForgejoTerminal(err) || activityio.IsTerminal(err) || errors.Is(err, forge.ErrAnswerTooLong) || errors.Is(err, forge.ErrTreeCut) ||
-		errors.Is(err, forge.ErrNoMergeBase) || errors.Is(err, errNoObject) {
+	if err != nil && readable(err) == nil {
 		log.Printf("task %s: the change set at %s cannot be read: %s", taskID, commit, r.Scrub.String(err.Error()))
 		return "", nil
 	}
 	return set, err
+}
+
+// readable is err, a change set's, nil when no later read can answer it.
+func readable(err error) error {
+	if ForgejoTerminal(err) || activityio.IsTerminal(err) || errors.Is(err, forge.ErrAnswerTooLong) || errors.Is(err, forge.ErrTreeCut) ||
+		errors.Is(err, forge.ErrNoMergeBase) || errors.Is(err, errNoObject) {
+		return nil
+	}
+	return err
 }
 
 func (r *gates) changeSet(ctx context.Context, t kernel.Task, repo kernel.Repo, commit string) (string, error) {
@@ -2787,6 +2846,10 @@ func (r *gates) changeSet(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	if err != nil {
 		return "", err
 	}
+	return changeSetAt(ctx, f, repo, fork, commit)
+}
+
+func changeSetAt(ctx context.Context, f *forge.Forgejo, repo, fork kernel.Repo, commit string) (string, error) {
 	base, err := f.MergeBase(ctx, repo.Owner, repo.Name, fork.Owner, commit)
 	if err != nil {
 		return "", err

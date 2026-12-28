@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
@@ -150,13 +149,9 @@ func (t *taskRun) judgeScreening(final, why string, answer []string) (string, st
 func screenOptions(agentTime time.Duration) workflow.ActivityOptions {
 	return workflow.ActivityOptions{
 		StartToCloseTimeout:    agentTime + 10*time.Minute,
-		ScheduleToCloseTimeout: 2*agentTime + 20*time.Minute,
+		ScheduleToCloseTimeout: 2*agentTime + 20*time.Minute + awayWaits,
 		HeartbeatTimeout:       2 * time.Minute,
-		RetryPolicy: &temporal.RetryPolicy{
-			InitialInterval:        10 * time.Second,
-			MaximumAttempts:        2,
-			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
-		},
+		RetryPolicy:            awayRetry(),
 	}
 }
 

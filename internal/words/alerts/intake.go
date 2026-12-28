@@ -41,7 +41,7 @@ func isRulingID(s string) bool {
 // FactoryPRSourceList are the sources of the card of a pull request
 // factoryd opened itself: no session works on it, so like a roll it runs
 // the direct track's class outside the work bound (plans.UnboundSources).
-var FactoryPRSourceList = []string{kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate, kernel.SourceRevert, kernel.SourceFollow, kernel.SourceBump, kernel.SourceRulesSwitch}
+var FactoryPRSourceList = []string{kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate, kernel.SourceRevert, kernel.SourceRulesSwitch}
 
 // MechanicalSource: factoryd wrote the whole change (a roll, a revert, a
 // template update, a schema copy, a switch of structure rules), so the

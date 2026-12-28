@@ -18,12 +18,11 @@ const (
 	ActivityRoutineRunFailed = "RoutineRunFailed"
 )
 
-// RoutineRunResult is what a run did: its outcome, a note, the card it
-// filed, and for a bump's run what its loop works from (bumpLoop).
+// RoutineRunResult is what a run did: its outcome, a note and the card it
+// filed.
 type RoutineRunResult struct {
 	Outcome, Note, TaskID string
 	Issue                 int64
-	Bump                  *BumpRun `json:",omitempty"`
 }
 
 // routineRunTries is how often a run's activity is tried: an error that
@@ -34,12 +33,9 @@ const routineRunTries = 5
 // RoutineRunWorkflow is one run of a routine (roadmap 267): the schedule,
 // the merge pass or Run now starts it, its activity files the card and
 // writes the run, and the ID keyed on the due time makes a second start a
-// no-op. A bump's run goes on in its loop (bumpLoop), which ends the run.
-// An activity that fails after its routineRunTries, or for good, leaves
-// the run's row failed with the error's words and files its failure card
-// (RoutineRunFailed), and the workflow fails. A history
-// from before the loop holds no Bump in its result, so it replays as it
-// ran.
+// no-op. An activity that fails after its routineRunTries, or for good,
+// leaves the run's row failed with the error's words and files its failure
+// card (RoutineRunFailed), and the workflow fails.
 func RoutineRunWorkflow(ctx workflow.Context, in activityio.RoutineRunInput) error {
 	// a schedule sets the time the run was due on the workflow it starts,
 	// read untyped: the typed read drops a payload without type metadata
@@ -53,17 +49,14 @@ func RoutineRunWorkflow(ctx workflow.Context, in activityio.RoutineRunInput) err
 		return activityio.TerminalError("routine %s/%s: the run has no due time", in.Project, in.Routine)
 	}
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		// a bump's run holds its pod and the copy's
+		// an update's run holds its pod
 		StartToCloseTimeout:    routineRunBound(),
 		ScheduleToCloseTimeout: 24 * time.Hour,
 		RetryPolicy: &temporal.RetryPolicy{InitialInterval: 10 * time.Second, BackoffCoefficient: 2, MaximumInterval: 10 * time.Minute,
 			MaximumAttempts: routineRunTries, NonRetryableErrorTypes: []string{activityio.TerminalErrType}},
 	})
 	var res RoutineRunResult
-	err := workflow.ExecuteActivity(ctx, ActivityRoutineRun, in).Get(ctx, &res)
-	if err == nil && res.Bump != nil {
-		err = bumpLoop(ctx, in, *res.Bump)
-	}
+	err := taskflow.OverPauses(ctx, &res, ActivityRoutineRun, in)
 	if err == nil {
 		return nil
 	}

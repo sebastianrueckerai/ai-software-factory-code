@@ -109,7 +109,14 @@ activities, each with a timeline step and a comment on the pull request:
    cap) is made again after the others, one at a time, and a call that
    failed without a refusal (a transport EOF, a 502) once more on the same
    part and the same model, its cost booked to the card like the first
-   call. Every typed answer of factoryd takes the answer ladder, the
+   call. A call of a review or an audit that was never sent, since the
+   gateway, LiteLLM or the database was away, is asked again after 10 s at
+   first and a minute at most, for 6 minutes; then the head has no verdict and
+   a human judges it. The gateway marks such an error with the header
+   `X-Gateway-Unsent`, and so it marks a provider's 5xx without a price, for
+   which it booked nothing. A 504 carries no mark, since the provider may have
+   run the call past LiteLLM's wait. A call that may have run goes once more alone, since
+   each try is paid. Every typed answer of factoryd takes the answer ladder, the
    review's inside its round: the answer is checked against its tool's
    schema (every required field, enum, cap and no unknown field, a text
    or list a tenth over its cap passing as it is, a plan's name of up to
@@ -119,8 +126,7 @@ activities, each with a timeline step and a comment on the pull request:
    class's bigger one (`big` above `small`), rung 3 `premium`, each with
    the model's own answer and the refusal lines after it ("answered in
    text, not through the answer tool"), a rung on the model of the one
-   before skipped; the follow move's liveness probe, under `digest`,
-   asks `small` on every rung. A fault of form in one text climbs no
+   before skipped. A fault of form in one text climbs no
    rung: a text past its cap ("left: 87 characters, at most 79"), and
    the answer type's own faults of one text (the card editor's sentence
    counts, sums of money and repeated sentences). The field repair writes that text again, each
@@ -475,7 +481,10 @@ the card's findings-repeated cases). A plain
    fixed (`not_reproduced`, with or without a reproduction command), or,
    from change id `blind-proofs` on, a plan's integration or delta card
    whose criteria all stand met or waived on `GateResults.Criteria` (an
-   open criterion holds the merge).
+   open criterion holds the merge). An update card whose pull request holds
+   the factory's own move alone (`PolicyGate.OwnMove`) needs neither the
+   review nor the proof. Its review stage does not run when the merge needs no
+   human (`AutoMerge` finds no other unmet condition).
    Then `AutoMergeNote` records the auto merge on the timeline, and
    `Merge` first approves the head as the merge gate's user `factory-gate`
    (an APPROVED review whose body lists every condition
@@ -756,9 +765,19 @@ the first later run, whose green covers them. A red head the platform took down 
 all cancelled, one runner pod's death naming a platform cause, as the CI
 spawner records when a job's build machine is gone — runs those jobs
 again once first, with no repair card and no red alert; the checks gate
-does the same for a pull request's run, with no red verdict. A read that
+does the same for a pull request's run, with no red verdict. Both also run
+a job once more that failed while the cluster moved: the job ran at a time
+between the merge of a part's move or of a roll and the end of its card, or
+while the pause of a part's move held. The time in which a card's case about its
+revert waits for a human lies outside, unless the card's pause stands. A job that failed outside
+every such time is an ordinary red. A run whose red jobs were all cancelled
+before a runner took them, while a pause held them back, never ran: Forgejo
+cancels a job that waited for a day. It is no verdict. While the pause stands
+the check waits, and once it ended the jobs run again, whatever their attempt.
+Forgejo does not tell such a cancel from a human's, so a human's cancel of a
+held job is undone too. A read that
 fails on the way (a job log, a log that names no runner yet, a death
-record) holds the red head, or the verdict, for the next read, up to 10
+record, the moves of the cluster) holds the red head, or the verdict, for the next read, up to 10
 minutes after the run's end; past them the run is judged on what was
 read. A head
 pending past the project's stall bound, a run that has not ended, files

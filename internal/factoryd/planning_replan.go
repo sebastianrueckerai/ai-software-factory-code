@@ -479,8 +479,15 @@ const replanPressOwns = 2 * time.Minute
 // ReplanPass heals, each minute, the replan of every open plan that stands
 // done with its replan step pending: the press that wrote the step stopped
 // before the plan went back to its planner, and the plan's cards that never
-// started wait for the revision (replanWait).
+// started wait for the revision (replanWait). It does nothing under the
+// pause of a part's move.
 func (r *planning) ReplanPass(ctx context.Context) {
+	if why, err := r.Placer.paused(ctx, ""); err != nil || why != "" {
+		if err != nil {
+			log.Printf("replan pass: the factory's pause: %v", err)
+		}
+		return
+	}
 	for _, project := range r.cfg.Policy().Tree.Projects {
 		open, err := r.store.OpenPlans(ctx, project.Repository)
 		if err != nil {

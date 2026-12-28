@@ -12,13 +12,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-// proofHeld writes the queue reason and the time it has held since onto the card.
-func (g *digestWorld) proofHeld(reason string, since time.Time) {
+// proofHeld writes the queue reason, whether it is the factory's own, and the time
+// it has held since onto the card.
+func (g *digestWorld) proofHeld(reason string, factory bool, since time.Time) {
 	g.t.Helper()
-	exec(g.t, g.pg, `UPDATE tasks SET queue_reason = $2, queue_since = $3 WHERE id = $1`, cardID, reason, since)
+	exec(g.t, g.pg, `UPDATE tasks SET queue_reason = $2, queue_factory = $4, queue_since = $3 WHERE id = $1`, cardID, reason, since, factory)
 }
 
 // The owned wait is read through the flag a wait over its bound raises: wait_over_bound names the wait's kind
@@ -36,7 +36,8 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 			g.event(m, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": status, "gate": gate})
 		}
 	}
-	queued := func(g *digestWorld, reason string) { g.proofHeld(reason, g.at(60)) }
+	queued := func(g *digestWorld, reason string) { g.proofHeld(reason, false, g.at(60)) }
+	factoryWaits := func(g *digestWorld) { g.proofHeld("waits until the factory has room", true, g.at(60)) }
 	rungStep := func(status string, rung, due int) func(g *digestWorld) {
 		return func(g *digestWorld) {
 			g.line(40, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
@@ -82,13 +83,8 @@ func TestTheOwnedWaitTakesTheFirstRowThatHolds(t *testing.T) {
 		{"a quiet run", nil, func(g *digestWorld) {
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 51, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "run_quiet since @20"}}},
-		{"queued and never started while no node has room", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
-			queued(g, "waits for a node: a session needs 4Gi of memory, and no node has it free. 3 checks and 2 sessions hold the nodes.")
-		}, 90 * 24 * 60, nil},
-		{"queued while its next session waits for a node", func(c *kernel.Task) { c.Status = "queued" },
-			func(g *digestWorld) { queued(g, sessionfacts.NodeWaitReason+"no node has 4Gi of memory free") }, 90 * 24 * 60, nil},
-		{"in review while its gate's pod waits for a node", inReview(gateresults.GateCriteria),
-			func(g *digestWorld) { queued(g, sessionfacts.NodeWaitReason+"no node has 4Gi of memory free") }, 90 * 24 * 60, nil},
+		{"queued and never started while the factory has no room", func(c *kernel.Task) { c.Status = "queued" }, factoryWaits, 90 * 24 * 60, nil},
+		{"in review while its gate's pod waits for the factory", inReview(gateresults.GateCriteria), factoryWaits, 90 * 24 * 60, nil},
 		{"a run that moves", nil, func(g *digestWorld) {
 			g.line(40, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 60, nil},

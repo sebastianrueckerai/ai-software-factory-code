@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -130,5 +131,34 @@ func TestTheMinutePassHealsALostHookOfAMergedRevert(t *testing.T) {
 	e.r.RevertPausePass(t.Context())
 	if len(e.steps("group_reverted")) != 1 || len(e.wf.reopens) != 1 || len(e.wf.signals) != signals {
 		t.Errorf("after a second pass: steps %v, reopens %q, signals %q; want nothing new", e.steps("group_reverted"), e.wf.reopens, e.wf.signals)
+	}
+}
+
+// Under the pause of a part's move the minute pass does not heal a lost hook,
+// and heals it once the move's card ends.
+func TestTheMinutePassWaitsForAPartsPause(t *testing.T) {
+	e := newEndRig(t)
+	e.land()
+	e.endedAs("merged", 2*time.Minute)
+	e.r.Placer = &factoryd.Placer{Pauses: e.s}
+	if err := e.s.CreateTask(t.Context(), kernel.Task{ID: "t-part", Kind: "agent", Track: policy.TrackDirect, Source: kernel.SourcePart, Repository: "sf/infra", IssueNumber: 40, Status: "in-review", RiskClass: "standard", BudgetEUR: 1, Objective: "o"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.StartPause(t.Context(), "t-part", "forgejo", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	e.r.RevertPausePass(t.Context())
+
+	if _, ok := e.pause(); !ok || e.task("c1").RevertedAt != nil || e.woken() || len(e.steps("group_reverted")) != 0 || len(e.wf.reopens) != 0 {
+		t.Fatalf("pause stands %t, woken %t, steps %v, reopens %q; want nothing done", ok, e.woken(), e.steps("group_reverted"), e.wf.reopens)
+	}
+
+	if _, err := e.s.DB().Exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = 't-part'`); err != nil {
+		t.Fatal(err)
+	}
+	e.r.RevertPausePass(t.Context())
+	if _, ok := e.pause(); ok || len(e.steps("group_reverted")) != 1 {
+		t.Errorf("after the move: pause stands %t, steps %v; want the hook healed", ok, e.steps("group_reverted"))
 	}
 }

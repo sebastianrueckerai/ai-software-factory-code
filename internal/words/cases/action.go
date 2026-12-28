@@ -549,7 +549,7 @@ func init() {
 		}},
 		{Name: ActClose, Rungs: rungs(2, 3), Final: true, Applies: applyAlways},
 		{Name: ActMergeRevert, Rungs: rungs(3), InRun: true, Applies: rollRevertOnly(ActMergeRevert)},
-		{Name: ActKeepRoll, Rungs: rungs(3), InRun: true, Applies: rollRevertOnly(ActKeepRoll)},
+		{Name: ActKeepRoll, Rungs: rungs(3), InRun: true, Applies: keepRoll},
 		{Name: ActApproveMerge, Rungs: rungs(2, 3), Applies: func(f CaseFacts, _ Resolution) string {
 			switch {
 			case f.Kind != casekinds.CaseMergeApproval:
@@ -669,6 +669,8 @@ func init() {
 				return "this card ended " + f.Final + " and no run of it is left to end"
 			case f.Report:
 				return "a report card pushes no branch, so no new card can go on from it: resume it or close it"
+			case f.Part:
+				return "the job part-guard may still hold this move of a part, and only the card's own run asks it before the end: close the card, and that run ends the move. A run that is gone starts again by itself"
 			case f.Kind == casekinds.CaseMonitorFlag && (f.Flag == "wait_over_bound" && f.Wait == "run_quiet"), f.RunGone:
 				return ""
 			}
@@ -1156,6 +1158,15 @@ func EndedAlso(kind casekinds.CaseKind, planner bool, flag string) string {
 		return ActReplan
 	}
 	return ""
+}
+
+// keepRoll refuses Keep the change off a roll-revert case, and where the change
+// cannot stay.
+func keepRoll(f CaseFacts, r Resolution) string {
+	if f.NoKeep {
+		return "the return of the old version began, so the change cannot stay. `" + ActMergeRevert + "` finishes the return"
+	}
+	return rollRevertOnly(ActKeepRoll)(f, r)
 }
 
 // rollRevertOnly is the refusal of action name off a roll-revert case,

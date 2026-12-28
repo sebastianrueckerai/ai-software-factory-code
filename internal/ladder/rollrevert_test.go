@@ -17,7 +17,7 @@ import (
 func TestARollsRevertThatDidNotMergeGoesToTheHuman(t *testing.T) {
 	w := newWorld(t)
 	w.task("t-roll", "running", func(t *kernel.Task) { t.Source = kernel.SourceRoll })
-	in := taskflow.RollRevertStop("rollout live: factoryd; pull request #77 reverts it and did not merge: the bot's merge failed").Input()
+	in := taskflow.RollRevertStop("rollout live: factoryd; pull request #77 reverts it and did not merge: the bot's merge failed", false).Input()
 	in.TaskID = "t-roll"
 	out := w.trip(in)
 	if c := w.caseByID(out.CaseID); out.Rung != 3 || c.Status != cases.CaseAtHuman {

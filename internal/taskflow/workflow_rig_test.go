@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -60,6 +62,10 @@ type rig struct {
 	t   *testing.T
 	env *testsuite.TestWorkflowEnvironment
 
+	// mu holds the stubs apart: the test environment ends a canceled
+	// activity's future at once and lets its stub run on beside later ones.
+	mu sync.Mutex
+
 	// cfg and taskCfg are what Config and the TaskConfig stub answer.
 	cfg     activityio.WorkflowConfig
 	taskCfg *activityio.TaskConfig
@@ -104,12 +110,20 @@ type rig struct {
 	criteriaRuns      int
 	reviewResults     []gateresults.Review // ModelReview's answers, the last repeating
 	reviews           int
+	approvalAsks      int
+	duringReview      func(head string)         // run while a review of head runs
 	screenResults     []activityio.ScreenResult // Screen's answers, the last repeating
 	policyErr         func() error              // GatePolicy's error, asked once per call
 	sessionUnanswered bool                      // SessionAnswered's read, false (answered) by default
+	policyGate        gateresults.PolicyGate    // GatePolicy's answer
+	openErr           func(calls int) error     // OpenPullRequest's error by its call, from 1
 	checksResults     []activityio.ChecksResult // WaitChecks's answers, the last repeating
 	duringSession     map[int]func()            // run while session n (from 1) runs
 	branchHead        string
+	moved             taskflow.BumpMoved // BumpMove's answer, or moveErr
+	moveErr           error
+	bumpReds          [][]activityio.FailedCheck
+	bumpDrops         []bool           // whether each end BumpDrop heard was the move's own
 	depStates         []plans.DepState // Dependencies' answers, the last repeating
 	depAsks           int
 }
@@ -131,9 +145,19 @@ func newRig(t *testing.T, change func(*rig)) *rig {
 		change(h)
 	}
 	for name, fn := range h.stubs() {
-		h.env.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
+		h.env.RegisterActivityWithOptions(h.locked(fn), activity.RegisterOptions{Name: name})
 	}
 	return h
+}
+
+// locked is the stub fn run under mu.
+func (h *rig) locked(fn any) any {
+	v := reflect.ValueOf(fn)
+	return reflect.MakeFunc(v.Type(), func(args []reflect.Value) []reflect.Value {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return v.Call(args)
+	}).Interface()
 }
 
 // stubs is every activity the run commands, under its registered name. The
@@ -167,6 +191,11 @@ func (h *rig) stubs() map[string]any {
 		},
 		stepnames.ActivityOpenPullRequest: func(_ context.Context, _, sha string) (gateresults.PullRequest, error) {
 			h.prsOpened = append(h.prsOpened, sha)
+			if h.openErr != nil {
+				if err := h.openErr(len(h.prsOpened)); err != nil {
+					return gateresults.PullRequest{}, err
+				}
+			}
 			return gateresults.PullRequest{Number: 9, URL: "https://git.example/sf/r/pulls/9"}, nil
 		},
 		stepnames.ActivityWaitChecks: func(_ context.Context, _, sha string, _ bool) (activityio.ChecksResult, error) {
@@ -207,7 +236,7 @@ func (h *rig) stubs() map[string]any {
 					return gateresults.PolicyGate{}, err
 				}
 			}
-			return gateresults.PolicyGate{}, nil
+			return h.policyGate, nil
 		},
 		stepnames.ActivityGateMigration: func(context.Context, string, int64, []string) error { return nil },
 		stepnames.ActivityGateReproduction: func(context.Context, string, int64, string, time.Time) (gateresults.ReproResult, error) {
@@ -224,7 +253,10 @@ func (h *rig) stubs() map[string]any {
 		stepnames.ActivityHoldoutSettlement: func(context.Context, string, int64, int64, string, []gateresults.HoldoutGateResult) (gateresults.HoldoutSettlement, error) {
 			return gateresults.HoldoutSettlement{Settled: true}, nil
 		},
-		stepnames.ActivityModelReview: func(context.Context, string, gateresults.PullRequest, string, gateresults.GateResults, []gateresults.Review, int) (gateresults.Review, error) {
+		stepnames.ActivityModelReview: func(_ context.Context, _ string, _ gateresults.PullRequest, head string, _ gateresults.GateResults, _ []gateresults.Review, _ int) (gateresults.Review, error) {
+			if h.duringReview != nil {
+				h.duringReview(head)
+			}
 			h.reviews++
 			if len(h.reviewResults) == 0 {
 				return gateresults.Review{}, nil
@@ -252,7 +284,7 @@ func (h *rig) stubs() map[string]any {
 		stepnames.ActivityRunReport: func(context.Context, string, string, int64, []string, bool) (activityio.ReportResult, error) {
 			return activityio.ReportResult{}, nil
 		},
-		stepnames.ActivityRequestApproval: func(context.Context, string, gateresults.ApprovalInput) error { return nil },
+		stepnames.ActivityRequestApproval: func(context.Context, string, gateresults.ApprovalInput) error { h.approvalAsks++; return nil },
 		stepnames.ActivityMerge: func(_ context.Context, _ string, pr int64, commit, approver, _ string, _ []string) (gateresults.MergeResult, error) {
 			h.merges = append(h.merges, fmt.Sprintf("%d %s %s", pr, commit, approver))
 			return gateresults.MergeResult{Merged: true}, nil
@@ -274,7 +306,15 @@ func (h *rig) stubs() map[string]any {
 			h.reruns++
 			return fmt.Sprintf("c%d", h.reruns+1), nil
 		},
-		taskflow.ActivityBumpRed: func(context.Context, string, []activityio.FailedCheck) error { return nil },
+		taskflow.ActivityBumpMove: func(context.Context, string) (taskflow.BumpMoved, error) { return h.moved, h.moveErr },
+		taskflow.ActivityBumpRed: func(_ context.Context, _ string, failed []activityio.FailedCheck) error {
+			h.bumpReds = append(h.bumpReds, failed)
+			return nil
+		},
+		taskflow.ActivityBumpDrop: func(_ context.Context, _ string, own bool) error {
+			h.bumpDrops = append(h.bumpDrops, own)
+			return nil
+		},
 		stepnames.ActivityGateAudit: func(context.Context, gateresults.PullRequest, string, gateresults.GateResults, int) (gateresults.AuditResult, error) {
 			return gateresults.AuditResult{}, nil
 		},

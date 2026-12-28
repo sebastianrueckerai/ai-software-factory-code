@@ -35,13 +35,16 @@ type UpdateFile struct {
 	// Both commands hold each unit whose new pin is named in the JSON
 	// object of the file UPDATE_REFUSED names: the pins the factory's
 	// store could not copy, each with why.
+	// UPDATE_SEEN names the versions the finder saw, and UPDATE_PINS the pins
+	// that a unit must move to in place of its newest version
+	// (docs/manual/operations.md, "Older versions").
 	Apply []string `yaml:"apply"`
 	// Egress are the hosts both commands reach on 443. A `*` stands inside
 	// one label, as in Cilium's matchPattern, and never for a whole label.
 	Egress []string `yaml:"egress,omitempty"`
 	// Pins are the files whose lines hold the versions apply moves, by
-	// their paths in the repository. An adapt card's session may not
-	// change them: its branch holds the move.
+	// their paths in the repository. The session of an update card may
+	// not change them: the card's branch holds the move.
 	Pins []string `yaml:"pins,omitempty"`
 }
 

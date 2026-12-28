@@ -60,7 +60,7 @@ var enums = map[string][]string{
 	"ProjectConfig.ModelAliasTarget": AliasTargets,
 	"ProjectConfig.Autonomy":         AutonomyValues,
 	"SeedTokens.Read":                SeedSecrets,
-	"SeedTokens.Actions":             SeedSecrets,
+	"SeedTokens.Actions":             ActionsSecrets,
 	"SeedTokens.Merge":               SeedSecrets,
 	"SeedTokens.Gate":                {SecretGate},
 	"SeedTokens.Chat":                {SecretChat},

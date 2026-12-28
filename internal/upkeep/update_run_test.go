@@ -27,7 +27,8 @@ func updateLog(t *testing.T, files map[string]string) string {
 }
 
 // The update pod runs the project's commands in the project's image over
-// main, with the commands, the names and the refused pins in its Secret, a
+// main, with the commands, the names, the refused pins, the versions the finder
+// saw and the pins to move to in its Secret, a
 // read token of the bot on the repository alone, and hands back the units,
 // the text, the files changed and the paths deleted. Its token is revoked
 // and its namespace gone when it ends.
@@ -40,7 +41,7 @@ func TestUpdateRunsTheProjectsCommandsInItsImageWithAReadTokenOnTheRepositoryAlo
 			t.Errorf("tokens while the pod runs: %+v", toks)
 		}
 		return updateLog(t, map[string]string{
-			"units": `{"name":"npm","from":"1","to":"2"}` + "\n" + `{"name":"react","from":"19.1.0","to":"19.2.0"}` + "\n" +
+			"units": `{"name":"npm","from":"1","to":"2"}` + "\n" + `{"name":"react","from":"19.1.0","to":"19.2.0","pins":"react 19.2.0","main":"react 19.1.0","aged":{"to":"19.1.1","pins":"react 19.1.1"}}` + "\n" +
 				`{"name":"golang.org/x/net","from":"v0.63.0","to":"v0.65.0","failed":"go mod tidy: exit status 1:\n…lookup storage.googleapis.com"}` + "\n",
 			"text":                   "Moved npm and react.",
 			"changed":                "web/package.json\x00web/package-lock.json\x00",
@@ -51,11 +52,14 @@ func TestUpdateRunsTheProjectsCommandsInItsImageWithAReadTokenOnTheRepositoryAlo
 	run := updateRunOf(updateTemplate)
 	run.Names = []string{"npm react"}
 	run.Refused = map[string]string{"web/x": "the copy did not make it"}
+	run.Seen = map[string][]upkeep.SeenVersion{"react": {{To: "19.2.0", Pins: "react 19.2.0"}, {To: "19.1.1", Pins: "react 19.1.1", Old: true}}}
+	run.Pins = map[string]string{"npm": "npm 1.5"}
 	got, err := r.Pod.Update(t.Context(), run)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := upkeep.UpdateResult{Units: []upkeep.Move{{Group: "npm", From: "1", To: "2"}, {Group: "react", From: "19.1.0", To: "19.2.0"}},
+	want := upkeep.UpdateResult{Units: []upkeep.Move{{Group: "npm", From: "1", To: "2"}, {Group: "react", From: "19.1.0", To: "19.2.0", Pins: "react 19.2.0"}},
+		Main: map[string]string{"react": "react 19.1.0"}, Aged: map[string]upkeep.Move{"react": {Group: "react", From: "19.1.0", To: "19.1.1", Pins: "react 19.1.1"}},
 		Kept: []upkeep.Move{{Group: "golang.org/x/net", From: "v0.63.0", To: "v0.65.0", Why: "go mod tidy: exit status 1: …lookup storage.googleapis.com"}}, Text: "Moved npm and react.",
 		Files: map[string][]byte{"web/package.json": []byte("{}\n"), "web/package-lock.json": []byte("{}\n")}, Gone: []string{"web/old.lock"}}
 	if !reflect.DeepEqual(got, want) {
@@ -66,7 +70,8 @@ func TestUpdateRunsTheProjectsCommandsInItsImageWithAReadTokenOnTheRepositoryAlo
 		t.Errorf("pod %s in %s", p.name, p.ns)
 	}
 	wantSecret := map[string]string{"list": "node\nscripts/update.mjs\nlist\n", "apply": "node\nscripts/update.mjs\napply\n", "names": "npm react\n",
-		"refused": `{"web/x":"the copy did not make it"}`, "user": "factory-agent", "password": p.secret["password"]}
+		"refused": `{"web/x":"the copy did not make it"}`, "seen": `{"react":[{"to":"19.2.0","pins":"react 19.2.0"},{"to":"19.1.1","pins":"react 19.1.1","old":true}]}`,
+		"pins": `{"npm":"npm 1.5"}`, "user": "factory-agent", "password": p.secret["password"]}
 	if !reflect.DeepEqual(p.secret, wantSecret) || p.secret["password"] == "" {
 		t.Errorf("the pod's Secret = %v, want %v", p.secret, wantSecret)
 	}
@@ -82,7 +87,7 @@ func TestUpdateRunsTheProjectsCommandsInItsImageWithAReadTokenOnTheRepositoryAlo
 	if want := `[{"name":"HOME","value":"/home/worker"},{"name":"GOPROXY","value":"http://` + worker.AthensHost + `:3000"},` +
 		`{"name":"GOSUMDB","value":"sum.golang.org+033de0ae+Ac4zctda0e5eza+HJyk9SxEdh+s3Ux18htTTAD8OuAn8 http://` + worker.AthensHost + `:3000/sumdb/sum.golang.org"},` +
 		`{"name":"REPO_URL","value":"` + scanRepoURL + `"},{"name":"REPO_COMMIT","value":"m1"},` +
-		`{"name":"UPDATE_REFUSED","value":"` + scanSecretDir + `/refused"}]`; string(env) != want {
+		`{"name":"UPDATE_REFUSED","value":"` + scanSecretDir + `/refused"},{"name":"UPDATE_SEEN","value":"` + scanSecretDir + `/seen"},{"name":"UPDATE_PINS","value":"` + scanSecretDir + `/pins"}]`; string(env) != want {
 		t.Errorf("env %s, want %s", env, want)
 	}
 	if left := r.Forge.Tokens(r.Forge.BotUser); len(left) != 0 {

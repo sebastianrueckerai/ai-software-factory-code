@@ -22,6 +22,8 @@ import (
 	"sync"
 	"time"
 
+	"go.temporal.io/sdk/temporal"
+
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
@@ -35,9 +37,8 @@ import (
 )
 
 const (
-	upstreamNamespacePrefix = "factory-agents-upstream-"
-	upstreamPodName         = "upstream-copy"
-	upstreamSecretName      = "upstream-copy-login" // #nosec G101 -- a secret's name
+	upstreamPodName    = "upstream-copy"
+	upstreamSecretName = "upstream-copy-login" // #nosec G101 -- a secret's name
 	// UpstreamUser is the Forgejo user the copy writes as: it belongs to a
 	// package-write-only team of org upstream and nothing else.
 	UpstreamUser = "factory-upstream-copy"
@@ -212,7 +213,10 @@ type UpstreamPod struct {
 	// DNS answers with the edge gateway.
 	StoreHost string
 	Scrub     *redact.Scrubber
-	// Poll is the wait between reads of the pod's phase; zero is 2 s.
+	// Begin holds a pod's start back while a part moves (Placer.Begin); nil
+	// holds none.
+	Begin func(ctx context.Context, pod string) (release func(), why string, err error)
+	// Poll is the wait between reads of the pod's phase, zero is 2 s.
 	Poll time.Duration
 
 	sweepMu    sync.Mutex
@@ -399,8 +403,8 @@ func tarball(files map[string][]byte) (string, error) {
 }
 
 func (u *UpstreamPod) scrubbed(err error, secret string) error {
-	if err == nil {
-		return nil
+	if err == nil || errors.As(err, new(errPaused)) {
+		return err
 	}
 	return errors.New(u.scrub(err.Error(), secret))
 }
@@ -452,10 +456,20 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 	}
 	u.Sweep(ctx, true)
 	suffix := runSuffix()
-	id, ns := "upstream-"+suffix, upstreamNamespacePrefix+suffix
+	id, ns := "upstream-"+suffix, factoryd.UpstreamNamespacePrefix+suffix
 	var tokenName string
 	if job.login != nil {
 		tokenName = job.login.prefix + suffix
+	}
+	if u.Begin != nil {
+		release, why, err := u.Begin(ctx, ns+"/"+job.pod)
+		if err != nil {
+			return "", fmt.Errorf("the pause of a part's move: %w", err)
+		}
+		if why != "" {
+			return "", errPaused{fmt.Sprintf("the %s pod did not start: it %s", job.container, why)}
+		}
+		defer release()
 	}
 	labels := map[string]string{
 		"factory.ai/task":                    id,
@@ -522,6 +536,42 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 		return token, err
 	}
 	return token, read(ns, phase, exit)
+}
+
+// errPaused is why a pod did not start: the pause of a part's move holds it back.
+// No run waits for the pause, whose end may be days away: the workflow of an
+// activity does (taskflow.OverPauses), and the next turn of a pass looks again.
+type errPaused struct{ why string }
+
+func (e errPaused) Error() string { return e.why }
+
+// heldByPause is the activity f with an errPaused as the error that its workflow
+// waits on.
+func heldByPause[In, Out any](f func(context.Context, In) (Out, error)) func(context.Context, In) (Out, error) {
+	return func(ctx context.Context, in In) (Out, error) {
+		out, err := f(ctx, in)
+		if errors.As(err, new(errPaused)) {
+			err = temporal.NewNonRetryableApplicationError(err.Error(), activityio.PauseHeldErrType, nil)
+		}
+		return out, err
+	}
+}
+
+// AwaitPause waits until no part's move pauses the factory.
+func (r *Jobs) AwaitPause(ctx context.Context) error {
+	defer beat(ctx)()
+	for {
+		p, err := r.Parts.Pauses.Pause(ctx)
+		if err == nil && p.CardID == "" {
+			return nil
+		}
+		if err != nil {
+			log.Printf("the pause of a part's move: %v", err)
+		}
+		if err := factoryd.Pause(ctx, factoryd.RollPoll); err != nil {
+			return err
+		}
+	}
 }
 
 // ensureUser keeps the user the copy runs as and its team of package write
@@ -629,7 +679,7 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 		if info.Terminating {
 			continue
 		}
-		if at, ok := startedAt(info.Name, upstreamNamespacePrefix); ok && time.Since(at) < upstreamSweepAge() {
+		if at, ok := startedAt(info.Name, factoryd.UpstreamNamespacePrefix); ok && time.Since(at) < upstreamSweepAge() {
 			live[info.Name] = true
 			continue
 		}
@@ -643,7 +693,7 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 	for i, l := range u.runLogins() {
 		for _, name := range tokens[i] {
 			suffix, ok := strings.CutPrefix(name, l.prefix)
-			if !ok || live[upstreamNamespacePrefix+suffix] {
+			if !ok || live[factoryd.UpstreamNamespacePrefix+suffix] {
 				continue
 			}
 			if _, err := u.Forgejo.AdminDeleteTokens(ctx, admin, l.user, name); err != nil {

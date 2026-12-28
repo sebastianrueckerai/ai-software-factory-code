@@ -153,6 +153,12 @@ const (
 	HeaderFactoryTask    = "X-Factory-Task"
 	HeaderFactoryPurpose = "X-Factory-Purpose"
 	HeaderDecision       = "X-Gateway-Decision"
+	// HeaderUnsent marks the gateway's error for a model call that nothing is
+	// booked for, so the same call may go again: it was never sent, since
+	// LiteLLM or the database was away, or LiteLLM answered it with a 5xx
+	// and no price. A 504 carries no mark: the provider may have run the call
+	// past LiteLLM's wait.
+	HeaderUnsent = "X-Gateway-Unsent"
 	// HeaderFactoryThread names the chat thread a factoryd call serves
 	// (roadmap 239): its audit row carries it, the thread's token read.
 	HeaderFactoryThread = "X-Factory-Thread"
@@ -486,6 +492,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	caller(ctx, id.TaskID)
 	if polErr != nil {
+		markUnsent(w, polErr)
 		s.refuse(w, pid, id.TaskID, purpose, "error_policy", polErr.Error(), "", http.StatusServiceUnavailable, "server_error")
 		return
 	}
@@ -503,6 +510,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	orderTools(chatReq.fields, prompts.ToolOrder(r.Header.Get("X-Factory-Step")))
 	task, ok, err := s.taskNow(ctx, waits, id.TaskID)
 	if err != nil {
+		markUnsent(w, err)
 		s.refuse(w, pid, id.TaskID, purpose, "error_store", err.Error(), chatReq.Model, http.StatusInternalServerError, "server_error")
 		return
 	}
@@ -561,6 +569,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	chatReq.fields["model"] = json.RawMessage(strconv.Quote(served))
 	price, err := s.price(ctx, waits, pv, task, served)
 	if err != nil {
+		markUnsent(w, err)
 		s.refuse(w, pid, id.TaskID, purpose, "error_price", s.scrub.String(err.Error()), chatReq.Model, http.StatusServiceUnavailable, "server_error")
 		return
 	}
@@ -615,6 +624,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		served = policy.Big
 		chatReq.fields["model"] = json.RawMessage(strconv.Quote(served))
 		if req.Price, err = s.price(ctx, waits, pv, task, served); err != nil {
+			markUnsent(w, err)
 			s.refuse(w, pid, id.TaskID, purpose, "error_price", s.scrub.String(err.Error()), chatReq.Model, http.StatusServiceUnavailable, "server_error")
 			return
 		}
@@ -630,6 +640,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		markUnsent(w, err)
 		s.refuse(w, pid, id.TaskID, purpose, "error_store", err.Error(), chatReq.Model, http.StatusInternalServerError, "server_error")
 		return
 	}
@@ -655,6 +666,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			s.refuse(w, pid, id.TaskID, purpose, "client_canceled", err.Error(), chatReq.Model, statusClientCanceled, "client_canceled")
 			return
 		}
+		markUnsent(w, err)
 		s.refuse(w, pid, id.TaskID, purpose, "error_mint", err.Error(), chatReq.Model, http.StatusBadGateway, "upstream_error")
 		return
 	}
@@ -841,12 +853,20 @@ func (s *Server) unreached(ctx context.Context) retry.Waits {
 // within waits while the other side is away.
 func reach(ctx context.Context, waits retry.Waits, ask func() error) error {
 	return retry.Do(ctx, waits, func(err error) bool {
-		if !retry.Unsent(err) && !storeAway(err) {
+		if !StoreAway(err) {
 			return false
 		}
 		log.Printf("a call waits for LiteLLM or the database until %s: %v", waits.By.UTC().Format(time.RFC3339), err)
 		return true
 	}, ask)
+}
+
+// markUnsent sets HeaderUnsent when err, which ended a call before it was
+// sent, says that LiteLLM or the database is away.
+func markUnsent(w http.ResponseWriter, err error) {
+	if StoreAway(err) {
+		w.Header().Set(HeaderUnsent, "1")
+	}
 }
 
 // policyNow is currentPolicy within waits.
@@ -907,14 +927,14 @@ func (s *Server) release(h policy.Hold, cost *float64, u policy.Usage, then func
 		return err
 	}
 	err := book()
-	if err == nil || !storeAway(err) {
+	if err == nil || !StoreAway(err) {
 		then(b, err, false)
 		return
 	}
 	log.Printf("task %s: hold %d is released once the database answers: %v", h.TaskID, h.ID, err)
 	go func() {
 		waits := retry.Waits{By: time.Now().Add(releaseFor), First: cmp.Or(s.opts.UnreachedEvery, time.Second), Most: 10 * time.Second}
-		err := retry.Do(context.Background(), waits, storeAway, book)
+		err := retry.Do(context.Background(), waits, StoreAway, book)
 		then(b, err, true)
 	}()
 }
@@ -1585,13 +1605,16 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 		var connected atomic.Bool
 		var res *http.Response
 		upReq = upReq.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}))
-		err = reach(ctx, c.waits, func() error {
+		err = retry.Do(ctx, c.waits, func(err error) bool { return !connected.Load() && StoreAway(err) }, func() error {
 			upReq.Body, _ = upReq.GetBody() // #nosec G104 -- a bytes.Reader's GetBody returns no error
 			res, err = s.http.Do(upReq)     // #nosec G704 -- the URL is the server's configured LiteLLM address and the tainted body is the payload the proxy forwards; the probe's dispute, stood 2026-10-19
 			return err
 		})
 		if err != nil {
 			unsent := !connected.Load() || retry.Unsent(err)
+			if unsent {
+				w.Header().Set(HeaderUnsent, "1")
+			}
 			if r.Context().Err() != nil {
 				if unsent {
 					c.addNote("caller left before LiteLLM was reached: booked 0 EUR")
@@ -1628,6 +1651,7 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 						s.refuse(w, c.pid, c.task.ID, c.kind, "client_canceled", err.Error(), c.alias, statusClientCanceled, "client_canceled")
 						return
 					}
+					markUnsent(w, err)
 					s.refuse(w, c.pid, c.task.ID, c.kind, "error_mint", err.Error(), c.alias, http.StatusBadGateway, "upstream_error")
 					return
 				}
@@ -1680,6 +1704,9 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request, c *modelCall, bod
 				}
 			}
 			s.auditCall(c, "error_upstream", fmt.Sprintf("upstream %d: %s", res.StatusCode, cmp.Or(s.upstreamMessage(respBody), "(empty body)")), &c.task.SpentEUR)
+			if res.StatusCode >= 500 && res.StatusCode != http.StatusGatewayTimeout && *cost == 0 {
+				w.Header().Set(HeaderUnsent, "1")
+			}
 			w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
 			w.WriteHeader(res.StatusCode)
 			w.Write(respBody) // #nosec G104 -- best-effort response write, client disconnect is the only failure mode

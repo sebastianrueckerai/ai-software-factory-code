@@ -198,7 +198,7 @@ func (r *digest) cardDigest(ctx context.Context, rows cardfaces.CardRows) (cardd
 // status's since.
 func (r *digest) digestHead(ctx context.Context, t kernel.Task, events []kernel.Event) (carddigest.DigestHead, error) {
 	h := carddigest.DigestHead{Issue: int(t.IssueNumber), BudgetEUR: t.BudgetEUR, SpentEUR: t.SpentEUR, SlotHeld: HoldsSlot(t),
-		Status: t.Status, Gate: t.Gate, StatusSince: t.CreatedAt, QueueReason: t.QueueReason, QueueSince: t.QueueSince}
+		Status: t.Status, Gate: t.Gate, StatusSince: t.CreatedAt, QueueReason: t.QueueReason, QueueFactory: t.QueueFactory, QueueSince: t.QueueSince}
 	if t.GateSince != nil {
 		h.Since = *t.GateSince
 	}

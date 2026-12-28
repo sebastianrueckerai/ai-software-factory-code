@@ -28,3 +28,8 @@ func RoomWaitEnds(r string) bool {
 // ErrRoomLost is the activity error type of a session activity that found
 // no room: the workflow waits for room again and schedules it anew.
 const ErrRoomLost = "room_lost"
+
+// PartWaitReason starts the line of a card that waits for the pause of a
+// part's move: no session and no check starts and no pull request merges until
+// that move ends.
+const PartWaitReason = "waits for the update of "

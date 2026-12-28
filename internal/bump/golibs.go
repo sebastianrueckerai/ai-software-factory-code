@@ -68,10 +68,11 @@ func families(mod string) []*family {
 }
 
 // goLibraries moves go.mod's direct requirements family by family, each
-// library to the newest release of its major at the module proxy, and has
+// library to the newest release of its major at the module proxy, or to the
+// version its family's pins name (Known), and has
 // go mod tidy (Web.Tidy) write go.sum and what the family's move requires
 // after each family. A family moves whole or not at all: a lookup or a
-// tidy that fails keeps it and names it, a failed tidy among Kept too. A
+// tidy that fails keeps it and names it, among Kept too. A
 // newer major the text names, never takes: a newer major number of the
 // same path, and a module path of a newer major (/v2, gopkg.in's .v4).
 // moves says which families move, by their keys.
@@ -85,26 +86,52 @@ func (p *pass) goLibraries(moves func(string) bool) {
 
 func (p *pass) goFamily(f *family) {
 	mod := p.files["go.mod"]
-	var newer, moved, modules []string
+	var newer, moved, modules, main, after []string
+	lists := map[string][]string{}
+	for _, l := range f.libs {
+		modules = append(modules, l.path)
+	}
+	stays := func(err error) {
+		p.failed("%s: %v", f.key, err)
+		p.report.Kept = append(p.report.Kept, Kept{Move: Move{Group: f.key, From: f.libs[0].version, Modules: modules}, Why: err.Error()})
+	}
+	want, err := p.pinned(f.key, len(f.libs))
+	if err != nil {
+		stays(err)
+		return
+	}
 	var lead library
 	to := ""
 	for _, l := range f.libs {
-		modules = append(modules, l.path)
 		versions, err := p.w.goVersions(p.ctx, l.path)
 		if err == nil && len(versions) == 0 {
 			err = fmt.Errorf("the module proxy lists no version of %s", l.path)
 		}
 		if err != nil {
-			p.failed("%s: %v", f.key, err)
+			stays(err)
 			return
 		}
 		pick, other := Newest(l.version, versions, true)
 		if other != "" {
 			newer = append(newer, l.path+" "+other)
 		}
+		lists[l.path] = versions
+		if want != nil {
+			pin := want[len(main)]
+			if err := listed([]string{pin}, map[string][]string{l.path: versions}); err != nil {
+				stays(err)
+				return
+			}
+			_, pick, _ = strings.Cut(pin, " ")
+			at, _ := parseVersion(l.version, true)
+			if to, _ := parseVersion(pick, true); slices.Compare(at.nums, to.nums) > 0 {
+				pick = l.version // another family's move brought a newer one
+			}
+		}
+		main, after = append(main, l.path+" "+l.version), append(after, l.path+" "+pick)
 		major, err := p.newerMajor(l.path)
 		if err != nil {
-			p.failed("%s: %v", f.key, err)
+			stays(err)
 			return
 		}
 		if major != "" {
@@ -134,6 +161,7 @@ func (p *pass) goFamily(f *family) {
 	p.files["go.mod"], p.files["go.sum"] = mod, sum
 	p.report.Moved = append(p.report.Moved, moved...)
 	p.report.Groups = append(p.report.Groups, Move{Group: f.key, From: lead.version, To: to, Modules: modules})
+	p.exact(f.key, main, after, func(want []string) error { return listed(want, lists) })
 }
 
 var (

@@ -137,8 +137,11 @@ func rolloutHolds(r kube.Rollout, at time.Time, ns string) bool {
 	return !r.Applied.IsZero() && (r.Scope == "" || r.Scope == ns) && !at.Before(r.Applied) && at.Before(end)
 }
 
-// JobReader lists the Jobs of a namespace and reads a CronJob's uid.
+// JobReader lists the Jobs of a namespace, and reads a CronJob's uid and the
+// state that the machinery of a part's move keeps (jobStopped).
 type JobReader interface {
+	// ConfigMapData is ErrNotFound for a ConfigMap that is gone.
+	ConfigMapData(ctx context.Context, namespace, name string) (map[string]string, error)
 	Jobs(ctx context.Context, namespace string) ([]kube.JobState, error)
 	// CronJobUID is ErrNotFound for a CronJob that is gone.
 	CronJobUID(ctx context.Context, namespace, name string) (string, error)
@@ -156,11 +159,16 @@ type ClaimReader interface {
 type AlertBook interface {
 	factoryd.Store
 	MergeAlertDetail(ctx context.Context, id int64, detail map[string]any) error
+	// JoinAlert writes a's task, detail and verdict on its row.
+	JoinAlert(ctx context.Context, a alerts.Alert) error
 	NewestAlertRows(ctx context.Context, kind, namespace string) ([]alerts.Alert, error)
 	// CountFiring counts one more firing, at at, on the newest human card
 	// case of card taskID, whatever its status, and answers the firings
 	// counted, its first included; 0 for a card with no such case.
 	CountFiring(ctx context.Context, taskID, at string) (int, error)
+	// MovingPart is the part's move whose window holds at, the zero value for
+	// none.
+	MovingPart(ctx context.Context, at time.Time) (factoryd.PartMoving, error)
 	CloseClearedCard(ctx context.Context, taskID, reason string) error
 	// TouchedByPerson reports whether a person acted on the task: an intake
 	// event whose author is neither factoryd nor one of bots, or an answer
@@ -180,8 +188,8 @@ type AlertBook interface {
 // repository as the bot and starts its task, a later firing is a comment
 // on it while the task runs and a new issue once it ended, and a resolve
 // is a comment. An alert no project owns is logged and dropped. A firing
-// that starts inside a rollout's window is held, filed only if it still
-// fires once no window holds (fileUnlessHeld). FluxPass takes factoryd's
+// that starts inside the window of a rollout or of a part's move is held,
+// filed only if it still fires once no window holds (fileUnlessHeld). FluxPass takes factoryd's
 // own alert of a broken environment the same way, RolloutPass a stuck
 // rollout's and RunnerPass the CI runner pods', and SweepSigNoz resolves
 // the rows SigNoz no longer lists, so the alerts rows are the one answer
@@ -415,14 +423,14 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 			// held for the CronJob's next run: filed once it does not complete
 			return in.judgeHeldJob(ctx, row, p, ns, now, true)
 		case row.Held():
-			// held for a rollout: filed once no rollout's window holds now
-			if _, open, err := in.rolloutAt(ctx, now, name, ns); err != nil || open {
+			// filed once no window holds now
+			if _, open, err := in.windowAt(ctx, now, name, ns); err != nil || open {
 				return err
 			}
+			return in.fileHeld(ctx, a, p, ns, row)
 		}
 		// an earlier delivery wrote the row and failed before its task
-		// was filed, or a rollout held it: file it now, under the row's
-		// task id
+		// was filed: file it now, under the row's task id
 		return in.fileTask(ctx, a, p, ns, row)
 	}
 	if row.Detail["starts_at"] == at {
@@ -863,6 +871,8 @@ func (in *AlertIntake) closeWhenGone(ctx context.Context, row alerts.Alert, gone
 	return err
 }
 
+// closeCompletedJob closes the human card of row, a failed Job, once its CronJob
+// completed a later run.
 func (in *AlertIntake) closeCompletedJob(ctx context.Context, row alerts.Alert, jobsOf func(string) ([]kube.JobState, error)) error {
 	t, ok, err := in.Store.Task(ctx, row.TaskID)
 	if err != nil || !ok || t.Kind != "human" || !slices.Contains(cases.HumanCardWaits, t.Status) {
@@ -883,8 +893,8 @@ func (in *AlertIntake) closeCompletedJob(ctx context.Context, row alerts.Alert, 
 		return err
 	}
 	next := laterCompleted(jobs, owner, failedAt)
-	if next.Name == "" {
-		return nil
+	if stopped, err := in.jobStopped(ctx, ns); err != nil || stopped || next.Name == "" {
+		return err
 	}
 	note := fmt.Sprintf("The CronJob %s ran again after the failed Job %s: Job %s completed at %s. The card closes.",
 		owner.Name, name, next.Name, alerts.Stamp(next.Completed))
@@ -949,13 +959,16 @@ const (
 const jobHoldCap = 12 * time.Minute
 
 // judgeJobFailure asks whether the failed Job of firing a stands: a Job no
-// CronJob owns does at once; one whose CronJob completed a later run is
+// CronJob owns and a stop that its state keeps (jobStopped) do at once; one whose CronJob completed a later run is
 // gone; otherwise it waits for the CronJob's next run until the CronJob's
 // period and a fifth of it after the firing's start, and stands once that
 // time passed with no completed run, so a later run that failed too opens
 // the card. With wait false the time is taken as passed. until is the end
 // of the wait.
 func (in *AlertIntake) judgeJobFailure(ctx context.Context, a SigNozAlert, ns string, now time.Time, wait bool) (jobVerdict, time.Time, error) {
+	if stopped, err := in.jobStopped(ctx, ns); err != nil || stopped {
+		return jobStands, time.Time{}, err
+	}
 	jobsOf := readOnce("Jobs", func(ns string) ([]kube.JobState, error) { return in.Jobs.Jobs(ctx, ns) })
 	owner, failedAt, err := in.failedRun(ctx, ns, a.Labels["k8s.object.name"], a.StartsAt, jobsOf)
 	if err != nil || owner.UID == "" || failedAt.IsZero() {
@@ -1158,15 +1171,32 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []chain.RunnerHold,
 	return errors.Join(errs...)
 }
 
-// fileUnlessHeld files a as a fresh issue and task, unless a rollout's
-// window holds its start (rolloutAt): then a's row is written with the
+// fileUnlessHeld files a as a fresh issue and task, unless a window holds its
+// start (windowAt): then a's row is written with the
 // task id it would file under but no task, and the firing waits. Take,
 // reached by every redelivery and by the sweep while SigNoz lists it,
-// files it once no window holds; a resolve before that judges it the
-// rollout's noise. An event (eventLabel) files at once: a Job that failed
-// during a rollout still failed.
+// files it once no window holds; a resolve before that judges it the noise of
+// the rollout or the move. An event (eventLabel) files at once: a Job that
+// failed in a window still failed. A failed Job of the machinery that the move
+// uses is the business of the move's card (ownJob).
 func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at, name string) error {
-	if a.Labels[eventLabel] == "true" {
+	event := a.Labels[eventLabel] == "true"
+	if event && name == jobFailedAlert {
+		move, err := in.Store.MovingPart(ctx, a.StartsAt)
+		if err != nil {
+			return err
+		}
+		if ownJob(move, ns, a.Labels["k8s.object.name"]) {
+			row := alertRow(a, p, ns, at, false)
+			row.Detail["part_move"] = move.Issue
+			id, err := in.Store.InsertAlert(ctx, row)
+			if err != nil {
+				return err
+			}
+			return in.Store.ResolveAlert(ctx, id, alerts.AlertSigNoz, alerts.VerdictNoise, "factoryd", map[string]any{})
+		}
+	}
+	if event {
 		if name != jobFailedAlert || in.Jobs == nil {
 			return in.file(ctx, a, p, ns, at, false)
 		}
@@ -1191,7 +1221,7 @@ func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p kern
 		log.Printf("signoz webhook: alert %s in %s: the CronJob's next run decides it, held until %s", strconv.Quote(name), ns, alerts.Stamp(until)) // #nosec G706 -- quoted, ns is a checked DNS label
 		return nil
 	}
-	r, hold, err := in.rolloutAt(ctx, a.StartsAt, name, ns)
+	w, hold, err := in.windowAt(ctx, a.StartsAt, name, ns)
 	if err != nil {
 		return err
 	}
@@ -1199,15 +1229,55 @@ func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p kern
 		return in.file(ctx, a, p, ns, at, false)
 	}
 	row := alertRow(a, p, ns, at, false)
-	row.Detail["roll_window"], row.Detail["applied"] = r.Object(), alerts.Stamp(r.Applied)
-	if !r.Settled.IsZero() {
-		row.Detail["settled"] = alerts.Stamp(r.Settled)
-	}
+	maps.Copy(row.Detail, w)
 	if _, err := in.Store.InsertAlert(ctx, row); err != nil {
 		return err
 	}
-	log.Printf("signoz webhook: alert %s in %s fired in the window of %s: held", strconv.Quote(name), ns, r.Object()) // #nosec G706 -- quoted, ns is a checked DNS label
+	log.Printf("signoz webhook: alert %s in %s fired in the window of %s: held", strconv.Quote(name), ns, w["roll_window"]) // #nosec G706 -- quoted, ns is a checked DNS label
 	return nil
+}
+
+// ownJob reports whether the Job name of namespace ns is of the machinery that
+// carries out move m: node-update for the nodes, and part-guard for stored data,
+// whose Jobs also run where that data lies.
+func ownJob(m factoryd.PartMoving, ns, name string) bool {
+	return m.Nodes && ns == factoryd.NodeUpdateNamespace || m.Data && (ns == factoryd.GuardNamespace || strings.HasPrefix(name, factoryd.GuardNamespace+"-"))
+}
+
+// jobStopped reports whether the Jobs of namespace ns keep a stop of the
+// machinery that moves the parts, whose runs after it succeed and do nothing.
+func (in *AlertIntake) jobStopped(ctx context.Context, ns string) (bool, error) {
+	if ns != factoryd.GuardNamespace && ns != factoryd.NodeUpdateNamespace {
+		return false, nil
+	}
+	state, err := in.Jobs.ConfigMapData(ctx, ns, factoryd.JobStateMap)
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
+		return false, fmt.Errorf("the state of the jobs of %s: %w", ns, err)
+	}
+	return state["stopped"] != "", nil
+}
+
+// windowAt is what the row of an alert keeps of the window that holds at for
+// the rule name in namespace ns; false when none does. The move of a part holds
+// every alert: the cluster that it changes is every namespace's, and it outlasts
+// the rollouts that Flux reads.
+func (in *AlertIntake) windowAt(ctx context.Context, at time.Time, name, ns string) (map[string]any, bool, error) {
+	move, err := in.Store.MovingPart(ctx, at)
+	if err != nil {
+		return nil, false, fmt.Errorf("the move of a part: %w", err)
+	}
+	if move.Issue != 0 {
+		return map[string]any{"roll_window": fmt.Sprintf("the move of card #%d", move.Issue), "part_move": move.Issue}, true, nil
+	}
+	r, hold, err := in.rolloutAt(ctx, at, name, ns)
+	if err != nil || !hold {
+		return nil, false, err
+	}
+	w := map[string]any{"roll_window": r.Object(), "applied": alerts.Stamp(r.Applied)}
+	if !r.Settled.IsZero() {
+		w["settled"] = alerts.Stamp(r.Settled)
+	}
+	return w, true, nil
 }
 
 // rolloutAt is a rollout whose window holds at for the alert name in
@@ -1264,27 +1334,8 @@ func (in *AlertIntake) rolloutAt(ctx context.Context, at time.Time, name, ns str
 func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at string, refiled bool) error {
 	row := alertRow(a, p, ns, at, refiled)
 	if !refiled {
-		t, ok, err := in.standing(ctx, a, ns)
-		if err != nil {
+		if joined, err := in.join(ctx, a, p, ns, at, row); err != nil || joined {
 			return err
-		}
-		if ok {
-			series, err := in.Store.CardAlerts(ctx, t.ID)
-			if err != nil {
-				return err
-			}
-			name := textutil.OneLine(a.Labels["alertname"])
-			joins := !slices.ContainsFunc(series, func(s alerts.Alert) bool { return maps.Equal(cause(name, rowLabels(s)), cause(name, a.Labels)) })
-			row.TaskID = t.ID
-			row.Detail["issue"] = t.IssueNumber
-			if kernel.Final(t.Status) {
-				// the card's end judged its alerts, and nothing judges this one later
-				row.Verdict, row.ResolvedBy = alerts.VerdictUnjudged, kernel.FactoryDecider
-			}
-			if _, err := in.Store.InsertAlert(ctx, row); err != nil {
-				return err
-			}
-			return in.repeat(ctx, a, p, ns, at, t, joins)
 		}
 	}
 	var err error
@@ -1292,6 +1343,47 @@ func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p kernel.Project
 		return err
 	}
 	return in.fileTask(ctx, a, p, ns, row)
+}
+
+// fileHeld is file for the firing a that a window held in row. The window of a
+// move may hold many firings of one rule: they join one card.
+func (in *AlertIntake) fileHeld(ctx context.Context, a SigNozAlert, p kernel.Project, ns string, row alerts.Alert) error {
+	if row.Detail["part_move"] != nil {
+		if joined, err := in.join(ctx, a, p, ns, alerts.Stamp(a.StartsAt), row); err != nil || joined {
+			return err
+		}
+	}
+	return in.fileTask(ctx, a, p, ns, row)
+}
+
+// join puts the firing a of row on the card that a's rule has already
+// (standing), and reports whether there is one. A row not written yet is.
+func (in *AlertIntake) join(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at string, row alerts.Alert) (bool, error) {
+	t, ok, err := in.standing(ctx, a, ns)
+	if err != nil || !ok {
+		return false, err
+	}
+	series, err := in.Store.CardAlerts(ctx, t.ID)
+	if err != nil {
+		return false, err
+	}
+	name := textutil.OneLine(a.Labels["alertname"])
+	joins := !slices.ContainsFunc(series, func(s alerts.Alert) bool { return maps.Equal(cause(name, rowLabels(s)), cause(name, a.Labels)) })
+	row.TaskID = t.ID
+	row.Detail["issue"] = t.IssueNumber
+	if kernel.Final(t.Status) {
+		// the card's end judged its alerts, and nothing judges this one later
+		row.Verdict, row.ResolvedBy = alerts.VerdictUnjudged, kernel.FactoryDecider
+	}
+	if row.ID == 0 {
+		_, err = in.Store.InsertAlert(ctx, row)
+	} else {
+		err = in.Store.JoinAlert(ctx, row)
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, in.repeat(ctx, a, p, ns, at, t, joins)
 }
 
 // cause is alert name's labels as one cause: a failed Job's name read as
@@ -1324,7 +1416,7 @@ func (in *AlertIntake) standing(ctx context.Context, a SigNozAlert, ns string) (
 	want, event := cause(name, a.Labels), a.Labels[eventLabel] == "true"
 	var newest alerts.Alert
 	for _, row := range rows {
-		if row.Source == name && row.ID > newest.ID && (!event || maps.Equal(cause(name, rowLabels(row)), want)) {
+		if row.Source == name && !row.Held() && row.ID > newest.ID && (!event || maps.Equal(cause(name, rowLabels(row)), want)) {
 			newest = row
 		}
 	}
@@ -1445,7 +1537,9 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p kernel.Pro
 	if row.Detail["refiled"] == true {
 		body = "The alert still fires from the same start " + refileAfter.String() + " after the fix of its last issue merged.\n\n" + body
 	}
-	if w, ok := row.Detail["roll_window"].(string); ok {
+	if row.Detail["part_move"] != nil {
+		body = fmt.Sprintf("The alert fired during %v, which changed a part of the cluster. The move ended more than %d minutes ago, and the cause still stands.\n\n", row.Detail["roll_window"], int(alerts.RolloutSettle.Minutes())) + body
+	} else if w, ok := row.Detail["roll_window"].(string); ok {
 		body = "The alert fired while " + w + " rolled out and still fires " + alerts.RolloutSettle.String() + " after the rollouts settled.\n\n" + body
 	}
 	b.Body = body

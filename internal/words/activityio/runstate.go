@@ -80,10 +80,14 @@ type RunState struct {
 	// any card's workflow (roadmap 187): its run verifies that pull request,
 	// it opens none of its own.
 	FactoryPR bool
-	// Bump: a card of a run of a routine of pass update (SourceBump), a
-	// FactoryPR card: a red check of its pull request runs once more on
-	// each head, and still red there it closes the card (bumpRed).
+	// Bump: an update card (SourceBump) no session worked on. The run makes
+	// its move when it has no pull request yet (bumpMove), a red check of
+	// it runs once more on each head, and still red there the findings go to
+	// the first session (bumpRed).
 	Bump bool
+	// Part: the card of a part's move, whose whole run is the move and its
+	// judgment.
+	Part bool `json:",omitempty"`
 	// Climbed: a session's findings went to the agent with the stronger
 	// rung (retry_stronger).
 	Climbed bool

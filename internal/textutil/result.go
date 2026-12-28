@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// maxResult bounds a result's JSON: the bump's ten files are about 80 KB,
+// maxResult bounds a result's JSON: the update's ten files are about 80 KB,
 // the agent context map and the card flow about 1.2 MB.
 const maxResult = 8 << 20
 

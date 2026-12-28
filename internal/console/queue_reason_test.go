@@ -26,10 +26,11 @@ func TestACardsRefusalKeepsItsFirstTime(t *testing.T) {
 		}
 		return at.UTC().Format(time.RFC3339)
 	}
+	const full = "waits for a node: a session needs 4Gi of memory, and no node has it free. 3 checks and 2 sessions hold the nodes."
 	read := func(step, reason string, since *time.Time) {
 		t.Helper()
 		q, _, err := pg.Task(ctx, "t-q")
-		if err != nil || q.QueueReason != reason || text(q.QueueSince) != text(since) {
+		if err != nil || q.QueueReason != reason || q.QueueFactory != (reason == full) || text(q.QueueSince) != text(since) {
 			t.Fatalf("%s: Task = %q since %s (err %v), want %q since %s", step, q.QueueReason, text(q.QueueSince), err, reason, text(since))
 		}
 		board, err := pg.BoardTasks(ctx, "linkshort/linkshort")
@@ -39,7 +40,7 @@ func TestACardsRefusalKeepsItsFirstTime(t *testing.T) {
 	}
 	set := func(reason string, after time.Duration) {
 		t.Helper()
-		if err := pg.SetQueueReason(ctx, "t-q", reason, t0.Add(after)); err != nil {
+		if err := pg.SetQueueReason(ctx, "t-q", reason, reason == full, t0.Add(after)); err != nil {
 			t.Fatalf("SetQueueReason(%q): %v", reason, err)
 		}
 	}
@@ -62,7 +63,6 @@ func TestACardsRefusalKeepsItsFirstTime(t *testing.T) {
 		}
 	}
 	wait("the count holds the card", "waits for its turn to start (0 running)")
-	const full = "waits for a node: a session needs 4Gi of memory, and no node has it free. 3 checks and 2 sessions hold the nodes."
 	set(full, 3*time.Hour)
 	read("the nodes' reason is the count's kind", full, at(2*time.Hour))
 	wait("the nodes hold the card, whose face reads the reason", "")

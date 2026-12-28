@@ -16,12 +16,14 @@ a change could merge unjudged.
 |---|---|---|---|
 | Merge | merges the approved pull request at the gated head into main as factory-merge with the approver's trailers; the card keeps the merge commit, the merged event names the head | 1 | mergegate_test.go |
 | Merge | refuses a head whose checks are not green, keeping the approval pending; refuses a head that moved after its gates and voids the approval, also when a checked head's green held for the synced one; refuses a plan revision that drops the card's key; holds while a plan criterion has no row | 1 | mergefail_test.go, planrev_test.go, mergegate_test.go |
+| Merge | the pause of a part's move holds every merge, of a card that has its turn and of a roll too, and lets it go once the move's card ended | 1 | partpause_test.go |
+| WaitChecks | checks that the pause of a part's move holds back show the pause on their card, and the wait ends as held, to start again; checks that end under the pause count | 1 | partpause_test.go |
 | Merge | a revert card merges only under the pause that names it, a plan's | 1 | mergefail_test.go |
 | Merge | a failed read of the head's commit errors so the workflow retries it: nothing merges, the second read merges | 1,3 | wip_test.go |
 | every gate | an interim commit is refused by the approval, the review, the audit, the checks wait and the merge, naming it, also when the base repository answers 404 for it at first, and nothing is opened or merged | 1 | wip_test.go |
 | WaitChecks | a re-run's empty commit on the fork is read again until the base repository holds it, and the wait settles on its checks; a commit the base never holds ends the wait, bounded, with its 404 | 1,3 | wip_test.go |
 | ApproveMerge | the console's approve decides only the pending request of that pull request, once; the project agent cannot approve before the review and the audit ran on the pushed head, a human's approve notes what did not run | 6 | approval_test.go |
-| AutoMerge | on the merge rule auto a change merges without a human only on green checks, a class that is auto (high with a clear audit), a read diff within the large bound, a proof (reproduced, or the plan's criteria standing), an approving strict-improvement review and every companion at its pin; mechanical sources skip the agent's rules, a roll only under k8s/ | 1 | automerge_test.go |
+| AutoMerge | on the merge rule auto a change merges without a human only on green checks, a class that is auto (high with a clear audit), a read diff within the large bound, a proof (reproduced, or the plan's criteria standing), an approving strict-improvement review and every companion at its pin; mechanical sources skip the agent's rules, a roll only under k8s/; an update's own move needs no review and no proof, but its class and the merge rule still hold | 1 | automerge_test.go |
 | ChangeSet | names a head's change by its trees: the same trees the same change set, a moved tree another | 1 | changeset_test.go |
 
 ## The gates on a pull request
@@ -30,6 +32,7 @@ a change could merge unjudged.
 |---|---|---|---|
 | GatePolicy | flags every way a diff skips, removes or excludes a test; a removed test that a comment the diff adds names is no finding | 1 | gatecheats_test.go |
 | GatePolicy | classes the change by the most severe of its paths; an agent's change to a guarded path is forbidden, by its old path on a rename and its unquoted name on a quoted path; over the large bound the class is large and a human merges; a diff past the read bound is unread and needs a human | 1 | policygate_test.go |
+| GatePolicy | tells an update card whose pull request holds the factory's own move alone, by the changes of the head and of the move's commit: a merge of main and an empty commit leave it so, a session's file, edit or undo does not | 1 | policygate_test.go |
 | GateMigration | flags a migration for a human | 1 | policyfiles_test.go |
 | GateReproduction | runs the filed command at the stamped base, then at the head, in a gVisor sandbox with a read token in the fetch container alone, no push credential and no project cache | 1,4 | reproduction_test.go |
 
@@ -77,4 +80,6 @@ a change could merge unjudged.
 | Entry point | Behaviour | Damage | Test |
 |---|---|---|---|
 | SuperviseGate | the bundle the supervisor model reads is scrubbed of secrets, and withheld whole when the task's tokens are unreadable | 4 | gatesupervisor_test.go, gatebundlewithheld_test.go |
+| CallAll | a review's or an audit's call that nothing is booked for (never sent, or an unpriced 5xx of the provider but its 504) is asked again for 6 minutes, one that may have run once, a refusal never | 1,6 | reviewaway_test.go |
+| TerminalForgejoErrors | an activity whose attempt is a pod or a model call gets the attempts past its own two or three for a gap alone: a service away, a pod the platform took, a start that met a passing fault | 1 | owntries_test.go |
 | DecideTrack | the track step sends a plan card to the plan loop once, naming who answered | 1 | trackstep_test.go |

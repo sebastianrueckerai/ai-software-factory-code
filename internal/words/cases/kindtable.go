@@ -53,9 +53,10 @@ type CaseKindRow struct {
 	// Served says the answer to the kind's stop buys no session
 	// (Stop.served).
 	Served bool
-	// AdaptStop says no human decides the kind on an adapt card: the project
-	// agent judges it, and a stop it does not solve ends the card.
-	AdaptStop bool
+	// Outside says the cause of the kind lies outside the card: the provider,
+	// the platform or a cap of the factory or the project. An update card
+	// that ends on it is tried again, where any other stop drops its move.
+	Outside bool
 	// Head says the kind is keyed on the card's head.
 	Head bool
 }
@@ -65,35 +66,35 @@ type CaseKindRow struct {
 // it, what rung 2 does with it, whether its question's choices answer it,
 // and why it passes the door with no rung's step.
 var KindTable = []CaseKindRow{
-	{Kind: casekinds.CaseSessionCap, Extend: true, ReplyAlone: true, CardMoney: true, Served: true, AdaptStop: true, Head: true, Words: "session cap", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
-	{Kind: casekinds.CaseAgentTimeCap, Extend: true, ReplyAlone: true, CardMoney: true, Served: true, AdaptStop: true, Head: true, Words: "agent time cap", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
-	{Kind: casekinds.CaseBudgetFloor, Extend: true, ReplyAlone: true, CardMoney: true, Served: true, AdaptStop: true, Head: true, Words: "budget floor", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
-	{Kind: casekinds.CaseDayCap, ReplyAlone: true, SpendCap: true, Words: "day cap", Rung0: []string{"cap_wait"}, NoRung1: dayCapLift, Rung2: Rung2Analyses, Rung2Why: dayCapLift, Retires: capRetires},
-	{Kind: casekinds.CaseMonthCap, ReplyAlone: true, SpendCap: true, Words: "month cap", Rung0: []string{"cap_wait"}, NoRung1: monthCapLift, Rung2: Rung2Analyses, Rung2Why: monthCapLift, Retires: capRetires},
+	{Kind: casekinds.CaseSessionCap, Extend: true, ReplyAlone: true, CardMoney: true, Served: true, Head: true, Words: "session cap", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
+	{Kind: casekinds.CaseAgentTimeCap, Extend: true, ReplyAlone: true, CardMoney: true, Served: true, Head: true, Words: "agent time cap", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
+	{Kind: casekinds.CaseBudgetFloor, Extend: true, ReplyAlone: true, CardMoney: true, Served: true, Head: true, Words: "budget floor", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
+	{Kind: casekinds.CaseDayCap, Outside: true, ReplyAlone: true, SpendCap: true, Words: "day cap", Rung0: []string{"cap_wait"}, NoRung1: dayCapLift, Rung2: Rung2Analyses, Rung2Why: dayCapLift, Retires: capRetires},
+	{Kind: casekinds.CaseMonthCap, Outside: true, ReplyAlone: true, SpendCap: true, Words: "month cap", Rung0: []string{"cap_wait"}, NoRung1: monthCapLift, Rung2: Rung2Analyses, Rung2Why: monthCapLift, Retires: capRetires},
 	{Kind: casekinds.CaseFactoryMonthCap, ReplyAlone: true, Words: "factory's month cap", NoRung1: noRungRunsCap, Rung2: Rung2Nothing, Rung2Why: noRungRunsCap,
 		Choices: true, Exception: noRungRunsCap, Retires: "the month turned, a commit raised the cap or a human reset its count: the month alarm's pass closes the card"},
-	{Kind: casekinds.CaseProjectCap, ReplyAlone: true, SpendCap: true, Words: "project cap", Rung0: []string{"cap_wait"}, NoRung1: projectCapLift, Rung2: Rung2Analyses, Rung2Why: projectCapLift, Retires: capRetires},
+	{Kind: casekinds.CaseProjectCap, Outside: true, ReplyAlone: true, SpendCap: true, Words: "project cap", Rung0: []string{"cap_wait"}, NoRung1: projectCapLift, Rung2: Rung2Analyses, Rung2Why: projectCapLift, Retires: capRetires},
 	{Kind: casekinds.CaseCheckinHuman, Words: "check-in with a human", Rung0: []string{"rerun_outside", "wait_on_ask"}, NoRung1: CheckinJudged, Rung2: rung2Decides,
 		Decision: "the check-in found a matter that is a human's to judge"},
-	{Kind: casekinds.CaseCheckinShare, Extend: true, CardMoney: true, AdaptStop: true, Head: true, Words: "check-in spend", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
-	{Kind: casekinds.CaseCheckinFailed, CardMoney: true, AdaptStop: true, Head: true, Words: "failed check-in", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires,
+	{Kind: casekinds.CaseCheckinShare, Extend: true, CardMoney: true, Head: true, Words: "check-in spend", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires, Decision: roomIsSpend},
+	{Kind: casekinds.CaseCheckinFailed, CardMoney: true, Head: true, Words: "failed check-in", Rung0: headRows, Rung2: rung2Decides, Retires: headRetires,
 		Decision: "the check-in did not judge the work, so how the card goes on is a judgment"},
-	{Kind: casekinds.CaseGateStop, Extend: true, AdaptStop: true, Head: true, Words: "gate stop", Rung0: append(slices.Clone(headRows), "wait_checks"), Rung2: rung2Decides,
+	{Kind: casekinds.CaseGateStop, Extend: true, Head: true, Words: "gate stop", Rung0: append(slices.Clone(headRows), "wait_checks"), Rung2: rung2Decides,
 		Retires:  "a checks wait's checks are green, or a runner took the jobs none had taken: rung 0 runs the wait again (wait_checks); " + headRetires,
 		Decision: "a step that ran past its bound for another reason needs a judgment of what it did"},
-	{Kind: casekinds.CaseFindingsRepeated, Extend: true, FileCard: true, AdaptStop: true, Words: "repeated findings", Rung2: rung2Decides,
+	{Kind: casekinds.CaseFindingsRepeated, Extend: true, FileCard: true, Words: "repeated findings", Rung2: rung2Decides,
 		Decision: "the review and the sessions disagree on the same findings, and the head moves only by an answer"},
 	{Kind: casekinds.CaseDependencyClosed, FileCard: true, Dependency: true, Words: "closed dependency", NoRung1: aboutTheBoard, Rung2: rung2Decides,
 		Decision: "a closed card stays closed, so whether the card starts without it is a choice"},
 	{Kind: casekinds.CaseDependencyFailed, FileCard: true, Dependency: true, Words: "failed dependency", Rung0: []string{"retry_dependency", "impasse"}, NoRung1: aboutTheBoard, Rung2: rung2Decides,
 		Retires: "the failed dependency is filed again, by rung 0 or outside the case, or its work goes to the plan's planner: rung 0 puts the card back in its wait (retry_dependency, impasse)"},
 	{Kind: casekinds.CaseWaitExpired, Words: "expired wait", Rung2: rung2Decides, Decision: "no stop opens this kind any more: only a case from before carries it"},
-	{Kind: casekinds.CasePodNeverStarted, Served: true, Words: "pod that never started", Rung0: []string{"sessions_run"}, Rung2: rung2Decides, Retires: sessionsRetire},
-	{Kind: casekinds.CaseProviderRefused, Served: true, Words: "provider refusal", Rung0: []string{"provider_answers"}, Rung2: rung2Decides, Retires: providerRetires},
-	{Kind: casekinds.CaseNoAnswer, Words: "missing answer", Rung0: []string{"provider_answers"}, Rung2: rung2Decides, Retires: providerRetires},
+	{Kind: casekinds.CasePodNeverStarted, Outside: true, Served: true, Words: "pod that never started", Rung0: []string{"sessions_run"}, Rung2: rung2Decides, Retires: sessionsRetire},
+	{Kind: casekinds.CaseProviderRefused, Outside: true, Served: true, Words: "provider refusal", Rung0: []string{"provider_answers"}, Rung2: rung2Decides, Retires: providerRetires},
+	{Kind: casekinds.CaseNoAnswer, Outside: true, Words: "missing answer", Rung0: []string{"provider_answers"}, Rung2: rung2Decides, Retires: providerRetires},
 	{Kind: casekinds.CaseContentFilter, Words: "content filter stop", Rung2: rung2Decides,
 		Decision: "the provider refused the card's own text, which stays as it is until an answer changes the work"},
-	{Kind: casekinds.CaseImageWait, Words: "image wait", Rung2: rung2Decides, Retires: "the image arrived: the run's own wait ends on its signal and ends the case"},
+	{Kind: casekinds.CaseImageWait, Outside: true, Words: "image wait", Rung2: rung2Decides, Retires: "the image arrived: the run's own wait ends on its signal and ends the case"},
 	{Kind: casekinds.CaseScreeningSuspect, Words: "screening suspect", Rung2: rung2Decides, Decision: "whether the screened text is an attack is a judgment"},
 	{Kind: casekinds.CaseAgentEscalate, Question: true, FileCard: true, Words: "agent's escalation", Rung0: []string{"wait_on_ask"}, Rung2: rung2Decides, Decision: "the agent asked a question that only an answer settles"},
 	{Kind: casekinds.CaseAgentRequestInfo, Question: true, FileCard: true, Words: "agent's request for information", NoRung1: authorAnswers, Rung2: Rung2Nothing, Rung2Why: authorAnswers,
@@ -133,7 +134,7 @@ var KindTable = []CaseKindRow{
 		Decision: humanClosedPlan},
 	{Kind: casekinds.CaseProviderFreeze, Words: "provider freeze", NoRung1: limitHoldsRungs, Rung2: Rung2Nothing, Rung2Why: limitHoldsRungs,
 		Choices: true, Exception: limitHoldsRungs, Retires: "the class answers again: the freeze card's pass closes the card and wakes the frozen cards"},
-	{Kind: casekinds.CasePlatformFault, Served: true, Words: "sessions the platform ended", Rung0: []string{"sessions_run"}, NoRung1: platformNoRung1, Rung2: rung2Decides, Retires: sessionsRetire},
+	{Kind: casekinds.CasePlatformFault, Outside: true, Served: true, Words: "sessions the platform ended", Rung0: []string{"sessions_run"}, NoRung1: platformNoRung1, Rung2: rung2Decides, Retires: sessionsRetire},
 	{Kind: casekinds.CasePlatformDeaths, Words: "platform deaths", NoRung1: nodesNeedAdmin, Rung2: Rung2Nothing, Rung2Why: nodesNeedAdmin,
 		Choices: true, Exception: nodesNeedAdmin, Retires: "no death in a day and sessions started since: the platform card's pass closes the card"},
 	{Kind: casekinds.CaseProviderOutage, Words: "provider outage", NoRung1: outageHoldsRungs, Rung2: Rung2Nothing, Rung2Why: outageHoldsRungs,
@@ -184,7 +185,7 @@ const (
 	dayCapLift       = "only a human lifts the day cap: a reset of its count in the status panel or a raise by a commit"
 	monthCapLift     = "only a human lifts the month cap: a reset of its count in the status panel or a raise by a commit"
 	projectCapLift   = "only a human lifts the project's month cap: a reset of its count in the status panel or a raise by a commit"
-	rollRevertHuman  = "the factory's own revert of the roll did not merge, so whether main keeps the images the watch judged bad is a human's decision"
+	rollRevertHuman  = "the factory's own revert did not hold, so whether main keeps the versions that failed their test is a human's decision"
 )
 
 // What retires the kinds that share a row of rung 0, and why a stop on a

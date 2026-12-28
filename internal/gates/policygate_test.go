@@ -6,9 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 func g1PolicyComment(t *testing.T, r *rig) string {
@@ -172,5 +175,61 @@ func TestADiffPastTheReadBoundIsUnreadAndNeedsAHuman(t *testing.T) {
 		gateresults.Review{Verdict: "approve", StrictImprovement: &strict}, "api")
 	if ok || !slices.Equal(unmet, []string{g1Unread(210000)}) {
 		t.Fatalf("AutoMerge = %t, unmet %q", ok, unmet)
+	}
+}
+
+// The policy gate measures whether the pull request of an update card holds the
+// factory's own move alone: by the changes of the head and of the move's commit,
+// not by whether a session ran. A merge of main and an empty commit change
+// nothing of it.
+func TestThePolicyGateTellsTheFactorysOwnMove(t *testing.T) {
+	const branch = "factory/t1"
+	for name, tc := range map[string]struct {
+		source string
+		then   func(r *rig, fork string)
+		own    bool
+	}{
+		"the move": {kernel.SourceBump, func(*rig, string) {}, true},
+		"an empty commit that runs the checks again": {kernel.SourceBump, func(r *rig, fork string) { r.fj.Commit(fork, branch, "again", nil) }, true},
+		"main merged in": {kernel.SourceBump, func(r *rig, fork string) {
+			r.fj.Commit(repoFull, "main", "another card", map[string]string{"other.go": "package x\n"})
+			sync, err := run[activityio.SyncResult](r.t, r, stepnames.ActivitySyncWithMain, r.task, r.pr, r.fj.Branch(fork, branch))
+			if err != nil || sync.To == "" {
+				r.t.Fatalf("the merge of main: %+v, %v", sync, err)
+			}
+		}, true},
+		"a session's file beside it": {kernel.SourceBump, func(r *rig, fork string) { r.fj.Commit(fork, branch, "fix", map[string]string{"x.go": "package x\n"}) }, false},
+		"a session's edit of it": {kernel.SourceBump, func(r *rig, fork string) {
+			r.fj.Commit(fork, branch, "fix", map[string]string{"go.mod": "go 1.26.12\n"})
+		}, false},
+		"a session's undo of a part": {kernel.SourceBump, func(r *rig, fork string) { r.fj.Commit(fork, branch, "fix", map[string]string{"list.txt": "go 1\n"}) }, false},
+		"another card":               {kernel.SourceAPI, func(*rig, string) {}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, g1Tree(0, policy.MergeAuto))
+			r.fj.Commit(repoFull, "main", "the pins", map[string]string{"go.mod": "go 1.26.10\n", "list.txt": "go 1\n"})
+			fork := r.f.Fork(kernel.Repo{Owner: "sf", Name: "repo"})
+			if err := r.f.EnsureFork(t.Context(), kernel.Repo{Owner: "sf", Name: "repo"}); err != nil {
+				t.Fatal(err)
+			}
+			full := fork.String()
+			r.fj.SetBranch(full, branch, r.fj.Branch(repoFull, "main"))
+			move := r.fj.Commit(full, branch, "the move", map[string]string{"go.mod": "go 1.26.11\n", "list.txt": "go 2\n"})
+			r.pr = r.fj.AddPull(repoFull, full, branch, "main", r.fj.BotUser, "the move").Number
+			r.card(func(c *kernel.Task) { c.Source = tc.source })
+			if _, err := r.pg.Record(t.Context(), kernel.Event{Repository: repoFull, TaskID: r.task, Kind: kernel.EventBumpFiled, Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd,
+				Detail: map[string]any{"filed": map[string]any{"Head": move}}}); err != nil {
+				t.Fatal(err)
+			}
+			tc.then(r, full)
+			r.head = r.fj.Branch(full, branch)
+			g, err := g1Policy(r)
+			if err != nil || g.OwnMove != tc.own {
+				t.Fatalf("own move %v, %v; want %v", g.OwnMove, err, tc.own)
+			}
+			if says := strings.Contains(g1PolicyComment(t, r), "holds the factory's own move alone"); says != tc.own {
+				t.Errorf("the comment says so: %v, want %v", says, tc.own)
+			}
+		})
 	}
 }

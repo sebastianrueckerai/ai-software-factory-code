@@ -310,12 +310,12 @@ func (f *Forgejo) doLimit(ctx context.Context, method, path string, payload []by
 	}
 	res, err := client.Do(req) // #nosec G704 -- the request built above; see the note there
 	if err != nil {
-		return nil, fmt.Errorf("forgejo %s %s: %w", method, path, err)
+		return nil, awayError{fmt.Errorf("forgejo %s %s: %w", method, path, err)}
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
 	if err != nil {
-		return nil, fmt.Errorf("forgejo %s %s: %w", method, path, err)
+		return nil, awayError{fmt.Errorf("forgejo %s %s: %w", method, path, err)}
 	}
 	var tooLong error
 	if len(body) > limit {
@@ -347,7 +347,11 @@ func (f *Forgejo) doLimit(ctx context.Context, method, path string, payload []by
 				return nil, fmt.Errorf("forgejo %s %s: %w: status %d: %s", method, path, refused, res.StatusCode, quoted)
 			}
 		}
-		return nil, fmt.Errorf("forgejo %s %s: status %d: %s", method, path, res.StatusCode, quoted)
+		err := fmt.Errorf("forgejo %s %s: status %d: %s", method, path, res.StatusCode, quoted)
+		if res.StatusCode != http.StatusConflict {
+			err = awayError{err}
+		}
+		return nil, err
 	}
 	return body, tooLong
 }
@@ -787,35 +791,40 @@ func RedJobs(jobs []ActionJob) []ActionJob {
 	return slices.DeleteFunc(slices.Clone(jobs), func(j ActionJob) bool { return j.Status != "failure" && j.Status != "cancelled" })
 }
 
-// RerunRedOnce re-runs red, the failed and cancelled jobs of run runID,
-// through RerunActionJob: false with no call when red is empty or holds a
-// re-run already (attempt 2 and up), the one re-run spent. A job's re-run
-// re-runs the jobs that need it, so a red job it queued is left to it.
-// The first refusal stops it, named by its job.
+// RerunRedOnce is RerunRed once: false with no call when red is empty or holds a
+// re-run already (attempt 2 and up), the one re-run spent.
 func (f *Forgejo) RerunRedOnce(ctx context.Context, token, owner, repo string, runID int64, red []ActionJob) (bool, error) {
 	if len(red) == 0 || slices.ContainsFunc(red, func(j ActionJob) bool { return j.Attempt > 1 }) {
 		return false, nil
 	}
+	err := f.RerunRed(ctx, token, owner, repo, runID, red)
+	return err == nil, err
+}
+
+// RerunRed re-runs red, the failed and cancelled jobs of run runID, through
+// RerunActionJob. A job's re-run re-runs the jobs that need it, so a red job it
+// queued is left to it. The first refusal stops it, named by its job.
+func (f *Forgejo) RerunRed(ctx context.Context, token, owner, repo string, runID int64, red []ActionJob) error {
 	queued := map[int64]bool{}
 	for i, j := range red {
 		if queued[j.ID] {
 			continue
 		}
 		if err := f.RerunActionJob(ctx, token, owner, repo, j.ID); err != nil {
-			return false, fmt.Errorf("re-run job %s: %w", j.Name, err)
+			return fmt.Errorf("re-run job %s: %w", j.Name, err)
 		}
 		if i == len(red)-1 {
 			break
 		}
 		jobs, err := f.ActionRunJobs(ctx, token, owner, repo, runID)
 		if err != nil {
-			return false, fmt.Errorf("the jobs of run %d after the re-run of job %s: %w", runID, j.Name, err)
+			return fmt.Errorf("the jobs of run %d after the re-run of job %s: %w", runID, j.Name, err)
 		}
 		for _, x := range jobs {
 			queued[x.ID] = queued[x.ID] || !DoneStatus(x.Status)
 		}
 	}
-	return true, nil
+	return nil
 }
 
 // ActionStep is one step of a job's latest attempt as Forgejo 17's
@@ -2143,6 +2152,11 @@ func (f *Forgejo) LabelAdder(ctx context.Context, owner, repo string, number int
 // OpenIssues lists owner/repo's open issues, not pull requests.
 func (f *Forgejo) OpenIssues(ctx context.Context, owner, repo string) ([]WebhookIssue, error) {
 	return GetPages[WebhookIssue](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/issues?state=open&type=issues&", owner, repo))
+}
+
+// OpenPulls lists owner/repo's open pull requests as issues.
+func (f *Forgejo) OpenPulls(ctx context.Context, owner, repo string) ([]WebhookIssue, error) {
+	return GetPages[WebhookIssue](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/issues?state=open&type=pulls&", owner, repo))
 }
 
 // SearchPages bounds SearchOpenIssues: the exact-title issues are the

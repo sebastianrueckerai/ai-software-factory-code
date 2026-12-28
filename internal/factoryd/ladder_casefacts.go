@@ -148,7 +148,7 @@ func CardFacts(t kernel.Task, v policy.Version, model string) cases.CaseFacts {
 		Attempts: t.Usage.Attempts, SessionCap: SessionCap(t, v.Document.Limits.Sessions) + t.Usage.SessionsAdded(),
 		AgentTimeS: t.Usage.AgentTime.Seconds(), Model: sessionfacts.SessionModel(v.Document, t, cmp.Or(model, t.ModelAlias)),
 		BudgetEUR: t.BudgetEUR, SpentEUR: t.EnforcedSpent(), LeftEUR: t.Left(), ReserveEUR: v.Document.Limits.GateReserve(), CeilingEUR: cmp.Or(t.CeilingEUR, CardCeiling(v.Document, project)),
-		Planner: t.Track == policy.TrackPlan, Running: t.Status == "running", Autonomy: project.AutonomyState(), NoIssue: t.IssueNumber == 0 && t.Status == "queued" && !kernel.IsReport(t), Report: kernel.IsReport(t),
+		Planner: t.Track == policy.TrackPlan, Running: t.Status == "running", Autonomy: project.AutonomyState(), NoIssue: t.IssueNumber == 0 && t.Status == "queued" && !kernel.IsReport(t), Report: kernel.IsReport(t), Part: t.Source == kernel.SourcePart,
 		PosterGrant: t.Usage.PosterAttempts < activityio.MaxPosterAttempts, DayCapEUR: v.Document.Budget.DayEUR, MonthCapEUR: v.Document.Budget.MonthEUR,
 		SpendShare: v.Document.Limits.NoPushShare()}
 	if _, eur := v.ProjectCap(t.Repository); !math.IsInf(eur, 1) {

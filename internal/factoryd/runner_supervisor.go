@@ -18,6 +18,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -35,9 +37,10 @@ import (
 // answer cut at its limit thinks at low depth with the input alone, and
 // every call thinksLow names thinks low. A first call its timeout cuts
 // counts as a cut answer. The first call that
-// fails with neither a gateway refusal nor its timeout is made once more
-// on its rung, as a transport error or an upstream 5xx passes. Past the rungs,
-// or when a rung finds no time or its call fails, a text over its cap is
+// fails with neither a refusal of the policy nor its timeout is made once more
+// on its rung, as a transport error or an upstream 5xx passes, and again and
+// again within the ctx's patience while no try was sent (modelAway). Past
+// the rungs, or when a rung finds no time or its call fails, a text over its cap is
 // cut at it; otherwise a rung with no time is a context.DeadlineExceeded,
 // a failed call is the error, and any other fault is rung 4: a
 // *BadAnswerError naming the step, the card and the last refusal, which
@@ -88,17 +91,37 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 		}
 		c, dep, err := m.call(ctx, taskID, model, purpose, wait, p.Text(), user, limit, low, tool, more...)
 		var refusal *policy.Refusal
-		if err != nil && !retried && ctx.Err() == nil && !errors.As(err, &refusal) && !errors.Is(err, context.DeadlineExceeded) {
+		if err != nil && !retried && ctx.Err() == nil && (modelAway(err) || errors.As(err, &refusal) && strings.HasPrefix(refusal.Decision, "error_") || refusal == nil && !errors.Is(err, context.DeadlineExceeded)) {
 			retried = true
+			patience, _ := ctx.Value(patienceKey{}).(time.Duration)
+			if !modelAway(err) {
+				patience = 0 // it may have run, and each try is paid
+			}
 			failed := maps.Clone(step)
 			failed["outcome"] = "the call failed, asked once more: " + err.Error()
+			if patience > 0 {
+				failed["outcome"] = fmt.Sprintf("the call failed, asked again for up to %s: %s", textutil.DurationText(patience), err)
+			}
 			m.rung(ctx, taskID, p, rung, failed)
-			if d, ok := ctx.Deadline(); ok {
+			by := time.Now().Add(patience)
+			d, bounded := ctx.Deadline()
+			if bounded {
 				wait = callTimeout(time.Now(), d, timeout)
+				if last := d.Add(-time.Minute); last.Before(by) {
+					by = last
+				}
 			}
 			if wait > 0 {
-				oneMoreCall(ctx, wait)
-				c, dep, err = m.call(ctx, taskID, model, purpose, wait, p.Text(), user, limit, low, tool, more...)
+				oneMoreCall(ctx, patience+wait)
+				err = retry.Do(ctx, retry.Waits{By: by, First: 10 * time.Second, Most: time.Minute}, modelAway, func() error {
+					if bounded {
+						if wait = callTimeout(time.Now(), d, timeout); wait <= 0 {
+							return context.DeadlineExceeded
+						}
+					}
+					c, dep, err = m.call(ctx, taskID, model, purpose, wait, p.Text(), user, limit, low, tool, more...)
+					return err
+				})
 			}
 		}
 		var late answerTimeout
@@ -139,6 +162,20 @@ func (m *SupervisorModel) answer(ctx context.Context, taskID, alias string, time
 		}
 	}
 	return m.past(ctx, taskID, p, tool, want, input, last, from, fmt.Sprintf("after %d calls, the last on %s", calls, from.Model), nil)
+}
+
+// patienceKey carries how long a call of ctx is asked again while its model
+// is away; none asks once.
+type patienceKey struct{}
+
+// ModelPatience is the Patience of the running factory.
+const ModelPatience = 6 * time.Minute
+
+// modelAway says that err ended a call that nothing is booked for: no
+// connection to the gateway, or the gateway's word (gateway.HeaderUnsent).
+func modelAway(err error) bool {
+	var refusal *policy.Refusal
+	return retry.Unsent(err) || errors.As(err, &refusal) && refusal.Unsent
 }
 
 // fieldTries bounds the field repair's calls on one text.
@@ -397,6 +434,10 @@ type SupervisorModel struct {
 	Token      string // the gateway-factoryd token
 	Budget     worker.TokenBudget
 	HTTP       *http.Client // nil = http.DefaultClient
+	// Patience is how long a call of a review or an audit, without which a
+	// human must judge the head, is asked again while its model is away; 0
+	// asks once more.
+	Patience time.Duration
 	// Timeline receives a typed answer's rungs on the task it calls for;
 	// nil records none.
 	Timeline *Timeline

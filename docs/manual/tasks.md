@@ -618,9 +618,10 @@ processed one is a no-op, and intake events are keyed by delivery id.
 Forgejo never retries a failed delivery, so the heal pass takes in every
 open `agent` or `human` issue of the code repository that no task is
 linked to, through the webhook's own intake (the same label, bot and
-idempotency rules), and for every task in review or waiting on a human
-it re-reads its pull request, issue
-(closer from the timeline) and comments, and records and signals what
+idempotency rules), and for every task that is queued, running, in review
+or waiting it re-reads its pull request, issue
+(closer from the timeline) and comments (of a queued or running task only
+once the list of open issues or pull requests shows a change), and records and signals what
 the webhooks missed, each event once; a decision (merge, close) that has
 not moved the task out of review or the human wait within 15 minutes is
 signalled again every pass, since its claim may have outlived a factoryd

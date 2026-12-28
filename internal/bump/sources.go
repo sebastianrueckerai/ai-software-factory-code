@@ -226,21 +226,9 @@ func amd64Digest(ctx context.Context, w *Web, name, tag string) (string, error) 
 }
 
 // debianSnapshot is the snapshot.debian.org time a Debian image name:tag
-// (bookworm-slim) was made from: the date of its dated tag
-// (bookworm-20261123-slim) that names the same index, at midnight.
-func debianSnapshot(ctx context.Context, w *Web, name, tag string) (string, error) {
-	host, repo := registryAPI(name)
-	manifest := func(t string) (string, error) {
-		h, err := w.head(ctx, "https://"+host+"/v2/"+repo+"/manifests/"+t, manifestTypes...)
-		if err != nil {
-			return "", err
-		}
-		return h.Get("Docker-Content-Digest"), nil
-	}
-	want, err := manifest(tag)
-	if err != nil {
-		return "", err
-	}
+// (bookworm-slim) at digest was made from: the date of the newest dated tag
+// (bookworm-20261123-slim) that names the same image, at midnight.
+func debianSnapshot(ctx context.Context, w *Web, name, tag, digest string) (string, error) {
 	codename, rest, _ := strings.Cut(tag, "-")
 	if rest != "" {
 		rest = "-" + regexp.QuoteMeta(rest)
@@ -257,17 +245,17 @@ func debianSnapshot(ctx context.Context, w *Web, name, tag string) (string, erro
 		}
 	}
 	slices.Sort(dates)
-	// the newest first: the tag names the newest dated image
+	// the newest first: the image is one of the newest
 	for _, d := range slices.Backward(dates) {
-		got, err := manifest(strings.Replace(tag, codename, codename+"-"+d, 1))
+		got, err := amd64Digest(ctx, w, name, strings.Replace(tag, codename, codename+"-"+d, 1))
 		if err != nil {
 			return "", err
 		}
-		if got == want {
+		if got == digest {
 			return d + "T000000Z", nil
 		}
 	}
-	return "", fmt.Errorf("no dated tag of %s:%s names its image %s", name, tag, want)
+	return "", fmt.Errorf("no dated tag of %s:%s names its image %s", name, tag, digest)
 }
 
 // pgdgVersions are the versions of each package the PGDG archive's dist

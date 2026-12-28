@@ -522,10 +522,9 @@ func (b *builder) oldCard() kernel.Task {
 var weeklyBump = policy.Routine{Name: "weekly-bump", Title: "Update the fixed versions of outside software every week", Files: policy.FilesAgent,
 	Why: "Outside software held at one version misses its makers' fixes, so each week an agent updates it and the checks prove the update."}
 
-// bumpPass is the weekly bump as a routine of pass update: the project's
-// commands move the pins, and no agent works on its card.
-var bumpPass = policy.Routine{Name: "weekly-bump", Title: "Update the fixed versions of outside software every week", Files: policy.FilesPullRequest, Pass: policy.PassUpdate,
-	Why: "A program moves the pins each week, and the checks decide which group lands."}
+// update is the project's update routine, which files a card for each move.
+var update = policy.Routine{Name: "update", Title: "Update the fixed versions of outside software", Files: policy.FilesPullRequest, Pass: policy.PassUpdate,
+	Why: "Outside software held at one version misses its makers' fixes, so each night the factory moves each unit that has a newer version."}
 
 var agentSources = []agentSource{
 	{kernel.SourceWebhook, func(b *builder, n int64, status string) kernel.Task {
@@ -562,19 +561,24 @@ var agentSources = []agentSource{
 		return t
 	}, cases.BriefFacts{Name: weeklyBump.Title, Of: weeklyBump.Name, Why: weeklyBump.Why}},
 	{kernel.SourceBump, func(b *builder, n int64, status string) kernel.Task {
-		brief := cases.SourceBriefs[kernel.SourceBump](cases.BriefFacts{Name: bumpPass.Title, Of: bumpPass.Name, Why: bumpPass.Why})
-		brief.Body = "The bump moved these groups to their newest release:\n- buildkit v0.34.2 → v0.35.1\n- go 1.26.10 → 1.26.11"
+		brief := cases.SourceBriefs[kernel.SourceBump](cases.BriefFacts{Name: "Move go from 1.26.10 to 1.26.11", Of: update.Name, Why: update.Why})
+		brief.Body = upkeep.BumpText(upkeep.Move{Group: "go", From: "1.26.10", To: "1.26.11"})
 		t := b.briefed(n, status, kernel.SourceBump, 3*time.Hour, brief)
 		t.Author, t.AuthorWriter = "factory-agent", false
 		return t
-	}, cases.BriefFacts{Name: bumpPass.Title, Of: bumpPass.Name, Why: bumpPass.Why}},
-	{kernel.SourceAdapt, func(b *builder, n int64, status string) kernel.Task {
-		brief := cases.SourceBriefs[kernel.SourceAdapt](cases.BriefFacts{Name: "Adapt the code to go 1.26.10 → 1.26.11", Of: bumpPass.Name})
-		brief.Body = upkeep.AdaptBody(upkeep.AdaptFacts{Moves: []string{"go 1.26.10 → 1.26.11"}, Trial: 41, Checks: []activityio.FailedCheck{{Name: "test / go test", Tail: "--- FAIL: TestPlan (0.01s)"}}})
-		t := b.briefed(n, status, kernel.SourceAdapt, 3*time.Hour, brief)
+	}, cases.BriefFacts{Name: "Move go from 1.26.10 to 1.26.11", Of: update.Name, Why: update.Why}},
+	{kernel.SourcePart, func(b *builder, n int64, status string) kernel.Task {
+		brief := cases.SourceBriefs[kernel.SourcePart](cases.BriefFacts{Name: "Move forgejo from 17.0.1 to 17.1.0", Of: update.Name, Why: update.Why})
+		brief.Body = upkeep.PartText(upkeep.Move{Group: "forgejo", From: "17.0.1", To: "17.1.0"}, true, false)
+		t := b.briefed(n, status, kernel.SourcePart, 3*time.Hour, brief)
 		t.Author, t.AuthorWriter = "factory-agent", false
 		return t
-	}, cases.BriefFacts{Name: "Adapt the code to go 1.26.10 → 1.26.11", Of: bumpPass.Name}},
+	}, cases.BriefFacts{Name: "Move forgejo from 17.0.1 to 17.1.0", Of: update.Name, Why: update.Why}},
+	{kernel.SourceCanary, func(b *builder, n int64, status string) kernel.Task {
+		brief := cases.SourceBriefs[kernel.SourceCanary](cases.BriefFacts{})
+		brief.Body = upkeep.CanaryText("forgejo-4f2b175", time.Hour)
+		return b.briefed(n, status, kernel.SourceCanary, 3*time.Hour, brief)
+	}, cases.BriefFacts{Name: "forgejo-4f2b175"}},
 	{kernel.SourceScreening, helper(kernel.SourceScreening), cases.BriefFacts{}},
 	{kernel.SourceProver, helper(kernel.SourceProver), cases.BriefFacts{}},
 	{policy.SourceToolRequest, func(b *builder, n int64, status string) kernel.Task {
@@ -627,11 +631,6 @@ var agentSources = []agentSource{
 	{kernel.SourceTemplateUpdate, func(b *builder, n int64, status string) kernel.Task {
 		return b.briefed(n, status, kernel.SourceTemplateUpdate, 3*time.Hour, projects.TemplateUpdateCard("go-service", 14, ".forgejo/workflows/ci.yml, Dockerfile"))
 	}, cases.BriefFacts{Name: "go-service"}},
-	{kernel.SourceFollow, func(b *builder, n int64, status string) kernel.Task {
-		brief := cases.SourceBriefs[kernel.SourceFollow](cases.BriefFacts{Name: "openbao"})
-		brief.Body = "The follow routine moves part openbao, lane human, to the versions of the upstream lists.\n\n- ghcr.io/openbao/openbao: 2.6.3 to 2.7.3"
-		return b.briefed(n, status, kernel.SourceFollow, 3*time.Hour, brief)
-	}, cases.BriefFacts{Name: "openbao"}},
 	{kernel.SourceRulesSwitch, func(b *builder, n int64, status string) kernel.Task {
 		return b.briefed(n, status, kernel.SourceRulesSwitch, 3*time.Hour, factoryd.RulesSwitchCard("board export", "architecture/layers.json", []string{"structure/engine-importers"}, 2072))
 	}, cases.BriefFacts{Name: "board export"}},
@@ -721,12 +720,6 @@ var humanSources = []humanSource{
 		return roll.RollFailedQuestion([]roll.RollFailure{{Title: title, Issue: 2088}, {Title: title, Issue: 2089},
 			{Title: title, Issue: 2090}})
 	}), cases.BriefFacts{Name: "3"}},
-	{kernel.SourceFollowFailed, escalates(kernel.SourceFollowFailed, "the follow routine", func(*builder) cases.HumanQuestion {
-		return upkeep.FollowFailedQuestion(factoryd.FollowMoveInput{Project: "demo", Part: "litellm", Lane: "alone", PR: 2101,
-			Moves: []string{"ghcr.io/berriai/litellm: 1.102.4 to 1.108.17"}, After: "The migration does not go back.", Notes: "https://github.com/BerriAI/litellm/releases"},
-			upkeep.FollowFailure{Why: "the status “flux/flux-system” of the merge commit 4f2b175 is failure: HelmRelease platform/litellm: upgrade retries exhausted",
-				Merged: true, Commit: "4f2b175a6d53", Returned: upkeep.FollowReturned{PR: 2102, Held: true}})
-	}), cases.BriefFacts{Name: "litellm"}},
 	{kernel.SourceRulesStuck, escalates(kernel.SourceRulesStuck, "factoryd", func(*builder) cases.HumanQuestion {
 		happened := `The switch of the plan "board export" ended failed: factory pull request: the pull request no longer merges into main.`
 		return factoryd.RulesStuckQuestion("board export", happened, happened+" The plan's cards wait until these structure rules are off for it: structure/engine-importers. "+
@@ -961,9 +954,9 @@ var caseStops = map[casekinds.CaseKind]caseStop{
 	casekinds.CaseRollRevert: {"Deploy the new images factoryd, gateway", "Roll main's images of factoryd and the gateway out to the factory.",
 		func(_ *builder, t *kernel.Task, f *cases.CaseFacts) cases.TripInput {
 			t.Source = kernel.SourceRoll
-			return taskflow.RollRevertStop("pull request merged by factory-merge after controller's approval; rollout live: factory-gateway, factoryd; " +
-				"the alert “5xx rate above 5 %” of namespace factory fired after the rollout: share of the service's requests that answered 5xx, in %; " +
-				"pull request #3105 reverts it and did not merge: the check “ci / check (pull_request)” of its head 6a1d6fe has the state failure").Input()
+			return taskflow.RollRevertStop("pull request merged by factory-merge after controller's approval; rollout live: factory-gateway, factoryd; "+
+				"the alert “5xx rate above 5 %” of namespace factory fired after the rollout: share of the service's requests that answered 5xx, in %; "+
+				"pull request #3105 reverts it and did not merge: the check “ci / check (pull_request)” of its head 6a1d6fe has the state failure", false).Input()
 		}},
 }
 
@@ -1760,7 +1753,8 @@ func (b *builder) cards() {
 	agent("template update", "in-review", kernel.SourceTemplateUpdate, sourced(kernel.SourceTemplateUpdate))
 	agent("schema copy", "in-review", kernel.SourceSchemaCopy, sourced(kernel.SourceSchemaCopy))
 	agent("GitHub sync", "in-review", kernel.SourceGitHubSync, sourced(kernel.SourceGitHubSync))
-	agent("follow", "in-review", kernel.SourceFollow, sourced(kernel.SourceFollow))
+	agent("part move", "in-review", kernel.SourcePart, sourced(kernel.SourcePart))
+	agent("canary", "running", kernel.SourceCanary, sourced(kernel.SourceCanary))
 	agent("image removal", "queued", kernel.SourceImageRemoval, sourced(kernel.SourceImageRemoval))
 	agent("rules switch", "in-review", kernel.SourceRulesSwitch, sourced(kernel.SourceRulesSwitch))
 
@@ -1801,7 +1795,7 @@ func (b *builder) cards() {
 	b.out = append(b.out, b.filedHuman(GroupCard, "chain repair (human)", b.next(), kernel.SourceChainRepair, "",
 		chain.RepairQuestion(Repository, chainSHA, []string{chain.RequiredContextLine("deploy/staging", "failure")}, "https://git.example/sf/code/actions/runs/88", nil), 2*time.Hour))
 	for _, s := range []struct{ name, source string }{
-		{"roll refused", kernel.SourceRollRefused}, {"roll failed", kernel.SourceRollFailed}, {"follow failed", kernel.SourceFollowFailed}, {"rules stuck", kernel.SourceRulesStuck}, {"rerun", kernel.SourceRerun},
+		{"roll refused", kernel.SourceRollRefused}, {"roll failed", kernel.SourceRollFailed}, {"rules stuck", kernel.SourceRulesStuck}, {"rerun", kernel.SourceRerun},
 		{"still red", kernel.SourceStillRed}, {"config rejected", kernel.SourceConfig}, {"month cap", kernel.SourceMonthCap},
 		{"provider freeze", kernel.SourceFreezeCard},
 		{"judgment budget", kernel.SourceChatBudget}, {"production held", kernel.SourceProductionHeld},

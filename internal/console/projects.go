@@ -235,9 +235,9 @@ func (c *Console) renderNewProject(w http.ResponseWriter, r *http.Request, code 
 // four fields, one staging namespace deployed from deploy/staging, no
 // hostname, every other key the policy's default. A project with a
 // template gets the routine of pass update that runs the template's
-// factory/update.yaml, with no schedule: the registrar starts it once
-// the project is ready (Routines.ProjectReady), and the daily scan for
-// each fix a unit moves.
+// factory/update.yaml each night. The registrar starts it once the project
+// is ready too (Routines.ProjectReady), and the daily scan for each fix a
+// unit moves.
 func projectFile(p newProject, user string, day time.Time) []byte {
 	var b strings.Builder
 	b.WriteString("# yaml-language-server: $schema=../schema/project.schema.json\n")
@@ -250,8 +250,9 @@ func projectFile(p newProject, user string, day time.Time) []byte {
 	fmt.Fprintf(&b, "namespaces: [%s-staging]\nenvironments:\n  - {namespace: %s-staging, path: deploy/staging}\n", p.Name, p.Name)
 	if p.Template != "" {
 		b.WriteString("routines:\n  - name: update\n    title: Update the dependencies\n" +
-			"    why: A known vulnerability stays in main until an update moves it, so the daily scan starts the template's update for each fix a unit moves.\n" +
-			"    files: pull-request\n    pass: update\n    while_open: hold\n")
+			"    why: A dependency held at one version misses its makers' fixes, so each night the factory moves each one that has a newer version.\n" +
+			"    schedule:\n      - cron: \"0 1 * * *\"\n" +
+			"    files: pull-request\n    pass: update\n    budget_eur: 5\n")
 	}
 	return []byte(b.String())
 }

@@ -56,13 +56,7 @@ func (r *Jobs) RoutineRun(ctx context.Context, in activityio.RoutineRunInput) (R
 		return RoutineRunResult{}, err
 	}
 	if !began && (!run.Ended.IsZero() || run.TaskID != "") {
-		res := RoutineRunResult{Outcome: run.Outcome, Note: run.Note, TaskID: run.TaskID, Issue: run.Issue}
-		if run.Ended.IsZero() && rt.Updates() {
-			if res.Bump, err = r.bumpRunOf(ctx, rt, run, loc); err == nil && res.Bump != nil {
-				err = r.loopHandover(ctx, in.Project, in.Routine, run.Run)
-			}
-		}
-		return res, err
+		return RoutineRunResult{Outcome: run.Outcome, Note: run.Note, TaskID: run.TaskID, Issue: run.Issue}, nil
 	}
 	tell := rt.TellRule() == policy.TellInbox
 	// end and filed record the outcome; poke is the inbox's words, "" for
@@ -90,14 +84,10 @@ func (r *Jobs) RoutineRun(ctx context.Context, in activityio.RoutineRunInput) (R
 	}
 	// fold is a pull-request routine's, whose pass folds into its own open
 	// pull request: a run in flight holds a later one
-	if open, card, ok, err := r.Routines.OpenRoutineRun(ctx, in.Project, in.Routine, run.Run); err != nil {
+	if _, card, ok, err := r.Routines.OpenRoutineRun(ctx, in.Project, in.Routine, run.Run); err != nil {
 		return RoutineRunResult{}, err
 	} else if ok && rt.WhileOpenRule() == policy.WhileOpenHold {
-		note := fmt.Sprintf("held: %s is still open", cases.ShownName(card))
-		if kernel.Final(card.Status) {
-			note = fmt.Sprintf("held: run %d still tries the units of %s alone", open.Run, cases.ShownName(card))
-		}
-		return end("held", note, "")
+		return end("held", fmt.Sprintf("held: %s is still open", cases.ShownName(card)), "")
 	}
 
 	brief, _ := v.Brief(rt.Brief)
@@ -111,13 +101,7 @@ func (r *Jobs) RoutineRun(ctx context.Context, in activityio.RoutineRunInput) (R
 		}
 		files = filesInForce(rt, st)
 	}
-	pass := r.passOf(files, rt.Pass)
-	res, err := pass(ctx, rr)
-	if res.Bump != nil {
-		// the update pass filed its bump: the bump's loop goes on with the run
-		err = r.loopHandover(ctx, in.Project, in.Routine, run.Run)
-	}
-	return res, err
+	return r.passOf(files, rt.Pass)(ctx, rr)
 }
 
 // routineRun is a routine's run once it is open, with what every pass
@@ -169,15 +153,13 @@ func (r *Jobs) passOf(files, pass string) routinePass {
 
 // passes are the routine passes by what a routine files and the pass it
 // names: a kind's default pass has no name, and the report is the default
-// of every kind passOf finds no pass for. The follow, the update, the
-// scan and the code review answer the run's result; an update that filed
-// its bump answers it with the bump, and the run hands the bump to its loop.
+// of every kind passOf finds no pass for. The update, the
+// scan and the code review answer the run's result.
 func (r *Jobs) passes() map[passKey]routinePass {
 	return map[passKey]routinePass{
 		{policy.FilesHuman, ""}:                      r.fileHumanCard,
 		{policy.FilesAgent, ""}:                      r.fileAgentCard,
 		{policy.FilesPullRequest, ""}:                r.templateRoutine,
-		{policy.FilesPullRequest, policy.PassFollow}: r.followRoutine,
 		{policy.FilesPullRequest, policy.PassUpdate}: r.updateRoutine,
 		{policy.FilesReport, ""}:                     r.reportBrief,
 		{policy.FilesReport, policy.PassLongWaits}:   r.reportLongWaits,
@@ -406,7 +388,7 @@ func filesInForce(rt policy.Routine, st RoutineState) string {
 	}
 }
 
-// RoutineRunFailed records run in, whose activity or bump loop failed for
+// RoutineRunFailed records run in, whose activity failed for
 // good, as failed with note, the error's words, and files its failure card
 // (failureCard): the run begins first when the failure came before it did,
 // leaving a pending Skip once to the next run. A run that ended, or filed a
@@ -420,15 +402,12 @@ func (r *Jobs) RoutineRunFailed(ctx context.Context, in activityio.RoutineRunInp
 	if !run.Ended.IsZero() {
 		return nil
 	}
-	// a routine card ends its run; a bump's loop ends its run, and this
-	// failure ended the loop
+	// a routine card ends its run
 	if run.TaskID != "" {
-		if t, ok, err := r.Store.Task(ctx, run.TaskID); err != nil || !ok || t.Source != kernel.SourceBump {
-			return err
-		}
+		return nil
 	}
 	outcome := "failed"
-	if run.Outcome != "" && run.TaskID == "" {
+	if run.Outcome != "" {
 		outcome, note = run.Outcome, run.Note
 	}
 	var repository string
@@ -446,10 +425,10 @@ func (r *Jobs) RoutineRunFailed(ctx context.Context, in activityio.RoutineRunInp
 			return err
 		}
 	}
-	if err := r.Routines.EndRoutineRun(ctx, in.Project, in.Routine, run.Run, outcome, note, run.TaskID, run.Issue, 0); err != nil {
+	if err := r.Routines.EndRoutineRun(ctx, in.Project, in.Routine, run.Run, outcome, note, "", 0, 0); err != nil {
 		return err
 	}
-	r.routineRan(ctx, repository, in, rt.Words(), run.Run, outcome, note, run.TaskID, run.Issue, "")
+	r.routineRan(ctx, repository, in, rt.Words(), run.Run, outcome, note, "", 0, "")
 	return nil
 }
 

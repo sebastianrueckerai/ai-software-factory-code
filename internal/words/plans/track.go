@@ -38,6 +38,10 @@ func ErrNoTrack(p kernel.Project) error {
 // process of their own: their run verifies the pull request linked to
 // them, under the work bound's exemption (FileFactoryPRTask).
 func FileEntry(p kernel.Project, t kernel.Task) (kernel.Task, error) {
+	if t.Source == kernel.SourcePart { // no session works on it, so it needs no class
+		t.Kind, t.Status, t.Track = "agent", "queued", policy.TrackDirect
+		return t, nil
+	}
 	class, ok := TrackClass(p, policy.TrackDirect)
 	if !ok {
 		return kernel.Task{}, ErrNoTrack(p)

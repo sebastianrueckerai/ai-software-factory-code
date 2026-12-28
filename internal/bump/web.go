@@ -218,6 +218,52 @@ func (w *Web) npmVersions(ctx context.Context, pkg string) ([]string, error) {
 	return slices.Sorted(maps.Keys(doc.Versions)), nil
 }
 
+// releaseSpan is how long after a package the others of its release may come to
+// the npm registry.
+const releaseSpan = time.Hour
+
+// NPMBefore is the time for npm's --before, by which every version that an
+// install resolves itself was published: oldest, or releaseSpan after the newest
+// of the exact versions that package.json now names and was did not, since npm
+// refuses one published later.
+func (w *Web) NPMBefore(ctx context.Context, was, now string, oldest time.Time) (time.Time, error) {
+	type names struct{ Dependencies, DevDependencies, Overrides map[string]any }
+	var had, has names
+	for s, v := range map[string]*names{was: &had, now: &has} {
+		if err := json.Unmarshal([]byte(s), v); err != nil {
+			return time.Time{}, fmt.Errorf("package.json: %w", err)
+		}
+	}
+	before := oldest
+	for _, of := range [][2]map[string]any{{had.Dependencies, has.Dependencies}, {had.DevDependencies, has.DevDependencies}, {had.Overrides, has.Overrides}} {
+		for pkg, v := range of[1] {
+			version, ok := v.(string)
+			if !ok || of[0][pkg] == v {
+				continue
+			}
+			u := "https://registry.npmjs.org/" + pkg
+			b, _, err := w.get(ctx, u)
+			if err != nil {
+				return time.Time{}, err
+			}
+			var doc struct {
+				Time map[string]time.Time `json:"time"`
+			}
+			if err := json.Unmarshal(b, &doc); err != nil {
+				return time.Time{}, fmt.Errorf("GET %s: %w", u, err)
+			}
+			at, ok := doc.Time[version]
+			if !ok {
+				return time.Time{}, fmt.Errorf("GET %s: no time of version %s", u, version)
+			}
+			if at = at.Add(releaseSpan); at.After(before) {
+				before = at
+			}
+		}
+	}
+	return before, nil
+}
+
 // goProxy is the Go module proxy the lookup lists module versions at.
 const goProxy = "https://proxy.golang.org/"
 

@@ -71,7 +71,7 @@ func TestParseTreeAccepts(t *testing.T) {
 		t.Fatalf("demo-app = %+v", demo)
 	}
 	if infra := tree.Projects["ai-software-factory-infra"]; infra.Objects != policy.ObjectsSeed || infra.Agents != policy.AgentsNone || infra.Quota != nil ||
-		*infra.Tokens != (policy.SeedTokens{Read: policy.SecretConfig, Chat: policy.SecretChat}) {
+		*infra.Tokens != (policy.SeedTokens{Read: policy.SecretConfig, Actions: policy.SecretChat, Chat: policy.SecretChat}) {
 		t.Fatalf("infra = %+v", infra)
 	}
 	if code := tree.Projects["ai-software-factory-code"]; *code.Tokens != (policy.SeedTokens{Read: policy.SecretCIRegistrar, Actions: policy.SecretCIRegistrar, Merge: policy.SecretMerge, Gate: policy.SecretGate, Chat: policy.SecretChat}) || !code.Audit {
@@ -144,6 +144,10 @@ func TestParseTreeRejects(t *testing.T) {
 			"field routing not found in type policy.Document"},
 		"a chat window": {edit("policy.yaml", "budget:\n", "chat: {window: 40000}\nbudget:\n"),
 			"field window not found in type policy.ChatConfig; chat.window is gone: chat.compact_at is the context in tokens past which a thread compacts before its turn"},
+		"a part's lane": {edit("projects/ai-software-factory-infra.yaml", "objects: seed\n", "objects: seed\nparts: [{name: cache, lane: alone, paths: [k8s/cache]}]\n"),
+			"field lane not found in type policy.Part; lane is gone: the factory merges and judges every part's move. by_hand: true names a part that a human moves"},
+		"a part's after": {edit("projects/ai-software-factory-infra.yaml", "objects: seed\n", "objects: seed\nparts: [{name: cache, after: look, paths: [k8s/cache]}]\n"),
+			"field after not found in type policy.Part; after is gone: the factory does the part's move and its judgment, so no human reads it. Leave it out"},
 		"a session model on a code class": {edit("policy.yaml", "    session: code\n", "    session: code\n    session_model: big\n"),
 			`policy.yaml: classes.coder: session_model "big": a code session runs on factoryd's ladder, only a plan or report class names its model`},
 		"a session model the class may not call": {edit("policy.yaml", "    session: plan\n", "    session: plan\n    session_model: premium\n"),
@@ -156,7 +160,7 @@ func TestParseTreeRejects(t *testing.T) {
 		"nested project":              {func(f map[string][]byte) { f["projects/x/y.yaml"] = f["projects/ai-software-factory-infra.yaml"] }, `unknown file "projects/x/y.yaml"`},
 		"bad project name":            {func(f map[string][]byte) { f["projects/Infra_2.yaml"] = f["projects/ai-software-factory-infra.yaml"] }, "project Infra_2: the file name"},
 		"no policy":                   {func(f map[string][]byte) { delete(f, "policy.yaml") }, "policy.yaml is missing"},
-		"seed without tokens":         {edit("projects/ai-software-factory-infra.yaml", "tokens: {read: forgejo-config, chat: forgejo-chat}\n", ""), "project ai-software-factory-infra: objects seed: tokens.read names the secret"},
+		"seed without tokens":         {edit("projects/ai-software-factory-infra.yaml", "tokens: {read: forgejo-config, actions: forgejo-chat, chat: forgejo-chat}\n", ""), "project ai-software-factory-infra: objects seed: tokens.read names the secret"},
 		"seed coder without merge":    {edit("projects/ai-software-factory-code.yaml", ", merge: forgejo-merge", ""), "project ai-software-factory-code: objects seed with agents coder: tokens.actions and tokens.merge"},
 		"seed names the projects token": {edit("projects/ai-software-factory-infra.yaml", "read: forgejo-config", "read: forgejo-projects"),
 			`project ai-software-factory-infra: tokens.read "forgejo-projects": want one of [forgejo-ci-registrar forgejo-merge forgejo-config]`},
@@ -463,5 +467,46 @@ func TestArchitectSettingParsesAndRefusesEachFault(t *testing.T) {
 		attempts.Description != "How often the working agent may try to correct a refusal of one rule before the case opens." ||
 		attempts.Type != "integer" || attempts.Minimum == nil || *attempts.Minimum != 0 || attempts.Maximum == nil || *attempts.Maximum != 5 {
 		t.Fatalf("schema entries = %+v", a)
+	}
+}
+
+// The pause and the ConfigMap of a part's move name no project, so one
+// project has parts, and it needs the project whose cards test each move.
+func TestPartsNeedTheCanaryProjectAndOneProjectAlone(t *testing.T) {
+	const infra, demo = "projects/ai-software-factory-infra.yaml", "projects/demo-app.yaml"
+	const parts = "parts: [{name: cache, paths: [k8s/cache]}]\n"
+	canary := func(repository, agents string) []byte {
+		return []byte(policy.Header("projects/canary.yaml") + "\nrepository: " + repository + "\nmerge_rule: human\nobjects: factory\nagents: " + agents + "\nprocess: maintenance\n")
+	}
+	missing := func(file string) string {
+		return file + ": parts: a card of the project canary tests the cluster after each move, and there is no such project: add projects/canary.yaml with the repository canary/canary and agents that work"
+	}
+	for name, tc := range map[string]struct {
+		canary []byte
+		second bool
+		want   string
+	}{
+		"with the canary":          {canary: canary("canary/canary", "coder")},
+		"without it":               {want: missing(infra)},
+		"a canary without agents":  {canary: canary("canary/canary", "none"), want: missing(infra)},
+		"a second project's parts": {canary: canary("canary/canary", "coder"), second: true, want: demo + ": parts: project ai-software-factory-infra has parts already, and the factory moves the parts of one project: leave parts out here"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files, err := policy.ReadDir("testdata/tree")
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[infra] = append(files[infra], parts...)
+			if tc.canary != nil {
+				files["projects/canary.yaml"] = tc.canary
+			}
+			if tc.second {
+				files[demo] = append(files[demo], parts...)
+			}
+			_, err = policy.ParseTree(files)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }

@@ -20,7 +20,7 @@ import (
 )
 
 // RolloutChecks judge the factory after a rollout of its own or of a
-// follow move: the platform alerts that fired since, and the dependency
+// part's move: the platform alerts that fired since, and the dependency
 // probes, whose one pass answers each failing probe with its error.
 type RolloutChecks struct {
 	Alerts AlertRowReader
@@ -34,7 +34,7 @@ const rollWatchStrikes = 2
 // WatchRoll is the watch time that follows a confirmed rollout: from the
 // time it was confirmed until window passed, the smoke checks and the
 // alerts of the factory's namespace first raised in that time
-// (AwaitAlertJudgment, whose wait for the intake's judgment of a held
+// (awaitAlertJudgment, whose wait for the intake's judgment of a held
 // firing outlasts the window). It answers at once what it finds; an alert
 // row that does not read counts nothing.
 func (r *roll) WatchRoll(ctx context.Context, taskID string, from time.Time, window time.Duration) (cases.RollWatched, error) {
@@ -49,7 +49,7 @@ func (r *roll) WatchRoll(ctx context.Context, taskID string, from time.Time, win
 			strikes = 0
 		}
 		if r.Rollout != nil && r.Rollout.Alerts != nil {
-			why, _, err := countedAlert(ctx, r.Rollout.Alerts, namespaces, from, until, "the rollout")
+			why, _, err := countedAlert(ctx, r.Rollout.Alerts, namespaces, from, until)
 			if err != nil {
 				log.Printf("roll %s: watch: %v", taskID, err)
 			} else if why != "" {
@@ -68,7 +68,7 @@ func (r *roll) WatchRoll(ctx context.Context, taskID string, from time.Time, win
 	if r.Rollout == nil || r.Rollout.Alerts == nil {
 		return cases.RollWatched{}, nil
 	}
-	why, err := AwaitAlertJudgment(ctx, r.Rollout.Alerts, namespaces, from, until, "the rollout")
+	why, err := awaitAlertJudgment(ctx, r.Rollout.Alerts, namespaces, from, until)
 	if err != nil && ctx.Err() == nil {
 		log.Printf("roll %s: watch: %v", taskID, err)
 		return cases.RollWatched{}, nil
@@ -169,7 +169,7 @@ func (r *roll) KeepRoll(ctx context.Context, taskID string, pr int64) (string, e
 	case state.State != "open":
 		return "", nil
 	}
-	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, pr, "A human kept the roll, so this revert closes without a merge."); err != nil {
+	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, pr, "A human kept the change, so this revert closes without a merge."); err != nil {
 		return "", err
 	}
 	return "", r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, pr)
@@ -202,34 +202,35 @@ func PlatformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []
 }
 
 // countedAlert is why the first of the PlatformAlertsSince alerts counts
-// against the change after names ("the rollout", "the merge"), "" for
-// none, and held the firings among them that a rollout's window holds
+// against a rollout, "" for none, and held the firings among them that a rollout's window holds
 // (alerts.Alert.Held): the alert intake judges those, and they count once
-// it files them and never once it judges them noise.
-func countedAlert(ctx context.Context, rows AlertRowReader, namespaces []string, since, until time.Time, after string) (why string, held []alerts.Alert, err error) {
+// it files them and never once it judges them noise. One that a part's move
+// holds is that move's, and never counts here.
+func countedAlert(ctx context.Context, rows AlertRowReader, namespaces []string, since, until time.Time) (why string, held []alerts.Alert, err error) {
 	fired, err := PlatformAlertsSince(ctx, rows, namespaces, since, until)
 	if err != nil {
 		return "", nil, err
 	}
 	for _, a := range fired {
 		if !a.Held() {
-			return fmt.Sprintf("the alert “%s” of namespace %s fired after %s: %s", a.Source, a.Detail["namespace"], after, a.Detail["summary"]), nil, nil
+			return fmt.Sprintf("the alert “%s” of namespace %s fired after the rollout: %s", a.Source, a.Detail["namespace"], a.Detail["summary"]), nil, nil
 		}
-		held = append(held, a)
+		if a.Detail["part_move"] == nil {
+			held = append(held, a)
+		}
 	}
 	return "", held, nil
 }
 
-// AwaitAlertJudgment is the one judgment of the alerts against a change:
-// why the first alert of namespaces first raised from since until before
-// until counts against the change after names, "" when none does, once
+// awaitAlertJudgment is why the first alert of namespaces first raised from
+// since until before until counts against a rollout, "" when none does, once
 // the alert intake judged every held firing among them (countedAlert). It
 // reads again every RollPoll until then, alerts.HeldJudged after the newest
 // held firing was raised at the latest, when the firing still held is the
 // answer.
-func AwaitAlertJudgment(ctx context.Context, rows AlertRowReader, namespaces []string, since, until time.Time, after string) (string, error) {
+func awaitAlertJudgment(ctx context.Context, rows AlertRowReader, namespaces []string, since, until time.Time) (string, error) {
 	for {
-		why, held, err := countedAlert(ctx, rows, namespaces, since, until, after)
+		why, held, err := countedAlert(ctx, rows, namespaces, since, until)
 		if err != nil || why != "" || len(held) == 0 {
 			return why, err
 		}
@@ -291,8 +292,8 @@ func LandRevert(ctx context.Context, f, merger *forge.Forgejo, projects interfac
 	opened(pr.Number)
 	// a pull request found before the push names the head it had then
 	pr.HeadSHA = head
-	if why := approveRevert(ctx, f, projects, repo, *pr, title); why != "" {
-		return *pr, why, nil
+	if why, err := approveRevert(ctx, f, projects, repo, *pr, title); err != nil || why != "" {
+		return *pr, why, err
 	}
 	why := merger.LandPullRequest(ctx, repo, pr.Number, forge.Attribution{Role: role}, title, HeadVet(head))
 	state, err := f.PullRequestState(ctx, repo.Owner, repo.Name, pr.Number)
@@ -307,30 +308,35 @@ func LandRevert(ctx context.Context, f, merger *forge.Forgejo, projects interfac
 
 // approveRevert is the gate's approval of a revert's pull request when
 // main's protection asks for approvals, which a bot merge does not carry.
-// Why names what stands in the way, "" when the merge needs no more.
+// Why names what stands in the way, "" when the merge needs no more; the
+// error is a Forgejo or a database that is away.
 func approveRevert(ctx context.Context, f *forge.Forgejo, projects interface {
 	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
-}, repo kernel.Repo, pr forge.PullRequestRef, subject string) string {
+}, repo kernel.Repo, pr forge.PullRequestRef, subject string) (string, error) {
 	need, err := f.RequiredApprovals(ctx, repo, kernel.MainBranch)
-	if err != nil {
-		return fmt.Sprintf("the protection of %s's main did not read, so pull request #%d waits: %s. Merge it by hand", repo, pr.Number, err.Error())
-	}
-	if need == 0 {
-		return ""
+	switch {
+	case forge.Away(err):
+		return "", err
+	case err != nil:
+		return fmt.Sprintf("the protection of %s's main did not read, so pull request #%d waits: %s. Merge it by hand", repo, pr.Number, err.Error()), nil
+	case need == 0:
+		return "", nil
 	}
 	p, ok, err := projects.ProjectByRepository(ctx, repo.String())
 	if err != nil {
-		return "the project of " + repo.String() + " did not read: " + err.Error()
+		return "", fmt.Errorf("the project of %s: %w", repo, err)
 	}
 	gate := f.Access(p).Gate
 	if !ok || gate == "" {
-		return fmt.Sprintf("the factory holds no gate token for %s, so pull request #%d cannot be approved: its project file names none, or its registration has not run. Approve and merge it by hand", repo, pr.Number)
+		return fmt.Sprintf("the factory holds no gate token for %s, so pull request #%d cannot be approved: its project file names none, or its registration has not run. Approve and merge it by hand", repo, pr.Number), nil
 	}
 	body := "The factory's own revert: " + subject
-	if err := f.ApprovePullRequest(ctx, gate, repo.Owner, repo.Name, pr.Number, pr.HeadSHA, body); err != nil {
-		return fmt.Sprintf("the gate's approval of pull request #%d as %s failed: %s. Approve and merge it by hand", pr.Number, GateUser, err.Error())
+	if err := f.ApprovePullRequest(ctx, gate, repo.Owner, repo.Name, pr.Number, pr.HeadSHA, body); forge.Away(err) {
+		return "", err
+	} else if err != nil {
+		return fmt.Sprintf("the gate's approval of pull request #%d as %s failed: %s. Approve and merge it by hand", pr.Number, GateUser, err.Error()), nil
 	}
-	return ""
+	return "", nil
 }
 
 // HeadVet refuses a pull request whose head is not the commit the pass

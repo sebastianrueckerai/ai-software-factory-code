@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -54,13 +57,21 @@ func repo(t *testing.T) string {
 	return dir
 }
 
+// opencodeUnread is opencode's line of the list in a world that answers 404
+// for its releases.
+const opencodeUnread = `{"failed":"opencode v1.19.5: GET https://api.github.com/repos/anomalyco/opencode/releases?per_page=100: 404 Not Found ","from":"v1.19.5","name":"opencode v1.19.5"}` + "\n"
+
 // opencodeWeb is the outside world where opencode has a newer release.
 func opencodeWeb() *bump.Web {
 	return &bump.Web{Client: &http.Client{Transport: web{
 		"https://api.github.com/repos/anomalyco/opencode/releases?per_page=100":                     `[{"tag_name":"v1.19.6"},{"tag_name":"v1.19.5"}]`,
 		"https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-linux-x64.tar.gz": "opencode v1.19.6\n",
+		"https://registry.npmjs.org/@opencode-ai/plugin":                                            `{"time":{"1.19.5":"2026-11-01T10:00:00Z","1.19.6":"` + pluginAt + `"}}`,
 	}}}
 }
+
+// pluginAt is when the plugin's new version came to the npm registry.
+const pluginAt = "2026-11-02T10:00:00.500Z"
 
 // moving is an npm that moves the plugin's lockfile, and records each call.
 func moving(dir string, calls *[]string) func(ctx context.Context, at, name string, args ...string) error {
@@ -89,11 +100,11 @@ func TestApplyWritesEveryMoveAndPrintsTheText(t *testing.T) {
 	dir := repo(t)
 	var calls []string
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"apply"}, false, nil, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"apply"}, false, nil, bump.Known{}, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	if want := []string{"/opencode-plugin: npm install --package-lock-only --ignore-scripts --no-audit --no-fund"}; !reflect.DeepEqual(calls, want) {
-		t.Errorf("calls %q, want %q", calls, want)
+	if len(calls) != 1 || !strings.HasPrefix(calls[0], "/opencode-plugin: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --before=") {
+		t.Errorf("calls %q, want npm alone", calls)
 	}
 	if read(t, dir, "opencode-plugin/package-lock.json") != "locked 1.19.6\n" || !strings.Contains(read(t, dir, "Dockerfile.sandbox"), "ARG OPENCODE_VERSION=v1.19.6\n") ||
 		!strings.Contains(read(t, dir, "upstream-files.txt"), "opencode v1.19.6 ") {
@@ -104,13 +115,50 @@ func TestApplyWritesEveryMoveAndPrintsTheText(t *testing.T) {
 	}
 }
 
+// npm picks no version by itself that is younger than 3 days, or than an hour
+// after the plugin's new version where that is younger: npm refuses a version
+// published after --before. A registry that names no time moves nothing.
+func TestNpmPicksNoYoungVersion(t *testing.T) {
+	const day = 24 * time.Hour
+	for name, tc := range map[string]struct{ ago, before time.Duration }{
+		"the plugin is a month old": {30 * day, 3 * day},
+		"the plugin is a day old":   {day, day - time.Hour},
+		"the registry has no time":  {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, now := repo(t), time.Now()
+			w := opencodeWeb()
+			at := now.Add(-tc.ago).UTC().Format(time.RFC3339)
+			times := `{"time":{"1.19.6":"` + at + `"}}`
+			if tc.ago == 0 {
+				times = `{"time":{}}`
+			}
+			w.Client.Transport.(web)["https://registry.npmjs.org/@opencode-ai/plugin"] = times
+			var calls []string
+			var stdout, stderr bytes.Buffer
+			code := run(context.Background(), dir, []string{"apply"}, false, nil, bump.Known{}, w, moving(dir, &calls), &stdout, &stderr)
+			if tc.ago == 0 {
+				if code != 1 || len(calls) != 0 || !strings.Contains(stderr.String(), "no time of version 1.19.6") {
+					t.Fatalf("exit %d, calls %q: %s", code, calls, stderr.String())
+				}
+				return
+			}
+			_, stamp, _ := strings.Cut(calls[0], "--before=")
+			got, err := time.Parse(time.RFC3339, stamp)
+			if d := now.Sub(got) - tc.before; code != 0 || err != nil || d < -time.Minute || d > time.Minute {
+				t.Fatalf("exit %d, --before=%s, %v; want %s ago", code, stamp, err, tc.before)
+			}
+		})
+	}
+}
+
 // list prints each unit that moves as one JSON line, and its report goes
 // to stderr.
 func TestListPrintsEachUnitAsAJSONLine(t *testing.T) {
 	dir := repo(t)
 	var calls []string
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"list"}, false, nil, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"list"}, false, nil, bump.Known{}, opencodeWeb(), moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	want := `{"from":"v1.19.5","name":"opencode v1.19.5","to":"v1.19.6"}` + "\n"
@@ -119,6 +167,40 @@ func TestListPrintsEachUnitAsAJSONLine(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "- opencode v1.19.5 → v1.19.6\n") {
 		t.Errorf("stderr %q: want the report", stderr.String())
+	}
+}
+
+// With the versions the finder saw, list names the pins of the newest version
+// and of main's, and the newest version that is old enough. Given those pins,
+// apply moves the unit to that version.
+func TestListAndApplyTakeTheVersionsTheFinderSaw(t *testing.T) {
+	const url = "https://github.com/anomalyco/opencode/releases/download/%[1]s/opencode-linux-x64.tar.gz"
+	pin := func(v, sum string) string { return fmt.Sprintf("opencode %[1]s "+url+"@sha256:%[2]s", v, sum) }
+	sum := func(body string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(body))) }
+	world := &bump.Web{Client: &http.Client{Transport: web{
+		"https://api.github.com/repos/anomalyco/opencode/releases?per_page=100": `[{"tag_name":"v1.19.7"},{"tag_name":"v1.19.6"},{"tag_name":"v1.19.5"}]`,
+		fmt.Sprintf(url, "v1.19.6"): "six", fmt.Sprintf(url, "v1.19.7"): "seven",
+		"https://registry.npmjs.org/@opencode-ai/plugin": `{"time":{"1.19.6":"` + pluginAt + `","1.19.7":"` + pluginAt + `"}}`,
+	}}}
+	main, old := pin("v1.19.5", strings.Fields(opencodeLine)[4]), pin("v1.19.6", sum("six"))
+	const unit = "opencode v1.19.5"
+	dir := repo(t)
+	var calls []string
+	var stdout, stderr bytes.Buffer
+	seen := bump.Known{Seen: map[string][]bump.Seen{unit: {{To: "v1.19.6", Pins: old, Old: true}, {To: "v1.19.5", Pins: main, Old: true}}}}
+	if code := run(context.Background(), dir, []string{"list"}, false, nil, seen, world, moving(dir, &calls), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	want := fmt.Sprintf(`{"aged":{"pins":%q,"to":"v1.19.6"},"from":"v1.19.5","main":%q,"name":%q,"pins":%q,"to":"v1.19.7"}`+"\n", old, main, unit, pin("v1.19.7", sum("seven")))
+	if stdout.String() != want {
+		t.Errorf("list printed %s, want %s", stdout.String(), want)
+	}
+	dir = repo(t)
+	if code := run(context.Background(), dir, []string{"apply", unit}, false, nil, bump.Known{Pins: map[string]string{unit: old}}, world, moving(dir, &calls), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(read(t, dir, "upstream-files.txt"), "opencode v1.19.6 ") || !strings.Contains(read(t, dir, "opencode-plugin/package.json"), `"1.19.6"`) {
+		t.Errorf("the files hold %s and %s, want 1.19.6", read(t, dir, "upstream-files.txt"), read(t, dir, "opencode-plugin/package.json"))
 	}
 }
 
@@ -139,11 +221,13 @@ func TestALibraryFamilyIsOneUnit(t *testing.T) {
 	}}}
 	var calls []string
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"list"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"list"}, false, nil, bump.Known{}, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
+	// this world serves no releases of opencode: its unit is named as one
+	// whose lookup failed, with no version to move to
 	want := `{"from":"v5.11.0","name":"github.com/jackc/pgx","packages":[{"ecosystem":"Go","name":"github.com/jackc/pgx/v5"}],"to":"v5.12.0"}` + "\n" +
-		`{"from":"v1.47.0","name":"go.opentelemetry.io","packages":[{"ecosystem":"Go","name":"go.opentelemetry.io/otel"}],"to":"v1.48.0"}` + "\n"
+		`{"from":"v1.47.0","name":"go.opentelemetry.io","packages":[{"ecosystem":"Go","name":"go.opentelemetry.io/otel"}],"to":"v1.48.0"}` + "\n" + opencodeUnread
 	if stdout.String() != want {
 		t.Errorf("stdout %q, want %q", stdout.String(), want)
 	}
@@ -151,7 +235,7 @@ func TestALibraryFamilyIsOneUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls, stdout = nil, bytes.Buffer{}
-	if code := run(context.Background(), dir, []string{"apply", "github.com/jackc/pgx"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"apply", "github.com/jackc/pgx"}, false, nil, bump.Known{}, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	if got := read(t, dir, "go.mod"); got != mod("v5.12.0", "v1.47.0") {
@@ -181,15 +265,15 @@ func TestAFamilyWhoseTidyFailsStaysAndIsNamed(t *testing.T) {
 		return errors.New("go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving")
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"list"}, false, nil, w, failing, &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"list"}, false, nil, bump.Known{}, w, failing, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
-	want := `{"failed":"go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving","from":"v0.63.0","name":"golang.org/x/net","packages":[{"ecosystem":"Go","name":"golang.org/x/net"}],"to":"v0.65.0"}` + "\n"
+	want := opencodeUnread + `{"failed":"go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving","from":"v0.63.0","name":"golang.org/x/net","packages":[{"ecosystem":"Go","name":"golang.org/x/net"}],"to":"v0.65.0"}` + "\n"
 	if stdout.String() != want {
 		t.Errorf("stdout %q, want %q", stdout.String(), want)
 	}
 	stdout.Reset()
-	if code := run(context.Background(), dir, []string{"apply", "golang.org/x/net"}, false, nil, w, failing, &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"apply", "golang.org/x/net"}, false, nil, bump.Known{}, w, failing, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	if read(t, dir, "go.mod") != mod || read(t, dir, "go.sum") != "main's go.sum\n" {
@@ -258,14 +342,14 @@ func TestOnlyTheHeldFlagMovesAHeldLine(t *testing.T) {
 	}
 	var calls []string
 	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), dir, []string{"apply", "-held", "registry.k8s.io/kube-apiserver"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 2 {
+	if code := run(context.Background(), dir, []string{"apply", "-held", "registry.k8s.io/kube-apiserver"}, false, nil, bump.Known{}, w, moving(dir, &calls), &stdout, &stderr); code != 2 {
 		t.Errorf("a flag among apply's units: exit %d, want 2", code)
 	}
-	if code := run(context.Background(), dir, []string{"apply", "kubernetes"}, false, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 || read(t, dir, "upstream-images.txt") != list {
+	if code := run(context.Background(), dir, []string{"apply", "kubernetes"}, false, nil, bump.Known{}, w, moving(dir, &calls), &stdout, &stderr); code != 0 || read(t, dir, "upstream-images.txt") != list {
 		t.Errorf("apply kubernetes: exit %d, list\n%s\nwant the held group left: %s", code, read(t, dir, "upstream-images.txt"), stderr.String())
 	}
 	stdout.Reset()
-	if code := run(context.Background(), dir, []string{"apply", "factory.talos.dev/installer/abc", "registry.k8s.io/kube-apiserver"}, true, nil, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
+	if code := run(context.Background(), dir, []string{"apply", "factory.talos.dev/installer/abc", "registry.k8s.io/kube-apiserver"}, true, nil, bump.Known{}, w, moving(dir, &calls), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
 	if want := "factory.talos.dev/installer/abc v1.14.1 → v1.14.8\nregistry.k8s.io/kube-apiserver v1.37.0 → v1.37.1\nround v1.14.8 v1.37.1\n"; stdout.String() != want {

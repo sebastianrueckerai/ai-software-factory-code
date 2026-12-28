@@ -277,10 +277,12 @@ func linkshortFile(day string) string {
 		"routines:\n" +
 		"  - name: update\n" +
 		"    title: Update the dependencies\n" +
-		"    why: A known vulnerability stays in main until an update moves it, so the daily scan starts the template's update for each fix a unit moves.\n" +
+		"    why: A dependency held at one version misses its makers' fixes, so each night the factory moves each one that has a newer version.\n" +
+		"    schedule:\n" +
+		"      - cron: \"0 1 * * *\"\n" +
 		"    files: pull-request\n" +
 		"    pass: update\n" +
-		"    while_open: hold\n"
+		"    budget_eur: 5\n"
 }
 
 func linkshortForm(csrf string) url.Values {

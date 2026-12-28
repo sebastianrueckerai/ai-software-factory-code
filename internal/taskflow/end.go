@@ -6,6 +6,7 @@ import (
 
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -82,6 +83,9 @@ func (t *taskRun) takeComments() {
 func (t *taskRun) decided() (final, reason string, ok bool) {
 	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalPRMerged).ReceiveAsync(&sig) {
+		if t.asksRevert {
+			continue
+		}
 		if final, reason, ok := t.decide(stepnames.SignalPRMerged, sig); ok {
 			return final, reason, true
 		}
@@ -91,10 +95,17 @@ func (t *taskRun) decided() (final, reason string, ok bool) {
 			return final, reason, true
 		}
 	}
-	if workflow.GetSignalChannel(t.ctx, stepnames.SignalIssueClosed).ReceiveAsync(&sig) {
-		return t.decide(stepnames.SignalIssueClosed, sig)
+	for {
+		var closed activityio.TaskSignal
+		if !workflow.GetSignalChannel(t.ctx, stepnames.SignalIssueClosed).ReceiveAsync(&closed) {
+			return "", "", false
+		}
+		if t.asksRevert && !closed.At.IsZero() && closed.At.Equal(t.closeTaken) {
+			continue
+		}
+		t.closeTaken = closed.At
+		return t.decide(stepnames.SignalIssueClosed, closed)
 	}
-	return "", "", false
 }
 
 // decide is the verdict one received terminal signal makes, counted as
@@ -109,6 +120,7 @@ func (t *taskRun) decide(name string, sig activityio.TaskSignal) (final, reason 
 		}
 	case stepnames.SignalPRClosed:
 		if t.counted(name, sig) {
+			t.moveFailed = true
 			return "failed", "pull request closed without merge", true
 		}
 	case stepnames.SignalIssueClosed:
@@ -205,7 +217,8 @@ func (t *taskRun) closeIntoSuccessor(findings string) (final, reason string) {
 }
 
 // finish is the one exit of every path: a roll's done waits its rollout,
-// then the one Finish activity every path shares, which decides the
+// an update card without a merge tells whether the cause was its move's own
+// (ActivityBumpDrop): a close, or a failure moveFailed names. Then the one Finish activity every path shares, which decides the
 // card's state. It retries for a day (backoff capped at five minutes). A
 // Finish still failing then fails the workflow; the heal pass starts a
 // new run, which reconciles the task and decides it again (one found
@@ -221,6 +234,11 @@ func (t *taskRun) finish(final, reason string) (string, error) {
 		final, reason = t.awaitRollout(reason)
 	}
 	ctx := workflow.WithActivityOptions(t.ctx, FinishOptions())
+	if kernel.IsUpdate(t.source) && final != "done" {
+		if err := workflow.ExecuteActivity(ctx, ActivityBumpDrop, t.taskID, final == "closed" || t.moveFailed).Get(t.ctx, nil); err != nil {
+			return "", err
+		}
+	}
 	if err := workflow.ExecuteActivity(ctx, stepnames.ActivityFinish, t.taskID, final, reason).Get(t.ctx, nil); err != nil {
 		return "", err
 	}

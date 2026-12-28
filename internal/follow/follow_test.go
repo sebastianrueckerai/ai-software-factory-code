@@ -82,7 +82,7 @@ func tree(files map[string]string) map[string][]byte {
 	return out
 }
 
-var all = []policy.Part{{Name: "all", Lane: policy.LaneAlone, Paths: []string{"k8s", "Dockerfile"}}}
+var all = []policy.Part{{Name: "all", Paths: []string{"k8s", "Dockerfile"}}}
 
 // Every form of value, behind: the line below the marker becomes what the
 // list says, and the move names before and after.
@@ -209,7 +209,7 @@ func TestRunCopy(t *testing.T) {
 // or that the store holds other bytes of.
 func TestRunRefusesWhatItCannotFollow(t *testing.T) {
 	old := dg("0")
-	hand := append([]policy.Part{{Name: "hand", Lane: policy.LaneHand, Paths: []string{"hand"}}}, all...)
+	hand := append([]policy.Part{{Name: "hand", ByHand: true, Paths: []string{"hand"}}}, all...)
 	for _, tc := range []struct {
 		name  string
 		files map[string]string
@@ -223,7 +223,7 @@ func TestRunRefusesWhatItCannotFollow(t *testing.T) {
 		{"a marker outside every part", map[string]string{"other/f.yaml": "# pin chart temporal\nversion: 1.7.0\n"}, all, store, "other/f.yaml:1"},
 		{"a marker in a hand part", map[string]string{"hand/f.yaml": "# pin chart temporal\nversion: 1.7.0\n"}, hand, store, "hand/f.yaml:1"},
 		{"a marker in two parts", map[string]string{"k8s/f.yaml": "# pin chart temporal\nversion: 1.7.0\n"},
-			[]policy.Part{{Name: "one", Lane: policy.LaneAlone, Paths: []string{"k8s"}}, {Name: "two", Lane: policy.LaneHuman, Paths: []string{"k8s/f.yaml"}}}, store, "k8s/f.yaml:1"},
+			[]policy.Part{{Name: "one", Paths: []string{"k8s"}}, {Name: "two", Paths: []string{"k8s/f.yaml"}}}, store, "k8s/f.yaml:1"},
 		{"an unmarked digest", map[string]string{"k8s/f.yaml": "a: 1\nimage: x:1@" + dg("1") + "\n"}, all, store, "k8s/f.yaml:2"},
 		{"an all-zero placeholder beside a real digest", map[string]string{"k8s/f.yaml": "digest: \"" + old + "\" other: " + dg("4") + "\n"}, all, store, "k8s/f.yaml:1"},
 		{"a downgrade", map[string]string{"k8s/f.yaml": "# pin chart temporal\nversion: 1.9.0\n"}, all, store, "k8s/f.yaml:1"},
@@ -232,7 +232,6 @@ func TestRunRefusesWhatItCannotFollow(t *testing.T) {
 			all, fakeStore{copy: []byte("other\n")}, "cnpg"},
 		{"a copy the store cannot give", map[string]string{"k8s/f.yaml": "# pin copy cnpg\n- cnpg.yaml\n", "k8s/cnpg.yaml": "old\n"},
 			all, fakeStore{err: errors.New("boom")}, "cnpg"},
-		{"a lane that is none", map[string]string{}, []policy.Part{{Name: "p", Lane: "now"}}, store, "part p"},
 
 		{"digests no marker needs", map[string]string{
 			"hand/talos.yaml":         "image: x@" + dg("1") + "\n",
@@ -256,5 +255,29 @@ func TestRunRefusesWhatItCannotFollow(t *testing.T) {
 				t.Fatalf("refusal %v, want one naming %s", err, tc.want)
 			}
 		})
+	}
+}
+
+// A move can change stored data when a number up to the part's data step
+// moves, or when those numbers cannot be read.
+func TestAMoveChangesDataFromThePartsStepOn(t *testing.T) {
+	for _, tc := range []struct {
+		key, before, after, level string
+		want                      bool
+	}{
+		{"code.forgejo.org/forgejo/forgejo", "17.0.1", "17.0.2", policy.DataMinor, false},
+		{"code.forgejo.org/forgejo/forgejo", "17.0.2", "17.1.0", policy.DataMinor, true},
+		{"code.forgejo.org/forgejo/forgejo", "17.0.2-rootless@000000000000", "17.0.2-rootless@111111111111", policy.DataMinor, false},
+		{"ghcr.io/cloudnative-pg/postgresql", "18.6-system-trixie", "18.7-system-trixie", policy.DataMajor, false},
+		{"ghcr.io/cloudnative-pg/postgresql", "18.7-system-trixie", "19.0-system-trixie", policy.DataMajor, true},
+		{"quay.io/openbao/openbao", "v2.7.3", "v2.8.0", policy.DataMinor, true},
+		{"ghcr.io/openbao/charts/openbao", "sha256:000000000000", "sha256:111111111111", policy.DataMinor, true},
+		{"docker.io/library/registry", "3@000000000000", "3@111111111111", policy.DataMinor, true},
+		{"image-of quantile.tar.gz", "33997073eb6d", "33997073ffff", policy.DataMajor, true},
+		{"docker.io/library/registry", "3", "4", "", false},
+	} {
+		if got := (follow.Move{Key: tc.key, Before: tc.before, After: tc.after}).ChangesData(tc.level); got != tc.want {
+			t.Errorf("%s %s to %s with data %q: %v, want %v", tc.key, tc.before, tc.after, tc.level, got, tc.want)
+		}
 	}
 }

@@ -197,7 +197,7 @@ func main() {
 	var inner factoryd.TemporalWorkflows
 	// workflows is the work-bounded seam: every start and signal of a
 	// queued card goes through the project's work_in_progress (roadmap 225)
-	workflows := factoryd.BoundedWorkflows{Workflows: &inner, Store: store, Timelines: objects,
+	workflows := factoryd.BoundedWorkflows{Workflows: &inner, Store: store, Updates: store, Timelines: objects,
 		Policy: func() policy.Tree { return policyLoader.Current().Tree }}
 	// SigNoz's firing alerts (the project endpoint and the alert card's
 	// pre-check, roadmap 181, Stage 18 item 3.12) and the nodes' kernel
@@ -346,7 +346,7 @@ func main() {
 	scrub := redact.New(bootSecrets...)
 	runner.Scrub = scrub
 	placer := &factoryd.Placer{Kube: kubeClient, Repos: chain.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace,
-		Cards: store.RoomWaiters, Jobs: ciQueue.RoomWaits}
+		Cards: store.RoomWaiters, Jobs: ciQueue.RoomWaits, Pauses: store}
 	runner.Placer = placer
 	workflows.Placer = placer
 	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
@@ -369,11 +369,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("ci spawner: %v", err)
 	}
-	// the scheduled jobs: a routine's run, the update's loop, the follow's
-	// moves and the copy of a head's build inputs; the rest of their
+	// the scheduled jobs: a routine's run, the moves of the update cards, the
+	// canary and the copy of a head's build inputs; the rest of their
 	// wiring is set below, before the worker starts
 	jobs := &upkeep.Jobs{Store: store, Forgejo: forgejo, Timeline: runner.Timeline(), Policy: policyLoader.Current, Workflows: &workflows,
-		GitBaseURL: gitBase, Supervisor: supervisor, TaskImage: runner.TaskImage, ConfigRepo: configRepo}
+		GitBaseURL: gitBase, TaskImage: runner.TaskImage, ConfigRepo: configRepo}
 
 	webhookIntake := &intake.Intake{
 		Store: store, Forgejo: forgejo, Workflows: workflows, BotUser: forgejo.BotUser,
@@ -440,6 +440,7 @@ func main() {
 	// pokes through its routine_ran event and the Poker; policy.yaml's
 	// template pass runs the registrar's pass
 	jobs.Routines, jobs.TemplatePass = upkeepStore, registrar.TemplateUpdates
+	jobs.Seen = upkeep.SeenVersions{DB: store.DB()}
 	// SigNoz's webhook channel factoryd (the signoz-objects job creates it),
 	// and the alerts of the factory projects' Kustomizations (roadmap 259)
 	alertIntake := &intake.AlertIntake{User: "signoz", Password: signozWebhookPassword,
@@ -479,13 +480,13 @@ func main() {
 	// factoryd reaches no upstream
 	upstream := &upkeep.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kubeClient.Namespace(),
 		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
-		StoreHost: registryHost, Scrub: runner.Scrub}
+		StoreHost: registryHost, Scrub: runner.Scrub, Begin: placer.Begin}
 	jobs.Upstream, jobs.Config, jobs.DocsToken = upstream, configSource, docsToken
 	jobs.Health = codehealth.NewStore(store.DB())
 	rollout := &factoryd.RolloutChecks{Alerts: store}
 	runner.Rollout = rollout
 	runner.WakePass = passes.Wake
-	jobs.Follow = &upkeep.FollowDeps{Moves: &inner, Cards: store, Rollout: rollout}
+	jobs.Parts = &upkeep.PartDeps{Rollout: rollout, Pauses: store, Busy: placer.Busy, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	// BootSweep took every copy namespace: the tokens of those runs go now
 	begin.Do(func() { upstream.Sweep(ctx, true) })
 	ciSpawner.SweepEachPass(func(ctx context.Context) { upstream.Sweep(ctx, false) })
@@ -521,6 +522,8 @@ func main() {
 		runner.StoreMissedOffers(ctx)
 		return nil
 	})
+	// a node's canary, which the job node-update asks for
+	passes.Run(ctx, "canary", time.Minute, 2*time.Minute, jobs.CanaryPass)
 	{
 		nudged := map[string]time.Time{} // the stale sweep's memory of its signals, task id to when
 		passes.Run(ctx, "stale", time.Minute, 2*time.Minute, func(ctx context.Context) error {
@@ -600,12 +603,12 @@ func main() {
 	runner.RepairMain = roller.RepairMain
 	begin.Loop(ctx, func(ctx context.Context) { roller.Run(ctx) })
 	chainPoller := newChainPoller(forgejo, store, policyLoader.Current, workflows, runner.Timeline(), own.Repo(), runner.EndCovered)
+	chainPoller.Rollout = rollout
 	if err := chainPoller.RegisterPollAge(meters.Meter); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}
-	jobs.Follow.Chain = chainPoller
+	jobs.Parts.Chain = chainPoller
 	webhookIntake.Nudge = chainPoller.Nudge
-	begin.Loop(ctx, func(ctx context.Context) { chainPoller.Run(ctx) })
 	// the factory's own dependency health (roadmap 299): the provider seam
 	// is the control-plane probe alone, so a cloud switch stays one value
 	depStates := &dephealth.Store{DB: store.DB()}
@@ -625,6 +628,7 @@ func main() {
 		},
 		Interval: envDuration("DEPENDENCY_HEALTH_INTERVAL", time.Minute)}
 	rollout.Probe = depProber.Check
+	begin.Loop(ctx, func(ctx context.Context) { chainPoller.Run(ctx) })
 	begin.Loop(ctx, func(ctx context.Context) { depProber.Run(ctx) })
 	revertPass := &roll.RevertPass{Book: store, Forgejo: forgejo, Workflows: workflows, Timeline: runner.Timeline(), Metrics: meters, Now: time.Now}
 	begin.Loop(ctx, func(ctx context.Context) { revertPass.Loop(ctx) })
@@ -875,8 +879,6 @@ func main() {
 		RetryRoll: func(ctx context.Context, card kernel.Task) error {
 			return roll.RetryRoll(ctx, store, forgejo, card)
 		},
-		RetryFollow:  jobs.RetryFollow,
-		FollowFlight: jobs.FollowFlight,
 	})
 	if err != nil {
 		log.Fatalf("console: %v", err)
@@ -1331,6 +1333,7 @@ func supervisorModel(gatewayURL, gatewayToken string, timeline *factoryd.Timelin
 		GatewayURL: gatewayURL,
 		Token:      gatewayToken,
 		Timeline:   timeline,
+		Patience:   factoryd.ModelPatience,
 		Budget: sandbox.TokenBudget{
 			AnswerTokens:   envInt("SUPERVISOR_ANSWER_TOKENS", 2048),
 			HeadroomTokens: envInt("SUPERVISOR_HEADROOM_TOKENS", 16384),

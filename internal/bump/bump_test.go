@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -65,33 +66,32 @@ const goIndexOf2309 = `[{"version":"go1.27rc2","stable":false},{"version":"go1.2
 // challenge names.
 func answersOf2309(t *testing.T) map[string]answer {
 	answers := map[string]answer{
-		hub + "library/golang/tags/list?n=1000":                                                tagList("1.25-bookworm", "1.26.10", "1.26.10-bookworm", "1.26.11", "1.26.11-bookworm", "1.27.4", "1.27.4-bookworm", "1.27rc2"),
-		hub + "library/golang/manifests/1.26.11":                                               index("sha256:6327cb290853a5d13091c436b88259b4f35ff70e49b1f8d9e5d1dd1757e9c6ba"),
-		hub + "library/node/tags/list?n=1000":                                                  tagList("22-bookworm-slim", "22.22.0-bookworm-slim", "24-bookworm-slim"),
-		hub + "library/node/manifests/22-bookworm-slim":                                        index("sha256:d20a7b8b4184bf74fe77499b5460a3d69e582bc733d50287e40c3fe791764851"),
-		hub + "library/debian/tags/list?n=1000":                                                tagList("bookworm", "bookworm-20261104-slim", "bookworm-20261123", "bookworm-20261123-slim", "bookworm-slim"),
-		hub + "library/debian/manifests/bookworm-slim":                                         index("sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f"),
-		"HEAD https://registry-1.docker.io/v2/library/debian/manifests/bookworm-slim":          {header: map[string]string{"Docker-Content-Digest": "sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"}},
-		"HEAD https://registry-1.docker.io/v2/library/debian/manifests/bookworm-20261123-slim": {header: map[string]string{"Docker-Content-Digest": "sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"}},
-		hub + "moby/buildkit/tags/list?n=1000":                                                 tagList("buildx-stable-1", "v0.33.0", "v0.34.2", "v0.35.1", "v0.35.1-rootless", "v0.36.0-rc1"),
-		hub + "moby/buildkit/manifests/v0.35.1":                                                index("sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12"),
-		hub + "library/alpine/tags/list?n=1000":                                                tagList("3.18.12", "3.18.11"),
-		quay + "cilium/cilium-envoy/tags/list?n=1000":                                          tagList("v1.37.7-1791291218-293ab4c1e2b1fec84de8fc5a2e3017889aaeac4d"),
-		hub + "temporalio/server/tags/list?n=1000":                                             tagList("1.31.4", "1.32.1", "1.32.2", "latest"),
-		hub + "temporalio/server/manifests/1.32.2":                                             index("sha256:3e11544607762c3187c12a63e289e03beddf46c21ebb52b47ccb77db179d6313"),
-		hub + "temporalio/admin-tools/tags/list?n=1000":                                        tagList("1.32.1", "1.32.2"),
-		hub + "temporalio/admin-tools/manifests/1.32.2":                                        index("sha256:d6655e288364110b61204fbae5f103232b2c5c78e647a27bc11603d274145809"),
-		quay + "cilium/cilium/tags/list?n=1000":                                                tagList("v1.19.9", "v1.20.4", "v1.20.5", "v1.21.0-pre.1"),
-		quay + "cilium/cilium/manifests/v1.20.5":                                               index("sha256:a54ced05354670afb7fecd075e91130dff5cca16518da7ff3d1ef093c5c2d0ae"),
-		quay + "cilium/operator-generic/tags/list?n=1000":                                      tagList("v1.20.4", "v1.20.5"),
-		quay + "cilium/operator-generic/manifests/v1.20.5":                                     index("sha256:3362404f43b6a01cf6e370fb637dac427b7b0259ff2629faa9e5b665121a3a76"),
-		gh + "SigNoz/charts/releases?per_page=100":                                             releaseList("signoz-mcp-server-1.0.0", "signoz-0.151.0", "signoz-0.150.0", "k8s-infra-0.17.1"),
-		gh + "moby/buildkit/releases?per_page=100":                                             {body: recorded(t, "github-moby-buildkit.json")},
-		gh + "google/go-containerregistry/releases?per_page=100":                               releaseList("v0.22.1", "v0.22.0"),
-		gh + "anomalyco/opencode/releases?per_page=100":                                        releaseList("v2.4.1", "v2.4.0", "v1.19.6", "v1.19.5"),
-		"GET https://code.forgejo.org/api/v1/repos/forgejo/runner/releases?limit=50":           {body: recorded(t, "forgejo-forgejo-runner.json")},
-		"GET https://nodejs.org/dist/index.json":                                               {body: recorded(t, "nodejs-index.json")},
-		"GET https://go.dev/dl/?mode=json&include=all":                                         {body: goIndexOf2309},
+		hub + "library/golang/tags/list?n=1000":                                      tagList("1.25-bookworm", "1.26.10", "1.26.10-bookworm", "1.26.11", "1.26.11-bookworm", "1.27.4", "1.27.4-bookworm", "1.27rc2"),
+		hub + "library/golang/manifests/1.26.11":                                     index("sha256:6327cb290853a5d13091c436b88259b4f35ff70e49b1f8d9e5d1dd1757e9c6ba"),
+		hub + "library/node/tags/list?n=1000":                                        tagList("22-bookworm-slim", "22.22.0-bookworm-slim", "24-bookworm-slim"),
+		hub + "library/node/manifests/22-bookworm-slim":                              index("sha256:d20a7b8b4184bf74fe77499b5460a3d69e582bc733d50287e40c3fe791764851"),
+		hub + "library/debian/tags/list?n=1000":                                      tagList("bookworm", "bookworm-20261104-slim", "bookworm-20261123", "bookworm-20261123-slim", "bookworm-slim"),
+		hub + "library/debian/manifests/bookworm-slim":                               index("sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f"),
+		hub + "library/debian/manifests/bookworm-20261123-slim":                      index("sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f"),
+		hub + "moby/buildkit/tags/list?n=1000":                                       tagList("buildx-stable-1", "v0.33.0", "v0.34.2", "v0.35.1", "v0.35.1-rootless", "v0.36.0-rc1"),
+		hub + "moby/buildkit/manifests/v0.35.1":                                      index("sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12"),
+		hub + "library/alpine/tags/list?n=1000":                                      tagList("3.18.12", "3.18.11"),
+		quay + "cilium/cilium-envoy/tags/list?n=1000":                                tagList("v1.37.7-1791291218-293ab4c1e2b1fec84de8fc5a2e3017889aaeac4d"),
+		hub + "temporalio/server/tags/list?n=1000":                                   tagList("1.31.4", "1.32.1", "1.32.2", "latest"),
+		hub + "temporalio/server/manifests/1.32.2":                                   index("sha256:3e11544607762c3187c12a63e289e03beddf46c21ebb52b47ccb77db179d6313"),
+		hub + "temporalio/admin-tools/tags/list?n=1000":                              tagList("1.32.1", "1.32.2"),
+		hub + "temporalio/admin-tools/manifests/1.32.2":                              index("sha256:d6655e288364110b61204fbae5f103232b2c5c78e647a27bc11603d274145809"),
+		quay + "cilium/cilium/tags/list?n=1000":                                      tagList("v1.19.9", "v1.20.4", "v1.20.5", "v1.21.0-pre.1"),
+		quay + "cilium/cilium/manifests/v1.20.5":                                     index("sha256:a54ced05354670afb7fecd075e91130dff5cca16518da7ff3d1ef093c5c2d0ae"),
+		quay + "cilium/operator-generic/tags/list?n=1000":                            tagList("v1.20.4", "v1.20.5"),
+		quay + "cilium/operator-generic/manifests/v1.20.5":                           index("sha256:3362404f43b6a01cf6e370fb637dac427b7b0259ff2629faa9e5b665121a3a76"),
+		gh + "SigNoz/charts/releases?per_page=100":                                   releaseList("signoz-mcp-server-1.0.0", "signoz-0.151.0", "signoz-0.150.0", "k8s-infra-0.17.1"),
+		gh + "moby/buildkit/releases?per_page=100":                                   {body: recorded(t, "github-moby-buildkit.json")},
+		gh + "google/go-containerregistry/releases?per_page=100":                     releaseList("v0.22.1", "v0.22.0"),
+		gh + "anomalyco/opencode/releases?per_page=100":                              releaseList("v2.4.1", "v2.4.0", "v1.19.6", "v1.19.5"),
+		"GET https://code.forgejo.org/api/v1/repos/forgejo/runner/releases?limit=50": {body: recorded(t, "forgejo-forgejo-runner.json")},
+		"GET https://nodejs.org/dist/index.json":                                     {body: recorded(t, "nodejs-index.json")},
+		"GET https://go.dev/dl/?mode=json&include=all":                               {body: goIndexOf2309},
 		"GET https://apt.postgresql.org/pub/repos/apt/dists/bookworm-pgdg/main/binary-amd64/Packages.gz": {body: gzipped(t,
 			"Package: libpq5\nVersion: 18.7-1.pgdg12+2\n\nPackage: libpq5\nVersion: 19.0-2.pgdg12+1\n\nPackage: libpq5\nVersion: 19.0-1.pgdg12+1\n\nPackage: libpq5\nVersion: 18.6-1.pgdg12+2\n\n"+
 				"Package: postgresql-17\nVersion: 17.11-1.pgdg12+2\n\nPackage: postgresql-17\nVersion: 17.12-1.pgdg12+1\n\n"+
@@ -119,7 +119,7 @@ func answersOf2309(t *testing.T) map[string]answer {
 func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 	w, f := newWeb(answersOf2309(t))
 	before, after := readTree(t, filepath.Join("testdata", "pass", "before")), readTree(t, filepath.Join("testdata", "pass", "after"))
-	changed, report := Bump(context.Background(), w, before, nil, nil)
+	changed, report := Bump(context.Background(), w, before, nil, nil, Known{})
 	for _, p := range Files {
 		got, ok := changed[p]
 		if !ok {
@@ -152,8 +152,8 @@ func TestABumpTurnsLastWeeksPinsIntoThisWeeks(t *testing.T) {
 		Newer:    []string{"docker.io/library/golang 1.27.4", "golang go1.27.4", "opencode v2.4.1", "node v26.13.1", "libpq5 19.0-2.pgdg12+1"},
 		Groups: []Move{
 			{"go", "1.26.10", "1.26.11", nil},
-			{"docker.io/library/node:22-bookworm-slim", "22-bookworm-slim", "22-bookworm-slim", nil},
-			{"docker.io/library/debian:bookworm-slim", "bookworm-slim", "bookworm-slim", nil},
+			{"docker.io/library/node:22-bookworm-slim", "22-bookworm-slim", "22-bookworm-slim@d20a7b8b4184", nil},
+			{"docker.io/library/debian:bookworm-slim", "bookworm-slim", "bookworm-slim@311f7a192fd9", nil},
 			{"buildkit", "v0.34.2", "v0.35.1", nil},
 			{"https://github.com/SigNoz/charts/releases/download/signoz-0.149.0/signoz-0.149.0.tgz", "signoz-0.149.0", "signoz-0.151.0", nil},
 			{"cilium", "v1.20.4", "v1.20.5", nil},
@@ -182,7 +182,7 @@ func TestAFileLineWhoseBytesMoveUnderItsVersionStays(t *testing.T) {
 		gh + "sigstore/cosign/releases?per_page=100":                                         releaseList("v3.1.5", "v3.1.4"),
 		"GET https://github.com/sigstore/cosign/releases/download/v3.1.5/cosign-linux-amd64": {body: "cosign v3.1.5\n"},
 	})
-	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": line}, nil, nil)
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-files.txt": line}, nil, nil, Known{})
 	want := []string{"cosign stable: https://github.com/sigstore/cosign/releases/download/v3.1.5/cosign-linux-amd64 is other bytes under the same version, which the store never serves"}
 	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("changed %v, moved %q, failed %q; want the line as it is and %q", changed, report.Moved, report.Failed, want)
@@ -196,7 +196,7 @@ func TestAPinThatCannotBeResolvedStaysAndIsNamed(t *testing.T) {
 	delete(answers, gh+"anomalyco/opencode/releases?per_page=100")
 	w, _ := newWeb(answers)
 	before := readTree(t, filepath.Join("testdata", "pass", "before"))
-	changed, report := Bump(context.Background(), w, before, nil, nil)
+	changed, report := Bump(context.Background(), w, before, nil, nil, Known{})
 	want := []string{"opencode v1.19.5: GET https://api.github.com/repos/anomalyco/opencode/releases?per_page=100: 404 Not Found no recorded answer"}
 	if !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("failed %q, want %q", report.Failed, want)
@@ -249,7 +249,7 @@ func TestABumpOfOneGroupMovesItAlone(t *testing.T) {
 		hub + "alpine/k8s/tags/list?n=1000":                  tagList("1.36.6", "1.36.7"),
 		hub + "alpine/k8s/manifests/1.36.7":                  index("sha256:" + strings.Repeat("f", 64)),
 	})
-	changed, report := Bump(context.Background(), w, files, nil, []string{"go"})
+	changed, report := Bump(context.Background(), w, files, nil, []string{"go"}, Known{})
 	want := goGroupAt("1.26.11", strings.Repeat("c", 64), sumOf(body))
 	want["upstream-images.txt"] += k8s
 	if !reflect.DeepEqual(changed, want) || !reflect.DeepEqual(report.Groups, []Move{{"go", "1.26.10", "1.26.11", nil}}) {
@@ -265,7 +265,7 @@ func TestABumpOfOneGroupMovesItAlone(t *testing.T) {
 		hub + "alpine/k8s/tags/list?n=1000": tagList("1.36.6", "1.36.7"),
 		hub + "alpine/k8s/manifests/1.36.7": index("sha256:" + strings.Repeat("f", 64)),
 	})
-	changed, report = Bump(context.Background(), w, files, nil, []string{"docker.io/alpine/k8s:1.36.6"})
+	changed, report = Bump(context.Background(), w, files, nil, []string{"docker.io/alpine/k8s:1.36.6"}, Known{})
 	moved := "docker.io/alpine/k8s:1.36.7@sha256:" + strings.Repeat("f", 64) + " patch\n"
 	if want := map[string]string{"upstream-images.txt": goGroupAt("1.26.10", strings.Repeat("a", 64), strings.Repeat("b", 64))["upstream-images.txt"] + moved}; !reflect.DeepEqual(changed, want) ||
 		!reflect.DeepEqual(report.Groups, []Move{{"docker.io/alpine/k8s:1.36.6", "1.36.6", "1.36.7", nil}}) {
@@ -288,7 +288,7 @@ func TestAGroupWhoseMemberLacksTheNewVersionStays(t *testing.T) {
 		hub + "library/golang/manifests/1.26.11":       index("sha256:" + strings.Repeat("a", 64)),
 		"GET https://go.dev/dl/?mode=json&include=all": {body: `[{"version":"go1.26.12","stable":true},{"version":"go1.26.11","stable":true}]`},
 	})
-	changed, report := Bump(context.Background(), w, files, nil, nil)
+	changed, report := Bump(context.Background(), w, files, nil, nil, Known{})
 	if want := []string{"group go: 1.26.12 is missing from docker.io/library/golang"}; len(changed) != 0 || len(report.Moved) != 0 || len(report.Groups) != 0 || !reflect.DeepEqual(report.Waiting, want) {
 		t.Errorf("changed %v, moved %q, groups %v, waiting %q; want nothing moved and %q", changed, report.Moved, report.Groups, report.Waiting, want)
 	}
@@ -309,14 +309,14 @@ func TestAGroupWhoseCopyTheStoreRefusedStays(t *testing.T) {
 		"GET https://github.com/moby/buildkit/releases/download/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz": {body: body},
 	})
 	refused := map[string]string{"buildkit/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz": "the upload failed"}
-	changed, report := Bump(context.Background(), w, files, refused, nil)
+	changed, report := Bump(context.Background(), w, files, refused, nil, Known{})
 	want := []string{"group buildkit: buildkit v0.34.2: the store holds no copy of buildkit/v0.35.1/buildkit-v0.35.1.linux-amd64.tar.gz: the upload failed"}
 	if len(changed) != 0 || len(report.Moved) != 0 || !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("changed %v, moved %q, failed %q; want nothing moved and %q", changed, report.Moved, report.Failed, want)
 	}
 	// the same with the image's new pin refused
 	refused = map[string]string{"docker.io/moby/buildkit:v0.35.1@sha256:" + strings.Repeat("c", 64): "the copy failed"}
-	changed, report = Bump(context.Background(), w, files, refused, nil)
+	changed, report = Bump(context.Background(), w, files, refused, nil, Known{})
 	want = []string{"group buildkit: docker.io/moby/buildkit:v0.34.2@sha256:" + strings.Repeat("a", 64) + ": the store holds no copy of docker.io/moby/buildkit:v0.35.1@sha256:" + strings.Repeat("c", 64) + ": the copy failed"}
 	if len(changed) != 0 || !reflect.DeepEqual(report.Failed, want) {
 		t.Errorf("changed %v, failed %q; want nothing changed and %q", changed, report.Failed, want)
@@ -340,7 +340,7 @@ func TestALibraryFamilyMovesTogether(t *testing.T) {
 		proxyList + "go.opentelemetry.io/otel/sdk/log/@v/list": {body: "v0.23.0\nv0.24.0\n"},
 	})
 	files := map[string]string{"go.mod": goModWith("github.com/jackc/pgx/v5 v5.11.0", "go.opentelemetry.io/otel v1.47.0", "go.opentelemetry.io/otel/sdk/log v0.23.0")}
-	changed, report := Bump(context.Background(), w, files, nil, nil)
+	changed, report := Bump(context.Background(), w, files, nil, nil, Known{})
 	if want := goModWith("github.com/jackc/pgx/v5 v5.11.0", "go.opentelemetry.io/otel v1.48.0", "go.opentelemetry.io/otel/sdk/log v0.24.0"); changed["go.mod"] != want {
 		t.Errorf("go.mod\n%s\nwant\n%s", changed["go.mod"], want)
 	}
@@ -348,6 +348,8 @@ func TestALibraryFamilyMovesTogether(t *testing.T) {
 		Moved:  []string{"go.opentelemetry.io/otel v1.47.0 → v1.48.0", "go.opentelemetry.io/otel/sdk/log v0.23.0 → v0.24.0"},
 		Failed: []string{"github.com/jackc/pgx: the module proxy lists no version of github.com/jackc/pgx/v5"},
 		Groups: []Move{{"go.opentelemetry.io", "v1.47.0", "v1.48.0", []string{"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/sdk/log"}}},
+		Kept: []Kept{{Move: Move{Group: "github.com/jackc/pgx", From: "v5.11.0", Modules: []string{"github.com/jackc/pgx/v5"}},
+			Why: "the module proxy lists no version of github.com/jackc/pgx/v5"}},
 	}
 	if !reflect.DeepEqual(report, want) {
 		t.Errorf("report\n%#v\nwant\n%#v", report, want)
@@ -370,7 +372,7 @@ func TestAFamilyWhoseTidyFailsStays(t *testing.T) {
 		return goMod, "otel's go.sum\n", nil
 	}
 	files := map[string]string{"go.mod": goModWith("github.com/jackc/pgx/v5 v5.11.0", "go.opentelemetry.io/otel v1.47.0"), "go.sum": "main's go.sum\n"}
-	changed, report := Bump(context.Background(), w, files, nil, nil)
+	changed, report := Bump(context.Background(), w, files, nil, nil, Known{})
 	want := map[string]string{"go.mod": goModWith("github.com/jackc/pgx/v5 v5.11.0", "go.opentelemetry.io/otel v1.48.0"), "go.sum": "otel's go.sum\n"}
 	if !reflect.DeepEqual(changed, want) {
 		t.Errorf("changed %q, want %q", changed, want)
@@ -399,7 +401,7 @@ func TestANewerMajorOfALibraryIsNamedAndNotTaken(t *testing.T) {
 		proxyList + "gopkg.in/yaml.v3/@v/list":        {body: "v3.0.0\nv3.0.1\n"},
 	})
 	files := map[string]string{"go.mod": goModWith("github.com/jackc/pgx/v5 v5.11.0", "gopkg.in/yaml.v3 v3.0.1")}
-	changed, report := Bump(context.Background(), w, files, nil, nil)
+	changed, report := Bump(context.Background(), w, files, nil, nil, Known{})
 	if want := goModWith("github.com/jackc/pgx/v5 v5.12.0", "gopkg.in/yaml.v3 v3.0.1"); changed["go.mod"] != want {
 		t.Errorf("go.mod\n%s\nwant\n%s", changed["go.mod"], want)
 	}
@@ -428,7 +430,7 @@ func TestAHeldLineIsNamedWithItsNewestAndNotMoved(t *testing.T) {
 		hub + "library/debian/manifests/trixie-slim":   index(now),
 		gh + "opentofu/opentofu/releases?per_page=100": releaseList("v1.14.0-beta1", "v1.13.11", "v1.12.13", "v1.12.6"),
 	})
-	changed, report := Bump(context.Background(), w, files, nil, nil)
+	changed, report := Bump(context.Background(), w, files, nil, nil, Known{})
 	want := []string{
 		"docker.io/signoz/zookeeper held at 3.7.2, newest 3.8.4",
 		"docker.io/library/debian:trixie-slim held at " + pinned + ", newest " + now,
@@ -453,7 +455,7 @@ func TestADebianLineNoDockerfileNamesLeavesTheSnapshot(t *testing.T) {
 		hub + "library/debian/tags/list?n=1000":      tagList("trixie-slim", "bookworm-slim"),
 		hub + "library/debian/manifests/trixie-slim": index(now),
 	})
-	changed, report := Bump(context.Background(), w, files, nil, nil)
+	changed, report := Bump(context.Background(), w, files, nil, nil, Known{})
 	if want := map[string]string{"upstream-images.txt": "docker.io/library/debian:trixie-slim@" + now + " bootstrap\n"}; !reflect.DeepEqual(changed, want) {
 		t.Errorf("changed %q, failed %q; want %q", changed, report.Failed, want)
 	}
@@ -551,7 +553,7 @@ func TestARoundLineTakesANewerMinorOnlyInTheRound(t *testing.T) {
 		hub + "temporalio/admin-tools/manifests/1.33.1": index(d("c")),
 	}
 	w, _ := newWeb(answers)
-	changed, report := Bump(context.Background(), w, files, nil, nil)
+	changed, report := Bump(context.Background(), w, files, nil, nil, Known{})
 	behind := []Move{{Group: "docker.io/temporalio/server", From: "1.32.3", To: "1.34.0"}, {Group: "docker.io/temporalio/admin-tools", From: "1.32.3", To: "1.34.0"}}
 	if len(changed) != 0 || !reflect.DeepEqual(report.Behind, behind) {
 		t.Errorf("changed %v, behind %+v, failed %q; want nothing changed and behind %+v", changed, report.Behind, report.Failed, behind)
@@ -591,7 +593,340 @@ func TestAHeldMoveRefusesANewerMajorAndAnUnheldName(t *testing.T) {
 		t.Errorf("changed %v, failed %q, asked %q; want nothing changed or asked and %q", changed, report.Failed, f.asked, want)
 	}
 	w, _ = newWeb(answers)
-	if changed, report = Bump(context.Background(), w, files, nil, []string{"kubernetes"}); len(changed) != 0 || len(report.Moved) != 0 {
+	if changed, report = Bump(context.Background(), w, files, nil, []string{"kubernetes"}, Known{}); len(changed) != 0 || len(report.Moved) != 0 {
 		t.Errorf("changed %v, moved %q: a bump moves no held group", changed, report.Moved)
+	}
+}
+
+func digestOf(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+
+// withManifests answers the manifest under base at each of tags with one digest, for a
+// case that names the tag it must take by the line that comes out.
+func withManifests(answers map[string]answer, base string, tags ...string) map[string]answer {
+	for _, tag := range tags {
+		answers[base+"/manifests/"+tag] = index(digestOf("b"))
+	}
+	return answers
+}
+
+// Talos and Kubernetes move one minor at a time, by one rule: from 1.37.0 a
+// line of word step goes to the newest patch of 1.38 however far the makers
+// are, and to the newest of 1.37 while 1.38 has none. A newer major stays.
+func TestAStepLineMovesOneMinorAtATime(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tags []string
+		want string
+	}{
+		"two minors ahead":          {[]string{"v1.37.0", "v1.37.4", "v1.38.0", "v1.38.2", "v1.39.1"}, "v1.38.2"},
+		"one minor ahead":           {[]string{"v1.37.0", "v1.37.4", "v1.38.0"}, "v1.38.0"},
+		"the next minor is not out": {[]string{"v1.37.0", "v1.37.4", "v1.39.0"}, "v1.37.4"},
+		"a newer major":             {[]string{"v1.37.0", "v2.0.0"}, "v1.37.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			lines := func(tag, d string) string {
+				return "registry.k8s.io/kube-apiserver:" + tag + "@" + digestOf(d) + " bootstrap step group kubernetes\n" +
+					"ghcr.io/siderolabs/kubelet:" + tag + "@" + digestOf(d) + " bootstrap step group kubernetes\n" +
+					"factory.talos.dev/installer/abc:" + tag + "@" + digestOf(d) + " bootstrap step group talos\n" +
+					"ghcr.io/siderolabs/talosctl:" + tag + "@" + digestOf(d) + " bootstrap step group talos\n"
+			}
+			answers := map[string]answer{
+				"GET https://registry.k8s.io/v2/kube-apiserver/tags/list?n=1000": tagList(tc.tags...),
+				"GET https://ghcr.io/v2/siderolabs/kubelet/tags/list?n=1000":     tagList(tc.tags...),
+				"GET https://ghcr.io/v2/siderolabs/talosctl/tags/list?n=1000":    tagList(tc.tags...),
+				gh + "siderolabs/talos/releases?per_page=100":                    releaseList(tc.tags...),
+			}
+			for _, image := range []string{"registry.k8s.io/v2/kube-apiserver", "ghcr.io/v2/siderolabs/kubelet", "ghcr.io/v2/siderolabs/talosctl", "factory.talos.dev/v2/installer/abc"} {
+				withManifests(answers, "GET https://"+image, tc.tags...)
+			}
+			w, _ := newWeb(answers)
+			changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": lines("v1.37.0", "b")}, nil, nil, Known{})
+			got := changed["upstream-images.txt"]
+			if want := lines(tc.want, "b"); tc.want != "v1.37.0" && got != want || tc.want == "v1.37.0" && got != "" || len(report.Failed) != 0 {
+				t.Errorf("the lists hold\n%s\nfailed %q, want each line at %s", got, report.Failed, tc.want)
+			}
+		})
+	}
+}
+
+// A held line of word step is named as behind with the version its next move
+// goes to, the held move takes that one by its bare name, and a tag two
+// minors ahead moves nothing.
+func TestAHeldStepLineNamesAndTakesTheNextMinor(t *testing.T) {
+	files := map[string]string{"upstream-images.txt": "registry.k8s.io/kube-apiserver:v1.37.0@" + digestOf("a") + " bootstrap hold step group kubernetes\n"}
+	answers := withManifests(map[string]answer{
+		"GET https://registry.k8s.io/v2/kube-apiserver/tags/list?n=1000": tagList("v1.37.0", "v1.38.2", "v1.39.1"),
+	}, "GET https://registry.k8s.io/v2/kube-apiserver", "v1.38.2", "v1.39.1")
+	w, _ := newWeb(answers)
+	changed, report := Bump(context.Background(), w, files, nil, nil, Known{})
+	if want := []Move{{Group: "registry.k8s.io/kube-apiserver", From: "v1.37.0", To: "v1.38.2"}}; len(changed) != 0 || !reflect.DeepEqual(report.Behind, want) {
+		t.Errorf("changed %v, behind %+v; want nothing changed and behind %+v", changed, report.Behind, want)
+	}
+	w, _ = newWeb(answers)
+	changed, report = MoveHeld(context.Background(), w, files, nil, []string{"registry.k8s.io/kube-apiserver"})
+	if want := "registry.k8s.io/kube-apiserver:v1.38.2@" + digestOf("b") + " bootstrap hold step group kubernetes\n"; changed["upstream-images.txt"] != want || len(report.Failed) != 0 {
+		t.Errorf("the held move gives %q, failed %q; want %q", changed["upstream-images.txt"], report.Failed, want)
+	}
+	w, _ = newWeb(answers)
+	changed, report = MoveHeld(context.Background(), w, files, nil, []string{"registry.k8s.io/kube-apiserver:v1.39.1"})
+	if want := []string{"group kubernetes: registry.k8s.io/kube-apiserver: v1.39.1 is past 1.38, the newest minor one move of its line may reach: name a tag of that minor first"}; len(changed) != 0 || !reflect.DeepEqual(report.Failed, want) {
+		t.Errorf("changed %v, failed %q; want nothing changed and %q", changed, report.Failed, want)
+	}
+}
+
+// A tool of the cluster follows the minor of the API server's line: to the
+// newest patch of that minor, or of the newest one below it that its makers
+// have, never past it and never back.
+func TestAToolFollowsTheClustersMinor(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cluster, tool string
+		tags          []string
+		want          string
+	}{
+		"the makers have the minor":        {"v1.38.0", "1.36.8", []string{"1.36.8", "1.36.9", "1.37.5", "1.38.0", "1.38.1", "1.39.0"}, "1.38.1"},
+		"they have the one below":          {"v1.38.0", "1.36.8", []string{"1.36.8", "1.36.9", "1.37.4", "1.37.5", "1.39.0"}, "1.37.5"},
+		"they have neither":                {"v1.38.0", "1.36.8", []string{"1.36.8", "1.36.9"}, "1.36.9"},
+		"the tool is ahead of the cluster": {"v1.37.4", "1.38.1", []string{"1.37.5", "1.38.1", "1.38.4"}, "1.38.1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			lines := func(tag string) string {
+				return "docker.io/alpine/k8s:" + tag + "@" + digestOf("b") + " minor-of registry.k8s.io/kube-apiserver\n" +
+					"registry.k8s.io/kube-apiserver:" + tc.cluster + "@" + digestOf("a") + " bootstrap hold step group kubernetes\n"
+			}
+			w, _ := newWeb(withManifests(map[string]answer{
+				hub + "alpine/k8s/tags/list?n=1000":                              tagList(tc.tags...),
+				"GET https://registry.k8s.io/v2/kube-apiserver/tags/list?n=1000": tagList(tc.cluster),
+			}, hub+"alpine/k8s", tc.tags...))
+			files := map[string]string{"upstream-images.txt": lines(tc.tool)}
+			changed, report := Bump(context.Background(), w, files, nil, nil, Known{})
+			got, ok := changed["upstream-images.txt"]
+			if !ok {
+				got = files["upstream-images.txt"]
+			}
+			if got != lines(tc.want) || len(report.Failed) != 0 {
+				t.Errorf("the list holds\n%s\nfailed %q, want the tool at %s", got, report.Failed, tc.want)
+			}
+		})
+	}
+}
+
+// A line that follows an image no line names stays, and says what is wrong.
+func TestALineThatFollowsNoLineStays(t *testing.T) {
+	w, _ := newWeb(map[string]answer{hub + "alpine/k8s/tags/list?n=1000": tagList("1.36.8", "1.36.9")})
+	changed, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": "docker.io/alpine/k8s:1.36.8@" + digestOf("a") + " minor-of registry.k8s.io/kube-apiserver\n"}, nil, nil, Known{})
+	want := []string{"docker.io/alpine/k8s:1.36.8@" + digestOf("a") + ": minor-of names registry.k8s.io/kube-apiserver, and no line of upstream-images.txt is that image"}
+	if len(changed) != 0 || !reflect.DeepEqual(report.Failed, want) {
+		t.Errorf("changed %v, failed %q; want nothing changed and %q", changed, report.Failed, want)
+	}
+}
+
+// kubectl's binary has no list of versions, so it takes the version of the
+// kubectl image in its group, and the Dockerfile's version and sum with it.
+func TestKubectlsBinaryMovesWithItsImage(t *testing.T) {
+	const body = "kubectl 1.38.1\n"
+	const path = "https://git.aisoftwarefactory.world/api/packages/upstream/generic/kubectl/v${KUBECTL_VERSION}/kubectl"
+	words := " minor-of registry.k8s.io/kube-apiserver group kubectl\n"
+	files := func(v, d, sum string) map[string]string {
+		return map[string]string{
+			"upstream-images.txt": "docker.io/alpine/kubectl:" + v + "@" + digestOf(d) + words + "registry.k8s.io/kube-apiserver:v1.38.0@" + digestOf("a") + " bootstrap hold\n",
+			"upstream-files.txt":  "kubectl v" + v + " kubectl https://dl.k8s.io/release/v" + v + "/bin/linux/amd64/kubectl " + sum + words,
+			"Dockerfile.gate":     "ARG KUBECTL_VERSION=" + v + "\nADD --checksum=sha256:" + sum + " " + path + " /usr/local/bin/kubectl\n",
+		}
+	}
+	w, _ := newWeb(map[string]answer{
+		hub + "alpine/kubectl/tags/list?n=1000":                          tagList("1.36.4", "1.38.1", "1.39.0"),
+		hub + "alpine/kubectl/manifests/1.38.1":                          index(digestOf("b")),
+		"GET https://registry.k8s.io/v2/kube-apiserver/tags/list?n=1000": tagList("v1.38.0"),
+		"GET https://dl.k8s.io/release/v1.38.1/bin/linux/amd64/kubectl":  {body: body},
+	})
+	changed, report := Bump(context.Background(), w, files("1.36.4", "a", strings.Repeat("c", 64)), nil, nil, Known{})
+	if want := files("1.38.1", "b", sumOf(body)); !reflect.DeepEqual(changed, want) || len(report.Failed) != 0 {
+		t.Errorf("changed\n%v\nfailed %q\nwant\n%v", changed, report.Failed, want)
+	}
+}
+
+// kindOfUnit is one unit of each kind with main's version, one the finder saw
+// three days ago and the newest, and what the files hold after a move to the
+// older one.
+type kindOfUnit struct {
+	files         map[string]string
+	answers       map[string]answer
+	main, old, to []string // the pins
+	after         map[string]string
+	// gone are the answers of a maker that withdrew the older version
+	gone map[string]answer
+	why  string
+}
+
+func kindsOfUnits(t *testing.T) map[string]kindOfUnit {
+	a, b, c, d := digestOf("a"), digestOf("b"), digestOf("c"), digestOf("d")
+	const manifest = "HEAD https://registry-1.docker.io/v2/"
+	line := func(v, sum string) string {
+		return "gosec " + v + " gosec_" + v[1:] + ".tar.gz https://github.com/securego/gosec/releases/download/" + v + "/gosec_" + v[1:] + ".tar.gz " + sum + "\n"
+	}
+	file := func(v, sum string) string {
+		return "gosec " + v + " https://github.com/securego/gosec/releases/download/" + v + "/gosec_" + v[1:] + ".tar.gz@sha256:" + sum
+	}
+	chart := func(v, sum string) string {
+		return "https://github.com/SigNoz/charts/releases/download/signoz-" + v + "/signoz-" + v + ".tgz@sha256:" + sum
+	}
+	goPins := func(v, image, tarball string) []string {
+		return []string{"docker.io/library/golang:" + v + "@sha256:" + image, "golang " + v + " https://go.dev/dl/go" + v + ".linux-amd64.tar.gz@sha256:" + tarball}
+	}
+	hex := func(s string) string { return strings.Repeat(s, 64) }
+	pgdg := "RUN echo \"deb https://apt-archive.postgresql.org/pub/repos/apt bookworm-pgdg-archive main\"\n"
+	npm := func(v string) map[string]string {
+		return map[string]string{"opencode-plugin/package-lock.json": `{"packages":{"node_modules/toml":{"version":"` + v + `"}}}`, "opencode-plugin/package.json": "{}\n"}
+	}
+	goIndex := func(vs ...string) answer {
+		return answer{body: `[{"version":"go` + strings.Join(vs, `","stable":true},{"version":"go`) + `","stable":true}]`}
+	}
+	return map[string]kindOfUnit{
+		// the tag 3.1.1 was built again since: its older bytes are the ones seen
+		"docker.io/library/alpine:3.1.0": {
+			files: map[string]string{"upstream-images.txt": "docker.io/library/alpine:3.1.0@" + a + "\n", "Dockerfile": "FROM docker.io/library/alpine:3.1.0@" + a + "\n"},
+			answers: map[string]answer{hub + "library/alpine/tags/list?n=1000": tagList("3.1.0", "3.1.1", "3.1.2"), hub + "library/alpine/manifests/3.1.2": index(c),
+				hub + "library/alpine/manifests/3.1.1": index(d), manifest + "library/alpine/manifests/" + b: {}},
+			main: []string{"docker.io/library/alpine:3.1.0@" + a}, old: []string{"docker.io/library/alpine:3.1.1@" + b}, to: []string{"docker.io/library/alpine:3.1.2@" + c},
+			after: map[string]string{"upstream-images.txt": "docker.io/library/alpine:3.1.1@" + b + "\n", "Dockerfile": "FROM docker.io/library/alpine:3.1.1@" + b + "\n"},
+			gone:  map[string]answer{hub + "library/alpine/tags/list?n=1000": tagList("3.1.0", "3.1.2")}, why: "its maker no longer offers docker.io/library/alpine:3.1.1@" + b,
+		},
+		"docker.io/library/debian:bookworm-slim": {
+			files: map[string]string{"upstream-images.txt": "docker.io/library/debian:bookworm-slim@" + a + "\n", "Dockerfile": "ARG DEBIAN_SNAPSHOT=20261104T000000Z\nFROM docker.io/library/debian:bookworm-slim@" + a + "\n"},
+			answers: map[string]answer{hub + "library/debian/tags/list?n=1000": tagList("bookworm-slim", "bookworm-20261104-slim", "bookworm-20261109-slim", "bookworm-20261123-slim"),
+				hub + "library/debian/manifests/bookworm-slim": index(c), hub + "library/debian/manifests/bookworm-20261123-slim": index(c), hub + "library/debian/manifests/bookworm-20261109-slim": index(b),
+				manifest + "library/debian/manifests/" + b: {}},
+			main: []string{"docker.io/library/debian:bookworm-slim@" + a}, old: []string{"docker.io/library/debian:bookworm-slim@" + b}, to: []string{"docker.io/library/debian:bookworm-slim@" + c},
+			after: map[string]string{"upstream-images.txt": "docker.io/library/debian:bookworm-slim@" + b + "\n", "Dockerfile": "ARG DEBIAN_SNAPSHOT=20261109T000000Z\nFROM docker.io/library/debian:bookworm-slim@" + b + "\n"},
+			gone:  map[string]answer{manifest + "library/debian/manifests/" + b: {token: "none", challenge: "Bearer"}}, why: "docker.io/library/debian:bookworm-slim@" + b + ": HEAD",
+		},
+		"gosec v2.0.0": {
+			files: map[string]string{"upstream-files.txt": line("v2.0.0", hex("a"))},
+			answers: map[string]answer{gh + "securego/gosec/releases?per_page=100": releaseList("v2.0.2", "v2.0.1", "v2.0.0"),
+				"GET https://github.com/securego/gosec/releases/download/v2.0.1/gosec_2.0.1.tar.gz": {body: "one"}, "GET https://github.com/securego/gosec/releases/download/v2.0.2/gosec_2.0.2.tar.gz": {body: "two"}},
+			main: []string{file("v2.0.0", hex("a"))}, old: []string{file("v2.0.1", sumOf("one"))}, to: []string{file("v2.0.2", sumOf("two"))},
+			after: map[string]string{"upstream-files.txt": line("v2.0.1", sumOf("one"))},
+			gone:  map[string]answer{"GET https://github.com/securego/gosec/releases/download/v2.0.1/gosec_2.0.1.tar.gz": {body: "another"}}, why: "its maker replaced the files of this version since the finder saw it: " + file("v2.0.1", sumOf("another")) + ". Nothing moved. The new files wait 3 days, like a new version",
+		},
+		"https://github.com/SigNoz/charts/releases/download/signoz-0.1.0/signoz-0.1.0.tgz": {
+			files: map[string]string{"upstream-images.txt": chart("0.1.0", hex("a")) + " helm\n"},
+			answers: map[string]answer{gh + "SigNoz/charts/releases?per_page=100": releaseList("signoz-0.1.2", "signoz-0.1.1", "signoz-0.1.0"),
+				"GET https://github.com/SigNoz/charts/releases/download/signoz-0.1.1/signoz-0.1.1.tgz": {body: "one"}, "GET https://github.com/SigNoz/charts/releases/download/signoz-0.1.2/signoz-0.1.2.tgz": {body: "two"}},
+			main: []string{chart("0.1.0", hex("a"))}, old: []string{chart("0.1.1", sumOf("one"))}, to: []string{chart("0.1.2", sumOf("two"))},
+			after: map[string]string{"upstream-images.txt": chart("0.1.1", sumOf("one")) + " helm\n"},
+			gone:  map[string]answer{gh + "SigNoz/charts/releases?per_page=100": releaseList("signoz-0.1.2", "signoz-0.1.0")}, why: "its maker no longer offers " + chart("0.1.1", sumOf("one")),
+		},
+		"go": {
+			files: goGroupAt("1.26.10", hex("a"), hex("a")),
+			answers: map[string]answer{hub + "library/golang/tags/list?n=1000": tagList("1.26.10", "1.26.11", "1.26.12"), hub + "library/golang/manifests/1.26.12": index(c), manifest + "library/golang/manifests/" + b: {},
+				"GET https://go.dev/dl/?mode=json&include=all": goIndex("1.26.12", "1.26.11", "1.26.10"), "GET https://go.dev/dl/go1.26.11.linux-amd64.tar.gz": {body: "one"}, "GET https://go.dev/dl/go1.26.12.linux-amd64.tar.gz": {body: "two"}},
+			main: goPins("1.26.10", hex("a"), hex("a")), old: goPins("1.26.11", hex("b"), sumOf("one")), to: goPins("1.26.12", hex("c"), sumOf("two")),
+			after: goGroupAt("1.26.11", hex("b"), sumOf("one")),
+			gone:  map[string]answer{"GET https://go.dev/dl/?mode=json&include=all": goIndex("1.26.12", "1.26.10")}, why: "its maker no longer offers golang 1.26.11",
+		},
+		"go.opentelemetry.io": {
+			files:   map[string]string{"go.mod": goModWith("go.opentelemetry.io/otel v1.1.0", "go.opentelemetry.io/otel/log v0.1.0")},
+			answers: map[string]answer{proxyList + "go.opentelemetry.io/otel/@v/list": {body: "v1.1.0\nv1.1.1\nv1.1.2\n"}, proxyList + "go.opentelemetry.io/otel/log/@v/list": {body: "v0.1.0\nv0.1.1\nv0.1.2\n"}},
+			main:    []string{"go.opentelemetry.io/otel v1.1.0", "go.opentelemetry.io/otel/log v0.1.0"}, old: []string{"go.opentelemetry.io/otel v1.1.1", "go.opentelemetry.io/otel/log v0.1.1"}, to: []string{"go.opentelemetry.io/otel v1.1.2", "go.opentelemetry.io/otel/log v0.1.2"},
+			after: map[string]string{"go.mod": goModWith("go.opentelemetry.io/otel v1.1.1", "go.opentelemetry.io/otel/log v0.1.1")},
+			gone:  map[string]answer{proxyList + "go.opentelemetry.io/otel/log/@v/list": {body: "v0.1.0\nv0.1.2\n"}}, why: "its maker no longer offers go.opentelemetry.io/otel/log v0.1.1",
+		},
+		PluginNPMGroup: {
+			files: npm("3.0.0"), answers: map[string]answer{"GET https://registry.npmjs.org/toml": {body: `{"versions":{"3.0.0":{},"3.0.1":{},"3.0.2":{}}}`}},
+			main: []string{"toml 3.0.0"}, old: []string{"toml 3.0.1"}, to: []string{"toml 3.0.2"},
+			after: map[string]string{"opencode-plugin/package.json": "{\n  \"overrides\": {\n    \"toml\": \"3.0.1\"\n  }\n}\n"},
+			gone:  map[string]answer{"GET https://registry.npmjs.org/toml": {body: `{"versions":{"3.0.0":{},"3.0.2":{}}}`}}, why: "its maker no longer offers toml 3.0.1",
+		},
+		PostgreSQL: {
+			files:   map[string]string{"Dockerfile.sandbox": "ARG POSTGRESQL_VERSION=17.1-1\n" + pgdg},
+			answers: map[string]answer{"GET https://apt.postgresql.org/pub/repos/apt/dists/bookworm-pgdg/main/binary-amd64/Packages.gz": {body: gzipped(t, "Package: postgresql-17\nVersion: 17.1-3\n")}},
+			main:    []string{"Dockerfile.sandbox POSTGRESQL_VERSION=17.1-1"}, old: []string{"Dockerfile.sandbox POSTGRESQL_VERSION=17.1-2"}, to: []string{"Dockerfile.sandbox POSTGRESQL_VERSION=17.1-3"},
+			after: map[string]string{"Dockerfile.sandbox": "ARG POSTGRESQL_VERSION=17.1-2\n" + pgdg},
+		},
+	}
+}
+
+// A unit of every kind names the pins of its newest version and of main's, and
+// the newest version that the finder knows long enough. By that version's pins
+// it moves to it, with each place that follows, and to no other bytes. A version
+// that its maker withdrew is named no more, and a move to it changes nothing.
+func TestAUnitOfEveryKindMovesToAnOlderVersionByItsPins(t *testing.T) {
+	join := func(pins []string) string { return strings.Join(pins, "\n") }
+	for unit, k := range kindsOfUnits(t) {
+		t.Run(unit, func(t *testing.T) {
+			bump := func(answers map[string]answer, known Known) (map[string]string, Report) {
+				w, _ := newWeb(answers)
+				return Bump(context.Background(), w, k.files, nil, []string{unit}, known)
+			}
+			// the unit had another name when the finder saw these
+			seen := map[string][]Seen{"its older name": {{To: "new", Pins: join(k.to)}, {To: "old", Pins: join(k.old), Old: true}, {To: "main", Pins: join(k.main), Old: true}, {To: "before", Pins: "x", Old: true}}}
+			_, report := bump(k.answers, Known{Seen: seen})
+			want := Exact{Pins: join(k.to), Main: join(k.main), Aged: &Seen{To: "old", Pins: join(k.old), Old: true}}
+			if got := report.Exact[unit]; !reflect.DeepEqual(got, want) {
+				t.Fatalf("exact %+v (aged %+v), want %+v; failed %q", got, got.Aged, want, report.Failed)
+			}
+			// main's own version is the newest the finder knows long enough
+			_, report = bump(k.answers, Known{Seen: map[string][]Seen{unit: seen["its older name"][2:]}})
+			if got := report.Exact[unit]; got.Aged != nil {
+				t.Errorf("aged %+v, want none newer than main's", got.Aged)
+			}
+
+			pinned := Known{Pins: map[string]string{unit: join(k.old)}}
+			changed, report := bump(k.answers, pinned)
+			if !reflect.DeepEqual(changed, k.after) || len(report.Groups) != 1 {
+				t.Errorf("changed %q, groups %v, failed %q; want %q", changed, report.Groups, report.Failed, k.after)
+			}
+			if k.gone == nil {
+				return
+			}
+			answers := maps.Clone(k.answers)
+			maps.Copy(answers, k.gone)
+			if changed, report = bump(answers, pinned); len(changed) != 0 || len(report.Kept) != 1 || !strings.Contains(report.Kept[0].Why, k.why) {
+				t.Errorf("withdrawn: changed %q, kept %+v; want nothing moved and %q", changed, report.Kept, k.why)
+			}
+		})
+	}
+}
+
+// A version that its registry no longer has gives way to an older one. One that
+// the registry cannot be asked about does not: it may stand there still, and an
+// open card would go back.
+func TestARegistryThatIsAwayBringsNoOlderVersion(t *testing.T) {
+	a, b, c, d := digestOf("a"), digestOf("b"), digestOf("c"), digestOf("d")
+	const unit = "docker.io/library/alpine:3.1.0"
+	ref := func(tag, digest string) string { return "docker.io/library/alpine:" + tag + "@" + digest }
+	head := func(digest string) string {
+		return "HEAD https://registry-1.docker.io/v2/library/alpine/manifests/" + digest
+	}
+	older := &Seen{To: "3.1.1", Pins: ref("3.1.1", c), Old: true}
+	for name, tc := range map[string]struct {
+		newer  map[string]answer
+		want   *Seen
+		failed int
+	}{
+		"gone": {want: older},
+		"away": {newer: map[string]answer{head(b): {token: "none", challenge: "Bearer"}}, failed: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answers := map[string]answer{hub + "library/alpine/tags/list?n=1000": tagList("3.1.0", "3.1.1", "3.1.2", "3.1.3"), hub + "library/alpine/manifests/3.1.3": index(d), head(c): {}}
+			maps.Copy(answers, tc.newer)
+			w, _ := newWeb(answers)
+			_, report := Bump(context.Background(), w, map[string]string{"upstream-images.txt": ref("3.1.0", a) + "\n"}, nil, nil,
+				Known{Seen: map[string][]Seen{unit: {{To: "3.1.2", Pins: ref("3.1.2", b), Old: true}, *older, {To: "3.1.0", Pins: ref("3.1.0", a), Old: true}}}})
+			if got := report.Exact[unit].Aged; !reflect.DeepEqual(got, tc.want) || len(report.Failed) != tc.failed {
+				t.Errorf("aged %+v, failed %q; want %+v and %d failed", got, report.Failed, tc.want, tc.failed)
+			}
+		})
+	}
+}
+
+// Main took another place for the unit since the card was filed, so the card's
+// pins no longer fit: nothing moves, and the reason says what comes next.
+func TestPinsThatNoLongerFitTheUnitMoveNothing(t *testing.T) {
+	k := kindsOfUnits(t)["go"]
+	w, _ := newWeb(k.answers)
+	changed, report := Bump(context.Background(), w, k.files, nil, []string{"go"}, Known{Pins: map[string]string{"go": k.old[0]}})
+	const want = "main changed this unit since the card was filed: it now has 2 pinned places, and the card names 1. The next run files a new card"
+	if len(changed) != 0 || len(report.Kept) != 1 || !strings.Contains(report.Kept[0].Why, want) {
+		t.Fatalf("changed %q, kept %+v; want nothing moved and %q", changed, report.Kept, want)
 	}
 }

@@ -57,10 +57,7 @@ func (f *flows) Reopen(_ context.Context, taskID, signal string, _ activityio.Ta
 func (f *flows) StartRoutineRun(context.Context, activityio.RoutineRunInput) error { return nil }
 func (f *flows) Terminate(context.Context, string, string, string) error           { return nil }
 func (f *flows) Alive(context.Context, string) (bool, error)                       { return true, nil }
-func (f *flows) ExecutionStatus(context.Context, string, string) (string, error) {
-	return factoryd.ExecutionRunning, nil
-}
-func (f *flows) RunningRuns(context.Context) ([]activityio.RunningRun, error) { return nil, nil }
+func (f *flows) RunningRuns(context.Context) ([]activityio.RunningRun, error)      { return nil, nil }
 
 // liteHub is a LiteLLM admin with no keys, as an empty hub holds.
 func liteHub(t *testing.T) *httptest.Server {

@@ -585,9 +585,8 @@ const (
 	// A run from before runs a planner session.
 	versionPlanRetry workflow.Version = 1
 	// versionFactoryPRUnbound (change id "factory-pr-unbound"): the card of
-	// every pull request factoryd opened, a follow move's and a bump's
-	// too, takes no person's replan in its waits. A run from before takes
-	// one on a follow card.
+	// every pull request factoryd opened takes no person's replan in its waits. A run from before
+	// takes one.
 	versionFactoryPRUnbound workflow.Version = 1
 	// versionGateAsked (change id "gate-asked", read at the gate
 	// supervisor's escalation): the stop's reason holds the diagnosis, and
@@ -707,10 +706,17 @@ type taskRun struct {
 	planCard          bool                 // the task is its key's card in its parent plan (RunState.PlanCard)
 	rolling           bool                 // a roll task's run: a fold wakes the approval wait
 	orphanPR          bool                 // the card of a pull request factoryd opened outside a card's workflow: verify opens none
-	bump              bool                 // a bump card (RunState.Bump)
-	bumpRerun         string               // the head the bump card's last re-run of its red checks made
-	redHead           string               // the last head whose checks failed
-	rerunHead         string               // the head the last RerunChecks made
+	// asksRevert: a human is asked about the revert of a change that merged. The
+	// heal pass sends the merge, and a close of the issue, again on every pass
+	// while the card waits: neither answers, but for a close newer than closeTaken
+	asksRevert bool
+	closeTaken time.Time
+	ownMove    bool   // the pull request holds an update's move alone (gateresults.PolicyGate.OwnMove) and merges without a human
+	bump       bool   // an update card whose pull request holds the update's move alone (RunState.Bump), until its first session
+	moveFailed bool   // the failure the run ends on is the change's own, not an error of a step: a gate refused it, or a human closed its pull request
+	bumpRerun  string // the head the update card's last re-run of its red checks made
+	redHead    string // the last head whose checks failed
+	rerunHead  string // the head the last RerunChecks made
 	// beside are the gates scheduled beside the checks wait, in their
 	// stages' order
 	beside []*besideRun
@@ -1162,6 +1168,8 @@ func (t *taskRun) lifecycle() (string, error) {
 		return t.report(st.Stronger, 0)
 	case t.isReport():
 		return t.report(st.Stronger, 0)
+	case st.Part && st.Status != "closing":
+		return t.part(st)
 	case st.Merged:
 		// a healed run of a roll whose pull request merged waits its
 		// rollout like a run that merged it: the
@@ -1175,6 +1183,7 @@ func (t *taskRun) lifecycle() (string, error) {
 	case st.IssueClosed:
 		return t.finish(t.closedWithoutMerge(), alerts.ReasonIssueClosed+" without merge")
 	case st.PRClosed:
+		t.moveFailed = true
 		return t.finish("failed", "pull request closed without merge")
 	case st.Roll:
 		t.pr = st.PR
@@ -1189,6 +1198,19 @@ func (t *taskRun) lifecycle() (string, error) {
 		}
 		t.pr = st.PR
 		return t.factoryPR(st.Head)
+	case st.Bump && st.PR.Number == 0:
+		// the update card starts: the factory makes the move, and the pull
+		// request opens
+		commit, final, why := t.bumpMove()
+		if final != "" {
+			return t.finish(final, why)
+		}
+		v := t.verify(commit)
+		if v.final != "" {
+			return t.finish(v.final, v.reason)
+		}
+		startRef = t.adopted(v, commit)
+		apply(v)
 	case st.Status == "waiting-human" && st.Screening:
 		// the screening's human, asked again; the answer runs the next
 		// session, whose rebuilt answers are screened again. One who
@@ -1557,6 +1579,7 @@ func (t *taskRun) lifecycle() (string, error) {
 		} else {
 			in.Handover = handoverNote
 		}
+		t.bump = false // from here the branch holds a session's work too
 		t.dropRetryPresses()
 		v, decided, err := t.runSession(t.sessionOptions(window), &res, stepnames.ActivityRunSession, in)
 		t.gateFindings, t.deadFrom, handoverNote = false, "", ""

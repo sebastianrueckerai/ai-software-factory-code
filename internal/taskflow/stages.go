@@ -2,6 +2,7 @@ package taskflow
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -308,7 +309,7 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 		return verdict{final: "failed", reason: what + ": " + activityio.ErrMessage(err)}, true
 	}
 	var checks activityio.ChecksResult
-	v, decided, err := t.gateActivity(true, t.checksOptions(), &checks, stepnames.ActivityWaitChecks, t.waitChecksArgs(commit, true)...)
+	v, decided, err := t.waitChecks(commit, true, &checks)
 	if decided {
 		return nil, v, true
 	}
@@ -337,8 +338,8 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 		return t.nextHead(name, commit, head, g, review, activityio.HeadMoved)
 	}
 	if checks.State == activityio.ChecksFailure {
-		// a red head runs again when it comes back red; a bump card's
-		// runs again at once, each head but its re-run's, so a head
+		// a red head runs again when it comes back red; the update's own
+		// move runs again at once, each head but its re-run's, so a head
 		// the merge queue's sync made gets its own re-run too
 		again := commit == t.redHead && commit != t.rerunHead
 		if t.bump {
@@ -365,7 +366,9 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 		return nil, verdict{final: "failed", reason: fmt.Sprintf("checks did not finish within %s", t.checksBound())}, true
 	case activityio.ChecksFailure:
 		if t.bump {
-			return nil, t.bumpRed(checks.Failed), true
+			if v, stop := t.bumpRed(checks.Failed); stop {
+				return nil, v, true
+			}
 		}
 		findings := checks.Findings
 		if len(findings) == 0 {
@@ -440,6 +443,10 @@ func (t *taskRun) stagePolicy(name string, head *string, g *gateresults.GateResu
 		return nil, v, stop
 	}
 	g.Companions = cs
+	ready := *g
+	ready.ChecksPassed = true // the checks stage answers for them
+	unseen, _, _ := AutoMerge(ready, gateresults.Review{}, t.source)
+	t.ownMove = g.Policy.OwnMove && unseen
 	if g.Policy.Outcome == policy.OutcomeForbidden {
 		return []string{fmt.Sprintf("policy version %d: risk class %s is forbidden to agents: %s",
 			g.Policy.PolicyVersion, g.Policy.Class, strings.Join(g.Policy.Paths, ", "))}, verdict{}, false
@@ -664,6 +671,7 @@ func (t *taskRun) onFindings(s policy.Stage, g gateresults.GateResults, findings
 	t.lastGates = g
 	switch s.OnFindings {
 	case policy.FindingsFail:
+		t.moveFailed = true
 		return verdict{final: "failed", reason: s.Name + ": " + strings.Join(findings, "; ")}, true
 	case policy.FindingsAgent:
 		if t.rolling {
@@ -775,6 +783,8 @@ func (t *taskRun) skipReason(s policy.Stage) string {
 		return "a roll task only bumps image digests main CI built, and makes no model call"
 	case s.Name == policy.StageAudit && t.cfg.Task.NoAudit:
 		return gateresults.AuditNotSwitchedOn
+	case s.Name == policy.StageReview && t.ownMove:
+		return "the pull request holds the factory's own move alone, which its checks judge, and its merge needs no human"
 	}
 	return ""
 }
@@ -912,7 +922,7 @@ func (t *taskRun) headGreen(commit string, g gateresults.GateResults, card *[]st
 		return verdict{final: final, reason: why}, true, false
 	}
 	if checks.State == activityio.ChecksPending {
-		v, decided, err := t.gateActivity(true, t.checksOptions(), &checks, stepnames.ActivityWaitChecks, t.waitChecksArgs(commit, false)...)
+		v, decided, err := t.waitChecks(commit, false, &checks)
 		if decided {
 			return v, true, false
 		}
@@ -1042,18 +1052,72 @@ func changeSetOptions() workflow.ActivityOptions {
 	}
 }
 
-// bumpRed is a bump card's verdict on its checks still red after their one
-// re-run, failed: it records them (ActivityBumpRed), and the card closes,
-// which closes its pull request and deletes its branch. The bump's run
-// reads the record and reports what comes next.
-func (t *taskRun) bumpRed(failed []activityio.FailedCheck) verdict {
-	if err := workflow.ExecuteActivity(t.short, ActivityBumpRed, t.taskID, failed).Get(t.ctx, nil); err != nil {
-		return verdict{final: "failed", reason: "record the red checks: " + activityio.ErrMessage(err)}
+// The activities of an update card (kernel.SourceBump).
+const (
+	ActivityBumpMove = "BumpMove"
+	ActivityBumpRed  = "BumpRed"
+	ActivityBumpDrop = "BumpDrop"
+)
+
+// OverPauses runs activity, whose pod the pause of a part's move may hold back:
+// then it starts again once the pause ended, with all its attempts and its whole
+// time. A pause may wait for a human for days.
+func OverPauses(ctx workflow.Context, out any, activity string, args ...any) error {
+	for {
+		err := workflow.ExecuteActivity(ctx, activity, args...).Get(ctx, out)
+		if app := (*temporal.ApplicationError)(nil); !errors.As(err, &app) || app.Type() != activityio.PauseHeldErrType {
+			return err
+		}
+		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, awaitRoomOptions()), stepnames.ActivityAwaitPause).Get(ctx, nil); err != nil {
+			return err
+		}
 	}
-	return verdict{final: "closed", reason: fmt.Sprintf("the checks %s failed after one re-run, so the factory closes the pull request, and the update's run reports what comes next", CheckNames(failed))}
 }
 
-const ActivityBumpRed = "BumpRed"
+// bumpMoveBound is how long the move of an update card may take: the bound
+// of its pods, 93 minutes, and the wait for them.
+const bumpMoveBound = 2 * time.Hour
+
+// BumpMoved is what BumpMove did: the commit that holds the move on the
+// card's branch, or why there is nothing to move.
+type BumpMoved struct {
+	Commit, Current string
+}
+
+// bumpMove makes the move of an update card at its start (ActivityBumpMove)
+// and is the commit to verify, or the card's end: done when main holds the
+// version, failed when the move cannot be made.
+func (t *taskRun) bumpMove() (commit, final, why string) {
+	if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "running").Get(t.ctx, nil); err != nil {
+		return "", "failed", "set running: " + activityio.ErrMessage(err)
+	}
+	var moved BumpMoved
+	if err := OverPauses(workflow.WithActivityOptions(t.ctx, waitOptions(bumpMoveBound, 2*time.Minute)), &moved, ActivityBumpMove, t.taskID); err != nil {
+		return "", "failed", "the update could not make the move: " + FailureWords(err)
+	}
+	if final, why, ok := t.decided(); ok {
+		return "", final, why
+	}
+	if moved.Current != "" {
+		return "", "done", moved.Current
+	}
+	return moved.Commit, "", ""
+}
+
+// bumpRed takes failed, the checks of an update card's move still red after
+// their one re-run. When each fails on main too, no move is their cause: the
+// card ends failed, and the next run tries the move again. Else it records
+// them (ActivityBumpRed), and the card goes on as any other: the findings
+// go to a session.
+func (t *taskRun) bumpRed(failed []activityio.FailedCheck) (v verdict, stop bool) {
+	if len(failed) > 0 && !slices.ContainsFunc(failed, func(c activityio.FailedCheck) bool { return !c.OnMain }) {
+		return verdict{final: "failed", reason: fmt.Sprintf("the checks %s fail on main too, so the move is not their cause. The update's next run tries the move again", CheckNames(failed))}, true
+	}
+	if err := workflow.ExecuteActivity(t.short, ActivityBumpRed, t.taskID, failed).Get(t.ctx, nil); err != nil {
+		return verdict{final: "failed", reason: "record the red checks: " + activityio.ErrMessage(err)}, true
+	}
+	return verdict{}, false
+}
 
 // CheckNames are the names of checks, quoted and joined, each that fails
 // on main too marked so.

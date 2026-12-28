@@ -92,6 +92,9 @@ type roomWaiter struct {
 	since   time.Time
 	pod     string
 	need    kube.PodNeed
+	// paused says that the pause of a part's move held it at its last try:
+	// it keeps no room from the others, such as the canary's session
+	paused bool
 }
 
 // markResumed notes that card id came back from a wait and starts a
@@ -147,13 +150,16 @@ func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (node 
 	defer q.mu.Unlock()
 	var ahead []kube.PodNeed
 	for _, o := range q.waiters[:slices.Index(q.waiters, w)] {
-		ahead = append(ahead, o.need)
+		if !o.paused {
+			ahead = append(ahead, o.need)
+		}
 	}
-	node, release, why, _, err := room.Take(ctx, w.pod, w.need, w.since, ahead...)
+	node, release, why, queued, err := room.Take(ctx, w.pod, w.need, w.since, ahead...)
+	w.paused = queued == Paused
 	if err != nil {
 		return "", nil, sessionfacts.NodesUnread
 	}
-	if release == nil && room.Never(ctx, w.need) {
+	if release == nil && !w.paused && room.Never(ctx, w.need) {
 		release = func() {}
 	}
 	if release != nil {
@@ -222,14 +228,14 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 			release()
 			r.rooms.back(w)
 			shown = ""
-		} else if line := sessionfacts.NodeWaitReason + why; line != shown && !park {
+		} else if line := w.line(why); line != shown && !park {
 			log.Printf("task %s: %s %s", t.ID, what, line)
 			shown = line
 			if err := r.gateWait.SetGateWait(ctx, t.ID, line); err != nil {
 				log.Printf("task %s: show the node wait: %v", t.ID, err)
 			}
 		} else if line != shown {
-			switch parked, err := r.store.SetResumeWait(ctx, t.ID, line, w.since); {
+			switch parked, err := r.store.SetResumeWait(ctx, t.ID, line, true, w.since); {
 			case err != nil:
 				log.Printf("task %s: show the node wait: %v", t.ID, err)
 			case parked:
@@ -251,8 +257,17 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 	}
 }
 
-// gateWaitLine shows a node wait on the card of a gate's runner pod: the
-// store's gates part answers it.
+// line is the queue reason of a card whose pod got no room at its last try for
+// why: the pause of a part's move is a reason of its own.
+func (w *roomWaiter) line(why string) string {
+	if w.paused {
+		return why
+	}
+	return sessionfacts.NodeWaitReason + why
+}
+
+// gateWaitLine shows on a card what its gate waits for: the store's gates part
+// answers it.
 type gateWaitLine interface {
 	SetGateWait(ctx context.Context, id, line string) error
 }
@@ -299,6 +314,15 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string, line time.Time) 
 	if err != nil {
 		return err
 	}
+	runner := !line.IsZero()
+	if t.Source == kernel.SourceCanary {
+		if node, err := r.canaryNode(ctx, t); err != nil || node != "" && !runner {
+			return err
+		}
+		// a part's move waits for its canary, so the canary's session is
+		// first in line
+		r.rooms.markResumed(t.ID)
+	}
 	beat, stop := context.WithCancel(ctx)
 	defer stop()
 	go func() {
@@ -312,7 +336,6 @@ func (r *session) AwaitRoom(ctx context.Context, taskID string, line time.Time) 
 		}
 	}()
 	pod, need, what := gateway.SessionPod+"room-"+t.ID, r.TrackNeed(t.Track), "waits for room"
-	runner := !line.IsZero()
 	began := time.Now()
 	if runner {
 		pod, need, what = runnerPodPrefix+"room-"+t.ID, PodNeedOf(r.runnerPodSpec(t, repo, "", "", "", nil)), "the gate's runner pod waits for room"
@@ -339,14 +362,34 @@ func PodNeedOf(pod map[string]any) kube.PodNeed {
 
 // takeRoom takes the room for session s's pod as roomFor takes it, and
 // pins the pod to its node (s.node); the room is promised until the pod is
-// scheduled (runSession calls the release).
+// scheduled (runSession calls the release). A canary that proves a node runs
+// there, cordoned or not, and takes no room of the placer, which knows no
+// cordoned node.
 func (r *session) takeRoom(ctx context.Context, t kernel.Task, s *sessionSpec, workerStop <-chan struct{}) (release func(), err error) {
 	if r.Placer == nil {
 		return func() {}, nil
 	}
 	s.need = PodNeedOf(r.workerPodSpec(t, *s))
+	if s.node, err = r.canaryNode(ctx, t); err != nil || s.node != "" {
+		s.cordoned = true
+		return func() {}, err
+	}
 	s.node, release, err = r.roomFor(ctx, t, r.agentNamespace(t.ID)+"/"+gateway.SessionPod+s.id, s.need, "session "+s.id, workerStop)
 	return release, err
+}
+
+// canaryNode is the node canary card t must run on, as the factory filed it
+// (kernel.EventCanaryFiled), "" for every other card.
+func (r *session) canaryNode(ctx context.Context, t kernel.Task) (string, error) {
+	if t.Source != kernel.SourceCanary {
+		return "", nil
+	}
+	filed, err := r.store.TaskEventsOfKind(ctx, t.ID, kernel.EventCanaryFiled, 1)
+	if err != nil || len(filed) == 0 {
+		return "", err
+	}
+	node, _ := filed[0].Detail["node"].(string)
+	return node, nil
 }
 
 // roomFor is the room for pod (namespace/name) of task t, which requests
@@ -374,7 +417,7 @@ func (r *session) heldRoom(ctx context.Context, t kernel.Task, pod string, need 
 	defer r.rooms.leave(w)
 	node, release, why := r.rooms.try(ctx, w, r.Placer)
 	if release == nil {
-		return "", nil, temporal.NewNonRetryableApplicationError(sessionfacts.NodeWaitReason+why, sessionfacts.ErrRoomLost, nil)
+		return "", nil, temporal.NewNonRetryableApplicationError(w.line(why), sessionfacts.ErrRoomLost, nil)
 	}
 	return node, release, nil
 }

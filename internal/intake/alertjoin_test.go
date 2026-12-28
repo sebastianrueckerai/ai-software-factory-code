@@ -125,7 +125,7 @@ func TestAFiringSoonAfterItsClearJoinsTheClosedCard(t *testing.T) {
 
 // The window is the last firing's, not the flapping's whole: a rule fires
 // from 00:00 to 10:00 and its card closes; a firing at 19:00, 9 hours
-// after the clear, joins it, and the follow routine's judge still sees it
+// after the clear, joins it, and the judge of a part's move still sees it
 // fire. It clears at 19:10, so it lasted 10 minutes, and a firing the next
 // day at 14:00 files a new card.
 func TestAFiringADayAfterAFlappingRuleFilesANewCard(t *testing.T) {

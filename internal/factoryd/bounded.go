@@ -24,7 +24,9 @@ import (
 // BoundedWorkflows is Workflows under the work bound (roadmap 225), the
 // one admission step every start passes: a queued card starts only while
 // fewer than its project's work_in_progress cards hold a work slot, no
-// human's hold keeps it (CardHold), every card it depends on is done (or
+// human's hold keeps it (CardHold), no pause of a part's move holds it
+// (PartPause), no other update card of its project is
+// ahead of it when it is one (updateWait), every card it depends on is done (or
 // one ended closed, which its workflow takes to a person), and its
 // project's month budget has headroom; else it stays
 // queued, holding no slot, until a slot frees (a finished or parked card
@@ -64,9 +66,22 @@ type BoundedWorkflows struct {
 	// (promiseAdmitted) until its session pod takes it. Nil bounds nothing
 	// but the projects (tests).
 	Placer *Placer
+	// Updates reads whose turn it is among a project's update cards; nil
+	// bounds none (tests).
+	Updates UpdateTurns
 	// Timelines reads a plan's timeline, whose pending replan keeps the
 	// plan's cards that never started queued. Nil holds none (tests).
 	Timelines timelineReader
+}
+
+// UpdateTurns reads the turns of a project's update cards
+// (kernel.IsUpdate).
+type UpdateTurns interface {
+	// UpdateTurn is the issue of the update card of t's project that t
+	// waits on, 0 for none: one in flight, else the first of the queued
+	// ones ahead of t, the highest priority, then the oldest. spentEUR is
+	// what the project's update cards admitted since since spent.
+	UpdateTurn(ctx context.Context, t kernel.Task, since time.Time) (ahead int64, spentEUR float64, err error)
 }
 
 // timelineReader reads a card's timeline by its key.
@@ -79,14 +94,21 @@ type timelineReader interface {
 // (QueueWaitsOn and the dependency's number, then QueuePlanFailed when it
 // is the card's own plan and failed), its plan has a replan pending
 // (QueuePlanReplan) or a record that could not be read (QueuePlanUnread),
-// or its project spent its month cap.
+// its project spent its month cap, or it is an update card and the update
+// cards of the last updateDay spent the update routine's budget_eur. An
+// update card behind another one of its project waits on it with
+// QueueWaitsOn too.
 const (
 	QueueWaitsOn    = "waits on #"
 	QueuePlanFailed = ", the plan, which failed: the plan's card asks"
 	QueuePlanReplan = ", the plan: its new revision is not filed yet"
 	QueuePlanUnread = ", the plan: the factory could not read its record and tries again each minute"
 	QueueMonthCap   = "project month cap"
+	QueueUpdateCap  = "update budget"
 )
+
+// updateDay is the rolling window an update routine's budget_eur bounds.
+const updateDay = 24 * time.Hour
 
 // admitMu holds the count-and-stamp of an admission together: with one
 // factoryd, two admissions can never take one slot (allDoneMu's pattern).
@@ -146,7 +168,7 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 		return false, err
 	}
 	if why != "" {
-		return false, w.Store.SetQueueReason(ctx, taskID, why, at)
+		return false, w.Store.SetQueueReason(ctx, taskID, why, false, at)
 	}
 	var room *nodeRoom
 	if !IsSlotFree(t) {
@@ -154,11 +176,22 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 	}
 	admitMu.Lock()
 	defer admitMu.Unlock()
+	why, err = w.Placer.paused(ctx, t.ID)
+	paused := why != ""
+	if err == nil && !paused {
+		why, err = w.updateWait(ctx, t, at)
+	}
+	if err != nil || why != "" {
+		if err == nil {
+			err = w.Store.SetQueueReason(ctx, taskID, why, paused, at)
+		}
+		return false, err
+	}
 	if !IsSlotFree(t) {
-		why, _, err := slotWait(ctx, w.Store, w.Policy(), room, t, false)
+		why, factory, _, err := slotWait(ctx, w.Store, w.Policy(), room, t, false)
 		if err != nil || why != "" {
 			if err == nil {
-				err = w.Store.SetQueueReason(ctx, taskID, why, at)
+				err = w.Store.SetQueueReason(ctx, taskID, why, factory, at)
 			}
 			return false, err
 		}
@@ -173,6 +206,27 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 		w.Placer.promiseAdmitted(ctx, t)
 	}
 	return true, nil
+}
+
+// updateWait is why update card t may not start at now, "" when it may and
+// for every other card: another update card of its project is ahead of it,
+// or the update cards of the last updateDay spent the budget of the
+// project's update routine. The caller holds admitMu.
+func (w BoundedWorkflows) updateWait(ctx context.Context, t kernel.Task, now time.Time) (string, error) {
+	if !kernel.IsUpdate(t.Source) || w.Updates == nil {
+		return "", nil
+	}
+	ahead, spent, err := w.Updates.UpdateTurn(ctx, t, now.Add(-updateDay))
+	if err != nil {
+		return "", err
+	}
+	if ahead != 0 {
+		return QueueWaitsOn + strconv.FormatInt(ahead, 10), nil
+	}
+	if rt, ok := w.Policy().UpdateRoutine(t.Repository); ok && rt.BudgetEUR > 0 && spent >= rt.BudgetEUR {
+		return QueueUpdateCap, nil
+	}
+	return "", nil
 }
 
 // slotRoom reports whether card taskID's project and the nodes have a
@@ -192,8 +246,8 @@ func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, er
 }
 
 // slotWait is why card t, holding no slot, may not take one now, as the
-// reason its row carries, "" when it may, and how many resumed cards are
-// ahead of it. A card waits while its project holds work_in_progress
+// reason its row carries, "" when it may, whether it waits for a node's room
+// (Task.QueueFactory), and how many resumed cards are ahead of it. A card waits while its project holds work_in_progress
 // slots, while the nodes have no room left for its session pod beside the
 // pods on them and the promises (room nil: no node bound),
 // while a resumed card ahead of it keeps it from starting, and, never
@@ -202,21 +256,21 @@ func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, er
 // room before it does (queueLine.jobsFirst). resumed is whether t is one
 // back from a wait.
 // The caller holds admitMu.
-func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom, t kernel.Task, resumed bool) (why string, ahead int, err error) {
+func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom, t kernel.Task, resumed bool) (why string, factory bool, ahead int, err error) {
 	n, err := store.CountAdmitted(ctx, t.Repository)
 	if err != nil {
-		return "", 0, err
+		return "", false, 0, err
 	}
 	line := queueLine{room: room, held: map[string]int{}}
 	if ahead, err = resumedAhead(ctx, store, tree, t, line); err != nil {
-		return "", 0, err
+		return "", false, 0, err
 	}
 	jobs := line.jobsFirst(t)
 	bound := tree.WorkInProgressOf(t.Repository)
 	var older string
 	if !resumed {
 		if older, err = olderWaiter(ctx, store, tree, t, line, n < bound); err != nil {
-			return "", 0, err
+			return "", false, 0, err
 		}
 	}
 	reason := func(what string) string {
@@ -238,17 +292,17 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 		if jobs > 0 && ahead == 0 && older == "" {
 			what += fmt.Sprintf(", %d%s", jobs, kernel.CIJobsFirst)
 		}
-		return reason(what), ahead, nil
+		return reason(what), false, ahead, nil
 	}
 	if room != nil {
 		if !room.read {
-			return reason("nodes unreadable"), ahead, nil
+			return reason("nodes unreadable"), false, ahead, nil
 		}
 		if !room.admits(t) {
-			return sessionfacts.NodeWaitReason + room.wait("a session", room.need(t.Track)), ahead, nil
+			return sessionfacts.NodeWaitReason + room.wait("a session", room.need(t.Track)), true, ahead, nil
 		}
 	}
-	return "", ahead, nil
+	return "", false, ahead, nil
 }
 
 // queueLine is the nodes' state an admission reads once, the room (nil

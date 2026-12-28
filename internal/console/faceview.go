@@ -20,7 +20,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // faceView is a board item's small card (C46): one paragraph of the title
@@ -357,6 +356,9 @@ func (c *Console) placeOf(ctx context.Context, v *boardView, k card, asks bool) 
 		return template.HTML(out) // #nosec G203 -- name, parent and the ids are escaped; the rest is constant markup and numbers
 	case factoryd.RoutineSource(t.Source):
 		name := "routine"
+		if kernel.IsUpdate(t.Source) {
+			name = "update"
+		}
 		if c.cfg.Routines != nil {
 			run, ok, err := c.cfg.Routines.RunOfTask(ctx, t.ID)
 			if err != nil {
@@ -512,7 +514,7 @@ func (c *Console) waitsOf(ctx context.Context, v *boardView, k card) template.HT
 		words = k.Waits
 	case k.Blocked > 0 && k.Status == "queued":
 		words = "waits for " + k.BlockedOn
-	case (k.Status == "queued" || k.Status == "in-review") && strings.HasPrefix(k.QueueReason, sessionfacts.NodeWaitReason):
+	case (k.Status == "queued" || k.Status == "in-review") && k.QueueFactory:
 		words = k.QueueReason
 	case k.Status == "waiting-image":
 		words = "waits for its image"
@@ -545,6 +547,8 @@ func queueWait(t kernel.Task, slot string) string {
 		return cardfaces.SlotWaitWords(r)
 	case r == factoryd.QueueMonthCap:
 		return "waits for the project's month cap to rise"
+	case r == factoryd.QueueUpdateCap:
+		return "waits until the update cards of the last 24 hours cost less than the update's budget"
 	case strings.HasPrefix(r, factoryd.QueueWaitsOn):
 		return "waits for #" + strings.TrimPrefix(r, factoryd.QueueWaitsOn)
 	case r == kernel.QueueNoIssue:

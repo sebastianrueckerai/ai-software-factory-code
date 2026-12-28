@@ -103,6 +103,12 @@ type Intake struct {
 	// records none.
 	MergeReceipt func(ctx context.Context, taskID string, pr int64) error
 
+	// listed are the open issues of each repository as ResyncIssues read
+	// them last, and heard what ResyncChanged read of each card. Only the
+	// heal pass uses both.
+	listed map[string]*openList
+	heard  map[string]changedAt
+
 	refuseMu sync.Mutex
 	trustMu  sync.Mutex
 	trust    map[string]time.Time // repo + user → trusted until
@@ -522,16 +528,19 @@ func (in *Intake) ResyncIssues(ctx context.Context) error {
 		return fmt.Errorf("projects: %w", err)
 	}
 	var errs []error
+	in.listed = map[string]*openList{}
 	for _, p := range ps {
 		if !p.Active() {
 			continue
 		}
 		repo := p.Repo()
+		at := time.Now()
 		issues, err := in.Forgejo.OpenIssues(ctx, repo.Owner, repo.Name)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("issues of %s: %w", repo, err))
 			continue
 		}
+		in.listed[repo.String()] = &openList{at: at, issues: updatedOf(issues)}
 		for _, issue := range issues {
 			if slices.Contains(labelNames(issue.Labels), factoryd.StateRefused) {
 				if stale, err := in.refusedStale(ctx, repo.String(), issue); err != nil || !stale {
@@ -881,7 +890,7 @@ func (in *Intake) labelled(ctx context.Context, t kernel.Task) error {
 // it, and its issue's title is the ask. moved reports whether it did.
 func (in *Intake) humanLaneWithoutAgents(ctx context.Context, t kernel.Task) (moved bool, err error) {
 	p, ok, err := in.Store.ProjectByRepository(ctx, t.Repository)
-	if err != nil || !ok || p.Agents != policy.AgentsNone {
+	if err != nil || !ok || p.Agents != policy.AgentsNone || t.Source == kernel.SourcePart {
 		return false, err
 	}
 	poster := cmp.Or(t.Author, in.BotUser)
@@ -1686,6 +1695,69 @@ func (in *Intake) handleReview(ctx context.Context, body []byte, eventType, deli
 		}
 	}
 	return in.signalEvent(ctx, taskID, e, p.PullRequest.Index)
+}
+
+// openList are a repository's open issues, and its open pull requests once a
+// card asked for them, each by its number with its last change, read at at.
+type openList struct {
+	at            time.Time
+	issues, pulls map[int64]time.Time
+	pullsErr      error
+}
+
+func updatedOf(issues []forge.WebhookIssue) map[int64]time.Time {
+	out := make(map[int64]time.Time, len(issues))
+	for _, i := range issues {
+		out[i.Index] = i.UpdatedAt
+	}
+	return out
+}
+
+// changedAt is the last change of a card's issue and of its pull request.
+type changedAt struct{ issue, pull int64 }
+
+// listSettled is how old a change must be when the list is read for its time
+// to stand for it: a later comment of the same second has the same time, and
+// the clocks of Forgejo and factoryd differ.
+const listSettled = time.Minute
+
+// ResyncChanged is Resync for a card whose issue or pull request changed since
+// it was read last, by the lists of ResyncIssues: a card with nothing new
+// costs no call of its own. One that is no longer open is read each time. A
+// repository whose list did not read waits for the next pass.
+func (in *Intake) ResyncChanged(ctx context.Context, t kernel.Task) error {
+	l := in.listed[t.Repository]
+	if l == nil {
+		return nil
+	}
+	if t.PRNumber != 0 && l.pulls == nil && l.pullsErr == nil {
+		repo, err := kernel.SplitRepo(t.Repository)
+		if err != nil {
+			return err
+		}
+		pulls, err := in.Forgejo.OpenPulls(ctx, repo.Owner, repo.Name)
+		l.pulls, l.pullsErr = updatedOf(pulls), err
+	}
+	if t.PRNumber != 0 && l.pullsErr != nil {
+		return l.pullsErr
+	}
+	issue, issueOpen := l.issues[t.IssueNumber]
+	pull, pullOpen := l.pulls[t.PRNumber]
+	now := changedAt{issue.Unix(), pull.Unix()}
+	open := (t.IssueNumber == 0 || issueOpen) && (t.PRNumber == 0 || pullOpen)
+	if last, ok := in.heard[t.ID]; ok && open && last == now {
+		return nil
+	}
+	if err := in.Resync(ctx, t); err != nil {
+		return err
+	}
+	if in.heard == nil || len(in.heard) > 10000 {
+		in.heard = map[string]changedAt{}
+	}
+	if settled := l.at.Add(-listSettled); open && issue.Before(settled) && pull.Before(settled) {
+		in.heard[t.ID] = now
+	}
+	return nil
 }
 
 // healAuthor names the heal pass as the author of a state change it read

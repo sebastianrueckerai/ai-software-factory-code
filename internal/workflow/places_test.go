@@ -714,7 +714,7 @@ func TestARunnerPodsFreedRoomGoesToWhoeverWaitedFirst(t *testing.T) {
 		api.Delete("/api/v1/namespaces/factory-agents-ci-1/pods/ci-runner")
 		rec.ids = nil
 		if cardFirst {
-			if _, r, why, queued, err := p.Take(ctx, "factory-agents-ci-2/ci-runner", bigJobNeed, jobSince); r != nil || why != "1 ahead in line for a node" || !queued || err != nil {
+			if _, r, why, queued, err := p.Take(ctx, "factory-agents-ci-2/ci-runner", bigJobNeed, jobSince); r != nil || why != "1 ahead in line for a node" || queued != factoryd.Queued || err != nil {
 				t.Fatalf("the later job: placed %v, why %q, queued %v, %v; want it waits behind the card, in a queue", r != nil, why, queued, err)
 			}
 			if err := w.Start(ctx, "c"); err != nil || fmt.Sprint(rec.ids) != "[c]" {
@@ -826,7 +826,7 @@ func TestASmallJobPassesAWaitingCardOnlyInRoomItDoesNotNeed(t *testing.T) {
 	if _, r, why, _, err := p.Take(ctx, "factory-agents-ci-2/ci-runner", smallJobNeed, t0.Add(time.Minute)); r == nil {
 		t.Fatalf("the first small job waits: %s %v", why, err)
 	}
-	if _, r, why, queued, _ := p.Take(ctx, "factory-agents-ci-3/ci-runner", smallJobNeed, t0.Add(2*time.Minute)); r != nil || why != "1 ahead in line for a node" || !queued {
+	if _, r, why, queued, _ := p.Take(ctx, "factory-agents-ci-3/ci-runner", smallJobNeed, t0.Add(2*time.Minute)); r != nil || why != "1 ahead in line for a node" || queued != factoryd.Queued {
 		t.Fatalf("the second small job: placed %v, why %q, queued %v; want it waits behind the card, in a queue", r != nil, why, queued)
 	}
 	api.Delete("/api/v1/namespaces/factory-agents-ci-1/pods/ci-runner")

@@ -141,3 +141,13 @@ func TestNodeStorageCountsAPodsOwnRequests(t *testing.T) {
 		t.Fatalf("nodes = %+v\nwant the pods %+v", nodes, want)
 	}
 }
+
+// The versions are the kubelet's own and the system's, as Talos writes it.
+func TestNodesHoldTheirVersions(t *testing.T) {
+	s := kubetest.New(t)
+	s.Put("/api/v1/nodes/sf-1", `{"metadata":{"name":"sf-1"},"status":{"nodeInfo":{"bootID":"b1","osImage":"Talos (v1.13.2)","kubeletVersion":"v1.34.1"}}}`)
+	want := []kube.NodeState{{Name: "sf-1", BootID: "b1", OS: "Talos (v1.13.2)", Kubelet: "v1.34.1"}}
+	if got, err := client(t, s).Nodes(t.Context()); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("nodes %+v, %v; want %+v", got, err, want)
+	}
+}

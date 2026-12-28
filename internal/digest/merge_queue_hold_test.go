@@ -56,7 +56,7 @@ func TestTheMonitorWatchesAHeldCardUntilItParks(t *testing.T) {
 			g.event(30, kernel.EventTaskStatus, kernel.FactoryDecider, map[string]any{"status": "in-review", "gate": gateresults.GateReview})
 		}, 6*60 + 31, []carddigest.DigestFlag{{Name: "wait_over_bound", Detail: "gate since @30"}}},
 		{"parked", func(c *kernel.Task) { c.Status = "queued" }, func(g *digestWorld) {
-			g.proofHeld("on hold: after the split", g.at(60))
+			g.proofHeld("on hold: after the split", false, g.at(60))
 			g.line(20, "session_start", map[string]any{"session": "s-1", "model": "factory/small", "attempt": 1})
 		}, 4 * 60, nil},
 	} {

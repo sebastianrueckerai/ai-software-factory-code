@@ -7,16 +7,25 @@ package main
 // over the npm registry; go.mod's direct requirements by families, over the
 // Go module proxy, and go.sum by `go mod tidy` after each family's move: a
 // family whose tidy fails stays), then the plugin's lockfile by `npm
-// install --package-lock-only --ignore-scripts`: no code of a dependency
-// runs. list writes the move of every unit and prints each unit that moved
-// as one JSON line with its name, from and to, then each family tidy kept
-// with failed, the tidy's error, then each held line the update round
+// install --package-lock-only --ignore-scripts --before=<3 days ago>`: no code
+// of a dependency runs, and no version that npm picks by itself is younger than 3
+// days, or than the newest version that the move names (Web.NPMBefore). list writes the move of every unit and prints each unit that moved
+// as one JSON line with its name, from and to, then each unit it could not
+// move or look up with failed, the error, and no to when the lookup gave
+// none, then each held line the update round
 // moves that has a newer version, or for a line of rule round a newer
 // minor of its major (bump.Report.Behind), with held true.
 // apply writes the move of the named units, every unit when it names none,
 // and prints the pull request's text. The file
 // UPDATE_REFUSED names, when set, is a JSON object of the pins the store did
-// not take, each key's why (bump.Bump): their units stay. -held apply is
+// not take, each key's why (bump.Bump): their units stay. The file
+// UPDATE_SEEN names holds the versions the finder saw, by unit, the newest
+// first, each with to, its pins and old when the unit may move to it
+// (bump.Known): list then adds to a unit's line pins and main, the exact pins of
+// the version it lists and of main's, and aged, the newest old version that its
+// maker still offers and main does not have yet. The file UPDATE_PINS names
+// holds pins by unit: both commands move such a unit to them and to no other
+// version. -held apply is
 // the update round's, from the command line alone: it moves the held lines
 // and the lines of rule round it names (bump.MoveHeld), name or name:tag,
 // and prints each moved line, then the round's arguments, the Talos
@@ -57,20 +66,25 @@ func main() {
 	held := flag.Bool("held", false, "apply moves the held and round lines it names: the update round's move")
 	flag.Parse()
 	var refused map[string]string
-	if f := os.Getenv("UPDATE_REFUSED"); f != "" {
-		b, err := os.ReadFile(f) // #nosec G304 G703 -- UPDATE_REFUSED is the path the factory itself sets in the update pod
+	var known bump.Known
+	for env, v := range map[string]any{"UPDATE_REFUSED": &refused, "UPDATE_SEEN": &known.Seen, "UPDATE_PINS": &known.Pins} {
+		f := os.Getenv(env)
+		if f == "" {
+			continue
+		}
+		b, err := os.ReadFile(f) // #nosec G304 G703 -- the paths the factory itself sets in the update pod
 		if err == nil {
-			err = json.Unmarshal(b, &refused)
+			err = json.Unmarshal(b, v)
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "upstream-bump: UPDATE_REFUSED: %v\n", err)
+			fmt.Fprintf(os.Stderr, "upstream-bump: %s: %v\n", env, err)
 			os.Exit(1)
 		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	w := &bump.Web{Client: &http.Client{Timeout: 10 * time.Minute}}
-	os.Exit(run(ctx, *dir, flag.Args(), *held, refused, w, command, os.Stdout, os.Stderr))
+	os.Exit(run(ctx, *dir, flag.Args(), *held, refused, known, w, command, os.Stdout, os.Stderr))
 }
 
 // command runs name with args in dir, its output on stderr, and returns
@@ -119,7 +133,12 @@ func tidy(dir string, cmd func(ctx context.Context, dir, name string, args ...st
 	}
 }
 
-func run(ctx context.Context, dir string, args []string, held bool, refused map[string]string, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
+const pluginPackage = "opencode-plugin/package.json"
+
+// youngest is the least age of a version that npm picks by itself.
+const youngest = 3 * 24 * time.Hour
+
+func run(ctx context.Context, dir string, args []string, held bool, refused map[string]string, known bump.Known, w *bump.Web, cmd func(ctx context.Context, dir, name string, args ...string) error, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "list" && args[0] != "apply" || args[0] == "list" && (len(args) > 1 || held) || held && len(args) == 1 ||
 		slices.ContainsFunc(args[1:], func(a string) bool { return strings.HasPrefix(a, "-") }) {
 		fmt.Fprintln(stderr, "usage: upstream-bump [-C dir] list | apply [unit...] | -held apply name[:tag]...")
@@ -144,7 +163,7 @@ func run(ctx context.Context, dir string, args []string, held bool, refused map[
 			return 1
 		}
 	} else {
-		changed, report = bump.Bump(ctx, w, files, refused, names)
+		changed, report = bump.Bump(ctx, w, files, refused, names, known)
 	}
 	for p, s := range changed {
 		if err := os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644); err != nil { // #nosec G306 -- a repository file
@@ -152,8 +171,18 @@ func run(ctx context.Context, dir string, args []string, held bool, refused map[
 			return 1
 		}
 	}
-	if _, ok := changed["opencode-plugin/package.json"]; ok {
-		if err := cmd(ctx, filepath.Join(dir, "opencode-plugin"), "npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
+	if pkg, ok := changed[pluginPackage]; ok {
+		before, err := w.NPMBefore(ctx, files[pluginPackage], pkg, time.Now().Add(-youngest))
+		if err == nil {
+			err = cmd(ctx, filepath.Join(dir, filepath.Dir(pluginPackage)), "npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund", "--before="+before.UTC().Format(time.RFC3339))
+		}
+		if err != nil {
+			if args[0] == "apply" {
+				// package.json without its lock file is no move: the unit is
+				// tried again
+				fmt.Fprintf(stderr, "upstream-bump: %v\n", err)
+				return 1
+			}
 			report.Failed = append(report.Failed, err.Error())
 		}
 	}
@@ -172,7 +201,14 @@ func run(ctx context.Context, dir string, args []string, held bool, refused map[
 	enc := json.NewEncoder(stdout)
 	lines := make([]map[string]any, 0, len(report.Groups)+len(report.Kept)+len(report.Behind))
 	for _, m := range report.Groups {
-		lines = append(lines, listLine(m))
+		line := listLine(m)
+		if e, ok := report.Exact[m.Group]; ok {
+			line["pins"], line["main"] = e.Pins, e.Main
+			if e.Aged != nil {
+				line["aged"] = map[string]string{"to": e.Aged.To, "pins": e.Aged.Pins}
+			}
+		}
+		lines = append(lines, line)
 	}
 	for _, k := range report.Kept {
 		line := listLine(k.Move)
@@ -215,7 +251,12 @@ func roundLine(images string) string {
 // so the Go standard library, and a family of go.mod's libraries its
 // modules.
 func listLine(m bump.Move) map[string]any {
-	line := map[string]any{"name": m.Group, "from": m.From, "to": m.To}
+	line := map[string]any{"name": m.Group}
+	for key, v := range map[string]string{"from": m.From, "to": m.To} {
+		if v != "" {
+			line[key] = v
+		}
+	}
 	if m.Group == bump.GoGroup {
 		line["packages"] = []map[string]string{{"ecosystem": "Go", "name": "stdlib"}}
 	}

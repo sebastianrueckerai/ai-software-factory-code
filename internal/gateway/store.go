@@ -253,10 +253,10 @@ func (s *PGStore) CurrentPolicy(ctx context.Context) (policy.Version, bool, erro
 	return policy.Current(ctx, s.db)
 }
 
-// storeAway says err is the database being away, as while it restarts or
+// StoreAway says err is the database being away, as while it restarts or
 // moves to another node: no connection, one that broke, or a server that
 // shuts down, starts or takes no writes any more.
-func storeAway(err error) bool {
+func StoreAway(err error) bool {
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) {
 		class := pe.Code[:min(2, len(pe.Code))]

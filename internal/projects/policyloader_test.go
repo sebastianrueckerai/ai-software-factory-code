@@ -1,8 +1,11 @@
 package projects_test
 
 import (
+	"bytes"
 	"context"
+	"log"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -165,5 +168,67 @@ func TestABootThatLoadsNoVersionFailsAtEveryTryUntilAValidHeadLands(t *testing.T
 	c2 := rig.push(policyTreeFiles(policyDocYAML))
 	if err := l.Boot(ctx); err != nil || l.Current().Commit != c2 {
 		t.Fatalf("boot over the valid head = %v with commit %s in force, want no error and commit %s", err, l.Current().Commit, c2)
+	}
+}
+
+// olderVersion stores the configuration of the release before as the version
+// in force: a part that a human moves without by_hand, and pass follow. The
+// store keeps the lane, which this binary's part does not know, as no key.
+func olderVersion(t *testing.T, rig *policyRig) policy.Version {
+	t.Helper()
+	tree, err := policy.ParseTree(policyTreeFiles(policyDocYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	infra := tree.Projects["ai-software-factory-infra"]
+	infra.Parts = []policy.Part{{Name: "kubernetes"}}
+	infra.Routines = []policy.Routine{{Name: "follow-bump", Files: policy.FilesPullRequest, Pass: "follow"}}
+	tree.Projects["ai-software-factory-infra"] = infra
+	v, _, err := rig.store.RecordPolicy(t.Context(), "0ld", tree)
+	if err != nil || v.Validate() == nil {
+		t.Fatalf("the older version: %v, and this binary refuses it: %v", err, v.Validate() != nil)
+	}
+	return v
+}
+
+// The configuration of the next release lands before the roll, so a new
+// factoryd finds a stored version it refuses and a head it accepts: it starts
+// on the head and says so once.
+func TestABootOverAnOlderStoredVersionStartsOnTheHead(t *testing.T) {
+	rig := newPolicyRig(t)
+	older := olderVersion(t, rig)
+	head := rig.push(policyTreeFiles(policyDocYAML))
+	var out bytes.Buffer
+	log.SetOutput(&out)
+	defer log.SetOutput(os.Stderr)
+	l := &projects.PolicyLoader{Source: rig.src, Store: rig.store}
+	if err := l.Boot(t.Context()); err != nil || l.Current().Commit != head || l.Current().ID == older.ID {
+		t.Fatalf("boot = %v on version %d of %s, want the head %s", err, l.Current().ID, l.Current().Commit, head)
+	}
+	if got := out.String(); strings.Count(got, "refuses the stored version") != 1 || strings.Contains(got, "CONFIG REJECTED") {
+		t.Errorf("log %q, want one line that names the refused version and no rejected commit", got)
+	}
+}
+
+// A head that this binary refuses too ends the boot, at every try with the
+// file and the key to change.
+func TestABootOverAnOlderVersionAndARefusedHeadNamesTheKeyToChange(t *testing.T) {
+	rig := newPolicyRig(t)
+	olderVersion(t, rig)
+	files := policyTreeFiles(policyDocYAML)
+	const infra = "projects/ai-software-factory-infra.yaml"
+	files[infra] = append(files[infra], "parts: [{name: kubernetes, lane: hand}]\n"...)
+	rig.push(files)
+	l := &projects.PolicyLoader{Source: rig.src, Store: rig.store}
+	for try := 1; try <= 2; try++ {
+		err := l.Boot(t.Context())
+		if err == nil || l.Current().ID != 0 {
+			t.Fatalf("boot %d = %v on version %d, want an error and none", try, err, l.Current().ID)
+		}
+		for _, want := range []string{infra, "lane is gone", "Correct the keys these lines name on main", "part kubernetes: no paths"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("boot %d = %q, want it to name %q", try, err, want)
+			}
+		}
 	}
 }

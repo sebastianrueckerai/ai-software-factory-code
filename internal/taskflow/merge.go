@@ -164,7 +164,9 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 // approving review that finds the change a strict improvement with no
 // drawback, and proof: the reproduction failed at the base and passes at
 // the head, or the agent recorded the fault it fixed, or the plan's
-// criteria stand met or waived on the gate's rows (g.Criteria). On a card
+// criteria stand met or waived on the gate's rows (g.Criteria). An update card
+// whose pull request holds the factory's own move alone (PolicyGate.OwnMove)
+// needs neither review nor proof: its checks judge the move. On a card
 // the gate ran on, a criterion that stands open holds the merge whatever
 // the reproduction says. unmet names every
 // condition that sends the pull request to a human's card; met every one
@@ -223,6 +225,9 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 	}
 	if g.Audit != nil && g.Audit.Verdict == gateresults.AuditClear {
 		met = append(met, "the security audit passed")
+	}
+	if g.Policy.OwnMove {
+		return len(unmet) == 0, append(met, "the pull request holds the factory's own move alone"), unmet
 	}
 	rp := g.Reproduction
 	switch {
@@ -710,7 +715,8 @@ func (t *taskRun) mergeArgs(commit, approver string, met []string) []any {
 // mergeAtTurn runs Merge into res at a turn the card holds: holdTurn
 // before it, and again after a human answered the merge's stop, which
 // left the queue (verdict.retake); commit becomes the head the turn
-// merges. decided: v is the task's, the turn's or the merge's. A roll
+// merges. A merge that the move of a part holds waits and is asked for
+// again. decided: v is the task's, the turn's or the merge's. A roll
 // that newer images were folded into merges nothing: the roll loop cuts
 // again (versionFoldBeforeMerge).
 func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, approver string, met []string) (verdict, bool, error) {
@@ -723,7 +729,14 @@ func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, appr
 		if t.rolling && workflow.GetVersion(t.ctx, "fold-before-merge", workflow.DefaultVersion, versionFoldBeforeMerge) >= versionFoldBeforeMerge && t.drainFolds() {
 			return verdict{reason: "newer images folded in"}, true, nil
 		}
+		*res = gateresults.MergeResult{}
 		v, decided, err := t.gateActivity(false, mergeOptions(), res, stepnames.ActivityMerge, t.mergeArgs(head, approver, met)...)
+		if !decided && err == nil && res.Paused != "" {
+			if v, stop := t.awaitWake(); stop {
+				return v, true, nil
+			}
+			continue
+		}
 		if decided || err != nil || !v.retake {
 			return v, decided, err
 		}

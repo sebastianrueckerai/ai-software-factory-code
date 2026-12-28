@@ -54,11 +54,11 @@ func smallCard(t *testing.T, r *rig, ck *http.Cookie, id string) string {
 func TestAnInReviewCardWhoseGatePodWaitsForANodeShowsThatWait(t *testing.T) {
 	r := newRig(t)
 	ck, _ := r.loggedIn(t)
-	const line = "waits for a node: no node has 4Gi of memory free"
+	const line = "waits until the factory has room"
 	for _, status := range []string{"queued", "in-review"} {
 		r.replaceCards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-w", Kind: "agent", Status: status, Gate: gateresults.GateCriteria, Repository: "sf/code", IssueNumber: 38,
 			Objective: "Build the board", PRNumber: 9, CreatedAt: time.Now()}})
-		if _, err := r.pg.DB().Exec(`UPDATE tasks SET queue_reason = $2 WHERE id = $1`, "t-w", line); err != nil {
+		if _, err := r.pg.DB().Exec(`UPDATE tasks SET queue_reason = $2, queue_factory = true WHERE id = $1`, "t-w", line); err != nil {
 			t.Fatal(err)
 		}
 		want := `<span class="it waits">` + line + `</span>`

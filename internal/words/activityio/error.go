@@ -6,6 +6,9 @@ import (
 	"time"
 
 	"go.temporal.io/sdk/temporal"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // TerminalErrType marks an activity error no retry can fix; the workflow
@@ -16,6 +19,24 @@ const TerminalErrType = "terminal"
 // format makes of args: the workflow fails the task with it.
 func TerminalError(format string, args ...any) error {
 	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), TerminalErrType, nil)
+}
+
+// PauseHeldErrType marks the error of an activity whose pod the pause of a part's
+// move held back: no attempt helps before the pause ended.
+const PauseHeldErrType = "part_pause"
+
+// OwnTries is how many attempts activity has for a failure of its own, 0 for
+// as many as its retry policy allows: an attempt is a pod or a model call, and
+// the policy's further ones are for a part of the cluster that is away.
+func OwnTries(activity string) int32 {
+	switch activity {
+	case stepnames.ActivityScreen, stepnames.ActivityGateReproduction, stepnames.ActivityGateCriteria, stepnames.ActivityProofsAtMain, stepnames.ActivityRunFiledProofs:
+		return 2
+	case stepnames.ActivityModelReview, stepnames.ActivityGateAudit, stepnames.ActivitySuperviseGate, stepnames.ActivityScreenAnswer,
+		stepnames.ActivityDecideTrack, stepnames.ActivitySizeCard, stepnames.ActivityThinIssue, plans.ActivityRequestPlan:
+		return 3
+	}
+	return 0
 }
 
 // ErrWipHead types the refusal of a gate asked about an interim commit.

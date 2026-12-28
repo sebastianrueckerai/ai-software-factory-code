@@ -140,10 +140,6 @@ func (w *fakeWorkflows) RunningRuns(context.Context) ([]activityio.RunningRun, e
 
 func (w *fakeWorkflows) Alive(context.Context, string) (bool, error) { return false, nil }
 
-func (w *fakeWorkflows) ExecutionStatus(context.Context, string, string) (string, error) {
-	return factoryd.ExecutionGone, nil
-}
-
 func (w *world) exec(q string, args ...any) {
 	w.t.Helper()
 	if _, err := w.pg.DB().ExecContext(w.t.Context(), q, args...); err != nil {
@@ -180,7 +176,7 @@ func newWorld(t *testing.T, tr policy.Tree, change func(*policy.Tree)) *world {
 	w.v = v
 	st := objectstest.New(t)
 	obj := &objects.S3{Endpoint: st.URL, Region: st.Region, Bucket: st.Bucket, AccessKey: st.AccessKey, SecretKey: st.SecretKey}
-	w.r = &upkeep.Jobs{Store: w.pg, Routines: w.pg, Forgejo: w.f, Timeline: &factoryd.Timeline{Objects: obj, Events: w.pg, Store: w.pg},
+	w.r = &upkeep.Jobs{Store: w.pg, Routines: w.pg, Seen: oldVersions{upkeep.SeenVersions{DB: w.pg.DB()}}, Forgejo: w.f, Timeline: &factoryd.Timeline{Objects: obj, Events: w.pg, Store: w.pg},
 		Policy: func() policy.Version { return w.v }, Workflows: w.wf, GitBaseURL: factorydtest.Config(nil).GitBaseURL}
 	return w
 }

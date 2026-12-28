@@ -103,16 +103,10 @@ func (t *taskRun) awaitRollout(reason string) (final, why string) {
 func (t *taskRun) revertRoll(reason, why string) (string, string) {
 	said := reason + "; " + why
 	asks := workflow.GetVersion(t.ctx, "roll-revert-ask", workflow.DefaultVersion, versionRollRevertAsk) >= versionRollRevertAsk
-	if asks {
-		// the roll's merge closed its issue, and that close is no answer
-		var closed activityio.TaskSignal
-		for workflow.GetSignalChannel(t.ctx, stepnames.SignalIssueClosed).ReceiveAsync(&closed) {
-		}
-	}
 	for {
 		var rev cases.RollReverted
 		var stuck, byHand string
-		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, FollowOptions(FollowWaitTimeout(), 0)), stepnames.ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
+		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, waitOptions(landTimeout(), 0)), stepnames.ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
 			stuck, byHand = "the revert did not run: "+FailureWords(err), "Revert the roll's merge on main by hand."
 		} else if rev.Why != "" && rev.PR != 0 {
 			stuck, byHand = fmt.Sprintf("pull request #%d reverts it and did not merge: %s", rev.PR, rev.Why), "Merge it once it can, or revert the roll's merge on main by hand."
@@ -130,24 +124,35 @@ func (t *taskRun) revertRoll(reason, why string) (string, string) {
 		case !asks:
 			return "failed", said + "; " + stuck + ". " + byHand
 		}
-		if final, end, decided := t.askRevert(said+"; "+stuck, rev.PR); decided {
+		if final, end, decided := t.askRevert(said+"; "+stuck, rev.PR, false); decided {
 			return final, end
 		}
 	}
 }
 
-// askRevert asks a human about the roll's revert that did not merge, said
-// being why, with pr its pull request (0 for none), until an answer
+// askRevert asks a human about the revert of a roll or of a part's move
+// that did not hold, said being why, with pr its pull request (0 for none),
+// until an answer
 // decides it: decided false is a merge of the revert, which the caller
-// lands again; keep closes pr and ends the roll done. Any other answer
-// asks again.
-func (t *taskRun) askRevert(said string, pr int64) (final, why string, decided bool) {
+// lands again; keep closes pr and ends the card done. Any other answer
+// asks again. The merge of the change and a close of the card before now are no
+// answers.
+func (t *taskRun) askRevert(said string, pr int64, noKeep bool) (final, why string, decided bool) {
 	for {
-		if final, why, _ := t.awaitHuman(RollRevertStop(said), nil); final != "" {
+		var closed activityio.TaskSignal
+		if !workflow.GetSignalChannel(t.ctx, stepnames.SignalIssueClosed).ReceiveAsync(&closed) {
+			break
+		}
+		t.closeTaken = closed.At
+	}
+	t.asksRevert = true
+	defer func() { t.asksRevert = false }()
+	for {
+		if final, why, _ := t.awaitHuman(RollRevertStop(said, noKeep), nil); final != "" {
 			return final, why, true
 		}
 		res := t.takeResolution()
-		if res == nil || res.Action != cases.ActMergeRevert && res.Action != cases.ActKeepRoll {
+		if res == nil || res.Action != cases.ActMergeRevert && (noKeep || res.Action != cases.ActKeepRoll) {
 			continue
 		}
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySetState, t.taskID, "in-review").Get(t.ctx, nil); err != nil {
@@ -158,13 +163,13 @@ func (t *taskRun) askRevert(said string, pr int64) (final, why string, decided b
 		}
 		var refused string
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityKeepRoll, t.taskID, pr).Get(t.ctx, &refused); err != nil {
-			return "failed", fmt.Sprintf("%s; a human kept the roll, and closing pull request #%d failed: %s. Close it by hand.", said, pr, activityio.ErrMessage(err)), true
+			return "failed", fmt.Sprintf("%s; a human kept the change, and closing pull request #%d failed: %s. Close it by hand.", said, pr, activityio.ErrMessage(err)), true
 		}
 		if refused != "" {
 			said += "; " + refused
 			continue
 		}
-		kept := "; a human kept the roll, so its images stay live"
+		kept := "; a human kept the change, so it stays live"
 		if pr != 0 {
 			kept += fmt.Sprintf(" and pull request #%d is closed", pr)
 		}
@@ -172,17 +177,19 @@ func (t *taskRun) askRevert(said string, pr int64) (final, why string, decided b
 	}
 }
 
-// RollRevertStop is the stop of a roll whose revert did not merge: said
+// RollRevertStop is the stop of a roll or a part's move whose revert did not
+// hold: said
 // names what the watch found and what stands in the revert's way.
-func RollRevertStop(said string) cases.Stop {
-	return cases.Stop{Reason: said, Kind: casekinds.CaseRollRevert}
+// noKeep says that the change cannot stay, so Keep the change is no answer.
+func RollRevertStop(said string, noKeep bool) cases.Stop {
+	return cases.Stop{Reason: said, Kind: casekinds.CaseRollRevert, Facts: map[string]any{cases.FactNoKeep: noKeep}}
 }
 
 // watchRollOptions bound the watch time: its window, the longest a held
 // firing's judgment keeps it past the window (HeldJudged) and the slack,
 // with a heartbeat each poll.
 func watchRollOptions() workflow.ActivityOptions {
-	return FollowOptions(alerts.RolloutSettle+alerts.HeldJudged+rollWaitSlack, time.Minute)
+	return waitOptions(alerts.RolloutSettle+alerts.HeldJudged+rollWaitSlack, time.Minute)
 }
 
 // rolloutWaitOptions bound a roll's rollout wait by the task's

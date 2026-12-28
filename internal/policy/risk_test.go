@@ -2,6 +2,8 @@ package policy_test
 
 import (
 	"os"
+	"path"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -96,8 +98,12 @@ const infraRisk = `risk:
     - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
     - {class: runner, paths: ["check", "scripts/pg-test.sh", "tool-versions", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml", "**/biome.json", "**/biome.jsonc", "**/.shellcheckrc", ".gitleaksignore"]}
     - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
+    - {class: policy, paths: ["k8s/platform/openbao/**", "scripts/openbao-parts", "clusters/**"]}
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
     - {class: architecture, paths: ["architecture/**"]}
+    - {class: high, paths: ["k8s/platform/node-update/versions-talos.env", "k8s/platform/node-update/versions-kubernetes.env", "k8s/platform/node-update/versions-job.env"]}
+    - {class: high, paths: ["k8s/platform/part-guard/versions.env"]}
+    - {class: policy, paths: ["k8s/platform/node-update/**", "k8s/platform/part-guard/**", "k8s/platform/kustomization.yaml", "clusters/**", "talos/**", "scripts/guarded-check", "scripts/config-check", ".githooks/**"]}
     - class: high
       paths: ["k8s/**", "deploy/**", "**/Dockerfile*",
         "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum",
@@ -135,6 +141,61 @@ func TestInfraRiskIsTheCopy(t *testing.T) {
 	}
 	if !reflect.DeepEqual(tree.Document.Risk, copied.Risk) {
 		t.Fatalf("infra risk = %+v\nthe copy = %+v", tree.Document.Risk, copied.Risk)
+	}
+}
+
+// What can reach the nodes' credential, OpenBao's unseal key or the backups of
+// the cluster's parts waits for a human. The files that hold the wanted
+// versions alone stay with the update cards. With INFRA_FACTORY_DIR set, the
+// files of the two jobs that stand in the infra repository are held to it too,
+// so a versions file no rule names is found.
+func TestInfraRiskKeepsAHumanOnWhatUpdatesTheCluster(t *testing.T) {
+	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
+	d, err := Parse([]byte(base + infraRisk + rest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"k8s/platform/node-update/versions-talos.env":      "high",
+		"k8s/platform/node-update/versions-kubernetes.env": "high",
+		"k8s/platform/node-update/versions-job.env":        "high",
+		"k8s/platform/node-update/update.sh":               "policy",
+		"k8s/platform/part-guard/guard.sh":                 "policy",
+		"k8s/platform/openbao/helmrelease.yaml":            "policy",
+		"k8s/platform/kustomization.yaml":                  "policy",
+		"k8s/platform/litellm/helmrelease.yaml":            "high",
+		"clusters/sf/platform.yaml":                        "policy",
+		"talos/patches.yaml":                               "policy",
+		"scripts/openbao-parts":                            "policy",
+		"scripts/guarded-check":                            "policy",
+		"scripts/config-check":                             "policy",
+		"scripts/cronjob-check":                            "normal",
+		".githooks/pre-push":                               "policy",
+	}
+	if dir := os.Getenv("INFRA_FACTORY_DIR"); dir != "" {
+		root := filepath.Dir(dir)
+		for _, job := range []string{"node-update", "part-guard"} {
+			files, err := filepath.Glob(filepath.Join(root, "k8s/platform", job, "*"))
+			if err != nil || len(files) == 0 {
+				t.Fatalf("the files of %s: %v, %v", job, files, err)
+			}
+			for _, f := range files {
+				class := "policy"
+				if versions, _ := path.Match("versions*.env", filepath.Base(f)); versions {
+					class = "high"
+				}
+				want[path.Join("k8s/platform", job, filepath.Base(f))] = class
+			}
+		}
+	}
+	for p, class := range want {
+		if c := d.Risk.Classify([]string{p}, 0); c.Class.Name != class {
+			t.Errorf("Classify(%s) = %s, want %s", p, c.Class.Name, class)
+		}
+	}
+	// a version beside the script that applies it waits for a human
+	if got := d.Risk.HumanPaths([]string{"k8s/platform/node-update/versions-talos.env", "k8s/platform/node-update/update.sh"}); !slices.Equal(got, []string{"k8s/platform/node-update/update.sh"}) {
+		t.Errorf("HumanPaths = %v, want the script alone", got)
 	}
 }
 
@@ -214,10 +275,10 @@ func TestClassifyPolicyTreeKeptForHuman(t *testing.T) {
 		"factory/schema/project.json":  "policy",
 		"factory/processes/build.yaml": "policy",
 		"tofu/main.tf":                 "normal",
-		"clusters/prod/app.yaml":       "normal",
+		"clusters/prod/app.yaml":       "policy",
 		"docs/factory/notes.md":        "normal",
 		"factory.md":                   "normal",
-		"clusters/prod/go.mod":         "high",
+		"tofu/prod/go.mod":             "high",
 		".forgejo/workflows/ci.yml":    "forbidden",
 	} {
 		c := d.Risk.Classify([]string{p}, 0)

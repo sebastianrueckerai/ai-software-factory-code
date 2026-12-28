@@ -296,7 +296,7 @@ func TestAnEscalationAboutCardsThatOnlyWaitForRoomIsRefusedWithTheCause(t *testi
 			change(&k)
 		}
 		r.cards(t, cardfaces.BoardTask{Task: k})
-		r.patch(t, id, "queue_reason = $2", reason)
+		r.patch(t, id, "queue_reason = $2, queue_factory = $2 <> ''", reason)
 	}
 	of := func(plan, key string) func(*kernel.Task) {
 		return func(k *kernel.Task) { k.Source, k.Parent, k.PlanKey = kernel.SourcePlan, plan, key }

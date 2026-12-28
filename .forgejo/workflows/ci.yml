@@ -15,16 +15,17 @@ env:
   # head: TestShippedTreePasses, TestInfraRiskIsTheCopy and
   # TestShippedClassToolsAreTheCopy compare it against this repository's
   # copies, and skip without INFRA_FACTORY_DIR. The head, not a pinned
-  # commit: the live factoryd reads the head too, so code and infra need one
-  # order, code first and the infra change after its roll, and a pin would
-  # add a second order that both cannot meet. The store's own host serves the
+  # commit: the live factoryd reads the head too, so a pin would add an
+  # order that code and infra cannot both meet. A change that needs both
+  # lands in infra first: the old factoryd refuses that head and keeps its
+  # version, and this job reads the new head. The store's own host serves the
   # repository: a build names no other
   # (TestEveryBuildFetchResolvesToTheStoreOrAMirror).
   INFRA_REMOTE: https://git.aisoftwarefactory.world/sf/ai-software-factory-infra.git
   # main's image builder (roadmap 242) is the moby/buildkit line of
   # upstream-images.txt at the store, the buildkitd release the pull
   # request build VM runs: each image job reads it from the list as it
-  # runs, so the weekly bump moves the pin there and touches nothing under
+  # runs, so the update moves the pin there and touches nothing under
   # .forgejo/. The dind's builtin builder takes the exporter's
   # rewrite-timestamp and still writes the wall clock into the layers; a
   # buildkitd rewrites every layer time to the image's epoch. Each image job
@@ -134,6 +135,17 @@ jobs:
           echo "the infra repository's factory tree at $(git -C .infra rev-parse FETCH_HEAD)"
           rm -rf .infra/.git
           test -f .infra/factory/policy.yaml
+      - name: the guarded namespaces of the infra repository stand in the lint of k8s/
+        # .forgejo/lint.sh guarded, on every pull request, is the one check of
+        # k8s/. A pull request's pod cannot read the infra repository, so this
+        # step holds the names there to that repository's list.
+        run: |
+          set -euo pipefail
+          names=$(sed -n '/^GUARDED = {/,/^}/s/^ *"\([^"]*\)": .*/\1/p' .infra/scripts/guarded-check)
+          [ -n "$names" ]
+          for n in $names; do
+            grep -qF -- "$n" .forgejo/lint.sh || { echo "guarded-check guards the namespace $n, and .forgejo/lint.sh guarded does not name it: add it there"; exit 1; }
+          done
       - name: test and vet with the warm caches
         # the checkout travels as a tar stream: the job container's filesystem
         # holds it, and the dind daemon can bind-mount only its own paths.
@@ -151,7 +163,7 @@ jobs:
             -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
             -e INFRA_FACTORY_DIR=/tmp/src/.infra/factory \
             --entrypoint /bin/bash ci-runner:test \
-            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && scripts/pg-test.sh go test -race -timeout 30m ./... && go vet ./... && ( f="$(gofmt -l .)"; if [ -n "$f" ]; then printf "not gofmt-formatted:\n%s\n" "$f"; exit 1; fi ) && .forgejo/gosec.sh gosec && .forgejo/staticcheck.sh && .forgejo/staticcheck.sh .forgejo/layers && ( f="$(go run "golang.org/x/tools/cmd/deadcode@$(sed -n "s|^.*golang.org/x/tools \(v[^ ]*\).*$|\1|p" go.mod)" -test ./...)"; if [ -n "$f" ]; then printf "%s\n" "$f"; exit 1; fi ) && ( cd .forgejo/layers && go vet . && go test -count=1 . && go run . ../.. ${{ github.event.before }} ) && for p in shellcheck shfmt hadolint squawk gitleaks biome tsc; do .forgejo/lint.sh $p ${{ github.event.before }} || exit 1; done'
+            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && scripts/pg-test.sh go test -race -timeout 30m ./... && go vet ./... && ( f="$(gofmt -l .)"; if [ -n "$f" ]; then printf "not gofmt-formatted:\n%s\n" "$f"; exit 1; fi ) && .forgejo/gosec.sh gosec && .forgejo/staticcheck.sh && .forgejo/staticcheck.sh .forgejo/layers && ( f="$(go run "golang.org/x/tools/cmd/deadcode@$(sed -n "s|^.*golang.org/x/tools \(v[^ ]*\).*$|\1|p" go.mod)" -test ./...)"; if [ -n "$f" ]; then printf "%s\n" "$f"; exit 1; fi ) && ( cd .forgejo/layers && go vet . && go test -count=1 . && go run . ../.. ${{ github.event.before }} ) && for p in shellcheck shfmt hadolint squawk gitleaks biome tsc guarded; do .forgejo/lint.sh $p ${{ github.event.before }} || exit 1; done'
   image:
     needs: check
     runs-on: ubuntu-latest

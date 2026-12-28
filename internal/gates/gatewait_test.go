@@ -50,7 +50,7 @@ func TestAGatesPodWaitingForANodeShowsTheWaitOnItsCardUntilItStarts(t *testing.T
 	want := sessionfacts.NodeWaitReason + "a check needs 4Gi of memory, and no node has it free. " + sessionfacts.RoomStaysFull
 	await(t, "the card shows the node wait", func() bool {
 		row, _, err := r.pg.Task(t.Context(), r.task)
-		return err == nil && row.QueueReason == want
+		return err == nil && row.QueueReason == want && row.QueueFactory
 	})
 	row, _, _ := r.pg.Task(t.Context(), r.task)
 	if row.Status != "in-review" || len(c.created()) != 0 {
@@ -65,7 +65,7 @@ func TestAGatesPodWaitingForANodeShowsTheWaitOnItsCardUntilItStarts(t *testing.T
 	case <-time.After(time.Minute):
 		t.Fatal("the reproduction did not end after the node had room")
 	}
-	if row, _, err := r.pg.Task(t.Context(), r.task); err != nil || row.QueueReason != "" || row.Status != "in-review" {
+	if row, _, err := r.pg.Task(t.Context(), r.task); err != nil || row.QueueReason != "" || row.QueueFactory || row.Status != "in-review" {
 		t.Fatalf("after the pods started the card is %s with %q, %v; want in-review and no wait", row.Status, row.QueueReason, err)
 	}
 }
@@ -196,7 +196,7 @@ func TestAGatesWaitStepHoldsItsRoomAndTheGateRunsItsPodsOnItsTurn(t *testing.T) 
 	want := sessionfacts.NodeWaitReason + "a check needs 4Gi of memory, and no node has it free. " + sessionfacts.RoomStaysFull
 	await(t, "the card shows the node wait", func() bool {
 		row, _, err := r.pg.Task(t.Context(), r.task)
-		return err == nil && row.QueueReason == want
+		return err == nil && row.QueueReason == want && row.QueueFactory
 	})
 	if row, _, _ := r.pg.Task(t.Context(), r.task); row.Status != "in-review" || len(c.created()) != 0 {
 		t.Fatalf("while the step waits the card is %s with %d pods; want in-review and none", row.Status, len(c.created()))
@@ -218,7 +218,7 @@ func TestAGatesWaitStepHoldsItsRoomAndTheGateRunsItsPodsOnItsTurn(t *testing.T) 
 	if w := (gateresults.ReproResult{Ran: true, Command: command, Exit: 0, Output: "ok", BaseExit: 2}); res != w || len(c.created()) != 2 {
 		t.Fatalf("result %+v with %d pods; want %+v with 2", res, len(c.created()), w)
 	}
-	if row, _, err := r.pg.Task(t.Context(), r.task); err != nil || row.QueueReason != "" || row.Status != "in-review" {
+	if row, _, err := r.pg.Task(t.Context(), r.task); err != nil || row.QueueReason != "" || row.QueueFactory || row.Status != "in-review" {
 		t.Fatalf("after the gate the card is %s with %q, %v; want in-review and no wait", row.Status, row.QueueReason, err)
 	}
 }

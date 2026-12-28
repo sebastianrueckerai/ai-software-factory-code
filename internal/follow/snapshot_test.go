@@ -18,7 +18,7 @@ func TestSnapshotOfTheRealForms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := []policy.Part{{Name: "all", Lane: policy.LaneAlone, Paths: []string{"k8s", "clusters", ".forgejo", "factory", "scripts"}}}
+	parts := []policy.Part{{Name: "all", Paths: []string{"k8s", "clusters", ".forgejo", "factory", "scripts"}}}
 	res, err := follow.Run(files, parts, store)
 	if err != nil {
 		t.Fatal(err)

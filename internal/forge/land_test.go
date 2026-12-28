@@ -2,9 +2,13 @@ package forge_test
 
 import (
 	"context"
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -104,3 +108,126 @@ func TestLandWaitsForPendingChecks(t *testing.T) {
 		t.Fatal("merged a pending head")
 	}
 }
+
+// restarts refuses the connection while it answers true for the request.
+type restarts func(*http.Request) bool
+
+func (away restarts) RoundTrip(req *http.Request) (*http.Response, error) {
+	if away(req) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+	}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+// Forgejo goes three times for 5 minutes: as the landing starts, while a check
+// is pending and as the merge is sent. The first read succeeds at 300 s. The
+// polls come every 15 s from there; those from 315 to 600 s find nobody, and
+// the one at 615 s reads the check that passed at 400 s. The merge is sent
+// then, and the next read that answers is at 615 + 300 s.
+func TestLandWaitsThroughRestartsOfForgejo(t *testing.T) {
+	t.Parallel()
+	f, c, head, n := landRig(t, nil)
+	f.AddStatus("sf/r", head, "ci/build", "pending")
+	synctest.Test(t, func(t *testing.T) {
+		began := time.Now()
+		passed, mergeAway := false, time.Time{}
+		c.HTTP = &http.Client{Transport: restarts(func(req *http.Request) bool {
+			at := time.Since(began)
+			if at >= 400*time.Second && !passed {
+				passed = true
+				f.AddStatus("sf/r", head, "ci/build", "success")
+			}
+			if strings.HasSuffix(req.URL.Path, "/merge") && mergeAway.IsZero() {
+				mergeAway = time.Now().Add(5 * time.Minute)
+			}
+			return at < 5*time.Minute || at > 301*time.Second && at < 605*time.Second || time.Now().Before(mergeAway)
+		})}
+		if why := c.LandPullRequest(t.Context(), sfr, n, landAttr, "s", nil); why != "" {
+			t.Fatalf("why = %q, want a merge", why)
+		}
+		if took := time.Since(began); took != 915*time.Second {
+			t.Errorf("landed after %s, want 915 s", took)
+		}
+	})
+	if got := mergeCalls(f); len(got) != 1 {
+		t.Fatalf("merge calls %v, want one", got)
+	}
+}
+
+// A Forgejo that stays away for the 6 minutes of the first read leaves the
+// merge to a human.
+func TestLandGivesUpOnAForgejoThatStaysAway(t *testing.T) {
+	t.Parallel()
+	_, c, _, n := landRig(t, nil)
+	synctest.Test(t, func(t *testing.T) {
+		began := time.Now()
+		c.HTTP = &http.Client{Transport: restarts(func(*http.Request) bool { return true })}
+		why := c.LandPullRequest(t.Context(), sfr, n, landAttr, "s", nil)
+		if !strings.Contains(why, "did not read") || time.Since(began) != 6*time.Minute {
+			t.Fatalf("why = %q after %s, want that it did not read after 6 min", why, time.Since(began))
+		}
+	})
+}
+
+// The minute of grace for a head without a status starts again once Forgejo is
+// back: a check that reports and fails 30 s after a gap of 5 minutes refuses.
+func TestTheGraceForAFirstStatusStartsAgainAfterARestart(t *testing.T) {
+	t.Parallel()
+	f, c, head, _ := landRig(t, map[string]string{".forgejo/workflows/pr.yml": "on: pull_request\n"})
+	synctest.Test(t, func(t *testing.T) {
+		began, told := time.Now(), false
+		c.HTTP = &http.Client{Transport: restarts(func(*http.Request) bool {
+			at := time.Since(began)
+			if at >= 330*time.Second && !told {
+				told = true
+				f.AddStatus("sf/r", head, "ci/build", "failure")
+			}
+			return at < 5*time.Minute
+		})}
+		if why := c.AwaitChecks(t.Context(), sfr, head); !strings.Contains(why, "has the state failure") {
+			t.Fatalf("why = %q, want the failed check", why)
+		}
+	})
+}
+
+// The answer of the merge is lost at 15 s while Forgejo merges on until 40 s,
+// and it refuses the second merge at 16 s. The pull request reads as open at
+// 16, 21 and 31 s and as merged at 46 s, so no human is asked.
+func TestLandFindsAMergeWhoseAnswerWasLost(t *testing.T) {
+	t.Parallel()
+	f, c, head, n := landRig(t, nil)
+	f.AddStatus("sf/r", head, "ci/build", "success")
+	synctest.Test(t, func(t *testing.T) {
+		began, merges := time.Now(), 0
+		c.HTTP = &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+			if !strings.HasSuffix(req.URL.Path, "/merge") {
+				return http.DefaultTransport.RoundTrip(req)
+			}
+			if merges++; merges > 1 {
+				return &http.Response{StatusCode: http.StatusMethodNotAllowed, Body: io.NopCloser(strings.NewReader(`{"message":"the merge runs"}`))}, nil
+			}
+			late := req.Clone(context.WithoutCancel(req.Context()))
+			late.Body, _ = req.GetBody()
+			go func() {
+				time.Sleep(40 * time.Second)
+				if res, err := http.DefaultTransport.RoundTrip(late); err != nil {
+					t.Error(err)
+				} else {
+					res.Body.Close()
+				}
+			}()
+			time.Sleep(15 * time.Second)
+			return nil, context.DeadlineExceeded
+		})}
+		if why := c.LandPullRequest(t.Context(), sfr, n, landAttr, "s", nil); why != "" {
+			t.Fatalf("why = %q, want the merge found", why)
+		}
+		if took := time.Since(began); took != 46*time.Second || merges != 2 {
+			t.Errorf("landed after %s and %d merge calls, want 46 s and 2", took, merges)
+		}
+	})
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

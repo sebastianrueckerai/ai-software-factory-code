@@ -2,6 +2,7 @@ package gates_test
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -40,6 +41,7 @@ type podScript struct {
 	status string
 	log    string
 	refuse string // the API server's refusal to create the pod, with its message
+	code   int    // the status of the refusal, 403 for 0
 }
 
 // podRuns is a script of a pod that runs, with log as its log.
@@ -125,13 +127,15 @@ func (p *podPlacer) RoundTrip(req *http.Request) (*http.Response, error) {
 		p.c.mu.Lock()
 		refused := len(p.c.scripts) > 0 && p.c.scripts[0].refuse != ""
 		var message string
+		code := http.StatusForbidden
 		if refused {
+			code = cmp.Or(p.c.scripts[0].code, code)
 			message, p.c.scripts = p.c.scripts[0].refuse, p.c.scripts[1:]
 		}
 		p.c.mu.Unlock()
 		if refused {
-			body, _ := json.Marshal(map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "Forbidden", "code": http.StatusForbidden, "message": message})
-			return &http.Response{StatusCode: http.StatusForbidden, Status: "403 Forbidden", Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+			body, _ := json.Marshal(map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": http.StatusText(code), "code": code, "message": message})
+			return &http.Response{StatusCode: code, Status: http.StatusText(code), Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
 				Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body)), Request: req}, nil
 		}
 	}

@@ -16,7 +16,4 @@ type RoutineRun struct {
 	Outcome          string // filed, held, skipped, no change, reported, gone, merged, closed, failed, done
 	Note             string
 	CostEUR          float64
-	// LoopWorkflowID and LoopRunID name the workflow execution that runs
-	// the loop of a bump run (bumpLoop), "" for a run that files none.
-	LoopWorkflowID, LoopRunID string
 }

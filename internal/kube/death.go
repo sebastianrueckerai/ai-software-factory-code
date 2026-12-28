@@ -49,8 +49,11 @@ const (
 // condition's last transition.
 type NodeState struct {
 	Name, BootID string
-	Ready        bool
-	Since        time.Time
+	// OS is the system with its version in brackets, "Talos (v1.13.2)", and
+	// Kubelet the kubelet's version
+	OS, Kubelet string
+	Ready       bool
+	Since       time.Time
 }
 
 type PodEvent struct {

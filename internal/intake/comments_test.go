@@ -133,6 +133,7 @@ func eventsPull(t *testing.T, r *rig, head string) int64 {
 func eventsSay(r *rig, n, id int64, user, body string, at time.Time) {
 	is := r.fj.Issue(codeRepo, n)
 	r.fj.Edit(func() {
+		is.UpdatedAt = at
 		is.Comments = append(is.Comments, forgetest.Comment{ID: id, Body: body, User: user, CreatedAt: at})
 		is.Events = append(is.Events, forgetest.Event{Type: "comment", User: user, Body: body, CreatedAt: at})
 	})

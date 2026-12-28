@@ -462,6 +462,24 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Success"})
+	case r.Method == http.MethodPut && ref.name != "" && ref.sub == "":
+		var o map[string]any
+		old, ok := s.objects[ref.key()]
+		if !ok {
+			notFound(w, ref)
+			return
+		}
+		if err := json.Unmarshal(body, &o); err != nil {
+			writeStatus(w, http.StatusBadRequest, "BadRequest", err.Error())
+			return
+		}
+		if v := metadata(o)["resourceVersion"]; v != nil && v != metadata(old)["resourceVersion"] {
+			writeStatus(w, http.StatusConflict, "Conflict", "the object has been modified; please apply your changes to the latest version and try again")
+			return
+		}
+		metadata(o)["resourceVersion"] = s.nextVersion()
+		s.objects[ref.key()] = o
+		writeJSON(w, http.StatusOK, o)
 	case r.Method == http.MethodPatch && ref.name != "" && ref.sub == "":
 		s.apply(w, r, ref, body)
 	default:

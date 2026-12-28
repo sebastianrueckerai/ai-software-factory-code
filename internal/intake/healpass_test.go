@@ -332,3 +332,75 @@ func TestTheHealPassReadsAFailedResyncAgainOnTheNextPass(t *testing.T) {
 		t.Fatalf("signals %q, want %q", got, want)
 	}
 }
+
+// A project without agents hands its queued cards to a human. A part's card
+// stays the factory's: the factory moves the part itself.
+func TestAPartsCardStaysTheFactorysInAProjectWithoutAgents(t *testing.T) {
+	r := newRig(t)
+	filingNoAgents(r)
+	ctx := context.Background()
+	want := map[string]string{kernel.SourcePart: "agent", kernel.SourceWebhook: "human"}
+	for source := range want {
+		n := r.fj.AddIssue(codeRepo, writer, "Move the cache", "words").Number
+		if err := r.pg.CreateTask(ctx, kernel.Task{ID: "t-" + source, Kind: "agent", Status: "queued", Track: "direct", Objective: "Move the cache\n\nwords", Repository: codeRepo, Source: source, IssueNumber: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventsHeal(r)
+	for source, kind := range want {
+		if c, _, err := r.pg.Task(ctx, "t-"+source); err != nil || c.Kind != kind {
+			t.Errorf("the queued card of source %s is now %s (%v), want %s", source, c.Kind, err, kind)
+		}
+	}
+}
+
+// A comment on a queued and on a running card, whose webhook came while
+// factoryd was away, reaches the run on the next heal pass, once; the comment
+// whose webhook arrived is not sent again.
+func TestTheHealPassFindsTheCommentsOnQueuedAndRunningCards(t *testing.T) {
+	r := newRig(t)
+	for i, status := range []string{"queued", "running"} {
+		id, issue, arrived, lost := "t-"+status, eventsIssue(r), int64(10*i+80), int64(10*i+81)
+		eventsCard(t, r, kernel.Task{ID: id, Status: status, IssueNumber: issue})
+		eventsSay(r, issue, arrived, writer, "use tabs", eventsAt(10, 0))
+		eventsDeliver(t, r, "issue_comment", eventsComment("created", issue, writer, arrived, "use tabs", false))
+		eventsSay(r, issue, lost, writer, "and no emoji", eventsAt(10, 5))
+		want := []string{fmt.Sprintf("%s human_comment sebastian #0 c%d: use tabs", id, arrived), fmt.Sprintf("%s human_comment sebastian #0 c%d: and no emoji", id, lost)}
+		for pass := range 2 {
+			eventsHeal(r)
+			if got := eventsSignalsOf(r, id); !slices.Equal(got, want) {
+				t.Fatalf("%s, pass %d: signals %q, want %q", status, pass+1, got, want)
+			}
+		}
+	}
+}
+
+// Fifty quiet cards, each with a pull request, cost the pass the list of their
+// repository's pull requests beside what a pass without a card asks: the
+// second pass reads no card, and a new comment on one has that one read.
+func TestTheHealPassReadsNoQuietCardAgain(t *testing.T) {
+	r := newRig(t)
+	passes := func() int {
+		before := len(r.fj.Requests())
+		eventsHeal(r)
+		return len(r.fj.Requests()) - before
+	}
+	none := passes()
+	var issue int64
+	for i := range 50 {
+		id := fmt.Sprintf("q%d", i)
+		issue = eventsIssue(r)
+		eventsCard(t, r, kernel.Task{ID: id, Status: "running", IssueNumber: issue, PRNumber: eventsPull(t, r, "factory/"+id)})
+	}
+	passes()
+	// the fifty issues and fifty pull requests fill a page of 50 each, and the
+	// empty page after each ends its list
+	if got, want := passes(), none+1+2; got != want {
+		t.Fatalf("a pass over 50 quiet cards made %d calls, want %d: %d without a card, one more page of issues and two of pull requests", got, want, none)
+	}
+	eventsSay(r, issue, 990, writer, "one more thing", eventsAt(12, 0))
+	passes()
+	if got, want := eventsSignals(r), []string{"q49 human_comment sebastian #0 c990: one more thing"}; !slices.Equal(got, want) {
+		t.Fatalf("signals %q, want %q", got, want)
+	}
+}

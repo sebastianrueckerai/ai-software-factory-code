@@ -84,10 +84,10 @@ func (b *boardBoard) boardLine(id string, ago time.Duration, step string, detail
 	b.lineOf(id, b.ago(ago), step, detail)
 }
 
-// boardQueued stores reason as admit's refusal of queued card id, first given ago before base.
+// boardQueued stores reason, the factory's own, as admit's refusal of queued card id, first given ago before base.
 func (b *boardBoard) boardQueued(id, reason string, ago time.Duration) {
 	b.t.Helper()
-	if err := b.pg.SetQueueReason(b.t.Context(), id, reason, b.ago(ago)); err != nil {
+	if err := b.pg.SetQueueReason(b.t.Context(), id, reason, true, b.ago(ago)); err != nil {
 		b.t.Fatal(err)
 	}
 }

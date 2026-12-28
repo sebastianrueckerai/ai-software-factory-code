@@ -543,8 +543,15 @@ func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause cases.Qu
 // pause and files the card, unless the replan ended (revertGivenUp): then
 // the pause lifts. It runs in the Runner, not in the Roller's
 // mainState: the Roller polls only the factory's own repository, and a
-// plan's pause can stand in any project.
+// plan's pause can stand in any project. It does nothing under the pause
+// of a part's move.
 func (r *roll) RevertPausePass(ctx context.Context) {
+	if why, err := r.Placer.paused(ctx, ""); err != nil || why != "" {
+		if err != nil {
+			log.Printf("revert pause pass: the factory's pause: %v", err)
+		}
+		return
+	}
 	pauses, err := r.store.PlanQueuePauses(ctx)
 	if err != nil {
 		log.Printf("revert pause pass: %v", err)

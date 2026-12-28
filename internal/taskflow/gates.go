@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -181,6 +180,18 @@ func (t *taskRun) waitChecksArgs(commit string, follow bool) []any {
 		return []any{t.taskID, commit}
 	}
 	return []any{t.taskID, commit, follow}
+}
+
+// waitChecks runs the checks wait on commit until its checks end, and starts it
+// again after each pause of a part's move that held them back.
+func (t *taskRun) waitChecks(commit string, follow bool, checks *activityio.ChecksResult) (verdict, bool, error) {
+	for {
+		*checks = activityio.ChecksResult{}
+		v, decided, err := t.gateActivity(true, t.checksOptions(), checks, stepnames.ActivityWaitChecks, t.waitChecksArgs(commit, follow)...)
+		if decided || err != nil || checks.State != activityio.ChecksHeld {
+			return v, decided, err
+		}
+	}
 }
 
 // nextHead takes the checks stage from commit to *head, the pull request's
@@ -760,11 +771,7 @@ func (t *taskRun) checksOptions() workflow.ActivityOptions {
 		StartToCloseTimeout:    timeout,
 		ScheduleToCloseTimeout: timeout,
 		HeartbeatTimeout:       2 * time.Minute,
-		RetryPolicy: &temporal.RetryPolicy{
-			InitialInterval:        10 * time.Second,
-			MaximumAttempts:        5,
-			NonRetryableErrorTypes: []string{activityio.TerminalErrType},
-		},
+		RetryPolicy:            awayRetry(),
 	}
 }
 

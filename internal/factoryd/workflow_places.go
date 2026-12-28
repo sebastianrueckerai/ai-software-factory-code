@@ -43,6 +43,10 @@ type CIRepo struct {
 	CI *policy.CIConfig
 }
 
+// UpstreamNamespacePrefix begins the namespace of each pod of the factory's own
+// upkeep: the update, the scan, the copies into the store and the code review.
+const UpstreamNamespacePrefix = "factory-agents-upstream-"
+
 // CIRunnerPod is the name of a CI runner's pod in its job's namespace.
 const CIRunnerPod = "ci-runner"
 
@@ -79,6 +83,10 @@ type Placer struct {
 	// Nil reads none.
 	Cards func(ctx context.Context) ([]kernel.Task, error)
 	Jobs  func() []RoomWait
+	// Pauses reads the pause of a part's move, under which no pod gets room
+	// but the canary's and those of the move's own repository; nil reads
+	// none (tests).
+	Pauses Pauses
 
 	mu       sync.Mutex
 	promised map[string]*promise // by pod, namespace/name
@@ -141,7 +149,10 @@ type nodeRoom struct {
 	reserve int64 // the caches' reserve of storage on every node
 	// running holds the namespaces of the session pods on a node and of
 	// the promises
-	running   map[string]bool
+	running map[string]bool
+	// busy are the namespaces with a pod or a promise that a pause holds back
+	// (heldBack)
+	busy      []string
 	need      func(track string) kube.PodNeed
 	namespace func(taskID string) string
 }
@@ -194,7 +205,7 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 		room.jobs = r.Jobs()
 	}
 	// held are the pods this read counts: on a node, or on none yet
-	held := map[string]bool{}
+	held, busy := map[string]bool{}, map[string]bool{}
 	for _, n := range nodes {
 		var ci kube.PodNeed
 		var sessions []kube.PodNeed
@@ -202,6 +213,7 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 		var by holders
 		for _, pod := range n.Pods {
 			held[pod.Pod] = true
+			heldBack(busy, pod.Pod)
 			ns, name, _ := strings.Cut(pod.Pod, "/")
 			by.add(name)
 			if isCheckPod(name) || strings.HasPrefix(name, gateway.SessionPod) {
@@ -233,6 +245,7 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 	withPod := maps.Clone(room.running)
 	for _, u := range unplaced {
 		held[u.Pod] = true
+		heldBack(busy, u.Pod)
 		if ns, name, _ := strings.Cut(u.Pod, "/"); strings.HasPrefix(name, gateway.SessionPod) {
 			withPod[ns] = true
 		}
@@ -248,10 +261,12 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 			room.free[i] = minus(room.free[i], p.need)
 			room.held[i].add(name)
 		}
+		heldBack(busy, pod)
 		if strings.HasPrefix(pod, admittedPod(ns)) {
 			room.running[ns] = true
 		}
 	}
+	room.busy = slices.Sorted(maps.Keys(busy))
 	for node, f := range r.refused {
 		i := slices.Index(room.names, node)
 		switch {
@@ -277,6 +292,16 @@ func (r *Placer) lookOnce(ctx context.Context) (*nodeRoom, error) {
 	}
 	room.place(needs)
 	return room, nil
+}
+
+// heldBack adds to busy the namespace of pod (namespace/name) when the pause of
+// a part's move holds back such a pod: a session's, a check's or one of the
+// factory's own upkeep.
+func heldBack(busy map[string]bool, pod string) {
+	ns, name, _ := strings.Cut(pod, "/")
+	if isCheckPod(name) || strings.HasPrefix(name, gateway.SessionPod) || strings.HasPrefix(ns, UpstreamNamespacePrefix) {
+		busy[ns] = true
+	}
 }
 
 // Read reads the room for an admission.
@@ -319,6 +344,19 @@ func (r *Placer) boardNodes(ctx context.Context) (nodes []cardfaces.BoardDigestN
 	return nodes, !room.read
 }
 
+// Queue says how a pod that gets no room waits.
+type Queue int
+
+const (
+	// Unqueued: no work of the factory's own is ahead of it.
+	Unqueued Queue = iota
+	// Queued: it waits behind the factory's own work.
+	Queued
+	// Paused: the pause of a part's move holds it back. It keeps no room from
+	// the others, such as the canary's session.
+	Paused
+)
+
 // Take reads the room and, when need fits a node, promises it there for
 // the pod factoryd is about to create (pod, namespace/name): the node, and
 // the release that ends the promise when the pod will not be created. A
@@ -326,7 +364,7 @@ func (r *Placer) boardNodes(ctx context.Context) (nodes []cardfaces.BoardDigestN
 // a Take for a pod already promised replaces its promise. When no node
 // has the room, why says what none has, and queued says whether a session
 // pod runs on a node while some node could hold need empty: the pod waits
-// in a queue behind the factory's own work. A pod whose promise still
+// in a queue behind the factory's own work (Queued). A pod whose promise still
 // counts, the room an admission or an earlier Take found for it, takes it
 // again ahead of no one. Else the pod began to wait for room
 // at since; ahead are the needs of the pods that wait in line before it,
@@ -336,8 +374,19 @@ func (r *Placer) boardNodes(ctx context.Context) (nodes []cardfaces.BoardDigestN
 // in review as a CI job is, both. Each that fits a node now keeps the room, as
 // does each that fits none now unless no node could ever hold it or this
 // pod goes to a node where it takes none of the room it waits for (pick);
-// why counts those that keep it, and the pod waits in a queue.
-func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since time.Time, ahead ...kube.PodNeed) (node string, release func(), why string, queued bool, err error) {
+// why counts those that keep it, and the pod waits in a queue. A card's
+// pod gets no room while the pause of a part's move holds its card.
+func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since time.Time, ahead ...kube.PodNeed) (node string, release func(), why string, queued Queue, err error) {
+	ns, _, _ := strings.Cut(pod, "/")
+	return r.take(ctx, func() (string, error) { return r.pausedIn(ctx, ns) }, pod, need, since, ahead...)
+}
+
+// TakeJob is Take for the runner pod of a CI job of repository.
+func (r *Placer) TakeJob(ctx context.Context, repository, pod string, need kube.PodNeed, since time.Time) (node string, release func(), why string, queued Queue, err error) {
+	return r.take(ctx, func() (string, error) { return r.pausedJob(ctx, repository) }, pod, need, since)
+}
+
+func (r *Placer) take(ctx context.Context, paused func() (string, error), pod string, need kube.PodNeed, since time.Time, ahead ...kube.PodNeed) (node string, release func(), why string, queued Queue, err error) {
 	ns, name, _ := strings.Cut(pod, "/")
 	var cards []kernel.Task
 	if isCheckPod(name) && r.Cards != nil {
@@ -348,6 +397,9 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if why, err := paused(); err != nil || why != "" {
+		return "", nil, why, Paused, err
+	}
 	old := r.promised[pod]
 	if strings.HasPrefix(name, gateway.SessionPod) {
 		old = cmp.Or(old, r.promised[admittedPod(ns)])
@@ -357,7 +409,7 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 	delete(r.promised, pod)
 	room, err := r.look(ctx)
 	if err != nil {
-		return "", nil, "", false, err
+		return "", nil, "", Unqueued, err
 	}
 	i := room.fit(need)
 	if i < 0 {
@@ -369,7 +421,10 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 		default:
 			why = room.wait("a session", need)
 		}
-		return "", nil, why, len(room.running) > 0 && !room.never(need), nil
+		if len(room.running) > 0 && !room.never(need) {
+			queued = Queued
+		}
+		return "", nil, why, queued, nil
 	}
 	if !granted {
 		for _, c := range cards {
@@ -384,19 +439,23 @@ func (r *Placer) Take(ctx context.Context, pod string, need kube.PodNeed, since 
 		}
 		var kept int
 		if i, kept = room.line(need, ahead); kept > 0 {
-			return "", nil, fmt.Sprintf("%d ahead in line for a node", kept), true, nil
+			return "", nil, fmt.Sprintf("%d ahead in line for a node", kept), Queued, nil
 		}
 	} else if j := slices.Index(room.names, old.node); j >= 0 && need.FitsIn(room.free[j]) {
 		i = j
 	}
-	p := r.promise(pod, room.names[i], need)
-	return room.names[i], func() {
+	return room.names[i], r.releaseOf(pod, r.promise(pod, room.names[i], need)), "", Unqueued, nil
+}
+
+// releaseOf ends promise p of pod, and no later one.
+func (r *Placer) releaseOf(pod string, p *promise) func() {
+	return func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if r.promised[pod] == p {
 			delete(r.promised, pod)
 		}
-	}, "", false, nil
+	}
 }
 
 // Refused takes the scheduler's refusal of a pod that requests need,

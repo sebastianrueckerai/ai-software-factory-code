@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -189,3 +190,25 @@ func TestACopyWhoseContextEndsRevokesItsTokenDeletesItsNamespaceAndNamesThePodsS
 
 // A copy whose site admin's login cannot be read, or whose user cannot be
 // made, ends with the scrubbed reason and the lines the egress refused.
+
+// A pod of the factory's own upkeep starts only once no part moves. A held run
+// says why at once and leaves nothing in the cluster.
+func TestAnUpstreamPodStartsOnlyWhileNoPartMoves(t *testing.T) {
+	r := newUpstreamRig(t)
+	why := "waits for the update of forgejo, card #40: no session, check or merge starts until it ends"
+	r.answer(upstreamClean)
+	var left []string // each start that the pause let go
+	r.pod.Begin = func(_ context.Context, pod string) (func(), string, error) {
+		return func() { left = append(left, pod) }, why, nil
+	}
+	if _, err := r.pod.Copy(t.Context(), upstreamCopyFiles()); err == nil || err.Error() != "the copy pod did not start: it "+why {
+		t.Fatalf("a held run got %v, want why its pod did not start", err)
+	}
+	if ns := r.kube.Requests(); slices.ContainsFunc(ns, func(q kubetest.Request) bool { return q.Method == "POST" }) {
+		t.Fatal("the held pod made objects in the cluster")
+	}
+	why = ""
+	if _, err := r.pod.Copy(t.Context(), upstreamCopyFiles()); err != nil || len(left) != 1 || !strings.HasSuffix(left[0], "/upstream-copy") {
+		t.Fatalf("a run after the pause got %v and released %q, want its pod", err, left)
+	}
+}

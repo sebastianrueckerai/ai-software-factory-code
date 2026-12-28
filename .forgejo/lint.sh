@@ -4,11 +4,11 @@
 # caller names the program that failed. It lives in .forgejo, which no agent
 # branch may change.
 #   .forgejo/lint.sh <program> <base>   shellcheck, shfmt, hadolint, squawk,
-#                                       gitleaks, biome or tsc. squawk reads
-#                                       the migrations added since <base>,
+#                                       gitleaks, biome, tsc or guarded. squawk
+#                                       reads the migrations added since <base>,
 #                                       gitleaks the commits since it.
 #   .forgejo/lint.sh fix                shfmt and Biome correct what they can.
-# The images hold shellcheck, hadolint, squawk, biome and tsc as binaries.
+# The images hold shellcheck, hadolint, squawk, biome, tsc and kubectl as binaries.
 # shfmt and gitleaks run by go run at the versions of tool-versions. A biome
 # or a tsc of another version than Dockerfile.runner's ARG and the plugin's
 # package.json name fails by name, before it examines anything.
@@ -80,6 +80,19 @@ case $1 in
     # the types of Node sit beside tsc, in the node_modules that npm made
     tsc -p . --typeRoots "$(dirname "$(dirname "$(dirname "$(readlink -f "$(command -v tsc)")")")")/@types"
     ;;
+  guarded)
+    # Flux applies k8s/ with rights over the whole cluster, so no object of it
+    # may reach a namespace that the infra repository guards. No rendered line may
+    # name such a namespace, an account group that spans them, or a Flux part,
+    # which could apply any path. Main's CI holds the namespaces here to the list
+    # of that repository, which the pod of a pull request cannot read.
+    rendered=$(kubectl kustomize k8s)
+    found=$(grep -E 'node-update|openbao-unseal|part-guard|namespace: openbao|system:serviceaccounts|system:authenticated|^apiVersion: kustomize\.toolkit\.' <<<"$rendered") || true
+    if [ -n "$found" ]; then
+      printf 'k8s/ names what only the infra repository may change:\n%s\nMove this object to the infra repository, where a human approves it.\n' "$found" >&2
+      exit 1
+    fi
+    ;;
   fix)
     shells
     "${shfmt[@]}" -w -i 2 -ci "${list[@]}"
@@ -88,7 +101,7 @@ case $1 in
     biome check --write --colors=off . || true
     ;;
   *)
-    echo "usage: .forgejo/lint.sh <shellcheck|shfmt|hadolint|squawk|gitleaks|biome|tsc> <base>, or .forgejo/lint.sh fix" >&2
+    echo "usage: .forgejo/lint.sh <shellcheck|shfmt|hadolint|squawk|gitleaks|biome|tsc|guarded> <base>, or .forgejo/lint.sh fix" >&2
     exit 2
     ;;
 esac

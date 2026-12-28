@@ -89,7 +89,8 @@ func providerStatus(reason string) int {
 // that escapes names an object gone for good. A kube, S3 or store
 // not-found keeps retrying. Temporal reads the non-retryable type off the
 // returned error itself, never off one it wraps, so the classification
-// sits at the activity boundary.
+// sits at the activity boundary, and so does the end of an activity's own
+// tries (activityio.OwnTries).
 type TerminalForgejoErrors struct {
 	interceptor.WorkerInterceptorBase
 	Scrub *redact.Scrubber
@@ -115,7 +116,38 @@ func (i *terminalForgejoInbound) ExecuteActivity(ctx context.Context, in *interc
 	if ForgejoTerminal(err) && !activityio.IsTerminal(err) {
 		err = temporal.NewNonRetryableApplicationError(err.Error(), activityio.TerminalErrType, nil)
 	}
+	info := activity.GetInfo(ctx)
+	if tries := activityio.OwnTries(info.ActivityType.Name); tries > 0 && info.Attempt >= tries && ctx.Err() == nil && !gapEnded(err) {
+		err = lastTry(err)
+	}
 	return out, scrubActivityError(err, i.scrub)
+}
+
+// gapEnded says that err ended an attempt by no fault of its own: Forgejo, the
+// gateway, the database or the cluster's API was away, the pod it ran met a
+// passing fault, factoryd stops, or the gate supervisor asked for the retry.
+func gapEnded(err error) bool {
+	var app *temporal.ApplicationError
+	return forge.Away(err) || modelAway(err) || gateway.StoreAway(err) || kube.Away(err) ||
+		errors.As(err, new(passingError)) || errors.Is(err, errStopping) ||
+		errors.As(err, &app) && app.Type() == gateRetryError
+}
+
+// passingError is a pod's end by no fault of its work: the platform took it
+// down, or a service its start needs did not answer.
+type passingError struct{ error }
+
+// lastTry is err with no attempt after it, its type kept for the workflow.
+func lastTry(err error) error {
+	kind := ""
+	var app *temporal.ApplicationError
+	if errors.As(err, &app) {
+		if app.NonRetryable() {
+			return err
+		}
+		kind = app.Type()
+	}
+	return temporal.NewNonRetryableApplicationError(err.Error(), kind, nil)
 }
 
 // scrubActivityError is err with every secret s knows replaced, crossing
@@ -235,7 +267,7 @@ func (r *flow) EnsureIssue(ctx context.Context, taskID string) error {
 // switch to the plan track woke it from, and mirrors the state onto the
 // issue. A queued card whose run takes its pull request into review
 // starts on the way, as a card back from a person's wait enters review:
-// one filed with its pull request on its row (the weekly bump's), whose
+// one filed with its pull request on its row, whose
 // run began once the work bound admitted it, or one parked in the queue
 // with its pull request open whose run starts again.
 func (r *flow) SetState(ctx context.Context, taskID, state string) error {
@@ -1013,8 +1045,8 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 		_, body, _ := strings.Cut(t.Objective, "\n\n")
 		s.directories = alerts.CardOf(body).Directories
 	}
-	if t.Source == kernel.SourceAdapt {
-		if s.pins, err = r.pinFiles(ctx, repo); err != nil {
+	if t.Source == kernel.SourceBump {
+		if s.pins, err = pinFiles(ctx, r.forgejo, repo); err != nil {
 			return activityio.SessionResult{}, named("pin files", err)
 		}
 	}
@@ -1742,7 +1774,8 @@ func (r *flow) lastToolRefusal(ctx context.Context, taskID string) (tool, refusa
 // waiting-poster, mirrored on the issue, and the request's ask on the
 // board. It returns the comment's id: only later comments answer it. A
 // retry of the activity finds its own anchor by its mark and posts
-// nothing again.
+// nothing again. An update card's author is the factory, which has no
+// answer, so the card closes instead, and its run ends on the close.
 func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *casekinds.AskFacts) (int64, error) {
 	lock := r.requestLock(taskID)
 	lock.Lock()
@@ -1750,6 +1783,9 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
+	}
+	if t.Source == kernel.SourceBump {
+		return 0, CloseUpdateCard(ctx, r.store, r.forgejo, r.timeline, t, updateEnded, UpdateClose{})
 	}
 	// a card that ended or moved on asks its author nothing; one before its
 	// first session waits queued, or waiting-human once a human let its
@@ -1954,11 +1990,12 @@ func (r *flow) ProviderWait(ctx context.Context, taskID string, w plans.Provider
 
 // finishClosesIssue reports whether Finish closes the issue of card t as
 // it ends final: a closed card's, and a done card's off the plan track
-// unless it ends after its merge. A failed card's waits for its retry, and
+// unless it ends after its merge. A failed card's waits for its retry, which
+// an update card has none of, so its issue closes too, and
 // a card with no issue, a held human card that ended before its face, has
 // none to close.
 func finishClosesIssue(t kernel.Task, final string, afterMerge bool) bool {
-	return t.IssueNumber != 0 && (final == "closed" || final == "done" && !afterMerge && t.Track != policy.TrackPlan)
+	return t.IssueNumber != 0 && (final == "closed" || final == "failed" && kernel.IsUpdate(t.Source) || final == "done" && !afterMerge && t.Track != policy.TrackPlan)
 }
 
 // ranKey is the session_end line's running time in milliseconds
@@ -2039,9 +2076,8 @@ func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (gate
 	if existing != nil {
 		ref = *existing
 	} else {
-		objective := r.untrusted(t, t.Objective)
-		body := fmt.Sprintf("%s\n\nCloses #%d\n\nOpened by the factory for card #%d.", objective, t.IssueNumber, t.IssueNumber)
-		if ref, err = r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, textutil.FirstLine(objective), body); err != nil {
+		title, body := PullRequestText(r.untrusted(t, t.Objective), t.IssueNumber)
+		if ref, err = r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, title, body); err != nil {
 			return gateresults.PullRequest{}, err
 		}
 	}
@@ -2050,6 +2086,12 @@ func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (gate
 	}
 	r.record(ctx, taskID, "pr_opened", map[string]any{"number": ref.Number, "url": ref.URL, "commit": commit, "reused": existing != nil})
 	return gateresults.PullRequest{Number: ref.Number, URL: ref.URL}, nil
+}
+
+// PullRequestText is the title and the description of the pull request of
+// the card of issue issue, from objective, the card's text.
+func PullRequestText(objective string, issue int64) (title, body string) {
+	return textutil.FirstLine(objective), fmt.Sprintf("%s\n\nCloses #%d\n\nOpened by the factory for card #%d.", objective, issue, issue)
 }
 
 // refuseWorkflowDirChange returns a terminal error when any workflow
@@ -2192,6 +2234,10 @@ func (r *flow) TaskConfig(ctx context.Context, taskID string, pin int64) (activi
 	if err != nil {
 		return activityio.TaskConfig{}, err
 	}
+	if t.Source == kernel.SourcePart {
+		// the program of a part's move: no process, no class, no stage
+		return activityio.TaskConfig{Session: policy.SessionCode}, nil
+	}
 	v, err := r.pinnedVersion(ctx, pin)
 	if err != nil {
 		return activityio.TaskConfig{}, err
@@ -2241,7 +2287,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 		return activityio.RunState{}, err
 	}
 	st := activityio.RunState{Status: t.Status, Usage: t.Usage, TrackOpen: t.TrackOpen, Standing: AuthorStanding(t), Report: kernel.IsReport(t), Stronger: t.Source == kernel.SourceScreening,
-		Roll: t.Source == kernel.SourceRoll, FactoryPR: FactoryPRSources(t.Source), Bump: t.Source == kernel.SourceBump, Source: t.Source, PlanCard: kernel.IsPlanCard(t)}
+		Roll: t.Source == kernel.SourceRoll, FactoryPR: FactoryPRSources(t.Source), Bump: t.Source == kernel.SourceBump && t.Usage.Attempts == 0, Part: t.Source == kernel.SourcePart, Source: t.Source, PlanCard: kernel.IsPlanCard(t)}
 	if t.Status == "closing" {
 		st.ClosingFinal, st.ClosingReason = t.ClosingFinal, t.ClosingReason
 	}
@@ -2373,6 +2419,9 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 	} else if ok {
 		st.Park = &p
 	}
+	// a session that got no model answer counts no attempt, and its push is
+	// no move of the factory's
+	st.Bump = st.Bump && alerts.LastStep(tl, "session_start") == nil
 	st.CheckinMark = CheckinMarkOf(cases)
 	st.DisputesAsked = DisputesAskedOf(cases)
 	r.record(ctx, taskID, "reconcile", map[string]any{"status": st.Status, "pr": st.PR.Number, "head": st.Head,
@@ -2657,9 +2706,13 @@ type rerunNote struct {
 // timeout passes. Forgejo combines worst-state-wins, so a failed job
 // settles the verdict while slower jobs still run, except that a killed job
 // is re-run first as its cause allows (killedChecks) and its re-run awaited.
+// A Forgejo that is away is read again until the timeout.
 // follow, the checks stage's wait (versionChecksFollow), also ends at a
 // head no check reported on within checksNoRunAfter (ChecksNoRun) and at a
 // pull request whose head is no longer sha (ChecksMoved).
+// Checks that the pause of a part's move holds back lose no time: the card
+// shows the pause, and the wait ends as ChecksHeld once the pause ended, or
+// after a quarter of its time, before its gate watch trips.
 func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) (activityio.ChecksResult, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -2670,20 +2723,35 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 	}
 	deadline := activity.GetInfo(ctx).Deadline.Add(-activityio.ChecksPollMargin)
 	started := time.Now()
+	quarter, held := started.Add(time.Until(deadline)/4), ""
+	show := func(ctx context.Context, line string) {
+		if line != held {
+			if err := r.gateWait.SetGateWait(ctx, t.ID, line); err != nil {
+				log.Printf("task %s: show the pause of a part's move: %v", t.ID, err)
+			}
+		}
+	}
+	defer func() { show(context.WithoutCancel(ctx), "") }()
 	var reran []rerunNote
 	waited := map[[2]int64]bool{}
 	for {
+		var pr forge.PullRequestRef
 		cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, sha)
-		if err != nil {
+		if err == nil && follow && t.PRNumber != 0 {
+			pr, err = r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
+		}
+		if err != nil && !forge.Away(err) {
 			return activityio.ChecksResult{}, err
 		}
 		activity.RecordHeartbeat(ctx, cs.State)
-		res := checksResult(cs, r.forgejo.PublicURL, nil)
-		if follow && t.PRNumber != 0 {
-			pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
-			if err != nil {
-				return activityio.ChecksResult{}, err
-			}
+		var res activityio.ChecksResult
+		if err != nil {
+			log.Printf("task %s: the checks of %s: %s", t.ID, sha, r.Scrub.String(err.Error()))
+			started = time.Now() // a head's first status may come late after a gap
+		} else {
+			res = checksResult(cs, r.forgejo.PublicURL, nil)
+		}
+		if err == nil && follow && t.PRNumber != 0 {
 			switch {
 			case pr.HeadSHA != sha:
 				res = activityio.ChecksResult{State: activityio.ChecksMoved, Head: pr.HeadSHA}
@@ -2698,6 +2766,17 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 				res.State = ""
 			}
 		}
+		var pause string
+		if res.State == "" {
+			if pause, err = r.Placer.pausedJob(ctx, t.Repository); err != nil {
+				log.Printf("task %s: the pause of a part's move: %s", t.ID, r.Scrub.String(err.Error()))
+			}
+		}
+		if held != "" && res.State == "" && pause == "" || pause != "" && !time.Now().Before(quarter) {
+			return activityio.ChecksResult{State: activityio.ChecksHeld}, nil
+		}
+		show(ctx, pause)
+		held = pause
 		if res.State == "" && !time.Now().Before(deadline) {
 			res.State = activityio.ChecksTimeout
 		}
@@ -3362,7 +3441,7 @@ func (r *flow) AlertPreCheck(ctx context.Context, taskID string) (bool, error) {
 // #N"), but a plan card's, done each time a
 // revision files its cards, and not again when the chain covers a merged
 // card (an issue a person reopened since stays open); a merged task's
-// branch on the fork is deleted, and a bump card's at any end. Both return a transient error, so a Forgejo blip retries them before the task
+// branch on the fork is deleted, and an update card's at any end. Both return a transient error, so a Forgejo blip retries them before the task
 // turns final, while one Forgejo refuses is logged and passed: no retry
 // fixes it, and failing here would have the heal pass restart the
 // workflow every minute. Then completion (credentials revoked, keys blocked, final status,
@@ -3464,10 +3543,9 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 				return err
 			}
 		}
-		// a bump card's branch holds the program's move alone, an adapt
-		// card's that move and a session's work, and no later card takes
-		// either up
-		if merged || t.Source == kernel.SourceBump || t.Source == kernel.SourceAdapt {
+		// an update card's branch holds one move and the work on it, and
+		// no later card takes either up
+		if merged || kernel.IsUpdate(t.Source) {
 			fork := r.forgejo.Fork(repo)
 			if err := cleanup(taskID, "delete its branch", r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(t))); err != nil {
 				return err
@@ -3504,7 +3582,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	if err := r.completion.Complete(ctx, taskID, state, final, reason); err != nil {
 		return err
 	}
-	if repoErr == nil && final == "failed" && t.IssueNumber != 0 {
+	if repoErr == nil && final == "failed" && t.IssueNumber != 0 && !finishClosesIssue(t, final, afterMerge) {
 		if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, msg); err != nil {
 			log.Printf("task %s: comment failure reason: %v", taskID, err)
 		}
@@ -3538,7 +3616,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 // says so, before it finishes.
 func EndsMerged(t kernel.Task, tree policy.Tree) bool {
 	_, p, ok := tree.ProjectOf(t.Repository)
-	return ok && t.PRNumber > 0 && t.Source != kernel.SourceRoll && p.Chain.Resolved().Mode == policy.ChainModeRun
+	return ok && t.PRNumber > 0 && t.Source != kernel.SourceRoll && t.Source != kernel.SourcePart && p.Chain.Resolved().Mode == policy.ChainModeRun
 }
 
 // cardMerged tells whether card t's pull request merged: a recorded merge
@@ -3683,11 +3761,11 @@ func (p *flow) activities() map[string]any {
 	}
 }
 
-// pinFiles are the files an adapt card's session may not change: the pins
+// pinFiles are the files an update card's session may not change: the pins
 // of factory/update.yaml at main of repo, whose lines hold the versions the
 // card's branch moves. A main with no such file has none.
-func (r *flow) pinFiles(ctx context.Context, repo kernel.Repo) ([]string, error) {
-	raw, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, policy.UpdatePath)
+func pinFiles(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo) ([]string, error) {
+	raw, err := forgejo.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, policy.UpdatePath)
 	if errors.Is(err, kernel.ErrNotFound) {
 		return nil, nil
 	}

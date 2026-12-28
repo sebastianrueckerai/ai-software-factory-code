@@ -37,6 +37,9 @@ type MergeResult struct {
 	// the granted approval is void and the workflow asks again on the
 	// new head
 	MovedHead bool
+	// Paused: why the move of a part holds every merge now; the workflow
+	// waits and merges again
+	Paused string
 }
 
 // MergeUser is the dedicated Forgejo user the Merge activity merges as.

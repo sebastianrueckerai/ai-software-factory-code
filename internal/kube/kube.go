@@ -927,7 +927,9 @@ type kubeNodeList struct {
 		} `json:"metadata"`
 		Status struct {
 			NodeInfo struct {
-				BootID string `json:"bootID"`
+				BootID         string `json:"bootID"`
+				OSImage        string `json:"osImage"`
+				KubeletVersion string `json:"kubeletVersion"`
 			} `json:"nodeInfo"`
 			Conditions []struct {
 				Type               string    `json:"type"`
@@ -945,7 +947,7 @@ func (k *InClusterKube) nodeStates(ctx context.Context, query string) ([]NodeSta
 	}
 	out := make([]NodeState, 0, len(l.Items))
 	for _, n := range l.Items {
-		s := NodeState{Name: n.Metadata.Name, BootID: n.Status.NodeInfo.BootID}
+		s := NodeState{Name: n.Metadata.Name, BootID: n.Status.NodeInfo.BootID, OS: n.Status.NodeInfo.OSImage, Kubelet: n.Status.NodeInfo.KubeletVersion}
 		for _, c := range n.Status.Conditions {
 			if c.Type == "Ready" {
 				s.Ready, s.Since = c.Status == "True", c.LastTransitionTime
@@ -969,7 +971,7 @@ func (k *InClusterKube) NodeState(ctx context.Context, name string) (NodeState, 
 	return ns[0], nil
 }
 
-// Nodes is every node's boot and readiness.
+// Nodes is every node's boot, versions and readiness.
 func (k *InClusterKube) Nodes(ctx context.Context) ([]NodeState, error) {
 	return k.nodeStates(ctx, "")
 }
@@ -1567,12 +1569,49 @@ func (hr fluxHelmRelease) rollout() Rollout {
 	return r
 }
 
+// ConfigMapData is the data of ConfigMap namespace/name, nil for one
+// without data; ErrNotFound when it is gone.
+func (k *InClusterKube) ConfigMapData(ctx context.Context, namespace, name string) (map[string]string, error) {
+	var cm struct {
+		Data map[string]string `json:"data"`
+	}
+	err := k.getJSON(ctx, configMapPath(namespace, name), &cm)
+	return cm.Data, err
+}
+
+// SetConfigMapData replaces the data of ConfigMap namespace/name, which
+// must exist, and leaves the rest of it as it is. A write since its read is
+// ErrAlreadyExists.
+func (k *InClusterKube) SetConfigMapData(ctx context.Context, namespace, name string, data map[string]string) error {
+	var cm map[string]any
+	if err := k.getJSON(ctx, configMapPath(namespace, name), &cm); err != nil {
+		return err
+	}
+	cm["data"] = data
+	_, err := k.Call(ctx, http.MethodPut, configMapPath(namespace, name), cm, nil)
+	return err
+}
+
+func configMapPath(namespace, name string) string {
+	return "/api/v1/namespaces/" + namespace + "/configmaps/" + name
+}
+
 // getJSON is the GET whose body decodes into out: the read behind every
 // listing and single object of this client.
 func (k *InClusterKube) getJSON(ctx context.Context, path string, out any) error {
 	_, err := k.Call(ctx, http.MethodGet, path, nil, out)
 	return err
 }
+
+// awayError is a call that the API server did not answer.
+type awayError struct{ error }
+
+func (e awayError) Unwrap() error { return e.error }
+
+// Away says that err is no answer of the API server to the request: no
+// connection, a late or cut answer, or a status that passes, as while it
+// restarts.
+func Away(err error) bool { return errors.As(err, new(awayError)) }
 
 // Call performs one request — every method of this client speaks through
 // it — and returns the raw body, a non-nil into decoded from it, the body
@@ -1592,7 +1631,7 @@ func (k *InClusterKube) Call(ctx context.Context, method, path string, body any,
 		raw, err = io.ReadAll(io.LimitReader(res.Body, 4<<20))
 		_ = res.Body.Close()
 		if err != nil {
-			return nil, fmt.Errorf("kube %s %s: %w", method, path, err)
+			return nil, awayError{fmt.Errorf("kube %s %s: %w", method, path, err)}
 		}
 		secs, err := strconv.ParseUint(res.Header.Get("Retry-After"), 10, 64)
 		if res.StatusCode != http.StatusTooManyRequests || err != nil || retries == 3 {
@@ -1612,7 +1651,11 @@ func (k *InClusterKube) Call(ctx context.Context, method, path string, body any,
 		return nil, fmt.Errorf("%w: %s %s: %s", ErrForbidden, method, path, raw)
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, fmt.Errorf("kube %s %s: status %d: %s", method, path, res.StatusCode, raw)
+		err := fmt.Errorf("kube %s %s: status %d: %s", method, path, res.StatusCode, raw)
+		if res.StatusCode >= 500 || res.StatusCode == http.StatusTooManyRequests {
+			err = awayError{err}
+		}
+		return nil, err
 	}
 	if into != nil {
 		if err := json.Unmarshal(raw, into); err != nil {
@@ -1656,7 +1699,7 @@ func (k *InClusterKube) request(ctx context.Context, method, path string, body a
 	}
 	res, err := client.Do(req) // #nosec G704 -- the API server the kubelet injects; paths are built from validated names
 	if err != nil {
-		return nil, fmt.Errorf("kube %s %s: %w", method, path, err)
+		return nil, awayError{fmt.Errorf("kube %s %s: %w", method, path, err)}
 	}
 	return res, nil
 }

@@ -686,7 +686,7 @@ type workerEnv struct {
 	// (MIGRATION_GLOBS) the push guard judges migration names against
 	migrationGlobs []string
 	// pinFiles (PIN_FILES) are the files the push guard refuses a change
-	// to: an adapt card's pin files, none for any other card
+	// to: an update card's pin files, none for any other card
 	pinFiles []string
 	// leftOut are factoryd's notes on what the env could not carry
 	// (LEFT_OUT), for the brief

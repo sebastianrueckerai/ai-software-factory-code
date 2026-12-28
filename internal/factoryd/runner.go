@@ -134,11 +134,17 @@ type RunnerConfig struct {
 	// all. nil = every attempt is funded; the per-call hold still guards
 	// the money.
 	Prices Pricer
-	// Cluster holds the platform's incidents and the pods' death records,
-	// Kernel reads the nodes' kernel kill lines: the death of a session's
-	// pod reads both. nil skips its reads.
-	Cluster kube.ClusterStore
+	// Cluster holds the platform's incidents, the pods' death records and
+	// the moves of the cluster's parts, Kernel reads the nodes' kernel kill
+	// lines: the death of a session's pod reads both. nil skips its reads.
+	Cluster ClusterFacts
 	Kernel  kube.KernelSource
+}
+
+// ClusterFacts are the records of what the platform did.
+type ClusterFacts interface {
+	kube.ClusterStore
+	CIFacts
 }
 
 // Pricer is an alias's worst-case price, the figure the gateway's hold
@@ -227,6 +233,7 @@ type flow struct {
 	// for information and the minute pass ask it once between them (one
 	// factoryd replica)
 	requestLocks sync.Map
+	gateWait     gateWaitLine
 }
 
 type gates struct {
@@ -425,7 +432,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 		Checkin:   &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
 		Architect: &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token, Purpose: policy.PurposeArchitect}})
 	runner.session.ledger = ledger
-	runner.session.gateWait = gateWait
+	runner.session.gateWait, runner.flow.gateWait = gateWait, gateWait
 	runner.planning.revisionWait = revisionWait
 	runner.proofs.rows = rows
 	return runner, nil
@@ -1006,7 +1013,9 @@ func (t OperatorTool) MarshalJSON() ([]byte, error) {
 // gatewayRefused is the gateway's refusal of a call as a *policy.Refusal
 // in the chain: the decision its header names, its body's message, and the
 // reset a refused_provider_limit names (server.go's writeProviderLimit),
-// which a caller holds its retry to. nil when no decision names one.
+// which a caller holds its retry to. A provider's error that the gateway
+// passes on names no decision: it is error_upstream when nothing is booked for
+// it, else nil.
 func gatewayRefused(h http.Header, body []byte) error {
 	var refused struct {
 		Error struct {
@@ -1014,12 +1023,15 @@ func gatewayRefused(h http.Header, body []byte) error {
 		} `json:"error"`
 		Reset string `json:"reset"`
 	}
-	d := h.Get(gateway.HeaderDecision)
-	if d == "" || json.Unmarshal(body, &refused) != nil {
+	d, unsent := h.Get(gateway.HeaderDecision), h.Get(gateway.HeaderUnsent) != ""
+	if d == "" && unsent {
+		d = "error_upstream"
+	}
+	if err := json.Unmarshal(body, &refused); d == "" || err != nil && !unsent {
 		return nil
 	}
 	until, _ := time.Parse(time.RFC3339, refused.Reset)
-	return fmt.Errorf("gateway %s: %w", d, &policy.Refusal{Decision: d, Reason: refused.Error.Message, Until: until})
+	return fmt.Errorf("gateway %s: %w", d, &policy.Refusal{Decision: d, Reason: cmp.Or(refused.Error.Message, textutil.Truncate(string(body), 300)), Until: until, Unsent: unsent})
 }
 
 // CheckinRequest is one call of the check-in's conversation: the system
@@ -1352,15 +1364,6 @@ func CountOutcome(ctx context.Context, m *telemetry.Metrics, store interface {
 		attribute.String("process", process), attribute.String("track", track)))
 }
 
-// The statuses of a workflow execution, as Workflows.ExecutionStatus names
-// them.
-const (
-	ExecutionRunning = "running" // it runs now
-	ExecutionDone    = "done"    // it completed
-	ExecutionDead    = "dead"    // it failed, timed out, was cancelled, terminated or went on in a new run
-	ExecutionGone    = "gone"    // Temporal holds no execution of that ID
-)
-
 // signalTimeout bounds one signal attempt. A press waits on its signal, so
 // an unreachable frontend must fail the press within the bound, never hang
 // it until the server's write timeout kills the response mid flight.
@@ -1373,10 +1376,6 @@ func retryableSignal(err error) bool {
 	var deadline *serviceerror.DeadlineExceeded
 	return errors.As(err, &unavailable) || errors.As(err, &deadline) || errors.Is(err, context.DeadlineExceeded)
 }
-
-// FollowMoveID is the workflow ID of the move of project's part: a part
-// has one move at a time.
-func FollowMoveID(project, part string) string { return "follow/" + project + "/" + part }
 
 func startOptions(taskID string) client.StartWorkflowOptions {
 	return client.StartWorkflowOptions{
@@ -1403,26 +1402,4 @@ func RoutineRunPrefix(in activityio.RoutineRunInput) string {
 // the same due time.
 func RoutineRunID(in activityio.RoutineRunInput) string {
 	return RoutineRunPrefix(in) + "/" + in.Due.UTC().Format("20060102T150405")
-}
-
-// The memo keys of a move's workflow: the input it started with, and the
-// mark it sets once its judgment is over.
-const (
-	followMemoMove  = "move"
-	FollowMemoEnded = "ended"
-)
-
-// FollowMoveInput is one move of the follow routine: the part and its pull
-// request, with what the cards and the report line say of it. Run is the
-// routine's run that opened it, 0 for a move a human's Try again started.
-type FollowMoveInput struct {
-	Project, Routine string
-	Run              int
-	Part, Lane       string
-	PR               int64
-	// Head is the commit the pass pushed for the pull request: the only
-	// head that is checked, merged or judged.
-	Head         string
-	Moves        []string // "<reference>: <before> to <after>"
-	Notes, After string
 }

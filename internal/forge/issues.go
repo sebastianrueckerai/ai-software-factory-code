@@ -208,4 +208,7 @@ type WebhookIssue struct {
 	Poster    WebhookUser    `json:"user"`
 	Labels    []WebhookLabel `json:"labels"`
 	CreatedAt time.Time      `json:"created_at"`
+	// UpdatedAt is the last change of the issue or pull request, a comment
+	// among them.
+	UpdatedAt time.Time `json:"updated_at"`
 }

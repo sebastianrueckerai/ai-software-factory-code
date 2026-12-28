@@ -111,14 +111,14 @@ func startStep(c kube.ContainerState) string {
 
 // workerStartFailure is the start failure a worker's result reports: a
 // *sessionfacts.StartFailure, or, for a fault a later start may not meet (Transient),
-// a plain error the activity's retry answers, as any other transient
-// start fault; nil when its start did not fail.
+// a passingError the activity's retry answers; nil when its start did not
+// fail.
 func workerStartFailure(res harness.Result) error {
 	switch {
 	case res.Success || res.Step == "":
 		return nil
 	case res.Transient:
-		return errors.New(res.Summary)
+		return passingError{errors.New(res.Summary)}
 	}
 	return &sessionfacts.StartFailure{Step: res.Step, Text: res.Summary}
 }
@@ -618,6 +618,9 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 	spec["initContainers"] = append(spec["initContainers"].([]any), clone)
 	if s.node != "" {
 		spec["affinity"] = kube.PinnedTo(s.node)
+		if s.cordoned {
+			spec["tolerations"] = []any{map[string]any{"key": "node.kubernetes.io/unschedulable", "operator": "Exists", "effect": "NoSchedule"}}
+		}
 	}
 	return pod
 }

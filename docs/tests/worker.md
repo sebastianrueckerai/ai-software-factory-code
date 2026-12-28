@@ -6,6 +6,7 @@ The code the sandbox runs: the opencode adapter, the push rules, the sandbox fac
 | --- | --- | --- | --- |
 | `Runner.RunSession` | The worker's opencode stream becomes the session's face: tool calls paired, the end carried, the record kept through a reader's restart. | 2 — the audit and the next session read a corrupted face | opencode_test.go |
 | `SyncMerge`, `SyncOnMain` | A session's merge to main refuses to change the factory's own rules (the workflow, migration renames, the pins). | 1 — a merge that should not have happened | pushrules_test.go |
+| `RefusePinChange` | A pin file passes as the session started on it or as the clean merge of main writes it, and an agent's edit on top of that merge is refused. | 1 — a session writes any version, or the structure rules' program, past the gate | pushrules_test.go |
 | The worker's end push | A push that Forgejo does not answer is tried again for 6 minutes, with a fresh token when the old one was refused. | 2 — a finished session's work is lost in a restart of Forgejo | push_refusal_test.go |
 | `pushGate.ask` | The push token may come 5 minutes late, and a stop leaves the ask 30 s. | 2 — a finished session's work is lost in a restart of factoryd | push_refusal_test.go |
 | `IdentityProxy` | A request waits for a gateway that takes no connection, and one the gateway took is never sent again. | 2 — a restart of the gateway ends a session | proxy_test.go |
