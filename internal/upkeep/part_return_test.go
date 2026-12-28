@@ -210,6 +210,56 @@ func TestAFailedDataMoveRestoresItsBackup(t *testing.T) {
 	}
 }
 
+// The guard's own words say on the card what became of the data. A part that
+// stores nothing gets none back, and the guard holds nothing for it, so a revert that
+// does not merge leaves the choice to keep the new version. Over restored data that is
+// no choice.
+func TestTheCardSaysOfTheDataWhatTheGuardSaid(t *testing.T) {
+	for name, tc := range map[string]struct {
+		why    string
+		state  map[string]string // "id" stands for the card
+		noKeep bool
+	}{
+		"nothing was restored": {why: "litellm stores nothing, so nothing was restored and Flux runs on: the revert of the merge brings the old version back"},
+		"the data is restored": {why: "litellm runs its old version on the data of the backup, and Flux is held until main holds the old version",
+			state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, noKeep: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, id, landed := partLanded(t, followFluxRed, provenData)
+			r.maps.answer = func(all map[string]map[string]string) {
+				ask := all["factory/part-move"]
+				state := map[string]string{"id": id, "deadline": ask["deadline"], "phase": "restored", "why": tc.why}
+				for k := range tc.state {
+					if ask["phase"] == "restore" || k == "restored" { // reverted lets Flux go on
+						state[k] = id
+					}
+				}
+				all["part-guard/state"] = state
+			}
+			gate := r.f.Seeded[policy.SecretGate]
+			delete(r.f.Seeded, policy.SecretGate)
+			repo := r.fj.Repo(followRepo)
+			r.fj.Edit(func() {
+				repo.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{r.fj.BotUser}, "required_approvals": 1.0}
+			})
+			if got := r.back(id, landed, "the chain is red"); !strings.HasPrefix(got.Why, "The revert did not merge: ") || got.NoKeep != tc.noKeep {
+				t.Fatalf("returned = %+v, want the revert to wait and no keep %v", got, tc.noKeep)
+			}
+			r.f.Seeded[policy.SecretGate] = gate
+			got := r.back(id, landed, "the chain is red")
+			steps := r.steps(id)
+			if got.Said != "The factory put 1.102.4 back" || !r.pull(got.PR).Merged || !slices.Contains(steps, tc.why+".") {
+				t.Fatalf("returned = %+v with the steps %q, want the revert merged and the guard's words", got, steps)
+			}
+			for _, s := range steps {
+				if strings.Contains(s, "restored") && s != tc.why+"." {
+					t.Errorf("the step %q speaks of a restore, and the guard said %q", s, tc.why)
+				}
+			}
+		})
+	}
+}
+
 // The guard ignores an ask that is a day old, so a return writes a new one once
 // the deadline of the old one passed with no answer. One that still runs is waited
 // for as it is.
@@ -477,7 +527,7 @@ func TestAReturnFindsTheMergeOfAStepThatBrokeOff(t *testing.T) {
 // A restored Temporal starts the card's run again before its merge. The
 // cluster it would test is the restored one, so the move stays failed.
 func TestAJudgmentAfterARestoreFails(t *testing.T) {
-	const want = "the factory took this move back already, and a restore started its run again"
+	const want = "the factory took this move back already, and its run started again"
 	for _, phase := range []string{"restore", "reverted"} {
 		r, id, landed := partLanded(t, followFluxGreen, provenData)
 		r.maps.put("factory/part-move", map[string]string{"id": id, "phase": phase})

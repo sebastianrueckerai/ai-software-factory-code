@@ -877,10 +877,12 @@ comes from its file alone.
   without its hash and sealed half. pgbouncer asks the client for no
   password and ignores the user it names, so the network policy is the
   access control: the inspection pods of the factory's projects (the pods
-  of the `inspect` tool, below) alone reach the port. The grants are two
-  migrations (`20261220190223_factory_reader.sql`, and
+  of the `inspect` tool, below) alone reach the port. The grants are
+  migrations (`20261220190223_factory_reader.sql`,
   `20261224150000_factory_reader_later_tables.sql`, by which the migrating
-  role grants the role SELECT on every table a later migration adds), which
+  role grants the role SELECT on every table a later migration adds, and
+  `20261228160000_factory_reader_connect.sql`, since CloudNativePG from 1.31 on makes a
+  database that only its owner may connect to), which
   grant only when the role exists, since the seed creates the role outside
   the migrations, and a migration applies once: the role must exist before
   the first boot that applies the files. A base that gets the role later

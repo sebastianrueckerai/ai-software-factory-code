@@ -221,7 +221,7 @@ func TestACloseEndsThePauseAtOnce(t *testing.T) {
 }
 
 const (
-	pauseStands = ". The whole factory waits for your answer: no session, check or merge starts, since a later restore would undo new work"
+	pauseStands = ". The whole factory waits for your answer: no session, check or merge starts until the move is over"
 	keepIt      = "“Keep the change” to keep the new version"
 	orKeep      = ". Choose “Merge the revert” to put the old version back, or " + keepIt
 	mustGo      = ". The new version cannot stay. "

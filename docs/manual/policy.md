@@ -1491,7 +1491,7 @@ pause stands and the move goes back like any failed one.
 |---|---|---|---|
 | `backup` | stops Flux for the part and makes a backup | `backed-up` or `failed` | it ends by itself and starts Flux again (75 minutes) |
 | `merge` | lets Flux apply the new version | none | it restores the backup, since no verdict came (3 hours after the merge) |
-| `restore` | restores the backup now | `restored` or `failed` | the factory asks a human (75 minutes) |
+| `restore` | restores the backup now, or for a part that stores nothing says so and holds nothing | `restored` or `failed`, and the card gives its `why` | the factory asks a human (75 minutes) |
 | `reverted` | empties `touched`, starts Flux again and empties `held` once Flux applied main: main holds the old version | `failed` when the restore did not end | the factory asks a human (40 minutes) |
 | `ended` | the same as `reverted`, and restores nothing: the move is over. Each data move ends with it or with `reverted` | `failed` when the old data is back | the factory asks a human (40 minutes) |
 

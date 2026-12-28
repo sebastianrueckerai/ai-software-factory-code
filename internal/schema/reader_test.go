@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -70,6 +71,81 @@ func TestFactoryReaderCannotReadATokenColumn(t *testing.T) {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "42501" || !strings.Contains(pgErr.Message, "permission denied") {
 		t.Fatalf("as %s, SELECT pull_token FROM projects = %v, want permission denied", readerRole, err)
+	}
+}
+
+// CloudNativePG from 1.31 on makes a database that lets no role but its owner
+// connect. The reader's migrations grant it the connection themselves, and a role
+// that nobody named stays out. The grant names the database gateway, so the test
+// makes one of that name, marks it as its own, and touches no other.
+func TestFactoryReaderConnectsToADatabaseClosedToOthers(t *testing.T) {
+	const mark = "made by TestFactoryReaderConnectsToADatabaseClosedToOthers"
+	base := os.Getenv("FACTORYD_TEST_DATABASE_URL")
+	if base == "" {
+		t.Fatal("FACTORYD_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
+	}
+	// the server's own database, where every run meets on the lock
+	server, err := sql.Open("pgx", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { server.Close() }) // #nosec G104 -- the end of the test
+	server.SetMaxOpenConns(1)            // one session holds the lock
+	exec := func(db *sql.DB, q string) {
+		t.Helper()
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(server, `SELECT pg_advisory_lock(hashtext('`+mark+`'))`) // a run beside this one waits
+	var stands, ours bool
+	if err := server.QueryRow(`SELECT count(*) > 0, coalesce(bool_or(shobj_description(oid, 'pg_database') = $1), false) FROM pg_database WHERE datname = 'gateway'`, mark).Scan(&stands, &ours); err != nil {
+		t.Fatal(err)
+	}
+	if stands && !ours {
+		t.Fatal("the test server has a database gateway that this test did not make: remove it or name another server")
+	}
+	if stands { // of a run that was killed
+		exec(server, `DROP DATABASE gateway WITH (FORCE)`)
+	}
+	exec(server, `CREATE DATABASE gateway`)
+	exec(server, `COMMENT ON DATABASE gateway IS '`+mark+`'`)
+	t.Cleanup(func() {
+		if _, err := server.Exec(`DROP DATABASE gateway WITH (FORCE)`); err != nil {
+			t.Error(err)
+		}
+	})
+	exec(server, `REVOKE CONNECT ON DATABASE gateway FROM PUBLIC`)
+	exec(server, `DO $$ DECLARE r text; BEGIN
+		FOREACH r IN ARRAY ARRAY['factory_reader', 'factory_stranger'] LOOP
+			IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = r) THEN EXECUTE format('CREATE ROLE %I LOGIN', r); END IF;
+		END LOOP;
+	END $$`)
+	may := func(role string) (yes bool) {
+		t.Helper()
+		if err := server.QueryRow(`SELECT has_database_privilege($1, 'gateway', 'CONNECT')`, role).Scan(&yes); err != nil {
+			t.Fatal(err)
+		}
+		return yes
+	}
+	if may(readerRole) {
+		t.Fatal("the reader may connect before the migrations, so this database is not closed as the operator's is")
+	}
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/gateway"
+	db, err := sql.Open("pgx", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close() // #nosec G104 -- the database goes after it
+	if err := schema.Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	if !may(readerRole) || may("factory_stranger") {
+		t.Errorf("after the migrations the reader may connect: %v, another role: %v; want the reader alone", may(readerRole), may("factory_stranger"))
 	}
 }
 
