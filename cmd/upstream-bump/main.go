@@ -13,8 +13,7 @@ package main
 // as one JSON line with its name, from and to, then each unit it could not
 // move or look up with failed, the error, and no to when the lookup gave
 // none, then each held line the update round
-// moves that has a newer version, or for a line of rule round a newer
-// minor of its major (bump.Report.Behind), with held true.
+// moves that has a newer version (bump.Report.Behind), with held true.
 // apply writes the move of the named units, every unit when it names none,
 // and prints the pull request's text. The file
 // UPDATE_REFUSED names, when set, is a JSON object of the pins the store did
@@ -27,7 +26,7 @@ package main
 // holds pins by unit: both commands move such a unit to them and to no other
 // version. -held apply is
 // the update round's, from the command line alone: it moves the held lines
-// and the lines of rule round it names (bump.MoveHeld), name or name:tag,
+// it names (bump.MoveHeld), name or name:tag,
 // and prints each moved line, then the round's arguments, the Talos
 // installer's and Kubernetes's versions; a name of no such line writes
 // nothing and fails. The update
@@ -63,7 +62,7 @@ import (
 
 func main() {
 	dir := flag.String("C", ".", "the repository's directory")
-	held := flag.Bool("held", false, "apply moves the held and round lines it names: the update round's move")
+	held := flag.Bool("held", false, "apply moves the held lines it names: the update round's move")
 	flag.Parse()
 	var refused map[string]string
 	var known bump.Known

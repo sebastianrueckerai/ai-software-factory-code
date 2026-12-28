@@ -24,3 +24,13 @@ const RolloutCap = 30 * time.Minute
 // RolloutCap after its rollout's apply at the most, and the intake's
 // minute sweep files it or judges it noise within two sweeps of the end.
 const HeldJudged = RolloutCap + 2*time.Minute
+
+// JobHoldCap is the longest a failed Job's firing waits for its CronJob's
+// next run: a firing lives 15 minutes after the failure (the rule's
+// window), so a schedule whose period and margin outrun the cap opens its
+// card at once.
+const JobHoldCap = 12 * time.Minute
+
+// JobHeldJudged is HeldJudged for a firing that waits for its CronJob's next
+// run: JobHoldCap, and two of the intake's sweeps.
+const JobHeldJudged = JobHoldCap + 2*time.Minute

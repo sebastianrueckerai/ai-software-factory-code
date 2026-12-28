@@ -238,6 +238,10 @@ func TestAnEventInAMoveFilesUnlessItIsTheMovesOwnJob(t *testing.T) {
 			if n := len(movesAlerts(r)); len(rows) != 1 || (n == 1) != tc.files || (rows[0].Verdict == alerts.VerdictNoise) == tc.files {
 				t.Fatalf("%d cards, rows %+v; want files %v", n, rows, tc.files)
 			}
+			const names = "The alert fired during the move of card #40, which changed a part of the cluster, or less than 10 minutes after it. That card says whether the factory took the move back."
+			if tc.files && strings.Contains(movesAlerts(r)[0].Objective, names) != (tc.at < "13:10:00") {
+				t.Errorf("the card says %q, want the move's name in its window alone", movesAlerts(r)[0].Objective)
+			}
 		})
 	}
 }

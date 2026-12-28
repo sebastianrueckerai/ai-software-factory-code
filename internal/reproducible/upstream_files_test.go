@@ -184,7 +184,7 @@ func TestPinsParseTheLists(t *testing.T) {
 	if !slices.Equal(files, want) {
 		t.Errorf("files %+v, want %+v", files, want)
 	}
-	shape := "want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch, round, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>"
+	shape := "want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>"
 	store := "the store takes generic/<package>/<version>/<file>, the file its URL's name"
 	if got, wantErr := fmt.Sprint(err), `"short v1 tool.tar.gz https://example.org/tool.tar.gz": `+shape+"\n"+
 		`"plain v1 tool.tar.gz http://example.org/tool.tar.gz `+sum+`": `+shape+"\n"+
@@ -230,7 +230,8 @@ func TestPinsParseTheLists(t *testing.T) {
 		"example.org/s:15" + digest + " minor-of\n" +
 		"example.org/m:9" + digest + " hold group\n" +
 		"example.org/o:11" + digest + " group g patch\n" +
-		"example.org/k:7" + digest + " bootstrap with example.org/g\n")
+		"example.org/k:7" + digest + " bootstrap with example.org/g\n" +
+		"example.org/t:16" + digest + " round group g\n")
 	wantImages := []pins.Image{
 		{Ref: "example.org/a:1" + digest},
 		{Ref: "example.org/b:2" + digest, Kind: "bootstrap"},
@@ -247,7 +248,7 @@ func TestPinsParseTheLists(t *testing.T) {
 	if !slices.Equal(images, wantImages) {
 		t.Errorf("images %+v, want %+v", images, wantImages)
 	}
-	kinds := "want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, round, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>"
+	kinds := "want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>"
 	if got, wantErr := fmt.Sprint(err), `"example.org/e:3`+digest+` later": `+kinds+"\n"+
 		`"https://example.org/f.bin`+digest+` onto": `+kinds+"\n"+
 		`"example.org/j:6`+digest+` hold patch": `+kinds+"\n"+
@@ -255,7 +256,8 @@ func TestPinsParseTheLists(t *testing.T) {
 		`"example.org/s:15`+digest+` minor-of": `+kinds+"\n"+
 		`"example.org/m:9`+digest+` hold group": `+kinds+"\n"+
 		`"example.org/o:11`+digest+` group g patch": `+kinds+"\n"+
-		`"example.org/k:7`+digest+` bootstrap with example.org/g": `+kinds; got != wantErr {
+		`"example.org/k:7`+digest+` bootstrap with example.org/g": `+kinds+"\n"+
+		`"example.org/t:16`+digest+` round group g": `+kinds; got != wantErr {
 		t.Errorf("images error\n%s\nwant\n%s", got, wantErr)
 	}
 }

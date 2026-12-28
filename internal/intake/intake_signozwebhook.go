@@ -952,12 +952,6 @@ const (
 	jobGone
 )
 
-// jobHoldCap is the longest a failed Job's firing waits for its CronJob's
-// next run: a firing lives 15 minutes after the failure (the rule's
-// window), so a schedule whose period and margin outrun the cap opens its
-// card at once.
-const jobHoldCap = 12 * time.Minute
-
 // judgeJobFailure asks whether the failed Job of firing a stands: a Job no
 // CronJob owns and a stop that its state keeps (jobStopped) do at once; one whose CronJob completed a later run is
 // gone; otherwise it waits for the CronJob's next run until the CronJob's
@@ -996,7 +990,7 @@ func (in *AlertIntake) judgeJobFailure(ctx context.Context, a SigNozAlert, ns st
 	first := sched.Next(a.StartsAt)
 	period := sched.Next(first).Sub(first)
 	until := a.StartsAt.Add(period + period/5)
-	if until.Sub(a.StartsAt) > jobHoldCap || !wait || !now.Before(until) {
+	if until.Sub(a.StartsAt) > alerts.JobHoldCap || !wait || !now.Before(until) {
 		return jobStands, until, nil
 	}
 	return jobWaits, until, nil
@@ -1020,7 +1014,7 @@ func (in *AlertIntake) judgeHeldJob(ctx context.Context, row alerts.Alert, p ker
 	case verdict == jobGone:
 		return in.Store.ResolveAlert(ctx, row.ID, alerts.AlertSigNoz, alerts.VerdictNoise, "factoryd", map[string]any{})
 	}
-	return in.fileTask(ctx, a, p, ns, row)
+	return in.fileHeld(ctx, a, p, ns, row)
 }
 
 // cronJobOf is the CronJob a Job's name says made it: the CronJob
@@ -1345,10 +1339,11 @@ func (in *AlertIntake) file(ctx context.Context, a SigNozAlert, p kernel.Project
 	return in.fileTask(ctx, a, p, ns, row)
 }
 
-// fileHeld is file for the firing a that a window held in row. The window of a
-// move may hold many firings of one rule: they join one card.
+// fileHeld is file for the firing a that a hold kept in row. The window of a
+// move may hold many firings of one rule, and each run of a CronJob that keeps
+// failing is held in turn: they join one card.
 func (in *AlertIntake) fileHeld(ctx context.Context, a SigNozAlert, p kernel.Project, ns string, row alerts.Alert) error {
-	if row.Detail["part_move"] != nil {
+	if row.Detail["part_move"] != nil || row.Detail["job_hold"] != nil {
 		if joined, err := in.join(ctx, a, p, ns, alerts.Stamp(a.StartsAt), row); err != nil || joined {
 			return err
 		}
@@ -1537,7 +1532,15 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p kernel.Pro
 	if row.Detail["refiled"] == true {
 		body = "The alert still fires from the same start " + refileAfter.String() + " after the fix of its last issue merged.\n\n" + body
 	}
-	if row.Detail["part_move"] != nil {
+	if a.Labels[eventLabel] == "true" {
+		move, err := in.Store.MovingPart(ctx, a.StartsAt)
+		if err != nil {
+			return fmt.Errorf("the move of a part: %w", err)
+		}
+		if move.Issue != 0 {
+			body = fmt.Sprintf("The alert fired during the move of card #%d, which changed a part of the cluster, or less than %d minutes after it. That card says whether the factory took the move back.\n\n", move.Issue, int(alerts.RolloutSettle.Minutes())) + body
+		}
+	} else if row.Detail["part_move"] != nil {
 		body = fmt.Sprintf("The alert fired during %v, which changed a part of the cluster. The move ended more than %d minutes ago, and the cause still stands.\n\n", row.Detail["roll_window"], int(alerts.RolloutSettle.Minutes())) + body
 	} else if w, ok := row.Detail["roll_window"].(string); ok {
 		body = "The alert fired while " + w + " rolled out and still fires " + alerts.RolloutSettle.String() + " after the rollouts settled.\n\n" + body

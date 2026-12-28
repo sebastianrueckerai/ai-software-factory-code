@@ -109,8 +109,8 @@ const (
 )
 
 // partJudgeTimeout is the judgment's: the rollout, the canary, the
-// settling and the slack.
-const partJudgeTimeout = alerts.RolloutCap + CanaryBound + alerts.RolloutSettle + 2*partSlack
+// settling, the alert intake's word on an event of that time and the slack.
+const partJudgeTimeout = alerts.RolloutCap + CanaryBound + alerts.RolloutSettle + alerts.JobHeldJudged + 2*partSlack
 
 // partMove is a move on its way: its pull request, its merge and why it goes back.
 type partMove struct {

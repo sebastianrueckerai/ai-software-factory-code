@@ -288,14 +288,19 @@ red:
   refines it: `patch` keeps the minor, `major` lets the line move to a
   newer major, and `hold` never moves the line. A part that holds state
   never names `major`: a rollback of its image does not roll back its
-  data, so its major is a human's decision. `round` keeps the minor too,
-  and the update round moves it: Forgejo, Temporal and LiteLLM carry it,
-  with their charts, since a newer minor may change their stored data.
+  data, so its major is a human's decision. Forgejo, Temporal and LiteLLM
+  store data that a newer minor may change. The card of the part in the
+  infra project moves the cluster to the line under a pause of the factory,
+  with a backup first and a restore after a failed move. So their lines
+  need no word for this: they move within their major, and a new major is
+  a human's decision.
   Two words bound how far one move goes, on a line without a rule or with
   `hold`. `step` goes at most to the next minor, at its newest patch:
   Talos, Kubernetes and Cilium carry it, since their makers test an upgrade
-  between neighbouring minors alone. `minor-of <image>` goes at most to the
-  minor of that image's line: the k8s tools image and kubectl follow
+  between neighbouring minors alone. Temporal and its chart carry it for
+  the same reason. `minor-of <image>` goes at
+  most to the minor of that image's line: the k8s tools image and kubectl
+  follow
   `registry.k8s.io/kube-apiserver`, or stand at the newest minor below it
   until their makers have that one.
   Then `group <name>` puts the line in a group. A line of
@@ -360,19 +365,16 @@ red:
   run files one human card that names them and asks for the update round
   with a local agent (skill `update-round`): never while that card waits,
   and at most every 60 days from its filing (`heldCard`,
-  `internal/upkeep/bumppass.go`). A `round` line whose major has a newer
-  minor goes to `list` and the same card the same way, `held at` its
-  version with that minor as newest. The round moves those lines with
+  `internal/upkeep/bumppass.go`). The round moves those lines with
   `upstream-bump -held apply name...`, never by hand: a name, as `list`
   prints it, moves its line to the newest version of its major, with `step`
   of the next minor, and `name:tag` to that tag, of its major, no older and
   not past that minor, which a derived line
   takes: the coredns, etcd and pause a Talos release names, Kubernetes at
   a version that release supports, cilium-envoy at the tag Cilium's chart
-  pins. A `round` line takes a newer minor of its major this way, never a
-  newer major. The line's group moves with it, as `apply` moves a unit, and the
+  pins. The line's group moves with it, as `apply` moves a unit, and the
   command prints each moved line, then the round's arguments (`round
-  TALOS K8S`); a name of no held or `round` line writes nothing. The update pod names
+  TALOS K8S`); a name of no held line writes nothing. The update pod names
   its units after `apply`, where the program refuses a flag, so an
   update card never moves a held line (`bump.MoveHeld`). An image's digest is
   its linux/amd64 manifest's; a file's sha256 is the program's hash of its
@@ -1551,7 +1553,8 @@ warning of any other rule, such as a Job that failed, counts. A firing the alert
 the intake files it and never once it judges it the rollout's noise, and
 the watch waits past its 10 minutes for that judgment, until 32 minutes
 after the firing at the latest (the 30 minutes of `RolloutCap`, the
-longest a window holds, and two of the intake's minute sweeps); a firing
+longest a window holds, and two of the intake's minute sweeps), or 14 for a
+failed Job that waits for its CronJob's next run; a firing
 still held then fails the watch with words that say so. A firing that a
 part's move holds ([The move of a part](policy.md#the-move-of-a-part)) is
 that move's and counts here never. A rollout the task's

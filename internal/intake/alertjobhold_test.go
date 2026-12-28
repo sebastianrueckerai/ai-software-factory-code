@@ -66,6 +66,27 @@ func TestAJobFailureWithNoCompletedLaterRunOpensOneCardAtItsDeadline(t *testing.
 	}
 }
 
+// Each run of a CronJob is a Job of its own, so each failed run is an alert of its
+// own, held in turn. The second one joins the card of the first.
+func TestTheFailedRunsOfOneCronJobShareOneCard(t *testing.T) {
+	at := time.Now().UTC().Truncate(time.Second)
+	r, uid := jobHoldRig(t, at)
+	first, listed := alertsFiring("fp-100", "Job failed", "demo-staging", "demo-app", at.Format(time.RFC3339), "event", "true", "k8s.object.name", "signoz-objects-100")
+	alertsDeliver(r, first)
+	next := at.Add(10 * time.Minute)
+	r.api.Put("/apis/batch/v1/namespaces/demo-staging/jobs/signoz-objects-110", fmt.Sprintf(
+		`{"metadata":{"ownerReferences":[{"kind":"CronJob","name":"signoz-objects","uid":%q}]},"status":{"startTime":%q}}`, uid, next.Add(-3*time.Minute).Format(time.RFC3339)))
+	second, listed2 := alertsFiring("fp-110", "Job failed", "demo-staging", "demo-app", next.Format(time.RFC3339), "event", "true", "k8s.object.name", "signoz-objects-110")
+	alertsDeliver(r, second)
+	r.signoz.SetAlerts(listed, listed2)
+	alertsSweep(r, at.Add(12*time.Minute).Format(time.RFC3339))
+	alertsSweep(r, next.Add(12*time.Minute).Format(time.RFC3339))
+	cards, rows := alertsTasks(r), alertsRows(r)
+	if len(cards) != 1 || len(rows) != 2 || rows[0].TaskID != cards[0].ID || rows[1].TaskID != cards[0].ID || rows[1].Detail["issue"] == nil {
+		t.Fatalf("%d cards for the rows %+v, want one card for both runs", len(cards), rows)
+	}
+}
+
 // A failed Job no CronJob owns opens its card at once.
 func TestAFailedJobNoCronJobOwnsOpensItsCardAtOnce(t *testing.T) {
 	at := time.Now().UTC().Truncate(time.Second)
