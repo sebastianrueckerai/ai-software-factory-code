@@ -258,7 +258,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	} else if ok {
 		g.MergeRule = p.MergeRule
 	}
-	if g.OwnMove, err = r.ownMove(ctx, t, commit); err != nil {
+	if g.OwnMove, err = OwnMove(ctx, r.forgejo, r.store, t, repo, commit); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
 	if err := r.store.SetTaskRisk(ctx, t.ID, g.Class); err != nil {
@@ -297,14 +297,15 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	return g, nil
 }
 
-// ownMove reports whether head commit of update card t changes main as the
+// OwnMove reports whether head commit of update card t changes main as the
 // commit of the factory's move does, by the change sets of both: a merge of main
 // and an empty commit leave it so, and every other change of the branch does not.
-func (r *gates) ownMove(ctx context.Context, t kernel.Task, commit string) (bool, error) {
+// A change set that cannot be read is no own move.
+func OwnMove(ctx context.Context, f *forge.Forgejo, store Store, t kernel.Task, repo kernel.Repo, commit string) (bool, error) {
 	if t.Source != kernel.SourceBump {
 		return false, nil
 	}
-	filed, err := r.store.TaskEventsOfKind(ctx, t.ID, kernel.EventBumpFiled, 1)
+	filed, err := store.TaskEventsOfKind(ctx, t.ID, kernel.EventBumpFiled, 1)
 	if err != nil || len(filed) == 0 {
 		return false, err
 	}
@@ -313,12 +314,12 @@ func (r *gates) ownMove(ctx context.Context, t kernel.Task, commit string) (bool
 	if move == "" || move == commit {
 		return move != "", nil
 	}
-	want, err := r.ChangeSet(ctx, t.ID, move)
-	if err != nil || want == "" {
-		return false, err
+	want, err := changeSetAt(ctx, f, repo, f.Fork(repo), move)
+	if err != nil {
+		return false, readable(err)
 	}
-	have, err := r.ChangeSet(ctx, t.ID, commit)
-	return have == want, err
+	have, err := changeSetAt(ctx, f, repo, f.Fork(repo), commit)
+	return err == nil && have == want, readable(err)
 }
 
 // ArchitectFinding is the policy gate's finding on a card that changes
@@ -2789,12 +2790,20 @@ func (r *gates) ChangeSet(ctx context.Context, taskID, commit string) (string, e
 		return "", err
 	}
 	set, err := r.changeSet(ctx, t, repo, commit)
-	if ForgejoTerminal(err) || activityio.IsTerminal(err) || errors.Is(err, forge.ErrAnswerTooLong) || errors.Is(err, forge.ErrTreeCut) ||
-		errors.Is(err, forge.ErrNoMergeBase) || errors.Is(err, errNoObject) {
+	if err != nil && readable(err) == nil {
 		log.Printf("task %s: the change set at %s cannot be read: %s", taskID, commit, r.Scrub.String(err.Error()))
 		return "", nil
 	}
 	return set, err
+}
+
+// readable is err, a change set's, nil when no later read can answer it.
+func readable(err error) error {
+	if ForgejoTerminal(err) || activityio.IsTerminal(err) || errors.Is(err, forge.ErrAnswerTooLong) || errors.Is(err, forge.ErrTreeCut) ||
+		errors.Is(err, forge.ErrNoMergeBase) || errors.Is(err, errNoObject) {
+		return nil
+	}
+	return err
 }
 
 func (r *gates) changeSet(ctx context.Context, t kernel.Task, repo kernel.Repo, commit string) (string, error) {
@@ -2802,6 +2811,10 @@ func (r *gates) changeSet(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	if err != nil {
 		return "", err
 	}
+	return changeSetAt(ctx, f, repo, fork, commit)
+}
+
+func changeSetAt(ctx context.Context, f *forge.Forgejo, repo, fork kernel.Repo, commit string) (string, error) {
 	base, err := f.MergeBase(ctx, repo.Owner, repo.Name, fork.Owner, commit)
 	if err != nil {
 		return "", err

@@ -271,7 +271,8 @@ func (r *Jobs) fileBump(ctx context.Context, p kernel.Project, rt policy.Routine
 // session worked on it or it is making its move now, and reports whether it
 // did. A queued card takes the new text alone. One in review takes the
 // move's files too, committed on top of its branch, so its pull request
-// stays and its run takes the new head through every gate.
+// stays and its run takes the new head through every gate. A branch that holds
+// more than the factory's own move keeps its version.
 func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine, head string, o openBump, f BumpFiled, priority int) (bool, error) {
 	now, ok, err := r.Store.Task(ctx, o.ID)
 	if err != nil || !ok {
@@ -295,8 +296,16 @@ func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine
 		if red, err := r.Store.TaskEventsOfKind(ctx, o.ID, kernel.EventBumpRed, 1); err != nil || len(red) > 0 {
 			return false, err
 		}
+		fork, branch := r.Forgejo.Fork(p.Repo()), sessionfacts.TaskBranch(t)
+		at, err := r.Forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, branch)
+		if err != nil {
+			return false, err
+		}
+		if own, err := factoryd.OwnMove(ctx, r.Forgejo, r.Store, t, p.Repo(), at); err != nil || !own {
+			return false, err
+		}
 		report = l.text()
-		commit, err := r.commitMove(ctx, r.Forgejo.Fork(p.Repo()), sessionfacts.TaskBranch(t), o.ID, moveTitle(f.Move), l)
+		commit, err := r.commitMove(ctx, fork, branch, o.ID, moveTitle(f.Move), l)
 		if err != nil {
 			return false, err
 		}

@@ -125,7 +125,7 @@ func moveText(m Move) string {
 // request.
 func BumpText(m Move) string {
 	return fmt.Sprintf("A unit is a set of pinned versions that move together. This card moves the unit %s from %s to %s.\n\n", m.name(), m.From, m.To) +
-		"The factory makes the move when this card starts, from the main of that moment, and opens the pull request. The pull request merges when its checks, its review and its approval pass. " +
+		"The factory makes the move when this card starts, from the main of that moment, and opens the pull request. The pull request merges when its checks pass. If an agent changed the code, it also needs a review and an approval. " +
 		"A check that fails runs once more. When it fails again, an agent gets the log and changes the code, the tests or the build scripts until the checks pass with the new version. " +
 		"The pin files hold the versions. They are the factory's, and a push that changes one is refused.\n\n" +
 		"When the move does not pass, the factory closes this card, and main keeps " + m.From + "."

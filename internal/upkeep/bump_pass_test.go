@@ -248,6 +248,29 @@ func TestACardInReviewTakesANewerVersionBeforeItsFirstSession(t *testing.T) {
 	}
 }
 
+// A branch that holds more than the factory's own move takes no newer version:
+// the commit on top would pass the foreign change off as the factory's.
+func TestAForeignChangeKeepsACardAtItsVersion(t *testing.T) {
+	b := newBumpRig(t)
+	next := upkeep.Move{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.4"}
+	list := func(m upkeep.Move) {
+		b.bumpAtMove(bumpUpdated{units: []upkeep.Move{m}}, bumpUpdated{units: []upkeep.Move{m}, files: map[string]string{"web/node": m.To + "\n"}, text: "Moved node to " + m.To})
+	}
+	list(bumpNodeMove)
+	if _, err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	card, _ := b.inReview(0)
+	moved, pushed := filedHead(t, b, card.ID), b.fj.Commit(bumpFork, "factory/"+card.ID, "a human's change", map[string]string{"web/app.ts": "changed\n"})
+	list(next)
+	if _, err := b.runAt(bumpDue.Add(24 * time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if head := b.fj.Branch(bumpFork, "factory/"+card.ID); head != pushed || filedHead(t, b, card.ID) != moved || filedMove(t, b, card.ID) != bumpNodeMove {
+		t.Errorf("the branch is at %s and the card records %s of %+v, want the push %s and the move %s as they were", head, filedHead(t, b, card.ID), filedMove(t, b, card.ID), pushed, moved)
+	}
+}
+
 // A dropped version gets no card, and the next one does; a digest is a
 // version of its own.
 func TestADroppedVersionGetsNoCardAndTheNextOneDoes(t *testing.T) {
