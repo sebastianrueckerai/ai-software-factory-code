@@ -1216,6 +1216,7 @@ func TestACiliumReleaseMovesTheEnvoyItNames(t *testing.T) {
 func TestACiliumReleaseWithoutAFittingEnvoyMovesNothing(t *testing.T) {
 	for name, tc := range map[string]struct{ values, listed, why string }{
 		"no tag":           {"envoy:\n  enabled: true\n", envoyOf5, "Cilium v1.20.6 names no version of quay.io/cilium/cilium-envoy"},
+		"an empty tag":     {ciliumValues(""), envoyOf5, "Cilium v1.20.6 names no version of quay.io/cilium/cilium-envoy"},
 		"no yaml":          {"envoy: [", envoyOf5, "the versions that Cilium v1.20.6 names: GET https://raw.githubusercontent.com/cilium/cilium/v1.20.6/install/kubernetes/cilium/values.yaml: yaml: "},
 		"an older build":   {ciliumValues(envoyOf5), envoyOf6, "Cilium v1.20.6 names " + envoyOf5 + " of quay.io/cilium/cilium-envoy, which is older than " + envoyOf6 + " on the list"},
 		"an older version": {ciliumValues(envoyOf6), envoyNext, "Cilium v1.20.6 names " + envoyOf6 + " of quay.io/cilium/cilium-envoy, which is older than " + envoyNext + " on the list"},
