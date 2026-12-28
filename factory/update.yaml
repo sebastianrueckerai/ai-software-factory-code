@@ -34,6 +34,7 @@ egress:
   - raw.githubusercontent.com
   - go.dev
   - dl.google.com
+  - dl.k8s.io
   - nodejs.org
   - www.postgresql.org
   - apt.postgresql.org
