@@ -371,7 +371,7 @@ func (t *taskRun) nodesRest(m *partMove, back *PartReturned) (paused bool) {
 func (t *taskRun) askReturn(m *partMove, back PartReturned, paused bool) (final, why string, decided bool) {
 	said := back.Why
 	if m.opened.Data {
-		said += ". The whole factory waits for your answer: no session, check or merge starts, since a later restore would undo new work"
+		said += ". The whole factory waits for your answer: no session, check or merge starts until the move is over"
 	}
 	byHand := ""
 	if back.ByHand {

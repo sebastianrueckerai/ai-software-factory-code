@@ -370,34 +370,35 @@ func (r *Jobs) setPhase(ctx context.Context, m partRun, phase string, deadline t
 }
 
 // askGuard writes phase of m's move and waits until the guard answers want
-// for it. It is why the guard did not: it failed, or gave no answer within
+// for it. said is that answer in the guard's words, which alone tell what it did,
+// and failed is why there is none: it failed, or gave no answer within
 // taskflow.PartBackupBound. An ask that stands is waited for again, unless
 // the guard answered that it failed, or its deadline passed with no answer: the
 // guard ignores an ask that is old.
-func (r *Jobs) askGuard(ctx context.Context, m partRun, phase, want string) (string, error) {
+func (r *Jobs) askGuard(ctx context.Context, m partRun, phase, want string) (said, failed string, err error) {
 	have, err := r.Parts.Kube.ConfigMapData(ctx, r.Parts.Namespace, partMoveMap)
 	if err != nil {
-		return "", fmt.Errorf("the ConfigMap %s: %w", partMoveMap, err)
+		return "", "", fmt.Errorf("the ConfigMap %s: %w", partMoveMap, err)
 	}
 	asked, err := time.Parse(time.RFC3339, have["deadline"])
 	if state := r.guardState(ctx, m, asked); err != nil || have["id"] != m.ID || have["phase"] != phase || state["phase"] == guardFailed || state == nil && !time.Now().Before(asked) {
 		asked = time.Now().Add(taskflow.PartBackupBound).Truncate(time.Second)
 		if err := r.setPhase(ctx, m, phase, asked); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	for {
 		state := r.guardState(ctx, m, asked)
 		switch {
 		case state["phase"] == want:
-			return "", nil
+			return cmp.Or(strings.TrimSuffix(state["why"], "."), guardNamespace+" answered "+want), "", nil
 		case state["phase"] == guardFailed:
-			return cmp.Or(state["why"], guardNamespace+" gave no reason"), nil
+			return "", cmp.Or(state["why"], guardNamespace+" gave no reason"), nil
 		case !time.Now().Before(asked):
-			return fmt.Sprintf("the job %[1]s, which backs up and restores a part's data, did not answer within %[2]d minutes. Read its log in the namespace %[1]s", guardNamespace, int(taskflow.PartBackupBound.Minutes())), nil
+			return "", fmt.Sprintf("the job %[1]s, which backs up and restores a part's data, did not answer within %[2]d minutes. Read its log in the namespace %[1]s", guardNamespace, int(taskflow.PartBackupBound.Minutes())), nil
 		}
 		if err := factoryd.Pause(ctx, factoryd.RollPoll); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 }
@@ -423,14 +424,14 @@ func (r *Jobs) PartBackup(ctx context.Context, taskID string) (string, error) {
 	if err != nil || pr.Merged {
 		return "", err
 	}
-	why, err := r.askGuard(ctx, m, phaseBackup, guardBackedUp)
+	said, why, err := r.askGuard(ctx, m, phaseBackup, guardBackedUp)
 	if err != nil || why != "" {
 		if why != "" {
 			why = "the backup of the part's data failed: " + why
 		}
 		return why, err
 	}
-	r.partStep(ctx, m, "the backup of the part's data stands.")
+	r.partStep(ctx, m, said+".")
 	return "", nil
 }
 
@@ -635,7 +636,7 @@ func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.Par
 		return fault("", err)
 	}
 	if len(marks) > 0 || phase == phaseRestore || phase == phaseReverted {
-		return fault("the factory took this move back already, and a restore started its run again", nil)
+		return fault("the factory took this move back already, and its run started again", nil)
 	}
 	if phase == phaseEnded { // an earlier attempt judged the move and broke off
 		return fault(r.restoreBegan(ctx, m))
@@ -958,8 +959,8 @@ func (r *Jobs) awaitCanary(ctx context.Context, m partRun, landed taskflow.PartL
 }
 
 // PartReturn puts the old version of card taskID's part back, which failed
-// for fault, and records the cause for the reports. A backup of the part's
-// data is restored first, before any read of Forgejo, which may be the part
+// for fault, and records the cause for the reports. The guard restores the part's
+// data first, or says that the part stores none, before any read of Forgejo, which may be the part
 // that is broken. Then main takes a revert of the merge, unless the restore
 // brought back the main from before it, and the project's chain must be
 // green again. A move that never merged leaves nothing to return, unless the
@@ -1014,11 +1015,12 @@ func (r *Jobs) PartReturn(ctx context.Context, taskID string, landed taskflow.Pa
 		restore = why != ""
 	}
 	if restore {
-		if failed, err := r.askGuard(ctx, m, phaseRestore, guardRestored); err != nil || failed != "" {
+		said, failed, err := r.askGuard(ctx, m, phaseRestore, guardRestored)
+		if err != nil || failed != "" {
 			hold := r.letGo(ctx, m)
 			return taskflow.PartReturned{Took: true, NoKeep: hold != nil && hold.restored, ByHand: true, Why: "The restore of the part's data failed: " + failed}, err
 		}
-		r.partStep(ctx, m, "the part's data of before the move is restored.")
+		r.partStep(ctx, m, said+".")
 	}
 	if err := merged(); err != nil {
 		return taskflow.PartReturned{}, err
@@ -1045,7 +1047,9 @@ func (r *Jobs) PartReturn(ctx context.Context, taskID string, landed taskflow.Pa
 			return taskflow.PartReturned{}, err
 		}
 		if stuck != "" {
-			return taskflow.PartReturned{PR: state.Number, Took: true, NoKeep: m.filed.Data, Why: "The revert did not merge: " + stuck}, nil
+			// the guard's state tells whether old data is back under the new version
+			hold := r.letGo(ctx, m)
+			return taskflow.PartReturned{PR: state.Number, Took: true, NoKeep: m.filed.Data && hold != nil && (hold.restored || hold.unread), Why: "The revert did not merge: " + stuck}, nil
 		}
 		revert, head = state.Number, state.MergeCommit
 	}
