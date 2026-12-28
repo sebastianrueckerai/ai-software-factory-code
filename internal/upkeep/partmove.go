@@ -920,12 +920,7 @@ func (r *Jobs) judgePart(ctx context.Context, m partRun, landed taskflow.PartLan
 	if !alert.Event() {
 		return fmt.Sprintf("%s and still fires: %s", why, alert.Detail["summary"]), nil
 	}
-	card, _ := sessionfacts.ToInt(alert.Detail["issue"])
-	said := fmt.Sprintf("The factory takes back the move of the part %s (card #%d), because this alert fired after its merge. Wait until that card ends. The factory then closes this card if it sees that the cause is gone. If this card stays open, look for the cause.", m.part.Name, m.IssueNumber)
-	if err := r.Forgejo.CommentOnce(ctx, m.repo.Owner, m.repo.Name, int64(card), said); err != nil {
-		log.Printf("part %s: the comment on the alert's card #%d: %v", m.part.Name, card, err)
-	}
-	return fmt.Sprintf("%s, and the factory filed card #%d for it: %s", why, card, alert.Detail["summary"]), nil
+	return fmt.Sprintf("%s, and the factory filed a card for it: %s", why, alert.Detail["summary"]), nil
 }
 
 // partAnswers is why the cluster does not answer, "" when every dependency

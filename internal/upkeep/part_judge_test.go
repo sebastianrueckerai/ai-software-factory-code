@@ -3,7 +3,7 @@ package upkeep_test
 import (
 	"context"
 	"errors"
-	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -194,9 +194,9 @@ func TestTheJudgmentWaitsForTheIntakesWordOnAnEvent(t *testing.T) {
 		noise  bool
 		early  bool // the card has a series from before the merge
 		raised time.Duration
-		want   string // %d is the alert's card
+		want   string
 	}{
-		"the next run fails too":             {then: map[string]any{"issue": 1}, raised: 7 * time.Minute, want: "the alert “Job failed” of namespace platform fired after the merge, and the factory filed card #%d for it: " + ran},
+		"the next run fails too":             {then: map[string]any{"issue": 1}, raised: 7 * time.Minute, want: "the alert “Job failed” of namespace platform fired after the merge, and the factory filed a card for it: " + ran},
 		"the next run completes":             {noise: true, raised: 7 * time.Minute},
 		"the intake closed its card again":   {then: map[string]any{"issue": 1, "closed": "cleared"}, raised: 7 * time.Minute},
 		"it was raised before the merge":     {then: map[string]any{"issue": 1}, raised: -time.Second},
@@ -206,15 +206,10 @@ func TestTheJudgmentWaitsForTheIntakesWordOnAnEvent(t *testing.T) {
 		for kind, edit := range kinds {
 			t.Run(name+", "+kind, func(t *testing.T) {
 				r, id, landed := partLanded(t, followFluxGreen, edit)
-				card := r.fj.AddIssue(followRepo, r.fj.BotUser, "Job failed", "")
 				raised := landed.At.Add(tc.raised)
 				row := func(extra map[string]any) alerts.Alert {
 					d := map[string]any{"event": true, "summary": ran}
-					for k, v := range extra {
-						if d[k] = v; k == "issue" {
-							d[k] = float64(card.Number)
-						}
-					}
+					maps.Copy(d, extra)
 					a := followAlertAt("Job failed", "platform", raised, d)
 					a.TaskID = "t-alert"
 					return a
@@ -228,17 +223,13 @@ func TestTheJudgmentWaitsForTheIntakesWordOnAnEvent(t *testing.T) {
 					r.alerts.then = nil
 				}
 				if tc.early {
-					a := followAlertAt("Job failed", "platform", landed.At.Add(-time.Minute), map[string]any{"event": true, "issue": float64(card.Number)})
+					a := followAlertAt("Job failed", "platform", landed.At.Add(-time.Minute), map[string]any{"event": true, "issue": 1})
 					a.TaskID = "t-alert"
 					r.alerts.rows, r.alerts.then = append(r.alerts.rows, a), append(r.alerts.then, a)
 				}
 				why := r.judge(id, landed)
-				want := tc.want
-				if strings.Contains(want, "%d") {
-					want = fmt.Sprintf(want, card.Number)
-				}
-				if !strings.HasPrefix(why, want) || want == "" && why != "" {
-					t.Fatalf("why = %q, want %q", why, want)
+				if !strings.HasPrefix(why, tc.want) || tc.want == "" && why != "" {
+					t.Fatalf("why = %q, want %q", why, tc.want)
 				}
 				if tc.then == nil && !tc.noise {
 					// raised + 14 minutes, and one read of 15 seconds
@@ -248,11 +239,6 @@ func TestTheJudgmentWaitsForTheIntakesWordOnAnEvent(t *testing.T) {
 					if over := end.Sub(raised.Truncate(time.Second)); err != nil || over < 14*time.Minute || over > 14*time.Minute+16*time.Second || rest != "the alert intake neither filed it nor judged it noise" {
 						t.Fatalf("why = %q (%v): it ended %s after the alert, want 14 minutes", why, err, over)
 					}
-				}
-				said := fmt.Sprintf("The factory takes back the move of the part litellm (card #%d), because this alert fired after its merge. Wait until that card ends. "+
-					"The factory then closes this card if it sees that the cause is gone. If this card stays open, look for the cause.", r.card("litellm").IssueNumber)
-				if n := len(card.Comments); (n == 1) != strings.Contains(tc.want, "%d") || n == 1 && card.Comments[0].Body != said {
-					t.Fatalf("the alert's card says %+v, want %q only when the move goes back for it", card.Comments, said)
 				}
 			})
 		}

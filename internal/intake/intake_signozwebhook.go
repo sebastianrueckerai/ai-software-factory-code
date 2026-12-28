@@ -1532,7 +1532,15 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p kernel.Pro
 	if row.Detail["refiled"] == true {
 		body = "The alert still fires from the same start " + refileAfter.String() + " after the fix of its last issue merged.\n\n" + body
 	}
-	if row.Detail["part_move"] != nil {
+	if a.Labels[eventLabel] == "true" {
+		move, err := in.Store.MovingPart(ctx, a.StartsAt)
+		if err != nil {
+			return fmt.Errorf("the move of a part: %w", err)
+		}
+		if move.Issue != 0 {
+			body = fmt.Sprintf("The alert fired during the move of card #%d, which changed a part of the cluster, or less than %d minutes after it. That card says whether the factory took the move back.\n\n", move.Issue, int(alerts.RolloutSettle.Minutes())) + body
+		}
+	} else if row.Detail["part_move"] != nil {
 		body = fmt.Sprintf("The alert fired during %v, which changed a part of the cluster. The move ended more than %d minutes ago, and the cause still stands.\n\n", row.Detail["roll_window"], int(alerts.RolloutSettle.Minutes())) + body
 	} else if w, ok := row.Detail["roll_window"].(string); ok {
 		body = "The alert fired while " + w + " rolled out and still fires " + alerts.RolloutSettle.String() + " after the rollouts settled.\n\n" + body

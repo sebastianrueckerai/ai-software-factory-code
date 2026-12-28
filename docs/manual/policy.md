@@ -1401,8 +1401,8 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    most, and the judgment waits for that word, until 14 minutes after the alert was raised. The pause
    stands until then. An event still undecided at that time fails the move. One that the intake judged noise does not
    count, nor one whose card it closed again, nor one that joined the card of an alert from before the merge.
-   When an event takes the move back, a comment on its card says so, and the card
-   closes by its own rule, for a CronJob once a run on the old version completed. The time counts from the merge, for a part with `node_job` from the end of the
+   The card of an event names the move in whose time it fired. After a return it closes by
+   its own rule, for a CronJob once a run on the old version completed. The time counts from the merge, for a part with `node_job` from the end of the
    job.
    An alert that was open before does not count, and neither does a dependency
    that did not answer just before the merge, nor an alert with the label `provider: "true"`.
