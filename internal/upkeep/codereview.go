@@ -277,7 +277,7 @@ func tarFiles(raw []byte) (map[string][]byte, error) {
 		if h.Typeflag != tar.TypeReg {
 			continue
 		}
-		if files[strings.TrimPrefix(h.Name, "./")], err = io.ReadAll(tr); err != nil {
+		if files[strings.TrimPrefix(h.Name, "./")], err = io.ReadAll(tr); err != nil { // #nosec G110 -- the stream is capped at updateResultBytes by io.LimitReader
 			return nil, fmt.Errorf("at most %d MiB: %w", updateResultBytes>>20, err)
 		}
 	}

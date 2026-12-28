@@ -206,7 +206,7 @@ func decodeUpdate(raw []byte) (UpdateResult, error) {
 		if h.Typeflag != tar.TypeReg {
 			return UpdateResult{}, fmt.Errorf("the update changed %s, which is no regular file: an update writes files alone", strings.TrimPrefix(name, "files/"))
 		}
-		if entries[name], err = io.ReadAll(tr); err != nil {
+		if entries[name], err = io.ReadAll(tr); err != nil { // #nosec G110 -- the stream is capped at updateResultBytes by io.LimitReader
 			return UpdateResult{}, fmt.Errorf("the update pod's result: %w", err)
 		}
 	}
