@@ -125,7 +125,7 @@ docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d42
 
 # Forgejo's path, referenced at the upstream; Forgejo keeps its minor as
 # LiteLLM does
-code.forgejo.org/forgejo/forgejo:17.0.2-rootless@sha256:020d7e5ed6228f147c9681a9c4a3bff485a07c59108e4731a2e94672f0f2202a bootstrap round
+code.forgejo.org/forgejo/forgejo:17.0.5-rootless@sha256:b2e1270ddaccc8626becab4fd01e3e24bf187c4467f0f966e8e104908f693421 bootstrap round
 ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2@sha256:7172ea6acc90b0af204e513ee7b5f05fb04a44dcf96a8666655de88511758d7f bootstrap group cnpg
 ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:87410acf3cfd84910d3e878715a366648502adb72789aa404ecc556c26c4e990 bootstrap
 ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0@sha256:44860fd00b3d294bf501c059dc2832822485aa26c2d5a29c31572ff765869000 bootstrap group barman-cloud
