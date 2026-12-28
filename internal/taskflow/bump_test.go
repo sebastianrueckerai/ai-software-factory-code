@@ -53,11 +53,15 @@ func TestTheFactorysOwnMoveMergesWithNoApproval(t *testing.T) {
 	if final := h.run(); final != "done" || h.reviews != 0 || h.approvalAsks != 0 || !slices.Equal(h.merges, []string{"9 m1 " + gateresults.AutoApprover}) {
 		t.Errorf("final %q, %d reviews, %d asks, merges %v; want the merge gate's own merge", final, h.reviews, h.approvalAsks, h.merges)
 	}
-	auto.OwnMove = false
-	h = newRig(t, func(h *rig) { updateCard(h); h.policyGate = auto })
-	h.signalAfter(3*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "operator", PR: 9})
-	if final := h.run(); final != "done" || h.reviews != 1 || h.approvalAsks != 1 || !slices.Equal(h.merges, []string{"9 m1 operator"}) {
-		t.Errorf("after a session: final %q, %d reviews, %d asks, merges %v; want one of each", final, h.reviews, h.approvalAsks, h.merges)
+	changed, asks, class := auto, auto, auto
+	changed.OwnMove, asks.MergeRule = false, policy.MergeHuman
+	class.Class, class.Outcome = policy.ClassHigh, policy.OutcomeRequiresApproval
+	for name, gate := range map[string]gateresults.PolicyGate{"after a session": changed, "a project whose human merges": asks, "a class that keeps its human": class} {
+		h = newRig(t, func(h *rig) { updateCard(h); h.policyGate = gate })
+		h.signalAfter(3*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "operator", PR: 9})
+		if final := h.run(); final != "done" || h.reviews != 1 || h.approvalAsks != 1 || !slices.Equal(h.merges, []string{"9 m1 operator"}) {
+			t.Errorf("%s: final %q, %d reviews, %d asks, merges %v; want one of each", name, final, h.reviews, h.approvalAsks, h.merges)
+		}
 	}
 }
 

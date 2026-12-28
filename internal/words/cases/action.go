@@ -669,6 +669,8 @@ func init() {
 				return "this card ended " + f.Final + " and no run of it is left to end"
 			case f.Report:
 				return "a report card pushes no branch, so no new card can go on from it: resume it or close it"
+			case f.Part:
+				return "the job part-guard may still hold this move of a part, and only the card's own run asks it before the end: close the card, and that run ends the move. A run that is gone starts again by itself"
 			case f.Kind == casekinds.CaseMonitorFlag && (f.Flag == "wait_over_bound" && f.Wait == "run_quiet"), f.RunGone:
 				return ""
 			}

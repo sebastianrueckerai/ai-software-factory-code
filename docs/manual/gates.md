@@ -465,7 +465,8 @@ the card's findings-repeated cases). A plain
    whose criteria all stand met or waived on `GateResults.Criteria` (an
    open criterion holds the merge). An update card whose pull request holds
    the factory's own move alone (`PolicyGate.OwnMove`) needs neither the
-   review nor the proof, and its review stage does not run.
+   review nor the proof. Its review stage does not run when the merge needs no
+   human (`AutoMerge` finds no other unmet condition).
    Then `AutoMergeNote` records the auto merge on the timeline, and
    `Merge` first approves the head as the merge gate's user `factory-gate`
    (an APPROVED review whose body lists every condition

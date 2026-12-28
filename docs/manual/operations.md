@@ -459,7 +459,8 @@ red:
   measures it by the changes of both commits (`OwnMove`), so a merge of main or an
   empty commit changes nothing. Once a session changed the branch, the card takes
   the review and the approval of every card. A class that the policy keeps with a
-  human still asks.
+  human still asks. When a human decides on the merge, the review runs also for the
+  factory's own move.
 - **Red checks.** Red checks run once more at once, so a CI pod that its
   node killed does not count. Red again, they are recorded (`bump_red`) and
   go to a session on the same card, with the log's last lines. From there

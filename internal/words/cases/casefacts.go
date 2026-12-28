@@ -138,6 +138,8 @@ type CaseFacts struct {
 	NoIssue bool `json:"no_issue,omitempty"`
 	// Report: a report card, whose stops run the report again or end it.
 	Report bool `json:"report,omitempty"`
+	// Part: the card of a part's move, which only its own run may end.
+	Part bool `json:"part,omitempty"`
 	// FreezeCard is the open freeze card of the provider freeze that holds
 	// the card (freezeCardOf), "" when none does: the retry ends it.
 	FreezeCard string `json:"freeze_card,omitempty"`

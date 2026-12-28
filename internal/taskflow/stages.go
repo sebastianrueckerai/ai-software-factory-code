@@ -435,7 +435,6 @@ func (t *taskRun) stagePolicy(name string, head *string, g *gateresults.GateResu
 		v.moved = activityio.IsHeadMoved(err)
 		return nil, v, stop
 	}
-	t.ownMove = g.Policy.OwnMove
 	// the plan card's companion pins read live at each pass,
 	// so a held card that wakes reads them again
 	var cs []gateresults.CompanionGate
@@ -444,6 +443,10 @@ func (t *taskRun) stagePolicy(name string, head *string, g *gateresults.GateResu
 		return nil, v, stop
 	}
 	g.Companions = cs
+	ready := *g
+	ready.ChecksPassed = true // the checks stage answers for them
+	unseen, _, _ := AutoMerge(ready, gateresults.Review{}, t.source)
+	t.ownMove = g.Policy.OwnMove && unseen
 	if g.Policy.Outcome == policy.OutcomeForbidden {
 		return []string{fmt.Sprintf("policy version %d: risk class %s is forbidden to agents: %s",
 			g.Policy.PolicyVersion, g.Policy.Class, strings.Join(g.Policy.Paths, ", "))}, verdict{}, false
@@ -781,7 +784,7 @@ func (t *taskRun) skipReason(s policy.Stage) string {
 	case s.Name == policy.StageAudit && t.cfg.Task.NoAudit:
 		return gateresults.AuditNotSwitchedOn
 	case s.Name == policy.StageReview && t.ownMove:
-		return "the pull request holds the factory's own move alone, which its checks judge"
+		return "the pull request holds the factory's own move alone, which its checks judge, and its merge needs no human"
 	}
 	return ""
 }

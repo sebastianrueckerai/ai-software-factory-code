@@ -711,7 +711,7 @@ type taskRun struct {
 	// while the card waits: neither answers, but for a close newer than closeTaken
 	asksRevert bool
 	closeTaken time.Time
-	ownMove    bool   // the policy gate read the pull request as an update's move alone (gateresults.PolicyGate.OwnMove)
+	ownMove    bool   // the pull request holds an update's move alone (gateresults.PolicyGate.OwnMove) and merges without a human
 	bump       bool   // an update card whose pull request holds the update's move alone (RunState.Bump), until its first session
 	moveFailed bool   // the failure the run ends on is the change's own, not an error of a step: a gate refused it, or a human closed its pull request
 	bumpRerun  string // the head the update card's last re-run of its red checks made

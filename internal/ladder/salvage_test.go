@@ -84,3 +84,17 @@ func (w *world) successors() []kernel.Task {
 	}
 	return out
 }
+
+// Only the run of a part's card asks part-guard whether the move may end, so a
+// salvage, which ends the card without it, is refused.
+func TestTheSalvageOfAPartsCardIsRefused(t *testing.T) {
+	w := newWorld(t)
+	w.repo()
+	w.task("t-p", "waiting-human", func(t *kernel.Task) { t.IssueNumber, t.Source = 1, kernel.SourcePart })
+	c := w.openCase(casekinds.CaseRollRevert, "t-p", "the return did not hold")
+	_, err := w.r.Act(t.Context(), factoryd.ActInput{TaskID: "t-p", CaseID: c.ID, By: "alice", Rung: 3, Res: cases.Resolution{Action: cases.ActSalvage, Note: "the run is stuck"}})
+	card, _, taskErr := w.pg.Task(t.Context(), "t-p")
+	if err == nil || !strings.Contains(err.Error(), "only the card's own run asks it before the end") || taskErr != nil || card.Status != "waiting-human" || len(w.successors()) != 0 {
+		t.Fatalf("the salvage = %v over a card %s (%v) with %d successors, want the refusal and the card as it was", err, card.Status, taskErr, len(w.successors()))
+	}
+}
