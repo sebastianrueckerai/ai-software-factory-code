@@ -1084,14 +1084,14 @@ func TestAHeldTalosNamesNoVersionThatItsNextMoveDoesNotTake(t *testing.T) {
 	delete(answers, talosAt+"v1.15.2/pkg/images/list.go")
 	w, _ = newWeb(answers)
 	_, report := Bump(context.Background(), w, images(before("hold ", "hold ")), nil, nil, Known{})
-	if len(report.Behind) != 2 || len(report.Held) != 3 || !strings.HasPrefix(report.Held[2], "the 6 lines that follow ghcr.io/siderolabs/talosctl: not looked up: the versions that Talos v1.15.2 names: ") {
+	if len(report.Behind) != 2 || len(report.Held) != 3 || !strings.HasPrefix(report.Held[2], "what follows ghcr.io/siderolabs/talosctl: not looked up: the versions that Talos v1.15.2 names: ") {
 		t.Errorf("behind %+v, held %q; want the two lines of Talos and why the others are unknown", report.Behind, report.Held)
 	}
 	answers = talosWeb()
 	delete(answers, gh+"siderolabs/talos/releases?per_page=100")
 	w, _ = newWeb(answers)
 	_, report = Bump(context.Background(), w, images(before("hold ", "hold ")), nil, nil, Known{})
-	if len(report.Behind) != 1 || len(report.Held) != 3 || report.Held[2] != "the 6 lines that follow ghcr.io/siderolabs/talosctl: not looked up, since the lookup of its group failed" {
+	if len(report.Behind) != 1 || len(report.Held) != 3 || report.Held[2] != "what follows ghcr.io/siderolabs/talosctl: not looked up, since the lookup of its group failed" {
 		t.Errorf("behind %+v, held %q; want talosctl alone and why the others are unknown", report.Behind, report.Held)
 	}
 }
@@ -1130,13 +1130,121 @@ func TestTheLinesFollowAnOlderTalosByItsPins(t *testing.T) {
 	}
 }
 
-// Only Talos's releases are read, so a line that follows another image stays with it.
+// Only the releases of Talos and Cilium are read, so a line that follows another image stays with it.
 func TestALineThatFollowsAnotherImageStays(t *testing.T) {
 	w, _ := newWeb(nil)
-	list := "quay.io/cilium/cilium:v1.20.6@" + digestOf("a") + "\nquay.io/cilium/cilium-envoy:v1.39.6@" + digestOf("a") + " named-by quay.io/cilium/cilium\n"
+	list := "docker.io/signoz/signoz:v0.153.0@" + digestOf("a") + "\ndocker.io/signoz/zookeeper:3.7.2@" + digestOf("a") + " named-by docker.io/signoz/signoz\n"
 	changed, report := Bump(context.Background(), w, images(list), nil, nil, Known{})
-	if want := "quay.io/cilium/cilium-envoy carries named-by quay.io/cilium/cilium, and only a release of ghcr.io/siderolabs/talosctl is read for the versions it names"; len(changed) != 0 || len(report.Failed) == 0 || !strings.Contains(report.Failed[0], want) {
+	if want := "docker.io/signoz/zookeeper carries named-by docker.io/signoz/signoz, and only a release of ghcr.io/siderolabs/talosctl or quay.io/cilium/cilium is read for the versions it names"; len(changed) != 0 || len(report.Failed) == 0 || !strings.Contains(report.Failed[0], want) {
 		t.Errorf("changed %q, failed %q; want nothing and %q", changed, report.Failed, want)
+	}
+}
+
+// ciliumLines are Cilium's lines at digest d: the envoy line follows the image, and
+// the chart and the operator are in its group.
+func ciliumLines(d, v, envoy, hold string) string {
+	line := func(ref, words string) string { return ref + "@" + digestOf(d) + " bootstrap " + hold + words + "\n" }
+	return line("quay.io/cilium/cilium:v"+v, "step group cilium") +
+		line("quay.io/cilium/cilium-envoy:"+envoy, "named-by quay.io/cilium/cilium") +
+		line("quay.io/cilium/operator-generic:v"+v, "step group cilium") +
+		line("quay.io/cilium/charts/cilium:"+v, "step group cilium")
+}
+
+// The envoy tags of Cilium v1.20.5 and v1.20.6, one version and two builds, and
+// later ones that no release names.
+const (
+	envoyOf5  = "v1.39.6-1794557904-dee711ff0e84b106edd0abcdd71961af1b870359"
+	envoyOf6  = "v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8"
+	envoyNext = "v1.39.7-1798000000-ffffffffffffffffffffffffffffffffffffffff"
+	ciliumSrc = "GET https://raw.githubusercontent.com/cilium/cilium/v1.20.6/install/kubernetes/cilium/values.yaml"
+)
+
+// ciliumWeb is Cilium at the versions vs, whose release v1.20.6 has values.
+func ciliumWeb(values string, vs ...string) map[string]answer {
+	var tags []string
+	for _, v := range vs {
+		tags = append(tags, "v"+v)
+	}
+	a := map[string]answer{
+		quay + "cilium/cilium/tags/list?n=1000":           tagList(tags...),
+		quay + "cilium/operator-generic/tags/list?n=1000": tagList(tags...),
+		quay + "cilium/charts/cilium/tags/list?n=1000":    tagList(vs...),
+		quay + "cilium/cilium-envoy/tags/list?n=1000":     tagList(envoyOf5, envoyOf6, envoyNext),
+		ciliumSrc: {body: values},
+	}
+	withManifests(a, "GET https://quay.io/v2/cilium/cilium", tags...)
+	withManifests(a, "GET https://quay.io/v2/cilium/operator-generic", tags...)
+	withManifests(a, "GET https://quay.io/v2/cilium/charts/cilium", vs...)
+	withManifests(a, "GET https://quay.io/v2/cilium/cilium-envoy", envoyOf5, envoyOf6, envoyNext)
+	return a
+}
+
+// ciliumValues are the lines of the chart's values that name images, as v1.20.6 has
+// them, with envoy at tag.
+func ciliumValues(tag string) string {
+	return `image:
+  repository: "quay.io/cilium/cilium"
+  tag: "v1.20.6"
+envoy:
+  # -- Envoy container image.
+  image:
+    # @schema
+    override: ~
+    repository: "quay.io/cilium/cilium-envoy"
+    tag: "` + tag + `"
+    pullPolicy: "IfNotPresent"
+`
+}
+
+// A Cilium release takes the envoy line to the tag it names, though a newer envoy
+// exists, with the operator and the chart, in one move.
+func TestACiliumReleaseMovesTheEnvoyItNames(t *testing.T) {
+	w, _ := newWeb(ciliumWeb(ciliumValues(envoyOf6), "1.20.5", "1.20.6"))
+	changed, report := Bump(context.Background(), w, images(ciliumLines("a", "1.20.5", envoyOf5, "")), nil, nil, Known{})
+	if want := ciliumLines("b", "1.20.6", envoyOf6, ""); changed[imagesList] != want || !reflect.DeepEqual(report.Groups, []Move{{Group: "cilium", From: "v1.20.5", To: "v1.20.6"}}) {
+		t.Errorf("the list holds\n%s\nfailed %q, moves %+v; want\n%s", changed[imagesList], report.Failed, report.Groups, want)
+	}
+	// a newer envoy alone
+	w, _ = newWeb(ciliumWeb("", "1.20.6"))
+	if changed, report := Bump(context.Background(), w, images(ciliumLines("b", "1.20.6", envoyOf6, "")), nil, nil, Known{}); len(changed) != 0 || len(report.Failed) != 0 {
+		t.Errorf("a newer envoy alone: changed %q, failed %q; want nothing", changed, report.Failed)
+	}
+}
+
+// A release that names no envoy, an older version of it or an older build of the
+// same version moves nothing, and the text says why.
+func TestACiliumReleaseWithoutAFittingEnvoyMovesNothing(t *testing.T) {
+	for name, tc := range map[string]struct{ values, listed, why string }{
+		"no tag":           {"envoy:\n  enabled: true\n", envoyOf5, "Cilium v1.20.6 names no version of quay.io/cilium/cilium-envoy"},
+		"no yaml":          {"envoy: [", envoyOf5, "the versions that Cilium v1.20.6 names: GET https://raw.githubusercontent.com/cilium/cilium/v1.20.6/install/kubernetes/cilium/values.yaml: yaml: "},
+		"an older build":   {ciliumValues(envoyOf5), envoyOf6, "Cilium v1.20.6 names " + envoyOf5 + " of quay.io/cilium/cilium-envoy, which is older than " + envoyOf6 + " on the list"},
+		"an older version": {ciliumValues(envoyOf6), envoyNext, "Cilium v1.20.6 names " + envoyOf6 + " of quay.io/cilium/cilium-envoy, which is older than " + envoyNext + " on the list"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := newWeb(ciliumWeb(tc.values, "1.20.5", "1.20.6"))
+			changed, report := Bump(context.Background(), w, images(ciliumLines("a", "1.20.5", tc.listed, "")), nil, nil, Known{})
+			if len(changed) != 0 || len(report.Failed) != 1 || !strings.HasPrefix(report.Failed[0], "group cilium: "+tc.why) || !strings.Contains(report.Text(), tc.why) {
+				t.Errorf("changed %q, failed %q; want nothing and %q", changed, report.Failed, tc.why)
+			}
+		})
+	}
+}
+
+// hold keeps Cilium and its envoy, the list names what the next move takes, and the
+// held move of Cilium's name writes it.
+func TestAHeldCiliumHoldsItsEnvoy(t *testing.T) {
+	files := images(ciliumLines("a", "1.20.5", envoyOf5, "hold "))
+	w, _ := newWeb(ciliumWeb(ciliumValues(envoyOf6), "1.20.5", "1.20.6"))
+	changed, report := Bump(context.Background(), w, files, nil, nil, Known{})
+	want := []Move{{Group: "quay.io/cilium/cilium", From: "v1.20.5", To: "v1.20.6"}, {Group: "quay.io/cilium/operator-generic", From: "v1.20.5", To: "v1.20.6"},
+		{Group: "quay.io/cilium/charts/cilium", From: "1.20.5", To: "1.20.6"}, {Group: "quay.io/cilium/cilium-envoy", From: envoyOf5, To: envoyOf6}}
+	if len(changed) != 0 || len(report.Failed) != 0 || !reflect.DeepEqual(report.Behind, want) {
+		t.Errorf("changed %q, failed %q, behind %+v; want nothing and %+v", changed, report.Failed, report.Behind, want)
+	}
+	w, _ = newWeb(ciliumWeb(ciliumValues(envoyOf6), "1.20.5", "1.20.6"))
+	changed, report = MoveHeld(context.Background(), w, files, nil, []string{"quay.io/cilium/cilium:v1.20.6"})
+	if want := ciliumLines("b", "1.20.6", envoyOf6, "hold "); changed[imagesList] != want {
+		t.Errorf("the held move gives\n%s\nfailed %q; want\n%s", changed[imagesList], report.Failed, want)
 	}
 }
 

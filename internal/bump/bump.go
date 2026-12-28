@@ -379,15 +379,36 @@ func (m member) keyOf(tag string) string {
 	return tag
 }
 
+// builtAt is the time of a build that stands behind the version in a tag, as in
+// v1.39.6-1797429936-be3ad306.
+var builtAt = regexp.MustCompile(`^-(\d+)-`)
+
+// newerThan reports whether m stands past tag, by the version and then by the time
+// of the build where both tags have one.
+func (m member) newerThan(tag string) bool {
+	if c := compareKeys(m.key(), m.keyOf(tag)); c != 0 {
+		return c > 0
+	}
+	at := func(tag string) string {
+		v, _ := parseVersion(tag, false)
+		if b := builtAt.FindStringSubmatch(v.suffix); b != nil {
+			return b[1]
+		}
+		return ""
+	}
+	mine, its := at(m.version()), at(tag)
+	return mine != "" && its != "" && compareKeys(mine, its) > 0
+}
+
 // uniform is an error when g's members stand at different versions or bound
 // a move differently, or when its members without hold carry different
 // rules: a group moves whole from one version, by one rule, and a held
-// member holds it. A member that follows has none of these, and only a Talos
-// release is read for what it names.
+// member holds it. A member that follows has none of these, and only a release of
+// an image of naming is read for what it names.
 func (g *group) uniform() error {
 	for _, m := range g.members[len(g.leads()):] {
-		if of := m.follows(); of != talosImage {
-			return fmt.Errorf("%s carries named-by %s, and only a release of %s is read for the versions it names", m.label(), of, talosImage)
+		if _, ok := naming[m.follows()]; !ok {
+			return fmt.Errorf("%s carries named-by %s, and only a release of %s is read for the versions it names", m.label(), m.follows(), strings.Join(slices.Sorted(maps.Keys(naming)), " or "))
 		}
 	}
 	first := g.members[0]
@@ -630,28 +651,30 @@ func (p *pass) follow(g *group, lines []line, key string) error {
 	if len(leads) == len(g.members) {
 		return nil
 	}
-	var names map[string]string
-	tag := ""
-	if key != g.members[0].key() {
-		tag = lines[slices.IndexFunc(leads, func(m member) bool { return m.label() == talosImage })].at[key]
-		var err error
-		if names, err = talosNames(p.ctx, p.w, tag); err != nil {
-			err = fmt.Errorf("the versions that Talos %s names: %w", tag, err)
-			if s := new(statusError); errors.As(err, &s) && s.code == http.StatusNotFound {
-				return err
-			}
-			return unread{err}
-		}
-	}
+	moves := key != g.members[0].key()
+	named := map[string]map[string]string{} // by the followed image
 	for i, m := range g.members[len(leads):] {
 		to := m.version()
-		if names != nil {
-			var ok bool
-			if to, ok = names[m.label()]; !ok {
-				return fmt.Errorf("Talos %s names no version of %s", tag, m.label())
+		if of := m.follows(); moves {
+			tag := lines[slices.IndexFunc(leads, func(l member) bool { return l.label() == of })].at[key]
+			release := naming[of].product + " " + tag
+			if named[of] == nil {
+				names, err := naming[of].names(p.ctx, p.w, tag)
+				if err != nil {
+					err = fmt.Errorf("the versions that %s names: %w", release, err)
+					if s := new(statusError); errors.As(err, &s) && s.code == http.StatusNotFound {
+						return err
+					}
+					return unread{err}
+				}
+				named[of] = names
 			}
-			if compareKeys(m.keyOf(to), m.key()) < 0 {
-				return fmt.Errorf("Talos %s names %s of %s, which is older than %s on the list", tag, to, m.label(), m.version())
+			var ok bool
+			if to, ok = named[of][m.label()]; !ok {
+				return fmt.Errorf("%s names no version of %s", release, m.label())
+			}
+			if m.newerThan(to) {
+				return fmt.Errorf("%s names %s of %s, which is older than %s on the list", release, to, m.label(), m.version())
 			}
 		}
 		lines[len(leads)+i] = line{at: map[string]string{key: to}}
@@ -668,13 +691,14 @@ func (p *pass) heldFollowers(g *group, lines []line) {
 	if len(followers) == 0 {
 		return
 	}
+	what := "what follows " + followers[0].follows() + ": not looked up"
 	if slices.ContainsFunc(lines[:len(leads)], func(l line) bool { return l.at == nil }) {
-		p.report.Held = append(p.report.Held, fmt.Sprintf("the %d lines that follow %s: not looked up, since the lookup of its group failed", len(followers), talosImage))
+		p.report.Held = append(p.report.Held, what+", since the lookup of its group failed")
 		return
 	}
 	key, _ := commonKey(lines)
 	if err := p.follow(g, lines, key); err != nil {
-		p.report.Held = append(p.report.Held, fmt.Sprintf("the %d lines that follow %s: not looked up: %v", len(followers), talosImage, err))
+		p.report.Held = append(p.report.Held, what+": "+err.Error())
 		return
 	}
 	for i, m := range followers {
