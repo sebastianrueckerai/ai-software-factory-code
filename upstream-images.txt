@@ -127,7 +127,7 @@ docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d42
 # LiteLLM does
 code.forgejo.org/forgejo/forgejo:17.0.5-rootless@sha256:b2e1270ddaccc8626becab4fd01e3e24bf187c4467f0f966e8e104908f693421 bootstrap round
 ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:4bdeaa816d16a2f762505ed08420ce4d91c63cf1f8713c487661d7be58c757b6 bootstrap group cnpg
-ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:87410acf3cfd84910d3e878715a366648502adb72789aa404ecc556c26c4e990 bootstrap
+ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:d304998f2f9e58608f5060a376ccee5b9fecbad948ee9cf2ad522c55f660eb4e bootstrap
 ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0@sha256:44860fd00b3d294bf501c059dc2832822485aa26c2d5a29c31572ff765869000 bootstrap group barman-cloud
 ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0@sha256:bfe9ea224a26134086e4bc5af46600ad5f6fb8c1efe3bd82e711b7e9300cf595 bootstrap group barman-cloud
 quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9b262e9493ab3e0daebc2c9cfbddc6df68b9ac91afc036a759584f3d49d607e5 bootstrap group cert-manager
