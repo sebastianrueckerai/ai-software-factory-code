@@ -209,11 +209,17 @@ func decodeUpdate(raw []byte) (UpdateResult, error) {
 		return UpdateResult{}, fmt.Errorf("the update pod's result: %w", err)
 	}
 	entries := map[string][]byte{}
-	tr := tar.NewReader(io.LimitReader(z, updateResultBytes))
+	// The byte past updateResultBytes is read by a result too long and never
+	// by one within it: a cut at an entry's header reads as the archive's end.
+	lr := &io.LimitedReader{R: z, N: updateResultBytes + 1}
+	tr := tar.NewReader(lr)
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			break
+			if lr.N > 0 {
+				break
+			}
+			err = forge.ErrAnswerTooLong
 		}
 		if err != nil {
 			return UpdateResult{}, fmt.Errorf("the update pod's result, at most %d MiB: %w", updateResultBytes>>20, err)
@@ -225,8 +231,8 @@ func decodeUpdate(raw []byte) (UpdateResult, error) {
 		if h.Typeflag != tar.TypeReg {
 			return UpdateResult{}, fmt.Errorf("the update changed %s, which is no regular file: an update writes files alone", strings.TrimPrefix(name, "files/"))
 		}
-		if entries[name], err = io.ReadAll(tr); err != nil { // #nosec G110 -- the stream is capped at updateResultBytes by io.LimitReader
-			return UpdateResult{}, fmt.Errorf("the update pod's result: %w", err)
+		if entries[name], err = io.ReadAll(tr); err != nil { // #nosec G110 -- the stream is capped at updateResultBytes (64 MiB) by io.LimitedReader
+			return UpdateResult{}, fmt.Errorf("the update pod's result, at most %d MiB: %w", updateResultBytes>>20, err)
 		}
 	}
 	res := UpdateResult{Text: string(entries["text"]), Files: map[string][]byte{}}
