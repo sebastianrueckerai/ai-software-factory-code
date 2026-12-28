@@ -421,8 +421,12 @@ func lateFindingsProject(ctx context.Context, store interface {
 
 // fileLateFindings files one direct card in merged card t's project that
 // lists its late findings (lateFindings), none for none and where the
-// project takes none (lateFindingsProject); a retry files none twice.
+// project takes none (lateFindingsProject) or t is a canary card; a retry
+// files none twice.
 func (r *flow) fileLateFindings(ctx context.Context, t kernel.Task) error {
+	if t.Source == kernel.SourceCanary {
+		return nil
+	}
 	tl, err := r.objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
 	if err != nil {
 		return fmt.Errorf("the timeline of %s: %w", t.ID, err)

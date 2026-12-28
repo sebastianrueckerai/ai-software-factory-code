@@ -87,7 +87,7 @@ func cardStatus(t *testing.T, g *workflowWorld) string {
 // that lists each once, and a second Finish files no other. A first
 // round's follow-ups file nothing, and neither does a card that did not
 // merge. A project with no direct track takes no card, and a card of late
-// findings files no second one. An issue that a cut filing left is taken on,
+// findings files no second one, nor does a canary card. An issue that a cut filing left is taken on,
 // and the merged card ends though Forgejo refuses the issue.
 func TestAMergedCardFilesItsLateFindings(t *testing.T) {
 	const late1, late2 = "internal/a.go: a bare id is swallowed", "internal/b.go: the error names no line"
@@ -104,6 +104,7 @@ func TestAMergedCardFilesItsLateFindings(t *testing.T) {
 		{"not merged", rounds, "closed", "maintenance", false, nil},
 		{"a project with no direct track", rounds, "done", "", true, nil},
 		{"a card of late findings itself", `{"step":"late_findings","of":"t0"}` + "\n" + rounds, "done", "maintenance", true, nil},
+		{"a canary card", rounds, "done", "maintenance", true, nil},
 		{"an issue a cut filing left", rounds, "done", "maintenance", true, []string{late1, late2}},
 		{"an issue Forgejo refuses", rounds, "done", "maintenance", true, nil},
 	} {
@@ -122,7 +123,11 @@ func TestAMergedCardFilesItsLateFindings(t *testing.T) {
 			if tc.merged {
 				pr.Pull.Merged, pr.Pull.MergeCommit, pr.Pull.MergedBy = true, "m7", "factory-merge"
 			}
-			g.task(kernel.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: "webhook", Status: "in-review",
+			source := "webhook"
+			if tc.name == "a canary card" {
+				source = kernel.SourceCanary
+			}
+			g.task(kernel.Task{ID: cardID, Kind: "agent", Repository: "sf/app", IssueNumber: 1, Source: source, Status: "in-review",
 				Track: policy.TrackDirect, BudgetEUR: 5, PRNumber: pr.Number, CreatedAt: g.start})
 			if err := g.objects.Put(t.Context(), "sessions/"+cardID+"/timeline.jsonl", []byte(tc.timeline)); err != nil {
 				t.Fatal(err)

@@ -241,6 +241,29 @@ func TestTheReplanPassCarriesOutAStrandedReplan(t *testing.T) {
 	}
 }
 
+// Under the pause of a part's move the minute pass leaves a stranded replan
+// as it is, and carries it out once the move's card ends.
+func TestTheReplanPassWaitsForAPartsPause(t *testing.T) {
+	x := replanWorld(t, "done", 2)
+	x.startCards()
+	x.version.Tree.Projects = map[string]policy.ProjectConfig{"linkshort": {Repository: repo}}
+	x.putTimeline("p", `{"step":"replan","origin":"person","by":"ana","revision":2,"time":"`+time.Now().UTC().Add(-10*time.Minute).Format(time.RFC3339)+`"}`+"\n")
+	x.runner.Placer = &factoryd.Placer{Pauses: x.pg}
+	x.exec(`INSERT INTO tasks (id, kind, status, objective, repository, source, track, issue_number, risk_class, budget_eur) VALUES ('t-part', 'agent', 'in-review', 'move forgejo', 'sf/infra', 'part', 'direct', 40, 'standard', 1)`)
+	if _, err := x.pg.StartPause(t.Context(), "t-part", "forgejo", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	x.runner.ReplanPass(t.Context())
+	if got := x.wf.reopened(); len(got) != 0 {
+		t.Fatalf("reopens %+v under the pause, want none", got)
+	}
+	x.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = 't-part'`)
+	x.runner.ReplanPass(t.Context())
+	if got := x.wf.reopened(); len(got) != 1 || got[0].ID != "p" {
+		t.Errorf("reopens %+v after the move, want p's", got)
+	}
+}
+
 // An off-main replan whose revert fails before its pause ends there: the
 // step closes, so the plan's cards wait for no revision that never comes.
 // One whose own pause stands goes on waiting for that revert.
