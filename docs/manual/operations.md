@@ -382,7 +382,7 @@ red:
   runbook machine's talosctl and the local base's Talos disk image take the
   version of group talos, its kubectl that of the kube-apiserver line. The comment above each of these lines
   names the infra file that holds its pin, or says that the line is the
-  pin. The held lines of kind `bootstrap` (Cilium, the Debian image) and of the
+  pin. The held lines of kind `bootstrap` (Cilium, Flux, the Debian image) and of the
   runbook's machine that are behind also go to `list` with `"held": true`, and the
   run files one human card that names them and asks for the update round
   with a local agent (skill `update-round`): never while that card waits,
