@@ -145,6 +145,31 @@ func (c *cardRun) paused() bool {
 	return p.CardID == c.id
 }
 
+// A data move that holds asks the guard for each of its phases, pauses the factory
+// from before its merge to its end, and ends done.
+func TestACardOfADataMoveThatHoldsEndsDone(t *testing.T) {
+	r := newFollowRig(t, followBehind(), provenData)
+	r.guardScript(nil)
+	paused := []bool{}
+	r.maps.answer = func(all map[string]map[string]string) {
+		p, err := r.pg.Pause(context.Background())
+		if err != nil {
+			t.Error(err)
+		}
+		paused = append(paused, p.CardID == all["factory/part-move"]["id"])
+	}
+	final, reason := r.runCard(nil)
+	if final != "done" || reason != "the cluster runs the new versions, and its test passed" {
+		t.Errorf("the card ended %s: %q", final, reason)
+	}
+	if want := []string{"backup", "merge", "merge", "ended"}; !slices.Equal(r.maps.writes, want) || slices.Contains(paused, false) {
+		t.Errorf("the guard was asked %v under a pause %v, want %v, each under it", r.maps.writes, paused, want)
+	}
+	if p, err := r.pg.Pause(t.Context()); err != nil || p.CardID != "" {
+		t.Errorf("the pause after the card: %+v, %v", p, err)
+	}
+}
+
 // The restore worked and its revert does not merge. Keep the change is refused
 // then, a close of the card asks again, and the pause stands all the time. The
 // card ends once main holds the old version and the guard let Flux go on.
