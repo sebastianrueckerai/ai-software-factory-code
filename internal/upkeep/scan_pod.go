@@ -383,11 +383,17 @@ func decodeScan(raw []byte, dir string) (ScanResult, error) {
 		return ScanResult{}, fmt.Errorf("the scan pod's result: %w", err)
 	}
 	entries := map[string][]byte{}
-	tr := tar.NewReader(io.LimitReader(z, updateResultBytes))
+	// The byte past updateResultBytes is read by a result too long and never
+	// by one within it: a cut at an entry's header reads as the archive's end.
+	lr := &io.LimitedReader{R: z, N: updateResultBytes + 1}
+	tr := tar.NewReader(lr)
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			break
+			if lr.N > 0 {
+				break
+			}
+			err = forge.ErrAnswerTooLong
 		}
 		if err != nil {
 			return ScanResult{}, fmt.Errorf("the scan pod's result, at most %d MiB: %w", updateResultBytes>>20, err)
@@ -395,8 +401,8 @@ func decodeScan(raw []byte, dir string) (ScanResult, error) {
 		if h.Typeflag != tar.TypeReg {
 			continue
 		}
-		if entries[path.Clean(h.Name)], err = io.ReadAll(tr); err != nil { // #nosec G110 -- the stream is capped at updateResultBytes by io.LimitReader
-			return ScanResult{}, fmt.Errorf("the scan pod's result: %w", err)
+		if entries[path.Clean(h.Name)], err = io.ReadAll(tr); err != nil { // #nosec G110 -- the stream is capped at updateResultBytes (64 MiB) by io.LimitedReader
+			return ScanResult{}, fmt.Errorf("the scan pod's result, at most %d MiB: %w", updateResultBytes>>20, err)
 		}
 	}
 	var inventory, scan osvOutput

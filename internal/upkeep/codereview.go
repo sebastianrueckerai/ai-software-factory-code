@@ -264,12 +264,18 @@ func tarFiles(raw []byte) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	tr := tar.NewReader(io.LimitReader(z, updateResultBytes))
+	// The byte past updateResultBytes is read by a result too long and never
+	// by one within it: a cut at an entry's header reads as the archive's end.
+	lr := &io.LimitedReader{R: z, N: updateResultBytes + 1}
+	tr := tar.NewReader(lr)
 	files := map[string][]byte{}
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return files, nil
+			if lr.N > 0 {
+				return files, nil
+			}
+			err = forge.ErrAnswerTooLong
 		}
 		if err != nil {
 			return nil, fmt.Errorf("at most %d MiB: %w", updateResultBytes>>20, err)
@@ -277,7 +283,7 @@ func tarFiles(raw []byte) (map[string][]byte, error) {
 		if h.Typeflag != tar.TypeReg {
 			continue
 		}
-		if files[strings.TrimPrefix(h.Name, "./")], err = io.ReadAll(tr); err != nil { // #nosec G110 -- the stream is capped at updateResultBytes by io.LimitReader
+		if files[strings.TrimPrefix(h.Name, "./")], err = io.ReadAll(tr); err != nil { // #nosec G110 -- the stream is capped at updateResultBytes (64 MiB) by io.LimitedReader
 			return nil, fmt.Errorf("at most %d MiB: %w", updateResultBytes>>20, err)
 		}
 	}
