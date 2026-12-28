@@ -44,3 +44,22 @@ func TestARedHeadChecksAreFindingsForTheAgent(t *testing.T) {
 		t.Fatalf("merges = %v, want none at the red head and one at the fixed one", h.merges)
 	}
 }
+
+// Red checks cancel the review beside them, whose stub runs on into the next
+// head's review: under -race this fails if the rig's stubs share its state
+// with no lock.
+func TestACanceledReviewsStubSharesTheRigSafely(t *testing.T) {
+	h := newRig(t, func(h *rig) {
+		h.checksResults = []activityio.ChecksResult{{State: activityio.ChecksFailure, Findings: []string{"unit fails"}}, {State: activityio.ChecksSuccess}}
+		h.sessionResults = []activityio.SessionResult{pushed("s1", "c1"), pushed("s2", "c2")}
+		h.duringReview = func(head string) {
+			if head == "c1" {
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+	})
+	h.signalAfter(time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "done" {
+		t.Fatalf("final = %q; want done", final)
+	}
+}

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -60,6 +62,10 @@ type rig struct {
 	t   *testing.T
 	env *testsuite.TestWorkflowEnvironment
 
+	// mu holds the stubs apart: the test environment ends a canceled
+	// activity's future at once and lets its stub run on beside later ones.
+	mu sync.Mutex
+
 	// cfg and taskCfg are what Config and the TaskConfig stub answer.
 	cfg     activityio.WorkflowConfig
 	taskCfg *activityio.TaskConfig
@@ -105,6 +111,7 @@ type rig struct {
 	reviewResults     []gateresults.Review // ModelReview's answers, the last repeating
 	reviews           int
 	approvalAsks      int
+	duringReview      func(head string)         // run while a review of head runs
 	screenResults     []activityio.ScreenResult // Screen's answers, the last repeating
 	policyErr         func() error              // GatePolicy's error, asked once per call
 	sessionUnanswered bool                      // SessionAnswered's read, false (answered) by default
@@ -138,9 +145,19 @@ func newRig(t *testing.T, change func(*rig)) *rig {
 		change(h)
 	}
 	for name, fn := range h.stubs() {
-		h.env.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: name})
+		h.env.RegisterActivityWithOptions(h.locked(fn), activity.RegisterOptions{Name: name})
 	}
 	return h
+}
+
+// locked is the stub fn run under mu.
+func (h *rig) locked(fn any) any {
+	v := reflect.ValueOf(fn)
+	return reflect.MakeFunc(v.Type(), func(args []reflect.Value) []reflect.Value {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return v.Call(args)
+	}).Interface()
 }
 
 // stubs is every activity the run commands, under its registered name. The
@@ -236,7 +253,10 @@ func (h *rig) stubs() map[string]any {
 		stepnames.ActivityHoldoutSettlement: func(context.Context, string, int64, int64, string, []gateresults.HoldoutGateResult) (gateresults.HoldoutSettlement, error) {
 			return gateresults.HoldoutSettlement{Settled: true}, nil
 		},
-		stepnames.ActivityModelReview: func(context.Context, string, gateresults.PullRequest, string, gateresults.GateResults, []gateresults.Review, int) (gateresults.Review, error) {
+		stepnames.ActivityModelReview: func(_ context.Context, _ string, _ gateresults.PullRequest, head string, _ gateresults.GateResults, _ []gateresults.Review, _ int) (gateresults.Review, error) {
+			if h.duringReview != nil {
+				h.duringReview(head)
+			}
 			h.reviews++
 			if len(h.reviewResults) == 0 {
 				return gateresults.Review{}, nil
