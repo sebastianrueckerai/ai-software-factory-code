@@ -77,11 +77,18 @@ type SeveralAnswer struct {
 // fields and the review's record.
 type ReviewAnswer struct {
 	Summary           string              `json:"summary" max:"maxReviewSummary" desc:"what the change does and what you found"`
-	Findings          []string            `json:"findings" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one concrete fault, naming the file, that you hold against the merge: any finding sends the change back to its agent to fix; empty when you would merge it as it is"`
-	FollowUps         []string            `json:"follow_ups,omitempty" max:"maxReviewFindings" item:"maxReviewFinding" desc:"each one point, naming the file, that does not hold the merge: the review comment lists it, and no agent works on it"`
+	Findings          []string            `json:"findings" max:"maxReviewFindings" item:"maxReviewFinding" desc:"The faults that hold the merge. Name the file in each. Any finding sends the change back to its agent. A later review can hold only what the fix breaks, so name every fault now. Leave it empty when you would merge the change as it is."`
+	FollowUps         []string            `json:"follow_ups,omitempty" max:"maxReviewFindings" item:"maxReviewFinding" desc:"The points that do not hold the merge. Name the file in each. The review comment lists them. When the input holds fix, list faults only: a wish or a remark on style has no place here."`
 	StrictImprovement bool                `json:"strict_improvement" desc:"true only when the change fixes a real fault and is a strict improvement with no drawback (nothing anyone could rely on gets worse)"`
 	Claims            []gateresults.Claim `json:"claims,omitempty" desc:"one per finding that says a name is absent, undefined, never called or not implemented, or that a named Go test passes or fails at the base or the head; the factory searches the repository at the head and at main for a symbol, runs a test at its ref, and drops a finding the search or run contradicts; none for other findings"`
+	FixLines          []FixLine           `json:"fix_lines,omitempty" desc:"only when the input holds fix: one per finding, the line of fix that makes the fault"`
 	LastFindings      []LastFindingRuling `json:"last_findings,omitempty" desc:"one per finding of the last review the input lists, by its id; none when it lists none"`
+}
+
+// FixLine names the changed line that makes a re-review's new finding.
+type FixLine struct {
+	Finding int    `json:"finding" desc:"the index of the finding in findings, from 0"`
+	Line    string `json:"line" desc:"one line that fix adds or removes, copied whole"`
 }
 
 // LastFindingRuling is the review's ruling on one finding of its last
@@ -93,19 +100,27 @@ type LastFindingRuling struct {
 }
 
 // Faults are what the review's schema cannot say, input the call's: each
-// finding of the last review the input lists ruled once by its id, and a
-// kept one with its why.
+// finding of the last review the input lists ruled once by its id, a kept
+// one with its why, and each new finding of a re-review on a line that
+// changed since the last one.
 func (a ReviewAnswer) Faults(input any) []prompts.Fault {
 	var listed []reviewLastFinding
+	var fix *reviewFix
 	switch in := input.(type) {
 	case ReviewInput:
+		fix = in.Fix
 		if in.LastReview != nil {
 			listed = in.LastReview.Findings
 		}
 	case reviewPartInput:
-		listed = in.LastFindings
+		listed, fix = in.LastFindings, in.Fix
 	}
 	var out []prompts.Fault
+	for i := range a.Findings {
+		if fix != nil && !slices.ContainsFunc(a.FixLines, func(l FixLine) bool { return l.Finding == i && fix.changes(l.Line) }) {
+			out = append(out, prompts.Fault{Line: fmt.Sprintf("findings[%d]: fix_lines holds no changed line of fix for this finding. If a line of fix makes the fault, copy that line into fix_lines. If the code was there at %s, move the finding to follow_ups", i, textutil.ShortSHA(fix.Since))})
+		}
+	}
 	ruled := map[string]bool{}
 	for i, r := range a.LastFindings {
 		switch {

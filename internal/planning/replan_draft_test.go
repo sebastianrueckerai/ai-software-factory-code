@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -139,7 +140,7 @@ func replanRecordWorld(t *testing.T) *world {
 // may change refuses at the one put or drop that would break it, storing
 // nothing. What passes them files: a card that goes on from the closed
 // one and carries its test and the running card's, and the drop of the
-// running card, which stops it.
+// running card that says it stops the card.
 func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 	w := replanRecordWorld(t)
 	w.startRun("t-plan")
@@ -170,11 +171,13 @@ func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 		{"a brief of the merged card", policy.ToolWriteBrief, answers.BriefWrite{Key: "foundation", Text: "Build the foundation again."},
 			"write_brief: card foundation is merged and on main, so its entry stays as it is. Put a new card under a new key that changes its work"},
 		{"an edit of the running card's brief", policy.ToolEditBrief, answers.BriefEdit{Key: "links-api", Old: "Build", New: "Make"},
-			"edit_brief: card links-api started against revision 1, so its entry stays as revision 1 has it. Leave it, or plan_drop it to stop it"},
+			"edit_brief: card links-api started against revision 1, so its entry stays as revision 1 has it. Leave it, or plan_drop it with stops_running true to stop it"},
 		{"a drop of the merged card", policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "foundation", Reason: "It is built."},
 			"plan_drop: card foundation is merged and on main, so it stays in the plan. If its work must come off main, ask the human in a question of this revision"},
+		{"a drop of the running card that does not say it stops the card", policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "redirects-2 takes its place."},
+			"plan_drop: card links-api (#11) is in work: it started against revision 1, and a drop stops it. If the plan still needs this work, leave the card in the draft under its key. If the work must stop, call plan_drop again with stops_running true"},
 		{"a change of the running card's entry", policy.ToolPutCard, map[string]any{"key": "links-api", "directories": []string{"internal/api"}},
-			"put_card: card links-api started against revision 1, so its entry stays as revision 1 has it. Leave it, or plan_drop it to stop it"},
+			"put_card: card links-api started against revision 1, so its entry stays as revision 1 has it. Leave it, or plan_drop it with stops_running true to stop it"},
 		{"the closed card's key", policy.ToolPutCard, stagesCard("redirects", "feature", "redirect_302"),
 			`put_card: card redirects ended closed, so its key is spent. Put a new card under a new key with "from": "redirects" to go on from its work`},
 		{"the key of a card that failed before it started", policy.ToolPutCard, stagesCard("docs", "feature", "links_crud"),
@@ -199,10 +202,10 @@ func TestAReplanRefusesAtThePutWhatItMayNotChange(t *testing.T) {
 		"stored card redirects-2 (new). Its brief is missing: write_brief stores it. No findings on this card.\nThe filing still lacks 1 thing: plan_list shows them.")
 	wantText(t, "its brief", w.draft(policy.ToolWriteBrief, answers.BriefWrite{Key: "redirects-2", Text: "Build redirects-2."}),
 		"stored the brief of card redirects-2 (new). No findings on this brief.\nThe filing would pass: file it with file_replan.")
-	wantText(t, "the running card's drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "redirects-2 takes its place."}),
-		"dropped card links-api. No card's depends_on names it. Its card stops when the plan is filed. put_card with key links-api alone puts it back as revision 1 files it.")
+	wantText(t, "the running card's drop", w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "redirects-2 takes its place.", StopsRunning: true}),
+		"dropped card links-api. No card's depends_on names it. Its card stops when the hand-in passes, before the plan is confirmed. put_card with key links-api alone puts it back as revision 1 files it.")
 	wantRefused(t, "the dropped key back", w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "title": "Card links-api, again"}),
-		"put_card: card links-api started against revision 1, so its entry stays as revision 1 has it. Leave it, or plan_drop it to stop it")
+		"put_card: card links-api started against revision 1, so its entry stays as revision 1 has it. Leave it, or plan_drop it with stops_running true to stop it")
 	before, _ := w.stagesStored(1)
 	res, err := w.stagesFile(stagesStepReplan, map[string]any{})
 	if err != nil || len(res.Findings) > 0 || res.Revision != 2 {
@@ -252,6 +255,154 @@ func TestAReplanRefusesACardThatEndedAfterTheCopy(t *testing.T) {
 	}
 }
 
+// A running card that merges after its drop is on main, so the hand-in
+// refuses the revision that lacks it; a put of its key alone puts it back,
+// and the revision files with it as revision 1 has it.
+func TestAReplanKeepsACardThatMergedAfterItsDrop(t *testing.T) {
+	w := replanRecordWorld(t)
+	w.startRun("t-plan")
+	c := stagesCard("redirects-2", "feature", "redirect_302")
+	c.Directories, c.From = []string{"internal/links"}, "redirects"
+	c.Acceptance = append(c.Acceptance, answers.Item{Criterion: "links_crud", Text: "TestCreateLink in internal/links: a link is kept"})
+	w.putCard(c)
+	if res := w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "redirects-2 takes its place.", StopsRunning: true}); len(res.Findings) > 0 {
+		t.Fatalf("the drop: %q", res.Findings)
+	}
+	w.setStatus("t-links-api", "merged")
+	if err := w.pg.SetTaskMergeCommit(context.Background(), "t-links-api", "m-links-api"); err != nil {
+		t.Fatal(err)
+	}
+	const lost = "Card links-api is merged and on main, so the plan keeps it. Call put_card with key links-api and no other field"
+	if res, err := w.stagesFile(stagesStepReplan, map[string]any{}); err != nil || !slices.Equal(res.Findings, []string{lost}) {
+		t.Fatalf("the hand-in: %+v, %v; want %q", res, err, lost)
+	}
+	if res := w.draft(policy.ToolPutCard, map[string]any{"key": "links-api"}); len(res.Findings) > 0 {
+		t.Fatalf("the put: %q", res.Findings)
+	}
+	if res, err := w.stagesFile(stagesStepReplan, map[string]any{}); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+		t.Fatalf("the hand-in with the card: %+v, %v; want revision 2", res, err)
+	}
+	before, _ := w.stagesStored(1)
+	got, _ := w.stagesStored(2)
+	entry := func(p plans.Plan) plans.PlanCard {
+		return p.Cards[slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == "links-api" })]
+	}
+	if !reflect.DeepEqual(entry(got), entry(before)) {
+		t.Fatalf("links-api in revision 2 is %+v, want %+v", entry(got), entry(before))
+	}
+}
+
+// A running card whose session asks for a cut while the planner works ends
+// closed: the finding names the read that shows what it asked for.
+func TestAReplanShowsWhatACardThatStoppedMeanwhileAsked(t *testing.T) {
+	w := replanRecordWorld(t)
+	w.startRun("t-plan")
+	w.setStatus("t-links-api", "closed")
+	w.putTimeline("t-links-api", `{"step":"replan_stop","work":"Split the read from the write."}`+"\n")
+	const ended = `card links-api ended closed, so its key is spent: plan_drop links-api if the draft holds it, and put a new card under a new key with "from": "links-api" to go on from its work. ` +
+		"The card's work came back to you with a note. After the drop, call plan_read with of card and id links-api to read it."
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}).Text; !strings.Contains(got, ended) {
+		t.Fatalf("the list lacks %q:\n%s", ended, got)
+	}
+	if res := w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "It asked for a cut."}); len(res.Findings) > 0 {
+		t.Fatalf("the drop: %q", res.Findings)
+	}
+	wantText(t, "the read", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "links-api"}),
+		"card links-api (#11) is a row of the plan's record, no card of the draft: it ended closed. Its key is spent; its record is card-11.md in your clone.\n"+
+			"The card's work came back to you with this note:\n```\nSplit the read from the write.\n```\n")
+}
+
+// The note is the card's own: a card that the replan stopped, or that a
+// revision dropped, holds the factory's reason there, and the planner reads
+// none.
+func TestAReplanShowsNoNoteOfACardTheFactoryStopped(t *testing.T) {
+	for _, by := range []string{"the replan", "a revision's drop"} {
+		t.Run(by, func(t *testing.T) {
+			w := replanRecordWorld(t)
+			if by == "the replan" {
+				if err := w.runner.Timeline().Append(t.Context(), "t-plan", "group_revert_ended", map[string]any{"stops": []string{"t-links-api"}}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				w.reviseWithout("links-api", nil)
+			}
+			w.startRun("t-plan")
+			w.setStatus("t-links-api", "closed")
+			w.putTimeline("t-links-api", `{"step":"replan_stop","work":"stopped for the replan of plan #1"}`+"\n")
+			read := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "links-api"}).Text + w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}).Text
+			if strings.Contains(read, "came back to you") || strings.Contains(read, "stopped for the replan") {
+				t.Fatalf("the planner reads the factory's reason as a note:\n%s", read)
+			}
+		})
+	}
+}
+
+// reviseWithout stores revision 2 of t-plan, revision 1 without card key
+// and with takeOff in its take-off. It files no cards.
+func (w *world) reviseWithout(key string, takeOff []string) {
+	w.t.Helper()
+	p, _ := w.stagesStored(1)
+	p.Cards = slices.DeleteFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == key })
+	p.TakeOffMain = takeOff
+	raw, err := json.Marshal(p)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if n, err := w.pg.AddPlanRevision(w.t.Context(), "t-plan", raw, "sha-2"); err != nil || n != 2 {
+		w.t.Fatalf("revision %d, %v; want 2", n, err)
+	}
+}
+
+// Revision 2 takes merged card links-api off main and never files, so the
+// card is still on main: the next draft holds it as revision 1 has it.
+func TestAReplanKeepsACardWhoseTakeOffNeverFiled(t *testing.T) {
+	w := replanRecordWorld(t)
+	w.setStatus("t-links-api", "merged")
+	if err := w.pg.SetTaskMergeCommit(t.Context(), "t-links-api", "m-links-api"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.runner.Timeline().Append(t.Context(), "t-plan", "filing", map[string]any{"revision": 1}); err != nil {
+		t.Fatal(err)
+	}
+	w.reviseWithout("links-api", []string{"links-api"})
+	w.startRun("t-plan")
+	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}).Text; !regexp.MustCompile(`(?m)^\s*links-api\s+\S+\s+done #11 `).MatchString(got) {
+		t.Fatalf("the draft lacks links-api:\n%s", got)
+	}
+}
+
+// A merged card and one in work keep their filed entry, whatever the door
+// finds in it today: put back after a drop, it stores with no finding, so
+// the hand-in passes. Its rung is gone from revision 1, which a new card's
+// put is told of.
+func TestACardPutBackAsFiledStoresWithNoFinding(t *testing.T) {
+	for _, state := range []string{"merged", "running"} {
+		t.Run(state, func(t *testing.T) {
+			w := replanRecordWorld(t)
+			w.exec(`UPDATE plan_revisions SET plan = jsonb_set(plan, '{cards}', (SELECT jsonb_agg(CASE WHEN c->>'key' = 'links-api' THEN c - 'rung' ELSE c END) FROM jsonb_array_elements(plan->'cards') c)) WHERE task_id = 't-plan'`)
+			w.startRun("t-plan")
+			if res := w.draft(policy.ToolPlanDrop, answers.PlanDrop{Of: "card", ID: "links-api", Reason: "Its work is not needed.", StopsRunning: true}); len(res.Findings) > 0 {
+				t.Fatalf("the drop: %q", res.Findings)
+			}
+			if state == "merged" {
+				w.setStatus("t-links-api", "merged")
+				if err := w.pg.SetTaskMergeCommit(t.Context(), "t-links-api", "m-links-api"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if res := w.draft(policy.ToolPutCard, map[string]any{"key": "links-api"}); len(res.Findings) > 0 {
+				t.Fatalf("the put: %q", res.Findings)
+			}
+			c := stagesCard("redirects-2", "feature", "redirect_302")
+			c.Directories, c.From = []string{"internal/links"}, "redirects"
+			w.putCard(c)
+			if res, err := w.stagesFile(stagesStepReplan, map[string]any{}); err != nil || len(res.Findings) > 0 || res.Revision != 2 {
+				t.Fatalf("the hand-in: %+v, %v; want revision 2", res, err)
+			}
+		})
+	}
+}
+
 // A drafted card whose entry the draft changed and which then started
 // against revision 1 is refused at the hand-in, and a put of revision 1's
 // entry again files.
@@ -268,7 +419,7 @@ func TestAReplanRefusesACardThatStartedAfterItsPut(t *testing.T) {
 		t.Fatalf("the put of stats: %q", res.Findings)
 	}
 	w.exec(`UPDATE tasks SET plan_revision = 1, status = 'running' WHERE id = 't-stats'`)
-	const started = "card stats started against revision 1, so its entry stays as revision 1 has it: put it with that entry again, or plan_drop it to stop it"
+	const started = "card stats started against revision 1, so its entry stays as revision 1 has it: put it with that entry again, or plan_drop it with stops_running true to stop it"
 	if res, err := w.stagesFile(stagesStepReplan, map[string]any{}); err != nil || !slices.Equal(res.Findings, []string{started}) {
 		t.Fatalf("the hand-in: %+v, %v; want %q", res, err, started)
 	}

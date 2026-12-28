@@ -83,8 +83,9 @@ const SourceArchitect = "architect"
 // audit that ended three times with the rules still off.
 const SourceRulesStuck = "rules-stuck"
 
-// SourceRework is the source of a card of rework that the architect's
-// audit at a plan's end asks for.
+// SourceRework is the source of a card of rework: the architect's audit at
+// a plan's end asks for it, or a later review round found faults that did
+// not hold the merge.
 const SourceRework = "rework"
 
 // SourceChat is the source of a human-lane card the chat's agent filed

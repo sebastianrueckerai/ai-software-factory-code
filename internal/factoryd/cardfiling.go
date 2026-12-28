@@ -267,7 +267,7 @@ func FileAgentTask(ctx context.Context, store interface {
 	if err != nil {
 		return kernel.Task{}, forge.IssueRef{}, err
 	}
-	return fileStarted(ctx, store, forgejo, workflows, tl, p, b, labels, t)
+	return fileStarted(ctx, store, forgejo, workflows, tl, p, b, labels, t, 0)
 }
 
 // FilePlanTask files agent task t on project p's repository as
@@ -281,15 +281,15 @@ func FilePlanTask(ctx context.Context, store interface {
 		return kernel.Task{}, forge.IssueRef{}, fmt.Errorf("project %s follows no process with a plan track", p.Name)
 	}
 	t.Kind, t.Status, t.Track, t.Process, t.RequiredCapabilities = "agent", "queued", policy.TrackPlan, p.Process, []string{class}
-	return fileStarted(ctx, store, forgejo, workflows, tl, p, b, []string{LabelPlan}, t)
+	return fileStarted(ctx, store, forgejo, workflows, tl, p, b, []string{LabelPlan}, t, 0)
 }
 
-// fileStarted files entered agent task t through FileTask, records its
-// filing and starts its workflow.
+// fileStarted files entered agent task t as FileTask does, on the open
+// issue reuse when set, records its filing and starts its workflow.
 func fileStarted(ctx context.Context, store interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
-}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b brief.Text, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
-	t, ref, err := FileTask(ctx, store, forgejo, p.Repo(), b, labels, t)
+}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b brief.Text, labels []string, t kernel.Task, reuse int64) (kernel.Task, forge.IssueRef, error) {
+	t, ref, err := fileOnIssue(ctx, forgejo, p.Repo(), b, labels, t, reuse, func(t kernel.Task) (kernel.Task, error) { return t, store.CreateTask(ctx, t) })
 	if err != nil {
 		return kernel.Task{}, forge.IssueRef{}, err
 	}

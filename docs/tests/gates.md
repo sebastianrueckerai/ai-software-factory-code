@@ -39,6 +39,9 @@ a change could merge unjudged.
 |---|---|---|---|
 | ModelReview | the review is one call on the task's account that posts its verdict on the pull request; a diff past its part reads in parts, one call each, joined | 1 | reviewcall_test.go, review_parts_test.go |
 | ModelReview | a review the card cannot pay for is not started, a funded one runs | 2 | reviewfunding_test.go |
+| ModelReview | a re-review reads the change since the last reviewed head, and a new finding holds the merge only on a line of it | 1 | refix_test.go |
+| ModelReview | that change holds a file taken back to main and stands whole in every part; with no readable or too large a change the whole diff is judged | 1 | refix_test.go |
+| ModelReview | a first round may name more than ten faults | 1 | refix_test.go |
 | ModelReview | a review that cannot answer is a note on the pull request and the card | 6 | reviewfail_test.go |
 | ModelReview | drops a finding the repository contradicts and turns the verdict; a refuted test claim, run by its fixed argv, cannot hold the review; a sandbox that cannot start keeps every finding | 1 | claims_review_test.go |
 | ChatAnswer | a typed step answers through the forced answer tool alone, with its input as the user message | 3 | gateanswers_test.go |

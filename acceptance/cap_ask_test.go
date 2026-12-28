@@ -333,6 +333,7 @@ func newParkRig(t *testing.T) *parkRig {
 	ccfg.NewestAskCase = store.NewestAskCase
 	ccfg.PoolDrawn = store.PoolDrawn
 	ccfg.Act = runner.Act
+	ccfg.RungTwoChoices = runner.RungTwoChoices
 	ccfg.RoomFacts = runner.RoomFacts
 	ccfg.CardDigest = runner.CardDigest
 	ccfg.CardStep = runner.CardStep

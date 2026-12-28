@@ -150,6 +150,8 @@ type turn struct {
 	// it landed.
 	line      int64
 	wakeCases []int64
+	// choices are the wakes' human card choices by case (caseChoices)
+	choices sync.Map
 	// the wake reply case the turn reads and its read; nextRead is the case
 	// whose next read starts once the turn is done; readEnded ends the turn
 	readCase  int64

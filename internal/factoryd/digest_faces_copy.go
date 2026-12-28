@@ -97,7 +97,7 @@ var effectFills = map[string]func(cases.Facts) string{
 		case f.Planner:
 			return "The planner plans this plan again."
 		case f.Plan != "":
-			return "The planner plans the whole plan again. Its started cards stop."
+			return "The planner plans the whole plan again. This card stops. The plan's other running cards go on unless the new plan drops them."
 		}
 		return ""
 	},

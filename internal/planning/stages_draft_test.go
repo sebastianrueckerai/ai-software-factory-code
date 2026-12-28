@@ -313,7 +313,7 @@ func TestAStageTurnReplacesOneCriterionRetiresOneAndCutsItsOwnCards(t *testing.T
 		w.putCard(c)
 	}
 	wantRefused(t, "a third card of the stage", w.draft(policy.ToolPutCard, stagesCard("docs", "feature", "stats_count")),
-		"put_card: stage stats holds 2 cards, its bound. Fold work into a card it holds")
+		"put_card: stage stats holds 2 cards, its bound. Drop a card that has not started with plan_drop, or put the work into a card that the draft holds.")
 	if res := w.handIn(stagesStepCards, map[string]any{}); len(res.Findings) > 0 || res.Revision != 2 {
 		t.Fatalf("the cards' hand-in: %+v", res)
 	}
@@ -510,7 +510,7 @@ func TestAStartedIntegrationCardKeepsItsItemsWhileItsCriteriaStay(t *testing.T) 
 				w.draft(policy.ToolPutCriterion, answers.Criterion{ID: "links_list", Kind: "invariant", Promise: "The links list stays.", Suite: "internal/links"})
 				w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "acceptance": []answers.Item{
 					{Criterion: "links_crud", Text: "TestOflinks-api in internal/links: it works"}, {Criterion: "links_list", Text: "the list stays"}}})
-				want = []string{"plan: the criteria of the plan changed, and its integration card integration started against revision 1: plan_drop integration to stop it, and put a new integration card"}
+				want = []string{"plan: the criteria of the plan changed, and its integration card integration started against revision 1: plan_drop integration with stops_running true to stop it, and put a new integration card"}
 			}
 			res, err := w.stagesFile(stagesStepReplan, map[string]any{})
 			if err != nil || !slices.Equal(res.Findings, want) {

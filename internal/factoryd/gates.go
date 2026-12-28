@@ -1361,6 +1361,14 @@ const ReviewDiffMax = policy.DefaultReviewDiffKiB << 10
 // it got.
 const reviewRepeat = `When last_review is present, it holds your last review of an earlier head of this task and its findings, each by its id with the answers it got since: fixed or refuted, and a refutation's evidence as code read it. Rule on each by its id in last_findings: withdrawn when the new head addresses it or its refutation holds, kept when it still stands, with why, and for a refuted one why the evidence does not hold. A kept finding stands in its own words, so list in findings only new faults. overruled holds the findings a human ended.`
 
+// reviewFixNote says what a re-review may hold against the merge: a fault
+// the change since the last review makes (ReviewAnswer.Faults).
+const reviewFixNote = `fix is the diff from the head that your last review judged (since) to this head. You read all the other code in that review. Judge two things: whether each last finding is settled, and whether fix makes a new fault. For each new finding, copy into fix_lines the line of fix that makes the fault. A new fault that no line of fix makes goes into follow_ups, which do not hold the merge.`
+
+// reviewFixPart ends the note on a later part's call: fix is the whole
+// change, so a line of one part may break the code of another.
+const reviewFixPart = ` fix holds the change of the whole pull request. Raise a fault only when it shows in the code of your part. Other calls read the other parts.`
+
 // reviewCore is the review prompt's text that holds for every call on the
 // first part; reviewNotes add what only some inputs need.
 const reviewCore = `Read the task brief, the pull request's diff and the factory's gate results (the changed paths' risk class under the factory's policy, and schema migrations). The pull request's checks (build, vet, the race tests) already ran and passed before this review. The input's checks field carries these check runs — the loop's own check runs the merge needs green — each with its context and state: a red one with its description, a pending one named pending.`
@@ -1392,6 +1400,7 @@ var reviewNotes = []reviewNote{
 		}},
 	{"last_review", reviewRepeat + ` Its findings on a later part's files go to that part's call.`,
 		func(in ReviewInput) bool { return in.LastReview != nil }},
+	{"fix", reviewFixNote, func(in ReviewInput) bool { return in.Fix != nil }},
 	{"lost_tests", `lost_tests lists the tests the base holds and this change removes, with the changed test files that could not be compared. A removal the card does not call for is a finding: name the test to put back.`,
 		func(in ReviewInput) bool { return len(in.LostTests) > 0 }},
 }
@@ -1430,6 +1439,9 @@ func reviewCallPrompt(f ReviewFacts) (string, error) {
 	prompt := reviewPromptFor(f.Gates, f.Input)
 	if f.Part {
 		prompt = reviewPartPrompt
+		if f.Input.Fix != nil {
+			prompt += " " + reviewFixNote + reviewFixPart
+		}
 	}
 	if !f.Part && f.Opened {
 		prompt += reviewOpenedProofs
@@ -1498,6 +1510,7 @@ type ReviewInput struct {
 	Concurrency string            `json:"concurrency"`
 	Gates       ReviewGates       `json:"gates"`
 	LastReview  *reviewLast       `json:"last_review,omitempty"`
+	Fix         *reviewFix        `json:"fix,omitempty"`
 	// CarriedRuns are the last review's carried claims and what their
 	// runs on this head showed: evidence that refutes the claim, the
 	// run's own words upholding it, or why no run settled it
@@ -1571,6 +1584,7 @@ type reviewPartInput struct {
 	Files        string              `json:"files"`
 	Names        string              `json:"names_in_other_parts,omitempty"`
 	LastFindings []reviewLastFinding `json:"last_findings,omitempty"`
+	Fix          *reviewFix          `json:"fix,omitempty"`
 	// CarriedRuns are the last review's carried claims on this part's
 	// files and what their runs on this head showed
 	CarriedRuns []reviewCarried `json:"carried_runs,omitempty"`
@@ -1749,8 +1763,10 @@ func keptFindings(rv gateresults.Review, last []reviewLastFinding) gateresults.R
 }
 
 const (
-	maxReviewSummary  = 500
-	maxReviewFindings = 10
+	maxReviewSummary = 500
+	// what one call may name: all that the joined review keeps, as a fault
+	// a first review leaves out holds no later one
+	maxReviewFindings = maxJoinedFindings
 	// the parts' findings and summaries joined: what the result, the pull
 	// request comment and the fix session's brief carry of any number of
 	// parts
@@ -1951,7 +1967,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	}
 	notRun := func(why string) (gateresults.Review, error) {
 		rv := gateresults.Review{Note: reviewNotStarted + why, GateCriteria: gate}
-		r.comment(ctx, t, repo, pr.Number, reviewComment(model, commit, rv, ""))
+		r.comment(ctx, t, repo, pr.Number, reviewComment(model, commit, rv, "", false))
 		r.record(ctx, t.ID, "model_review", reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "note": rv.Note, "round": round}))
 		if err := r.reviewFact(ctx, t, metrics.ReviewAttemptFact{PR: pr.Number, Commit: commit, Round: round, Model: model, Note: rv.Note}); err != nil {
 			return gateresults.Review{}, err
@@ -2031,6 +2047,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		first.OpenedProofs = append(first.OpenedProofs, rp)
 	}
 	calls := make([]ReviewCall, len(parts))
+	first.Fix = r.fixSince(ctx, repo, st, commit, earlier, prFiles, limit)
 	for i, part := range parts {
 		input := func() any {
 			in := first
@@ -2040,7 +2057,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		if i > 0 {
 			input = func() any {
 				return reviewPartInput{Objective: first.Brief.Objective, Diff: JoinFiles(part),
-					Part: partLabel(parts, i, len(prFiles)), Files: first.Files, Names: names.Others(i), LastFindings: lastFindings[i],
+					Part: partLabel(parts, i, len(prFiles)), Files: first.Files, Names: names.Others(i), LastFindings: lastFindings[i], Fix: first.Fix,
 					CarriedRuns: carriedParts[i]}
 			}
 		}
@@ -2104,6 +2121,9 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	}
 	rv.GateCriteria = gate
 	rv.Commit = commit
+	if first.Fix != nil {
+		rv.Since = first.Fix.Since
+	}
 	stopBeats()
 	if ctx.Err() != nil {
 		return gateresults.Review{}, ctx.Err()
@@ -2118,13 +2138,23 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		rv.Findings = append(rv.Findings, findings...)
 		rv.Verdict = "concerns"
 	}
-	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr.Number, r.untrusted(t, reviewComment(by, commit, rv, read))); err != nil {
+	files := false
+	if rv.Since != "" && len(rv.FollowUps) > 0 {
+		if _, files, err = lateFindingsProject(ctx, r.store, t, tl); err != nil {
+			// the paid review stands, and its comment promises no card
+			log.Printf("task %s: the project that takes its follow-ups: %v", t.ID, err)
+		}
+	}
+	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr.Number, r.untrusted(t, reviewComment(by, commit, rv, read, files))); err != nil {
 		log.Printf("task %s: comment the model review: %v", t.ID, err)
 	}
 	detail := reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "model": by,
 		"verdict": rv.Verdict, "summary": rv.Summary, "findings": rv.Findings, "note": rv.Note, "round": round})
 	if len(rv.FollowUps) > 0 {
 		detail["follow_ups"] = rv.FollowUps
+	}
+	if rv.Since != "" {
+		detail["since"] = rv.Since
 	}
 	if len(rv.Dropped) > 0 {
 		detail["dropped"] = rv.Dropped
@@ -2169,8 +2199,9 @@ func (r *gates) reviewFact(ctx context.Context, t kernel.Task, fact metrics.Revi
 }
 
 // reviewComment renders rv for the pull request; read says how much of
-// the diff the model read.
-func reviewComment(model, commit string, rv gateresults.Review, read string) string {
+// the diff the model read, and files that the merge files its follow-ups
+// as a card (fileLateFindings).
+func reviewComment(model, commit string, rv gateresults.Review, read string, files bool) string {
 	head := fmt.Sprintf("The model review (%s) of %s is evidence for the human who approves the merge, and one of the conditions of the merge rule auto.\n\n",
 		cmp.Or(model, "no review model named by the policy"), commit)
 	if rv.Verdict == "" {
@@ -2184,8 +2215,12 @@ func reviewComment(model, commit string, rv gateresults.Review, read string) str
 	for _, f := range rv.Findings {
 		fmt.Fprintf(&b, "\n- %s", f)
 	}
+	followUp := "Follow-up. It does not hold the merge."
+	if files {
+		followUp += " After the merge, the factory files all follow-ups as one card."
+	}
 	for _, f := range rv.FollowUps {
-		fmt.Fprintf(&b, "\n- Follow-up, which does not hold the merge: %s", f)
+		fmt.Fprintf(&b, "\n- %s\n\n  %s", followUp, f)
 	}
 	for _, d := range rv.Dropped {
 		line, output, fence := strings.Cut(d.Evidence, "\n")
