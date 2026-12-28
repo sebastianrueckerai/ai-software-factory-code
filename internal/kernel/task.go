@@ -76,8 +76,11 @@ type Task struct {
 	// refused it. QueueSince is the first refusal with a reason of that
 	// kind, the count's at any numbers. "" and nil before any refusal and
 	// once the card is admitted.
-	QueueReason string
-	QueueSince  *time.Time
+	// QueueFactory says that the card waits for the factory itself, a node's room
+	// or the pause of a part's move, and for no agent, slot or human.
+	QueueReason  string
+	QueueFactory bool
+	QueueSince   *time.Time
 	// ResumedAt is when a card back from a wait began to wait for a
 	// session slot under the work bound: queued (SetResumeWait), or at the
 	// end of a case its run waited on; nil for every other card, and once

@@ -33,7 +33,7 @@ func (s *planningStore) RemoveTaskDeps(ctx context.Context, id string, dependsOn
 }
 
 func (s *planningStore) SetRevisionWait(ctx context.Context, id, line string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET queue_reason = $2
+	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET queue_reason = $2, queue_factory = false
 		WHERE id = $1 AND status = 'waiting-deps' AND queue_reason <> $2 AND ($2 <> '' OR starts_with(queue_reason, $3))`, id, line, plans.RevisionWaitLine)
 	return err
 }

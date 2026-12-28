@@ -127,14 +127,14 @@ type Store interface {
 	// pod waits for a node, queued behind the work bound with reason, keeping the time its resumption first waited
 	// (ResumedAt, QueueSince). The card holds no slot; MarkStarted ends it.
 	// False: the card was in no state to park.
-	SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error)
+	SetResumeWait(ctx context.Context, id, reason string, factory bool, now time.Time) (bool, error)
 	// ResumeWaiters lists repository's cards waiting queued to resume, the
 	// oldest resumption first (resumed_at, then id).
 	ResumeWaiters(ctx context.Context, repository string) ([]kernel.Task, error)
 	// SetQueueReason records why card id was refused a slot at now, keeping
 	// queue_since from the first refusal with a reason of that kind, the
 	// count's at any numbers.
-	SetQueueReason(ctx context.Context, id, reason string, now time.Time) error
+	SetQueueReason(ctx context.Context, id, reason string, factory bool, now time.Time) error
 	// ListTasksByStatus lists tasks in status, highest priority first.
 	ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error)
 	// FreezeCards lists the freeze cards in status, every repository's, in
@@ -1229,7 +1229,7 @@ func scanTask(scan func(dest ...any) error) (kernel.Task, error) {
 		&t.CreatedAt, &t.FinishedAt, &t.Gate, &t.GateSince, &t.Author, &t.AuthorWriter, &t.AgentSummary, &t.Parent,
 		&t.ModelAlias, &t.RevertedAt, &t.Track, &t.Process, &t.PlanKey, &t.PlanName, &t.Why, &t.Summary, &t.BriefUnchecked, &t.ChatFiled, &t.ToolImage, &t.Accent,
 		&t.GitHubPR, &t.GitHubPRURL, &t.GitHubPRState, &t.AlertFingerprint, &t.AdmittedAt, &t.Rung, &t.TrackOpen, &t.PlanRevision, &t.ShipsRuling, &ships, &t.MergeCommit,
-		&t.Image, &t.ImageDigest, &egress, &t.RoadmapItem, &t.QueueReason, &t.QueueSince, &t.ResumedAt, &t.ClosingFinal, &t.ClosingReason,
+		&t.Image, &t.ImageDigest, &egress, &t.RoadmapItem, &t.QueueReason, &t.QueueFactory, &t.QueueSince, &t.ResumedAt, &t.ClosingFinal, &t.ClosingReason,
 		&holdAt, &hold.By, &hold.Reason, &hold.Release, &moments, &t.AgentRepro.Command, &t.AgentRepro.InTest, &t.AgentRepro.NotReproduced); err != nil {
 		return kernel.Task{}, err
 	}
@@ -2174,6 +2174,7 @@ const (
 		 gate = CASE WHEN $2 IN ('done', 'failed', 'closed') THEN '' ELSE gate END,
 		 gate_since = CASE WHEN $2 IN ('done', 'failed', 'closed') THEN NULL ELSE gate_since END,
 		 queue_reason = CASE WHEN resumed_at IS NOT NULL THEN '' ELSE queue_reason END,
+		 queue_factory = queue_factory AND resumed_at IS NULL,
 		 queue_since = CASE WHEN resumed_at IS NOT NULL THEN NULL ELSE queue_since END,
 		 resumed_at = NULL`
 	TransitionWhere = `id = $1 AND status = ANY($3)`
@@ -2241,7 +2242,7 @@ func (s *storeBase) SetGate(ctx context.Context, id, gate string, since time.Tim
 // in review, and AdmitResume's grant are its callers; a card outside the
 // startable set answers ErrNotFound.
 func (s *storeBase) MarkStarted(ctx context.Context, id string) error {
-	changed, err := s.changeStatus(ctx, `status = 'running', resumed_at = NULL, queue_reason = '', queue_since = NULL`,
+	changed, err := s.changeStatus(ctx, `status = 'running', resumed_at = NULL, queue_reason = '', queue_factory = false, queue_since = NULL`,
 		`id = $1 AND status IN ('queued', 'waiting-deps', 'running', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image')`, id)
 	if err == nil && !changed {
 		err = fmt.Errorf("task %s: %w", id, kernel.ErrNotFound)
@@ -2255,7 +2256,7 @@ func (s *storeBase) MarkStarted(ctx context.Context, id string) error {
 // admit read it is stamped not: errHeld. admit, the bound's admission
 // pass, is its sole caller.
 func (s *storeBase) SetAdmitted(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET admitted_at = now(), queue_reason = '', queue_since = NULL WHERE id = $1 AND admitted_at IS NULL AND hold_at IS NULL`, id)
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET admitted_at = now(), queue_reason = '', queue_factory = false, queue_since = NULL WHERE id = $1 AND admitted_at IS NULL AND hold_at IS NULL`, id)
 	if err != nil {
 		return err
 	}
@@ -2307,13 +2308,13 @@ func (s *storeBase) HeldOn(ctx context.Context, release string) ([]kernel.Task, 
 
 // SetResumeWait is the store's: a parked card, or one already waiting to
 // resume, or a running one a hold stops, one back from a wait on a case,
-// or one whose next session pod waits for a node (reason a NodeWaitReason
-// line) or for a part's move (a PartWaitReason line), goes queued with its reason, its first wait's time kept. A queued
+// or one whose next session pod waits for the factory (factory: a node's room or
+// a part's move), goes queued with its reason, its first wait's time kept. A queued
 // card that never resumed (admitted, its workflow not yet running) takes
 // none.
-func (s *storeBase) SetResumeWait(ctx context.Context, id, reason string, now time.Time) (bool, error) {
-	return s.changeStatus(ctx, `status = 'queued', resumed_at = COALESCE(resumed_at, $3::timestamptz), queue_reason = $2, queue_since = COALESCE(resumed_at, $3::timestamptz)`,
-		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR resumed_at IS NOT NULL OR starts_with($2, $4) OR starts_with($2, $5)))`, id, reason, now, sessionfacts.NodeWaitReason, sessionfacts.PartWaitReason)
+func (s *storeBase) SetResumeWait(ctx context.Context, id, reason string, factory bool, now time.Time) (bool, error) {
+	return s.changeStatus(ctx, `status = 'queued', resumed_at = COALESCE(resumed_at, $3::timestamptz), queue_reason = $2, queue_factory = $4, queue_since = COALESCE(resumed_at, $3::timestamptz)`,
+		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR resumed_at IS NOT NULL OR $4))`, id, reason, now, factory)
 }
 
 // ResumeWaiters lists repository's bound cards waiting queued to resume,
@@ -2324,18 +2325,18 @@ func (s *storeBase) ResumeWaiters(ctx context.Context, repository string) ([]ker
 		ORDER BY resumed_at, id`, repository) // #nosec G202 -- boundCards is built from constants
 }
 
-// SetQueueReason writes reason on card id, with now as queue_since when
+// SetQueueReason writes reason and factory (Task.QueueFactory) on card id, with now as queue_since when
 // the reason is of a new kind: the count's and the wait for a node's room
 // are one kind, which keeps the time of its first refusal at any numbers. A
 // refusal that repeats the stored reason writes nothing, so the minute's
 // admissions keep the first time. An admitted card takes none: a refusal
 // read before another admission took the card must not mark it, since
 // nothing clears it after.
-func (s *storeBase) SetQueueReason(ctx context.Context, id, reason string, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET queue_reason = $2, queue_since = CASE
+func (s *storeBase) SetQueueReason(ctx context.Context, id, reason string, factory bool, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET queue_reason = $2, queue_factory = $6, queue_since = CASE
 		WHEN (starts_with(queue_reason, $4) OR starts_with(queue_reason, $5)) AND (starts_with($2, $4) OR starts_with($2, $5))
 		THEN queue_since ELSE $3::timestamptz END
-		WHERE id = $1 AND queue_reason <> $2 AND admitted_at IS NULL`, id, reason, now, kernel.WorkBoundReason, sessionfacts.NodeWaitReason)
+		WHERE id = $1 AND queue_reason <> $2 AND admitted_at IS NULL`, id, reason, now, kernel.WorkBoundReason, sessionfacts.NodeWaitReason, factory)
 	return err
 }
 

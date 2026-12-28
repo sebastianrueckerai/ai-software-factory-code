@@ -52,7 +52,7 @@ func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T)
 		[]string{logs}, nil, func(done <-chan struct{}) {
 			if !pollFor(done, func() bool {
 				row, _, err := w.pg.Task(context.Background(), "t1")
-				return err == nil && row.Status == "queued" && row.QueueReason == want && row.ResumedAt != nil
+				return err == nil && row.Status == "queued" && row.QueueReason == want && row.QueueFactory && row.ResumedAt != nil
 			}) {
 				t.Errorf("the session never waited with %q", want)
 				return
@@ -74,7 +74,7 @@ func TestASessionQueuedForItsRoomWaitsItsTurnAndStartsAfterTheWait(t *testing.T)
 		t.Fatalf("the session started %v, want after the room was freed at %v", res.Started, freed)
 	}
 	row, _, err := w.pg.Task(context.Background(), "t1")
-	if err != nil || row.Status != "running" || row.QueueReason != "" || row.ResumedAt != nil {
+	if err != nil || row.Status != "running" || row.QueueReason != "" || row.QueueFactory || row.ResumedAt != nil {
 		t.Fatalf("card after the room = %s %q resumed %v, %v; want running, no wait left on it", row.Status, row.QueueReason, row.ResumedAt, err)
 	}
 }
@@ -88,7 +88,7 @@ func TestACardAnEarlierFactorydLeftWaitingForItsRoomRunsAgainWithItsSession(t *t
 	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
 	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line",
 		Repository: repo, SHA: seed, Track: "direct"})
-	if parked, err := w.pg.SetResumeWait(context.Background(), "t1", sessionfacts.NodeWaitReason+"no node has 4Gi of memory free", time.Now()); err != nil || !parked {
+	if parked, err := w.pg.SetResumeWait(context.Background(), "t1", sessionfacts.NodeWaitReason+"no node has 4Gi of memory free", true, time.Now()); err != nil || !parked {
 		t.Fatalf("park the card as the earlier factoryd did: %v %v", parked, err)
 	}
 	logs := pushAskLine("c0ffee", 1) + "\n" + pushedLine("t1", "c0ffee") + "\n" + resultLine(true, "pushed")
@@ -148,7 +148,7 @@ func TestACardsWaitForRoomKeepsItsPlaceBeforeALaterJob(t *testing.T) {
 		Repository: repo, SHA: seed, Track: "direct"})
 	// the run's bubble starts its clock here
 	bubble := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-	if parked, err := w.pg.SetResumeWait(context.Background(), "t1", sessionfacts.NodeWaitReason+"no node has 4Gi of memory free", bubble.Add(-time.Hour)); err != nil || !parked {
+	if parked, err := w.pg.SetResumeWait(context.Background(), "t1", sessionfacts.NodeWaitReason+"no node has 4Gi of memory free", true, bubble.Add(-time.Hour)); err != nil || !parked {
 		t.Fatalf("park the card as the earlier factoryd did: %v %v", parked, err)
 	}
 	var jobGone atomic.Bool
@@ -192,7 +192,7 @@ func TestAResumedCardsRoomIsPromisedUntilItsPodTakesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	row, _, err := w.pg.Task(ctx, "t2")
-	if err != nil || len(w.flows.starts) != 0 || row.QueueReason != sessionfacts.NodeWaitReason+"a session needs 4Gi of memory, and no node has it free. 1 session holds the nodes." {
+	if err != nil || len(w.flows.starts) != 0 || !row.QueueFactory || row.QueueReason != sessionfacts.NodeWaitReason+"a session needs 4Gi of memory, and no node has it free. 1 session holds the nodes." {
 		t.Fatalf("starts %v, the second card's reason %q, %v; want none started and %q", w.flows.starts, row.QueueReason, err, sessionfacts.NodeWaitReason+"a session needs 4Gi of memory, and no node has it free. 1 session holds the nodes.")
 	}
 }
@@ -324,7 +324,7 @@ func TestACardThatWaitsOnACaseHoldsNoSlot(t *testing.T) {
 	if slot, err := w.runner.AdmitResume(ctx, "t1", time.Now()); err != nil || slot.Granted {
 		t.Fatalf("the answered card's slot = %+v, %v; want refused while the 5 slots are held", slot, err)
 	}
-	if row, _, err := w.pg.Task(ctx, "t1"); err != nil || row.Status != "queued" || row.QueueReason != "resumed: work bound 5 of 5 live, 0 ahead" {
+	if row, _, err := w.pg.Task(ctx, "t1"); err != nil || row.Status != "queued" || row.QueueFactory || row.QueueReason != "resumed: work bound 5 of 5 live, 0 ahead" {
 		t.Fatalf("the answered card is %s, %q (%v); want queued behind the bound", row.Status, row.QueueReason, err)
 	}
 	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET status = 'done', finished_at = now() WHERE id = 't2'`); err != nil {

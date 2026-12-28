@@ -69,7 +69,7 @@ func TestAnEndHandsTheFreedSlotToTheOldestQueuedCard(t *testing.T) {
 			why string
 			at  time.Duration
 		}{"t-dep": {"waits on #9", 0}, "t-late": {"work bound 1 of 1", 3 * time.Minute}, "t-early": {"work bound 1 of 1", 2 * time.Minute}} {
-			if err := w.pg.SetQueueReason(ctx, id, r.why, base.Add(r.at)); err != nil {
+			if err := w.pg.SetQueueReason(ctx, id, r.why, false, base.Add(r.at)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -93,7 +93,7 @@ func TestAnEndHandsTheFreedSlotToTheOldestQueuedCard(t *testing.T) {
 			id, why string
 			at      time.Duration
 		}{{"t-dep", "waits on #9", 0}, {"t-slot", "work bound 1 of 1", time.Hour}, {"t-dep", "work bound 1 of 1", 2 * time.Hour}} {
-			if err := w.pg.SetQueueReason(ctx, r.id, r.why, base.Add(r.at)); err != nil {
+			if err := w.pg.SetQueueReason(ctx, r.id, r.why, false, base.Add(r.at)); err != nil {
 				t.Fatal(err)
 			}
 		}

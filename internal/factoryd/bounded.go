@@ -156,7 +156,7 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 		return false, err
 	}
 	if why != "" {
-		return false, w.Store.SetQueueReason(ctx, taskID, why, at)
+		return false, w.Store.SetQueueReason(ctx, taskID, why, false, at)
 	}
 	var room *nodeRoom
 	if !IsSlotFree(t) {
@@ -165,20 +165,21 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 	admitMu.Lock()
 	defer admitMu.Unlock()
 	why, err = w.Placer.paused(ctx, t.ID)
-	if err == nil && why == "" {
+	paused := why != ""
+	if err == nil && !paused {
 		why, err = w.updateWait(ctx, t, at)
 	}
 	if err != nil || why != "" {
 		if err == nil {
-			err = w.Store.SetQueueReason(ctx, taskID, why, at)
+			err = w.Store.SetQueueReason(ctx, taskID, why, paused, at)
 		}
 		return false, err
 	}
 	if !IsSlotFree(t) {
-		why, _, err := slotWait(ctx, w.Store, w.Policy(), room, t, false)
+		why, factory, _, err := slotWait(ctx, w.Store, w.Policy(), room, t, false)
 		if err != nil || why != "" {
 			if err == nil {
-				err = w.Store.SetQueueReason(ctx, taskID, why, at)
+				err = w.Store.SetQueueReason(ctx, taskID, why, factory, at)
 			}
 			return false, err
 		}
@@ -233,8 +234,8 @@ func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, er
 }
 
 // slotWait is why card t, holding no slot, may not take one now, as the
-// reason its row carries, "" when it may, and how many resumed cards are
-// ahead of it. A card waits while its project holds work_in_progress
+// reason its row carries, "" when it may, whether it waits for a node's room
+// (Task.QueueFactory), and how many resumed cards are ahead of it. A card waits while its project holds work_in_progress
 // slots, while the nodes have no room left for its session pod beside the
 // pods on them and the promises (room nil: no node bound),
 // while a resumed card ahead of it keeps it from starting, and, never
@@ -243,21 +244,21 @@ func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, er
 // room before it does (queueLine.jobsFirst). resumed is whether t is one
 // back from a wait.
 // The caller holds admitMu.
-func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom, t kernel.Task, resumed bool) (why string, ahead int, err error) {
+func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom, t kernel.Task, resumed bool) (why string, factory bool, ahead int, err error) {
 	n, err := store.CountAdmitted(ctx, t.Repository)
 	if err != nil {
-		return "", 0, err
+		return "", false, 0, err
 	}
 	line := queueLine{room: room, held: map[string]int{}}
 	if ahead, err = resumedAhead(ctx, store, tree, t, line); err != nil {
-		return "", 0, err
+		return "", false, 0, err
 	}
 	jobs := line.jobsFirst(t)
 	bound := tree.WorkInProgressOf(t.Repository)
 	var older string
 	if !resumed {
 		if older, err = olderWaiter(ctx, store, tree, t, line, n < bound); err != nil {
-			return "", 0, err
+			return "", false, 0, err
 		}
 	}
 	reason := func(what string) string {
@@ -279,17 +280,17 @@ func slotWait(ctx context.Context, store Store, tree policy.Tree, room *nodeRoom
 		if jobs > 0 && ahead == 0 && older == "" {
 			what += fmt.Sprintf(", %d%s", jobs, kernel.CIJobsFirst)
 		}
-		return reason(what), ahead, nil
+		return reason(what), false, ahead, nil
 	}
 	if room != nil {
 		if !room.read {
-			return reason("nodes unreadable"), ahead, nil
+			return reason("nodes unreadable"), false, ahead, nil
 		}
 		if !room.admits(t) {
-			return sessionfacts.NodeWaitReason + room.wait("a session", room.need(t.Track)), ahead, nil
+			return sessionfacts.NodeWaitReason + room.wait("a session", room.need(t.Track)), true, ahead, nil
 		}
 	}
-	return "", ahead, nil
+	return "", false, ahead, nil
 }
 
 // queueLine is the nodes' state an admission reads once, the room (nil

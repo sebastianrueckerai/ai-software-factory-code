@@ -129,7 +129,7 @@ func TestTheBoardDigestShowsTheNodesMemoryAndTheCardsThatWaitForIt(t *testing.T)
 	g.boardCard("t7", 7, "queued", "", 0, nil)
 	g.boardQueued("t7", why, 20*time.Minute)
 	g.boardCard("t8", 8, "queued", "", 1, nil)
-	exec(t, g.pg, `UPDATE tasks SET resumed_at = $2, queue_since = $2, queue_reason = $3 WHERE id = $1`, "t8", g.ago(time.Minute), why)
+	exec(t, g.pg, `UPDATE tasks SET resumed_at = $2, queue_since = $2, queue_reason = $3, queue_factory = true WHERE id = $1`, "t8", g.ago(time.Minute), why)
 	pod := func(name string, gi int64) kube.PodRequest {
 		return kube.PodRequest{Pod: name, Need: kube.PodNeed{Memory: gi * gib}}
 	}

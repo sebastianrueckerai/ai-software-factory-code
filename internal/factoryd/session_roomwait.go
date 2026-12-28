@@ -235,7 +235,7 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 				log.Printf("task %s: show the node wait: %v", t.ID, err)
 			}
 		} else if line != shown {
-			switch parked, err := r.store.SetResumeWait(ctx, t.ID, line, w.since); {
+			switch parked, err := r.store.SetResumeWait(ctx, t.ID, line, true, w.since); {
 			case err != nil:
 				log.Printf("task %s: show the node wait: %v", t.ID, err)
 			case parked:

@@ -77,6 +77,9 @@ func TestAPartsPauseStartsNoSession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if c.QueueFactory != (c.QueueReason == pausedFor) {
+			t.Errorf("card %s says %q and that the factory holds it: %v", id, c.QueueReason, c.QueueFactory)
+		}
 		return c.QueueReason
 	}
 	for _, id := range []string{"t-new", "t-canary"} {
@@ -156,7 +159,7 @@ func TestAHeldSessionKeepsNoRoomFromTheCanary(t *testing.T) {
 	defer end()
 	if !pollFor(short.Done(), func() bool {
 		c, _, err := w.pg.Task(t.Context(), "t-run")
-		return err == nil && c.QueueReason == pausedFor
+		return err == nil && c.QueueReason == pausedFor && c.QueueFactory
 	}) {
 		t.Fatal("the held card never showed the pause")
 	}

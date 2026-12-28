@@ -123,7 +123,7 @@ func TestAQueuedCardWithNoIssueIsOfferedTheCloseAndTheCloseTellsItsRun(t *testin
 	issue := w.issueFor("t-has")
 	w.aged("t-has", issue, "queued")
 	for id, reason := range map[string]string{"t-none": "no issue", "t-has": "work bound 3 of 3"} {
-		if err := w.pg.SetQueueReason(ctx, id, reason, since); err != nil {
+		if err := w.pg.SetQueueReason(ctx, id, reason, false, since); err != nil {
 			t.Fatal(err)
 		}
 	}

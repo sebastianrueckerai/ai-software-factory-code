@@ -81,7 +81,7 @@ func (r *flow) AdmitResume(ctx context.Context, taskID string, since time.Time) 
 // re-check of a parked card wakes no one, or each wake would send it back
 // here.
 func (r *flow) parkHeld(ctx context.Context, t kernel.Task, line string, since time.Time) (bool, error) {
-	parked, err := r.store.SetResumeWait(ctx, t.ID, line, since)
+	parked, err := r.store.SetResumeWait(ctx, t.ID, line, false, since)
 	if err != nil || !parked {
 		return parked, err
 	}
@@ -99,9 +99,9 @@ func (r *flow) admitResume(ctx context.Context, t kernel.Task, since time.Time) 
 	admitMu.Lock()
 	defer admitMu.Unlock()
 	why, err := r.Placer.paused(ctx, t.ID)
-	ahead := 0
+	ahead, factory := 0, true
 	if err == nil && why == "" {
-		why, ahead, err = slotWait(ctx, r.store, r.cfg.Policy().Tree, room, t, true)
+		why, factory, ahead, err = slotWait(ctx, r.store, r.cfg.Policy().Tree, room, t, true)
 	}
 	if err != nil {
 		return activityio.ResumeSlot{}, err
@@ -115,7 +115,7 @@ func (r *flow) admitResume(ctx context.Context, t kernel.Task, since time.Time) 
 		}
 		return activityio.ResumeSlot{Granted: true}, nil
 	}
-	if _, err := r.store.SetResumeWait(ctx, t.ID, why, since); err != nil {
+	if _, err := r.store.SetResumeWait(ctx, t.ID, why, factory, since); err != nil {
 		return activityio.ResumeSlot{}, err
 	}
 	return activityio.ResumeSlot{Ahead: ahead}, nil

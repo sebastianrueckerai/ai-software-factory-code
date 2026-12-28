@@ -19,7 +19,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // CardDigest is a card's whole life read from every row it is written in
@@ -67,8 +66,8 @@ type CardDigest struct {
 // and carries no bound: the freeze card owns the one escalation. A
 // ladder backoff ages from the time its retry is due. A queued card whose
 // next session pod, or a gate's runner pod in review, waits for a node's
-// room (NodeWaitReason), and one that waits for a part's move
-// (PartWaitReason), owns no wait: the factory waits, not an agent. A run is quiet
+// room, and one that waits for a part's move
+// (QueueFactory), owns no wait: the factory waits, not an agent. A run is quiet
 // since it last moved, by a timeline line or a status move, or answered,
 // by a model call: a session writes no line between its check-ins. A
 // card in gate merge-queue owns the wait only at the front of its queue:
@@ -88,7 +87,7 @@ func (d CardDigest) OwnedWait() (ownedWait, bool) {
 	switch {
 	case h.Hold != "" && (h.Status == "queued" || h.Status == "waiting-deps"):
 		return ownedWait{}, false
-	case (h.Status == "queued" || h.Status == "in-review") && (strings.HasPrefix(h.QueueReason, sessionfacts.NodeWaitReason) || strings.HasPrefix(h.QueueReason, sessionfacts.PartWaitReason)):
+	case (h.Status == "queued" || h.Status == "in-review") && h.QueueFactory:
 		// the wait for a node's room, or for a part's move, is the factory's: no row, so no
 		// queued_over_bound and no run_quiet
 		return ownedWait{}, false
@@ -279,7 +278,7 @@ func (d CardDigest) Life() []LifeLine {
 // prover owes), its money, whether it holds a work slot, and its status
 // and gate since Since, the gate's start. StatusSince is the newest
 // task_status event's time, else the filing's. QueueReason and
-// QueueSince are the task row's: why admit last refused the queued
+// QueueSince are the task row's, and QueueFactory: why admit last refused the queued
 // card, and since when.
 type DigestHead struct {
 	Issue, Plan                   int
@@ -290,6 +289,7 @@ type DigestHead struct {
 	Status, Gate                  string
 	Since, StatusSince            time.Time
 	QueueReason                   string
+	QueueFactory                  bool
 	QueueSince                    *time.Time
 	Blind, Criteria               int
 	// MergeQueue is the card's place in its project's merge queue, nil
