@@ -1394,9 +1394,15 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    (object storage, provider API, Forgejo, Postgres, Temporal, OpenBao). The canary must
    merge within an hour. A part with `node_job` files none here, since the job has a
    canary for each node. After 10 more minutes the dependencies must answer again, no alert
-   that the project's namespaces raised since may still fire (an event, such as "Job failed",
-   does not count, since it tells what happened and not what stands), and the platform may have ended
-   no session. The time counts from the merge, for a part with `node_job` from the end of the
+   that the project's namespaces raised since may count, and the platform may have ended
+   no session. An alert on a condition counts when it still fires. An event, such as "Job failed",
+   tells what happened and not what stands, so the alert intake decides on it, and it counts
+   when the intake filed its card. The failed run of a CronJob waits for the next run, 12 minutes at
+   most, and the judgment waits for that word, until 14 minutes after the alert was raised. The pause
+   stands until then. An event still undecided at that time fails the move. One that the intake judged noise does not
+   count, nor one whose card it closed again, nor one that joined the card of an alert from before the merge.
+   When an event takes the move back, a comment on its card says so, and the card
+   closes by its own rule, for a CronJob once a run on the old version completed. The time counts from the merge, for a part with `node_job` from the end of the
    job.
    An alert that was open before does not count, and neither does a dependency
    that did not answer just before the merge, nor an alert with the label `provider: "true"`.

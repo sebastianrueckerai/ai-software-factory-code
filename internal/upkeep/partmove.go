@@ -616,8 +616,8 @@ func (r *Jobs) awaitNodeJob(ctx context.Context, m partRun, pin string, merged t
 // merge, the dependencies answer but for those down before it, a canary card
 // merges (a move of the nodes has the canary of its own job), and after
 // alerts.RolloutSettle the dependencies answer again, no alert that the
-// project's namespaces raised since still fires, and the platform ended no
-// session since. A move that went back already fails: a restore of Temporal
+// project's namespaces raised since counts (factoryd.AwaitAlertJudgment), and
+// the platform ended no session since. A move that went back already fails: a restore of Temporal
 // starts the card's run again before that return.
 func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.PartLanded) (taskflow.PartFault, error) {
 	defer beat(ctx)()
@@ -652,7 +652,7 @@ func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.Par
 			return taskflow.PartFault{Again: true, Why: fmt.Sprintf("the platform ended the session %s of card %s at %s, after the move. That may have another cause, so the next run tries the move again", d.SessionID, d.TaskID, alerts.Stamp(d.Record.At))}, nil
 		}
 	}
-	r.partStep(ctx, m, "no alert and no dead session followed the merge: the move is settled.")
+	r.partStep(ctx, m, "no alert counts against the move and no session died after the merge: the move is settled.")
 	if !m.filed.Data {
 		return fault("", nil)
 	}
@@ -912,17 +912,20 @@ func (r *Jobs) judgePart(ctx context.Context, m partRun, landed taskflow.PartLan
 	if why := r.partAnswers(ctx, landed.Down); why != "" {
 		return "after the " + alerts.RolloutSettle.String() + " of settling, " + why, nil
 	}
-	fired, err := factoryd.PlatformAlertsSince(ctx, r.Parts.Rollout.Alerts, m.p.Namespaces, landed.Settles, time.Now())
-	if err != nil {
-		return "", err
+	alert, stuck, err := factoryd.AwaitAlertJudgment(ctx, r.Parts.Rollout.Alerts, m.p.Namespaces, landed.Settles, time.Now(), true)
+	if err != nil || alert == nil {
+		return stuck, err
 	}
-	for _, a := range fired {
-		// an event fires for minutes after what it tells, whatever happened since
-		if _, fires := factoryd.FiringSince(a); fires && a.Detail["event"] != true {
-			return fmt.Sprintf("the alert “%s” of namespace %s fired after the merge and still fires: %s", a.Source, a.Detail["namespace"], a.Detail["summary"]), nil
-		}
+	why := fmt.Sprintf("the alert “%s” of namespace %s fired after the merge", alert.Source, alert.Detail["namespace"])
+	if !alert.Event() {
+		return fmt.Sprintf("%s and still fires: %s", why, alert.Detail["summary"]), nil
 	}
-	return "", nil
+	card, _ := sessionfacts.ToInt(alert.Detail["issue"])
+	said := fmt.Sprintf("The factory takes back the move of the part %s (card #%d), because this alert fired after its merge. Wait until that card ends. The factory then closes this card if it sees that the cause is gone. If this card stays open, look for the cause.", m.part.Name, m.IssueNumber)
+	if err := r.Forgejo.CommentOnce(ctx, m.repo.Owner, m.repo.Name, int64(card), said); err != nil {
+		log.Printf("part %s: the comment on the alert's card #%d: %v", m.part.Name, card, err)
+	}
+	return fmt.Sprintf("%s, and the factory filed card #%d for it: %s", why, card, alert.Detail["summary"]), nil
 }
 
 // partAnswers is why the cluster does not answer, "" when every dependency

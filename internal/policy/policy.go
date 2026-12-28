@@ -882,7 +882,7 @@ const BoundDefault = "default"
 var DefaultBounds = map[string]int{
 	"GateReproduction": 900, "GateCriteria": 900, "ProofsAtMain": 900, "RunFiledProofs": 900, "Merge": 90,
 	"RevertRoll": 1450, "WatchRoll": 840, "RoutineRun": 5520, "BumpMove": 7140,
-	"PartOpen": 840, "PartPause": 29340, "PartBackup": 5040, "PartLand": 1450, "PartNodes": 22140, "PartJudge": 7140, "PartReturn": 10750, "PartEnd": 2940, "PartIdle": 22140,
+	"PartOpen": 840, "PartPause": 29340, "PartBackup": 5040, "PartLand": 1450, "PartNodes": 22140, "PartJudge": 7980, "PartReturn": 10750, "PartEnd": 2940, "PartIdle": 22140,
 	BoundDefault: 120,
 }
 

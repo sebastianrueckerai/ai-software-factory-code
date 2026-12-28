@@ -89,6 +89,19 @@ func (a Alert) Held() bool {
 	return a.Verdict == "" && (a.Detail["roll_window"] != nil || a.Detail["job_hold"] != nil) && a.Detail["issue"] == nil
 }
 
+// JudgedBy is when the alert intake has judged a, a firing it holds, at the
+// latest.
+func (a Alert) JudgedBy() time.Time {
+	if a.Event() {
+		return a.RaisedAt.Add(JobHeldJudged)
+	}
+	return a.RaisedAt.Add(HeldJudged)
+}
+
+// Event reports whether a tells what happened, such as a failed Job, and not
+// what stands: no resolve clears it.
+func (a Alert) Event() bool { return a.Detail["event"] == true }
+
 // ProviderLabel is the label of a rule that measures a model or tool
 // provider's failures, outside the factory's own code: its alert tells and
 // judges no change, so it never counts against a roll or a part's move.
