@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -282,6 +284,37 @@ func TestAFamilyWhoseTidyFailsStaysAndIsNamed(t *testing.T) {
 	line := "Not resolved, kept as they were:\n- golang.org/x/net v0.63.0 → v0.65.0: go mod tidy: exit status 1: lookup storage.googleapis.com: server misbehaving\n"
 	if !strings.Contains(stdout.String(), line) || strings.Contains(stdout.String(), "Moved:") {
 		t.Errorf("text %q: want no move and %q", stdout.String(), line)
+	}
+}
+
+// The update pod reaches every host that a line of upstream-files.txt
+// downloads from, but for a held line, which the update never moves: the
+// bump asks a line's host for the new file's hash.
+func TestTheUpdateFileAdmitsTheHostsOfTheFilesList(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "factory", "update.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := policy.ParseUpdateFile(raw)
+	list, err := os.ReadFile(filepath.Join("..", "..", "upstream-files.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := pins.ParseFiles(string(list))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range files {
+		if line.Rule == pins.RuleHold {
+			continue
+		}
+		u, err := url.Parse(line.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(f.Egress, func(h string) bool { ok, _ := filepath.Match(h, u.Host); return ok }) {
+			t.Errorf("upstream-files.txt downloads %s from %s, and factory/update.yaml's egress does not admit that host", line.Package, u.Host)
+		}
 	}
 }
 
