@@ -103,12 +103,6 @@ func (t *taskRun) awaitRollout(reason string) (final, why string) {
 func (t *taskRun) revertRoll(reason, why string) (string, string) {
 	said := reason + "; " + why
 	asks := workflow.GetVersion(t.ctx, "roll-revert-ask", workflow.DefaultVersion, versionRollRevertAsk) >= versionRollRevertAsk
-	if asks {
-		// the roll's merge closed its issue, and that close is no answer
-		var closed activityio.TaskSignal
-		for workflow.GetSignalChannel(t.ctx, stepnames.SignalIssueClosed).ReceiveAsync(&closed) {
-		}
-	}
 	for {
 		var rev cases.RollReverted
 		var stuck, byHand string
@@ -141,8 +135,18 @@ func (t *taskRun) revertRoll(reason, why string) (string, string) {
 // until an answer
 // decides it: decided false is a merge of the revert, which the caller
 // lands again; keep closes pr and ends the card done. Any other answer
-// asks again.
+// asks again. The merge of the change and a close of the card before now are no
+// answers.
 func (t *taskRun) askRevert(said string, pr int64, noKeep bool) (final, why string, decided bool) {
+	for {
+		var closed activityio.TaskSignal
+		if !workflow.GetSignalChannel(t.ctx, stepnames.SignalIssueClosed).ReceiveAsync(&closed) {
+			break
+		}
+		t.closeTaken = closed.At
+	}
+	t.asksRevert = true
+	defer func() { t.asksRevert = false }()
 	for {
 		if final, why, _ := t.awaitHuman(RollRevertStop(said, noKeep), nil); final != "" {
 			return final, why, true

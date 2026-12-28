@@ -40,6 +40,9 @@ const (
 	revertRefused = "the bot's merge failed: forgejo: refused: status 405: User not allowed to merge PR"
 )
 
+// rollClosed is the close that the roll's merge makes.
+var rollClosed = time.Date(2026, 12, 28, 1, 0, 0, 0, time.UTC)
+
 // revertRig is a roll whose watch fails after the approval at 2h and
 // whose revert answers reverts in turn, the last repeating. The roll's
 // merge closed its issue: that close arrives during the watch.
@@ -47,7 +50,7 @@ func revertRig(t *testing.T, reverts ...cases.RollReverted) *rig {
 	h := newRig(t, func(h *rig) { h.state.Roll = true })
 	h.env.OnActivity(stepnames.ActivityWatchRoll, mock.Anything, "t1", mock.Anything, mock.Anything).Return(
 		func(context.Context, string, time.Time, time.Duration) (cases.RollWatched, error) {
-			h.env.SignalWorkflow(stepnames.SignalIssueClosed, activityio.TaskSignal{Author: "factory-merge"})
+			h.env.SignalWorkflow(stepnames.SignalIssueClosed, activityio.TaskSignal{Author: "factory-merge", At: rollClosed})
 			return cases.RollWatched{Why: revertWatched}, nil
 		})
 	h.env.OnActivity(stepnames.ActivityRevertRoll, mock.Anything, "t1", int64(9), revertWatched).Return(
@@ -89,6 +92,22 @@ func TestARevertThatCannotMergeAsksAHuman(t *testing.T) {
 	}
 	if want := revertWatched + "; pull request #77 reverted it, and the previous images run again. The change rolls again with the next push to main."; !strings.HasSuffix(h.finals[0][1], want) {
 		t.Fatalf("reason %q does not end with %q", h.finals[0][1], want)
+	}
+}
+
+// The heal pass sends the roll's merge, and the close of its issue that the merge
+// made, again on every pass: neither ends the wait for the human.
+func TestTheHealPassAnswersNoQuestionAboutARevert(t *testing.T) {
+	h := revertRig(t, cases.RollReverted{PR: 77, Why: revertRefused}, cases.RollReverted{PR: 77})
+	for m := range 100 {
+		h.env.RegisterDelayedCallback(func() {
+			h.env.SignalWorkflow(stepnames.SignalIssueClosed, activityio.TaskSignal{Author: "factory-merge", At: rollClosed})
+			h.env.SignalWorkflow(stepnames.SignalPRMerged, activityio.TaskSignal{Author: "factoryd heal pass", PR: 9})
+		}, 2*time.Hour+time.Duration(m+1)*time.Minute)
+	}
+	h.answerRevertAfter(5*time.Hour, 701, cases.ActMergeRevert)
+	if final := h.run(); final != "failed" || len(h.tripInputs) != 1 || len(h.reverts) != 2 {
+		t.Fatalf("final %q (%v), %d questions, %d reverts; want failed after the human's merge of the revert", final, h.finals, len(h.tripInputs), len(h.reverts))
 	}
 }
 

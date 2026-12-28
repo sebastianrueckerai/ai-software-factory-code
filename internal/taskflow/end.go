@@ -83,6 +83,9 @@ func (t *taskRun) takeComments() {
 func (t *taskRun) decided() (final, reason string, ok bool) {
 	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalPRMerged).ReceiveAsync(&sig) {
+		if t.asksRevert {
+			continue
+		}
 		if final, reason, ok := t.decide(stepnames.SignalPRMerged, sig); ok {
 			return final, reason, true
 		}
@@ -92,10 +95,17 @@ func (t *taskRun) decided() (final, reason string, ok bool) {
 			return final, reason, true
 		}
 	}
-	if workflow.GetSignalChannel(t.ctx, stepnames.SignalIssueClosed).ReceiveAsync(&sig) {
-		return t.decide(stepnames.SignalIssueClosed, sig)
+	for {
+		var closed activityio.TaskSignal
+		if !workflow.GetSignalChannel(t.ctx, stepnames.SignalIssueClosed).ReceiveAsync(&closed) {
+			return "", "", false
+		}
+		if t.asksRevert && !closed.At.IsZero() && closed.At.Equal(t.closeTaken) {
+			continue
+		}
+		t.closeTaken = closed.At
+		return t.decide(stepnames.SignalIssueClosed, closed)
 	}
-	return "", "", false
 }
 
 // decide is the verdict one received terminal signal makes, counted as

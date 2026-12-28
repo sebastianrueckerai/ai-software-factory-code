@@ -360,11 +360,6 @@ func (t *taskRun) nodesRest(m *partMove, back *PartReturned) {
 // is no answer once the new version cannot stay. The pause of a move of stored
 // data stands until the card ends.
 func (t *taskRun) askReturn(m *partMove, back PartReturned) (final, why string, decided bool) {
-	// the move's own merge and a close of the card before now are no answers
-	for _, name := range []string{stepnames.SignalPRMerged, stepnames.SignalIssueClosed} {
-		for workflow.GetSignalChannel(t.ctx, name).ReceiveAsync(nil) {
-		}
-	}
 	said := back.Why
 	if m.opened.Data {
 		said += ". The whole factory waits for your answer: no session, check or merge starts, since a later restore would undo new work"

@@ -308,6 +308,31 @@ func TestADataMoveDoesNotEndWhileTheGuardHoldsIt(t *testing.T) {
 	}
 }
 
+// The heal pass sends the merge of the move and a close of the card again on
+// every pass while the card waits. Neither answers the question: the card waits
+// on, and a close that a human made asks again once.
+func TestTheHealPassAnswersNoQuestionAboutAReturn(t *testing.T) {
+	held := taskflow.PartEnded{Why: "Flux is stopped", NoKeep: true}
+	p := newPartRig(t, func(p *partRig) {
+		p.opened.Data, p.judgeWhy, p.ends = true, "the chain is red", []taskflow.PartEnded{held, {}}
+		p.returns = []taskflow.PartReturned{{Took: true, NoKeep: true, Why: "The revert did not merge: a conflict"}, {Took: true, Said: "The factory put 1.0 back"}}
+	})
+	closed := p.env.Now().Add(time.Hour)
+	for m := range 120 {
+		p.env.RegisterDelayedCallback(func() {
+			p.env.SignalWorkflow(stepnames.SignalPRMerged, activityio.TaskSignal{Author: "factoryd heal pass", PR: 9})
+			if m >= 60 {
+				p.env.SignalWorkflow(stepnames.SignalIssueClosed, activityio.TaskSignal{Author: "sebastian", At: closed})
+			}
+		}, time.Duration(m)*time.Minute+time.Second)
+	}
+	p.answerRevertAfter(3*time.Hour, 702, cases.ActMergeRevert)
+	p.want(t, "failed", "the chain is red. The factory put 1.0 back", []bool{true}, "open", "pause", "backup", "land", "judge", "return", "end", "return", "end")
+	if len(p.tripInputs) != 2 {
+		t.Errorf("%d questions, want the first and one after the close", len(p.tripInputs))
+	}
+}
+
 // A run that starts again and cannot read its move asks the guard all the same.
 func TestAMoveThatCannotBeReadStillAsksTheGuard(t *testing.T) {
 	p := newPartRig(t, nil)
