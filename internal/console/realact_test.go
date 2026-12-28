@@ -586,6 +586,14 @@ func TestOnlyAHumanSaysThatAHumansWorkIsDone(t *testing.T) {
 			if _, _, err := runWriteOn(tool, wake, toolInput{TaskID: "t-work", CaseID: ra.caseID, Choice: choice, Text: "The job is on main."}); err == nil || err.Error() != why {
 				t.Fatalf("the choice: %v\nwant %s", err, why)
 			}
+			// a turn that holds no case has no hand_up: the refusal names ask
+			chat := wake.a
+			chat.wake, chat.birth = false, ""
+			ask, _, _ := strings.Cut(why, " Call `hand_up`")
+			ask += fmt.Sprintf(" Call `ask` to offer it to the human. Set `tool` to `answer`, and in `args` set `task_id` to t-work, `case_id` to %d and `choice` to `%s`. In the `choice` of `ask`, name the answer whose press runs it.", ra.caseID, choice)
+			if _, err := r.c.doAnswerCase(t.Context(), chat, "t-work", ra.caseID, "The job is on main.", choice, nil); err == nil || err.Error() != ask {
+				t.Fatalf("in a chat turn: %v\nwant %s", err, ask)
+			}
 			if k := ra.caseNow(t); k.Resolution != nil || len(r.fg.patched) != 0 {
 				t.Fatalf("after the refusal the case is %+v, patches %v; want nothing done", k, r.fg.patched)
 			}
@@ -688,7 +696,7 @@ func TestAWakeOnSeveralHumanCardsOffersTheirChoices(t *testing.T) {
 		says   string
 	}{
 		{[]int64{1, 2}, []string{"noted"}, false, "Answer the question of a human card's case with one of its choices and your note."},
-		{[]int64{2}, nil, false, "Only a human takes the choices of this case. Call `hand_up` with its `case_id` and the choice you recommend."},
+		{[]int64{2}, nil, false, "Only a human can take the choices of the cases you hold. Call `hand_up` for each case, with its `case_id` and the choice you recommend."},
 		{[]int64{1, 3}, nil, true, tool.def(false).Description},
 	} {
 		wake := &turn{c: r.c, r: httptest.NewRequest(http.MethodGet, "/", nil), p: kernel.Project{Name: "linkshort", Repository: raRepo}, wakeCases: tc.cases,
@@ -698,6 +706,13 @@ func TestAWakeOnSeveralHumanCardsOffersTheirChoices(t *testing.T) {
 		d := wake.def(tool)
 		props := d.Parameters.(map[string]any)["properties"].(map[string]any)
 		_, action := props["action"]
+		want := []string{"task_id", "case_id", "choice"}
+		if len(tc.cases) == 1 {
+			want = want[:2] // no choice is left to take
+		}
+		if required := d.Parameters.(map[string]any)["required"]; !tc.action && !reflect.DeepEqual(required, want) {
+			t.Errorf("cases %v: required %v, want %v", tc.cases, required, want)
+		}
 		if enum := props["choice"].(map[string]any)["enum"]; !reflect.DeepEqual(enum, tc.enum) || action != tc.action || d.Description != tc.says || reads != len(tc.cases) {
 			t.Errorf("cases %v: choices %v, action %v, %q after %d reads", tc.cases, enum, action, d.Description, reads)
 		}

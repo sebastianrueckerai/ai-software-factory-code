@@ -1077,13 +1077,30 @@ func onMain(cards []kernel.Task) []kernel.Task {
 	return out
 }
 
+// errReplanEnded keeps a revert from starting whose replan ended while the
+// call waited for the project's other reverts.
+var errReplanEnded = errors.New("the replan ended before its revert began")
+
 // takeOffMain starts the revert of plan p's merged cards, which its
 // pending replan step waits for; the plan stays done, and the revert's end
 // completes the step (endGroupRevert). The note is the revert's, then
 // what follows its end. A revert another pause refuses ends the step. The
 // revert runs past ctx's end: a press's request may end mid-clone.
 func (r *planning) takeOffMain(ctx context.Context, p kernel.Task, step plans.ReplanStep, cards []kernel.Task) (string, error) {
-	note, err := r.RevertGroup(metrics.Detached(ctx), p, cards, "asked by "+cmp.Or(step.By, "a person")+": "+step.Comment)
+	dctx := metrics.Detached(ctx)
+	note, err := r.revertGroup(dctx, p, cards, "asked by "+cmp.Or(step.By, "a person")+": "+step.Comment, func() error {
+		tl, err := r.timeline.Objects.Get(dctx, "sessions/"+p.ID+"/timeline.jsonl")
+		if err != nil {
+			return fmt.Errorf("the timeline of %s: %w", p.ID, err)
+		}
+		if step, pending, err := pendingIn(tl, p.ID); err != nil || revertWaits(tl, step, pending) {
+			return err
+		}
+		return errReplanEnded
+	})
+	if errors.Is(err, errReplanEnded) {
+		return "", plans.ErrNoReplan(fmt.Sprintf("The replan of plan #%d ended before its revert began. Its cards stay on main. Replan the plan again.", p.IssueNumber))
+	}
 	var no plans.ErrNoReplan
 	if errors.As(err, &no) {
 		// a pause that took the project after the press read none: the
@@ -1626,7 +1643,7 @@ func recordFindings(st replanState, next plans.Plan) []string {
 		case ended != "":
 			line := fmt.Sprintf(`card %s ended %s, so its key is spent: %s %s if the draft holds it, and put a new card under a new key with "from": "%s" to go on from its work`, c.Key, ended, policy.ToolPlanDrop, c.Key, c.Key)
 			if st.asked[k.ID] != "" {
-				line += fmt.Sprintf(". Its work came back to the planner with a note. Drop the card. Then read the note with %s of card %s", policy.ToolPlanRead, c.Key)
+				line += fmt.Sprintf(". The card's work came back to you with a note. After the drop, call %s with of card and id %s to read it.", policy.ToolPlanRead, c.Key)
 			}
 			found = append(found, line)
 		}

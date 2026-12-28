@@ -275,7 +275,7 @@ func (r *ladder) rungTwoAnswers(ctx context.Context, t kernel.Task, c cases.Case
 		for _, o := range humans {
 			a.humans = append(a.humans, o.Value)
 		}
-		if r.rungTwoChoiceRefusal(ctx, t, c.ID, cases.ActClose) != "" {
+		if r.rungTwoChoiceRefusal(ctx, t, c.ID, cases.ActClose, false) != "" {
 			a.humans = append(a.humans, cases.ActClose)
 		}
 	default:

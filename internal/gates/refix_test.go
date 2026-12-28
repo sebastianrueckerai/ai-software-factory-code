@@ -1,6 +1,7 @@
 package gates_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -190,5 +191,39 @@ func TestAFirstReviewMayNameMoreThanTenFaults(t *testing.T) {
 	}
 	if len(r.gateway.asked()) != 1 || !slices.Equal(rv.Findings, faults) {
 		t.Fatalf("%d calls, findings %q; want the twenty at the first answer", len(r.gateway.asked()), rv.Findings)
+	}
+}
+
+// The comment promises a card of the follow-ups only where the merge files
+// one. In a project with no direct track, and when the project cannot be
+// read, it promises none, and the paid review stands.
+func TestALaterReviewPromisesNoCardWhereNoneIsFiled(t *testing.T) {
+	const late = "a.go: the old limit is 5"
+	for _, unread := range []bool{false, true} {
+		r := newRig(t, func(tr *policy.Tree) {
+			if unread {
+				p := tr.Projects["repo"]
+				p.Agents, p.Process = policy.AgentsCoder, "maintenance"
+				tr.Projects["repo"] = p
+			}
+		})
+		first := r.fj.Commit(repoFull, "card", "the work", map[string]string{"a.go": "package x\n\nconst limit = 5\n"})
+		head := r.fj.Commit(repoFull, "card", "the fix", map[string]string{"b.go": "package x\n"})
+		if unread {
+			away := func(from, to string) {
+				if _, err := r.pg.DB().ExecContext(context.Background(), `ALTER TABLE `+from+` RENAME TO `+to); err != nil {
+					t.Fatal(err)
+				}
+			}
+			away("projects", "projects_away")
+			t.Cleanup(func() { away("projects_away", "projects") })
+		}
+		rv, calls := reReview(t, r, first, head, `{"summary":"s","findings":[],"follow_ups":["`+late+`"],"strict_improvement":false}`)
+		if len(calls) != 1 || rv.Verdict != "approve" {
+			t.Fatalf("unread %v: %d calls, review %+v; want the one review to stand", unread, len(calls), rv)
+		}
+		if c := r.comments(); len(c) != 1 || !strings.Contains(c[0], "\n- Follow-up. It does not hold the merge.\n\n  "+late) {
+			t.Errorf("unread %v: comments %q, want the follow-up with no card", unread, c)
+		}
 	}
 }

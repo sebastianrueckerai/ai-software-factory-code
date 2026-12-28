@@ -203,8 +203,8 @@ activities, each with a timeline step and a comment on the pull request:
    that was cut finds it again, and a refusal by Forgejo is logged and the
    merged card ends. A first round's follow-ups stay a list on the pull
    request. A project with no direct track gets no card, and neither does the
-   merge of such a card itself (its timeline opens with `late_findings`); the
-   review's comment then promises none.
+   merge of such a card itself, its successor or its retry (their timelines
+   open with `late_findings`); the review's comment then promises none.
    When the earlier head cannot be read, or the change since is larger than
    `review_diff_kib`, there is no `fix`, and the review judges the whole
    diff as a first one does. An answer holds at most fifty findings. A head
@@ -1087,7 +1087,9 @@ the choices a human alone takes. `rungTwoChoiceRefusal` is the one place that
 sorts them, for the tool, the wake and the refusal: a human alone merges or
 closes the factory's own pull request or ends its card, says that work the
 factory does not check is done, ends a plan's work card or returns it to its
-planner (`hand_back`), and takes merged work off main. While rung 2's step stays in progress on an open case, the retake pass reads
+planner (`hand_back`), and takes merged work off main. The refusal names
+`hand_up` in a case's wake, and `ask` with the choice bound to its press in
+any other turn. While rung 2's step stays in progress on an open case, the retake pass reads
 the case's facts once a minute, and when an action is on offer that no
 row of the step offered (the checks of the head settled, a hold ended),
 it writes another row, which wakes rung 2 on the case again: a wake that
@@ -1732,7 +1734,8 @@ once, and a read that fails keeps the card queued with a reason that says so.
 A press that stopped after its replan step leaves the plan `done` with the
 step pending: after two minutes the minute pass (`ReplanPass`) carries the
 step out, or starts the revert it waits for once no other pause stands. A
-revert that fails before its pause ends its replan (`off_main_failed`). An off-main replan stops every started open
+revert that cannot start ends its replan (`off_main_failed`) before its pause
+lifts, and a revert that waited for another reads the replan again first. An off-main replan stops every started open
 card, since main loses the work they build on. Any other started card runs
 on: the draft shows it `in work`, and the planner alone drops it. A
 card a human's replan names stops whatever it holds. Every other card a

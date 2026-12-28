@@ -7,8 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -164,6 +166,17 @@ func TestAMergedCardFilesItsLateFindings(t *testing.T) {
 			issue := g.fj.Issue("sf/app", filed[0].IssueNumber)
 			if want := "Fix the faults that a later review of #2 found"; issue.Title != want {
 				t.Errorf("title %q, want %q", issue.Title, want)
+			}
+			if want := "<!-- factoryd late findings of " + cardID + " -->"; !strings.Contains(issue.Body, want) {
+				t.Errorf("body\n%s\nlacks the marker %s", issue.Body, want)
+			}
+			if _, err := g.f.EnsureLabels(t.Context(), "sf", "app", factoryd.ProjectIssueLabels(policy.Tracks{})); err != nil {
+				t.Fatal(err)
+			}
+			next := activityio.SuccessorID(filed[0].ID)
+			g.runAct(stepnames.ActivitySuccessor, activityio.SuccessorInput{TaskID: filed[0].ID})
+			if tl, err := g.objects.Get(t.Context(), "sessions/"+next+"/timeline.jsonl"); err != nil || !strings.Contains(string(tl), `"step":"late_findings"`) {
+				t.Errorf("the successor's timeline %s, %v; want it named a card of late findings", tl, err)
 			}
 			if want := "## Findings\n\n- " + strings.Join(tc.want, "\n- ") + "\n"; !strings.Contains(issue.Body+"\n", want) {
 				t.Errorf("body\n%s\nlacks\n%s", issue.Body, want)

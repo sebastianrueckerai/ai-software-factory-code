@@ -432,6 +432,9 @@ func (r *flow) Successor(ctx context.Context, in activityio.SuccessorInput) (str
 		if head != "" {
 			t.SHA = old.SHA
 		}
+		if err := r.timeline.carryLateFindings(ctx, old.ID, t.ID); err != nil {
+			return "", err
+		}
 		if err := r.store.CreateSuccessor(ctx, old.ID, t); err != nil {
 			return "", err
 		}

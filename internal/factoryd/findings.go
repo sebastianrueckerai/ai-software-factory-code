@@ -385,6 +385,23 @@ func lateFindingsMarker(id string) string {
 // the merged card they are of.
 const stepLateFindings = "late_findings"
 
+// carryLateFindings marks card to, which goes on for card from, as a card
+// of late findings when from is one.
+func (tl *Timeline) carryLateFindings(ctx context.Context, from, to string) error {
+	of, err := tl.Objects.Get(ctx, "sessions/"+from+"/timeline.jsonl")
+	if err != nil {
+		return fmt.Errorf("the timeline of %s: %w", from, err)
+	}
+	step := alerts.LastStep(of, stepLateFindings)
+	if len(step) == 0 {
+		return nil
+	}
+	if _, err := tl.AppendOnce(ctx, to, stepLateFindings, map[string]any{"of": step["of"]}); err != nil {
+		return fmt.Errorf("record %s: %w", stepLateFindings, err)
+	}
+	return nil
+}
+
 // lateFindingsProject is the project that takes a card of card t's late
 // findings, timeline t's; false for a project with no direct track, and for
 // a t that is such a card itself, so one follows a merge and no second.
@@ -466,8 +483,8 @@ func lateFindingsBrief(t kernel.Task, found []string) brief.Text {
 			"Your goal: main holds none of these faults.\n\n"+
 			"1. Check each finding against the code on main. A finding can be wrong, or a later commit has fixed it.\n"+
 			"2. Fix each one that stands. Add a test that fails without the fix, where a test can show it.\n"+
-			"3. In your last message, say of each finding whether you fixed it or why it does not stand.\n"+
-			"4. If no finding stands, call `request_close` with your evidence for each.\n\n"+
+			"3. If no finding stands, call `request_close` with your evidence for each.\n"+
+			"4. In your last message, say of each finding whether you fixed it or why it does not stand.\n\n"+
 			"## Findings\n\n- %s\n", t.PRNumber, strings.Join(found, "\n- ")),
 	}
 }

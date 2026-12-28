@@ -324,13 +324,15 @@ func choiceAnswerDef(d factoryd.OperatorTool, choices []string) factoryd.Operato
 	props := maps.Clone(params["properties"].(map[string]any))
 	maps.DeleteFunc(props, func(k string, _ any) bool { return !slices.Contains(choiceAnswerKeys, k) })
 	props["choice"] = map[string]any{"type": "string", "enum": choices, "description": "the value of the choice you take"}
+	required := []string{"task_id", "case_id", "choice"}
 	d.Description = "Answer the question of a human card's case with one of its choices and your note."
 	if len(choices) == 0 {
-		props["choice"] = str("none: a human takes each choice")
-		d.Description = "Only a human takes the choices of this case. Call `" + handUpTool + "` with its `case_id` and the choice you recommend."
+		props["choice"] = str("Leave this out. Only a human can take a choice here.")
+		required = required[:2]
+		d.Description = "Only a human can take the choices of the cases you hold. Call `" + handUpTool + "` for each case, with its `case_id` and the choice you recommend."
 	}
 	props["text"] = str("your note beside the choice: what you found")
-	params["properties"], params["required"] = props, []string{"task_id", "case_id", "choice"}
+	params["properties"], params["required"] = props, required
 	d.Parameters = params
 	return d
 }

@@ -51,7 +51,7 @@ face, the plan record).
 | Replan | a replan reopens the plan and stops the one card it names; a replan of the plan stops none | 3 | the factory (running work built again under a new key) | replan_person_test.go |
 | Replan | an off-main replan stops every started card; a replan of a cut card stops its open successor | 1 | the factory (a card builds on work that leaves main) | replan_person_test.go |
 | AdmissionWait, RequestPlan | a card of the plan that never started waits while a replan is pending and starts with its filing | 3 | the planner (an entry it may no longer change) | replan_person_test.go, plana_evolve_test.go |
-| ReplanPass, RevertGroup | a replan whose press stopped is carried out by the minute pass, and a revert that fails before its pause ends its replan | 3 | the factory (cards that wait for a revision nobody writes) | replan_person_test.go |
+| ReplanPass, RevertGroup | a replan whose press stopped is carried out by the minute pass, and a revert that cannot start ends its replan and is not begun again | 3 | the factory (cards that wait for a revision nobody writes) | replan_person_test.go |
 | FileDraft | the filed entry of a merged or started card stores with no finding; a card whose take-off never filed stays in the draft | 3 | the planner (a draft with no way to its hand-in) | replan_draft_test.go |
 | FileReplan, RequestPlan | a card that merges after its drop stays in the plan; the planner reads what a card that stopped meanwhile asked for | 1 | the human (merged work the plan does not name) | replan_draft_test.go |
 | RequestPlan | a replan that drops a merged key files the revert once and pauses the merge queue | 1 | the factory and the human (main broken by a wrong revert) | planc_takeoff_test.go |

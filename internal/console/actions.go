@@ -2350,7 +2350,7 @@ func (c *Console) callActWork(ctx context.Context, a actor, t kernel.Task, caseI
 			return factoryd.ActResult{}, err
 		}
 	}
-	in := factoryd.ActInput{TaskID: t.ID, CaseID: caseID, By: a.approver(), Via: a.via, Rung: a.rung(), Res: res, Post: post, Work: work, Refutations: a.refutations, Hold: a.hold,
+	in := factoryd.ActInput{TaskID: t.ID, CaseID: caseID, By: a.approver(), Via: a.via, Rung: a.rung(), Res: res, Post: post, Work: work, Refutations: a.refutations, Hold: a.hold, Chat: !a.caseWake(),
 		Detail: stamped(ctx, c.eventOf(a, t.Repository, t.ID, t.IssueNumber, kernel.EventQuestionAnswered, nil)).Detail}
 	if in.Rung == 2 && a.reads != nil {
 		in.Read = a.reads()

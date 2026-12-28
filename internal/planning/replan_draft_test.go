@@ -300,7 +300,7 @@ func TestAReplanShowsWhatACardThatStoppedMeanwhileAsked(t *testing.T) {
 	w.setStatus("t-links-api", "closed")
 	w.putTimeline("t-links-api", `{"step":"replan_stop","work":"Split the read from the write."}`+"\n")
 	const ended = `card links-api ended closed, so its key is spent: plan_drop links-api if the draft holds it, and put a new card under a new key with "from": "links-api" to go on from its work. ` +
-		"Its work came back to the planner with a note. Drop the card. Then read the note with plan_read of card links-api"
+		"The card's work came back to you with a note. After the drop, call plan_read with of card and id links-api to read it."
 	if got := w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}).Text; !strings.Contains(got, ended) {
 		t.Fatalf("the list lacks %q:\n%s", ended, got)
 	}
@@ -309,7 +309,7 @@ func TestAReplanShowsWhatACardThatStoppedMeanwhileAsked(t *testing.T) {
 	}
 	wantText(t, "the read", w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "links-api"}),
 		"card links-api (#11) is a row of the plan's record, no card of the draft: it ended closed. Its key is spent; its record is card-11.md in your clone.\n"+
-			"Its work came back to the planner with this note:\n```\nSplit the read from the write.\n```\n")
+			"The card's work came back to you with this note:\n```\nSplit the read from the write.\n```\n")
 }
 
 // The note is the card's own: a card that the replan stopped, or that a
@@ -330,7 +330,7 @@ func TestAReplanShowsNoNoteOfACardTheFactoryStopped(t *testing.T) {
 			w.setStatus("t-links-api", "closed")
 			w.putTimeline("t-links-api", `{"step":"replan_stop","work":"stopped for the replan of plan #1"}`+"\n")
 			read := w.draft(policy.ToolPlanRead, answers.PlanRead{Of: "card", ID: "links-api"}).Text + w.draft(policy.ToolPlanList, answers.PlanList{Of: "cards"}).Text
-			if strings.Contains(read, "came back to the planner") || strings.Contains(read, "stopped for the replan") {
+			if strings.Contains(read, "came back to you") || strings.Contains(read, "stopped for the replan") {
 				t.Fatalf("the planner reads the factory's reason as a note:\n%s", read)
 			}
 		})

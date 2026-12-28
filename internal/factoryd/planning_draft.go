@@ -987,11 +987,11 @@ func (r *planning) putCard(ctx context.Context, f planFiling, step string, raw j
 	err = r.store.EditPlanDraft(ctx, f.t.ID, f.st.revision, func(draft *PlanDraft) (bool, error) {
 		i := itemIndex(*draft, draftCard, a.Key)
 		if n := len(cutCards(f, *draft)); i < 0 && n >= f.shape.MaxCards {
-			way := policy.ToolPlanDrop + " a card that has not started, or fold work into a card it holds"
+			way := "Drop a card that has not started with " + policy.ToolPlanDrop + ", or put the work into a card that the draft holds"
 			if laterStage(f, step) {
 				way += ", or move it to a later stage with " + policy.ToolPutStage
 			}
-			refused = fmt.Sprintf("%s: %s holds %d cards, its bound. %s", tool, stageWords(cutStage(f, *draft)), n, way)
+			refused = fmt.Sprintf("%s: %s holds %d cards, its bound. %s.", tool, stageWords(cutStage(f, *draft)), n, way)
 			return false, nil
 		}
 		var filed, filedBrief json.RawMessage
@@ -1423,7 +1423,7 @@ func askedBlock(st replanState, k kernel.Task) string {
 	if st.asked[k.ID] == "" {
 		return ""
 	}
-	return "Its work came back to the planner with this note:\n" + gateresults.Fenced(st.asked[k.ID]) + "\n"
+	return "The card's work came back to you with this note:\n" + gateresults.Fenced(st.asked[k.ID]) + "\n"
 }
 
 // readStages answers plan_read of stage id of draft d of plan f at step,

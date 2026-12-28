@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -201,13 +202,17 @@ func TestTheReplanPassCarriesOutAStrandedReplan(t *testing.T) {
 	}
 	old := time.Now().Add(-10 * time.Minute)
 	for _, tc := range []struct {
-		name, timeline   string
-		reopened, paused bool
+		name, timeline string
+		standing       cases.QueuePause // the pause before the pass
+		reopened       bool
+		paused         string // the plan whose pause stands after it
 	}{
-		{"a replan", step(old, ""), true, false},
-		{"one off main", step(old, `,"off_main":true`), false, true},
-		{"a press a moment ago", step(time.Now(), ""), false, false},
-		{"a stage's start", strings.Replace(step(old, ""), "person", "stage", 1), false, false},
+		{"a replan", step(old, ""), cases.QueuePause{}, true, ""},
+		{"one off main", step(old, `,"off_main":true`), cases.QueuePause{}, false, "p"},
+		{"a press a moment ago", step(time.Now(), ""), cases.QueuePause{}, false, ""},
+		{"a stage's start", strings.Replace(step(old, ""), "person", "stage", 1), cases.QueuePause{}, false, ""},
+		{"one whose own pause stands", step(old, ""), cases.QueuePause{Plan: "p", RevertTask: "t-revert"}, false, "p"},
+		{"one off main while another plan's pause stands", step(old, `,"off_main":true`), cases.QueuePause{Plan: "other", RevertTask: "t-revert"}, false, "other"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			x := replanWorld(t, "done", 2)
@@ -215,12 +220,22 @@ func TestTheReplanPassCarriesOutAStrandedReplan(t *testing.T) {
 			x.exec(`UPDATE tasks SET merge_commit = $1 WHERE id = 'm'`, x.f.Commit(repo, "main", "docs", map[string]string{"docs.md": "d\n"}))
 			x.version.Tree.Projects = map[string]policy.ProjectConfig{"linkshort": {Repository: repo}}
 			x.putTimeline("p", tc.timeline)
+			if tc.standing.Plan != "" {
+				tc.standing.Project, tc.standing.Since, tc.standing.Reverts = repo, time.Now(), []string{"m"}
+				if ok, err := x.pg.PauseQueueForRevert(t.Context(), tc.standing); err != nil || !ok {
+					t.Fatal(ok, err)
+				}
+			}
 			x.runner.ReplanPass(t.Context())
 			if got := x.wf.reopened(); (len(got) == 1 && got[0].ID == "p") != tc.reopened {
 				t.Errorf("reopens %+v, want p's %v", got, tc.reopened)
 			}
-			if _, paused, err := x.pg.QueuePause(t.Context(), repo); err != nil || paused != tc.paused {
-				t.Errorf("the merge queue paused %v, %v; want %v", paused, err, tc.paused)
+			if pause, _, err := x.pg.QueuePause(t.Context(), repo); err != nil || pause.Plan != tc.paused {
+				t.Errorf("the merge queue paused for %q, %v; want %q", pause.Plan, err, tc.paused)
+			}
+			tl, err := x.objects.Get(t.Context(), "sessions/p/timeline.jsonl")
+			if err != nil || strings.Contains(string(tl), "off_main_failed") {
+				t.Errorf("the replan ended: %s, %v", tl, err)
 			}
 		})
 	}
@@ -251,5 +266,75 @@ func TestARevertThatFailsBeforeItsPauseEndsTheReplan(t *testing.T) {
 		if got := strings.Contains(string(tl), `"step":"off_main_failed"`); got == standing {
 			t.Errorf("its own pause stands %v: the replan ended %v", standing, got)
 		}
+	}
+}
+
+// strandedOffMain is plan p done, its off-main replan pending for ten
+// minutes with no revert begun, card m on main.
+func strandedOffMain(t *testing.T) *replanFx {
+	t.Helper()
+	x := replanWorld(t, "done", 2)
+	x.startCards()
+	x.exec(`UPDATE tasks SET merge_commit = $1 WHERE id = 'm'`, x.f.Commit(repo, "main", "docs", map[string]string{"docs.md": "d\n"}))
+	x.version.Tree.Projects = map[string]policy.ProjectConfig{"linkshort": {Repository: repo}}
+	x.putTimeline("p", `{"step":"replan","origin":"person","by":"ana","revision":2,"off_main":true,"time":"`+time.Now().UTC().Add(-10*time.Minute).Format(time.RFC3339)+`"}`+"\n")
+	return x
+}
+
+// A pass that read the replan while a press's revert was failing waits for
+// that revert to end, reads the replan again and starts no second one.
+func TestAPassStartsNoRevertForAReplanThatJustEnded(t *testing.T) {
+	x := strandedOffMain(t)
+	const fork = "GET /api/v1/repos/factory-agent/linkshort"
+	begun, end := make(chan struct{}, 2), make(chan struct{})
+	x.f.Handle(fork, func(w http.ResponseWriter, _ *http.Request) {
+		begun <- struct{}{}
+		<-end
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if _, err := x.replan("p", factoryd.ReplanAsk{By: "ana", OffMain: true}); err == nil {
+			t.Error("the press went through with the fork unread")
+		}
+	})
+	<-begun
+	wg.Go(func() { x.runner.ReplanPass(context.Background()) })
+	time.Sleep(500 * time.Millisecond) // the pass read the replan and waits for the press's revert
+	close(end)
+	wg.Wait()
+	if len(begun) != 0 {
+		t.Fatal("a second revert began after the replan ended")
+	}
+}
+
+// The replan ends before the pause of its failed revert lifts, so no pass
+// finds it waiting with no pause. When the lift fails too, the pause pass
+// lifts the pause and files no card for it.
+func TestAReplanEndsBeforeThePauseOfItsFailedRevertLifts(t *testing.T) {
+	x := strandedOffMain(t)
+	x.exec(`CREATE FUNCTION no_lift() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no lift'; END $$`)
+	x.exec(`CREATE TRIGGER no_lift BEFORE DELETE ON queue_pauses FOR EACH ROW EXECUTE FUNCTION no_lift()`)
+	drop := func() {
+		_, _ = x.pg.DB().ExecContext(context.Background(), `DROP FUNCTION IF EXISTS no_lift() CASCADE`)
+	}
+	t.Cleanup(drop)
+	x.f.Fail("POST /api/v1/repos/linkshort/linkshort/pulls", http.StatusInternalServerError, `{"message":"down"}`)
+	if _, err := x.replan("p", factoryd.ReplanAsk{By: "ana", OffMain: true}); err == nil {
+		t.Fatal("the revert went through with no pull request")
+	}
+	if pause, _, err := x.pg.QueuePause(t.Context(), repo); err != nil || pause.Plan != "p" {
+		t.Fatalf("pause %+v, %v; want p's, which could not lift", pause, err)
+	}
+	tl, err := x.objects.Get(t.Context(), "sessions/p/timeline.jsonl")
+	if err != nil || !strings.Contains(string(tl), `"step":"off_main_failed"`) {
+		t.Fatalf("the timeline %s, %v; want the replan ended", tl, err)
+	}
+	drop()
+	x.f.Unhandle("POST /api/v1/repos/linkshort/linkshort/pulls")
+	x.exec(`UPDATE queue_pauses SET since = since - interval '11 minutes'`)
+	x.runner.RevertPausePass(t.Context())
+	if pause, paused, err := x.pg.QueuePause(t.Context(), repo); err != nil || paused {
+		t.Fatalf("pause %+v, %v; want it lifted", pause, err)
 	}
 }

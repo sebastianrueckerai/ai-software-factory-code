@@ -81,6 +81,10 @@ type ActInput struct {
 	// action field names the act, which an agent may read as the topic it
 	// answers; a door named for its act, as the close tool, holds nothing.
 	Hold bool
+	// Chat says rung 2 answers in a turn that holds no case, such as one a
+	// human's message started: hand_up works in a case's wake alone, so a
+	// refusal names ask there.
+	Chat bool
 }
 
 // ActResult is what an answer did: the case as it stands after it, what
@@ -1129,7 +1133,7 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c cases.Case, i
 	offers := cases.AskOffers(ask.Detail)
 	offered := slices.ContainsFunc(offers, func(o cases.QuestionChoice) bool { return o.Value == in.Res.Action })
 	if in.Rung == 2 && (offered || in.Res.Action == cases.ActClose) {
-		if why := r.rungTwoChoiceRefusal(ctx, t, c.ID, in.Res.Action); why != "" {
+		if why := r.rungTwoChoiceRefusal(ctx, t, c.ID, in.Res.Action, in.Chat); why != "" {
 			return "", agentRefused(why)
 		}
 	}
@@ -1210,9 +1214,12 @@ var heldEnds = []string{AnswerClose, cases.AnswerCheckAgain, AnswerHoldWait, cas
 // out of sight for its face they are also a choice that leaves it there,
 // a hand-over its filer kept from an agent, and an end while factoryd
 // finds the card's condition standing, or has no check of it.
-func (r *ladder) rungTwoChoiceRefusal(ctx context.Context, t kernel.Task, caseID int64, choice string) string {
+func (r *ladder) rungTwoChoiceRefusal(ctx context.Context, t kernel.Task, caseID int64, choice string, chat bool) string {
 	card := cases.ShownName(t)
 	up := fmt.Sprintf(" Call `hand_up` with `case_id` %d and `%s` as the recommended answer.", caseID, choice)
+	if chat {
+		up = fmt.Sprintf(" Call `ask` to offer it to the human. Set `tool` to `answer`, and in `args` set `task_id` to %s, `case_id` to %d and `choice` to `%s`. In the `choice` of `ask`, name the answer whose press runs it.", t.ID, caseID, choice)
+	}
 	factoryPR := t.PRNumber != 0 && slices.Contains([]string{cases.ActApproveMerge, cases.ActDenyMerge, cases.ActClose}, choice)
 	switch {
 	case factoryPR:
@@ -1237,9 +1244,9 @@ func (r *ladder) rungTwoChoiceRefusal(ctx context.Context, t kernel.Task, caseID
 	gone, why, err := r.conditionGone(ctx, t)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("The factory could not read the condition of card %s (%s), so `%s` ends nothing.", card, r.scrub(err.Error()), choice) + up
+		return fmt.Sprintf("Card %s may end only when its cause is gone. The factory could not check that (%s), so you cannot take `%s` now.", card, r.scrub(err.Error()), choice) + up
 	case !gone:
-		return textutil.Capitalize(why) + "." + up
+		return why + ". So only a human can end the card." + up
 	}
 	return ""
 }
@@ -1248,7 +1255,7 @@ func (r *ladder) rungTwoChoiceRefusal(ctx context.Context, t kernel.Task, caseID
 // and those a human alone takes (rungTwoChoiceRefusal).
 func (r *ladder) splitChoices(ctx context.Context, t kernel.Task, caseID int64, offers []cases.QuestionChoice) (takes, humans []cases.QuestionChoice) {
 	for _, o := range offers {
-		if r.rungTwoChoiceRefusal(ctx, t, caseID, o.Value) == "" {
+		if r.rungTwoChoiceRefusal(ctx, t, caseID, o.Value, false) == "" {
 			takes = append(takes, o)
 		} else {
 			humans = append(humans, o)
@@ -1278,7 +1285,7 @@ func (r *ladder) RungTwoChoices(ctx context.Context, id int64) (takes, humans []
 // what stands, or that no code checks a source with no such fact.
 func (r *ladder) conditionGone(ctx context.Context, t kernel.Task) (gone bool, why string, err error) {
 	stands := func(format string, args ...any) string {
-		return fmt.Sprintf("card %s's condition stands: ", cases.ShownName(t)) + fmt.Sprintf(format, args...)
+		return fmt.Sprintf("The cause of card %s is still there: ", cases.ShownName(t)) + fmt.Sprintf(format, args...)
 	}
 	short := t.SHA[:min(7, len(t.SHA))]
 	switch t.Source {
@@ -1313,7 +1320,7 @@ func (r *ladder) conditionGone(ctx context.Context, t kernel.Task) (gone bool, w
 		}
 		return !AlertFires(rows), stands("its alert fires, or is an event no resolve clears"), nil
 	}
-	return false, fmt.Sprintf("no code checks card %s's condition", cases.ShownName(t)), nil
+	return false, fmt.Sprintf("No code can check whether the cause of card %s is gone", cases.ShownName(t)), nil
 }
 
 // AlertFires reports whether the alert of a card whose series are rows
@@ -1354,7 +1361,7 @@ func choiceList(offers []cases.QuestionChoice) string {
 }
 
 // choiceCalls names the call that answers the case of in with those of
-// offers rung 2 may take, and the one that hands up the others.
+// offers rung 2 may take, and the one that brings the others to a human.
 func (r *ladder) choiceCalls(ctx context.Context, t kernel.Task, in ActInput, offers []cases.QuestionChoice) string {
 	takes, humans := r.splitChoices(ctx, t, in.CaseID, offers)
 	say := fmt.Sprintf("the question of card %s takes one of its choices, and no action.", cases.ShownName(t))
@@ -1362,7 +1369,12 @@ func (r *ladder) choiceCalls(ctx context.Context, t kernel.Task, in ActInput, of
 		say += fmt.Sprintf(" Call `answer` with `task_id` %s and `case_id` %d. Set `choice` to one of these values: %s. Put your note in `text`.", t.ID, in.CaseID, ChoiceValues(takes))
 	}
 	if len(humans) > 0 {
-		say += fmt.Sprintf(" Only a human takes these: %s. To recommend one, call `hand_up` with `case_id` %d and its value as the recommended `answer`.", ChoiceValues(humans), in.CaseID)
+		say += fmt.Sprintf(" Only a human takes these: %s.", ChoiceValues(humans))
+		if in.Chat {
+			say += fmt.Sprintf(" To offer one, call `ask`. Set `tool` to `answer`, and in `args` set `task_id` to %s, `case_id` to %d and `choice` to its value. In the `choice` of `ask`, name the answer whose press runs it.", t.ID, in.CaseID)
+		} else {
+			say += fmt.Sprintf(" To recommend one, call `hand_up` with `case_id` %d and its value as the recommended `answer`.", in.CaseID)
+		}
 	}
 	return say
 }

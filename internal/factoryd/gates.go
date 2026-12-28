@@ -2141,7 +2141,8 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	files := false
 	if rv.Since != "" && len(rv.FollowUps) > 0 {
 		if _, files, err = lateFindingsProject(ctx, r.store, t, tl); err != nil {
-			return gateresults.Review{}, err
+			// the paid review stands, and its comment promises no card
+			log.Printf("task %s: the project that takes its follow-ups: %v", t.ID, err)
 		}
 	}
 	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr.Number, r.untrusted(t, reviewComment(by, commit, rv, read, files))); err != nil {

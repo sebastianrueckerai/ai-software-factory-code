@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"testing"
 
@@ -63,4 +64,17 @@ func branchHead(t *testing.T, w *world, branch string) (string, bool) {
 	t.Helper()
 	sha, err := w.fj.BranchHeadSHA(context.Background(), botUser, "linkshort", branch)
 	return sha, err == nil
+}
+
+// The retry of a card of late findings is one too, so its merge files no
+// further card.
+func TestARetryOfACardOfLateFindingsIsOne(t *testing.T) {
+	w := retryWorld(t)
+	w.putTimeline("t-a", `{"step":"late_findings","of":"t0"}`+"\n")
+	if _, err := w.runner.RetryCard(t.Context(), "t-a", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if tl, err := w.objects.Get(t.Context(), "sessions/"+retryReplacement+"/timeline.jsonl"); err != nil || !strings.Contains(string(tl), `"step":"late_findings"`) || !strings.Contains(string(tl), `"of":"t0"`) {
+		t.Fatalf("the replacement's timeline %s, %v; want late_findings of t0", tl, err)
+	}
 }
