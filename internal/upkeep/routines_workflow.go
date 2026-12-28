@@ -56,7 +56,7 @@ func RoutineRunWorkflow(ctx workflow.Context, in activityio.RoutineRunInput) err
 			MaximumAttempts: routineRunTries, NonRetryableErrorTypes: []string{activityio.TerminalErrType}},
 	})
 	var res RoutineRunResult
-	err := workflow.ExecuteActivity(ctx, ActivityRoutineRun, in).Get(ctx, &res)
+	err := taskflow.OverPauses(ctx, &res, ActivityRoutineRun, in)
 	if err == nil {
 		return nil
 	}

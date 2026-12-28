@@ -11,6 +11,7 @@ const (
 	ActivitySetGate                     = "SetGate"
 	ActivityRunSession                  = "RunSession"
 	ActivityAwaitRoom                   = "AwaitRoom"
+	ActivityAwaitPause                  = "AwaitPause"
 	ActivityRunningTime                 = "RunningTime"
 	ActivityOpenPullRequest             = "OpenPullRequest"
 	ActivityWaitChecks                  = "WaitChecks"

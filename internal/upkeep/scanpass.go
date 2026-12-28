@@ -57,7 +57,7 @@ func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.
 			Store: strings.TrimSuffix(r.GitBaseURL, "/") + "/api/packages/" + upstreamOrg + "/generic/" + databasePackage + "/" + db.Version}
 		run.CallAnalysis = r.Policy().Tree.Projects[p.Name].ScanCallAnalysis
 		res, err := r.Upstream.Scan(ctx, run)
-		if err == nil || !run.CallAnalysis || ctx.Err() != nil {
+		if err == nil || !run.CallAnalysis || ctx.Err() != nil || errors.As(err, new(errPaused)) {
 			return res, err
 		}
 		failure := lastReason(err)
@@ -80,8 +80,8 @@ func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.
 				continue
 			}
 		}
-		if ctx.Err() != nil {
-			return "", "", ctx.Err()
+		if ctx.Err() != nil || errors.As(err, new(errPaused)) {
+			return "", "", cmp.Or(ctx.Err(), err)
 		}
 		unscanned = append(unscanned, fmt.Sprintf("%s: %v", p.Name, err))
 	}
@@ -106,8 +106,8 @@ func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.
 				continue
 			}
 			if done[i].res, err = scan(s.p, s.head); err != nil {
-				if ctx.Err() != nil {
-					return "", "", ctx.Err()
+				if ctx.Err() != nil || errors.As(err, new(errPaused)) {
+					return "", "", cmp.Or(ctx.Err(), err)
 				}
 				unscanned = append(unscanned, fmt.Sprintf("%s: %v", s.p.Name, err))
 				done[i].res = ScanResult{}

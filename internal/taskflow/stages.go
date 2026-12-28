@@ -2,6 +2,7 @@ package taskflow
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -1052,6 +1053,21 @@ const (
 	ActivityBumpDrop = "BumpDrop"
 )
 
+// OverPauses runs activity, whose pod the pause of a part's move may hold back:
+// then it starts again once the pause ended, with all its attempts and its whole
+// time. A pause may wait for a human for days.
+func OverPauses(ctx workflow.Context, out any, activity string, args ...any) error {
+	for {
+		err := workflow.ExecuteActivity(ctx, activity, args...).Get(ctx, out)
+		if app := (*temporal.ApplicationError)(nil); !errors.As(err, &app) || app.Type() != activityio.PauseHeldErrType {
+			return err
+		}
+		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, awaitRoomOptions()), stepnames.ActivityAwaitPause).Get(ctx, nil); err != nil {
+			return err
+		}
+	}
+}
+
 // bumpMoveBound is how long the move of an update card may take: the bound
 // of its pods, 93 minutes, and the wait for them.
 const bumpMoveBound = 2 * time.Hour
@@ -1070,7 +1086,7 @@ func (t *taskRun) bumpMove() (commit, final, why string) {
 		return "", "failed", "set running: " + activityio.ErrMessage(err)
 	}
 	var moved BumpMoved
-	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, waitOptions(bumpMoveBound, 2*time.Minute)), ActivityBumpMove, t.taskID).Get(t.ctx, &moved); err != nil {
+	if err := OverPauses(workflow.WithActivityOptions(t.ctx, waitOptions(bumpMoveBound, 2*time.Minute)), &moved, ActivityBumpMove, t.taskID); err != nil {
 		return "", "failed", "the update could not make the move: " + FailureWords(err)
 	}
 	if final, why, ok := t.decided(); ok {

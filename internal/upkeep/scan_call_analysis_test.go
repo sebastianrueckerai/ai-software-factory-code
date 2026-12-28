@@ -1,17 +1,26 @@
 package upkeep_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/converter"
+	"go.temporal.io/sdk/testsuite"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -189,4 +198,91 @@ func TestAFailedCallAnalysisFallsBackToThePlainScanAndSaysSo(t *testing.T) {
 	if len(programs) != 2 || !strings.Contains(programs[0], " --call-analysis=go") || !strings.Contains(programs[1], noAnalysis) {
 		t.Errorf("scan programs %q, want one with call analysis, then one without", programs)
 	}
+}
+
+// The pause of a part's move holds back a routine's pods more often than the run
+// has attempts, and once more between its two pods. The run waits for each end
+// of the pause and starts again: no failure card, no main that the report calls
+// not scanned. A namespace takes its name, by whose time the sweep judges its
+// age, only when its pod may start.
+func TestARoutinesRunWaitsForThePauseOfAMove(t *testing.T) {
+	b := newBumpRigTree(t, bumpMain(), scanOnProject, bumpUpdated{})
+	ctx := t.Context()
+	if err := b.store.InsertTask(ctx, kernel.Task{ID: "t-part", Kind: "agent", Track: "direct", Status: "in-review", Source: kernel.SourcePart, Repository: "sf/infra", IssueNumber: 40}, ""); err != nil {
+		t.Fatal(err)
+	}
+	pause := func() {
+		if _, err := b.store.StartPause(ctx, "t-part", "forgejo", time.Now()); err != nil {
+			t.Error(err)
+		}
+	}
+	b.runner.Parts = &upkeep.PartDeps{Pauses: b.store}
+	b.runner.Upstream.Begin = (&factoryd.Placer{Pauses: b.store}).Begin
+	day := bumpDue.UTC().Format("20060102")
+	runs, waits, failed := 0, 0, 0
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		if kind == "database pod" {
+			b.fj.AddPackageFile("upstream", "generic", "osv-database", day, "Go.zip", "")
+			if waits == 7 {
+				pause()
+			}
+			return "copied Go\n", 0
+		}
+		b.runner.Upstream.Sweep(ctx, false)
+		return bumpScanLog(t, []string{"Go"}, nil), 0
+	}
+	env := new(testsuite.WorkflowTestSuite).NewTestWorkflowEnvironment()
+	env.SetTestTimeout(time.Minute)
+	upkeep.Register(env, b.runner)
+	env.SetOnActivityStartedListener(func(info *activity.Info, _ context.Context, _ converter.EncodedValues) {
+		switch info.ActivityType.Name {
+		case upkeep.ActivityRoutineRun:
+			if runs++; runs <= 7 {
+				pause()
+			}
+		case stepnames.ActivityAwaitPause:
+			waits++
+		case upkeep.ActivityRoutineRunFailed:
+			failed++
+		}
+	})
+	env.SetOnActivityCompletedListener(func(*activity.Info, converter.EncodedValue, error) {
+		if err := b.store.EndPause(ctx, "t-part"); err != nil {
+			t.Error(err)
+		}
+	})
+	env.ExecuteWorkflow("RoutineRunWorkflow", activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: bumpDue})
+	if err := env.GetWorkflowError(); err != nil || runs != 9 || waits != 8 || failed != 0 {
+		t.Fatalf("%v after %d runs and %d waits, %d recorded failures; want none after 9 and 8", err, runs, waits, failed)
+	}
+	last, err := b.store.RoutineRuns(ctx, "", "vulnerability-scan", 5)
+	if err != nil || len(last) != 1 || !strings.HasPrefix(last[0].Note, "1 main scanned") {
+		t.Fatalf("the runs %+v, %v; want one that scanned the main", last, err)
+	}
+}
+
+// shortPause is a pause that ends 9 minutes after its start.
+type shortPause struct {
+	factoryd.Pauses
+	since time.Time
+}
+
+func (p shortPause) Pause(context.Context) (factoryd.PartPause, error) {
+	if time.Since(p.since) < 9*time.Minute {
+		return factoryd.PartPause{CardID: "t-part"}, nil
+	}
+	return factoryd.PartPause{}, nil
+}
+
+func TestTheWaitForAPauseLastsAsLongAsThePause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		jobs := &upkeep.Jobs{Parts: &upkeep.PartDeps{Pauses: shortPause{since: start}}}
+		env := new(testsuite.WorkflowTestSuite).NewTestActivityEnvironment()
+		env.SetTestTimeout(time.Hour)
+		env.RegisterActivityWithOptions(jobs.AwaitPause, activity.RegisterOptions{Name: stepnames.ActivityAwaitPause})
+		if _, err := env.ExecuteActivity(stepnames.ActivityAwaitPause); err != nil || time.Since(start) < 9*time.Minute || time.Since(start) > 9*time.Minute+factoryd.RollPoll {
+			t.Fatalf("%v after %s, want the end of the pause", err, time.Since(start))
+		}
+	})
 }

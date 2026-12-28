@@ -22,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
@@ -216,8 +216,7 @@ type UpstreamPod struct {
 	// Begin holds a pod's start back while a part moves (Placer.Begin); nil
 	// holds none.
 	Begin func(ctx context.Context, pod string) (release func(), why string, err error)
-	// Poll is the wait between reads of the pod's phase, and of the pause; zero is
-	// 2 s.
+	// Poll is the wait between reads of the pod's phase, zero is 2 s.
 	Poll time.Duration
 
 	sweepMu    sync.Mutex
@@ -404,8 +403,8 @@ func tarball(files map[string][]byte) (string, error) {
 }
 
 func (u *UpstreamPod) scrubbed(err error, secret string) error {
-	if err == nil {
-		return nil
+	if err == nil || errors.As(err, new(errPaused)) {
+		return err
 	}
 	return errors.New(u.scrub(err.Error(), secret))
 }
@@ -462,11 +461,16 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 	if job.login != nil {
 		tokenName = job.login.prefix + suffix
 	}
-	begun, err := u.begin(ctx, job.container, ns+"/"+job.pod)
-	if err != nil {
-		return "", err
+	if u.Begin != nil {
+		release, why, err := u.Begin(ctx, ns+"/"+job.pod)
+		if err != nil {
+			return "", fmt.Errorf("the pause of a part's move: %w", err)
+		}
+		if why != "" {
+			return "", errPaused{fmt.Sprintf("the %s pod did not start: it %s", job.container, why)}
+		}
+		defer release()
 	}
-	defer begun()
 	labels := map[string]string{
 		"factory.ai/task":                    id,
 		UpstreamLabel:                        "true",
@@ -534,32 +538,38 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 	return token, read(ns, phase, exit)
 }
 
-// beginSlack is what a run's attempt keeps to say why its pod did not start.
-const beginSlack = 30 * time.Second
+// errPaused is why a pod did not start: the pause of a part's move holds it back.
+// No run waits for the pause, whose end may be days away: the workflow of an
+// activity does (taskflow.OverPauses), and the next turn of a pass looks again.
+type errPaused struct{ why string }
 
-// begin waits until no part's move holds back pod, of a run named what. An
-// activity waits until its attempt is nearly over, and its next one waits on. A
-// pass does not wait: its next turn looks again.
-func (u *UpstreamPod) begin(ctx context.Context, what, pod string) (release func(), err error) {
-	if u.Begin == nil {
-		return func() {}, nil
-	}
-	by := time.Now()
-	if activity.IsActivity(ctx) {
-		by = activity.GetInfo(ctx).Deadline.Add(-beginSlack)
-	}
-	for {
-		release, why, err := u.Begin(ctx, pod)
-		switch {
-		case err != nil:
-			return nil, fmt.Errorf("the pause of a part's move: %w", err)
-		case why == "":
-			return release, nil
-		case !time.Now().Before(by):
-			return nil, fmt.Errorf("the %s pod did not start: it %s", what, why)
+func (e errPaused) Error() string { return e.why }
+
+// heldByPause is the activity f with an errPaused as the error that its workflow
+// waits on.
+func heldByPause[In, Out any](f func(context.Context, In) (Out, error)) func(context.Context, In) (Out, error) {
+	return func(ctx context.Context, in In) (Out, error) {
+		out, err := f(ctx, in)
+		if errors.As(err, new(errPaused)) {
+			err = temporal.NewNonRetryableApplicationError(err.Error(), activityio.PauseHeldErrType, nil)
 		}
-		if err := factoryd.Pause(ctx, cmp.Or(u.Poll, 2*time.Second)); err != nil {
-			return nil, err
+		return out, err
+	}
+}
+
+// AwaitPause waits until no part's move pauses the factory.
+func (r *Jobs) AwaitPause(ctx context.Context) error {
+	defer beat(ctx)()
+	for {
+		p, err := r.Parts.Pauses.Pause(ctx)
+		if err == nil && p.CardID == "" {
+			return nil
+		}
+		if err != nil {
+			log.Printf("the pause of a part's move: %v", err)
+		}
+		if err := factoryd.Pause(ctx, factoryd.RollPoll); err != nil {
+			return err
 		}
 	}
 }

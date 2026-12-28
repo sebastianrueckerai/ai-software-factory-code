@@ -1347,13 +1347,15 @@ Three terms:
   gate. Its merge proves that the cluster still runs sessions, checks and merges.
 - The **pause** stops every project: no session, no CI job, no gate's pod and no pod of the
   factory's own upkeep (the update, the scan, the copies into the store, the code review)
-  starts, and no card merges. What runs ends by itself. Two things go on: the cards and CI jobs of the
-  project `canary`, and the CI jobs of the project that owns the parts, since the move
-  waits for the checks of its main. A card that waits says "waits for the update of
-  forgejo, card #40: no session, check or merge starts until it ends". A card whose checks
-  the pause holds back loses no time of its checks' bound. Forgejo cancels a job that
-  waited for a runner for 24 hours. Such a job runs again once the pause ended, when it was
-  cancelled under the pause or within an hour after it.
+  starts, and no card merges. What runs ends by itself. Two things go on: the cards and CI jobs
+  of the project `canary`, and the CI jobs of the project that owns the parts, since the move
+  waits for the checks of its main. A card that waits says "waits for the update of forgejo, card
+  #40: no session, check or merge starts until it ends". A card whose checks the pause holds back
+  loses no time of its checks' bound. Forgejo cancels a job that waited for a runner for 24
+  hours. Such a job runs again once the pause ended, when it was cancelled under the pause or
+  within an hour after it. A routine or an update card whose pod the pause holds back spends no
+  attempt: its workflow waits for the end of the pause and starts the step again with its whole
+  time.
 
 The finder files no card for two kinds of part, and its report names both: one whose
 `needs` is behind, and one whose move can change stored data while `restore: proven` is

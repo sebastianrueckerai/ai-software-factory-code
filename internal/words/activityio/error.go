@@ -21,6 +21,10 @@ func TerminalError(format string, args ...any) error {
 	return temporal.NewNonRetryableApplicationError(fmt.Sprintf(format, args...), TerminalErrType, nil)
 }
 
+// PauseHeldErrType marks the error of an activity whose pod the pause of a part's
+// move held back: no attempt helps before the pause ended.
+const PauseHeldErrType = "part_pause"
+
 // OwnTries is how many attempts activity has for a failure of its own, 0 for
 // as many as its retry policy allows: an attempt is a pod or a model call, and
 // the policy's further ones are for a part of the cluster that is away.

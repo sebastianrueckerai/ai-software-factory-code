@@ -1,10 +1,14 @@
 package taskflow_test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -37,6 +41,25 @@ func TestAGreenUpdateCardMergesWithNoSession(t *testing.T) {
 		!slices.Equal(h.merges, []string{"9 m1 operator"}) || len(h.bumpDrops) != 0 {
 		t.Errorf("states %v, pull requests %v, %d sessions, merges %v, drops %v: want the move's pull request merged with no session and no drop",
 			h.states, h.prsOpened, len(h.sessions), h.merges, h.bumpDrops)
+	}
+}
+
+// The pause of a part's move holds back the pods of the move again and again,
+// more often than a move has attempts. The card waits for each end of it and
+// then makes its move.
+func TestAnUpdateCardWaitsForThePauseOfAMove(t *testing.T) {
+	h := newRig(t, updateCard)
+	held, waited := 0, 0
+	h.env.RegisterActivityWithOptions(func(context.Context, string) (taskflow.BumpMoved, error) {
+		if held++; held <= 12 {
+			return taskflow.BumpMoved{}, temporal.NewNonRetryableApplicationError("the update pod did not start", activityio.PauseHeldErrType, nil)
+		}
+		return h.moved, nil
+	}, activity.RegisterOptions{Name: taskflow.ActivityBumpMove, DisableAlreadyRegisteredCheck: true})
+	h.env.RegisterActivityWithOptions(func(context.Context) error { waited++; return nil }, activity.RegisterOptions{Name: stepnames.ActivityAwaitPause})
+	h.signalAfter(time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "operator", PR: 9})
+	if final := h.run(); final != "done" || held != 13 || waited != 12 {
+		t.Fatalf("final %q after %d tries and %d waits, finals %v; want done after 13 and 12", final, held, waited, h.finals)
 	}
 }
 

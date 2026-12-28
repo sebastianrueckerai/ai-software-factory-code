@@ -58,7 +58,7 @@ var activityGates = map[string]string{
 // unboundActivities are the activities that have no bound: a wait for a
 // node's room ends when a node has room, and nothing in it is a gate or an
 // agent that could run over.
-var unboundActivities = []string{stepnames.ActivityAwaitRoom}
+var unboundActivities = []string{stepnames.ActivityAwaitRoom, stepnames.ActivityAwaitPause}
 
 // GateStore is what GateWatch writes.
 type GateStore interface {

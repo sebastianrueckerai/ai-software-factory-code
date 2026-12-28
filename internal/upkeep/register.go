@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // Jobs runs the factory's scheduled jobs on top of the engine: a routine's
@@ -82,9 +83,10 @@ func Register(w interface {
 }, j *Jobs) {
 	w.RegisterWorkflowWithOptions(RoutineRunWorkflow, workflow.RegisterOptions{Name: "RoutineRunWorkflow"})
 	for name, fn := range map[string]any{
-		ActivityRoutineRun:           j.RoutineRun,
+		ActivityRoutineRun:           heldByPause(j.RoutineRun),
 		ActivityRoutineRunFailed:     j.RoutineRunFailed,
-		taskflow.ActivityBumpMove:    j.BumpMove,
+		taskflow.ActivityBumpMove:    heldByPause(j.BumpMove),
+		stepnames.ActivityAwaitPause: j.AwaitPause,
 		taskflow.ActivityBumpRed:     j.BumpRed,
 		taskflow.ActivityBumpDrop:    j.BumpDrop,
 		taskflow.ActivityPartOpen:    j.PartOpen,
