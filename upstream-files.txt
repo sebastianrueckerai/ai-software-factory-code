@@ -31,7 +31,7 @@
 buildkit v0.35.2 buildkit-v0.35.2.linux-amd64.tar.gz https://github.com/moby/buildkit/releases/download/v0.35.2/buildkit-v0.35.2.linux-amd64.tar.gz 4c4f173e211d644cc02b04f6af5701d570888edcc28509e2b2835fa1cff49b67 group buildkit
 crane v0.22.1 go-containerregistry_Linux_x86_64.tar.gz https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
 gosec v2.31.0 gosec_2.31.0_linux_amd64.tar.gz https://github.com/securego/gosec/releases/download/v2.31.0/gosec_2.31.0_linux_amd64.tar.gz 2b7a0a078ae4a524459181d8eec8fb993a171c6038ffc9c0b3e8d2223f0e5cf0
-cosign v3.1.6 cosign-linux-amd64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+cosign v3.1.7 cosign-linux-amd64 https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64 51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
 osv-scanner v2.7.1 osv-scanner_linux_amd64 https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
 forgejo-runner v13.3.0 forgejo-runner-13.3.0-linux-amd64 https://code.forgejo.org/forgejo/runner/releases/download/v13.3.0/forgejo-runner-13.3.0-linux-amd64 29c95bf65db9444abdd08851c46c26fd81fc6849033d2b055cadcedb1014c5de
 
