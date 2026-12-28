@@ -249,25 +249,53 @@ func TestACardInReviewTakesANewerVersionBeforeItsFirstSession(t *testing.T) {
 }
 
 // A branch that holds more than the factory's own move takes no newer version:
-// the commit on top would pass the foreign change off as the factory's.
-func TestAForeignChangeKeepsACardAtItsVersion(t *testing.T) {
-	b := newBumpRig(t)
+// the commit on top would pass the foreign change off as the factory's. That holds
+// for a push before the pass and for one just before the commit. The commit of an
+// earlier try that recorded nothing is the factory's own: the pass records it and
+// makes no second one, unless it holds more than the move.
+func TestANewerVersionGoesOnTheFactorysOwnMoveAlone(t *testing.T) {
 	next := upkeep.Move{Group: "node v24.22.2", From: "v24.22.2", To: "v24.22.4"}
-	list := func(m upkeep.Move) {
-		b.bumpAtMove(bumpUpdated{units: []upkeep.Move{m}}, bumpUpdated{units: []upkeep.Move{m}, files: map[string]string{"web/node": m.To + "\n"}, text: "Moved node to " + m.To})
-	}
-	list(bumpNodeMove)
-	if _, err := b.run(); err != nil {
-		t.Fatal(err)
-	}
-	card, _ := b.inReview(0)
-	moved, pushed := filedHead(t, b, card.ID), b.fj.Commit(bumpFork, "factory/"+card.ID, "a human's change", map[string]string{"web/app.ts": "changed\n"})
-	list(next)
-	if _, err := b.runAt(bumpDue.Add(24 * time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if head := b.fj.Branch(bumpFork, "factory/"+card.ID); head != pushed || filedHead(t, b, card.ID) != moved || filedMove(t, b, card.ID) != bumpNodeMove {
-		t.Errorf("the branch is at %s and the card records %s of %+v, want the push %s and the move %s as they were", head, filedHead(t, b, card.ID), filedMove(t, b, card.ID), pushed, moved)
+	const pin, foreign = "web/node", "web/app.ts"
+	for name, tc := range map[string]struct {
+		pushed, late map[string]string // on the branch, before the pass and before its commit
+		recorded     bool
+	}{
+		"a push before the pass":            {pushed: map[string]string{foreign: "changed\n"}},
+		"a push just before the commit":     {late: map[string]string{foreign: "changed\n"}},
+		"the commit of an earlier try":      {pushed: map[string]string{pin: "v24.22.4\n"}, recorded: true},
+		"such a commit with a foreign file": {pushed: map[string]string{pin: "v24.22.4\n", foreign: "changed\n"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBumpRig(t)
+			list := func(m upkeep.Move) {
+				b.bumpAtMove(bumpUpdated{units: []upkeep.Move{m}}, bumpUpdated{units: []upkeep.Move{m}, files: map[string]string{pin: m.To + "\n"}, text: "Moved node to " + m.To})
+			}
+			list(bumpNodeMove)
+			if _, err := b.run(); err != nil {
+				t.Fatal(err)
+			}
+			card, _ := b.inReview(0)
+			branch, head, move := "factory/"+card.ID, filedHead(t, b, card.ID), bumpNodeMove
+			if tc.pushed != nil {
+				pushed := b.fj.Commit(bumpFork, branch, "a push", tc.pushed)
+				if tc.recorded {
+					head, move = pushed, next
+				}
+			}
+			var commits int
+			b.fj.Before("POST /api/v1/repos/"+bumpFork+"/contents", func(int) {
+				if commits++; tc.late != nil {
+					b.fj.Commit(bumpFork, branch, "a push", tc.late)
+				}
+			})
+			list(next)
+			if _, err := b.runAt(bumpDue.Add(24 * time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			if filedHead(t, b, card.ID) != head || filedMove(t, b, card.ID) != move || (commits > 0) != (tc.late != nil) {
+				t.Errorf("the card records %s of %+v after %d commits, want %s of %+v", filedHead(t, b, card.ID), filedMove(t, b, card.ID), commits, head, move)
+			}
+		})
 	}
 }
 

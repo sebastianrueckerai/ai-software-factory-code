@@ -17,6 +17,7 @@ import (
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/follow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
@@ -301,13 +302,21 @@ func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine
 		if err != nil {
 			return false, err
 		}
-		if own, err := factoryd.OwnMove(ctx, r.Forgejo, r.Store, t, p.Repo(), at); err != nil || !own {
+		own, err := factoryd.OwnMove(ctx, r.Forgejo, r.Store, t, p.Repo(), at)
+		if err != nil {
 			return false, err
 		}
 		report = l.text()
-		commit, err := r.commitMove(ctx, fork, branch, o.ID, moveTitle(f.Move), l)
-		if err != nil {
-			return false, err
+		commit := at // of an earlier try that recorded nothing, unless own
+		if own {
+			if commit, err = r.commitMove(ctx, fork, branch, o.ID, moveTitle(f.Move), l); err != nil {
+				return false, err
+			}
+		}
+		if commit != "" {
+			if alone, err := r.movesAlone(ctx, t, p.Repo(), commit, l); err != nil || !alone {
+				return false, err
+			}
 		}
 		f.Head = cmp.Or(commit, o.filed.Head)
 	default:
@@ -325,6 +334,48 @@ func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine
 		}
 	}
 	return true, r.writeBump(ctx, o.Task, f, b)
+}
+
+// movesAlone reports whether commit of update card t's branch holds move l and
+// nothing else, on top of a head that holds the factory's own move alone: a push
+// between the read of that head and the commit lies below it.
+func (r *Jobs) movesAlone(ctx context.Context, t kernel.Task, repo kernel.Repo, commit string, l lookup) (bool, error) {
+	fork := r.Forgejo.Fork(repo)
+	parents, err := r.Forgejo.CommitParents(ctx, fork.Owner, fork.Name, commit)
+	if err != nil || len(parents) != 1 {
+		return false, err
+	}
+	if own, err := factoryd.OwnMove(ctx, r.Forgejo, r.Store, t, repo, parents[0]); err != nil || !own {
+		return false, err
+	}
+	if left, err := r.Forgejo.FileChanges(ctx, fork, commit, l.want, l.gone); err != nil || len(left) > 0 {
+		return false, err
+	}
+	trees := make([]map[string]forge.TreeEntry, 2)
+	for i, at := range []string{parents[0], commit} {
+		entries, err := r.Forgejo.TreeEntries(ctx, fork.Owner, fork.Name, at)
+		if err != nil {
+			return false, err
+		}
+		trees[i] = map[string]forge.TreeEntry{}
+		for _, e := range entries {
+			if e.Type != "tree" {
+				trees[i][e.Path] = e
+			}
+		}
+	}
+	was, is := trees[0], trees[1]
+	for path, e := range is {
+		if _, moved := l.want[path]; e != was[path] && (!moved || e.Mode != cmp.Or(was[path].Mode, "100644")) {
+			return false, nil
+		}
+	}
+	for path := range was {
+		if _, stays := is[path]; !stays && !slices.Contains(l.gone, path) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // note is the run's note: what it filed, moved and closed, and the units

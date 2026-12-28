@@ -427,7 +427,8 @@ red:
   the list names with `failed`, so a failed lookup too, keeps its card. The new version of a card in
   review is one more commit on its pull request, and its run takes the new
   head through every gate. A card whose branch holds more than the factory's
-  own move (`OwnMove`) keeps its version. A second run over the same list changes nothing,
+  own move (`OwnMove`) keeps its version. A commit that an earlier try made
+  and did not record is recorded and not made again. A second run over the same list changes nothing,
   and the run ends itself. The routine's history names in a note what the
   run filed, moved and closed, and which units stay, with why.
 - **The turn.** Update cards of one project run one at a time (`UpdateTurn`,
