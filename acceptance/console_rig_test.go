@@ -176,6 +176,9 @@ func newAcceptanceRig(t *testing.T, store *factoryd.PGStore, db *sql.DB, steer b
 		t.Errorf("an unexpected Act")
 		return factoryd.ActResult{}, nil
 	}
+	cfg.RungTwoChoices = func(context.Context, int64) (takes, humans []cases.QuestionChoice, err error) {
+		return nil, nil, nil
+	}
 	if ports != nil {
 		ports(&cfg)
 	}
