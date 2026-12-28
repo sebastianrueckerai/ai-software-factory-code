@@ -172,6 +172,7 @@ func TestPinsParseTheLists(t *testing.T) {
 		"later v1 later.yaml https://example.org/later.yaml " + sum + " later\n" +
 		"bare v1 bare.yaml https://example.org/bare.yaml " + sum + " group\n" +
 		"old v1 old.yaml https://example.org/old.yaml " + sum + " with example.org/m\n" +
+		"named v1 named.yaml https://example.org/named.yaml " + sum + " named-by example.org/m\n" +
 		"other v1 other.tar.gz https://example.org/tool.tar.gz " + sum + "\n" +
 		"a/b v1 tool.tar.gz https://example.org/tool.tar.gz " + sum)
 	want := []pins.File{
@@ -192,6 +193,7 @@ func TestPinsParseTheLists(t *testing.T) {
 		`"later v1 later.yaml https://example.org/later.yaml `+sum+` later": `+shape+"\n"+
 		`"bare v1 bare.yaml https://example.org/bare.yaml `+sum+` group": `+shape+"\n"+
 		`"old v1 old.yaml https://example.org/old.yaml `+sum+` with example.org/m": `+shape+"\n"+
+		`"named v1 named.yaml https://example.org/named.yaml `+sum+` named-by example.org/m": `+shape+"\n"+
 		`"other v1 other.tar.gz https://example.org/tool.tar.gz `+sum+`": `+store+"\n"+
 		`"a/b v1 tool.tar.gz https://example.org/tool.tar.gz `+sum+`": `+store; got != wantErr {
 		t.Errorf("files error\n%s\nwant\n%s", got, wantErr)
@@ -231,7 +233,15 @@ func TestPinsParseTheLists(t *testing.T) {
 		"example.org/m:9" + digest + " hold group\n" +
 		"example.org/o:11" + digest + " group g patch\n" +
 		"example.org/k:7" + digest + " bootstrap with example.org/g\n" +
-		"example.org/t:16" + digest + " round group g\n")
+		"example.org/t:16" + digest + " round group g\n" +
+		"example.org/u:17" + digest + " bootstrap hold named-by example.org/a\n" +
+		"example.org/v:18" + digest + " named-by example.org/a group g\n" +
+		"example.org/w:19" + digest + " step named-by example.org/a\n" +
+		"example.org/x:20" + digest + " patch named-by example.org/a\n" +
+		"example.org/y:21" + digest + " major named-by example.org/a\n" +
+		"example.org/z:22" + digest + " named-by\n" +
+		"example.org/aa:23" + digest + " named-by example.org/nobody\n" +
+		"example.org/bb:24" + digest + " named-by example.org/u\n")
 	wantImages := []pins.Image{
 		{Ref: "example.org/a:1" + digest},
 		{Ref: "example.org/b:2" + digest, Kind: "bootstrap"},
@@ -244,11 +254,12 @@ func TestPinsParseTheLists(t *testing.T) {
 		{Ref: "example.org/n:10" + digest, Rule: "patch", Group: "g"},
 		{Ref: "example.org/p:12" + digest, Kind: "bootstrap", Rule: "hold", Reach: "step", Group: "g"},
 		{Ref: "example.org/q:13" + digest, Reach: "minor-of example.org/a"},
+		{Ref: "example.org/u:17" + digest, Kind: "bootstrap", Rule: "hold", Reach: "named-by example.org/a"},
 	}
 	if !slices.Equal(images, wantImages) {
 		t.Errorf("images %+v, want %+v", images, wantImages)
 	}
-	kinds := "want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>"
+	kinds := "want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>, or after nothing or hold named-by <image> alone"
 	if got, wantErr := fmt.Sprint(err), `"example.org/e:3`+digest+` later": `+kinds+"\n"+
 		`"https://example.org/f.bin`+digest+` onto": `+kinds+"\n"+
 		`"example.org/j:6`+digest+` hold patch": `+kinds+"\n"+
@@ -257,7 +268,14 @@ func TestPinsParseTheLists(t *testing.T) {
 		`"example.org/m:9`+digest+` hold group": `+kinds+"\n"+
 		`"example.org/o:11`+digest+` group g patch": `+kinds+"\n"+
 		`"example.org/k:7`+digest+` bootstrap with example.org/g": `+kinds+"\n"+
-		`"example.org/t:16`+digest+` round group g": `+kinds; got != wantErr {
+		`"example.org/t:16`+digest+` round group g": `+kinds+"\n"+
+		`"example.org/v:18`+digest+` named-by example.org/a group g": `+kinds+"\n"+
+		`"example.org/w:19`+digest+` step named-by example.org/a": `+kinds+"\n"+
+		`"example.org/x:20`+digest+` patch named-by example.org/a": `+kinds+"\n"+
+		`"example.org/y:21`+digest+` major named-by example.org/a": `+kinds+"\n"+
+		`"example.org/z:22`+digest+` named-by": `+kinds+"\n"+
+		`"example.org/aa:23`+digest+`": named-by names example.org/nobody, and no line with a version of its own is that image`+"\n"+
+		`"example.org/bb:24`+digest+`": named-by names example.org/u, and no line with a version of its own is that image`; got != wantErr {
 		t.Errorf("images error\n%s\nwant\n%s", got, wantErr)
 	}
 }

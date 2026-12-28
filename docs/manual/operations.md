@@ -287,22 +287,36 @@ red:
   takes its digest now, and a word after a line of `upstream-images.txt`
   refines it: `patch` keeps the minor, `major` lets the line move to a
   newer major, and `hold` never moves the line. A part that holds state
-  never names `major`: a rollback of its image does not roll back its
-  data, so its major is a human's decision. Forgejo, Temporal and LiteLLM
+  names `major` only once the infra project's file says `restore: proven` for
+  it, since a rollback of its image does not roll back its data: the move then
+  makes a backup first and restores it after a failure. Forgejo is the one
+  part with state that names it today: it numbers each release line as a major. Forgejo, Temporal and LiteLLM
   store data that a newer minor may change. The card of the part in the
   infra project moves the cluster to the line under a pause of the factory,
   with a backup first and a restore after a failed move. So their lines
-  need no word for this: they move within their major, and a new major is
-  a human's decision.
+  need no word for this: Temporal and LiteLLM move within their major, and
+  their new major is a human's decision.
   Two words bound how far one move goes, on a line without a rule or with
   `hold`. `step` goes at most to the next minor, at its newest patch:
-  Talos, Kubernetes and Cilium carry it, since their makers test an upgrade
+  Talos and Cilium carry it, since their makers test an upgrade
   between neighbouring minors alone. Temporal and its chart carry it for
   the same reason. `minor-of <image>` goes at
   most to the minor of that image's line: the k8s tools image and kubectl
   follow
   `registry.k8s.io/kube-apiserver`, or stand at the newest minor below it
   until their makers have that one.
+  `named-by <image>`, alone or after `hold`, gives a line of
+  `upstream-images.txt` no version of its own to look for: it takes exactly the
+  version that the release of `<image>` names for it, and moves with that image's
+  line alone, on one card. Kubernetes's components, the kubelet, etcd, coredns and pause
+  carry `named-by ghcr.io/siderolabs/talosctl`, since a Talos release is tested with
+  one set of them and the nodes pull the tags it names. The lookup reads that set from the
+  source of Talos at the release's tag (`pkg/machinery/constants/constants.go` and
+  `pkg/images/list.go`) and runs nothing of the release: the page of a release on GitHub does not
+  name the set each time. A newer patch of Kubernetes alone moves nothing.
+  When the lookup fails, or the release names no version for one of these lines or an older
+  one than the list holds, Talos and all of them stay, and the text says why. A `hold` on Talos or on any of
+  them holds them all.
   Then `group <name>` puts the line in a group. A line of
   `upstream-files.txt` takes the same words after its sha256. The lines of
   both lists that name one group move together: the lookup looks up each
@@ -358,7 +372,7 @@ red:
   Hetzner provider, the flux and helm CLIs (`upstream-files.txt`) and the
   Debian image of the local base's images (`upstream-images.txt`); the
   runbook machine's talosctl and the local base's Talos disk image take the
-  version of group talos, its kubectl group kubernetes'. The comment above each of these lines
+  version of group talos, its kubectl that of the kube-apiserver line. The comment above each of these lines
   names the infra file that holds its pin, or says that the line is the
   pin. The held lines of the nodes (kind `bootstrap`) and of the runbook's
   machine that are behind also go to `list` with `"held": true`, and the
@@ -370,9 +384,9 @@ red:
   prints it, moves its line to the newest version of its major, with `step`
   of the next minor, and `name:tag` to that tag, of its major, no older and
   not past that minor, which a derived line
-  takes: the coredns, etcd and pause a Talos release names, Kubernetes at
-  a version that release supports, cilium-envoy at the tag Cilium's chart
-  pins. The line's group moves with it, as `apply` moves a unit, and the
+  takes: cilium-envoy at the tag Cilium's chart
+  pins. The name of Talos brings the Kubernetes, etcd, coredns and pause that its
+  release names, and the name of one of those is refused. The line's group moves with it, as `apply` moves a unit, and the
   command prints each moved line, then the round's arguments (`round
   TALOS K8S`); a name of no held line writes nothing. The update pod names
   its units after `apply`, where the program refuses a flag, so an

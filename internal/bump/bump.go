@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -188,7 +189,8 @@ func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []
 // moves it to tag, a version of its major no older than its own, such as
 // the etcd a Talos release names. The line moves its group as Bump moves
 // a group, and nothing else moves. A name of no such line fails the move
-// before any lookup.
+// before any lookup, and so does the name of a line that follows another: its
+// version comes with that one's.
 func MoveHeld(ctx context.Context, w *Web, files, refused map[string]string, names []string) (map[string]string, Report) {
 	p := &pass{ctx: ctx, w: w, files: maps.Clone(files), refused: refused, targets: map[string]string{}}
 	groups := p.groups()
@@ -199,6 +201,11 @@ func MoveHeld(ctx context.Context, w *Web, files, refused map[string]string, nam
 			for _, m := range g.members {
 				tag, ok := strings.CutPrefix(n, m.label()+":")
 				if !m.holds() || n != m.label() && !ok {
+					continue
+				}
+				if of := m.follows(); of != "" {
+					p.failed("%s: this line takes the version that the release of %s names: name that line, and this one moves with it", n, of)
+					found = true
 					continue
 				}
 				if !ok {
@@ -238,10 +245,19 @@ func (p *pass) failed(format string, a ...any) {
 }
 
 // group is the lines of both lists that move together: the lines that
-// name one group, or one line that names none (name "").
+// name one group, or one line that names none (name ""), and after them the lines
+// that follow one of them (member.follows).
 type group struct {
 	name    string
 	members []member
+}
+
+// leads are g's members that have a version of their own.
+func (g *group) leads() []member {
+	if i := slices.IndexFunc(g.members, func(m member) bool { return m.follows() != "" }); i >= 0 {
+		return g.members[:i]
+	}
+	return g.members
 }
 
 // key names g in a bump: its name, or for a line of no group its pin
@@ -281,6 +297,16 @@ func (m member) reach() string {
 		return m.file.Reach
 	}
 	return m.img.Reach
+}
+
+// follows is the image whose release names m's version, "" for a line that has a
+// version of its own.
+func (m member) follows() string {
+	of, ok := strings.CutPrefix(m.reach(), pins.ReachNamedBy)
+	if !ok {
+		return ""
+	}
+	return of
 }
 
 // holds reports whether m's line carries hold.
@@ -356,11 +382,17 @@ func (m member) keyOf(tag string) string {
 // uniform is an error when g's members stand at different versions or bound
 // a move differently, or when its members without hold carry different
 // rules: a group moves whole from one version, by one rule, and a held
-// member holds it.
+// member holds it. A member that follows has none of these, and only a Talos
+// release is read for what it names.
 func (g *group) uniform() error {
+	for _, m := range g.members[len(g.leads()):] {
+		if of := m.follows(); of != talosImage {
+			return fmt.Errorf("%s carries named-by %s, and only a release of %s is read for the versions it names", m.label(), of, talosImage)
+		}
+	}
 	first := g.members[0]
 	var ruled *member
-	for i, m := range g.members {
+	for i, m := range g.leads() {
 		if m.key() != first.key() {
 			return fmt.Errorf("%s stands at %s and %s at %s: the lines of a group stand at one version", first.label(), first.key(), m.label(), m.key())
 		}
@@ -410,10 +442,21 @@ func (p *pass) groups() []*group {
 		out = append(out, g)
 	}
 	for i := range images {
-		add(images[i].Group, member{img: &images[i]})
+		if m := (member{img: &images[i]}); m.follows() == "" {
+			add(images[i].Group, m)
+		}
 	}
 	for i := range files {
 		add(files[i].Group, member{file: &files[i]})
+	}
+	for i := range images {
+		m := member{img: &images[i]}
+		if of := m.follows(); of != "" { // ParseImages holds that one line is of
+			g := out[slices.IndexFunc(out, func(g *group) bool {
+				return slices.ContainsFunc(g.members, func(o member) bool { return o.img != nil && o.label() == of })
+			})]
+			g.members = append(g.members, m)
+		}
 	}
 	return out
 }
@@ -429,7 +472,8 @@ func (p *pass) listFailed(list string, err error) {
 
 // group moves g whole: every member to the newest version that the line
 // of each member has, or to the one its pins name (Known), or no member when
-// one cannot move. A group with a
+// one cannot move. The members that follow go to the versions that the release of
+// that version names, and stay while the group stands at its version. A group with a
 // held member holds whole: each member is looked up only, and the text
 // names once the members that hold a group of more lines.
 func (p *pass) group(g *group) {
@@ -446,13 +490,15 @@ func (p *pass) group(g *group) {
 		if len(held) < len(g.members) {
 			p.report.Held = append(p.report.Held, fmt.Sprintf("group %s holds every line, since hold is on %s", g.name, strings.Join(held, ", ")))
 		}
-		for _, m := range g.members {
-			p.held(m)
+		lines := make([]line, len(g.members))
+		for i, m := range g.leads() {
+			lines[i] = p.held(m)
 		}
+		p.heldFollowers(g, lines)
 		return
 	}
 	lines := make([]line, len(g.members))
-	for i, m := range g.members {
+	for i, m := range g.leads() {
 		var err error
 		if lines[i], err = p.look(m); err != nil {
 			stays("%s%s: %v", g.prefix(), m.pin(), err)
@@ -462,7 +508,9 @@ func (p *pass) group(g *group) {
 	key := ""
 	want, err := p.pinned(g.key(), len(g.members))
 	if err == nil && want == nil {
-		key, err = p.target(g, lines)
+		if key, err = p.target(g, lines); err == nil {
+			err = p.follow(g, lines, key)
+		}
 	} else if err == nil {
 		key, err = p.keyAt(g, lines, want)
 	}
@@ -478,7 +526,10 @@ func (p *pass) group(g *group) {
 		if want != nil {
 			pin = want[i]
 		}
-		now, err := p.move(c, m, lines[i], key, pin)
+		now := m
+		if m.follows() == "" || key != g.members[0].key() {
+			now, err = p.move(c, m, lines[i], key, pin)
+		}
 		if err == nil && pin != "" && now.exact() != pin {
 			err = fmt.Errorf("its maker replaced the files of this version since the finder saw it: %s. Nothing moved. The new files wait 3 days, like a new version", now.exact())
 		}
@@ -571,13 +622,92 @@ func (p *pass) look(m member) (line, error) {
 	return l, nil
 }
 
+// follow gives each member of g that follows its line at key: the version that the
+// release of the followed image at key names, never an older one than its own. At
+// the version g stands at each keeps its own.
+func (p *pass) follow(g *group, lines []line, key string) error {
+	leads := g.leads()
+	if len(leads) == len(g.members) {
+		return nil
+	}
+	var names map[string]string
+	tag := ""
+	if key != g.members[0].key() {
+		tag = lines[slices.IndexFunc(leads, func(m member) bool { return m.label() == talosImage })].at[key]
+		var err error
+		if names, err = talosNames(p.ctx, p.w, tag); err != nil {
+			err = fmt.Errorf("the versions that Talos %s names: %w", tag, err)
+			if s := new(statusError); errors.As(err, &s) && s.code == http.StatusNotFound {
+				return err
+			}
+			return unread{err}
+		}
+	}
+	for i, m := range g.members[len(leads):] {
+		to := m.version()
+		if names != nil {
+			var ok bool
+			if to, ok = names[m.label()]; !ok {
+				return fmt.Errorf("Talos %s names no version of %s", tag, m.label())
+			}
+			if compareKeys(m.keyOf(to), m.key()) < 0 {
+				return fmt.Errorf("Talos %s names %s of %s, which is older than %s on the list", tag, to, m.label(), m.version())
+			}
+		}
+		lines[len(leads)+i] = line{at: map[string]string{key: to}}
+	}
+	return nil
+}
+
+// heldFollowers names each member of held group g that follows with the version it
+// takes at g's next move, or with why nobody knows it. lines are those of g's other
+// members.
+func (p *pass) heldFollowers(g *group, lines []line) {
+	leads := g.leads()
+	followers := g.members[len(leads):]
+	if len(followers) == 0 {
+		return
+	}
+	if slices.ContainsFunc(lines[:len(leads)], func(l line) bool { return l.at == nil }) {
+		p.report.Held = append(p.report.Held, fmt.Sprintf("the %d lines that follow %s: not looked up, since the lookup of its group failed", len(followers), talosImage))
+		return
+	}
+	key, _ := commonKey(lines)
+	if err := p.follow(g, lines, key); err != nil {
+		p.report.Held = append(p.report.Held, fmt.Sprintf("the %d lines that follow %s: not looked up: %v", len(followers), talosImage, err))
+		return
+	}
+	for i, m := range followers {
+		if to := lines[len(leads)+i].at[key]; to != m.version() {
+			p.behind(m, m.label(), m.version(), to)
+			continue
+		}
+		p.report.HeldKept++
+	}
+}
+
 // common is the newest key that the line of every member has, "" when no
 // member lists its versions. A newer key of one member that another
 // lacks is named. The members stand at one key (uniform), which each line
 // holds, so a common key exists.
 func (p *pass) common(g *group, lines []line) string {
+	key, newest := commonKey(lines)
+	if key != newest {
+		var lack []string
+		for i, l := range lines {
+			if _, in := l.at[newest]; l.at != nil && !in {
+				lack = append(lack, g.members[i].label())
+			}
+		}
+		p.report.Waiting = append(p.report.Waiting, fmt.Sprintf("group %s: %s is missing from %s", g.name, newest, strings.Join(lack, ", ")))
+	}
+	return key
+}
+
+// commonKey is common's key, and the newest that any member has.
+func commonKey(lines []line) (key, newest string) {
 	var keys []string
-	listed, newest := false, ""
+	listed := false
 	for _, l := range lines {
 		if l.at == nil {
 			continue
@@ -592,19 +722,9 @@ func (p *pass) common(g *group, lines []line) string {
 		keys = slices.DeleteFunc(keys, func(k string) bool { _, in := l.at[k]; return !in })
 	}
 	if !listed {
-		return ""
+		return "", ""
 	}
-	key := slices.MaxFunc(keys, compareKeys)
-	if key != newest {
-		var lack []string
-		for i, l := range lines {
-			if _, in := l.at[newest]; l.at != nil && !in {
-				lack = append(lack, g.members[i].label())
-			}
-		}
-		p.report.Waiting = append(p.report.Waiting, fmt.Sprintf("group %s: %s is missing from %s", g.name, newest, strings.Join(lack, ", ")))
-	}
-	return key
+	return slices.MaxFunc(keys, compareKeys), newest
 }
 
 // target is the key g moves to: common's, or in a held move the key of
@@ -784,8 +904,9 @@ func (p *pass) download(u, sum, own string, l line, key string) (download, error
 // held looks held member m up, as the bump looks up any line, and leaves
 // it as it is. The text names it when its maker has a newer version, or
 // for an image whose tag is no version (trixie-slim) a newer digest, or
-// when the lookup fails, and only counts it otherwise.
-func (p *pass) held(m member) {
+// when the lookup fails, and only counts it otherwise. It answers m's line, the
+// zero line for a lookup that failed.
+func (p *pass) held(m member) (l line) {
 	var (
 		src               source
 		name, tag, digest string
@@ -808,46 +929,48 @@ func (p *pass) held(m member) {
 			src, name, tag, digest, release, find = imageSource(n), n, t, d, false, true
 		}
 	}
-	line := strings.TrimSpace(name + " " + tag)
+	said := strings.TrimSpace(name + " " + tag)
 	if find {
 		tags, err := src.tags(p.ctx, p.w)
 		var top []int
 		if err == nil {
 			top, err = p.top(m, tag, release)
 		}
-		l, newest := lineOf(tag, tags, release, "", top)
+		var newest string
+		l, newest = lineOf(tag, tags, release, "", top)
 		if pick := l.at[l.newest()]; newest == "" || top != nil && pick != tag {
 			newest = pick // the version the next move goes to
 		}
 		switch {
 		case err != nil:
-			p.report.Held = append(p.report.Held, line+": not looked up: "+err.Error())
-			return
+			p.report.Held = append(p.report.Held, said+": not looked up: "+err.Error())
+			return line{}
 		case newest != tag:
 			p.behind(m, name, tag, newest)
-			return
+			return l
 		}
 		if _, ok := parseVersion(tag, release); !ok && digest != "" {
 			now, err := amd64Digest(p.ctx, p.w, name, tag)
 			switch {
 			case err != nil:
-				p.report.Held = append(p.report.Held, line+": not looked up: "+err.Error())
-				return
+				p.report.Held = append(p.report.Held, said+": not looked up: "+err.Error())
+				return line{}
 			case now != digest:
 				p.behind(m, name+":"+tag, digest, now)
-				return
+				return l
 			}
 		}
 	}
 	p.report.HeldKept++
+	return l
 }
 
 // behind names held member m, name in the text, as held at from while
-// newest is its maker's newest, and adds it to Behind when the update
-// round moves it.
+// newest is its maker's newest, or the version named for a member that follows,
+// and adds it to Behind when the update round moves it.
 func (p *pass) behind(m member, name, from, newest string) {
 	p.report.Held = append(p.report.Held, fmt.Sprintf("%s held at %s, newest %s", name, from, newest))
-	if m.holds() && (m.file != nil || m.img.Kind == "bootstrap") {
+	if (m.holds() || m.follows() != "") && (m.file != nil || m.img.Kind == "bootstrap") {
 		p.report.Behind = append(p.report.Behind, Move{Group: name, From: from, To: newest})
 	}
 }
