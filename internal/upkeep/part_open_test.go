@@ -8,6 +8,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -194,6 +195,31 @@ func TestSessionsPutADataMoveOff(t *testing.T) {
 	r.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, c.ID)
 	if n, err := r.pg.PutOffs(context.Background(), followRepo, "litellm"); err != nil || n != 0 {
 		t.Fatalf("%d nights after a move that passed, %v; want 0", n, err)
+	}
+}
+
+// The job node-update moves Kubernetes only once every node runs the Talos that
+// main names, so a move before that would hold the pause for hours.
+func TestKubernetesMovesOnlyOnceEveryNodeRunsMainsTalos(t *testing.T) {
+	const pins = "k8s/platform/node-update/versions-talos.env"
+	files := followBehind()
+	files["upstream-images.txt"] += "factory.talos.dev/installer/d9ff:v1.15.0@sha256:" + followZeros("e") + "\n"
+	files[pins] = "# pin factory.talos.dev/installer/d9ff\nTALOS=factory.talos.dev/installer/d9ff:v1.15.0@sha256:" + followZeros("e") + "\n"
+	r := newFollowRig(t, files, func(parts []policy.Part) {
+		parts[0].Name, parts[0].NodeJob = "kubernetes", true
+		parts[2] = policy.Part{Name: "talos", Paths: []string{pins}, NodeJob: true}
+	})
+	r.mustRun("cron")
+	c := r.card("kubernetes")
+	r.exec(`UPDATE tasks SET status = 'running', admitted_at = now() WHERE id = $1`, c.ID)
+	r.maps.nodes = []kube.NodeState{{Name: "sf-1", OS: "Talos (v1.15.0)"}, {Name: "sf-2", OS: "Talos (v1.14.2)"}}
+	const why = "the node sf-2 runs Talos (v1.14.2), and main names Talos v1.15.0. Kubernetes moves only once every node runs that Talos, so the next run tries this move again. The log of the job node-update says what keeps the node back"
+	if _, err := step[taskflow.PartOpened](t, r, taskflow.ActivityPartOpen, c.ID); err == nil || !strings.Contains(err.Error(), why) || !strings.Contains(err.Error(), "retryable: false") {
+		t.Fatalf("the open = %v, want %q", err, why)
+	}
+	r.maps.nodes[1].OS = "Talos (v1.15.0)"
+	if opened := must[taskflow.PartOpened](t)(step[taskflow.PartOpened](t, r, taskflow.ActivityPartOpen, c.ID)); opened.PR.Number == 0 || !opened.Nodes {
+		t.Fatalf("opened = %+v once every node runs main's Talos", opened)
 	}
 }
 

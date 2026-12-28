@@ -1367,7 +1367,9 @@ and the configuration is refused without the project `canary`.
 The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does this:
 
 1. It opens the pull request on the main of that moment. The card fails when the store
-   lacks a reference, or when the project `canary` is not ready.
+   lacks a reference, or when the project `canary` is not ready. A move of the part
+   `kubernetes` also fails while a node runs another Talos than the one that main names, since
+   `node-update` would wait for that node. The next run tries it again.
 2. It waits for the checks of the pull request. Red ones run once more. When they are red
    again, the version is dropped, unless they are red on main too.
 3. For a move that can change stored data, and for a part with `node_job`, whose nodes

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -177,6 +178,11 @@ func (r *Jobs) PartOpen(ctx context.Context, taskID string) (taskflow.PartOpened
 	if i < 0 {
 		return taskflow.PartOpened{Current: fmt.Sprintf("main %s has nothing left to move for the part %s", textutil.ShortSHA(tree.head), m.part.Name)}, nil
 	}
+	if m.part.NodeJob && m.part.Name == "kubernetes" {
+		if why, err := r.talosBehind(ctx, tree, r.Policy().Projects[m.p.Name].Parts); err != nil || why != "" {
+			return taskflow.PartOpened{}, cmp.Or(err, activityio.TerminalError("%s", why))
+		}
+	}
 	res := tree.results[slices.IndexFunc(tree.results, func(t follow.Result) bool { return t.Part.Name == m.part.Name })]
 	if line, err := r.storeLacks(ctx, tree, res); err != nil || line != "" {
 		return taskflow.PartOpened{}, cmp.Or(err, activityio.TerminalError("%s", line))
@@ -198,6 +204,38 @@ func (r *Jobs) PartOpen(ctx context.Context, taskID string) (taskflow.PartOpened
 	}
 	// last: a card with its pull request on its row does none of this again
 	return m.opened(pr), r.Store.SetTaskPR(ctx, taskID, pr.Number)
+}
+
+var talosPin = regexp.MustCompile(`factory\.talos\.dev/installer/[0-9a-f]+:(v[^@\s]+)`)
+
+// talosBehind names a node whose Talos is not the one that the part talos of parts
+// pins on main, "" for none: the job node-update moves Kubernetes only once every
+// node runs it, so the move would hold the pause for its whole bound.
+func (r *Jobs) talosBehind(ctx context.Context, tree mainTree, parts []policy.Part) (string, error) {
+	i := slices.IndexFunc(parts, func(p policy.Part) bool { return p.Name == "talos" && p.NodeJob })
+	if i < 0 {
+		return "", nil
+	}
+	var pin string
+	for file, text := range tree.files {
+		of := slices.ContainsFunc(parts[i].Paths, func(p string) bool { return file == p || strings.HasPrefix(file, p+"/") })
+		if m := talosPin.FindSubmatch(text); of && m != nil {
+			pin = string(m[1])
+		}
+	}
+	if pin == "" {
+		return "", nil
+	}
+	nodes, err := r.Parts.Kube.Nodes(ctx)
+	if err != nil {
+		return "", fmt.Errorf("the nodes' versions: %w", err)
+	}
+	for _, n := range nodes {
+		if n.OS != "Talos ("+pin+")" {
+			return fmt.Sprintf("the node %s runs %s, and main names Talos %s. Kubernetes moves only once every node runs that Talos, so the next run tries this move again. The log of the job node-update says what keeps the node back", n.Name, n.OS, pin), nil
+		}
+	}
+	return "", nil
 }
 
 // opened is m's open pull request pr as the card's run reads it.
