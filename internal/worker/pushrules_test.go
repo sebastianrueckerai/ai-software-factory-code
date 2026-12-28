@@ -27,6 +27,7 @@ func (g gitRules) RunGit(_ string, env []string, args ...string) (string, error)
 func (g gitRules) run(env []string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...) // #nosec G204 G702 -- the test's own repository and refs
 	cmd.Dir = g.dir
+	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }

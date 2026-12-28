@@ -1643,6 +1643,10 @@ func TestAModelCallWaitsOutARestartOfLiteLLM(t *testing.T) {
 				}
 			})
 			up := &http.Server{Handler: handler}
+			// a kept connection that the stop closes can be taken by the next call
+			// before the client sees the close: that call is sent, and no wait
+			// covers it
+			up.SetKeepAlivesEnabled(false)
 			go up.Serve(ln)
 			store := newMemStore(gateway.Task{Classes: coder, ModelAlias: "small", ID: "42", BudgetEUR: 10, SpentEUR: 2, Status: "running"})
 			lite := &gateway.LiteLLM{BaseURL: "http://" + addr, MasterKey: "mk"}
