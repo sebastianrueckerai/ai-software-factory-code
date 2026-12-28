@@ -17,6 +17,9 @@ type QueuePause struct {
 	Reverts             []string
 }
 
+// Holds reports whether the pause holds card id: every card but its own.
+func (p QueuePause) Holds(id string) bool { return id != p.FixTask && id != p.RevertTask }
+
 // RollWatched is what a roll's watch time found. Why is empty when the
 // roll held.
 type RollWatched struct{ Why string }

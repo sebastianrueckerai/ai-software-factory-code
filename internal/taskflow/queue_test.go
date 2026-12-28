@@ -263,3 +263,46 @@ func TestAMergeHeldByThePauseIsAskedForAgain(t *testing.T) {
 		})
 	}
 }
+
+// Main turns red under the turn of a card, and the fix moves main. The held
+// merge takes its turn again: the turn merges main in, and the card merges the
+// head that holds the fix, never the one from before it. A fix that touches a
+// file of the pull request sends that head through its own checks first.
+func TestAMergeHeldByARedMainMergesOnTheMainThatFixedIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		overlap []string
+		want    []string
+		checks  []string
+	}{
+		"the fix touches no file of the card": {want: []string{"c1 on the checks of ", "synced on the checks of c1"}, checks: []string{"c1"}},
+		"the fix touches a file of the card":  {overlap: []string{"a.go"}, want: []string{"c1 on the checks of ", "synced on the checks of "}, checks: []string{"c1", "synced"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newRig(t, func(h *rig) { h.taskCfg = queueConfig() })
+			h.env.OnActivity(stepnames.ActivityChangeSet, mock.Anything, "t1", mock.Anything).Return("the card's change", nil)
+			var merged []string
+			h.env.OnActivity(stepnames.ActivitySyncWithMain, mock.Anything, "t1", mock.Anything, mock.Anything).Return(func(_ context.Context, _ string, _ int64, from string) (activityio.SyncResult, error) {
+				if from == "c1" && len(merged) > 0 {
+					return activityio.SyncResult{To: "synced", Overlap: tc.overlap}, nil
+				}
+				return activityio.SyncResult{To: from}, nil
+			})
+			h.env.OnActivity(stepnames.ActivityMerge, mock.Anything, "t1", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(
+				func(_ context.Context, _ string, _ int64, commit, _, checked string, _ []string) (gateresults.MergeResult, error) {
+					merged = append(merged, commit+" on the checks of "+checked)
+					if len(merged) == 1 {
+						return gateresults.MergeResult{Paused: "waits on main, which is red: card #7 is on it"}, nil
+					}
+					return gateresults.MergeResult{Merged: true}, nil
+				})
+			h.signalAfter(2*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+			h.signalAfter(4*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+			if final := h.run(); final != "done" || !slices.Equal(merged, tc.want) {
+				t.Fatalf("final %q, merges %q; want done and %q", final, merged, tc.want)
+			}
+			if !slices.Equal(h.checksRead, tc.checks) {
+				t.Errorf("checks read on %q, want %q", h.checksRead, tc.checks)
+			}
+		})
+	}
+}

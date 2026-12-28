@@ -366,6 +366,11 @@ const (
 	// its gates judged. Read in mergeAtTurn. A run from before merges that
 	// head and leaves the fold to the next roll.
 	versionFoldBeforeMerge workflow.Version = 1
+	// versionPausedTurn (change id "paused-turn"): a merge that a pause held
+	// takes its turn again, which merges main in, since main may have moved
+	// under the pause. Read in mergeAtTurn. A run from before merges its old
+	// head.
+	versionPausedTurn workflow.Version = 1
 	// versionCheapTurnGreen (change id "cheap-turn-green"): the merge
 	// queue's cheap turn reuses the old head's checks only when they passed;
 	// red checks that went to the card run again on the synced head. Read in

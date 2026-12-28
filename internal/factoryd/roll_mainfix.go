@@ -1,12 +1,61 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"log"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
+
+// pauseStore reads the pause of a merge queue and the card that ends it.
+type pauseStore interface {
+	QueuePause(ctx context.Context, project string) (cases.QueuePause, bool, error)
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+}
+
+// mainWait is why card t waits for the pause of its repository's merge queue,
+// "" while no pause holds it.
+func mainWait(ctx context.Context, store pauseStore, t kernel.Task) (string, error) {
+	p, paused, err := store.QueuePause(ctx, t.Repository)
+	if err != nil || !paused || !p.Holds(t.ID) {
+		return "", err
+	}
+	on, ok, err := store.Task(ctx, cmp.Or(p.FixTask, p.Plan))
+	switch {
+	case err != nil:
+		return "", err
+	case !ok:
+		return QueueWaitsMain + ", which is red: its failed jobs run again", nil
+	case p.Plan != "":
+		return fmt.Sprintf("%s: the work of plan #%d comes off it", QueueWaitsMain, on.IssueNumber), nil
+	}
+	return fmt.Sprintf("%s, which is red: card #%d is on it", QueueWaitsMain, on.IssueNumber), nil
+}
+
+// SkippedTests reports whether push run run of main tested nothing: it ended
+// green on a commit that is not newest, the one of main's newest push run, and
+// testContext, the status that says a run tested its commit, is skipped or
+// missing there. The workflow left the tests to the newer run.
+func SkippedTests(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, testContext string, run forge.ActionRun, newest string) (bool, error) {
+	if testContext == "" || run.Status != "success" || run.CommitSHA == newest {
+		return false, nil
+	}
+	cs, err := f.CombinedStatus(ctx, repo.Owner, repo.Name, run.CommitSHA)
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
+		return false, err
+	}
+	for _, s := range cs.Statuses {
+		if s.Context == testContext {
+			return s.State == "skipped", nil
+		}
+	}
+	return true, nil
+}
 
 // RemedyMerge tells whether remedy card t's pull request merged, and its
 // merge commit where known: the recorded one, else the forge's, where a

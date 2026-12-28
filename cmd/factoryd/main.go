@@ -598,6 +598,10 @@ func main() {
 	// commit, read with a read:package token, open the roll's pull request
 	log.Printf("roller: reads main CI's images as %s (read:package)", imageRegistry.User)
 	roller := &roll.Roller{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Repo: own.Repo(), Token: forgejo.Access(own).Actions, Budget: policyLoader.Budget, Poll: 15 * time.Second,
+		TestContext: func() string {
+			_, p, _ := policyLoader.Current().ProjectOf(own.Repository)
+			return p.Chain.Resolved().TestContext
+		},
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
 		Registry:  imageRegistry, SigningKey: factoryKey, Scrub: scrub, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	runner.RepairMain = roller.RepairMain

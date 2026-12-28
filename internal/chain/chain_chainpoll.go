@@ -956,7 +956,7 @@ func (p *ChainPoller) supersededOf(ctx context.Context, repo kernel.Repo, cfg po
 		if v, ok := p.superseded[key]; ok {
 			return v, nil
 		}
-		reported, err := p.reportedContexts(ctx, repo, run.CommitSHA)
+		v, err := factoryd.SkippedTests(ctx, p.Forgejo, repo, cfg.TestContext, run, seen[len(seen)-1].CommitSHA)
 		if err != nil {
 			if !p.noted[key] {
 				p.noted[key] = true
@@ -964,8 +964,6 @@ func (p *ChainPoller) supersededOf(ctx context.Context, repo kernel.Repo, cfg po
 			}
 			return false, nil
 		}
-		state := reported[cfg.TestContext]
-		v := state == "" || state == "skipped"
 		if len(p.superseded) >= chainRangesKept {
 			clear(p.superseded)
 		}

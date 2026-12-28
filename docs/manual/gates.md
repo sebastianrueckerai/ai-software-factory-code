@@ -713,7 +713,14 @@ steps share 60 lines and 4 KiB a job evenly, the jobs share 8 KiB, and
 the text is scrubbed of secrets. A log factoryd cannot read leaves a line
 that says so. The checks gate gives a red check's finding the same
 excerpt, at most 40 lines and 4 KiB. No time bound ends the pause and
-nothing reverts by itself: only a green push run of main ends it. The
+nothing reverts by itself: only a green push run of main ends it, one that
+tested its commit. A run whose workflow skipped its tests for main's newer
+head (the project's `test_context` is skipped or missing there) ends no
+pause. `Merge` reads the pause too, since main can turn red under a card's
+turn: it merges the pause's own cards alone and holds every other one, a
+roll and a card of a process with no queue among them (`queue_paused` with
+`why`). A held card takes its turn again after the pause, which merges the
+repaired main in. The
 repair card's own stops climb the ladder as any card's do. When it ends
 without a merge (failed, closed, out of sessions and closed at its
 case), or merges while main stays red at its merge, the roller files the

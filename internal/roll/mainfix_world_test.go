@@ -139,7 +139,8 @@ func mfNewWorld(t *testing.T) *mfWorld {
 		Token: "actions-token", Budget: func() policy.Budget {
 			return policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
 		},
-		Scrub: redact.New(), Flux: w.Flux, Poll: time.Hour}
+		TestContext: func() string { return "" },
+		Scrub:       redact.New(), Flux: w.Flux, Poll: time.Hour}
 	return w
 }
 

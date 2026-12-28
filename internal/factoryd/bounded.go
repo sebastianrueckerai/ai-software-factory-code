@@ -100,6 +100,7 @@ type timelineReader interface {
 // QueueWaitsOn too.
 const (
 	QueueWaitsOn    = "waits on #"
+	QueueWaitsMain  = "waits on main"
 	QueuePlanFailed = ", the plan, which failed: the plan's card asks"
 	QueuePlanReplan = ", the plan: its new revision is not filed yet"
 	QueuePlanUnread = ", the plan: the factory could not read its record and tries again each minute"

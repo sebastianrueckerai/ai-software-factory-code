@@ -49,7 +49,11 @@ const stallGrace = 5 * time.Minute
 // failed jobs re-run once, unless a card of the pause stands.
 // runs are the poll's, newest first by id.
 func (r *Roller) mainState(ctx context.Context, runs []forge.ActionRun) error {
-	newest, green := newestMain(runs), greenMain(runs)
+	newest := newestMain(runs)
+	green, err := r.greenMain(ctx, runs)
+	if err != nil {
+		return err
+	}
 	stalled := r.stalledMain(ctx, runs)
 	if stalled == nil && green == nil && (newest == nil || (newest.Status != "failure" && newest.Status != "cancelled")) {
 		return nil
@@ -83,7 +87,7 @@ func (r *Roller) mainState(ctx context.Context, runs []forge.ActionRun) error {
 		if paused {
 			since = pause.Since
 		}
-		return r.pause(ctx, *stalled, since, greenMain(runs))
+		return r.pause(ctx, *stalled, since, green)
 	}
 	if newest == nil || newest.Status != "failure" && newest.Status != "cancelled" {
 		return nil
@@ -95,7 +99,7 @@ func (r *Roller) mainState(ctx context.Context, runs []forge.ActionRun) error {
 		if paused {
 			since = pause.Since
 		}
-		return r.pause(ctx, *newest, since, greenMain(runs))
+		return r.pause(ctx, *newest, since, green)
 	case newest.Status == "cancelled" || !paused:
 		return nil
 	}
@@ -174,16 +178,19 @@ func newestMain(runs []forge.ActionRun) *forge.ActionRun {
 	return newest
 }
 
-// greenMain is main's newest push run among runs that ended green, nil
-// without one.
-func greenMain(runs []forge.ActionRun) *forge.ActionRun {
-	var green *forge.ActionRun
-	for i := range runs {
-		if x := &runs[i]; x.PrettyRef == kernel.MainBranch && x.Status == "success" && (green == nil || x.ID > green.ID) {
-			green = x
+// greenMain is main's newest push run among runs that tested its commit
+// (factoryd.SkippedTests) and ended green, nil without one.
+func (r *Roller) greenMain(ctx context.Context, runs []forge.ActionRun) (*forge.ActionRun, error) {
+	greens := slices.DeleteFunc(slices.Clone(runs), func(x forge.ActionRun) bool { return x.PrettyRef != kernel.MainBranch || x.Status != "success" })
+	slices.SortFunc(greens, func(a, b forge.ActionRun) int { return cmp.Compare(b.ID, a.ID) })
+	for i, x := range greens {
+		if skipped, err := factoryd.SkippedTests(ctx, r.Forgejo, r.Repo, r.TestContext(), x, newestMain(runs).CommitSHA); err != nil {
+			return nil, fmt.Errorf("the test status of main's run %d: %w", x.ID, err)
+		} else if !skipped {
+			return &greens[i], nil
 		}
 	}
-	return green
+	return nil, nil
 }
 
 // stalledMain answers main's oldest push run blocked with a failed or
@@ -791,7 +798,11 @@ func (r *Roller) refileRepair(ctx context.Context, pause cases.QueuePause, id, n
 		return kernel.Task{}, factoryd.ErrActRefused(fmt.Sprintf("main's red run, id %d, is not among its %d newest push runs, so the factory cannot brief a repair card on it: fix main by hand or revert", pause.RunID, forge.RunsPage))
 	}
 	run := runs[i]
+	green, err := r.greenMain(ctx, runs)
+	if err != nil {
+		return kernel.Task{}, err
+	}
 	failed, _ := r.redStatuses(ctx, run)
 	jobs, unlisted := r.Forgejo.ActionRunJobs(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID)
-	return r.fileRepair(ctx, p, id, run, failed, greenMain(runs), forge.RedJobs(jobs), unlisted, note)
+	return r.fileRepair(ctx, p, id, run, failed, green, forge.RedJobs(jobs), unlisted, note)
 }

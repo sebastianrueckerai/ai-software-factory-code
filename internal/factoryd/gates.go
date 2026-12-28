@@ -2509,7 +2509,11 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	}
 	// a part's move that can change stored data holds every merge, a roll's
 	// too: a deploy would change the cluster while it runs
-	if why, err := r.Placer.paused(ctx, t.ID); err != nil {
+	why, err := r.Placer.paused(ctx, t.ID)
+	if err == nil && why == "" { // main may have turned red under the card's turn
+		why, err = mainWait(ctx, r.store, t)
+	}
+	if err != nil {
 		return gateresults.MergeResult{}, err
 	} else if why != "" {
 		if t.Gate == gateresults.GateMergeQueue {

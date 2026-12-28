@@ -130,6 +130,9 @@ type Roller struct {
 	Repo     kernel.Repo
 	Token    string // reads the repository's Actions
 	Budget   func() policy.Budget
+	// TestContext is the status that says a main run tested its commit, "" for
+	// none.
+	TestContext func() string
 	// LinkHosts are policy.yaml's link_hosts: links in the carried
 	// subjects and titles may point there or at the Forgejo host
 	LinkHosts func() []string
