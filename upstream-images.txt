@@ -22,13 +22,20 @@
 # (bookworm-slim, 22-bookworm-slim) to its digest now. A word after the
 # reference and its kind refines the line: patch keeps it in its minor, major
 # lets it move to a newer major, and hold never moves it. A part that
-# holds state never names major: a rollback of its image does not roll back
-# its data, so its major is a human's decision. A newer major of a part that
+# holds state names major only once the infra project's file says
+# restore: proven for it: a rollback of its image does not roll back its
+# data, so its move then makes a backup first and restores it after a
+# failure. Forgejo is the one part with state that names it today. The major of
+# any other such part is a human's decision. A newer major of a part that
 # is stateless is a move like any other: when its checks fail, a session on
 # its card changes the code. After no word or hold, step lets one move
 # reach at most the next minor, for a part whose makers support no longer
 # jump, and minor-of <image> at most the minor of that image's line here, for
-# a tool of that part. Then
+# a tool of that part. named-by <image>, alone or after hold, says that the
+# release of that image's line here names this line's version: the line
+# takes exactly that version, and moves with that image's line alone, in one
+# move. A release that names no version for one such line does not move, and the
+# text says for which. Then
 # group <name> puts the line in a group: the lines of this list and of
 # upstream-files.txt that name one group move together, to the newest
 # version that every member has, or not at all. A held line holds its
@@ -92,7 +99,7 @@ docker.io/otel/opentelemetry-collector-contrib:0.139.0@sha256:87b591b18a0a330b62
 quay.io/jetstack/charts/cert-manager:v1.21.3@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240 group cert-manager
 ghcr.io/openbao/charts/openbao:0.30.9@sha256:f8a78f055decfc97b53b7a1fa791ba7126b32024bc6b6ad252f5cb0ac72ba63e
 ghcr.io/berriai/litellm-helm:1.108.35@sha256:8ae84a8fafb77c738e0a09f55e7f98e1c303e094084f1b514b69455742927de3 group litellm
-code.forgejo.org/forgejo-helm/forgejo:17.3.5@sha256:14f3dbbda6c1a810a0f6245d75f16f8339dbc689e6988f904ec0868842bd133b
+code.forgejo.org/forgejo-helm/forgejo:17.3.5@sha256:14f3dbbda6c1a810a0f6245d75f16f8339dbc689e6988f904ec0868842bd133b major
 https://github.com/temporalio/helm-charts/releases/download/temporal-1.9.0/temporal-1.9.0.tgz@sha256:040c3128f023ec1c9c81aa18cceed00a6ca039a74c0b7112a451b041905d0f0d helm step
 https://github.com/SigNoz/charts/releases/download/signoz-0.151.0/signoz-0.151.0.tgz@sha256:c09021f5c095eba3d273b3484a154ebc8ddf668f07a775ba4f357ba93ea87004 helm
 https://github.com/SigNoz/charts/releases/download/k8s-infra-0.18.0/k8s-infra-0.18.0.tgz@sha256:41beb5c191636c6de06514c7019436a31398b932bf28f5dd9457ff8872249b23 helm
@@ -106,20 +113,20 @@ docker.io/curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77
 # mirror (infra talos/patches.yaml), mostly by tag
 # The update round upgrades them, and upstream-bump -held apply moves their
 # lines, so every line holds at the version the cluster runs and the bump's
-# text names a newer one. A Talos release
-# names its own coredns, etcd and pause, and Kubernetes's components and
-# kubelet form group kubernetes. The installer and the talosctl that runs the
-# upgrade (infra k8s/platform/node-update) form group talos. cilium-envoy's
+# text names a newer one. The installer and the talosctl that runs the
+# upgrade (infra k8s/platform/node-update) form group talos. A Talos release
+# is tested with one Kubernetes, kubelet, coredns, etcd and pause, and the nodes
+# pull the tags it names, so these lines are named-by talosctl. cilium-envoy's
 # tag is the one Cilium's chart pins, and cilium, operator-generic and the
-# chart form group cilium. The makers of all three test an upgrade between
+# chart form group cilium. The makers of Talos and Cilium test an upgrade between
 # neighbouring minors alone, so these groups carry step.
-registry.k8s.io/kube-apiserver:v1.38.0@sha256:7dd4229c6c460dda6997e9922e20f66f965903bd1a61a0ae07edb37c9376f48d bootstrap hold step group kubernetes
-registry.k8s.io/kube-controller-manager:v1.38.0@sha256:8798e54ddffd7df73a91eac2daf5abae6612da3deb60b12191966e1ceee9837a bootstrap hold step group kubernetes
-registry.k8s.io/kube-scheduler:v1.38.0@sha256:78bbaba1015fed8078dc9014e01b048f70c839aecfda7cab4fde1cab05700036 bootstrap hold step group kubernetes
-registry.k8s.io/coredns/coredns:v1.15.0@sha256:3429e3bbffb1e839470c4a3541d4d78aca84a1394c75a539d0200c58c63196ac bootstrap hold
-registry.k8s.io/etcd:v3.7.5@sha256:b854c6de2e99a4c6997816f1a0dedb11fce7627fa6ca91734d1defe262e90f08 bootstrap hold
-registry.k8s.io/pause:3.10.2@sha256:412c4a7219cb8a299a37337f3d87810c5340095322e15594a1637785adad0f17 bootstrap hold
-ghcr.io/siderolabs/kubelet:v1.38.0@sha256:daf02d24b3bd0d6041b75a7c733aae5cac6e05fa358f0c72cd7919c532336836 bootstrap hold step group kubernetes
+registry.k8s.io/kube-apiserver:v1.38.0@sha256:7dd4229c6c460dda6997e9922e20f66f965903bd1a61a0ae07edb37c9376f48d bootstrap hold named-by ghcr.io/siderolabs/talosctl
+registry.k8s.io/kube-controller-manager:v1.38.0@sha256:8798e54ddffd7df73a91eac2daf5abae6612da3deb60b12191966e1ceee9837a bootstrap hold named-by ghcr.io/siderolabs/talosctl
+registry.k8s.io/kube-scheduler:v1.38.0@sha256:78bbaba1015fed8078dc9014e01b048f70c839aecfda7cab4fde1cab05700036 bootstrap hold named-by ghcr.io/siderolabs/talosctl
+registry.k8s.io/coredns/coredns:v1.15.0@sha256:3429e3bbffb1e839470c4a3541d4d78aca84a1394c75a539d0200c58c63196ac bootstrap hold named-by ghcr.io/siderolabs/talosctl
+registry.k8s.io/etcd:v3.7.5@sha256:b854c6de2e99a4c6997816f1a0dedb11fce7627fa6ca91734d1defe262e90f08 bootstrap hold named-by ghcr.io/siderolabs/talosctl
+registry.k8s.io/pause:3.10.2@sha256:412c4a7219cb8a299a37337f3d87810c5340095322e15594a1637785adad0f17 bootstrap hold named-by ghcr.io/siderolabs/talosctl
+ghcr.io/siderolabs/kubelet:v1.38.0@sha256:daf02d24b3bd0d6041b75a7c733aae5cac6e05fa358f0c72cd7919c532336836 bootstrap hold named-by ghcr.io/siderolabs/talosctl
 factory.talos.dev/installer/d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5:v1.15.0@sha256:dac5d4b7e363cd0a38174ddc43909fcc270b3593f8452a022e668dcccaa24100 bootstrap hold step group talos
 ghcr.io/siderolabs/talosctl:v1.15.0@sha256:e169f7e9e375d677977d44ff26d0bfa8d3659e835b3212e67d6dcfeb7a2beb93 bootstrap hold step group talos
 quay.io/cilium/cilium:v1.20.6@sha256:516fe85eea284bf84b52e164afe37dc867276c96153d9b532c6989ecf5cd8e37 bootstrap hold step group cilium
@@ -132,9 +139,9 @@ quay.io/cilium/charts/cilium:1.20.6@sha256:f80f4a768cbf51123d989f9efcb3185143b8e
 # update never moves it, and its text names a newer digest
 docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d bootstrap hold
 
-# Forgejo's path, referenced at the upstream; Forgejo keeps its minor as
-# LiteLLM does
-code.forgejo.org/forgejo/forgejo:17.0.5-rootless@sha256:b2e1270ddaccc8626becab4fd01e3e24bf187c4467f0f966e8e104908f693421 bootstrap
+# Forgejo's path, referenced at the upstream. Forgejo numbers each release line
+# as a major, so its two lines name major: the restore of its part is proven
+code.forgejo.org/forgejo/forgejo:17.0.5-rootless@sha256:b2e1270ddaccc8626becab4fd01e3e24bf187c4467f0f966e8e104908f693421 bootstrap major
 ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:4bdeaa816d16a2f762505ed08420ce4d91c63cf1f8713c487661d7be58c757b6 bootstrap group cnpg
 ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:d304998f2f9e58608f5060a376ccee5b9fecbad948ee9cf2ad522c55f660eb4e bootstrap
 ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0@sha256:44860fd00b3d294bf501c059dc2832822485aa26c2d5a29c31572ff765869000 bootstrap group barman-cloud

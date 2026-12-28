@@ -147,8 +147,13 @@ func (p *pass) keyAt(g *group, lines []line, want []string) (string, error) {
 		if i == 0 {
 			key = to.key()
 		}
+		if i == len(g.leads()) {
+			if err := p.follow(g, lines, key); err != nil {
+				return "", err
+			}
+		}
 		tag, listed := lines[i].at[key]
-		if to.key() != key || lines[i].at != nil && !listed {
+		if m.follows() == "" && to.key() != key || lines[i].at != nil && !listed {
 			return "", fmt.Errorf("its maker no longer offers %s", to.pin())
 		}
 		name, own, digest, ok := splitImage(want[i])

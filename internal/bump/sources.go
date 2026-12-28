@@ -154,6 +154,48 @@ func imageSource(name string) source {
 	return registryTags{name}
 }
 
+// talosImage is the one image whose releases name the versions of other images: a
+// Talos release is tested with one set of Kubernetes, etcd, coredns and pause.
+const talosImage = "ghcr.io/siderolabs/talosctl"
+
+// The program's source at the tag holds the set as text, which talosctl images
+// default prints. The release's own page names it too, but not on each release:
+// v1.15.0's does not.
+var (
+	talosFiles = []string{"pkg/machinery/constants/constants.go", "pkg/images/list.go"}
+	goString   = regexp.MustCompile(`(?m)^\s*(?:const\s+)?(\w+)\s*=\s*"([^"\s]+)"\s*$`)
+)
+
+// talosNames are the tags that Talos release tag names, by image. An image whose
+// name or version the source no longer holds is missing.
+func talosNames(ctx context.Context, w *Web, tag string) (map[string]string, error) {
+	held := map[string]string{}
+	for _, f := range talosFiles {
+		b, _, err := w.get(ctx, "https://raw.githubusercontent.com/siderolabs/talos/"+tag+"/"+f)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range goString.FindAllStringSubmatch(string(b), -1) {
+			held[m[1]] = m[2]
+		}
+	}
+	names := map[string]string{}
+	add := func(image, prefix, version string) {
+		if held[image] != "" && held[version] != "" {
+			names[held[image]] = prefix + held[version]
+		}
+	}
+	for _, image := range []string{"KubernetesAPIServerImage", "KubernetesControllerManagerImage", "KubernetesSchedulerImage", "KubeProxyImage", "KubeletImage"} {
+		add(image, "v", "DefaultKubernetesVersion")
+	}
+	add("EtcdImage", "", "DefaultEtcdVersion")
+	add("CoreDNSImage", "", "DefaultCoreDNSVersion")
+	if name, version, ok := strings.Cut(held["DefaultSandboxImage"], ":"); ok {
+		names[name] = version
+	}
+	return names, nil
+}
+
 // fileSource is where the versions of a file's URL are listed, and the tag
 // the URL holds: a GitHub or Forgejo release download, nodejs.org's dist,
 // or a Go tarball of go.dev. A URL of none has no versions: its line keeps its URL.

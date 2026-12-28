@@ -48,8 +48,8 @@ func (f File) String() string {
 // "", "bootstrap", "helm" or "onto"; Onto is an onto line's base image,
 // name:tag. Rule is the update's word for the line (cmd/upstream-bump):
 // "", RulePatch, RuleMajor or RuleHold. Reach is how far one move
-// goes, "", ReachStep or ReachMinorOf and an image's name. Group is the name
-// of the line's group, "" for a line of its own.
+// goes, "", ReachStep, or ReachMinorOf or ReachNamedBy and an image's name.
+// Group is the name of the line's group, "" for a line of its own.
 type Image struct {
 	Ref, Kind, Onto, Rule, Reach, Group string
 }
@@ -57,12 +57,18 @@ type Image struct {
 // The words after a line's reference and its kind that refine how the
 // update moves it: patch keeps it in its minor, major lets it move to a
 // newer major, and hold never moves it. A line moves inside its major unless
-// it names major: a part that holds state never does, because a rollback of
-// its image does not roll back its data, so its major is a human's decision.
+// it names major. A part that holds state names major only once the infra
+// project's file says restore: proven for it, since the rollback of an image does
+// not roll back its data: its move then makes a backup first and restores it after
+// a failure. The major of any other such part is a human's decision.
 // Then step or minor-of <image> bounds one move inside the major: step goes
 // at most to the next minor, for a part whose makers support no longer jump,
 // and minor-of at most to the minor of that image's line in the images'
 // list, for a tool of that part.
+// named-by <image> has no version of its own to look for: the line takes the
+// version that the release of that image names for it, and moves with that image's
+// line alone, as a line of its group. So only hold stands before it, and no group
+// after it.
 // Then group <name> puts the line in a group: the lines of both lists that
 // name one group move together, to one version, and a held line holds its
 // whole group.
@@ -73,11 +79,12 @@ const (
 
 	ReachStep    = "step"
 	ReachMinorOf = "minor-of "
+	ReachNamedBy = "named-by "
 )
 
 // parseRule reads the words after a line's reference and its kind: nothing,
 // patch, major or hold, then nothing, or with no rule or hold step or
-// minor-of <image>, then nothing or group <name>.
+// minor-of <image>, then nothing or group <name>, or named-by <image> alone.
 func parseRule(rest []string) (rule, reach, group string, ok bool) {
 	if len(rest) > 0 && slices.Contains([]string{RulePatch, RuleMajor, RuleHold}, rest[0]) {
 		rule, rest = rest[0], rest[1:]
@@ -88,6 +95,8 @@ func parseRule(rest []string) (rule, reach, group string, ok bool) {
 			reach, rest = ReachStep, rest[1:]
 		case len(rest) > 1 && rest[0]+" " == ReachMinorOf:
 			reach, rest = ReachMinorOf+rest[1], rest[2:]
+		case len(rest) == 2 && rest[0]+" " == ReachNamedBy:
+			return rule, ReachNamedBy + rest[1], "", true
 		}
 	}
 	switch {
@@ -117,7 +126,7 @@ func ParseFiles(list string) ([]File, error) {
 	var errs []error
 	for line, f := range listLines(list) {
 		rule, reach, group, ok := parseRule(f[min(5, len(f)):])
-		if len(f) < 5 || !ok || !strings.HasPrefix(f[3], "https://") || !hex64.MatchString(f[4]) {
+		if len(f) < 5 || !ok || strings.HasPrefix(reach, ReachNamedBy) || !strings.HasPrefix(f[3], "https://") || !hex64.MatchString(f[4]) {
 			errs = append(errs, fmt.Errorf("%q: want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>", line))
 			continue
 		}
@@ -132,7 +141,8 @@ func ParseFiles(list string) ([]File, error) {
 }
 
 // ParseImages returns the well-formed lines of an upstream-images.txt and an
-// error naming each other line with the shape it wants.
+// error naming each other line with the shape it wants. A line named-by an image
+// that no line with a version of its own holds is none.
 func ParseImages(list string) ([]Image, error) {
 	var out []Image
 	var errs []error
@@ -146,12 +156,31 @@ func ParseImages(list string) ([]Image, error) {
 		}
 		var ok bool
 		if l.Rule, l.Reach, l.Group, ok = parseRule(rest); !ok {
-			errs = append(errs, fmt.Errorf("%q: want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>", line))
+			errs = append(errs, fmt.Errorf("%q: want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>, or after nothing or hold named-by <image> alone", line))
 			continue
 		}
 		out = append(out, l)
 	}
-	return out, errors.Join(errs...)
+	leads := map[string]bool{}
+	for _, l := range out {
+		if !strings.HasPrefix(l.Reach, ReachNamedBy) {
+			leads[l.name()] = true
+		}
+	}
+	return slices.DeleteFunc(out, func(l Image) bool {
+		of, follows := strings.CutPrefix(l.Reach, ReachNamedBy)
+		if !follows || leads[of] {
+			return false
+		}
+		errs = append(errs, fmt.Errorf("%q: named-by names %s, and no line with a version of its own is that image", l.Ref, of))
+		return true
+	}), errors.Join(errs...)
+}
+
+// name is the image of l without its tag and digest.
+func (l Image) name() string {
+	ref, _, _ := strings.Cut(l.Ref, "@")
+	return ref[:max(strings.LastIndex(ref, ":"), 0)]
 }
 
 // listLines yields each line of a list that is neither blank nor a comment,

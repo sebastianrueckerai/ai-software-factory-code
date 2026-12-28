@@ -73,7 +73,7 @@ local-path-provisioner v0.0.39 local-path-storage.yaml https://raw.githubusercon
 # -held apply) and the pin together.
 # The comment above a line names where its pin stands. talosctl and the
 # local base's Talos disk image take the version of the Talos installer
-# line of upstream-images.txt, and kubectl that of group kubernetes there.
+# line of upstream-images.txt, and kubectl that of the kube-apiserver line there.
 # infra versions.tf (required_providers) and .terraform.lock.hcl, whose zh:
 # hashes hold this sha256
 terraform-provider-hcloud v1.69.0 terraform-provider-hcloud_1.69.0_linux_amd64.zip https://github.com/hetznercloud/terraform-provider-hcloud/releases/download/v1.69.0/terraform-provider-hcloud_1.69.0_linux_amd64.zip cbd1c2040111b595cfa5daa201166560b4988eb0227dd6be17e8ae72a5ff1df0 hold
