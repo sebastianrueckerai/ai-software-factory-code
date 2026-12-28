@@ -138,6 +138,12 @@ var GroupRevertBranch = func(ctx context.Context, f *forge.Forgejo, repo kernel.
 // The answer is the note for the person. Calls for one project run one at
 // a time: a replan's filing and the minute pass's heal may meet.
 func (r *roll) RevertGroup(ctx context.Context, p kernel.Task, cards []kernel.Task, why string) (string, error) {
+	return r.revertGroup(ctx, p, cards, why, func() error { return nil })
+}
+
+// revertGroup is RevertGroup where may, asked once the project's other
+// reverts are through, lets it begin.
+func (r *roll) revertGroup(ctx context.Context, p kernel.Task, cards []kernel.Task, why string, may func() error) (string, error) {
 	repo, err := kernel.SplitRepo(p.Repository)
 	if err != nil {
 		return "", err
@@ -145,11 +151,16 @@ func (r *roll) RevertGroup(ctx context.Context, p kernel.Task, cards []kernel.Ta
 	lock, _ := r.revertLocks.LoadOrStore(p.Repository, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
+	if err := may(); err != nil {
+		return "", err
+	}
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
+		r.revertUnpaused(ctx, p, err)
 		return "", err
 	}
 	id, err := r.revertPause(ctx, p, cards)
 	if err != nil {
+		r.revertUnpaused(ctx, p, err)
 		return "", err
 	}
 	card, filed, err := r.store.Task(ctx, id)
@@ -160,10 +171,11 @@ func (r *roll) RevertGroup(ctx context.Context, p kernel.Task, cards []kernel.Ta
 	if err != nil {
 		if Unfiled(ctx, r.store, id) {
 			CloseOpened(ctx, r.forgejo, repo, opened)
+			// the replan ends before its pause lifts: a pass that finds no
+			// pause finds no replan that waits either
+			r.revertUnstarted(ctx, p, err)
 			if cerr := r.store.ClearRevertPause(metrics.Detached(ctx), p.Repository, id); cerr != nil {
 				log.Printf("plan %s: lift the merge queue's pause of %s: %v", p.ID, p.Repository, cerr)
-			} else {
-				r.revertUnstarted(ctx, p, err)
 			}
 		}
 		return "", err
@@ -175,11 +187,30 @@ func (r *roll) RevertGroup(ctx context.Context, p kernel.Task, cards []kernel.Ta
 	return fmt.Sprintf("Plan #%d's %s %s off main: the merge queue waits for the revert, card %s.", p.IssueNumber, textutil.Plural(len(cards), "merged card", "merged cards"), verb, cases.ShownName(kernel.Task{ID: id, IssueNumber: issue})), nil
 }
 
+// revertUnpaused is revertUnstarted for a revert that failed (cause) before
+// it held a pause. A pause of p's own stands from an earlier call, whose
+// card RevertPausePass files, so the replan goes on waiting; a pause that
+// cannot be read leaves the replan to ReplanPass. A refusal is the
+// caller's to record (takeOffMain).
+func (r *roll) revertUnpaused(ctx context.Context, p kernel.Task, cause error) {
+	if errors.As(cause, new(plans.ErrNoReplan)) {
+		return
+	}
+	pause, paused, err := r.store.QueuePause(metrics.Detached(ctx), p.Repository)
+	if err != nil {
+		log.Printf("plan %s: the merge queue's pause of %s: %v", p.ID, p.Repository, err)
+		return
+	}
+	if !paused || pause.Plan != p.ID {
+		r.revertUnstarted(ctx, p, cause)
+	}
+}
+
 // revertUnstarted ends plan p's pending replan that waits with off_main
 // for a revert that could not start (cause), past ctx's end: a closer
 // step names the error and the plan is told once; it stays done, so a
-// person can replan again. A failure is logged: the next press starts the
-// revert again (awaitOffMain).
+// person can replan again. A failure is logged: the next press or
+// ReplanPass starts the revert again (awaitOffMain).
 func (r *roll) revertUnstarted(ctx context.Context, p kernel.Task, cause error) {
 	ctx = metrics.Detached(ctx)
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
@@ -509,7 +540,8 @@ func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause cases.Qu
 // minutes, and the hook runs alone in the minute it owns. One whose card
 // has no row revertRefileAfter after the pause began lost its filing:
 // RevertGroup, called again with the pause's plan and cards, resumes the
-// pause and files the card. It runs in the Runner, not in the Roller's
+// pause and files the card, unless the replan ended (revertGivenUp): then
+// the pause lifts. It runs in the Runner, not in the Roller's
 // mainState: the Roller polls only the factory's own repository, and a
 // plan's pause can stand in any project.
 func (r *roll) RevertPausePass(ctx context.Context) {
@@ -528,13 +560,31 @@ func (r *roll) RevertPausePass(ctx context.Context) {
 				r.revertEnded(ctx, card, card.Status, card.Status == "merged")
 			}
 		case !filed && time.Since(pause.Since) >= revertRefileAfter:
-			if note, err := r.refileRevert(ctx, pause); err != nil {
+			if ended, err := r.revertGivenUp(ctx, pause); err != nil {
+				log.Printf("revert pause pass: plan %s: %v", pause.Plan, err)
+			} else if ended {
+				if err := r.store.ClearRevertPause(ctx, pause.Project, pause.RevertTask); err != nil {
+					log.Printf("revert pause pass: lift the pause of %s: %v", pause.Project, err)
+				}
+			} else if note, err := r.refileRevert(ctx, pause); err != nil {
 				log.Printf("revert pause pass: file plan %s's revert card %s again: %v", pause.Plan, pause.RevertTask, err)
 			} else {
 				log.Printf("revert pause pass: %s", note)
 			}
 		}
 	}
+}
+
+// revertGivenUp tells whether the replan that waited for pause's revert
+// ended since the pause began, so only the pause is left to lift.
+func (r *roll) revertGivenUp(ctx context.Context, pause cases.QueuePause) (bool, error) {
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+pause.Plan+"/timeline.jsonl")
+	if err != nil {
+		return false, fmt.Errorf("the timeline: %w", err)
+	}
+	at, _ := alerts.LastStep(tl, stepOffMainFailed)["time"].(string)
+	ended, err := time.Parse(time.RFC3339, at)
+	return err == nil && ended.After(pause.Since), nil
 }
 
 // refileRevert calls RevertGroup again for pause, whose card never filed.

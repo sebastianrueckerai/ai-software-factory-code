@@ -173,7 +173,7 @@ func (f *Forgejo) TreeFiles(ctx context.Context, repo kernel.Repo, ref string) (
 			continue
 		}
 		_, name, _ := strings.Cut(h.Name, "/")
-		if files[name], err = io.ReadAll(tr); err != nil {
+		if files[name], err = io.ReadAll(tr); err != nil { // #nosec G110 -- the archive is the forge's own, its body capped at 256 MiB by doLimit
 			return nil, fmt.Errorf("the archive of %s at %s: %w", repo, ref, err)
 		}
 	}

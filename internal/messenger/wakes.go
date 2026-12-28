@@ -96,6 +96,10 @@ type Waker struct {
 	// the wake names the ask alone.
 	Statement func(ctx context.Context, caseID int64) (string, error)
 	Board     func(ctx context.Context, repository string) (string, error)
+	// Choices are the choices of case id's human card that rung 2 may take
+	// and those a human alone takes (factoryd's RungTwoChoices): how the
+	// wake says its case ends. Nil: every case ends by an action.
+	Choices func(ctx context.Context, caseID int64) (takes, humans []cases.QuestionChoice, err error)
 
 	// flights are the repositories whose wake turn runs; a pass leaves
 	// such a project to its turn instead of waiting on it
@@ -649,8 +653,12 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 			end = fmt.Sprintf("End case %d with give_room for more room, with answer and its case_id for its other actions, or with hand_up, its case_id and the recommended action.", id)
 		case kind == string(casekinds.CasePlanQuestion) || kind == string(casekinds.CasePlanConfirmation):
 			end = fmt.Sprintf("End case %d with one answer call on the plan's revision, every question of it you decide in answers, with no case_id, or with hand_up, case_id %d and the recommended answer.", id, id)
-		case cases.ChoiceKind(casekinds.CaseKind(kind)):
-			end = fmt.Sprintf("End case %d with answer, its case_id and one of the card's choices as text, or with hand_up, case_id %d and a choice's value as the recommended answer.", id, id)
+		case cases.ChoiceKind(casekinds.CaseKind(kind)) && w.Choices != nil:
+			if takes, humans, err := w.Choices(ctx, int64(id)); err != nil {
+				log.Printf("wake %s: the choices of case %d: %v", repository, id, err)
+			} else {
+				end = cmp.Or(choiceEnd(int64(id), takes, humans), end)
+			}
 		}
 		fmt.Fprintf(&b, "\n%s\n%s", statement, end)
 	}
@@ -663,6 +671,22 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 		}
 	}
 	return b.String()
+}
+
+// choiceEnd is how the wake on case id ends, a human card's question whose
+// choices rung 2 takes or leaves to a human; "" for a question with none.
+func choiceEnd(id int64, takes, humans []cases.QuestionChoice) string {
+	only := ""
+	if len(humans) > 0 {
+		only = fmt.Sprintf(" Only a human takes these choices: %s.", factoryd.ChoiceValues(humans))
+	}
+	switch {
+	case len(takes) > 0:
+		return fmt.Sprintf("End case %d in one of two ways. Call `answer` with `case_id` %d, a choice's value as `choice` and your note as `text`. Or call `hand_up` with `case_id` %d and a choice's value as the recommended answer.", id, id, id) + only
+	case len(humans) > 0:
+		return fmt.Sprintf("End case %d with one call: `hand_up` with `case_id` %d and a choice's value as the recommended answer.", id, id) + only
+	}
+	return ""
 }
 
 // staleCaseEvent says case_climbed e no longer asks rung 2: its step ended

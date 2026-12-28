@@ -33,6 +33,7 @@ type world struct {
 	v        policy.Version
 	r        *factoryd.Runner
 	recorded int
+	starts   healWorkflows // the runs the world starts
 }
 
 // newWorld builds the world on the testdata tree with project app on sf/app;
@@ -70,7 +71,9 @@ func newWorld(t *testing.T, change func(*policy.Tree)) *world {
 
 // config is the world's runner config on its policy.
 func (w *world) config() factoryd.RunnerConfig {
-	return factorydtest.Config(func() policy.Version { return w.v })
+	cfg := factorydtest.Config(func() policy.Version { return w.v })
+	cfg.Workflows = &w.starts
+	return cfg
 }
 
 // record puts the world's tree in force.

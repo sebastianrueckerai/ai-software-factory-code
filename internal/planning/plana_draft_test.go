@@ -204,7 +204,7 @@ func TestADraftToolRefusesWhatItCannotStore(t *testing.T) {
 	w.draft(policy.ToolPutCard, stagesFoundation())
 	w.draft(policy.ToolPutCard, stagesCard("links-api", "feature", "links_crud"))
 	wantRefused(t, "a third card", w.draft(policy.ToolPutCard, stagesCard("redirects", "feature", "redirect_302")),
-		"put_card: the plan holds 2 cards, its bound. Fold work into a card it holds")
+		"put_card: the plan holds 2 cards, its bound. Drop a card that has not started with plan_drop, or put the work into a card that the draft holds.")
 	if got := w.draft(policy.ToolPutCard, map[string]any{"key": "links-api", "title": "Links of the shortener"}); !strings.HasPrefix(got.Text, "stored card links-api (changed: title). ") {
 		t.Fatalf("a change at the bound: %+v", got)
 	}

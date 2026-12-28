@@ -464,6 +464,9 @@ func (r *flow) Successor(ctx context.Context, in activityio.SuccessorInput) (str
 		if head != "" {
 			t.SHA = old.SHA
 		}
+		if err := r.timeline.carryLateFindings(ctx, old.ID, t.ID); err != nil {
+			return "", err
+		}
 		if err := r.store.CreateSuccessor(ctx, old.ID, t); err != nil {
 			return "", err
 		}
@@ -3554,6 +3557,11 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	}
 	if _, err := r.leaveQueue(ctx, taskID, "the task ended "+state); err != nil {
 		return err
+	}
+	if merged && !afterMerge {
+		if err := cleanup(taskID, "file its late findings", r.fileLateFindings(ctx, t)); err != nil {
+			return err
+		}
 	}
 	v := alertVerdict(final, reason)
 	if v == alerts.VerdictNoise && t.Source == kernel.SourceAlert && repoErr == nil {

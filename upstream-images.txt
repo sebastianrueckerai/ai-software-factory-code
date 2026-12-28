@@ -90,16 +90,16 @@ docker.io/otel/opentelemetry-collector-contrib:0.139.0@sha256:87b591b18a0a330b62
 # the platform's charts: an OCI chart is copied as the images are, an HTTP
 # chart repository's archive uploaded to the store's Helm repository
 quay.io/jetstack/charts/cert-manager:v1.21.3@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240 group cert-manager
-ghcr.io/openbao/charts/openbao:0.30.8@sha256:91ec229677b4b6bf14cbb45ddbb6a04dd15afd504459fca33f44646287269c66
+ghcr.io/openbao/charts/openbao:0.30.9@sha256:f8a78f055decfc97b53b7a1fa791ba7126b32024bc6b6ad252f5cb0ac72ba63e
 ghcr.io/berriai/litellm-helm:1.108.35@sha256:8ae84a8fafb77c738e0a09f55e7f98e1c303e094084f1b514b69455742927de3 round group litellm
-code.forgejo.org/forgejo-helm/forgejo:17.3.3@sha256:420f4ece79befff4c7b58afff86eda5632eede333a583571f274ddad409c6eb8 round
+code.forgejo.org/forgejo-helm/forgejo:17.3.5@sha256:14f3dbbda6c1a810a0f6245d75f16f8339dbc689e6988f904ec0868842bd133b round
 https://github.com/temporalio/helm-charts/releases/download/temporal-1.9.0/temporal-1.9.0.tgz@sha256:040c3128f023ec1c9c81aa18cceed00a6ca039a74c0b7112a451b041905d0f0d helm round
 https://github.com/SigNoz/charts/releases/download/signoz-0.151.0/signoz-0.151.0.tgz@sha256:c09021f5c095eba3d273b3484a154ebc8ddf668f07a775ba4f357ba93ea87004 helm
 https://github.com/SigNoz/charts/releases/download/k8s-infra-0.18.0/k8s-infra-0.18.0.tgz@sha256:41beb5c191636c6de06514c7019436a31398b932bf28f5dd9457ff8872249b23 helm
 
 # a project's own manifests name these at their upstreams: demo-app's load
 # generator by its digest; the nodes' registry mirror serves them
-docker.io/curlimages/curl:8.23.0@sha256:3b8fde20978e330b401837f24b871ebe2c8d14ff7f07b87990bcd832588a1a75 bootstrap major
+docker.io/curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a bootstrap major
 
 # the nodes' own: Talos's Kubernetes, the installer of its node image, and
 # Cilium, installed by its CLI; the nodes pull them through their registry
@@ -134,9 +134,9 @@ docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d42
 
 # Forgejo's path, referenced at the upstream; Forgejo keeps its minor as
 # LiteLLM does
-code.forgejo.org/forgejo/forgejo:17.0.2-rootless@sha256:020d7e5ed6228f147c9681a9c4a3bff485a07c59108e4731a2e94672f0f2202a bootstrap round
-ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2@sha256:7172ea6acc90b0af204e513ee7b5f05fb04a44dcf96a8666655de88511758d7f bootstrap group cnpg
-ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:87410acf3cfd84910d3e878715a366648502adb72789aa404ecc556c26c4e990 bootstrap
+code.forgejo.org/forgejo/forgejo:17.0.5-rootless@sha256:b2e1270ddaccc8626becab4fd01e3e24bf187c4467f0f966e8e104908f693421 bootstrap round
+ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:4bdeaa816d16a2f762505ed08420ce4d91c63cf1f8713c487661d7be58c757b6 bootstrap group cnpg
+ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:d304998f2f9e58608f5060a376ccee5b9fecbad948ee9cf2ad522c55f660eb4e bootstrap
 ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0@sha256:44860fd00b3d294bf501c059dc2832822485aa26c2d5a29c31572ff765869000 bootstrap group barman-cloud
 ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0@sha256:bfe9ea224a26134086e4bc5af46600ad5f6fb8c1efe3bd82e711b7e9300cf595 bootstrap group barman-cloud
 quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9b262e9493ab3e0daebc2c9cfbddc6df68b9ac91afc036a759584f3d49d607e5 bootstrap group cert-manager
@@ -144,8 +144,8 @@ quay.io/jetstack/cert-manager-cainjector:v1.21.3@sha256:165691f631d61931a27e4fbb
 quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:fc2845cc042ab57c8b98c5ff62462d50dcd5d8d3302f9e6875cd05042ce1020b bootstrap group cert-manager
 quay.io/jetstack/cert-manager-acmesolver:v1.21.3@sha256:5d9c98380d108c34fba252ce675857a9b63e00271ecb64ecfa7f58626723dac0 bootstrap group cert-manager
 quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:6b9e17adc075c80c0c5cb1f901654f0efa4c5d4b1a8b369985ac67f5bbb0b8d2 bootstrap group cert-manager
-docker.io/rancher/local-path-provisioner:v0.0.38@sha256:0f06f43fe58c1aa24fc9d62efd8f6fffe62afa6204f026e5882313991bcb4af7 bootstrap group local-path-provisioner
-docker.io/library/busybox:1.38.0@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4 bootstrap major
+docker.io/rancher/local-path-provisioner:v0.0.39@sha256:66278e2b9763760fab110ea01a9a2be1f40e14718f8ebb861bca5cd41407e9ab bootstrap group local-path-provisioner
+docker.io/library/busybox:1.38.0@sha256:60b3536cdae28c42a469bc8291dbedbf721fee7507b4ddb0f6e1b8a79e88e339 bootstrap major
 ghcr.io/fluxcd/source-controller:v1.9.5@sha256:b2ac269f9d13d82514bcbf0e7057a4ae1d98504058b9353cead7e2452a64384f bootstrap hold
 ghcr.io/fluxcd/kustomize-controller:v1.9.5@sha256:ed11ebded23c9e9fe475f7d54b08cc34697e8f01bcd5cfd144fd5aef7b5d8f0d bootstrap hold
 ghcr.io/fluxcd/helm-controller:v1.6.4@sha256:2ba739b5c0df833dcd463fc1984673f506a5fd0aff64c2f8b28d528b0796f066 bootstrap hold

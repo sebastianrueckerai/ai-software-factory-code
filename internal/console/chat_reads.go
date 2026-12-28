@@ -507,8 +507,16 @@ func (t *turn) planText(in toolInput) (string, error) {
 			break
 		}
 	}
-	for _, row := range factoryd.PlanRows(p) {
-		issue := "not filed"
+	rows := factoryd.PlanRows(p)
+	if slices.ContainsFunc(rows, func(row factoryd.PlanRow) bool { return issues[row.Key] == 0 }) {
+		b.WriteString("\n" + factoryd.DraftCards)
+		if plan.Status != "closed" && plan.Status != "failed" {
+			b.WriteString(" The factory files the drafts as issues once this revision has no open question.")
+		}
+		b.WriteString(" To read a draft's brief, call `plan` with its `key`.")
+	}
+	for _, row := range rows {
+		issue := "draft"
 		if n := issues[row.Key]; n > 0 {
 			issue = fmt.Sprintf("issue #%d", n)
 		}
@@ -535,7 +543,7 @@ func planCardText(plan kernel.Task, revision int, p plans.Plan, key string, issu
 		}
 		return "", refuse(http.StatusNotFound, fmt.Sprintf("Revision %d of plan #%d has no card %s: its cards are %s.", revision, plan.IssueNumber, key, strings.Join(keys, ", ")))
 	}
-	filed := "not filed"
+	filed := "draft"
 	if issue > 0 {
 		filed = fmt.Sprintf("issue #%d", issue)
 	}

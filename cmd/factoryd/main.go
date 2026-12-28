@@ -197,7 +197,7 @@ func main() {
 	var inner factoryd.TemporalWorkflows
 	// workflows is the work-bounded seam: every start and signal of a
 	// queued card goes through the project's work_in_progress (roadmap 225)
-	workflows := factoryd.BoundedWorkflows{Workflows: &inner, Store: store, Updates: store,
+	workflows := factoryd.BoundedWorkflows{Workflows: &inner, Store: store, Updates: store, Timelines: objects,
 		Policy: func() policy.Tree { return policyLoader.Current().Tree }}
 	// SigNoz's firing alerts (the project endpoint and the alert card's
 	// pre-check, roadmap 181, Stage 18 item 3.12) and the nodes' kernel
@@ -549,6 +549,7 @@ func main() {
 	})
 	passes.Run(ctx, "impasse", time.Minute, 2*time.Minute, func(ctx context.Context) error {
 		runner.ImpassePass(ctx)
+		runner.ReplanPass(ctx)
 		return nil
 	})
 	passes.Run(ctx, "releases", time.Minute, 4*time.Minute, releases.Pass)
@@ -828,6 +829,7 @@ func main() {
 		CaseDesk:       store.CaseDesk,
 		CaseSteps:      store.CaseSteps,
 		CaseByID:       store.CaseByID,
+		RungTwoChoices: runner.RungTwoChoices,
 		NewestAskCase:  store.NewestAskCase,
 		GateReserve:    func() float64 { return policyLoader.Current().Document.Limits.GateReserve() },
 		Chat:           messengerStore,
@@ -903,7 +905,7 @@ func main() {
 	// pulls the roadmap
 	begin.Loop(ctx, func(ctx context.Context) {
 		waker := &messenger.Waker{Store: messengerStore, Current: policyLoader.Current, Start: consoleHandler,
-			RoadmapHead: consoleHandler.RoadmapHead, Statement: func(ctx context.Context, id int64) (string, error) { return runner.RungTwoStatement(ctx, id, store) }, Board: runner.BoardText}
+			RoadmapHead: consoleHandler.RoadmapHead, Statement: func(ctx context.Context, id int64) (string, error) { return runner.RungTwoStatement(ctx, id, store) }, Board: runner.BoardText, Choices: runner.RungTwoChoices}
 		waker.Loop(ctx, 5*time.Second)
 		waker.Drain()
 	})

@@ -222,7 +222,7 @@ func LedgerEnforced(ctx context.Context, db *sql.DB, at time.Time) (Enforced, er
 		   FROM (SELECT 1) one
 		   LEFT JOIN LATERAL (`+NewestResetSQL(CapDay, "''", "$1::timestamptz")+`) d ON true
 		   LEFT JOIN LATERAL (`+NewestResetSQL(CapMonth, "''", "$1::timestamptz")+`) m ON true
-		   LEFT JOIN LATERAL (`+NewestResetSQL(CapPremium, "''", "$1::timestamptz")+`) p ON true`,
+		   LEFT JOIN LATERAL (`+NewestResetSQL(CapPremium, "''", "$1::timestamptz")+`) p ON true`, // #nosec G202 -- every clause is the package's constant SQL; the time rides $1
 		at).Scan(&e.Day, &e.Month, &e.Premium, &e.DayAll, &e.MonthAll, &e.PremiumAll, &e.DayHit, &e.MonthHit, &e.PremiumHit,
 		&day.ID, &day.At, &day.Login, &day.BeforeEUR, &month.ID, &month.At, &month.Login, &month.BeforeEUR,
 		&premium.ID, &premium.At, &premium.Login, &premium.BeforeEUR)
@@ -302,6 +302,7 @@ func ResetCap(ctx context.Context, db *sql.DB, cap, repository, login string, se
 		return CapReset{}, &StaleResetError{Newest: *newest}
 	}
 	r := CapReset{Cap: cap, Repository: repository, Login: login}
+	// #nosec G202 -- count is resetCounts[cap], the package's own SQL
 	if err := tx.QueryRowContext(ctx,
 		`INSERT INTO cap_resets (cap, repository, at, login, before_eur) VALUES ($1, $2, $3, $4, `+count+`)
 		 RETURNING id, at, before_eur::float8`, cap, repository, at, login).Scan(&r.ID, &r.At, &r.BeforeEUR); err != nil {

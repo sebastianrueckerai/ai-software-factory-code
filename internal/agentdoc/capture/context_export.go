@@ -384,7 +384,7 @@ func extractTar(b []byte, dir string) error {
 		if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
 			return err
 		}
-		body, err := io.ReadAll(r)
+		body, err := io.ReadAll(r) // #nosec G110 -- the ball is git archive's own output, held whole in memory
 		if err != nil {
 			return err
 		}

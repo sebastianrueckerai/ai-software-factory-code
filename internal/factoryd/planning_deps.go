@@ -416,6 +416,9 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		if err := admitCarry(&t, old); err != nil {
 			return 0, err
 		}
+		if err := r.timeline.carryLateFindings(ctx, old.ID, t.ID); err != nil {
+			return 0, err
+		}
 		switch ok, err := r.store.ReplaceCard(ctx, old.ID, "failed", t); {
 		case err != nil:
 			return 0, err

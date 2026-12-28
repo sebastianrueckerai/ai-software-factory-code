@@ -134,7 +134,7 @@ func (s *mirrorStore) mirror(ctx context.Context, project, direction, token stri
 	var last sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT remote, username, `+token+`, state, last_error, last_update, mode, synced, sync_result, since, pr
 		FROM project_mirrors WHERE project = $1 AND direction = $2`, project, direction).
-		Scan(&m.Remote, &m.Username, &m.Token, &m.State, &m.LastError, &last, &m.Mode, &m.Synced, &m.SyncResult, &m.Since, &m.PR)
+		Scan(&m.Remote, &m.Username, &m.Token, &m.State, &m.LastError, &last, &m.Mode, &m.Synced, &m.SyncResult, &m.Since, &m.PR) // #nosec G202 -- token is the caller's column name, '' or token
 	if errors.Is(err, sql.ErrNoRows) {
 		return Mirror{}, false, nil
 	}

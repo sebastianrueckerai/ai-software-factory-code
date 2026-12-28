@@ -461,6 +461,10 @@ type Config struct {
 	// PGStore): an answer naming no live case of its card says what the
 	// number is. New refuses a Config without it.
 	CaseByID func(ctx context.Context, id int64) (cases.Case, error)
+	// RungTwoChoices are the choices of case id's human card that the
+	// factory agent may take and those a human alone takes (factoryd's
+	// Runner). New refuses a Config without it.
+	RungTwoChoices func(ctx context.Context, id int64) (takes, humans []cases.QuestionChoice, err error)
 	// NewestAskCase is the case an answer on a card ends: its newest live
 	// case, those whose own door answers them (a merge, a plan question)
 	// aside, the zero Case for none (factoryd's PGStore). New refuses a
@@ -781,6 +785,8 @@ func New(cfg Config) (*Console, error) {
 		return nil, errors.New("console: no CaseDesk")
 	case cfg.CaseByID == nil:
 		return nil, errors.New("console: no CaseByID")
+	case cfg.RungTwoChoices == nil:
+		return nil, errors.New("console: no RungTwoChoices")
 	case cfg.NewestAskCase == nil:
 		return nil, errors.New("console: no NewestAskCase")
 	case cfg.Act == nil:

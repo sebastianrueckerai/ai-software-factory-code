@@ -31,8 +31,8 @@
 # build VMs (internal/chain/chain_buildvm.go)
 buildkit v0.35.2 buildkit-v0.35.2.linux-amd64.tar.gz https://github.com/moby/buildkit/releases/download/v0.35.2/buildkit-v0.35.2.linux-amd64.tar.gz 4c4f173e211d644cc02b04f6af5701d570888edcc28509e2b2835fa1cff49b67 group buildkit
 crane v0.22.1 go-containerregistry_Linux_x86_64.tar.gz https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
-gosec v2.30.0 gosec_2.30.0_linux_amd64.tar.gz https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_linux_amd64.tar.gz 3fcce2c4e802ff4169217874602a7df355e9a37bcb6ffaa34b08f3d5f336cdfb
-cosign v3.1.6 cosign-linux-amd64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+gosec v2.31.0 gosec_2.31.0_linux_amd64.tar.gz https://github.com/securego/gosec/releases/download/v2.31.0/gosec_2.31.0_linux_amd64.tar.gz 2b7a0a078ae4a524459181d8eec8fb993a171c6038ffc9c0b3e8d2223f0e5cf0
+cosign v3.1.7 cosign-linux-amd64 https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64 51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
 osv-scanner v2.7.1 osv-scanner_linux_amd64 https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
 forgejo-runner v13.3.0 forgejo-runner-13.3.0-linux-amd64 https://code.forgejo.org/forgejo/runner/releases/download/v13.3.0/forgejo-runner-13.3.0-linux-amd64 29c95bf65db9444abdd08851c46c26fd81fc6849033d2b055cadcedb1014c5de
 
@@ -63,9 +63,9 @@ golang 1.26.12 go1.26.12.linux-amd64.tar.gz https://go.dev/dl/go1.26.12.linux-am
 # The infra repository's: the unedited release files that its vendored
 # manifests are copied from, each at the version of the image lines the
 # manifest runs. Nothing in this repository's builds reads them.
-cnpg-operator 1.30.2 cnpg-1.30.2.yaml https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.2/cnpg-1.30.2.yaml ea4cc355b394e10661d30c6b409cefb19029dd973bccb76b1ed8c789985bc68c group cnpg
+cnpg-operator 1.31.0 cnpg-1.31.0.yaml https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.31.0/cnpg-1.31.0.yaml 8c21ba315125dc9b32f7c7e91dd25afd417b13865d5d4b1fd924b3387a404520 group cnpg
 barman-cloud-plugin v0.16.0 manifest.yaml https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml aee614683892dd4b44ff9f7afaca55254f1c28de17abbaa0552bf2e1228f7155 group barman-cloud
-local-path-provisioner v0.0.38 local-path-storage.yaml https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.38/deploy/local-path-storage.yaml 85003e103b1582ec3e745ed89b3f6d9f92b669c8cab5324b9016014200d23fe8 group local-path-provisioner
+local-path-provisioner v0.0.39 local-path-storage.yaml https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.39/deploy/local-path-storage.yaml 6e588dc255fea9799e13e5d34336fbd84fe1d9a9700acf61c6dd6138cc754103 group local-path-provisioner
 
 # What runs outside the cluster, on the runbook's machine: OpenTofu, its
 # Hetzner provider and the command-line tools. The update never moves

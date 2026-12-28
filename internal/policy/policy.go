@@ -1451,6 +1451,8 @@ const (
 	ToolPlanList     = "plan_list"
 	ToolPlanRead     = "plan_read"
 	ToolPlanDrop     = "plan_drop"
+	// ArgStopsRunning is the argument of plan_drop that stops a card in work.
+	ArgStopsRunning = "stops_running"
 	// ToolTaskCosts answers the task's cost figures: its budget, spent
 	// and remaining EUR, the count of its model calls and their prompt,
 	// cached and output tokens. Without task_id they are the caller's

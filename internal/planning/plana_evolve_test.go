@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -119,7 +120,7 @@ func TestACardInWorkThatCitesAReplacedCriterionIsToldToStop(t *testing.T) {
 		t.Fatalf("the replacement: %q", res.Findings)
 	}
 	w.wantHandInRefused(criterionNotCarried("export_png_2x", "TestExportPNGDouble", "internal/export"),
-		"card export: acceptance item 1 cites export_png, and export_png_2x replaces it. The card started against revision 1, so its entry stays: plan_drop export to stop it, and put its work under a new key citing export_png_2x")
+		"card export: acceptance item 1 cites export_png, and export_png_2x replaces it. The card started against revision 1, so its entry stays: plan_drop export with stops_running true to stop it, and put its work under a new key citing export_png_2x")
 }
 
 // A replan retires a criterion that a merged card cites alone: the merged
@@ -227,6 +228,8 @@ func TestADraftGoesBackToTheFiledRevisionByIDsAlone(t *testing.T) {
 // cards and files no new one, which ends the plan card done, and the
 // plan's issue and its replan row say it changed nothing, asked by the
 // human's later message to the planner, which replaced the replan's note.
+// The foundation card, which the pending replan kept from starting, starts
+// with the filing.
 func TestAnUnchangedReplanEndsOnTheFiledRevision(t *testing.T) {
 	w := stagesWorld(t)
 	w.mustRequest("t-plan", 1)
@@ -236,6 +239,8 @@ func TestAnUnchangedReplanEndsOnTheFiledRevision(t *testing.T) {
 		t.Fatalf("revision 1 filed %+v; want its 4 cards", before)
 	}
 	cards := w.cardsByKey()
+	w.cfg.Workflows = factoryd.BoundedWorkflows{Workflows: w.wf, Store: w.pg, Timelines: w.objects, Policy: func() policy.Tree { return w.version.Tree }}
+	w.withCompletion()
 	w.setStatus("t-plan", "running")
 	if err := w.runner.Timeline().Append(context.Background(), "t-plan", stagesReplanStep,
 		map[string]any{"origin": kernel.ReplanPerson, "by": "ana", "comment": "Keep it as it is.", "revision": 1}); err != nil {
@@ -254,6 +259,9 @@ func TestAnUnchangedReplanEndsOnTheFiledRevision(t *testing.T) {
 	}
 	if after := w.cardsByKey(); !maps.EqualFunc(after, cards, func(a, b kernel.Task) bool { return a.ID == b.ID }) {
 		t.Fatalf("the cards after the replan %v; want %v", keysOf(after), keysOf(cards))
+	}
+	if k := w.cardsByKey()["foundation"]; k.AdmittedAt == nil {
+		t.Fatalf("the foundation card waits after the filing: %q", k.QueueReason)
 	}
 	comments := w.issueCommentsOn(1)
 	if want := "Replanned at revision 1: changed nothing, kept 4.\nAsked by sebastian at 2030-01-02 03:04 UTC: I withdraw my change. Keep revision 1 as it was filed."; !slices.Contains(comments, want) {

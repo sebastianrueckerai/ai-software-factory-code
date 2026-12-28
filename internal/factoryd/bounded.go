@@ -69,6 +69,9 @@ type BoundedWorkflows struct {
 	// Updates reads whose turn it is among a project's update cards; nil
 	// bounds none (tests).
 	Updates UpdateTurns
+	// Timelines reads a plan's timeline, whose pending replan keeps the
+	// plan's cards that never started queued. Nil holds none (tests).
+	Timelines timelineReader
 }
 
 // UpdateTurns reads the turns of a project's update cards
@@ -81,16 +84,25 @@ type UpdateTurns interface {
 	UpdateTurn(ctx context.Context, t kernel.Task, since time.Time) (ahead int64, spentEUR float64, err error)
 }
 
+// timelineReader reads a card's timeline by its key.
+type timelineReader interface {
+	Get(ctx context.Context, key string) ([]byte, error)
+}
+
 // The refusals admit records on a queued card beside the work bound's
 // (admissionWait): it has no issue yet, it waits on an open dependency
 // (QueueWaitsOn and the dependency's number, then QueuePlanFailed when it
-// is the card's own plan and failed), its project spent its month cap, or
-// it is an update card and the update cards of the last updateDay spent
-// the update routine's budget_eur. An update card behind another one of
-// its project waits on it with QueueWaitsOn too.
+// is the card's own plan and failed), its plan has a replan pending
+// (QueuePlanReplan) or a record that could not be read (QueuePlanUnread),
+// its project spent its month cap, or it is an update card and the update
+// cards of the last updateDay spent the update routine's budget_eur. An
+// update card behind another one of its project waits on it with
+// QueueWaitsOn too.
 const (
 	QueueWaitsOn    = "waits on #"
 	QueuePlanFailed = ", the plan, which failed: the plan's card asks"
+	QueuePlanReplan = ", the plan: its new revision is not filed yet"
+	QueuePlanUnread = ", the plan: the factory could not read its record and tries again each minute"
 	QueueMonthCap   = "project month cap"
 	QueueUpdateCap  = "update budget"
 )
@@ -151,7 +163,7 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 		now = w.Now
 	}
 	at := now()
-	why, err := admissionWait(ctx, w.Store, w.Policy(), at, t)
+	why, err := admissionWait(ctx, w.Store, w.Timelines, w.Policy(), at, t)
 	if err != nil {
 		return false, err
 	}
@@ -461,11 +473,11 @@ func wakeResumed(ctx context.Context, store Store, wf Workflows, repository stri
 // work slot before any count of slots, at now: "no issue", its hold's
 // line (cardHoldWait), "waits on #N" (the first of its open dependencies,
 // unless one ended closed, which its workflow takes to a person; its own
-// plan when that failed, whose case asks) or
-// "project month cap"; "" when none does.
+// plan when that failed, whose case asks), its plan's pending replan
+// (replanWait) or "project month cap"; "" when none does.
 // admit runs it and records its answer on the card, which the board digest
 // reads.
-func admissionWait(ctx context.Context, store Store, tree policy.Tree, now time.Time, t kernel.Task) (string, error) {
+func admissionWait(ctx context.Context, store Store, timelines timelineReader, tree policy.Tree, now time.Time, t kernel.Task) (string, error) {
 	// a plan files its card row first and its issue last; the half-made
 	// card holds no slot until its issue is filed, and the next sweep
 	// starts it. A report card never reaches here: it is unbound.
@@ -486,6 +498,9 @@ func admissionWait(ctx context.Context, store Store, tree policy.Tree, now time.
 		}
 		return QueueWaitsOn + strconv.FormatInt(deps[0].Issue, 10), nil
 	}
+	if why, err := replanWait(ctx, store, timelines, t); err != nil || why != "" {
+		return why, err
+	}
 	if _, cap := tree.ProjectCap(t.Repository); !math.IsInf(cap, 1) {
 		spent, err := store.ProjectMonthSpend(ctx, t.Repository, now)
 		if err != nil {
@@ -497,6 +512,50 @@ func admissionWait(ctx context.Context, store Store, tree policy.Tree, now time.
 	}
 	return "", nil
 }
+
+// replanWait keeps plan card t, which never started, queued while its plan
+// has a replan pending: a start would fix the entry the planner may
+// change. "" for any other card, and once the plan is closed. One pull
+// reads each plan once (planHoldsKey).
+func replanWait(ctx context.Context, store Store, timelines timelineReader, t kernel.Task) (string, error) {
+	if timelines == nil || !kernel.IsPlanCard(t) || t.PlanRevision > 0 {
+		return "", nil
+	}
+	holds, _ := ctx.Value(planHoldsKey{}).(map[string]string)
+	if why, read := holds[t.Parent]; read {
+		return why, nil
+	}
+	p, ok, err := store.Task(ctx, t.Parent)
+	if err != nil {
+		return "", err
+	}
+	why := ""
+	if ok && p.Status != "closed" {
+		tl, err := timelines.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
+		pending := false
+		if err == nil {
+			_, pending, err = pendingIn(tl, p.ID)
+		}
+		on := QueueWaitsOn + strconv.FormatInt(p.IssueNumber, 10)
+		switch {
+		case err != nil:
+			log.Printf("task %s: the timeline of its plan %s: %s", t.ID, p.ID, MaskedErr(err))
+			why = on + QueuePlanUnread
+		case pending && p.Status == "failed":
+			why = on + QueuePlanFailed
+		case pending:
+			why = on + QueuePlanReplan
+		}
+	}
+	if holds != nil {
+		holds[t.Parent] = why
+	}
+	return why, nil
+}
+
+// planHoldsKey keys in a pull's context what replanWait answered for each
+// plan, by its id.
+type planHoldsKey struct{}
 
 // PullRoom pulls the queue's line (PullQueued) while a card waits for room
 // on the nodes, as waiters reads them: a CI runner's pod that ended freed
@@ -527,6 +586,7 @@ func PullQueued(ctx context.Context, store Store, wf Workflows) {
 		log.Printf("pull: list queued: %s", MaskedErr(err))
 		return
 	}
+	ctx = context.WithValue(ctx, planHoldsKey{}, map[string]string{})
 	for _, c := range cards {
 		if err := wf.Start(ctx, c.ID); err != nil {
 			log.Printf("pull: start %s: %s", c.ID, MaskedErr(err))

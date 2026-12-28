@@ -195,8 +195,26 @@ activities, each with a timeline step and a comment on the pull request:
    repeated or unknown id and a kept finding with no why are faults the
    ladder refuses. A kept finding stands among the findings in its own
    words, so its id holds across rounds, and the answer's `findings` hold
-   only new faults. A head whose findings were answered since its review
-   is reviewed again, not answered from the earlier verdict. A finding the
+   only new faults. Each call of a re-review also reads `fix`, the diff of
+   the pull request's files, and of those it took back to the base, from
+   the head the last review judged to this head (`fixSince`). Every part
+   reads the whole of it, since a change in one part can break the code of
+   another. A new finding quotes in `fix_lines` the line of that diff that
+   makes the fault. A finding that quotes none is refused with the ways on:
+   quote the line, or move the finding to the follow-ups, which hold
+   nothing. The `model_review` step of such a round names the earlier head
+   as `since`. Once the card's pull request merged, `Finish` files one
+   direct card, label `bug`, with every follow-up of those rounds
+   (`fileLateFindings`), each once. Its issue carries a marker, so a filing
+   that was cut finds it again, and a refusal by Forgejo is logged and the
+   merged card ends. A first round's follow-ups stay a list on the pull
+   request. A project with no direct track gets no card, and neither does the
+   merge of such a card itself, its successor or its retry (their timelines
+   open with `late_findings`); the review's comment then promises none.
+   When the earlier head cannot be read, or the change since is larger than
+   `review_diff_kib`, there is no `fix`, and the review judges the whole
+   diff as a first one does. An answer holds at most fifty findings. A head
+   whose findings were answered since its review is reviewed again, not answered from the earlier verdict. A finding the
    review keeps against a refutation whose evidence code read is
    disputed: the review and the refutation disagree, and the `model_review`
    step names it under `disputed`. The run asks a human about each such
@@ -1079,7 +1097,18 @@ since the wake's mark and cursor land only when its turn ends. Each
 `case_climbed` row names the actions rung 2 has on offer then
 (`offers`); the row of a case its ask's choices answer, a plan's question
 or confirmation or a human card's ask, holds no `offers`, as `answer` on
-those choices decides it and no action does. While rung 2's step stays in progress on an open case, the retake pass reads
+those choices decides it and no action does. A human card's ask takes a
+choice by its value in `answer`'s `choice` and a note in its `text`, which
+stands after the choice's label on the case and on the card's issue. A text
+that names a choice among other words takes none. The refusal of anything
+else names that call, with the choices rung 2 may take, and `hand_up` for
+the choices a human alone takes. `rungTwoChoiceRefusal` is the one place that
+sorts them, for the tool, the wake and the refusal: a human alone merges or
+closes the factory's own pull request or ends its card, says that work the
+factory does not check is done, ends a plan's work card or returns it to its
+planner (`hand_back`), and takes merged work off main. The refusal names
+`hand_up` in a case's wake, and `ask` with the choice bound to its press in
+any other turn. While rung 2's step stays in progress on an open case, the retake pass reads
 the case's facts once a minute, and when an action is on offer that no
 row of the step offered (the checks of the head settled, a hold ended),
 it writes another row, which wakes rung 2 on the case again: a wake that
@@ -1468,7 +1497,17 @@ needs), `in work` (started: its entry stays as the revision it started
 against has it, and a drop stops it at the hand-in), `drafted`, or, for
 a card that ended after the copy, how it ended. A
 card leaves the plan only by `plan_drop` with its reason, never by
-omission, and `plan_drop` refuses a card a human holds. `put_card`
+omission, and `plan_drop` refuses a card a human holds. It refuses the drop
+of a card in work unless the call sets `stops_running`: the refusal names the
+card, the revision it started against and the two ways on, to leave the card
+under its key or to stop it on purpose. A card that merges after its drop
+stays in the plan: the hand-in and the filing refuse a revision without it,
+and `put_card` with its key alone puts it back. A card whose take-off was
+never filed stays too. The filed entry of a merged card or one in work passed the
+door at its filing, so it stores with no finding (`fixedEntry`). Only the integration card may
+leave merged. A card whose work came back to the planner during the replan shows
+its note in `plan_read` once it is dropped, but none that the replan or a
+revision's drop stopped. `put_card`
 refuses, storing nothing, a change of a done or in-work card (and so do
 `write_brief` and `edit_brief` for its brief), a spent
 key, a `from` that names no card of the record, a merged card, a card
@@ -1706,7 +1745,19 @@ action (message the planner's session, or wait for the revision; on a
 failed plan, Retry or Close on its card). A done plan's stalled reopen is healed first.
 A replan's step names the cards it stops, and the planner waits for them,
 ten minutes at most, before its session and before its revision files. A
-card a human's replan names stops whatever it holds. Every other card the
+replan stops the card it names, or the open successor its work was cut into.
+While a replan is pending, a card of the plan that never started stays queued
+(`replanWait`), its reason "waits on #N, the plan: its new revision is not
+filed yet", and the filing pulls the queue. One pull reads each plan's record
+once, and a read that fails keeps the card queued with a reason that says so.
+A press that stopped after its replan step leaves the plan `done` with the
+step pending: after two minutes the minute pass (`ReplanPass`) carries the
+step out, or starts the revert it waits for once no other pause stands. A
+revert that cannot start ends its replan (`off_main_failed`) before its pause
+lifts, and a revert that waited for another reads the replan again first. An off-main replan stops every started open
+card, since main loses the work they build on. Any other started card runs
+on: the draft shows it `in work`, and the planner alone drops it. A
+card a human's replan names stops whatever it holds. Every other card a
 replan would stop, the card a rung below the human names among them, is
 spared while its open pull request is the plan's criteria-gate trigger:
 it runs on for its merge press and is no stop, so the planner waits for it

@@ -975,6 +975,6 @@ func SweepHolds(ctx context.Context, db *sql.DB) (int, error) {
 		                   CASE WHEN kind = 'model' THEN substr(ref, strpos(ref, '/') + 1) ELSE '' END,
 		                   CASE WHEN kind = 'tool' THEN ref ELSE '' END,
 		                   eur, eur, `+AuditAuthorSQL("gone.task_id")+` FROM gone)
-		 SELECT count(*) FROM gone`).Scan(&n)
+		 SELECT count(*) FROM gone`).Scan(&n) // #nosec G202 -- the author clause is AuditAuthorSQL, the package's constant SQL
 	return n, err
 }

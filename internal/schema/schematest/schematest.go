@@ -153,7 +153,7 @@ func seeded(t testing.TB, db *sql.DB) seed {
 	_ = rows.Close() // rows.Err above holds any error of the read
 	for _, table := range s.tables {
 		var all string
-		if err := db.QueryRow(`SELECT json_agg(t)::text FROM "` + table + `" t`).Scan(&all); err != nil {
+		if err := db.QueryRow(`SELECT json_agg(t)::text FROM "` + table + `" t`).Scan(&all); err != nil { // #nosec G202 -- the name is a table of the test database's own catalog
 			t.Fatal(err)
 		}
 		s.rows = append(s.rows, all)
@@ -170,7 +170,7 @@ func (s seed) read(t testing.TB, db *sql.DB) string {
 		parts[i] = `(SELECT json_agg(t)::text FROM "` + table + `" t)`
 	}
 	var sum string
-	if err := db.QueryRow(`SELECT md5(concat_ws(',', ` + strings.Join(parts, ", ") + `))`).Scan(&sum); err != nil {
+	if err := db.QueryRow(`SELECT md5(concat_ws(',', ` + strings.Join(parts, ", ") + `))`).Scan(&sum); err != nil { // #nosec G202 -- the names are the test database's own tables, read from its catalog
 		t.Fatal(err)
 	}
 	return sum

@@ -202,9 +202,9 @@ func TestAHeldAnswerSaysWhatItsActionDoesOnItsCase(t *testing.T) {
 }
 
 // The project agent's unconfirmed replan of a plan's card says, in the
-// words of the replan's result, which plan goes back and that its two
-// started cards stop, and stops neither; the confirmed replan's result
-// says the same.
+// words of the replan's result, which plan goes back and that the
+// named card stops, not the other running one, and stops neither; the
+// confirmed replan's result says the same.
 func TestAnUnconfirmedReplanNamesThePlanAndTheCardsItStops(t *testing.T) {
 	w := newWorld(t)
 	atLevel(w, policy.AutonomyFullAuto)
@@ -224,7 +224,7 @@ func TestAnUnconfirmedReplanNamesThePlanAndTheCardsItStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := w.act(factoryd.ActInput{TaskID: "t-a", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2, Hold: true, Res: cases.Resolution{Action: cases.ActReplan}})
-	want := fmt.Sprintf(" does this: Plan #%d goes back to the planner: 2 cards stop, and their work stays on their branches. It cannot be undone.", plan.IssueNumber)
+	want := fmt.Sprintf(" does this: Plan #%d goes back to the planner: 1 card stops, and its work stays on its branch. It cannot be undone.", plan.IssueNumber)
 	if !out.Held || !strings.Contains(out.Text, want) {
 		t.Fatalf("the unconfirmed replan = %+v, want it held with %q", out, want)
 	}

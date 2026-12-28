@@ -166,7 +166,7 @@ func (s *Store) together(ctx context.Context, repository string, from, to time.T
 		pairs AS (SELECT a.path AS pa, b.path AS pb, count(*) AS shared FROM f a JOIN f b ON a.commit = b.commit AND a.path < b.path AND a.dir <> b.dir
 			GROUP BY 1, 2 HAVING count(*) >= %d)
 		SELECT pa, pb, shared, shared::float8 / LEAST(x.n, y.n) AS share FROM pairs JOIN per x ON x.path = pa JOIN per y ON y.path = pb
-		ORDER BY share DESC, shared DESC, pa, pb LIMIT %d`, "path", bulkFiles, togetherMin, limit), repository, from, to)
+		ORDER BY share DESC, shared DESC, pa, pb LIMIT %d`, "path", bulkFiles, togetherMin, limit), repository, from, to) // #nosec G201 -- the clauses and limits are codehealth's constants; the values ride $1-$3
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +243,7 @@ func (s *Store) Totals(ctx context.Context, repository string, from, to time.Tim
 			+ (SELECT count(*) FROM tasks t WHERE `+cardsOf+` AND t.reverted_at >= $2 AND t.reverted_at < $3),
 		(SELECT count(*) FROM events e JOIN tasks t ON t.id = e.task_id WHERE `+cardsOf+` AND `+merged+` AND e.kind = 'checks' AND e.detail->>'state' = 'failure'),
 		(SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY `+fmt.Sprintf(cost, "t.id")+`) FROM tasks t WHERE `+cardsOf+` AND `+merged+`)`,
-		repository, from, to).Scan(&t.Cards, &t.Defects, &t.Failed, &med)
+		repository, from, to).Scan(&t.Cards, &t.Defects, &t.Failed, &med) // #nosec G202 -- cardsOf, merged, alertFixes and cost are the package's constants
 	t.MedianCost, t.HasCost = med.Float64, med.Valid
 	return t, err
 }

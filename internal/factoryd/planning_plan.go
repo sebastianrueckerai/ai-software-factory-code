@@ -648,7 +648,7 @@ func integrationItems(st replanState, p plans.Plan) (plans.Plan, []string) {
 		}
 		if _, ok := st.started[c.Key]; ok {
 			k, _ := st.recordCard(c.Key)
-			found = append(found, fmt.Sprintf("plan: the criteria of %s changed, and its integration card %s started against revision %d: %s %s to stop it, and put a new integration card",
+			found = append(found, fmt.Sprintf("plan: the criteria of %s changed, and its integration card %s started against revision %d: %s %s with stops_running true to stop it, and put a new integration card",
 				stageWords(p.Stage), c.Key, k.PlanRevision, policy.ToolPlanDrop, c.Key))
 			continue
 		}
@@ -2674,9 +2674,13 @@ func ConfirmationQuestion(revision int, p plans.Plan, dropped []string) string {
 	if names := StageNames(p); len(names) > 0 {
 		fmt.Fprintf(&b, "\nStages: %s.", strings.Join(names, ", "))
 	}
-	b.WriteString("\nThe plan's comment on this issue lists its cards and criteria.")
+	b.WriteString("\nThe plan's comment on this issue lists its cards and criteria. " + DraftCards + " The factory files a draft as an issue only after this revision is confirmed.")
 	return b.String()
 }
+
+// DraftCards says what a card of a revision is before its filing, on the
+// confirmation and the plan read, which each add when it files.
+const DraftCards = "A card with no issue is a draft whose brief is written."
 
 // notDoneLead leads what of the ask a replan left undone, on the plan's
 // comment and its confirmation.
@@ -2908,6 +2912,8 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 		if err := r.recordReplan(ctx, t, repo, revision, p, step, byKey); err != nil {
 			return ChildrenResult{}, err
 		}
+		// the pending replan kept the cards from starting (replanWait)
+		PullQueued(ctx, r.store, r.cfg.Workflows)
 	}
 	if err := r.revertTakenOff(ctx, t, repo, revision, p); err != nil {
 		return ChildrenResult{}, err

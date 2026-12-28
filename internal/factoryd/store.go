@@ -1085,7 +1085,7 @@ func (s *storeBase) RoadmapHolder(ctx context.Context, repository string, item i
 	var holder kernel.Task
 	err := s.db.QueryRowContext(ctx, `SELECT id, status, COALESCE(issue_number, 0) FROM tasks
 		WHERE repository = $1 AND roadmap_item = $2 AND NOT roadmap_released AND NOT `+refiledCard("$3")+`
-		ORDER BY created_at LIMIT 1`, repository, item, refile).Scan(&holder.ID, &holder.Status, &holder.IssueNumber)
+		ORDER BY created_at LIMIT 1`, repository, item, refile).Scan(&holder.ID, &holder.Status, &holder.IssueNumber) // #nosec G202 -- refiledCard is the package's constant clause
 	if errors.Is(err, sql.ErrNoRows) {
 		return kernel.Task{}, false, nil
 	}
@@ -1270,7 +1270,7 @@ func scanTask(scan func(dest ...any) error) (kernel.Task, error) {
 // (a unique key) is what makes the one row the right one, and where it
 // does not (TaskByIssue) the tail's order picks it.
 func (s *storeBase) oneTask(ctx context.Context, where string, args ...any) (kernel.Task, bool, error) {
-	t, err := scanTask(s.db.QueryRowContext(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE `+where, args...).Scan)
+	t, err := scanTask(s.db.QueryRowContext(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE `+where, args...).Scan) // #nosec G202 -- TaskColumns is the kernel's constant; where is the callers' literal
 	if errors.Is(err, sql.ErrNoRows) {
 		return kernel.Task{}, false, nil
 	}
@@ -3089,7 +3089,7 @@ func (s *storeBase) ProjectMonthSpend(ctx context.Context, repository string, at
 			WHERE t.repository = $1 AND l.day >= date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC')::date
 			AND l.day < (date_trunc('month', $2::timestamptz AT TIME ZONE 'UTC') + interval '1 month')::date) s
 		LEFT JOIN LATERAL (`+policy.NewestResetSQL(policy.CapProject, "$1", "$2::timestamptz")+`) n ON true`,
-		repository, at, kernel.KindChat, policy.RefusedProjectCap).Scan(&p.EUR, &p.ChatEUR, &p.JudgmentEUR, &p.AllEUR, &p.Hit, &r.ID, &r.At, &r.Login, &r.BeforeEUR)
+		repository, at, kernel.KindChat, policy.RefusedProjectCap).Scan(&p.EUR, &p.ChatEUR, &p.JudgmentEUR, &p.AllEUR, &p.Hit, &r.ID, &r.At, &r.Login, &r.BeforeEUR) // #nosec G202 -- every clause is policy's own SQL; the values ride $1-$4
 	if err != nil {
 		return kernel.ProjectSpend{}, err
 	}
