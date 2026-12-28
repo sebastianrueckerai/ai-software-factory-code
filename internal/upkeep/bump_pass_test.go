@@ -873,10 +873,9 @@ func TestMondaysRunReportsTheUnitsThatStay(t *testing.T) {
 	}
 }
 
-// bumpHeld are three lines the update round moves, behind their newest:
-// two held lines and Temporal, kept in its minor.
+// bumpHeld are three held lines behind their newest.
 var bumpHeld = []upkeep.Move{{Group: "factory.talos.dev/installer", From: "v1.14.1", To: "v1.14.8"}, {Group: "tofu", From: "v1.12.6", To: "v1.13.11"},
-	{Group: "docker.io/temporalio/server", From: "1.32.3", To: "1.34.0"}}
+	{Group: "registry.k8s.io/kube-apiserver", From: "v1.37.0", To: "v1.38.2"}}
 
 // bumpHeldCards are the code project's human cards.
 func bumpHeldCards(t *testing.T, b *bumpRig) []kernel.Task {
@@ -931,7 +930,7 @@ func TestTheUpdateFilesTheHeldCardAtMostEvery60Days(t *testing.T) {
 			}
 			card := cards[0]
 			for _, want := range []string{"Start the update round for 3 lines the update holds",
-				"- factory.talos.dev/installer held at v1.14.1, newest v1.14.8\n- tofu held at v1.12.6, newest v1.13.11\n- docker.io/temporalio/server held at 1.32.3, newest 1.34.0\n",
+				"- factory.talos.dev/installer held at v1.14.1, newest v1.14.8\n- tofu held at v1.12.6, newest v1.13.11\n- registry.k8s.io/kube-apiserver held at v1.37.0, newest v1.38.2\n",
 				"Start the update round with a local agent on the machine that runs the factory (skill `update-round`)"} {
 				if !strings.Contains(card.Objective, want) {
 					t.Errorf("card %s's objective %q lacks %q", card.ID, card.Objective, want)

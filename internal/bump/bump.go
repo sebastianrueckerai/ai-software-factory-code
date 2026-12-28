@@ -47,9 +47,7 @@ type Report struct {
 	// maker has a newer version: its name, the version it holds and the
 	// newest. The round moves the nodes' and the local base's images, the
 	// held lines of kind bootstrap, and the held lines of
-	// upstream-files.txt, the tools of the machine that runs the round. A
-	// line of rule round stands here too when its major has a newer minor,
-	// which only the round takes.
+	// upstream-files.txt, the tools of the machine that runs the round.
 	Behind []Move `json:"behind,omitempty"`
 	// Waiting names each group whose members do not all have the newest
 	// version that one member has: the group, that version and the members
@@ -183,8 +181,7 @@ func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []
 	return p.changed(files), p.report
 }
 
-// MoveHeld moves the held lines that names name, which Bump never moves,
-// and the lines of rule round, which Bump moves only within their minor:
+// MoveHeld moves the held lines that names name, which Bump never moves:
 // the update round's move, from the command line alone. A name is such a
 // line's as list prints it, an image's without its tag or a file's
 // package, and moves the line to the newest version of its major; name:tag
@@ -195,13 +192,13 @@ func Bump(ctx context.Context, w *Web, files, refused map[string]string, only []
 func MoveHeld(ctx context.Context, w *Web, files, refused map[string]string, names []string) (map[string]string, Report) {
 	p := &pass{ctx: ctx, w: w, files: maps.Clone(files), refused: refused, targets: map[string]string{}}
 	groups := p.groups()
-	named := func(m member) bool { _, ok := p.targets[m.label()]; return ok && m.round() }
+	named := func(m member) bool { _, ok := p.targets[m.label()]; return ok && m.holds() }
 	for _, n := range names {
 		found := false
 		for _, g := range groups {
 			for _, m := range g.members {
 				tag, ok := strings.CutPrefix(n, m.label()+":")
-				if !m.round() || n != m.label() && !ok {
+				if !m.holds() || n != m.label() && !ok {
 					continue
 				}
 				if !ok {
@@ -211,7 +208,7 @@ func MoveHeld(ctx context.Context, w *Web, files, refused map[string]string, nam
 			}
 		}
 		if !found {
-			p.failed("%s: no held or round line has this name: name a line as list prints it with held true", n)
+			p.failed("%s: no held line has this name: name a line as list prints it with held true", n)
 		}
 	}
 	if len(p.report.Failed) > 0 {
@@ -286,11 +283,8 @@ func (m member) reach() string {
 	return m.img.Reach
 }
 
-// round says the update round moves m: a held line, or a line of rule
-// round to a newer minor.
-func (m member) round() bool {
-	return m.rule() == pins.RuleHold || m.rule() == pins.RuleRound
-}
+// holds reports whether m's line carries hold.
+func (m member) holds() bool { return m.rule() == pins.RuleHold }
 
 // pin is m as the report names it: an image line's reference, a file
 // line's package and version.
@@ -374,7 +368,7 @@ func (g *group) uniform() error {
 			return fmt.Errorf("%s carries the bound %q and %s the bound %q: the lines of a group carry one bound", first.label(), first.reach(), m.label(), m.reach())
 		}
 		switch {
-		case m.rule() == pins.RuleHold:
+		case m.holds():
 		case ruled == nil:
 			ruled = &g.members[i]
 		case m.rule() != ruled.rule():
@@ -388,7 +382,7 @@ func (g *group) uniform() error {
 func (g *group) holders() []string {
 	var out []string
 	for _, m := range g.members {
-		if m.rule() == pins.RuleHold {
+		if m.holds() {
 			out = append(out, m.label())
 		}
 	}
@@ -538,9 +532,7 @@ func (p *pass) top(m member, cur string, release bool) ([]int, error) {
 	return []int{v.nums[0], v.nums[1] + 1}, nil
 }
 
-// look is member m's line, and names the newer line its rule leaves. A
-// line of rule round stands behind when its major has a newer minor, and
-// in a held move its line is its major.
+// look is member m's line, and names the newer line its rule leaves.
 func (p *pass) look(m member) (line, error) {
 	var (
 		src           source
@@ -568,22 +560,13 @@ func (p *pass) look(m member) (line, error) {
 	if err != nil {
 		return line{}, err
 	}
-	rule := m.rule()
-	if rule == pins.RuleRound && p.targets != nil {
-		rule = ""
-	}
 	top, err := p.top(m, cur, release)
 	if err != nil {
 		return line{}, err
 	}
-	l, newer := lineOf(cur, tags, release, rule, top)
+	l, newer := lineOf(cur, tags, release, m.rule(), top)
 	if newer != "" {
 		p.report.Newer = append(p.report.Newer, strings.TrimSpace(name+" "+newer))
-	}
-	if rule == pins.RuleRound {
-		if major, _ := lineOf(cur, tags, release, "", nil); compareKeys(major.newest(), l.newest()) > 0 {
-			p.report.Behind = append(p.report.Behind, Move{Group: m.label(), From: cur, To: major.at[major.newest()]})
-		}
 	}
 	return l, nil
 }
@@ -864,7 +847,7 @@ func (p *pass) held(m member) {
 // round moves it.
 func (p *pass) behind(m member, name, from, newest string) {
 	p.report.Held = append(p.report.Held, fmt.Sprintf("%s held at %s, newest %s", name, from, newest))
-	if m.rule() == pins.RuleHold && (m.file != nil || m.img.Kind == "bootstrap") {
+	if m.holds() && (m.file != nil || m.img.Kind == "bootstrap") {
 		p.report.Behind = append(p.report.Behind, Move{Group: name, From: from, To: newest})
 	}
 }

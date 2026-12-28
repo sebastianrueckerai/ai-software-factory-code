@@ -70,8 +70,8 @@ func (l line) beyond(nums []int) bool {
 }
 
 // lineOf is cur's line among tags, and the newest kin tag the line leaves
-// out, "" for none: a newer major, or with patch or round a newer minor. A
-// line is cur's first number, with patch or round its first two, with
+// out, "" for none: a newer major, or with patch a newer minor. A
+// line is cur's first number, with patch its first two, with
 // major none: every newer version. top, when set, ends the line at that
 // major and minor. A tag that is no version is its own line.
 func lineOf(cur string, tags []string, release bool, rule string, top []int) (l line, newer string) {
@@ -81,7 +81,7 @@ func lineOf(cur string, tags []string, release bool, rule string, top []int) (l 
 	}
 	keep := 1
 	switch rule {
-	case pins.RulePatch, pins.RuleRound:
+	case pins.RulePatch:
 		keep = 2
 	case pins.RuleMajor:
 		keep = 0

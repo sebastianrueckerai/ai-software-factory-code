@@ -47,7 +47,7 @@ func (f File) String() string {
 // name:tag@sha256:<digest>, or a file, https URL@sha256:<sha256>. Kind is
 // "", "bootstrap", "helm" or "onto"; Onto is an onto line's base image,
 // name:tag. Rule is the update's word for the line (cmd/upstream-bump):
-// "", RulePatch, RuleRound, RuleMajor or RuleHold. Reach is how far one move
+// "", RulePatch, RuleMajor or RuleHold. Reach is how far one move
 // goes, "", ReachStep or ReachMinorOf and an image's name. Group is the name
 // of the line's group, "" for a line of its own.
 type Image struct {
@@ -55,22 +55,19 @@ type Image struct {
 }
 
 // The words after a line's reference and its kind that refine how the
-// update moves it: patch keeps it in its minor, round keeps it in its
-// minor too and lets the update round move it to a newer one, major lets
-// it move to a newer major, and hold never moves it. A line moves inside
-// its major unless it names major: a part that holds state never does,
-// because a rollback of its image does not roll back its data, so its
-// major is a human's decision, and a part whose stored data a newer minor
-// may change names round. Then step or minor-of <image> bounds one move
-// inside the major: step goes at most to the next minor, for a part whose
-// makers support no longer jump, and minor-of at most to the minor of that
-// image's line in the images' list, for a tool of that part. Then group
-// <name> puts the line in a group: the lines of both lists that name one
-// group move together, to one version, and a held line holds its whole
-// group.
+// update moves it: patch keeps it in its minor, major lets it move to a
+// newer major, and hold never moves it. A line moves inside its major unless
+// it names major: a part that holds state never does, because a rollback of
+// its image does not roll back its data, so its major is a human's decision.
+// Then step or minor-of <image> bounds one move inside the major: step goes
+// at most to the next minor, for a part whose makers support no longer jump,
+// and minor-of at most to the minor of that image's line in the images'
+// list, for a tool of that part.
+// Then group <name> puts the line in a group: the lines of both lists that
+// name one group move together, to one version, and a held line holds its
+// whole group.
 const (
 	RulePatch = "patch"
-	RuleRound = "round"
 	RuleMajor = "major"
 	RuleHold  = "hold"
 
@@ -79,10 +76,10 @@ const (
 )
 
 // parseRule reads the words after a line's reference and its kind: nothing,
-// patch, round, major or hold, then nothing, or with no rule or hold step or
+// patch, major or hold, then nothing, or with no rule or hold step or
 // minor-of <image>, then nothing or group <name>.
 func parseRule(rest []string) (rule, reach, group string, ok bool) {
-	if len(rest) > 0 && slices.Contains([]string{RulePatch, RuleRound, RuleMajor, RuleHold}, rest[0]) {
+	if len(rest) > 0 && slices.Contains([]string{RulePatch, RuleMajor, RuleHold}, rest[0]) {
 		rule, rest = rest[0], rest[1:]
 	}
 	if rule == "" || rule == RuleHold {
@@ -121,7 +118,7 @@ func ParseFiles(list string) ([]File, error) {
 	for line, f := range listLines(list) {
 		rule, reach, group, ok := parseRule(f[min(5, len(f)):])
 		if len(f) < 5 || !ok || !strings.HasPrefix(f[3], "https://") || !hex64.MatchString(f[4]) {
-			errs = append(errs, fmt.Errorf("%q: want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch, round, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>", line))
+			errs = append(errs, fmt.Errorf("%q: want <package> <version> <file> <https URL> <64 hex of the file's sha256>, then nothing, patch, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>", line))
 			continue
 		}
 		l := File{Package: f[0], Version: f[1], Name: f[2], URL: f[3], SHA256: f[4], Rule: rule, Reach: reach, Group: group}
@@ -149,7 +146,7 @@ func ParseImages(list string) ([]Image, error) {
 		}
 		var ok bool
 		if l.Rule, l.Reach, l.Group, ok = parseRule(rest); !ok {
-			errs = append(errs, fmt.Errorf("%q: want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, round, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>", line))
+			errs = append(errs, fmt.Errorf("%q: want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>", line))
 			continue
 		}
 		out = append(out, l)
