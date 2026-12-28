@@ -1444,9 +1444,11 @@ this too (`windowAt`). While a card without a pause waits for a human, nothing i
 query (`movesSQL`) says when a part moved, for the alerts and for the checks that run again.
 
 An event, such as "Job failed", tells what happened, so it files its card at once, also during a
-move. There is one exception. A failed Job of the machinery that moves the parts, in the
-namespaces `part-guard` and `node-update` or with a name that starts with `part-guard-`, belongs
-to the move's card and files nothing in that time. Outside a move, such a Job files its card and
+move. There is one exception. A failed Job of the machinery that this move uses belongs to the
+move's card and files nothing in that time (`ownJob`). For a part with `node_job` that is each Job in
+the namespace `node-update`. For a move of stored data it is each Job in the namespace `part-guard`
+or with a name that starts with `part-guard-`. A stop of the other one files its card, since the move
+does not read it. Outside a move, such a Job files its card too and
 the card stays open as long as `stopped` in the state of its namespace names a stop: each later run
 of a stopped job succeeds and does nothing, so it proves nothing.
 

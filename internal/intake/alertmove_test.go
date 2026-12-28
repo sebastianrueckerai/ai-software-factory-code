@@ -10,13 +10,18 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
 // partMove is card #40 of a part's move on 2026-12-27, each time a clock time of
 // that day, "" for none: its pause with an end before the card's, its merge, its end, and the question to a
 // human after a return that failed, with its answer.
-type partMove struct{ paused, lifted, merged, ended, asked, answered string }
+// It moves the nodes, stored data or neither.
+type partMove struct {
+	paused, lifted, merged, ended, asked, answered string
+	nodes, data                                    bool
+}
 
 func moveAt(clock string) string { return "2026-12-27T" + clock + "Z" }
 
@@ -29,6 +34,10 @@ func (m partMove) seed(r *alertRig, source string) {
 	}
 	const id = "t-move"
 	if err := r.pg.InsertTask(r.t.Context(), kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: "in-review", Source: source, Repository: alertsInfraRepo, IssueNumber: 40}, ""); err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := r.pg.Record(r.t.Context(), kernel.Event{Repository: alertsInfraRepo, TaskID: id, Kind: kernel.EventBumpFiled, Actor: "factory", Via: kernel.ViaFactoryd,
+		Detail: map[string]any{"filed": upkeep.BumpFiled{Nodes: m.nodes, Data: m.data}}}); err != nil {
 		r.t.Fatal(err)
 	}
 	if m.paused != "" {
@@ -192,26 +201,34 @@ func jobFailed(r *alertRig, ns, job, clock string) {
 }
 
 // An event tells what happened, so a move holds none: it files as it does
-// outside a move. Only a failed Job of the machinery that moves the parts is the
-// business of the move's card, wherever it runs, and files nothing.
+// outside a move. Only a failed Job of the machinery that this move uses is the
+// business of the move's card, wherever it runs, and files nothing: node-update for
+// the nodes, part-guard for stored data. A stop of the other one is news.
 func TestAnEventInAMoveFilesUnlessItIsTheMovesOwnJob(t *testing.T) {
+	data, nodes := partMove{data: true}, partMove{nodes: true}
 	for name, tc := range map[string]struct {
 		rule, ns, object string
 		at               string
+		move             partMove
 		files            bool
 	}{
-		"premium served by another model":      {"Premium served by another model", "demo-staging", "", "12:21:00", true},
-		"another Job":                          {"Job failed", "demo-staging", "dump", "12:21:00", true},
-		"a run of part-guard":                  {"Job failed", "part-guard", "part-guard-29965810", "12:21:00", false},
-		"a run of node-update":                 {"Job failed", "node-update", "node-update-29965810", "12:21:00", false},
-		"a run of kubernetes-update":           {"Job failed", "node-update", "kubernetes-update-29965810", "12:21:00", false},
-		"a Job that part-guard starts":         {"Job failed", "demo-staging", "part-guard-dump-1", "12:21:00", false},
-		"such a Job after the window":          {"Job failed", "demo-staging", "part-guard-dump-1", "13:10:00", true},
-		"a HelmRelease named as the machinery": {"HelmRelease failed or went back", "demo-staging", "part-guard-x", "12:21:00", true},
+		"premium served by another model":        {"Premium served by another model", "demo-staging", "", "12:21:00", data, true},
+		"another Job":                            {"Job failed", "demo-staging", "dump", "12:21:00", data, true},
+		"a run of part-guard":                    {"Job failed", "part-guard", "part-guard-29965810", "12:21:00", data, false},
+		"a run of node-update":                   {"Job failed", "node-update", "node-update-29965810", "12:21:00", nodes, false},
+		"a run of kubernetes-update":             {"Job failed", "node-update", "kubernetes-update-29965810", "12:21:00", nodes, false},
+		"node-update stops while data moves":     {"Job failed", "node-update", "node-update-29965810", "12:21:00", data, true},
+		"part-guard stops while the nodes move":  {"Job failed", "part-guard", "part-guard-29965810", "12:21:00", nodes, true},
+		"its Job elsewhere while the nodes move": {"Job failed", "demo-staging", "part-guard-dump-1", "12:21:00", nodes, true},
+		"a Job of part-guard, no data moves":     {"Job failed", "part-guard", "part-guard-29965810", "12:21:00", partMove{}, true},
+		"a Job that part-guard starts":           {"Job failed", "demo-staging", "part-guard-dump-1", "12:21:00", data, false},
+		"such a Job after the window":            {"Job failed", "demo-staging", "part-guard-dump-1", "13:10:00", data, true},
+		"a HelmRelease named as the machinery":   {"HelmRelease failed or went back", "demo-staging", "part-guard-x", "12:21:00", data, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := machineryRig(t)
-			partMove{paused: "12:00:00", merged: "12:10:00", ended: "13:00:00"}.seed(r, kernel.SourcePart)
+			tc.move.paused, tc.move.merged, tc.move.ended = "12:00:00", "12:10:00", "13:00:00"
+			tc.move.seed(r, kernel.SourcePart)
 			a, listed := alertsFiring("fp", tc.rule, tc.ns, "demo-app", moveAt(tc.at), "event", "true", "k8s.object.name", tc.object)
 			alertsDeliver(r, a)
 			alertsDeliver(r, a) // SigNoz tells it again

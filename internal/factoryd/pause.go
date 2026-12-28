@@ -84,7 +84,7 @@ func (s *cardStore) Pause(ctx context.Context) (PartPause, error) {
 	var p PartPause
 	err := s.db.QueryRowContext(ctx, `SELECT p.card_id, t.issue_number, p.part, t.repository, p.since,
 			ARRAY(SELECT id FROM tasks WHERE repository = $1 AND status <> ALL($2) ORDER BY id)
-		FROM factory_pause p JOIN tasks t ON t.id = p.card_id WHERE p.ended IS NULL AND t.status <> ALL($2)`, canaryRepository, cases.FinalStatuses).
+		FROM factory_pause p JOIN tasks t ON t.id = p.card_id WHERE p.ended IS NULL AND t.status <> ALL($2) ORDER BY p.since`, canaryRepository, cases.FinalStatuses).
 		Scan(&p.CardID, &p.Issue, &p.Part, &p.Repository, &p.Since, pgtype.NewMap().SQLScanner(&p.Free))
 	if errors.Is(err, sql.ErrNoRows) {
 		return PartPause{}, nil
@@ -95,9 +95,7 @@ func (s *cardStore) Pause(ctx context.Context) (PartPause, error) {
 func (s *cardStore) StartPause(ctx context.Context, cardID, part string, at time.Time) (time.Time, error) {
 	var since time.Time
 	err := s.db.QueryRowContext(ctx, `INSERT INTO factory_pause (card_id, part, since) VALUES ($1, $2, $3)
-		ON CONFLICT (one) DO UPDATE SET card_id = EXCLUDED.card_id, part = EXCLUDED.part, ended = NULL,
-			since = CASE WHEN factory_pause.card_id = EXCLUDED.card_id THEN factory_pause.since ELSE EXCLUDED.since END
-		RETURNING since`, cardID, part, at).Scan(&since)
+		ON CONFLICT (card_id) DO UPDATE SET part = EXCLUDED.part, ended = NULL RETURNING since`, cardID, part, at).Scan(&since)
 	return since, err
 }
 
@@ -112,7 +110,7 @@ func (s *cardStore) EndPause(ctx context.Context, cardID string) error {
 // for a move with a pause the whole pause, which stands through that wait. The
 // answer may merge the revert, which moves the part again. $1 is the first time
 // that counts.
-var movesSQL = fmt.Sprintf(`SELECT t.issue_number, t.source,
+var movesSQL = fmt.Sprintf(`SELECT t.id, t.issue_number, t.source,
 		CASE WHEN m.since IS NULL THEN '{}' ELSE tstzmultirange(tstzrange(m.since, GREATEST(m.since, COALESCE(t.finished_at, 'infinity')), '[]')) END
 		- COALESCE((SELECT range_agg(tstzrange(c.opened_at, c.resolved_at)) FROM cases c WHERE c.task_id = t.id AND c.kind = '%s' AND c.opened_at >= m.since), '{}')
 		+ COALESCE((SELECT tstzmultirange(tstzrange(p.since, GREATEST(p.since, COALESCE(p.ended, t.finished_at, 'infinity')), '[]')) FROM factory_pause p WHERE p.card_id = t.id), '{}') AS during
@@ -128,29 +126,43 @@ func (s *cardStore) ClusterMoved(ctx context.Context, from, to time.Time) (moved
 	return moved, err
 }
 
-// MovingPart is the issue of the card of a part's move whose window holds at, 0
-// for none: while it moves (movesSQL), and alerts.RolloutSettle after that.
-func (s *cardStore) MovingPart(ctx context.Context, at time.Time) (int64, error) {
-	var issue int64
-	err := s.db.QueryRowContext(ctx, `SELECT m.issue_number FROM (`+movesSQL+`) m
-		WHERE m.source = $3 AND m.during && tstzrange($1, $2, '(]') ORDER BY m.issue_number LIMIT 1`, // #nosec G202 -- movesSQL is built from constants
-		at.Add(-alerts.RolloutSettle), at, kernel.SourcePart).Scan(&issue)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
-	return issue, err
+// PartMoving is a part's move in whose window an alert started: Issue is its
+// card's, 0 for none, and Nodes and Data say which machinery moves it, the job
+// node-update or part-guard.
+type PartMoving struct {
+	Issue       int64
+	Nodes, Data bool
+}
+
+// MovingPart is the part's move whose window holds at: while it moves
+// (movesSQL), and alerts.RolloutSettle after that. Two windows can hold at, the
+// end of one move and the start of the next: Nodes and Data are of either.
+func (s *cardStore) MovingPart(ctx context.Context, at time.Time) (PartMoving, error) {
+	var m PartMoving
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(min(m.issue_number), 0), COALESCE(bool_or((f.filed->>'Nodes')::boolean), false), COALESCE(bool_or((f.filed->>'Data')::boolean), false)
+		FROM (`+movesSQL+`) m LEFT JOIN LATERAL (SELECT e.detail->'filed' AS filed FROM events e WHERE e.task_id = m.id AND e.kind = $4 ORDER BY e.id DESC LIMIT 1) f ON true
+		WHERE m.source = $3 AND m.during && tstzrange($1, $2, '(]')`, // #nosec G202 -- movesSQL is built from constants
+		at.Add(-alerts.RolloutSettle), at, kernel.SourcePart, kernel.EventBumpFiled).Scan(&m.Issue, &m.Nodes, &m.Data)
+	return m, err
 }
 
 // PauseHeld reports whether the pause of a part's move, which may have ended
 // since, held back the CI jobs of repository at some time from from to to.
-func (s *cardStore) PauseHeld(ctx context.Context, repository string, from, to time.Time) (bool, error) {
-	var p PartPause
-	err := s.db.QueryRowContext(ctx, `SELECT p.card_id, t.repository FROM factory_pause p JOIN tasks t ON t.id = p.card_id
-		WHERE p.since <= $2 AND COALESCE(p.ended, t.finished_at, 'infinity') >= $1`, from, to).Scan(&p.CardID, &p.Repository)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+func (s *cardStore) PauseHeld(ctx context.Context, repository string, from, to time.Time) (held bool, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT p.card_id, t.repository FROM factory_pause p JOIN tasks t ON t.id = p.card_id
+		WHERE p.since <= $2 AND COALESCE(p.ended, t.finished_at, 'infinity') >= $1`, from, to)
+	if err != nil {
 		return false, err
 	}
-	return p.holds(repository), nil
+	defer rows.Close()
+	for rows.Next() {
+		var p PartPause
+		if err := rows.Scan(&p.CardID, &p.Repository); err != nil {
+			return false, err
+		}
+		held = held || p.holds(repository)
+	}
+	return held, rows.Err()
 }
 
 // paused is why the pause of a part's move holds card id, "" for no pause or

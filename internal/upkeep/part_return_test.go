@@ -540,6 +540,13 @@ func TestAPauseThatEndedIsStillKnown(t *testing.T) {
 	if p, err := r.pg.Pause(t.Context()); err != nil || p.CardID != "" {
 		t.Fatalf("pause %+v, %v; want none", p, err)
 	}
+	// the pause of a later move leaves the earlier one known
+	if err := r.pg.InsertTask(t.Context(), kernel.Task{ID: "t-later", Kind: "agent", Track: "direct", Status: "in-review", Source: kernel.SourcePart, Repository: "sf/later", IssueNumber: 77}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.StartPause(t.Context(), "t-later", "Forgejo", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	for want, at := range map[bool]time.Time{true: began.Add(time.Minute), false: time.Now().Add(time.Minute)} {
 		if held, err := r.pg.PauseHeld(t.Context(), "sf/other", at, at); err != nil || held != want {
 			t.Errorf("held at %s: %v, %v; want %v", at, held, err, want)
@@ -547,6 +554,9 @@ func TestAPauseThatEndedIsStillKnown(t *testing.T) {
 	}
 	if held, err := r.pg.PauseHeld(t.Context(), followRepo, began, time.Now()); err != nil || held {
 		t.Errorf("the move's own repository was held: %v, %v", held, err)
+	}
+	if held, err := r.pg.PauseHeld(t.Context(), "sf/later", began, time.Now().Add(2*time.Hour)); err != nil || !held {
+		t.Errorf("the later move's repository under the earlier pause: %v, %v; want it held", held, err)
 	}
 }
 

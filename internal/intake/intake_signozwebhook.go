@@ -166,9 +166,9 @@ type AlertBook interface {
 	// case of card taskID, whatever its status, and answers the firings
 	// counted, its first included; 0 for a card with no such case.
 	CountFiring(ctx context.Context, taskID, at string) (int, error)
-	// MovingPart is the issue of the card of a part's move whose window holds
-	// at, 0 for none.
-	MovingPart(ctx context.Context, at time.Time) (int64, error)
+	// MovingPart is the part's move whose window holds at, the zero value for
+	// none.
+	MovingPart(ctx context.Context, at time.Time) (factoryd.PartMoving, error)
 	CloseClearedCard(ctx context.Context, taskID, reason string) error
 	// TouchedByPerson reports whether a person acted on the task: an intake
 	// event whose author is neither factoryd nor one of bots, or an answer
@@ -1177,18 +1177,18 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []chain.RunnerHold,
 // reached by every redelivery and by the sweep while SigNoz lists it,
 // files it once no window holds; a resolve before that judges it the noise of
 // the rollout or the move. An event (eventLabel) files at once: a Job that
-// failed in a window still failed. A failed Job of a move's own machinery is the
-// business of the move's card.
+// failed in a window still failed. A failed Job of the machinery that the move
+// uses is the business of the move's card (ownJob).
 func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p kernel.Project, ns, at, name string) error {
 	event := a.Labels[eventLabel] == "true"
-	if event && name == jobFailedAlert && moveJob(ns, a.Labels["k8s.object.name"]) {
-		issue, err := in.Store.MovingPart(ctx, a.StartsAt)
+	if event && name == jobFailedAlert {
+		move, err := in.Store.MovingPart(ctx, a.StartsAt)
 		if err != nil {
 			return err
 		}
-		if issue != 0 {
+		if ownJob(move, ns, a.Labels["k8s.object.name"]) {
 			row := alertRow(a, p, ns, at, false)
-			row.Detail["part_move"] = issue
+			row.Detail["part_move"] = move.Issue
 			id, err := in.Store.InsertAlert(ctx, row)
 			if err != nil {
 				return err
@@ -1237,11 +1237,11 @@ func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p kern
 	return nil
 }
 
-// moveJob reports whether the Job name of namespace ns is of the machinery that
-// moves the parts: a run of its CronJobs, or a Job that part-guard starts where a
-// part's data lies.
-func moveJob(ns, name string) bool {
-	return ns == factoryd.GuardNamespace || ns == factoryd.NodeUpdateNamespace || strings.HasPrefix(name, factoryd.GuardNamespace+"-")
+// ownJob reports whether the Job name of namespace ns is of the machinery that
+// carries out move m: node-update for the nodes, and part-guard for stored data,
+// whose Jobs also run where that data lies.
+func ownJob(m factoryd.PartMoving, ns, name string) bool {
+	return m.Nodes && ns == factoryd.NodeUpdateNamespace || m.Data && (ns == factoryd.GuardNamespace || strings.HasPrefix(name, factoryd.GuardNamespace+"-"))
 }
 
 // jobStopped reports whether the Jobs of namespace ns keep a stop of the
@@ -1262,12 +1262,12 @@ func (in *AlertIntake) jobStopped(ctx context.Context, ns string) (bool, error) 
 // every alert: the cluster that it changes is every namespace's, and it outlasts
 // the rollouts that Flux reads.
 func (in *AlertIntake) windowAt(ctx context.Context, at time.Time, name, ns string) (map[string]any, bool, error) {
-	issue, err := in.Store.MovingPart(ctx, at)
+	move, err := in.Store.MovingPart(ctx, at)
 	if err != nil {
 		return nil, false, fmt.Errorf("the move of a part: %w", err)
 	}
-	if issue != 0 {
-		return map[string]any{"roll_window": fmt.Sprintf("the move of card #%d", issue), "part_move": issue}, true, nil
+	if move.Issue != 0 {
+		return map[string]any{"roll_window": fmt.Sprintf("the move of card #%d", move.Issue), "part_move": move.Issue}, true, nil
 	}
 	r, hold, err := in.rolloutAt(ctx, at, name, ns)
 	if err != nil || !hold {
