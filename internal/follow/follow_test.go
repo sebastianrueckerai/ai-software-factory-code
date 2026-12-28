@@ -275,6 +275,14 @@ func TestAMoveChangesDataFromThePartsStepOn(t *testing.T) {
 		{"docker.io/library/registry", "3@000000000000", "3@111111111111", policy.DataMinor, true},
 		{"image-of quantile.tar.gz", "33997073eb6d", "33997073ffff", policy.DataMajor, true},
 		{"docker.io/library/registry", "3", "4", "", false},
+		{"ghcr.io/fluxcd/source-controller", "v1.9.2", "v1.9.3", policy.DataPatch, true},
+		{"ghcr.io/fluxcd/source-controller", "v1.9.2@000000000000", "v1.9.2@111111111111", policy.DataPatch, false},
+		{"ghcr.io/fluxcd/source-controller", "v1.9.2", "v1.10.0", policy.DataPatch, true},
+		{"ghcr.io/fluxcd/source-controller", "v1.9.2", "v2.0.0", policy.DataPatch, true},
+		{"docker.io/clickhouse/clickhouse-server", "25.12.11.4", "25.12.11.5", policy.DataPatch, true},
+		{"ghcr.io/fluxcd/charts/flux", "sha256:000000000000", "sha256:111111111111", policy.DataPatch, true},
+		{"ghcr.io/fluxcd/source-controller", "v1.9.2", "v2.0.0", policy.DataMajor, true},
+		{"ghcr.io/fluxcd/source-controller", "v1.9.2", "v1.10.0", policy.DataMajor, false},
 	} {
 		if got := (follow.Move{Key: tc.key, Before: tc.before, After: tc.after}).ChangesData(tc.level); got != tc.want {
 			t.Errorf("%s %s to %s with data %q: %v, want %v", tc.key, tc.before, tc.after, tc.level, got, tc.want)

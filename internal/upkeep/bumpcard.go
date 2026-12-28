@@ -142,7 +142,7 @@ func PartText(m Move, data, nodes bool) string {
 	s := fmt.Sprintf("A part is a piece of the cluster that moves as one. This card moves the part %s from %s to %s. "+
 		"The factory opens the pull request, merges it and tests the cluster. When a test fails, the factory puts %s and closes this card.", m.Group, m.From, m.To, back)
 	if data {
-		s += "\n\nThis version can change stored data. The factory first starts no new session and no new check, waits for the running ones and makes a backup."
+		s += "\n\nA revert alone may not undo this version. The factory first starts no new session and no new check, waits for the running ones and makes a backup."
 	}
 	if nodes {
 		s += "\n\nThis move restarts the nodes. The factory first starts no new session and no new check, and waits for the running ones. " +

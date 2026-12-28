@@ -36,8 +36,8 @@ func TestTheFinderFilesACardForEachPartBehind(t *testing.T) {
 	}
 	followWant(t, cards[0].Objective, "This card moves the part litellm from 1.102.4 to 1.108.17. The factory opens the pull request, merges it and tests the cluster. "+
 		"When a test fails, the factory puts 1.102.4 back and closes this card.")
-	if strings.Contains(cards[0].Objective, "stored data") {
-		t.Error("the card of a move that changes no data speaks of stored data")
+	if strings.Contains(cards[0].Objective, "makes a backup") {
+		t.Error("the card of a move that a revert undoes speaks of a backup")
 	}
 	if res := r.mustRun("cron"); res.Outcome != "no change" || len(r.cards()) != 2 {
 		t.Fatalf("the same lists again: %+v and %d cards", res, len(r.cards()))
@@ -67,6 +67,17 @@ func TestADataMoveWaitsForItsRestoreProof(t *testing.T) {
 	}
 	followWant(t, poke, "- litellm 1.102.4 → 1.108.17: waits for its restore proof")
 
+	// A patch waits only for a part whose every version step is guarded.
+	for level, want := range map[string]string{policy.DataPatch: "not tried: litellm 1.108.16 → 1.108.17 (waits for its restore proof)", policy.DataMinor: ""} {
+		files := followBehind()
+		files[followLitellm] = followLitellmAt("1.108.16", "0")
+		r = newFollowRig(t, files, func(parts []policy.Part) { parts[0].Data = level })
+		res, err = r.runner.RoutineRun(context.Background(), activityio.RoutineRunInput{Project: followProject, Routine: "follow", Trigger: "cron", Due: monday})
+		if err != nil || !strings.Contains(res.Note, want) || strings.Contains(res.Note, "restore proof") != (want != "") {
+			t.Errorf("a patch with data: %s: note %q, %v; want %q", level, res.Note, err, want)
+		}
+	}
+
 	r = newFollowRig(t, followBehind(), func(parts []policy.Part) {
 		parts[0].Data, parts[0].Restore = policy.DataMinor, policy.RestoreProven
 	})
@@ -74,7 +85,7 @@ func TestADataMoveWaitsForItsRestoreProof(t *testing.T) {
 	if !opened.Data || opened.Nodes {
 		t.Fatalf("opened = %+v, want a move that can change data", opened)
 	}
-	followWant(t, c.Objective, "This version can change stored data. The factory first starts no new session and no new check, waits for the running ones and makes a backup.")
+	followWant(t, c.Objective, "A revert alone may not undo this version. The factory first starts no new session and no new check, waits for the running ones and makes a backup.")
 }
 
 func TestAPartWaitsForThePartItNeeds(t *testing.T) {
