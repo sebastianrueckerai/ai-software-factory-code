@@ -148,6 +148,9 @@ func (f *Forgejo) RemoveIssueDependency(ctx context.Context, repo kernel.Repo, n
 	return err
 }
 
+// treeBytes bounds the decompressed tree TreeFiles reads: a quarter of factoryd's limit.
+const treeBytes = 128 << 20
+
 // TreeFiles is every file of ref's tree in repo, by path, read from the
 // repository's archive.
 func (f *Forgejo) TreeFiles(ctx context.Context, repo kernel.Repo, ref string) (map[string][]byte, error) {
@@ -160,21 +163,27 @@ func (f *Forgejo) TreeFiles(ctx context.Context, repo kernel.Repo, ref string) (
 		return nil, fmt.Errorf("the archive of %s at %s: %w", repo, ref, err)
 	}
 	files := map[string][]byte{}
-	tr := tar.NewReader(zr)
+	// The byte past treeBytes is read by a tree too long and never by one
+	// within it: a cut at an entry's header reads as the archive's end.
+	lr := &io.LimitedReader{R: zr, N: treeBytes + 1}
+	tr := tar.NewReader(lr)
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return files, nil
+			if lr.N > 0 {
+				return files, nil
+			}
+			err = ErrAnswerTooLong
 		}
 		if err != nil {
-			return nil, fmt.Errorf("the archive of %s at %s: %w", repo, ref, err)
+			return nil, fmt.Errorf("the archive of %s at %s, at most %d MiB: %w", repo, ref, treeBytes>>20, err)
 		}
 		if h.Typeflag != tar.TypeReg {
 			continue
 		}
 		_, name, _ := strings.Cut(h.Name, "/")
-		if files[name], err = io.ReadAll(tr); err != nil { // #nosec G110 -- the archive is the forge's own, its body capped at 256 MiB by doLimit
-			return nil, fmt.Errorf("the archive of %s at %s: %w", repo, ref, err)
+		if files[name], err = io.ReadAll(tr); err != nil { // #nosec G110 -- the archive is the forge's own, its tree capped at treeBytes (128 MiB) by io.LimitedReader
+			return nil, fmt.Errorf("the archive of %s at %s, at most %d MiB: %w", repo, ref, treeBytes>>20, err)
 		}
 	}
 }
