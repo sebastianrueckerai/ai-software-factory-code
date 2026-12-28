@@ -238,6 +238,9 @@ func TestACardInReviewTakesANewerVersionBeforeItsFirstSession(t *testing.T) {
 			if attempts == 0 && (pr.Title != "Move node from v24.22.2 to v24.22.4" || filedMove(t, b, card.ID) != next) {
 				t.Errorf("pull request %q, move %+v, want v24.22.4 on both", pr.Title, filedMove(t, b, card.ID))
 			}
+			if attempts == 0 && filedHead(t, b, card.ID) != now {
+				t.Errorf("the card records the move's commit %q, want the branch's %q", filedHead(t, b, card.ID), now)
+			}
 			if attempts == 1 && filedMove(t, b, card.ID) != bumpNodeMove {
 				t.Errorf("move %+v, want the one the session works on", filedMove(t, b, card.ID))
 			}
@@ -588,6 +591,9 @@ func TestACardsStartMovesTheMainOfThatMoment(t *testing.T) {
 	if moved.Current != "" || moved.Commit != b.fj.Branch(bumpFork, branch) || card.SHA != later || !strings.HasSuffix(card.Objective, bumpMovedText) {
 		t.Errorf("moved %+v, base %s, card %q: want the branch's commit on main %s and the update's text", moved, card.SHA, card.Objective, later)
 	}
+	if head := filedHead(t, b, card.ID); head != moved.Commit {
+		t.Errorf("the card records the move's commit %q, want %q", head, moved.Commit)
+	}
 	if len(b.updates) != 1 || b.updates[0]["names"] != "node v24.22.2\n" || len(b.copies) != 1 || b.copies[0]["upstream-files.txt"] != bumpMoved.files["upstream-files.txt"] ||
 		b.copies[0]["go.sum"] != "main's go.sum\n" {
 		t.Errorf("update pods %v, copies %v: want the one unit applied and its new pin copied", b.updates, b.copies)
@@ -895,4 +901,17 @@ func TestTheUpdateFilesTheHeldCardAtMostEvery60Days(t *testing.T) {
 			}
 		})
 	}
+}
+
+// filedHead is the commit of the factory's move that card id records, which the
+// policy gate holds its pull request to.
+func filedHead(t *testing.T, b *bumpRig, id string) string {
+	t.Helper()
+	filed, err := b.store.TaskEventsOfKind(t.Context(), id, kernel.EventBumpFiled, 1)
+	if err != nil || len(filed) != 1 {
+		t.Fatalf("the filed move: %v, %v", filed, err)
+	}
+	card, _ := filed[0].Detail["filed"].(map[string]any)
+	head, _ := card["Head"].(string)
+	return head
 }

@@ -23,7 +23,7 @@ a change could merge unjudged.
 | every gate | an interim commit is refused by the approval, the review, the audit, the checks wait and the merge, naming it, also when the base repository answers 404 for it at first, and nothing is opened or merged | 1 | wip_test.go |
 | WaitChecks | a re-run's empty commit on the fork is read again until the base repository holds it, and the wait settles on its checks; a commit the base never holds ends the wait, bounded, with its 404 | 1,3 | wip_test.go |
 | ApproveMerge | the console's approve decides only the pending request of that pull request, once; the project agent cannot approve before the review and the audit ran on the pushed head, a human's approve notes what did not run | 6 | approval_test.go |
-| AutoMerge | on the merge rule auto a change merges without a human only on green checks, a class that is auto (high with a clear audit), a read diff within the large bound, a proof (reproduced, or the plan's criteria standing), an approving strict-improvement review and every companion at its pin; mechanical sources skip the agent's rules, a roll only under k8s/ | 1 | automerge_test.go |
+| AutoMerge | on the merge rule auto a change merges without a human only on green checks, a class that is auto (high with a clear audit), a read diff within the large bound, a proof (reproduced, or the plan's criteria standing), an approving strict-improvement review and every companion at its pin; mechanical sources skip the agent's rules, a roll only under k8s/; an update's own move needs no review and no proof, but its class and the merge rule still hold | 1 | automerge_test.go |
 | ChangeSet | names a head's change by its trees: the same trees the same change set, a moved tree another | 1 | changeset_test.go |
 
 ## The gates on a pull request
@@ -32,6 +32,7 @@ a change could merge unjudged.
 |---|---|---|---|
 | GatePolicy | flags every way a diff skips, removes or excludes a test; a removed test that a comment the diff adds names is no finding | 1 | gatecheats_test.go |
 | GatePolicy | classes the change by the most severe of its paths; an agent's change to a guarded path is forbidden, by its old path on a rename and its unquoted name on a quoted path; over the large bound the class is large and a human merges; a diff past the read bound is unread and needs a human | 1 | policygate_test.go |
+| GatePolicy | tells an update card whose pull request holds the factory's own move alone, by the changes of the head and of the move's commit: a merge of main and an empty commit leave it so, a session's file, edit or undo does not | 1 | policygate_test.go |
 | GateMigration | flags a migration for a human | 1 | policyfiles_test.go |
 | GateReproduction | runs the filed command at the stamped base, then at the head, in a gVisor sandbox with a read token in the fetch container alone, no push credential and no project cache | 1,4 | reproduction_test.go |
 

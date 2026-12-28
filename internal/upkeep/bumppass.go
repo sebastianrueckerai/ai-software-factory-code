@@ -296,9 +296,11 @@ func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine
 			return false, err
 		}
 		report = l.text()
-		if _, err := r.commitMove(ctx, r.Forgejo.Fork(p.Repo()), sessionfacts.TaskBranch(t), o.ID, moveTitle(f.Move), l); err != nil {
+		commit, err := r.commitMove(ctx, r.Forgejo.Fork(p.Repo()), sessionfacts.TaskBranch(t), o.ID, moveTitle(f.Move), l)
+		if err != nil {
 			return false, err
 		}
+		f.Head = cmp.Or(commit, o.filed.Head)
 	default:
 		return false, nil
 	}

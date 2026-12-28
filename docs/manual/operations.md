@@ -450,10 +450,15 @@ red:
   move cannot be made, or its lookup fails, it ends failed with why, and
   the next night tries again. The step beats: when a roll restarts factoryd
   in it, the move is made again within minutes.
-- **Green checks.** The card takes the merge path of every card: the policy
-  gate, the review, the audit, the approval and the merge at its turn in
-  the merge queue. No reproduction proves an update, so its approval is
-  asked. At full auto the project agent decides it.
+- **Green checks.** The card takes the policy gate, the audit of a class that
+  has one, and the merge at its turn in the merge queue. At full auto it merges
+  with no review and no approval of the project agent: the checks, the 3 days that
+  the version waited and what follows the merge judge it. That holds while the
+  pull request changes main as the factory's own commit does. The policy gate
+  measures it by the changes of both commits (`OwnMove`), so a merge of main or an
+  empty commit changes nothing. Once a session changed the branch, the card takes
+  the review and the approval of every card. A class that the policy keeps with a
+  human still asks.
 - **Red checks.** Red checks run once more at once, so a CI pod that its
   node killed does not count. Red again, they are recorded (`bump_red`) and
   go to a session on the same card, with the log's last lines. From there

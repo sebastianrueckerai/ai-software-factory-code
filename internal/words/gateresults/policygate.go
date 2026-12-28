@@ -51,6 +51,10 @@ type PolicyGate struct {
 	// OverBound is the line-bound refusal a run from before
 	// versionTrackOnce replays; nothing sets it now.
 	OverBound string `json:",omitempty"`
+	// OwnMove: the pull request of an update card holds the move that the
+	// factory made and nothing else, so its checks judge it, and no review
+	// and no approval of the project agent.
+	OwnMove bool `json:",omitempty"`
 	// Bound is the card's line bound at the gate (EffectiveLineBound),
 	// which the gate's reading records.
 	Bound int `json:",omitempty"`

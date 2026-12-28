@@ -44,6 +44,23 @@ func TestAGreenUpdateCardMergesWithNoSession(t *testing.T) {
 	}
 }
 
+// A pull request that holds the factory's own move alone merges once its checks
+// are green: no review reads it and nobody approves it. After a session's change
+// the card gets its review and asks.
+func TestTheFactorysOwnMoveMergesWithNoApproval(t *testing.T) {
+	auto := gateresults.PolicyGate{Class: policy.ClassNormal, Outcome: policy.OutcomeAuto, MergeRule: policy.MergeAuto, OwnMove: true}
+	h := newRig(t, func(h *rig) { updateCard(h); h.policyGate = auto })
+	if final := h.run(); final != "done" || h.reviews != 0 || h.approvalAsks != 0 || !slices.Equal(h.merges, []string{"9 m1 " + gateresults.AutoApprover}) {
+		t.Errorf("final %q, %d reviews, %d asks, merges %v; want the merge gate's own merge", final, h.reviews, h.approvalAsks, h.merges)
+	}
+	auto.OwnMove = false
+	h = newRig(t, func(h *rig) { updateCard(h); h.policyGate = auto })
+	h.signalAfter(3*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "operator", PR: 9})
+	if final := h.run(); final != "done" || h.reviews != 1 || h.approvalAsks != 1 || !slices.Equal(h.merges, []string{"9 m1 operator"}) {
+		t.Errorf("after a session: final %q, %d reviews, %d asks, merges %v; want one of each", final, h.reviews, h.approvalAsks, h.merges)
+	}
+}
+
 // The pause of a part's move holds back the pods of the move again and again,
 // more often than a move has attempts. The card waits for each end of it and
 // then makes its move.

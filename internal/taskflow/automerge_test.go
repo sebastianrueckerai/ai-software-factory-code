@@ -39,6 +39,25 @@ func TestAutoMergeAtFullAuto(t *testing.T) {
 		unmet        []string
 	}{
 		{"a clean card", "api", func(*gateresults.GateResults, *gateresults.Review) {}, nil},
+		{"an update's own move, with no review and no proof", kernel.SourceBump, func(g *gateresults.GateResults, rv *gateresults.Review) {
+			g.Policy.OwnMove, g.Reproduction, *rv = true, gateresults.ReproResult{}, gateresults.Review{}
+		}, nil},
+		{"such a move on red checks", kernel.SourceBump, func(g *gateresults.GateResults, rv *gateresults.Review) {
+			g.Policy.OwnMove, g.ChecksPassed, *rv = true, false, gateresults.Review{}
+		}, []string{"the checks did not run green"}},
+		{"such a move of class high", kernel.SourceBump, func(g *gateresults.GateResults, rv *gateresults.Review) {
+			g2HighClass(g, rv)
+			g.Policy.OwnMove = true
+		}, []string{highAudit}},
+		{"such a move of a class that keeps a human", kernel.SourceBump, func(g *gateresults.GateResults, _ *gateresults.Review) {
+			g.Policy.OwnMove, g.Policy.Class, g.Policy.Outcome = true, "migration", policy.OutcomeRequiresApproval
+		}, []string{"risk class migration needs a human's approval"}},
+		{"such a move under the human rule", kernel.SourceBump, func(g *gateresults.GateResults, _ *gateresults.Review) {
+			g.Policy.OwnMove, g.Policy.MergeRule = true, policy.MergeHuman
+		}, []string{"the project's merge rule is human"}},
+		{"an update card that a session changed", kernel.SourceBump, func(g *gateresults.GateResults, _ *gateresults.Review) {
+			g.Reproduction = gateresults.ReproResult{}
+		}, []string{"no reproduction command and no fault the agent recorded"}},
 		{"a roll", kernel.SourceRoll, func(g *gateresults.GateResults, rv *gateresults.Review) {
 			g2HighClass(g, rv)
 			*rv = gateresults.Review{}

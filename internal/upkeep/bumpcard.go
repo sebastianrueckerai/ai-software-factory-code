@@ -42,8 +42,9 @@ type Move struct {
 // update routine and its run that wrote the card's text last, the unit's
 // move, and what the daily scan found when it started that run. The card of
 // a part's move adds whether the move can change stored data and whether it
-// restarts the nodes, and Head, the commit the factory pushed for it, the only
-// one that merges.
+// restarts the nodes. Head is the commit the factory pushed for the move: of a
+// part's card the only one that merges, of a unit's card what its pull request is
+// held to (gateresults.PolicyGate.OwnMove).
 type BumpFiled struct {
 	Routine string
 	Run     int
@@ -281,6 +282,7 @@ func (r *Jobs) BumpMove(ctx context.Context, taskID string) (taskflow.BumpMoved,
 	if _, err := r.Routines.RetargetBump(ctx, taskID, objective, 0, []string{"running"}); err != nil {
 		return taskflow.BumpMoved{}, err
 	}
+	f.Head = commit
 	return taskflow.BumpMoved{Commit: commit}, r.writeBump(ctx, t, f, b)
 }
 

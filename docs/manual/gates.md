@@ -463,7 +463,9 @@ the card's findings-repeated cases). A plain
    fixed (`not_reproduced`, with or without a reproduction command), or,
    from change id `blind-proofs` on, a plan's integration or delta card
    whose criteria all stand met or waived on `GateResults.Criteria` (an
-   open criterion holds the merge).
+   open criterion holds the merge). An update card whose pull request holds
+   the factory's own move alone (`PolicyGate.OwnMove`) needs neither the
+   review nor the proof, and its review stage does not run.
    Then `AutoMergeNote` records the auto merge on the timeline, and
    `Merge` first approves the head as the merge gate's user `factory-gate`
    (an APPROVED review whose body lists every condition

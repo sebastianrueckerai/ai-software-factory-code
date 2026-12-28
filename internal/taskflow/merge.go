@@ -164,7 +164,9 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 // approving review that finds the change a strict improvement with no
 // drawback, and proof: the reproduction failed at the base and passes at
 // the head, or the agent recorded the fault it fixed, or the plan's
-// criteria stand met or waived on the gate's rows (g.Criteria). On a card
+// criteria stand met or waived on the gate's rows (g.Criteria). An update card
+// whose pull request holds the factory's own move alone (PolicyGate.OwnMove)
+// needs neither review nor proof: its checks judge the move. On a card
 // the gate ran on, a criterion that stands open holds the merge whatever
 // the reproduction says. unmet names every
 // condition that sends the pull request to a human's card; met every one
@@ -223,6 +225,9 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 	}
 	if g.Audit != nil && g.Audit.Verdict == gateresults.AuditClear {
 		met = append(met, "the security audit passed")
+	}
+	if g.Policy.OwnMove {
+		return len(unmet) == 0, append(met, "the pull request holds the factory's own move alone"), unmet
 	}
 	rp := g.Reproduction
 	switch {

@@ -435,6 +435,7 @@ func (t *taskRun) stagePolicy(name string, head *string, g *gateresults.GateResu
 		v.moved = activityio.IsHeadMoved(err)
 		return nil, v, stop
 	}
+	t.ownMove = g.Policy.OwnMove
 	// the plan card's companion pins read live at each pass,
 	// so a held card that wakes reads them again
 	var cs []gateresults.CompanionGate
@@ -779,6 +780,8 @@ func (t *taskRun) skipReason(s policy.Stage) string {
 		return "a roll task only bumps image digests main CI built, and makes no model call"
 	case s.Name == policy.StageAudit && t.cfg.Task.NoAudit:
 		return gateresults.AuditNotSwitchedOn
+	case s.Name == policy.StageReview && t.ownMove:
+		return "the pull request holds the factory's own move alone, which its checks judge"
 	}
 	return ""
 }

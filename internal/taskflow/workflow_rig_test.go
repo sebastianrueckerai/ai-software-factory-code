@@ -104,6 +104,7 @@ type rig struct {
 	criteriaRuns      int
 	reviewResults     []gateresults.Review // ModelReview's answers, the last repeating
 	reviews           int
+	approvalAsks      int
 	screenResults     []activityio.ScreenResult // Screen's answers, the last repeating
 	policyErr         func() error              // GatePolicy's error, asked once per call
 	sessionUnanswered bool                      // SessionAnswered's read, false (answered) by default
@@ -263,7 +264,7 @@ func (h *rig) stubs() map[string]any {
 		stepnames.ActivityRunReport: func(context.Context, string, string, int64, []string, bool) (activityio.ReportResult, error) {
 			return activityio.ReportResult{}, nil
 		},
-		stepnames.ActivityRequestApproval: func(context.Context, string, gateresults.ApprovalInput) error { return nil },
+		stepnames.ActivityRequestApproval: func(context.Context, string, gateresults.ApprovalInput) error { h.approvalAsks++; return nil },
 		stepnames.ActivityMerge: func(_ context.Context, _ string, pr int64, commit, approver, _ string, _ []string) (gateresults.MergeResult, error) {
 			h.merges = append(h.merges, fmt.Sprintf("%d %s %s", pr, commit, approver))
 			return gateresults.MergeResult{Merged: true}, nil

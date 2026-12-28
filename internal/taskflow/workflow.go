@@ -706,6 +706,7 @@ type taskRun struct {
 	planCard          bool                 // the task is its key's card in its parent plan (RunState.PlanCard)
 	rolling           bool                 // a roll task's run: a fold wakes the approval wait
 	orphanPR          bool                 // the card of a pull request factoryd opened outside a card's workflow: verify opens none
+	ownMove           bool                 // the policy gate read the pull request as an update's move alone (gateresults.PolicyGate.OwnMove)
 	bump              bool                 // an update card whose pull request holds the update's move alone (RunState.Bump), until its first session
 	moveFailed        bool                 // the failure the run ends on is the change's own, not an error of a step: a gate refused it, or a human closed its pull request
 	bumpRerun         string               // the head the update card's last re-run of its red checks made

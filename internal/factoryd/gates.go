@@ -258,6 +258,9 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	} else if ok {
 		g.MergeRule = p.MergeRule
 	}
+	if g.OwnMove, err = r.ownMove(ctx, t, commit); err != nil {
+		return gateresults.PolicyGate{}, err
+	}
 	if err := r.store.SetTaskRisk(ctx, t.ID, g.Class); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
@@ -271,6 +274,8 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		msg += "Agents may not change these paths:\n" + listPaths(g.Paths)
 	case g.Large():
 		msg += fmt.Sprintf("A large change, over the policy's %d lines: a human merges it with “Merge it”, or returns it to the agent with “Send it back”.", g.LargeLines)
+	case g.Outcome == policy.OutcomeAuto && g.MergeRule == policy.MergeAuto && g.OwnMove:
+		msg += "The project's merge rule is auto, and this pull request holds the factory's own move alone: factory-merge merges it once the checks are green."
 	case g.Outcome == policy.OutcomeAuto && g.MergeRule == policy.MergeAuto:
 		msg += "The project's merge rule is auto: factory-merge merges when the model review holds no finding and the reproduction failed at the base and passes at the head, " +
 			"or the agent recorded the fault it fixed and the review finds the change a strict improvement. Otherwise a human approves the merge."
@@ -284,12 +289,36 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		return gateresults.PolicyGate{}, err
 	}
 	detail := map[string]any{"pr": pr, "class": g.Class, "outcome": g.Outcome,
-		"paths": g.Paths, "migrations": g.Migrations, "changed": g.Changed, "lines": g.Lines, "policy_version": v.ID, "merge_rule": g.MergeRule, "cheats": g.Cheats, "images": g.FactoryFiles}
+		"paths": g.Paths, "migrations": g.Migrations, "changed": g.Changed, "lines": g.Lines, "policy_version": v.ID, "merge_rule": g.MergeRule, "cheats": g.Cheats, "images": g.FactoryFiles, "own_move": g.OwnMove}
 	if g.Unread != "" {
 		detail["unread"] = g.Unread
 	}
 	r.record(ctx, t.ID, "gate_policy", gateresults.GateEnd(t, gateresults.GatePolicy, detail))
 	return g, nil
+}
+
+// ownMove reports whether head commit of update card t changes main as the
+// commit of the factory's move does, by the change sets of both: a merge of main
+// and an empty commit leave it so, and every other change of the branch does not.
+func (r *gates) ownMove(ctx context.Context, t kernel.Task, commit string) (bool, error) {
+	if t.Source != kernel.SourceBump {
+		return false, nil
+	}
+	filed, err := r.store.TaskEventsOfKind(ctx, t.ID, kernel.EventBumpFiled, 1)
+	if err != nil || len(filed) == 0 {
+		return false, err
+	}
+	card, _ := filed[0].Detail["filed"].(map[string]any)
+	move, _ := card["Head"].(string)
+	if move == "" || move == commit {
+		return move != "", nil
+	}
+	want, err := r.ChangeSet(ctx, t.ID, move)
+	if err != nil || want == "" {
+		return false, err
+	}
+	have, err := r.ChangeSet(ctx, t.ID, commit)
+	return have == want, err
 }
 
 // ArchitectFinding is the policy gate's finding on a card that changes
