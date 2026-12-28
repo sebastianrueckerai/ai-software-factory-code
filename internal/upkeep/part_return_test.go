@@ -94,9 +94,10 @@ func TestAMoveThatNeverMergedReturnsNothing(t *testing.T) {
 }
 
 // A run that starts again finds nothing merged while the guard still holds the
-// move. Only the restore and the word reverted end that.
+// move. Only a restore that ends well and the word reverted after it end that. The
+// guard refuses a reverted that came before.
 func TestAMoveThatNeverMergedIsReturnedWhileTheGuardHoldsIt(t *testing.T) {
-	for _, phase := range []string{"backup", "ended"} {
+	for _, phase := range []string{"backup", "ended", "reverted"} {
 		r := newFollowRig(t, followBehind(), provenData)
 		r.statuses(followFluxGreen, followFluxGreen)
 		c, _ := r.open("litellm")
@@ -275,6 +276,10 @@ func (g *scriptGuard) run(ask map[string]string) {
 		s["held"], s["touched"], s["restored"], s["let_go"] = ask["id"], ask["id"], ask["id"], ""
 		reply("restored", "")
 	case (ask["phase"] == "ended" || ask["phase"] == "reverted") && s["held"] != "":
+		if s["restored"] != s["held"] && (ask["phase"] == "reverted" || s["swapping"] == s["held"]) {
+			reply("failed", "ask for the restore again")
+			return
+		}
 		if s["restored"] == s["held"] && ask["phase"] == "ended" {
 			reply("failed", "say reverted once main holds the old version of litellm")
 			return
@@ -345,9 +350,11 @@ func TestNoCardOfADataMoveEndsOverASuspendedFlux(t *testing.T) {
 		phase  string // of the ask after it
 		within time.Duration
 	}{
-		"nothing was restored":          {ask: "merge", phase: "ended"},
-		"the revert is not merged yet":  {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true, ByHand: true}, phase: "restore"},
-		"the old data took its place":   {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "swapped": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true, ByHand: true}, phase: "restore"},
+		"nothing was restored":         {ask: "merge", phase: "ended"},
+		"the revert is not merged yet": {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true, ByHand: true}, phase: "restore"},
+		"the old data took its place":  {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "swapped": "id"}, end: taskflow.PartEnded{Why: holds, NoKeep: true, ByHand: true}, phase: "restore"},
+		"the old data is half in place": {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "swapping": "id", "id": "id", "deadline": "2000-01-01T01:00:00Z", "answered": "restore", "phase": "failed"}, end: taskflow.PartEnded{NoKeep: true, ByHand: true,
+			Why: "part-guard cannot let Flux go on: ask for the restore again. Flux is stopped, so no change of the platform reaches the cluster"}, phase: "ended", within: 4 * time.Minute},
 		"main holds the old version":    {ask: "reverted", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, phase: "reverted", within: 8 * time.Minute},
 		"Flux applies nothing":          {ask: "reverted", state: map[string]string{"held": "id", "touched": "id", "restored": "id"}, stuck: true, end: taskflow.PartEnded{Why: holds, NoKeep: true, ByHand: true}, phase: "reverted", within: 41 * time.Minute},
 		"the restore touched no data":   {ask: "restore", state: map[string]string{"held": "id", "touched": "id", "id": "id", "deadline": "2000-01-01T01:00:00Z", "answered": "restore", "phase": "failed"}, phase: "ended", within: 8 * time.Minute},

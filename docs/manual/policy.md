@@ -1423,6 +1423,8 @@ How the pause ends:
   A slow Flux or a state that nobody can read takes no good move back: only `touched` does. A run
   that starts again asks too, also when it finds the card closed. When nothing merged and the guard
   still names the card, "Merge the revert" restores the backup and writes `reverted`.
+  The guard refuses `ended` and `reverted` while a failed restore left the old data in place: Keep
+  is no answer then, and "Merge the revert" asks for the restore again.
 - **A part with `node_job`.** Nothing restores data there, so the pause ends with the work on the
   nodes, before any question to a human. The job drains and restarts a node also after it wrote
   `failed_<part>`. The wait ends when `phase` was empty or `idle` for 5 minutes and one more thing

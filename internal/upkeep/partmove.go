@@ -694,22 +694,36 @@ func (r *Jobs) letGo(ctx context.Context, m partRun) *guardHold {
 	}
 }
 
-// awaitLetGo waits for letGo, taskflow.PartReleaseBound at most, and is what
-// holds the move then. It ends at once when the guard answered that it cannot
-// take the ask that stands.
-func (r *Jobs) awaitLetGo(ctx context.Context, m partRun) (*guardHold, error) {
+// refusal is why the guard refused the ask that stands for m's move, "" when it
+// did not.
+func (r *Jobs) refusal(ctx context.Context, m partRun) (string, error) {
 	ask, err := r.Parts.Kube.ConfigMapData(ctx, r.Parts.Namespace, partMoveMap)
 	if err != nil {
-		return nil, fmt.Errorf("the ConfigMap %s: %w", partMoveMap, err)
+		return "", fmt.Errorf("the ConfigMap %s: %w", partMoveMap, err)
 	}
 	asked, _ := time.Parse(time.RFC3339, ask["deadline"])
+	state := r.guardState(ctx, m, asked)
+	if state["phase"] != guardFailed {
+		return "", nil
+	}
+	return cmp.Or(state["why"], "it gave no reason"), nil
+}
+
+// awaitLetGo waits for letGo, taskflow.PartReleaseBound at most, and is what
+// holds the move then. It ends at once when the guard refused the ask that ends
+// the move: the data in place does not fit the new version.
+func (r *Jobs) awaitLetGo(ctx context.Context, m partRun) (*guardHold, error) {
 	for by := time.Now().Add(taskflow.PartReleaseBound); ; {
 		hold := r.letGo(ctx, m)
 		if hold == nil {
 			return nil, nil
 		}
-		if state := r.guardState(ctx, m, asked); state["phase"] == guardFailed {
-			hold.why = guardNamespace + " cannot let Flux go on: " + strings.TrimSuffix(cmp.Or(state["why"], "it gave no reason"), ".")
+		why, err := r.refusal(ctx, m)
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
+			hold.restored, hold.why = true, guardNamespace+" cannot let Flux go on: "+strings.TrimSuffix(why, ".")
 			return hold, nil
 		}
 		if !time.Now().Before(by) {
@@ -964,7 +978,16 @@ func (r *Jobs) PartReturn(ctx context.Context, taskID string, landed taskflow.Pa
 	if err := r.markClosed(ctx, taskID, factoryd.UpdateClose{Again: fault.Again, Why: strings.TrimSuffix(fault.Why, ".") + ". " + mark}); err != nil {
 		return taskflow.PartReturned{}, err
 	}
-	if m.filed.Data && phase != phaseReverted { // an earlier return came past the restore
+	restore := m.filed.Data && phase != phaseReverted // else an earlier return came past it
+	if m.filed.Data && !restore {
+		// the guard refuses reverted until a restore ended well
+		why, err := r.refusal(ctx, m)
+		if err != nil {
+			return taskflow.PartReturned{}, err
+		}
+		restore = why != ""
+	}
+	if restore {
 		if failed, err := r.askGuard(ctx, m, phaseRestore, guardRestored); err != nil || failed != "" {
 			hold := r.letGo(ctx, m)
 			return taskflow.PartReturned{Took: true, NoKeep: hold != nil && hold.restored, Why: "The restore of the part's data failed: " + failed}, err
