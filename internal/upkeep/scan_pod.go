@@ -395,7 +395,7 @@ func decodeScan(raw []byte, dir string) (ScanResult, error) {
 		if h.Typeflag != tar.TypeReg {
 			continue
 		}
-		if entries[path.Clean(h.Name)], err = io.ReadAll(tr); err != nil {
+		if entries[path.Clean(h.Name)], err = io.ReadAll(tr); err != nil { // #nosec G110 -- the stream is capped at updateResultBytes by io.LimitReader
 			return ScanResult{}, fmt.Errorf("the scan pod's result: %w", err)
 		}
 	}

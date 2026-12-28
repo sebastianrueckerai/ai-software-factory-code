@@ -1871,7 +1871,7 @@ func metricDivideGateBound(ctx context.Context, db *sql.DB, repo string, w metri
 		count(*) FILTER (WHERE e.identity_key IS NULL)::int`+fmt.Sprintf(from, "$2"),
 		repo, w.From, w.To).
 		Scan(&cov.Readings, &cov.Measured, &cov.MissingBound, &cov.MissingLines,
-			&cov.Identityless)
+			&cov.Identityless) // #nosec G202 -- measured and from are the function's constants
 	return f, cov, err
 }
 
