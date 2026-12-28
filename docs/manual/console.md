@@ -550,7 +550,9 @@ resources page, a period that recurs and no instant.
   `history`, `card_step`, `plan`, `session`, `session_steps`,
   `session_step`, `session_search`), `answer` and `hand_up`; any
   other call, as `inspect` or `web_search`, is refused with the case and
-  how it ends. Its `answer` holds the plan's parameters alone (`task_id`,
+  how it ends. A wake that holds human cards' questions alone offers an
+  `answer` of four parameters, `task_id`, `case_id`, `choice`, one of the
+  cards' choices that rung 2 may take, and `text`, the note. The plan wake's `answer` holds the plan's parameters alone (`task_id`,
   `revision`, `answers`, `question`, `decision`, `holdout`, `text`, the
   reasons of a decision in `text`). In any turn a plan answer whose
   `decision` is confirm or revise and that names no `question` decides

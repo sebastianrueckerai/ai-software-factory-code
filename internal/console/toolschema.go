@@ -3,6 +3,7 @@ package console
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"maps"
 	"slices"
 	"strconv"
@@ -267,6 +268,11 @@ func (t *turn) def(tool chatTool) factoryd.OperatorTool {
 	if tool.name == "answer" && t.step() == planQuestionStep {
 		return planAnswerDef(d)
 	}
+	if tool.name == "answer" {
+		if choices, only := t.heldCardChoices(); only {
+			return choiceAnswerDef(d, choices)
+		}
+	}
 	if tool.name != handUpTool {
 		return d
 	}
@@ -304,6 +310,75 @@ func planAnswerDef(d factoryd.OperatorTool) factoryd.OperatorTool {
 	d.Parameters = params
 	d.Description = "Answer the open questions of a plan's revision, keep or drop its extra promises, or confirm it."
 	return d
+}
+
+// choiceAnswerKeys are the answer tool's parameters a human card's wake
+// offers: its question's choice and the note, no case's action.
+var choiceAnswerKeys = []string{"task_id", "case_id", "choice", "text"}
+
+// choiceAnswerDef is answer's schema d in a wake that holds human cards'
+// questions alone: choiceAnswerKeys, choice one of choices. With none for
+// rung 2 it says that hand_up ends the case.
+func choiceAnswerDef(d factoryd.OperatorTool, choices []string) factoryd.OperatorTool {
+	params := maps.Clone(d.Parameters.(map[string]any))
+	props := maps.Clone(params["properties"].(map[string]any))
+	maps.DeleteFunc(props, func(k string, _ any) bool { return !slices.Contains(choiceAnswerKeys, k) })
+	props["choice"] = map[string]any{"type": "string", "enum": choices, "description": "the value of the choice you take"}
+	required := []string{"task_id", "case_id", "choice"}
+	d.Description = "Answer the question of a human card's case with one of its choices and your note."
+	if len(choices) == 0 {
+		props["choice"] = str("Leave this out. Only a human can take a choice here.")
+		required = required[:2]
+		d.Description = "Only a human can take the choices of the cases you hold. Call `" + handUpTool + "` for each case, with its `case_id` and the choice you recommend."
+	}
+	props["text"] = str("your note beside the choice: what you found")
+	params["properties"], params["required"] = props, required
+	d.Parameters = params
+	return d
+}
+
+// heldCardChoices are the values of the choices rung 2 may take on the
+// human cards' questions this turn's wakes hold, each once; only is whether
+// the wakes hold such questions alone, so that answer takes no action.
+func (t *turn) heldCardChoices() (choices []string, only bool) {
+	for _, id := range t.wakeCases {
+		held, ok := t.caseChoices(id)
+		if !ok || !held.asks {
+			return nil, false
+		}
+		for _, value := range held.takes {
+			if !slices.Contains(choices, value) {
+				choices = append(choices, value)
+			}
+		}
+	}
+	return choices, len(t.wakeCases) > 0
+}
+
+// cardChoices are the values rung 2 may take on a case; asks is whether the
+// case is a human card's question with choices.
+type cardChoices struct {
+	takes []string
+	asks  bool
+}
+
+// caseChoices are case id's choices, read once a turn; false when they
+// could not be read.
+func (t *turn) caseChoices(id int64) (cardChoices, bool) {
+	if held, ok := t.choices.Load(id); ok {
+		return held.(cardChoices), true
+	}
+	takes, humans, err := t.c.cfg.RungTwoChoices(t.r.Context(), id)
+	if err != nil {
+		log.Printf("console: the choices of case %d: %v", id, err)
+		return cardChoices{}, false
+	}
+	held := cardChoices{asks: len(takes)+len(humans) > 0}
+	for _, o := range takes {
+		held.takes = append(held.takes, o.Value)
+	}
+	t.choices.Store(id, held)
+	return held, true
 }
 
 // heldPlanChoices are the answers rung 2 may recommend on the cases this

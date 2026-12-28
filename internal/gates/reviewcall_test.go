@@ -96,7 +96,7 @@ func TestTheReviewsFindingsAreItsOneDecision(t *testing.T) {
 			if got := fmt.Sprint(line["follow_ups"]); tc.followUps != nil && got != fmt.Sprint([]any{followUp}) {
 				t.Fatalf("the card's review line holds follow-ups %s, want %q", got, followUp)
 			}
-			if c := r.comments(); tc.followUps != nil && (len(c) != 1 || !strings.Contains(c[0], "\n- Follow-up, which does not hold the merge: "+followUp)) {
+			if c := r.comments(); tc.followUps != nil && (len(c) != 1 || !strings.Contains(c[0], "\n- Follow-up. It does not hold the merge.\n\n  "+followUp)) {
 				t.Fatalf("comments %q, want the follow-up", c)
 			}
 		})

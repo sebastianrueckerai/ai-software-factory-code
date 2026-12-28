@@ -1,7 +1,9 @@
 package factoryd
 
 import (
+	"context"
 	"fmt"
+	"log"
 	"path"
 	"regexp"
 	"slices"
@@ -10,8 +12,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // packFiles fills chunks in order, each with files whose texts together
@@ -425,6 +429,109 @@ func names(s, name string) bool {
 		}
 		i = start + 1
 	}
+}
+
+// reviewFix is what changed in the pull request since the head Since that
+// the last review judged.
+type reviewFix struct {
+	Since string `json:"since"`
+	Diff  string `json:"diff"`
+}
+
+// changes tells whether quote holds a line that f adds or removes, its
+// indent and its diff sign left out.
+func (f reviewFix) changes(quote string) bool {
+	changed, inHunk := map[string]bool{}, false
+	for l := range strings.SplitSeq(f.Diff, "\n") {
+		switch {
+		case strings.HasPrefix(l, "diff --git "):
+			inHunk = false
+		case strings.HasPrefix(l, "@@ "):
+			inHunk = true
+		case inHunk && l != "" && (l[0] == '+' || l[0] == '-'):
+			changed[strings.TrimSpace(l[1:])] = true
+		}
+	}
+	delete(changed, "")
+	for l := range strings.SplitSeq(quote, "\n") {
+		l = strings.TrimSpace(l)
+		if changed[l] || l != "" && (l[0] == '+' || l[0] == '-') && changed[strings.TrimSpace(l[1:])] {
+			return true
+		}
+	}
+	return false
+}
+
+// fixSince is the change of the pull request from the head that the last
+// review with a verdict among earlier judged to commit: of its files, and
+// of those it took back to the base. nil on a first review, when that head
+// cannot be read, and past limit bytes: the review then judges the whole
+// diff as a first one does.
+func (r *gates) fixSince(ctx context.Context, repo kernel.Repo, pr forge.PullRequestRef, commit string, earlier []gateresults.Review, files []forge.FileDiff, limit int) *reviewFix {
+	last := gateresults.LastVerdict(earlier)
+	if last == nil || last[0].Commit == "" {
+		return nil
+	}
+	fix := &reviewFix{Since: last[0].Commit}
+	if fix.Since == commit {
+		return fix
+	}
+	var err error
+	if fix.Diff, err = r.changeSince(ctx, repo, pr, fix.Since, commit, files); err != nil {
+		log.Printf("the change of pull request %d since its review at %s: %v", pr.Number, fix.Since, err)
+		return nil
+	}
+	if len(fix.Diff) > limit {
+		log.Printf("the change of pull request %d since its review at %s: %d KiB, over the %d KiB of a part, so the review judges the whole diff", pr.Number, fix.Since, kib(len(fix.Diff)), kib(limit))
+		return nil
+	}
+	return fix
+}
+
+// changeSince is the diff from since to commit of files, the pull
+// request's, and of the files it changed at since and no longer does. A
+// file that only main changed is none of them.
+func (r *gates) changeSince(ctx context.Context, repo kernel.Repo, pr forge.PullRequestRef, since, commit string, files []forge.FileDiff) (string, error) {
+	head, err := kernel.SplitRepo(pr.HeadRepo)
+	if err != nil {
+		return "", err
+	}
+	was, err := r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, head.Owner, since)
+	if err != nil {
+		return "", err
+	}
+	dir, _, cleanup, err := CheckoutRefs(ctx, r.forgejo, repo, pr.Number, commit)
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+	if _, err := gitCapped(ctx, dir, forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), "fetch", "-q", "--depth=1", "origin", since, was); err != nil {
+		return "", err
+	}
+	diff := func(args ...string) (string, error) {
+		return forge.GitRun(ctx, dir, "", nil, grepLimits, append([]string{"--literal-pathspecs", "diff", "--no-color", "--no-ext-diff"}, args...)...)
+	}
+	var paths []string
+	for _, f := range files {
+		for _, p := range []string{f.Path, f.OldPath} {
+			if p != "" && !slices.Contains(paths, p) {
+				paths = append(paths, p)
+			}
+		}
+	}
+	had, err := diff("--name-only", "-z", "--no-renames", was, since, "--")
+	if err != nil {
+		return "", err
+	}
+	for p := range strings.SplitSeq(had, "\x00") {
+		if p != "" && !slices.Contains(paths, p) {
+			paths = append(paths, p)
+		}
+	}
+	if len(paths) == 0 {
+		return "", nil
+	}
+	return diff(append([]string{since, commit, "--"}, paths...)...)
 }
 
 // diffBytes is the length of files' diff text.

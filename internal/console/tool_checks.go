@@ -167,7 +167,7 @@ func (t *turn) checkAnswer(in *toolInput) error {
 			t.briefTry(cases.ActFileCard), cmpOr(f.Track, policy.TrackDirect), f.TrackReason, "", f.Rung, f.RungReason, f.Image, f.CarryPR, f.RoadmapItem, f.RefileOf)
 		t.briefDone(cases.ActFileCard, err)
 		return err
-	case t.offering && in.Action == cases.ActApproveMerge && k.Kind == "human" && k.PRNumber != 0:
+	case t.offering && cmpOr(in.Choice, in.Action) == cases.ActApproveMerge && k.Kind == "human" && k.PRNumber != 0:
 		repo, err := kernel.SplitRepo(k.Repository)
 		if err != nil {
 			return err

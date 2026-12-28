@@ -36,7 +36,7 @@ const readsTimeline = `{"step":"session_start","time":"2026-10-11T09:00:00Z","se
 `
 
 // newReadsRig is the chat rig with what the reads read. Plan card t-p #20
-// holds revision 1 of three cards, accept not filed with its brief, of
+// holds revision 1 of three cards, accept a draft with its brief, of
 // which api is filed as #21 t-c1
 // (running, three sessions spent of its cap of four) and web as #22 t-c2
 // (waiting on #21, after #19 t-d, done); t-r #11 has spent 1.23 of
@@ -275,9 +275,23 @@ func TestInspectThroughTheFactorysGateNeedsAFactoryWriter(t *testing.T) {
 func TestThePlanReadWithAKeyIsThatCardsBrief(t *testing.T) {
 	r, g := newReadsRig(t)
 	got := reads(t, r, g, "plan", `{"task_id":"t-p","key":"accept"}`, "plan", `{"task_id":"#21","key":"apl"}`)
-	equal(t, "the unfiled card's brief", got[0], "card accept of plan #20, revision 1, not filed\n"+
+	equal(t, "the unfiled card's brief", got[0], "card accept of plan #20, revision 1, draft\n"+
 		"# Prove the shortener\n\nTurn the spec's checks into tests under acceptance/.\n\n"+
 		"Acceptance:\n- go test ./acceptance passes against a fresh server")
+	list := reads(t, r, g, "plan", `{"task_id":"t-p"}`)[0]
+	if want := "\nA card with no issue is a draft whose brief is written. The factory files the drafts as issues once this revision has no open question. To read a draft's brief, call `plan` with its `key`." +
+		"\napi foundation \"API layer\" depends on none issue #21" +
+		"\nweb feature \"Web UI\" depends on api issue #22" +
+		"\naccept integration \"Acceptance tests\" depends on api, web draft\n"; !strings.Contains(list, want) {
+		t.Errorf("the plan read lacks%s\nin\n%s", want, list)
+	}
+	// a closed plan files no draft, so its read promises none
+	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE tasks SET status = 'closed' WHERE id = 't-p'`); err != nil {
+		t.Fatal(err)
+	}
+	if closed := reads(t, r, g, "plan", `{"task_id":"t-p"}`)[0]; !strings.Contains(closed, "\nA card with no issue is a draft whose brief is written. To read a draft's brief, call `plan` with its `key`.\n") {
+		t.Errorf("the closed plan's read\n%s", closed)
+	}
 	equal(t, "the refusal", got[1], "Refused: Revision 1 of plan #20 has no card apl: its cards are api, web, accept.")
 }
 
