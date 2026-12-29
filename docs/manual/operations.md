@@ -13,7 +13,9 @@ gosec (the runner image's `GOSEC_VERSION`). `.forgejo/gosec.sh` runs gosec
 the one way `bash check`, `ci.yml` and `pr.yml` run it, over the packages
 `go list ./...` names: from a short link to the checkout, so go/packages
 never splits a package's list of file paths past 16,383 characters into
-parts that miss each other's names, and without `-quiet`, so a type error
+parts that miss each other's names. A checkout whose own path has at most
+20 characters needs no link, and there gosec reuses the packages that
+`go vet` compiled. The script runs gosec without `-quiet`, so a type error
 fails every run. It refuses a package whose list would pass that limit
 from the link: split the package. It lives in `.forgejo/`, which no agent
 branch may change. `.forgejo/lint.sh` beside it runs the programs for what
@@ -70,15 +72,43 @@ Each package behind `FACTORYD_TEST_DATABASE_URL` migrates its own database
 URL's user must be allowed to create databases.
 
 `pr.yml` checks a pull request in one job, `check`, on one runner pod.
-Its steps run in this order: gofmt, `go vet`, gosec, staticcheck,
+Its steps run in this order: main's Go build cache, gofmt, `go vet`, gosec, staticcheck,
 deadcode, the layers program, the nine programs of `.forgejo/lint.sh`
 (shellcheck, shfmt, hadolint, squawk, migrations, gitleaks, biome, tsc, guarded), the
 tests of the selected packages, and the store tests of the rolled
-release. Each step after gofmt runs when a step before it failed, so one
+release. Each step from gofmt on runs when a step before it failed, so one
 run names every fault. The steps share one checkout, one module download
 and the packages that `go vet` compiled. The job ends itself after 55
 minutes (`timeout-minutes`), before its pod's deadline of 60 minutes, so
 the runner writes the end into the log.
+
+The Go build cache is the folder where Go keeps each compiled package. Go
+names an entry by a hash of all that went into it: the source files, the
+compiler, the flags, the path of the folder and the packages it imports.
+It uses an entry only when this hash matches. Main compiles every package
+and every test after its checks passed, and writes the folder as one
+archive, the pack, to the build cache store (infra
+`k8s/platform/build-cache`) under the name `cache/go-build:main`. There is
+no other name, so the store's cleanup deletes each older pack.
+
+- **Main's side.** The last step of `ci.yml`'s job `check` compiles into
+  the docker volume `ci-go-pack`, which no other step uses. It runs no
+  test and stores no test result (`-run '^$'`, `-count=1`). Before it
+  packs, it deletes every entry that this commit does not use, so neither
+  the volume nor the pack grows. A failure prints a warning, and main
+  stays green.
+- **The pull request's side.** The first step after the checkout reads the
+  pack, compares it with the checksum in the store's manifest and unpacks
+  it, within 60 seconds. When that fails, the step prints a warning, and
+  the check compiles what is missing. Main compiles at the path
+  `/tmp/src`, so the step makes a git worktree there and the Go steps run
+  in it. Go then compiles only the packages that the change reaches.
+- **The access.** The pod of this repository's job `check` can read the
+  store and cannot write it. No other project's check reaches it.
+- **When every check compiles from zero.** Compare the two workflows: the
+  image, `GOFLAGS`, the module folder `/modcache` and the path `/tmp/src`
+  must be the same. After an update of Go, that lasts until factoryd runs
+  the checks in the new runner image.
 
 Main's `ci.yml` runs the same checks in its own job `check`. The checks
 gate compares a red `check` of a pull request with main's red `check`.
@@ -657,9 +687,10 @@ queue for a later tick) holding one
 non-root, no automounted ServiceAccount token, dropped capabilities,
 default-deny egress (`ciEgressSpec`: the in-cluster Forgejo, Athens, the
 factory's Go module proxy (infra k8s/platform/athens) on its HTTP port
-3000, `data.forgejo.org`, `registry.npmjs.org`, and for a build job
-`auth.docker.io` (BuildKit fetches the build VM's registry tokens through
-the `buildctl` session) and the build cache on tcp 5000; nothing else, `169.254.169.254/32` explicitly denied; the module proxy remains
+3000, `data.forgejo.org`, `registry.npmjs.org`, for the code
+repository's job `check` and for a build job the build cache on tcp 5000,
+and for a build job `auth.docker.io` (BuildKit fetches the build VM's
+registry tokens through the `buildctl` session); nothing else, `169.254.169.254/32` explicitly denied; the module proxy remains
 the covert channel named above, accepted as the price of a usable Go
 toolchain). The namespace and the
 ephemeral runner registration are torn down when the pod finishes or its

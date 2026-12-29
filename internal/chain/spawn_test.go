@@ -12,6 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
@@ -35,8 +36,14 @@ func sameJSON(t *testing.T, what string, got any, want string) {
 }
 
 // codeEgress is the egress of a runner of the code repository, which is
-// no project's.
-const codeEgress = `{"endpointSelector":{"matchLabels":{"app.kubernetes.io/name":"ci-runner"}},
+// no project's; its job check also reads the build cache.
+func codeEgress(check bool) string {
+	dns, rule := "", ""
+	if check {
+		dns = `,{"matchName":"build-cache.forgejo.svc.cluster.local"}`
+		rule = `,{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"forgejo","k8s:app.kubernetes.io/name":"build-cache"}}],"toPorts":[{"ports":[{"port":"5000","protocol":"TCP"}]}]}`
+	}
+	return `{"endpointSelector":{"matchLabels":{"app.kubernetes.io/name":"ci-runner"}},
 	"egressDeny":[{"toCIDR":["169.254.169.254/32"]}],
 	"egress":[
 	{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"forgejo","k8s:app.kubernetes.io/name":"forgejo"}}],"toPorts":[{"ports":[{"port":"3000","protocol":"TCP"}]}]},
@@ -44,14 +51,16 @@ const codeEgress = `{"endpointSelector":{"matchLabels":{"app.kubernetes.io/name"
 	{"toFQDNs":[{"matchName":"data.forgejo.org"},{"matchName":"registry.npmjs.org"}],"toPorts":[{"ports":[{"port":"443","protocol":"TCP"}]}]},
 	{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}}],
 	 "toPorts":[{"ports":[{"port":"53","protocol":"ANY"}],"rules":{"dns":[{"matchName":"data.forgejo.org"},{"matchName":"registry.npmjs.org"},
-	 {"matchName":"forgejo-http.forgejo.svc.cluster.local"},{"matchName":"athens.platform.svc.cluster.local"}]}}]}]}`
+	 {"matchName":"forgejo-http.forgejo.svc.cluster.local"},{"matchName":"athens.platform.svc.cluster.local"}` + dns + `]}}]}` + rule + `]}`
+}
 
 // A waiting job gets an ephemeral runner registered for it and a
 // namespace of its own: labelled with the job and its attempt, bound to
 // factoryd's role, with one pod at most, a service account, the runner's
 // registration, the pull secret and no other credential. The runner pod
 // is hardened, takes only the job's attempt, and reaches only Forgejo,
-// the module proxy, npm and the host checkout resolves against.
+// the module proxy, npm, the host checkout resolves against and, as the
+// code repository's check, the build cache.
 func TestAWaitingJobGetsARunnerInANamespaceOfItsOwn(t *testing.T) {
 	r := newCIRig(t)
 	r.job(42, "check", "pr-untrusted")
@@ -138,8 +147,15 @@ func TestAWaitingJobGetsARunnerInANamespaceOfItsOwn(t *testing.T) {
 				{"name":"cache","emptyDir":{"sizeLimit":"8Gi"}},{"name":"modcache","emptyDir":{"sizeLimit":"8Gi"}}],
 			"affinity":{"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{"nodeSelectorTerms":[
 				{"matchFields":[{"key":"metadata.name","operator":"In","values":["n1"]}]}]}}}}`)
-		sameJSON(t, "egress", r.object("/apis/cilium.io/v2/namespaces/" + ns(42) + "/ciliumnetworkpolicies/ci-egress")["spec"], codeEgress)
+		sameJSON(t, "egress", r.object("/apis/cilium.io/v2/namespaces/" + ns(42) + "/ciliumnetworkpolicies/ci-egress")["spec"], codeEgress(true))
 	})
+}
+
+// The build cache holds the code repository's packages: a project's job
+// check does not reach it.
+func TestAProjectsCheckDoesNotReachTheBuildCache(t *testing.T) {
+	r := demoRig(t, forgetest.Job{ID: 21, Name: "check", Status: "waiting", RunsOn: []string{"pr-untrusted"}, Handle: "h-21"})
+	r.run(func() { sameJSON(t, "egress", r.egressOf(21), projectEgress(false)) })
 }
 
 // go test runs a package per whole CPU the job requests, and at least one.

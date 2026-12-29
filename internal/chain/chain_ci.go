@@ -723,7 +723,7 @@ func (s *CISpawner) admitSmoke(ctx context.Context, r factoryd.CIRepo, job forge
 		s.teardown(ctx, ns, repos)
 		return
 	}
-	if err := s.kube.ApplyCiliumNetworkPolicy(ctx, ns, "ci-egress", s.ciEgressSpec(nil, r, r.Staging)); err != nil {
+	if err := s.kube.ApplyCiliumNetworkPolicy(ctx, ns, "ci-egress", s.ciEgressSpec(nil, r, job.Name, r.Staging)); err != nil {
 		log.Printf("ci spawner: job %d: open %s to %s: %v", job.ID, ns, r.Staging, err)
 		return
 	}
@@ -853,7 +853,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 			return s.kube.CreateServiceAccount(ctx, ns, "ci-runner")
 		}},
 		{"egress policy", func() error {
-			return s.kube.CreateCiliumNetworkPolicy(ctx, ns, "ci-egress", s.ciEgressSpec(vm, repo, ""))
+			return s.kube.CreateCiliumNetworkPolicy(ctx, ns, "ci-egress", s.ciEgressSpec(vm, repo, kind.job, ""))
 		}},
 		{"runner registration secret", func() error {
 			// forgejo-runner reads its token from a file (--token-url
@@ -1572,7 +1572,8 @@ const (
 )
 
 // buildCacheHost is the in-cluster registry pr.yml's image-build reads
-// layer caches from (infra k8s/platform/build-cache).
+// layer caches from and its check the Go build cache (infra
+// k8s/platform/build-cache).
 const buildCacheHost = "build-cache.forgejo.svc.cluster.local"
 
 // A project run's further callees: Forgejo's SSH (its Service's port 22
@@ -1605,8 +1606,9 @@ const (
 // Go module proxy (infra k8s/platform/athens), the npm registry, and the
 // host actions/checkout resolves against. No Kubernetes API, no other
 // namespace, no LiteLLM, no gateway.
-// A build job additionally reaches its own VM's buildkitd, the read-only
-// build cache (its own policy refuses writes) and, since BuildKit fetches
+// The code repository's job check, which no project runs, and every build
+// job read the build cache, whose own policy refuses writes. A build job
+// additionally reaches its own VM's buildkitd and, since BuildKit fetches
 // registry tokens through the client session, the token services of the
 // store and of Docker Hub (a project's Dockerfile may still name it);
 // layers and release downloads are the VM's. In-cluster DNS answers the
@@ -1615,8 +1617,9 @@ const (
 // the gateway is entity ingress, admitted on 443. With staging, the runner
 // reaches that namespace's Services: admitSmoke grants it a smoke runner
 // whose run is a push to main.
-func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, staging string) map[string]any {
+func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, job, staging string) map[string]any {
 	project := repo.Project != ""
+	readsCache := vm != nil || !project && job == "check"
 	u, _ := url.Parse(s.cfg.GitBaseURL) // validated in NewCISpawner
 	fqdns := []string{
 		"data.forgejo.org",   // DEFAULT_ACTIONS_URL: where actions/checkout resolves from
@@ -1626,8 +1629,11 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, staging stri
 		fqdns = append(fqdns, "auth.docker.io") // buildctl's session fetches the build VM's registry tokens
 	}
 	hosts := append(slices.Clone(fqdns), u.Hostname(), worker.AthensHost)
+	if readsCache {
+		hosts = append(hosts, buildCacheHost)
+	}
 	if vm != nil {
-		hosts = append(hosts, buildCacheHost, s.cfg.RegistryHost)
+		hosts = append(hosts, s.cfg.RegistryHost)
 	}
 	if project {
 		hosts = append(hosts, factorydHost, forgejoSSHHost)
@@ -1659,7 +1665,10 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, staging stri
 		})
 	}
 	if vm != nil {
-		egress = append(egress, buildVMEgressRule(vm.IPv4), EdgeGatewayEgress(), map[string]any{
+		egress = append(egress, buildVMEgressRule(vm.IPv4), EdgeGatewayEgress())
+	}
+	if readsCache {
+		egress = append(egress, map[string]any{
 			"toEndpoints": []any{map[string]any{
 				"matchLabels": map[string]string{
 					"k8s:io.kubernetes.pod.namespace": "forgejo",

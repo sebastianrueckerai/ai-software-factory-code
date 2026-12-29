@@ -164,6 +164,33 @@ jobs:
             -e INFRA_FACTORY_DIR=/tmp/src/.infra/factory \
             --entrypoint /bin/bash ci-runner:test \
             -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && scripts/pg-test.sh go test -race -timeout 30m ./... && go vet ./... && ( f="$(gofmt -l .)"; if [ -n "$f" ]; then printf "not gofmt-formatted:\n%s\n" "$f"; exit 1; fi ) && .forgejo/gosec.sh gosec && .forgejo/staticcheck.sh && .forgejo/staticcheck.sh .forgejo/layers && ( f="$(go run "golang.org/x/tools/cmd/deadcode@$(sed -n "s|^.*golang.org/x/tools \(v[^ ]*\).*$|\1|p" go.mod)" -test ./...)"; if [ -n "$f" ]; then printf "%s\n" "$f"; exit 1; fi ) && ( cd .forgejo/layers && go vet . && go test -count=1 . && go run . ../.. ${{ github.event.before }} ) && for p in shellcheck shfmt hadolint squawk gitleaks biome tsc guarded; do .forgejo/lint.sh $p ${{ github.event.before }} || exit 1; done'
+      - name: pack the Go build cache for the checks of pull requests
+        # pr.yml's job check starts with this pack. Go takes an entry only
+        # when the hash of its inputs matches, so all that the hash holds is
+        # pr.yml's here: GOFLAGS, no race detector, the runner image,
+        # /modcache and the path /tmp/src of the checkout. No test runs, and
+        # -count=1 stores no test result.
+        # The pack holds what this commit uses and nothing older: every entry
+        # is dated two hours back, Go dates the ones it uses anew, and the
+        # rest goes. A failure only warns: the pull requests then use the
+        # pack before this one. On the pod's network, as the image jobs'
+        # builders, to reach the build cache.
+        run: |
+          tar -c . | docker run -i --rm --user 0:0 --network host \
+            --memory=5g -e GOMEMLIMIT=3000MiB -e GOMAXPROCS=4 \
+            -v ci-go-pack:/cache/go-build -v ci-go-mod:/modcache \
+            -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
+            -e CACHE --entrypoint /bin/bash ci-runner:test \
+            -euo pipefail -c '
+              mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src
+              find "$GOCACHE" -mindepth 2 -maxdepth 2 -exec touch -d "2 hours ago" {} +
+              go vet ./...
+              go test -count=1 -run "^$" ./... >/tmp/compile.log || { cat /tmp/compile.log; exit 1; }
+              find "$GOCACHE" -mindepth 2 -maxdepth 2 -mmin +60 -exec rm -r {} +
+              tar -I "gzip -1" -cf /tmp/pack.tgz -C "$GOCACHE" .
+              echo "the pack holds $(stat -c %s /tmp/pack.tgz) bytes, compiled and packed in $SECONDS s"
+              timeout 300 crane append --insecure -f /tmp/pack.tgz -t "$CACHE/go-build:main"' ||
+            echo "::warning::no new Go build cache for the pull requests"
   image:
     needs: check
     runs-on: ubuntu-latest

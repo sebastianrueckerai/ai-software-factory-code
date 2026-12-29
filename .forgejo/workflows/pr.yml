@@ -4,10 +4,10 @@
 # egress. Every tool a step needs (Go, gosec, PostgreSQL's server) ships pre-installed in
 # Dockerfile.runner so no step reaches past the egress allowlist for
 # tooling; only actions/checkout itself and the Go module proxy are
-# reachable, and for image-build the job's own build VM, the read-only
-# build cache and the token services of the store (through the edge
-# gateway) and of Docker Hub (buildctl answers the build VM's token
-# requests); see ciEgressSpec in internal/chain/chain_ci.go.
+# reachable, for check and image-build the read-only build cache, and for
+# image-build the job's own build VM and the token services of the store
+# (through the edge gateway) and of Docker Hub (buildctl answers the build
+# VM's token requests); see ciEgressSpec in internal/chain/chain_ci.go.
 #
 # No secrets.* anywhere in this file — the runner pod holds no repository
 # or registry credential.
@@ -40,8 +40,8 @@ env:
 jobs:
   # One pod checks a pull request: its steps share one checkout, one module
   # download and the packages go vet compiles, which the tests reuse. Each
-  # step after gofmt runs even when a step before it failed, so one run
-  # reports every fault.
+  # step after the cache's runs even when a step before it failed, so one
+  # run reports every fault.
   check:
     runs-on: pr-untrusted
     # The runner ends the job before the kubelet ends its pod at its
@@ -53,30 +53,54 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # The compiled packages of main, which its CI packed (ci.yml, the last
+      # step of its job check): Go compiles only what this change reaches.
+      # crane ends with an error when the bytes do not have the digest the
+      # manifest names, and then nothing is unpacked. Without a pack the
+      # check compiles everything.
+      # A compiled package holds the path of its folder, so the Go steps
+      # below run in a git worktree at main's path, /tmp/src. A link there
+      # would not do: a walk from the root of the checkout does not follow
+      # it. tar -m dates the entries now, or
+      # Go would delete those of a pack older than five days.
+      - name: the Go build cache that main packed
+        run: |
+          git worktree add -q --detach /tmp/src
+          timeout -k 5 60 bash -euo pipefail -c '
+            repo=build-cache.forgejo.svc.cluster.local:5000/cache/go-build
+            layer=$(crane manifest --insecure "$repo:main" | grep -o "sha256:[0-9a-f]\{64\}" | tail -n 1)
+            crane blob --insecure "$repo@$layer" >/tmp/pack.tgz
+            mkdir -p "$GOCACHE"
+            tar -xzmf /tmp/pack.tgz -C "$GOCACHE"
+            echo "Go build cache: $layer, unpacked after $SECONDS s"' ||
+            echo "::warning::no Go build cache from main, or not all of it: this check compiles what is missing"
+          rm -f /tmp/pack.tgz
       - name: gofmt names the files it would change
+        if: always()
         run: |
           files=$(gofmt -l .)
           if [ -n "$files" ]; then printf 'not gofmt-formatted:\n%s\n' "$files"; exit 1; fi
       - name: go vet
         if: always()
-        run: go vet ./...
+        run: cd /tmp/src && go vet ./...
       # the one way bash check and main's CI run gosec; .forgejo is closed
       # to agent edits, so a pull request's copy is its base's
       - name: gosec
         if: always()
-        run: .forgejo/gosec.sh gosec
+        run: cd /tmp/src && .forgejo/gosec.sh gosec
       # the programs `bash check` runs beside gosec: staticcheck's version is
       # in tool-versions, deadcode's is golang.org/x/tools' in go.mod, and
       # any line deadcode prints fails the step
       - name: staticcheck
         if: always()
-        run: .forgejo/staticcheck.sh
+        run: cd /tmp/src && .forgejo/staticcheck.sh
       - name: staticcheck of the layers module
         if: always()
         run: .forgejo/staticcheck.sh .forgejo/layers
       - name: deadcode
         if: always()
         run: |
+          cd /tmp/src
           found=$(go run "golang.org/x/tools/cmd/deadcode@$(sed -n 's|^.*golang.org/x/tools \(v[^ ]*\).*$|\1|p' go.mod)" -test ./...)
           if [ -n "$found" ]; then echo "$found"; exit 1; fi
       # The import rules and the ratchets of the cut into parts
@@ -153,6 +177,7 @@ jobs:
         if: always()
         run: |
           if [ "${{ steps.select.outputs.none }}" = 1 ]; then echo "no package reads the change: no test runs"; exit 0; fi
+          cd /tmp/src
           scripts/pg-test.sh go test -timeout 30m ${{ steps.select.outputs.pkgs || './...' }}
       # A migration only adds: the release that rolled last runs on this pull
       # request's schema, beside the new pod during a roll and alone after a

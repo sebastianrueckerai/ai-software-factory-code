@@ -283,6 +283,112 @@ func TestOnePodChecksAPullRequest(t *testing.T) {
 	}
 }
 
+// step is the script of the one step of the workflow's job check whose
+// name holds name.
+func step(t *testing.T, workflow, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile("../.forgejo/workflows/" + workflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct{ Name, Run string } `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &wf); err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range wf.Jobs["check"].Steps {
+		if strings.Contains(st.Name, name) {
+			return st.Run
+		}
+	}
+	t.Fatalf("%s: job check has no step %q", workflow, name)
+	return ""
+}
+
+// Go takes an entry of main's pack only at the same hash, which holds the compiler's flags, the race
+// detector, the module cache's folder and the checkout's path. So main packs under the pull request's.
+func TestMainPacksWhatThePullRequestsCheckCompiles(t *testing.T) {
+	pack := step(t, "ci.yml", "pack the Go build cache")
+	for _, want := range []string{" -e GOFLAGS=-gcflags=all=-dwarf=false ", " -e GOMODCACHE=/modcache ", "cd /tmp/src\n", "go vet ./...\n",
+		"go test -count=1 -run \"^$\" ./... ", "-v ci-go-pack:/cache/go-build ", `-t "$CACHE/go-build:main"`} {
+		if !strings.Contains(pack, want) {
+			t.Errorf("the pack step lacks %q", want)
+		}
+	}
+	if strings.Contains(pack, "-race") {
+		t.Error("the pack step compiles with the race detector")
+	}
+	raw, err := os.ReadFile("../.forgejo/workflows/pr.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "\n  GOFLAGS: -gcflags=all=-dwarf=false\n") {
+		t.Error("pr.yml compiles under other GOFLAGS than main's pack")
+	}
+	for _, name := range []string{"go vet", "gosec", "staticcheck", "deadcode", "test the affected packages"} {
+		if run := step(t, "pr.yml", name); !strings.Contains(run, "cd /tmp/src") {
+			t.Errorf("the step %q does not run at the pack's path: %s", name, run)
+		}
+	}
+}
+
+// The check pod unpacks main's pack into its build cache. When the store does not answer, or the bytes
+// are not the ones the manifest names, the step passes with one warning and unpacks nothing.
+func TestTheCheckUnpacksMainsPackOrGoesOnCold(t *testing.T) {
+	layer := "sha256:" + strings.Repeat("b", 64)
+	manifest := `{"config":{"digest":"sha256:` + strings.Repeat("a", 64) + `"},"layers":[{"digest":"` + layer + `"}]}`
+	for name, tc := range map[string]struct {
+		manifestExit, blobExit int
+		cache, out             string
+	}{
+		"the store answers":          {0, 0, "compiled", "Go build cache: " + layer + ", unpacked after "},
+		"no store":                   {1, 0, "", "::warning::no Go build cache from main"},
+		"a blob of another checksum": {0, 1, "", "::warning::no Go build cache from main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, map[string]string{"entry/a": "compiled", "tmp/f": "", "bin/crane": fmt.Sprintf(`#!/bin/sh
+echo "$*" >>%[1]s/calls
+case $1 in
+  manifest) echo '%[2]s'; exit %[3]d ;;
+  blob) tar -cz -C %[1]s/entry .; exit %[4]d ;;
+esac
+`, dir, manifest, tc.manifestExit, tc.blobExit)})
+			if err := os.Chmod(filepath.Join(dir, "bin/crane"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("bash", "-e", "-c", strings.ReplaceAll(step(t, "pr.yml", "the Go build cache"), "/tmp/", dir+"/tmp/"))
+			cmd.Dir, _ = repo(t)
+			cmd.Env = append(os.Environ(), "PATH="+dir+"/bin:"+os.Getenv("PATH"), "GOCACHE="+dir+"/cache")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("the step failed: %v\n%s", err, out)
+			}
+			if !strings.HasPrefix(string(out), tc.out) || strings.Count(string(out), "\n") != 1 {
+				t.Errorf("the step says %q, want one line that begins %q", out, tc.out)
+			}
+			if got, _ := os.ReadFile(filepath.Join(dir, "cache/a")); string(got) != tc.cache {
+				t.Errorf("the cache holds %q, want %q", got, tc.cache)
+			}
+			if got, _ := os.ReadFile(filepath.Join(dir, "tmp/src/go.mod")); string(got) != module["go.mod"] {
+				t.Errorf("/tmp/src/go.mod holds %q, want the checkout's %q", got, module["go.mod"])
+			}
+			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+			repo := "build-cache.forgejo.svc.cluster.local:5000/cache/go-build"
+			want := "manifest --insecure " + repo + ":main\n"
+			if tc.manifestExit == 0 {
+				want += "blob --insecure " + repo + "@" + layer + "\n"
+			}
+			if string(calls) != want {
+				t.Errorf("crane ran\n%swant\n%s", calls, want)
+			}
+		})
+	}
+}
+
 // check runs in a clone of the module with go, make and pg-test.sh
 // replaced by stubs that write what they were asked to run.
 func checkRun(t *testing.T, args ...string) (log, out string, err error) {
@@ -767,11 +873,16 @@ func TestCheckTestRunsTheImagesGotestsum(t *testing.T) {
 // result line to stderr, and exits with code. It answers the log, the script's stderr and its error.
 func gosecRun(t *testing.T, code int, extra map[string]string) (log, stderr string, err error) {
 	t.Helper()
+	return gosecRunIn(t, t.TempDir(), code, extra)
+}
+
+func gosecRunIn(t *testing.T, dir string, code int, extra map[string]string) (log, stderr string, err error) {
+	t.Helper()
 	script, aerr := filepath.Abs("../.forgejo/gosec.sh")
 	if aerr != nil {
 		t.Fatal(aerr)
 	}
-	dir, bin, logFile := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "log")
+	bin, logFile := t.TempDir(), filepath.Join(t.TempDir(), "log")
 	write(t, dir, module)
 	write(t, dir, extra)
 	write(t, bin, map[string]string{"gosec": fmt.Sprintf("echo \"$PWD $*\" >>\"$LOG\"\n"+
@@ -783,7 +894,7 @@ func gosecRun(t *testing.T, code int, extra map[string]string) (log, stderr stri
 	}
 	cmd := exec.Command("bash", script, filepath.Join(bin, "gosec"))
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "LOG="+logFile)
+	cmd.Env = append(os.Environ(), "LOG="+logFile, "PWD="+dir)
 	var errOut strings.Builder
 	cmd.Stderr = &errOut
 	err = cmd.Run()
@@ -814,6 +925,23 @@ func TestGosecRunsFromAShortLink(t *testing.T) {
 	}
 	if _, _, err := gosecRun(t, 1, nil); err == nil {
 		t.Error("gosec.sh passed where gosec failed")
+	}
+}
+
+// A checkout at a path as short as the link's gets no link: gosec then reads the packages that go vet
+// compiled there.
+func TestGosecRunsInAShortCheckout(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	log, stderr, err := gosecRunIn(t, dir, 0, nil)
+	if err != nil {
+		t.Fatalf("gosec.sh: %v\n%s", err, stderr)
+	}
+	if want := fmt.Sprintf("%[1]s %[1]s/a %[1]s/b %[1]s/c %[1]s/d\n", dir); log != want {
+		t.Errorf("gosec ran as %q, want %q", log, want)
 	}
 }
 
