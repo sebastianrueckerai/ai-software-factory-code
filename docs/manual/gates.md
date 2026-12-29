@@ -87,7 +87,9 @@ activities, each with a timeline step and a comment on the pull request:
    an outsider's report is untrusted input), the diff and the gate
    results, through the gateway on the task's account (purpose
    `review`): its hold, the `model` ledger row `review/<alias>` and an
-   audit row of kind `review`. The answer carries one decision, its
+   audit row of kind `review`. A long summary is not refused. The tool's
+   schema asks for at most 500 characters, and factoryd cuts a summary of
+   more than 550 at a word and marks the cut with `…`. The answer carries one decision, its
    findings, and no verdict field: a finding holds the merge, so the
    verdict is `concerns` and the card goes back to its session; with none
    it is `approve`. A follow-up holds nothing: the card's review line

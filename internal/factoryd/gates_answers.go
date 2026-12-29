@@ -17,6 +17,7 @@ import (
 func init() {
 	for name, n := range map[string]int{
 		"maxReviewSummary":  maxReviewSummary,
+		"maxJoinedSummary":  maxJoinedSummary,
 		"maxReviewFindings": maxReviewFindings,
 		"maxReviewFinding":  gateresults.MaxReviewFinding,
 		"maxPreCheck":       maxPreCheck,
@@ -75,7 +76,7 @@ type SeveralAnswer struct {
 // follow-up holds nothing. The parser decodes Review, which holds these
 // fields and the review's record.
 type ReviewAnswer struct {
-	Summary           string              `json:"summary" max:"maxReviewSummary" desc:"what the change does and what you found"`
+	Summary           string              `json:"summary" max:"maxReviewSummary" accept:"maxJoinedSummary" desc:"what the change does and what you found"`
 	Findings          []string            `json:"findings" max:"maxReviewFindings" item:"maxReviewFinding" desc:"The faults that hold the merge. Name the file in each. Any finding sends the change back to its agent. A later review can hold only what the fix breaks, so name every fault now. Leave it empty when you would merge the change as it is."`
 	FollowUps         []string            `json:"follow_ups,omitempty" max:"maxReviewFindings" item:"maxReviewFinding" desc:"The points that do not hold the merge. Name the file in each. The review comment lists them. When the input holds fix, list faults only: a wish or a remark on style has no place here."`
 	StrictImprovement bool                `json:"strict_improvement" desc:"true only when the change fixes a real fault and is a strict improvement with no drawback (nothing anyone could rely on gets worse)"`
