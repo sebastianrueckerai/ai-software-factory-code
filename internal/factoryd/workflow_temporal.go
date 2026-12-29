@@ -494,9 +494,17 @@ func ResendCaseSignals(ctx context.Context, store Store, wf Workflows, now time.
 	}
 }
 
-// ReconcileCases runs the store's ReconcileCases on every project's repository and
-// logs what it changed.
-func ReconcileCases(ctx context.Context, store Store, projects interface {
+// CaseHealStore is the store the heal pass runs on: Store and the ladder
+// part's sweep of the repositories that left the registry.
+type CaseHealStore interface {
+	Store
+	WithdrawUnregisteredCases(ctx context.Context, registered []string) (int, error)
+}
+
+// ReconcileCases runs the store's ReconcileCases on every project's repository,
+// withdraws the cases of the repositories no project names and logs what it
+// changed.
+func ReconcileCases(ctx context.Context, store CaseHealStore, projects interface {
 	Projects(ctx context.Context) ([]kernel.Project, error)
 }) {
 	if projects == nil {
@@ -507,10 +515,12 @@ func ReconcileCases(ctx context.Context, store Store, projects interface {
 		log.Printf("heal pass: cases: projects: %s", MaskedErr(err))
 		return
 	}
+	var registered []string
 	for _, p := range ps {
 		if p.Repository == "" {
 			continue
 		}
+		registered = append(registered, p.Repository)
 		r, err := store.ReconcileCases(ctx, p.Repository)
 		if err != nil {
 			log.Printf("heal pass: cases of %s: %s", p.Repository, MaskedErr(err))
@@ -520,6 +530,13 @@ func ReconcileCases(ctx context.Context, store Store, projects interface {
 			log.Printf("heal pass: cases of %s: %d withdrawn, %d resolved, %d moved on, %d opened, %d merge requests of ended cards denied",
 				p.Repository, r.Withdrawn, r.Resolved, r.Moved, r.Opened, r.Denied)
 		}
+	}
+	n, err := store.WithdrawUnregisteredCases(ctx, registered)
+	if err != nil {
+		log.Printf("heal pass: cases of unregistered repositories: %s", MaskedErr(err))
+	}
+	if n > 0 {
+		log.Printf("heal pass: cases of unregistered repositories: %d withdrawn", n)
 	}
 }
 

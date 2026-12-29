@@ -87,7 +87,9 @@ activities, each with a timeline step and a comment on the pull request:
    an outsider's report is untrusted input), the diff and the gate
    results, through the gateway on the task's account (purpose
    `review`): its hold, the `model` ledger row `review/<alias>` and an
-   audit row of kind `review`. The answer carries one decision, its
+   audit row of kind `review`. A long summary is not refused. The tool's
+   schema asks for at most 500 characters, and factoryd cuts a summary of
+   more than 550 at a word and marks the cut with `…`. The answer carries one decision, its
    findings, and no verdict field: a finding holds the merge, so the
    verdict is `concerns` and the card goes back to its session; with none
    it is `approve`. A follow-up holds nothing: the card's review line
@@ -718,8 +720,10 @@ its Retry goes on with its cards. Its Close closes it as any other plan.
 A process with `merge: {queue: project}` merges one pull request of a
 project at a time. At the approval stage the task enters the project's
 queue (`merge_queue`, the project being its repository, oldest entry
-first) before the card or the `auto` decision, and holds the turn
-through the approval wait and the merge. Behind others, its status stays
+first) before the card or the `auto` decision. An `auto` merge holds the
+turn through the merge. A card that waits for a human or the ladder to
+decide is outside the queue. The approval puts it into the queue again,
+and it holds that turn through the merge. Behind others, its status stays
 `in-review`, its gate is `merge-queue` since it entered (the card reads
 `merge queue, 2 ahead, for 6 min`), and the workflow waits for
 `queue_turn` or 5 minutes, then asks again. At its turn `SyncWithMain`
@@ -739,7 +743,7 @@ fact of Forgejo's, and both leave the queue; green, the approval request and the
 merge are pinned to the synced head. Every way out of the turn leaves
 the queue (`queue_left`) and signals `queue_turn` to the new head, and so
 does `Finish`; the heal pass signals every head still in gate
-`merge-queue` once a minute (a head at its turn gets no signal, so a long
+`merge-queue` once a minute (the heal pass signals no other card, so a long
 approval wait adds nothing to its history). Timeline steps:
 `queue_entered`, `queue_turn` (which ends the gate `merge-queue` of a
 task that waited), `queue_synced`, `queue_left`.

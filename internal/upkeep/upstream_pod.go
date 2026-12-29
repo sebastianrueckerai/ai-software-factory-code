@@ -1,19 +1,15 @@
 package upkeep
 
 import (
-	"archive/tar"
 	"bytes"
 	"cmp"
-	"compress/gzip"
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"log"
-	"maps"
 	"net/url"
 	"path"
 	"slices"
@@ -304,7 +300,7 @@ func (u *UpstreamPod) wholeLog(ctx context.Context, ns string, job podRun, phase
 // or handed back a path outside the map and the card flow; code without
 // Commit is refused for good.
 func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs kernel.Repo, urlOf func(kernel.Repo) string, policy map[string][]byte) (agentdoc.Result, error) {
-	tree, err := tarball(policy)
+	tree, err := chain.Tarball(policy)
 	if err != nil {
 		return agentdoc.Result{}, err
 	}
@@ -383,25 +379,6 @@ func (u *UpstreamPod) Agentdoc(ctx context.Context, code, docs kernel.Repo, urlO
 func docsPath(p string) (string, bool) {
 	rel, ok := strings.CutPrefix(p, agentdocDocs)
 	return rel, ok && path.Clean(rel) == rel && (rel == "docs/card-flow.md" || strings.HasPrefix(rel, "docs/agents/"))
-}
-
-// tarball is files at their paths in a gzipped tar, base64 for a Secret.
-func tarball(files map[string][]byte) (string, error) {
-	var b bytes.Buffer
-	zw := gzip.NewWriter(&b)
-	tw := tar.NewWriter(zw)
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Size: int64(len(files[name]))}); err != nil {
-			return "", err
-		}
-		if _, err := tw.Write(files[name]); err != nil {
-			return "", err
-		}
-	}
-	if err := errors.Join(tw.Close(), zw.Close()); err != nil {
-		return "", err
-	}
-	return base64.StdEncoding.EncodeToString(b.Bytes()), nil
 }
 
 func (u *UpstreamPod) scrubbed(err error, secret string) error {

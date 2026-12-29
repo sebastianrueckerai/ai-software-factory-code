@@ -2223,6 +2223,9 @@ func (r *planning) restartChildren(ctx context.Context, t kernel.Task, repo kern
 // and the task waits on a human, its work slot freed. pin is the version
 // the cards are filed under (0: the one in force).
 func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int, pin int64) (plans.PlanRef, error) {
+	// an attempt silent past its heartbeat timeout runs on while its retry
+	// writes the same plan
+	defer beatUntilDone(ctx, "request plan")()
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return plans.PlanRef{}, err

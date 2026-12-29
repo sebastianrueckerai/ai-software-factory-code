@@ -80,7 +80,7 @@ type Placer struct {
 	// Jobs the CI jobs that wait for room (CIQueue.RoomWaits): a runner pod
 	// takes room only ahead of the cards that began to wait after its job,
 	// a session's pod only ahead of the jobs that began to wait after it.
-	// Nil reads none.
+	// Main's check comes before every card (CIQueue.First). Nil reads none.
 	Cards func(ctx context.Context) ([]kernel.Task, error)
 	Jobs  func() []RoomWait
 	// Pauses reads the pause of a part's move, under which no pod gets room

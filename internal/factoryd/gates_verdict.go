@@ -402,7 +402,7 @@ func (r *gates) CloseHeldPlan(ctx context.Context, id, by, note string, approver
 	}
 	words = PlanCloseWords(by, note, merged)
 	if endFailed {
-		return 0, words, merged, r.store.EndClosed(ctx, id, []string{"failed"}, answerReason(by, note))
+		return 0, words, merged, EndClosed(ctx, r.store, r.forgejo, id, []string{"failed"}, answerReason(by, note), by, r.forgejo.BotUser)
 	}
 	criteria := 0
 	recorded := false
@@ -1637,7 +1637,7 @@ func (r *gates) endUndelivered(ctx context.Context, t kernel.Task, repo kernel.R
 		}
 		return
 	}
-	if err := r.store.EndClosed(ctx, t.ID, []string{"done", "failed"}, undelivered); err != nil {
+	if err := EndClosed(ctx, r.store, r.forgejo, t.ID, []string{"done", "failed"}, undelivered, "", r.forgejo.BotUser); err != nil {
 		log.Printf("plan %s: end it closed: %v", t.ID, err)
 	}
 }
@@ -2852,7 +2852,7 @@ func (r *gates) finishPlanClose(ctx context.Context, id, words string) {
 			return
 		}
 	}
-	if err := r.store.EndClosed(ctx, id, []string{"done", "failed"}, answerReason(kernel.FactoryDecider, words)); err != nil {
+	if err := EndClosed(ctx, r.store, r.forgejo, id, []string{"done", "failed"}, answerReason(kernel.FactoryDecider, words), "", r.forgejo.BotUser); err != nil {
 		log.Printf("plan %s: finish its close: %v", id, err)
 	}
 }

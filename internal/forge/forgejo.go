@@ -563,11 +563,13 @@ const actionTasksPage = 50
 // created the run, Started when a runner took its first job, Stopped when
 // its last job finished.
 type ActionRun struct {
-	ID        int64  `json:"id"`
-	Index     int64  `json:"index_in_repo"` // the run number
-	CommitSHA string `json:"commit_sha"`
-	PrettyRef string `json:"prettyref"` // the branch of a push run
-	Event     string `json:"event"`
+	ID    int64 `json:"id"`
+	Index int64 `json:"index_in_repo"` // the run number
+	// WorkflowID is the workflow's file name, such as ci.yml
+	WorkflowID string `json:"workflow_id"`
+	CommitSHA  string `json:"commit_sha"`
+	PrettyRef  string `json:"prettyref"` // the branch of a push run
+	Event      string `json:"event"`
 	// TriggerEvent is what started the run: a scheduled run reads push
 	// in Event, schedule here
 	TriggerEvent string    `json:"trigger_event"`

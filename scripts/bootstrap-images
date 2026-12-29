@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# scripts/bootstrap-images [docker buildx build options] gives an empty store
+# every image of the factory's own that k8s/ pins. Main's CI cannot do that:
+# its job upstream runs in the CI runner's image, and factoryd makes the pod of
+# its job check. For a rebuild (the infra repository's docs/reseed-runbook.md,
+# section 6), on a workstation in a clean checkout of main. Before it:
+# scripts/upstream-copy and scripts/upstream-files, since the builds read the
+# store. docker's login to the store pushes. It builds as ci.yml does, pushes
+# each image under the tag bootstrap, which keeps Forgejo from deleting it, and
+# writes its digest and this commit (FACTORY_COMMIT) into k8s/. The digest is
+# never the old one: buildx stores the build's time beside the image. So commit
+# k8s/ and push it before Flux applies it.
+# BUILD_NETWORK is the docker network of the builder, host by default.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ -z "$(git status --porcelain)" ] || {
+  echo "bootstrap-images: the checkout has changes, and an image must hold main's files alone" >&2
+  exit 1
+}
+store=git.aisoftwarefactory.world/sf
+builder=bootstrap-images
+meta=$(mktemp)
+trap 'docker buildx rm "$builder" >/dev/null 2>&1 || true; rm "$meta"' EXIT
+docker buildx create --name "$builder" --driver docker-container --driver-opt "network=${BUILD_NETWORK:-host}" \
+  --driver-opt "image=$(awk '$1 ~ /^docker\.io\/moby\/buildkit:/ {print $1; exit}' upstream-images.txt)"
+while read -r input file image options; do
+  mapfile -t inputs < <(sed -n "s/^$input //p" image-inputs.txt | tr ' ' '\n')
+  read -ra options <<<"$options"
+  docker buildx build --builder "$builder" -f "$file" "${options[@]}" --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct -- "${inputs[@]}")" \
+    --metadata-file "$meta" --output "type=image,name=$store/$image:bootstrap,push=true,rewrite-timestamp=true" "$@" . </dev/null
+  digest=$(jq -r '."containerimage.digest"' "$meta")
+  sed -i "s|$store/$image@sha256:[0-9a-f]\{64\}|$store/$image@$digest|" k8s/*.yaml
+  echo "$image: $digest"
+done <<'IMAGES'
+gateway Dockerfile factory-gateway
+runner Dockerfile.runner ci-runner
+sandbox-base Dockerfile.sandbox sandbox-base --target base
+sandbox Dockerfile.sandbox opencode-worker
+gate Dockerfile.gate gate
+fake-provider cmd/fake-provider/Dockerfile fake-provider
+IMAGES
+sed -i "/name: FACTORY_COMMIT/{n;s/value: .*/value: \"$(git rev-parse HEAD)\"/}" k8s/factoryd.yaml
+git diff --stat -- k8s

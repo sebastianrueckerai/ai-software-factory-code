@@ -899,8 +899,9 @@ func TestASessionPassesAJobThatWaitedLongerOnlyInRoomItDoesNotNeed(t *testing.T)
 
 // The queue of CI jobs hands the placer the jobs the spawner's last poll
 // found no room for, each with its need and the time the first poll saw it
-// waiting; a job the next poll found room for, or one no longer waiting,
-// waits for room no longer.
+// waiting, or the earliest time there is for a job that stands first; a job
+// the next poll found room for, or one no longer waiting, waits for room no
+// longer.
 func TestTheCIQueueHandsThePlacerTheJobsThatWaitForRoom(t *testing.T) {
 	ctx := context.Background()
 	q := factoryd.NewCIQueue(telemetry.Noop(), nil)
@@ -909,6 +910,12 @@ func TestTheCIQueueHandsThePlacerTheJobsThatWaitForRoom(t *testing.T) {
 	q.SetRoomless(map[int64]kube.PodNeed{7: bigJobNeed})
 	if got := q.RoomWaits(); len(got) != 1 || got[0].Need != bigJobNeed || !got[0].Since.Equal(since) {
 		t.Fatalf("room waits = %+v, want job 7's need since %v", got, since)
+	}
+	if at := q.First(7); !at.IsZero() || !q.Since(7).Equal(since) {
+		t.Fatalf("job 7 put first: line time %v, waiting since %v; want the zero time and %v", at, q.Since(7), since)
+	}
+	if got := q.RoomWaits(); len(got) != 1 || !got[0].Since.IsZero() {
+		t.Fatalf("room waits = %+v, want job 7 first in the line", got)
 	}
 	q.SetRoomless(nil)
 	if got := q.RoomWaits(); len(got) != 0 {

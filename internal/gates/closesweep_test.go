@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,6 +65,11 @@ func TestAnApproversCloseWaivesOpenPromisesAndTheSweepEndsThePlanOnItsIssue(t *t
 	if want := "closed by sebastian: moved on; its merged cards stay on main"; words != want || !merged {
 		t.Fatalf("words %q merged %t, want %q and true", words, merged, want)
 	}
+	// state/closed is added and taken off again, so the repository has the label
+	for _, l := range []string{"plan", "state/closed", "state/done"} {
+		r.fj.Label(repoFull, issue, "sebastian", l, true)
+	}
+	r.fj.Label(repoFull, issue, "sebastian", "state/closed", false)
 	g7backdate(t, r)
 	if len(g7closes(t, r)) != 1 {
 		t.Fatalf("plan_closed rows %d, want 1", len(g7closes(t, r)))
@@ -81,6 +87,9 @@ func TestAnApproversCloseWaivesOpenPromisesAndTheSweepEndsThePlanOnItsIssue(t *t
 	comments := r.fj.Issue(repoFull, issue).Comments
 	if len(comments) != 1 || !strings.Contains(comments[0].Body, "closed by sebastian: moved on") {
 		t.Fatalf("comments %v, want the closing words once", comments)
+	}
+	if got := r.fj.Issue(repoFull, issue).Labels; !slices.Equal(got, []string{"plan", "state/closed"}) {
+		t.Fatalf("the plan's issue is labelled %q, want plan and state/closed", got)
 	}
 }
 

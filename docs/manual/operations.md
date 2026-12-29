@@ -728,6 +728,46 @@ the spawner reads its pull request: when it is closed, or its head moved on from
 run's commit (a push or force-push), the job gets no runner and its run is cancelled,
 which takes it out of Forgejo's queue. Forgejo 17 cancels neither by itself.
 
+The spawner also serves the label `main-check`, for `ci.yml`'s job `check`
+of this repository. Before it makes the pod, it reads the
+job's run from Forgejo. When the job is `check` of `ci.yml` and a push to
+`main` of this repository started the run, the pod differs from a pull
+request's in three points:
+
+- **The infra repository's files.** factoryd reads the head of that
+  repository's `main` and puts the files that the tests read (`infraPaths`)
+  into the Secret `infra-files` of the job's namespace. The pod mounts it
+  read-only. So the pod needs no login for that repository.
+- **The write right.** The namespace carries the label
+  `factory.ai/ci-main=true`, and the build cache's policy (infra) admits
+  writes to `cache/go-build` from such a namespace.
+- **The size.** The pod has the size of the race run (`mainCheckSize` and
+  `mainCheckLimit`), not one of the project file.
+
+Main's check takes room on a node before every card that waits, since every
+merge waits for it (`CIQueue.First`). Among the CI jobs that wait, the oldest
+still goes first. It ends no running pod. The
+pause of a part's move holds it back as it holds every other job of this
+repository, so main's CI stands still until the move ends, which can take
+hours.
+
+Any other job that names this label gets the pod of a pull request. While
+Forgejo does not answer a read, the job waits, and after 10 minutes the
+spawner raises the cause `CI runner pods do not start: factoryd cannot make
+them`.
+
+A new test that reads another file of the infra repository lands in two
+releases. The first adds the path to `infraPaths`, and factoryd must run it
+before the second adds the test. A pull request skips such a test, and with
+both in one commit main turns red: the factoryd that makes the pod does not
+know the path yet.
+
+A rebuild whose store came back empty has none of the factory's own images,
+and no CI run can build them: the job `upstream` runs in the runner image, and
+the spawner needs that image and factoryd's. `scripts/bootstrap-images` builds
+and pushes every image that `k8s/` pins, from a workstation, and writes the new
+pins (the infra repository's runbook, section 6).
+
 The runner image (`Dockerfile.runner`) ships forgejo-runner, git, bash,
 node, the Go toolchain, gosec, osv-scanner for the daily scan, unzip
 for the database copy's check of each OSV download,
@@ -1141,9 +1181,9 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
   failed run's duration is the time to the first red job, not the wall
   time of all its jobs. What finishes while factoryd is down is lost.
 - `factory.ci.job.queue{label,job}`: the CI spawner's 10 s poll of
-  `actions/runners/jobs` for `pr-untrusted`, `pr-untrusted-build` and main
-  CI's `ubuntu-latest`, from the first poll that sees a job waiting to the
-  first that sees it taken. The list holds waiting and running jobs only,
+  `actions/runners/jobs` for `pr-untrusted`, `pr-untrusted-build`,
+  `main-check` and the trusted runner's `ubuntu-latest`, from the first poll
+  that sees a job waiting to the first that sees it taken. The list holds waiting and running jobs only,
   with no creation time, so a job a runner takes before a poll sees it
   waiting (the near-zero queues, mostly on the persistent trusted runner)
   is not measured: it counts in `factory.ci.job.queue.unmeasured{label,job}`,

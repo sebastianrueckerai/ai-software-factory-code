@@ -11,6 +11,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -3820,7 +3821,8 @@ func (r *flow) closeTaskIssue(ctx context.Context, repo kernel.Repo, t kernel.Ta
 // repeats it, and a retry finds the pull request closed and posts nothing.
 // A task whose number never got recorded (a crash between opening and
 // recording) is found by its branch on the fork; a recorded one Forgejo
-// no longer has leaves nothing to close.
+// no longer has leaves nothing to close. The checks of a pull request
+// closed unmerged, by this call or before it, are cancelled.
 func (r *flow) closeTaskPullRequest(ctx context.Context, repo kernel.Repo, t kernel.Task, msg string) error {
 	var pr *forge.PullRequestRef
 	if t.PRNumber != 0 {
@@ -3838,16 +3840,43 @@ func (r *flow) closeTaskPullRequest(ctx context.Context, repo kernel.Repo, t ker
 			return err
 		}
 	}
-	if pr == nil || pr.State != "open" {
+	if pr == nil || pr.Merged {
 		return nil
 	}
-	if err := r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, pr.Number); err != nil {
-		return err
+	if pr.State == "open" {
+		if err := r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, pr.Number); err != nil {
+			return err
+		}
+		if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr.Number, msg); err != nil {
+			log.Printf("task %s: comment failure reason on pull request #%d: %v", t.ID, pr.Number, err)
+		}
 	}
-	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr.Number, msg); err != nil {
-		log.Printf("task %s: comment failure reason on pull request #%d: %v", t.ID, pr.Number, err)
+	if err := r.cancelPullRequestRuns(ctx, repo, *pr); err != nil {
+		log.Printf("task %s: cancel the runs of closed pull request #%d: %v", t.ID, pr.Number, err)
 	}
 	return nil
+}
+
+// cancelPullRequestRuns cancels the waiting and running Actions runs of
+// pull request pr's head: Forgejo's close of a pull request cancels none,
+// and each holds a check pod for nothing.
+func (r *flow) cancelPullRequestRuns(ctx context.Context, repo kernel.Repo, pr forge.PullRequestRef) error {
+	p, ok, err := r.store.ProjectByRepository(ctx, repo.String())
+	if err != nil || !ok {
+		return err
+	}
+	token := r.forgejo.Access(p).Actions
+	runs, err := r.forgejo.ActionRuns(ctx, token, repo.Owner, repo.Name, url.Values{"event": {"pull_request"}, "head_sha": {pr.HeadSHA}})
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, run := range runs {
+		if run.PullNumber() == pr.Number && !forge.DoneStatus(run.Status) {
+			failed = append(failed, r.forgejo.CancelActionRun(ctx, token, repo.Owner, repo.Name, run.ID))
+		}
+	}
+	return errors.Join(failed...)
 }
 
 // andSentence is text with sentence after it, text ended as a sentence

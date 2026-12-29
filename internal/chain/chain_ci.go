@@ -1,8 +1,12 @@
 package chain
 
 import (
+	"archive/tar"
+	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
@@ -44,6 +48,8 @@ type CIConfig struct {
 	// the Hetzner CI project (chain_buildvm.go), or on a base without
 	// build machines the pod alone.
 	BuildLabel string // "pr-untrusted-build"
+	// Infra is the infra repository, whose files main's check reads.
+	Infra *forge.ConfigTree
 	// TrustedLabel is main CI's runner label: its jobs are only timed in
 	// Queue, never served. "" = ubuntu-latest.
 	TrustedLabel string
@@ -136,7 +142,7 @@ func CIReposOf(f *forge.Forgejo, projects interface {
 }
 
 // CISpawner polls Forgejo for Actions jobs waiting on cfg.Label,
-// cfg.BuildLabel or a staging project's smokeLabel and, for each one not yet
+// cfg.BuildLabel, mainLabel or a staging project's smokeLabel and, for each one not yet
 // served, registers an ephemeral runner and spawns a namespace holding one
 // gVisor pod running `forgejo-runner one-job --wait` (plus, for a
 // build-label job, a build VM the pod reaches over mTLS). Each runner is
@@ -171,6 +177,8 @@ type CISpawner struct {
 	// one's reason and time: from ciPullTries on the job gets a pod only
 	// every ciPullRetry.
 	pullFails map[int64]pullFail
+	// unmade holds the waiting jobs whose runner pod factoryd fails to make
+	unmade map[int64]failedSpawn
 	// pullSeen is when the spawner first saw each namespace's pod fail its
 	// pull, while it still does.
 	pullSeen map[string]time.Time
@@ -342,17 +350,33 @@ const ciReclaimWindow = 3 * time.Minute
 const (
 	ciPodName    = factoryd.CIRunnerPod
 	ciSecretName = "ci-runner-registration"
+	// ciInfraSecret holds infraPaths for main's check, which reads them at
+	// ciInfraDir: files is a gzipped tar in base64, commit where it is from.
+	ciInfraSecret = "infra-files"
+	ciInfraDir    = "/var/run/infra-files"
 )
+
+// mainLabel is what the code repository's CI of main asks for in its job
+// check: that job of a push to main gets the pod of ciJobKind.main, any other
+// job the pod of cfg.Label.
+const mainLabel = "main-check"
+
+// infraPaths are the files of the infra repository that main's check reads:
+// the configuration; the two jobs whose files the risk rules must name; the
+// trusted runner's network policy, whose hosts a test compares with the
+// upstream copy's; and the list of guarded namespaces that .forgejo/lint.sh
+// repeats. A test that reads another one needs it here one release before.
+var infraPaths = []string{"factory/", "k8s/platform/node-update/", "k8s/platform/part-guard/", "k8s/platform/forgejo/runner-policy.yaml", "scripts/guarded-check"}
 
 func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *BuildVMs) (*CISpawner, error) {
 	cfg.setDefaults()
-	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" {
-		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL are required")
+	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" || cfg.Infra == nil {
+		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL, Infra are required")
 	}
 	if cfg.Placer == nil {
 		return nil, fmt.Errorf("ci spawner: the placer is required")
 	}
-	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: factoryd.DeathReader{Kube: kube, Cluster: cfg.Cluster, Kernel: cfg.Kernel, Margin: ciDeathMargin, Scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, placed: map[string]placedRunner{}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
+	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: factoryd.DeathReader{Kube: kube, Cluster: cfg.Cluster, Kernel: cfg.Kernel, Margin: ciDeathMargin, Scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, placed: map[string]placedRunner{}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, unmade: map[int64]failedSpawn{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
 }
 
 // Run polls until ctx ends. A poll failure logs and waits for the next
@@ -372,12 +396,17 @@ func (s *CISpawner) Run(ctx context.Context) {
 
 // ciJobKind is the runner one job gets: the ordinary runner (build:
 // false), a pr-untrusted-build job's, which additionally gets a build VM,
-// or a smoke runner. Every runner takes only the job attempt named by
+// a smoke runner, or main's check of the code repository. Every runner takes only the job attempt named by
 // handle; job is the job's name, which sizes its pod.
 type ciJobKind struct {
-	label  string
-	build  bool
-	smoke  bool
+	label string
+	build bool
+	smoke bool
+	// main: the job is main's check of the code repository (mainCheck). Its
+	// pod may write the Go build cache, reads infra, the infra repository's
+	// files, and has a size of its own.
+	main   bool
+	infra  map[string]string
 	handle string
 	job    string
 	// node is the node the placer chose for the pod: the pod is pinned to
@@ -391,6 +420,7 @@ func (s *CISpawner) jobKinds() []ciJobKind {
 	return []ciJobKind{
 		{label: s.cfg.Label},
 		{label: s.cfg.BuildLabel, build: s.builds != nil},
+		{label: mainLabel},
 	}
 }
 
@@ -435,10 +465,18 @@ func (s *CISpawner) poll(ctx context.Context) {
 			log.Printf("ci spawner: job %d (%s) stays queued: %d runners live, the cap", job.ID, kind.label, s.cfg.MaxConcurrent)
 			continue
 		}
-		if s.stale(ctx, rj.repo, job) {
+		run, err := s.forgejo.ActionRunByID(ctx, rj.repo.Token, rj.repo.Repo.Owner, rj.repo.Repo.Name, job.RunID)
+		switch {
+		case err != nil && kind.label == mainLabel:
+			s.failed(job.ID, kind.label, fmt.Errorf("its run %d cannot be read: %w", job.RunID, err))
+			continue
+		case err != nil:
+			log.Printf("ci spawner: job %d: read its run %d: %v", job.ID, job.RunID, err)
+		case s.stale(ctx, rj.repo, job, run):
 			continue
 		}
 		kind.handle, kind.job = job.Handle, job.Name
+		kind.main = kind.label == mainLabel && mainCheck(rj.repo, job, run)
 		if kind.build {
 			if at, ok := s.tornDown[job.ID]; ok && s.now().Sub(at) < ciReclaimWindow {
 				continue
@@ -513,16 +551,11 @@ func (s *CISpawner) unserved(ctx context.Context, job forge.CIJob, label string,
 
 // stale reports whether waiting job, of a pull request's run, checks a
 // head that can no longer merge: its pull request is closed, or its head
-// moved on from the run's commit. Forgejo 17 cancels neither, so such a job
+// moved on from run's commit. Forgejo 17 cancels neither, so such a job
 // gets no runner and its run is cancelled, which takes it out of the
 // queue. A read that fails serves the job.
-func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.CIJob) bool {
+func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.CIJob, run forge.ActionRun) bool {
 	r := repo.Repo
-	run, err := s.forgejo.ActionRunByID(ctx, repo.Token, r.Owner, r.Name, job.RunID)
-	if err != nil {
-		log.Printf("ci spawner: job %d: read its run %d: %v", job.ID, job.RunID, err)
-		return false
-	}
 	n := run.PullNumber()
 	if n == 0 {
 		return false
@@ -549,20 +582,54 @@ func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.C
 	return true
 }
 
+// mainCheck reports whether job is the job check of ci.yml in run, and a
+// push to main of the code repository started run, as Forgejo records it. That
+// repository is no project's.
+func mainCheck(repo factoryd.CIRepo, job forge.CIJob, run forge.ActionRun) bool {
+	return repo.Project == "" && job.Name == "check" && run.WorkflowID == "ci.yml" &&
+		run.Event == "push" && run.TriggerEvent == "push" && run.PushedRef() == "refs/heads/main"
+}
+
+// failedSpawn is a waiting job whose runner pod factoryd fails to make: since
+// the first failure, why the last one's.
+type failedSpawn struct {
+	since      time.Time
+	label, why string
+}
+
+// failed notes that factoryd could not make job's runner pod, for raiseStarts.
+func (s *CISpawner) failed(job int64, label string, err error) {
+	why := s.cfg.Scrub.String(err.Error())
+	log.Printf("ci spawner: job %d (%s) stays queued: its runner pod cannot be made: %s", job, label, why)
+	f, ok := s.unmade[job]
+	if !ok {
+		f.since = s.now()
+	}
+	f.label, f.why = label, why
+	s.unmade[job] = f
+}
+
 // spawnPlaced takes the room the runner pod of job needs and spawns it,
 // pinned to the node the room chose, and reports whether it did; the
 // promise stands until the placer's read holds the pod, and a spawn that
 // failed or the namespace's teardown releases it. A job no node has room for stays queued in Forgejo,
 // and the log names the shortfall. One that the pause of a part's move holds
-// back stands in no line for a node, so the canary's pods pass it.
+// back stands in no line for a node, so the canary's pods pass it. Main's
+// check stands before every card in that line (CIQueue.First): every merge
+// waits for it.
 func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID int64, kind ciJobKind, starts *runnerStarts) bool {
 	need := factoryd.PodNeedOf(s.runnerPodSpec(kind, repo, nil, false))
-	node, release, why, queued, err := s.cfg.Placer.TakeJob(ctx, repo.Repo.String(), s.namespaceFor(jobID)+"/"+ciPodName, need, s.cfg.Queue.Since(jobID))
+	since := s.cfg.Queue.Since(jobID)
+	if kind.main {
+		since = s.cfg.Queue.First(jobID)
+	}
+	node, release, why, queued, err := s.cfg.Placer.TakeJob(ctx, repo.Repo.String(), s.namespaceFor(jobID)+"/"+ciPodName, need, since)
 	switch {
 	case err != nil:
-		log.Printf("ci spawner: job %d (%s) stays queued: the nodes cannot be read: %v", jobID, kind.label, err)
+		s.failed(jobID, kind.label, fmt.Errorf("the nodes cannot be read: %w", err))
 		return false
 	case release == nil:
+		delete(s.unmade, jobID)
 		starts.queued = starts.queued || queued != factoryd.Unqueued
 		if queued == factoryd.Paused {
 			s.cfg.Queue.Held(jobID)
@@ -580,18 +647,19 @@ func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID
 	kind.node = node
 	if err := s.spawn(ctx, repo, jobID, kind); err != nil {
 		release()
-		log.Printf("ci spawner: spawn for job %d of %s: %v", jobID, repo.Repo, err)
+		s.failed(jobID, kind.label, err)
 		return false
 	}
 	delete(s.roomless, jobID)
+	delete(s.unmade, jobID)
 	s.placed[s.namespaceFor(jobID)] = placedRunner{node, need, release}
 	return true
 }
 
 // raiseStarts ends a poll: a job Forgejo no longer lists as waiting is
 // forgotten, unless its repository's list, or with no repository known any
-// list, was not read; each job whose pulls the spawner gave up on is a
-// cause of its own; and a poll that read every pod and every list hands
+// list, was not read; each job whose pulls the spawner gave up on, and each
+// whose pod factoryd fails to make for ciStartWait, is a cause; and a poll that read every pod and every list hands
 // starts to raise, started when a runner pod runs or no job waits.
 func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiting map[int64]bool, unread map[string]bool) {
 	maps.DeleteFunc(s.pullFails, func(id int64, f pullFail) bool {
@@ -599,6 +667,12 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 	})
 	if len(unread) == 0 {
 		maps.DeleteFunc(s.roomless, func(id int64, _ roomWait) bool { return !waiting[id] })
+		maps.DeleteFunc(s.unmade, func(id int64, _ failedSpawn) bool { return !waiting[id] })
+	}
+	for _, id := range slices.Sorted(maps.Keys(s.unmade)) {
+		if f := s.unmade[id]; s.now().Sub(f.since) >= ciStartWait {
+			starts.add("unmade", "factoryd cannot make them", f.since.Add(ciStartWait), fmt.Sprintf("job %d (%s) gets no runner pod: %s", id, f.label, f.why))
+		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(s.pullFails)) {
 		if f := s.pullFails[id]; f.tries >= ciPullTries {
@@ -773,6 +847,12 @@ func (s *CISpawner) namespaceFor(jobID int64) string {
 }
 
 func (s *CISpawner) spawn(ctx context.Context, repo factoryd.CIRepo, jobID int64, kind ciJobKind) error {
+	if kind.main {
+		var err error
+		if kind.infra, err = s.infraFiles(ctx); err != nil {
+			return fmt.Errorf("the infra repository's files: %w", err)
+		}
+	}
 	name := fmt.Sprintf("ci-job-%d", jobID)
 	reg, err := s.forgejo.RegisterCIRunner(ctx, repo.Repo, repo.Token, name)
 	if err != nil {
@@ -812,6 +892,9 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 	if kind.build {
 		labels[CIBuildMachineLabel] = "true"
 	}
+	if kind.main {
+		labels[CIMainLabel] = "true"
+	}
 	if err := CreateFactorydNamespace(ctx, s.kube, s.cfg.FactoryNamespace, ns, labels); err != nil {
 		return err
 	}
@@ -834,7 +917,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 			return s.kube.Create(ctx, core+"/resourcequotas", map[string]any{
 				"apiVersion": "v1", "kind": "ResourceQuota",
 				"metadata": map[string]any{"name": "ci"},
-				"spec":     map[string]any{"hard": ciQuota},
+				"spec":     map[string]any{"hard": ciQuota(kind)},
 			})
 		}},
 		{"limit range", func() error {
@@ -843,9 +926,9 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 				"metadata": map[string]any{"name": "ci"},
 				"spec": map[string]any{"limits": []any{map[string]any{
 					"type":           "Container",
-					"default":        ciLimits,
+					"default":        ciLimits(kind),
 					"defaultRequest": ciRequests,
-					"max":            ciLimits,
+					"max":            ciLimits(kind),
 				}}},
 			})
 		}},
@@ -877,10 +960,53 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 			return s.kube.CreateSecret(ctx, ns, buildTLSSecret, "", buildTLSSecretData(vm.PKI))
 		}})
 	}
+	if kind.main {
+		steps = append(steps, CISetupStep{"infra files", func() error {
+			return s.kube.CreateSecret(ctx, ns, ciInfraSecret, "", kind.infra)
+		}})
+	}
 	if err := RunSetupSteps(ctx, steps); err != nil {
 		return err
 	}
 	return s.kube.CreatePod(ctx, ns, ciPodName, s.runnerPodSpec(kind, repo, vm, s.vmTries[jobID] > 1))
+}
+
+// infraFiles is ciInfraSecret's data: infraPaths at the head of the infra
+// repository's main.
+func (s *CISpawner) infraFiles(ctx context.Context) (map[string]string, error) {
+	infra := s.cfg.Infra
+	head, err := infra.Head(ctx)
+	if err != nil {
+		return nil, err
+	}
+	files, err := infra.Forgejo.As("", infra.Token).TreeFiles(ctx, infra.Repo, head)
+	if err != nil {
+		return nil, err
+	}
+	maps.DeleteFunc(files, func(name string, _ []byte) bool {
+		return !slices.ContainsFunc(infraPaths, func(p string) bool { return strings.HasPrefix(name, p) })
+	})
+	tree, err := Tarball(files)
+	return map[string]string{"files": tree, "commit": head}, err
+}
+
+// Tarball is files at their paths in a gzipped tar, base64 for a Secret.
+func Tarball(files map[string][]byte) (string, error) {
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	tw := tar.NewWriter(zw)
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Size: int64(len(files[name]))}); err != nil {
+			return "", err
+		}
+		if _, err := tw.Write(files[name]); err != nil {
+			return "", err
+		}
+	}
+	if err := errors.Join(tw.Close(), zw.Close()); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(b.Bytes()), nil
 }
 
 // reconcile tears down CI namespaces whose pod has finished — successfully,
@@ -1313,24 +1439,45 @@ func jobIDFromRunnerName(name string) (int64, bool) {
 
 // CI namespace resources: a namespace holds exactly one pod, which requests
 // what its job's project sizes it to (policy.CIConfig) up to the limit, the
-// hard stop. ciStorage is every runner pod's ephemeral-storage request: the
+// hard stop; main's check has a size and a limit of its own. ciStorage is every runner pod's ephemeral-storage request: the
 // most a runner pod used over the 30 days to 2026-12-03 (2,258 pods) is
 // 5.71 GiB, and the build cache it now carries itself adds 0.92 GiB, this
 // module's whole cold cache under CI's flags; its emptyDirs' sizeLimits
 // stay the hard stop.
 var (
 	ciRequests = map[string]any{"cpu": policy.DefaultCIJob.CPU, "memory": policy.DefaultCIJob.Memory}
-	ciLimits   = map[string]any{"cpu": policy.CIPodLimit.CPU, "memory": policy.CIPodLimit.Memory}
-	ciQuota    = map[string]any{
-		"pods":            "1",
-		"requests.cpu":    policy.CIPodLimit.CPU,
-		"requests.memory": policy.CIPodLimit.Memory,
-		"limits.cpu":      policy.CIPodLimit.CPU,
-		"limits.memory":   policy.CIPodLimit.Memory,
-	}
+	// Main's check, measured in gVisor on 2026-12-29 with the race detector
+	// and four packages at once: 4.4 GiB that the kernel cannot reclaim. The
+	// rest up to the limit is file pages.
+	mainCheckSize  = policy.CIJob{Memory: "5Gi", CPU: "2"}
+	mainCheckLimit = policy.CIJob{Memory: "7Gi", CPU: "4"}
 )
 
-const ciStorage = "7Gi"
+func ciLimits(kind ciJobKind) map[string]any {
+	l := policy.CIPodLimit
+	if kind.main {
+		l = mainCheckLimit
+	}
+	return map[string]any{"cpu": l.CPU, "memory": l.Memory}
+}
+
+func ciQuota(kind ciJobKind) map[string]any {
+	l := ciLimits(kind)
+	return map[string]any{
+		"pods":            "1",
+		"requests.cpu":    l["cpu"],
+		"requests.memory": l["memory"],
+		"limits.cpu":      l["cpu"],
+		"limits.memory":   l["memory"],
+	}
+}
+
+const (
+	ciStorage = "7Gi"
+	// mainCheckStorage: two build caches with their packs, the module cache
+	// and the race run's /tmp
+	mainCheckStorage = "10Gi"
+)
 
 // CreateFactorydNamespace creates ns with labels and binds factoryd's
 // account to factoryd-task in it: factoryd reads nothing in the namespace
@@ -1434,7 +1581,10 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo factoryd.CIRepo, vm *Buil
 	if s.cfg.PullSecret != "" {
 		pullSecrets = append(pullSecrets, map[string]any{"name": s.cfg.PullSecret})
 	}
-	size := repo.CI.Job(kind.job)
+	size, storage := repo.CI.Job(kind.job), ciStorage
+	if kind.main {
+		size, storage = mainCheckSize, mainCheckStorage
+	}
 	// the project file's validation holds the quantity
 	milli, _ := kube.ParseMilli(size.CPU)
 	env := []any{
@@ -1481,8 +1631,12 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo factoryd.CIRepo, vm *Buil
 			map[string]any{"name": "cache", "emptyDir": map[string]any{"sizeLimit": "8Gi"}},
 			map[string]any{"name": "modcache", "emptyDir": map[string]any{"sizeLimit": "8Gi"}})
 	}
+	if kind.main {
+		mounts = append(mounts, map[string]any{"name": ciInfraSecret, "mountPath": ciInfraDir, "readOnly": true})
+		volumes = append(volumes, map[string]any{"name": ciInfraSecret, "secret": map[string]any{"secretName": ciInfraSecret}})
+	}
 	securityContext := CISecurityContext()
-	resources := map[string]any{"requests": map[string]any{"cpu": size.CPU, "memory": size.Memory, "ephemeral-storage": ciStorage}, "limits": ciLimits}
+	resources := map[string]any{"requests": map[string]any{"cpu": size.CPU, "memory": size.Memory, "ephemeral-storage": storage}, "limits": ciLimits(kind)}
 	initContainers := []any{}
 	if vm != nil {
 		env = append(env, buildVMEnv(vm.IPv4)...)
@@ -1592,6 +1746,9 @@ const (
 	// CIBuildMachineLabel marks the namespace of a job that gets a build
 	// machine.
 	CIBuildMachineLabel = "factory.ai/build-machine"
+	// CIMainLabel marks the namespace of main's check, the one CI pod that
+	// the build cache's policy admits writes from.
+	CIMainLabel = "factory.ai/ci-main"
 	// CIHandleLabel names the job attempt a namespace's runner is bound
 	// to.
 	CIHandleLabel = "factory.ai/ci-handle"
@@ -1607,7 +1764,8 @@ const (
 // host actions/checkout resolves against. No Kubernetes API, no other
 // namespace, no LiteLLM, no gateway.
 // The code repository's job check, which no project runs, and every build
-// job read the build cache, whose own policy refuses writes. A build job
+// job read the build cache, whose own policy refuses writes but those of
+// main's check (CIMainLabel) to the Go build cache. A build job
 // additionally reaches its own VM's buildkitd and, since BuildKit fetches
 // registry tokens through the client session, the token services of the
 // store and of Docker Hub (a project's Dockerfile may still name it);

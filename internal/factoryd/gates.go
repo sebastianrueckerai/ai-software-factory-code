@@ -1958,14 +1958,16 @@ const (
 
 // parseReview is the model's verdict as the answer ladder checked it
 // (ReviewAnswer): concerns when it holds a finding, else approve, its
-// texts trimmed and the claims kept that index a finding and hold a
+// texts trimmed, a long summary cut at a word, and the claims kept that index a finding and hold a
 // claim's shape (validClaim), at most maxKeptTestClaims of kind test.
 func parseReview(content string) gateresults.Review {
 	var rv gateresults.Review
 	if err := json.Unmarshal([]byte(content), &rv); err != nil {
 		return gateresults.Review{Note: "model review answer invalid (" + err.Error() + "): " + textutil.Truncate(content, 300)}
 	}
-	rv.Summary = strings.TrimSpace(rv.Summary)
+	// a length is no reason to pay a second call, so the schema asks for the
+	// cap and the cut is made here
+	rv.Summary = textutil.WordCut(strings.TrimSpace(rv.Summary), prompts.Slack(maxReviewSummary))
 	var findings []string
 	for _, f := range rv.Findings {
 		findings = append(findings, strings.TrimSpace(f))

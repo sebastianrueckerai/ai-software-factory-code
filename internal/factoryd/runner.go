@@ -940,6 +940,7 @@ func caseWords(card string, c cases.Case) string {
 // closeRecords are the reads that say why a card ended closed (closedWhy)
 // and the one write that ends it closed.
 type closeRecords interface {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	EndClosed(ctx context.Context, id string, from []string, reason string) error
 }
@@ -948,8 +949,9 @@ type closeRecords interface {
 // the path that ends it. A reason that says no more than that the card's
 // issue closed, or none, gives way to the card's records (closedWhy), closer
 // the close's author where the path knows one, bot the factory's account;
-// with no record it stands, "issue closed" for none.
-func EndClosed(ctx context.Context, store closeRecords, id string, from []string, reason, closer, bot string) error {
+// with no record it stands, "issue closed" for none. The card's issue then
+// takes the label state/closed; a nil forgejo mirrors none.
+func EndClosed(ctx context.Context, store closeRecords, forgejo *forge.Forgejo, id string, from []string, reason, closer, bot string) error {
 	if reason == "" || strings.HasPrefix(reason, alerts.ReasonIssueClosed) {
 		why, err := closedWhy(ctx, store, id, closer, bot)
 		if err != nil {
@@ -957,7 +959,16 @@ func EndClosed(ctx context.Context, store closeRecords, id string, from []string
 		}
 		reason = cmp.Or(why, reason, alerts.ReasonIssueClosed)
 	}
-	return store.EndClosed(ctx, id, from, reason)
+	if err := store.EndClosed(ctx, id, from, reason); err != nil || forgejo == nil {
+		return err
+	}
+	t, ok, err := store.Task(ctx, id)
+	if err != nil {
+		log.Printf("task %s: mirror state closed: %v", id, err)
+	} else if ok {
+		forge.MirrorTaskState(ctx, forgejo, t, "closed")
+	}
+	return nil
 }
 
 // closedWhy is why card id closed by its records, "" for none: its newest

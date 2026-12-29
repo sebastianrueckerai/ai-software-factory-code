@@ -19,6 +19,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -165,6 +166,9 @@ func TestAClosedPlanStopsItsCardsAndDropsItsStagesBranch(t *testing.T) {
 			if rec.Code != http.StatusOK || w.task(plancTask).Status != "closed" {
 				t.Fatalf("the close answers %d %s, and the plan is %s", rec.Code, rec.Body, w.task(plancTask).Status)
 			}
+			if got := w.f.Issue(repo, 1).Labels; !slices.Equal(got, []string{"plan", "state/closed"}) {
+				t.Errorf("the plan's issue is labelled %q, want plan and state/closed", got)
+			}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -176,7 +180,10 @@ func TestAClosedPlanStopsItsCardsAndDropsItsStagesBranch(t *testing.T) {
 			head := w.f.Commit(repo, "last", "the stage", map[string]string{"last.go": "package last\n"})
 			pull := w.f.AddPull(repo, "", "last", "main", w.f.BotUser, "the stage").Number
 			w.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, plancTask)
+			w.f.Issue(repo, 1).Labels = append(w.f.Issue(repo, 1).Labels, "plan", "state/done")
 			w.exec(`UPDATE tasks SET status = 'in-review', plan_revision = 1, pr_number = $2 WHERE id = $1`, integration.ID, pull)
+			event := fmt.Sprintf(`{"number":%d}`, pull)
+			checks := w.f.AddRun(repo, forgetest.Run{Event: "pull_request", CommitSHA: head, EventPayload: event, Status: "running"})
 			closes(t, w, integration.ID)
 
 			bounded := factoryd.BoundedWorkflows{Workflows: w.wf, Store: w.pg, Timelines: w.objects, Policy: func() policy.Tree { return w.version.Tree }}
@@ -207,6 +214,9 @@ func TestAClosedPlanStopsItsCardsAndDropsItsStagesBranch(t *testing.T) {
 			}
 			if is := w.f.Issue(repo, pull); is.State != "closed" || is.Pull.Merged {
 				t.Errorf("the pull request into main is %s, merged %t; want it closed", is.State, is.Pull.Merged)
+			}
+			if checks.Status != "cancelled" || checks.Cancels != 1 {
+				t.Errorf("the pull request's run is %s after %d cancels, want cancelled by one", checks.Status, checks.Cancels)
 			}
 			if got := w.f.Branch(repo, "main"); got != main {
 				t.Errorf("main moved from %s to %s", main, got)

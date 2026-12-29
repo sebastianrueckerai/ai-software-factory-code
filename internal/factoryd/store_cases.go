@@ -21,6 +21,18 @@ func (s *ladderStore) FreezeCards(ctx context.Context, status string) ([]kernel.
 	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE source = $1 AND status = $2 ORDER BY id`, kernel.SourceFreezeCard, status)
 }
 
+// WithdrawUnregisteredCases withdraws the live cases of every repository
+// outside registered, which no ReconcileCases visits, and counts them. An
+// empty registered withdraws nothing: an empty registry read says nothing
+// about any repository.
+func (s *ladderStore) WithdrawUnregisteredCases(ctx context.Context, registered []string) (int, error) {
+	if len(registered) == 0 {
+		return 0, nil
+	}
+	return s.withdrawCases(ctx, false, `SELECT c.id, 'the repository left the registry' FROM cases c
+		WHERE c.status IN `+cases.CaseLiveStatuses+` AND c.repository <> '' AND c.repository <> ALL($1::text[])`, registered)
+}
+
 // WaitCaseStep puts in-progress step id on the model provider's wait with
 // found as its words: no due ends it and its case gets no wake, until
 // RearmCaseSteps. A step already waiting keeps when its wait began.

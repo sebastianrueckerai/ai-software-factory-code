@@ -132,3 +132,36 @@ func TestTheHealWithdrawsTheAsksOfACardThatMovedOn(t *testing.T) {
 		}
 	}
 }
+
+// A live case of a repository no project names is withdrawn; a registered
+// repository's case and a case of no repository stay, and an empty registry
+// withdraws nothing.
+func TestTheHealWithdrawsTheCasesOfARepositoryThatLeftTheRegistry(t *testing.T) {
+	w := newWorld(t)
+	open := func(taskID, repository string) cases.Case {
+		t.Helper()
+		w.card(taskID, "running")
+		c, _, err := w.pg.OpenCase(t.Context(), cases.Case{
+			TaskID: taskID, Repository: repository, Kind: casekinds.CaseOther, StateKey: taskID, Problem: "the stop"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	gone, kept, none := open("t-gone", "sf/gone"), open("t-kept", demoRepo), open("t-none", "")
+	withdraw := func(want int, registered ...string) {
+		t.Helper()
+		n, err := w.pg.WithdrawUnregisteredCases(t.Context(), registered)
+		if err != nil || n != want {
+			t.Fatalf("WithdrawUnregisteredCases(%v) = %d, %v; want %d", registered, n, err, want)
+		}
+	}
+
+	withdraw(0)
+	w.wantState(gone, cases.CaseOpen, "")
+
+	withdraw(1, demoRepo)
+	w.wantState(gone, cases.CaseWithdrawn, "the repository left the registry")
+	w.wantState(kept, cases.CaseOpen, "")
+	w.wantState(none, cases.CaseOpen, "")
+}

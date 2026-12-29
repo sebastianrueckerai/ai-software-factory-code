@@ -2,12 +2,15 @@ package gates_test
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -130,4 +133,31 @@ func TestTheReviewIsOneBigCallOnTheTasksAccountAndPostsItsVerdict(t *testing.T) 
 		t.Fatalf("comments = %q", c)
 	}
 	g1Started(r, "model_review", from)
+}
+
+// A summary over its cap is no fault of the review's answer: it is cut at a
+// word, between characters of more than one byte, while the schema the
+// model sees keeps the cap.
+func TestALongReviewSummaryIsCutNotRefused(t *testing.T) {
+	tool := prompts.AnswerTool(reflect.TypeFor[factoryd.ReviewAnswer]())
+	if got := tool.Parameters["properties"].(map[string]any)["summary"].(map[string]any)["maxLength"]; got != 500 {
+		t.Errorf("the schema's summary maxLength %v, want 500", got)
+	}
+	answer := `{"summary":"` + strings.Repeat("é ", 400) + `","findings":[],"strict_improvement":false}`
+	if _, faults, _ := tool.Check([]byte(answer), false); len(faults) != 0 {
+		t.Fatalf("faults %v, want none", faults)
+	}
+	r := g1ReviewRig(t, g1Makefile)
+	r.gateway.answer(answer)
+	rv, err := g1Review(r, gateresults.GateResults{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 550 characters end on a space: 274 pairs and one é stand before it
+	if got, want := rv.Summary, strings.Repeat("é ", 274)+"é…"; got != want {
+		t.Errorf("summary %q, want %q", got, want)
+	}
+	if calls := r.gateway.asked(); len(calls) != 1 {
+		t.Errorf("%d model calls, want the one review", len(calls))
+	}
 }
