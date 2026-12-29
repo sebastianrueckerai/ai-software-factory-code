@@ -707,3 +707,59 @@ func TestAMoveJudgedGoodGoesBackOnceTheGuardBeganToRestore(t *testing.T) {
 		})
 	}
 }
+
+// A dropped version of a part gets its second try once another part's move is
+// done, on a card of its own: two parts that dropped the same day share none.
+// The nodes' job starts nothing for a version it marked as failed, so such a part
+// waits for that mark to go.
+func TestAPartGetsOneMoreTryAfterAnotherPartMoved(t *testing.T) {
+	r := newFollowRig(t, followBehind(), func(parts []policy.Part) { parts[0].NodeJob = true })
+	r.mustRun("cron")
+	first, cache := r.card("litellm"), r.card("cache")
+	drop := func(id string) {
+		t.Helper()
+		if err := r.runner.BumpDrop(t.Context(), id, true); err != nil {
+			t.Fatal(err)
+		}
+		r.exec(`UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = $1`, id)
+	}
+	drop(first.ID)
+	drop(cache.ID)
+	if res := r.mustRun("cron"); res.Outcome != "no change" || len(r.cards()) != 2 {
+		t.Fatalf("two drops of a day: %+v with %d cards, want no joint card", res, len(r.cards()))
+	}
+
+	r.exec(`DELETE FROM bump_drops WHERE grp = 'cache'`)
+	if err := r.runner.Timeline.WriteRow(t.Context(), cache.ID, kernel.EventPartStep, kernel.FactoryDecider, kernel.ViaFactoryd,
+		map[string]any{"step": kernel.PartMerged + "abc.", "merged_at": time.Now().UTC().Format(time.RFC3339Nano)}); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(`UPDATE tasks SET status = 'merged' WHERE id = $1`, cache.ID)
+	seconds := func() (n int) {
+		t.Helper()
+		r.mustRun("cron")
+		for _, c := range r.cards() {
+			if strings.Contains(c.Objective, "This is the second try of this version. The first try failed: its card closed before it opened a pull request. "+
+				"After that, another part moved: cache 3@000000000000 → 3@888888888888. So the same version can pass now.") {
+				n++
+			}
+		}
+		return n
+	}
+	if n := seconds(); n != 0 {
+		t.Fatalf("%d second tries while the other part's move is under test, want none", n)
+	}
+	r.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, cache.ID)
+	r.maps.put("node-update/state", map[string]string{"failed_litellm": "1.108.17"})
+	if n := seconds(); n != 0 {
+		t.Fatalf("%d second tries while the job refuses the version, want none", n)
+	}
+	r.maps.put("node-update/state", map[string]string{})
+	if n := seconds(); n != 1 || r.card("litellm").ID == first.ID || r.card("litellm").Source != kernel.SourcePart {
+		t.Fatalf("%d second tries after the other part moved, want one", n)
+	}
+	drop(r.card("litellm").ID)
+	if n := seconds(); n != 1 {
+		t.Errorf("%d second tries after the second failure, want the one", n)
+	}
+}

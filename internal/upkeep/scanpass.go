@@ -209,7 +209,7 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 			continue
 		}
 		if d, ok := dropped(drops, unit); ok {
-			if w := fmt.Sprintf("The update does not try the move of %s to %s again: %s. Main keeps %s.", d.Group, d.To, d.why(), d.From); !slices.Contains(failed, w) {
+			if w := fmt.Sprintf("The update tried to move %s to %s: %s. Main keeps %s.", d.Group, d.To, d.why(), d.From); !slices.Contains(failed, w) {
 				failed = append(failed, w)
 			}
 			left = append(left, f)

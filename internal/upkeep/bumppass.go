@@ -28,13 +28,18 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
+// jointWithin is how far apart two units may be dropped for one card to move
+// them together.
+const jointWithin = 7 * 24 * time.Hour
+
 // updateRun is what one run of the finder did: the moves it filed a card
-// for, the open cards it moved to a newer version, the cards it closed, and
+// for, again those it filed for a second try, the open cards it moved to a newer version, the cards it closed, and
 // the units that stay at their version: the listed moves the update
 // dropped, the moves the list could not make, and the moves that wait: of
 // parts that sessions or checks put off, and to versions that are too new.
 type updateRun struct {
 	filed, moved []Move
+	again        []string
 	closed       []string
 	drops        []BumpDrop
 	kept         []Move
@@ -56,7 +61,8 @@ func waits(t kernel.Task) bool { return t.Status == "queued" && t.AdmittedAt == 
 // listed move (kernel.SourceBump). A move without a card gets one, which
 // queues with no pull request. A card no session worked on goes to a newer
 // version of its unit (retarget). A queued card whose unit is no longer
-// listed closes. A version the update dropped gets no card. A unit whose
+// listed closes. A version the update dropped gets no card but the one of its
+// second try (tryAgain), after the others. A unit whose
 // newest version the finder does not know for versionAge moves to the newest
 // one that it does, and waits when there is none. A unit the daily scan names in
 // in takes such a version when it holds the fix, else the newest at once, and
@@ -102,6 +108,7 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 	for _, m := range res.Kept {
 		listed[m.Group] = true
 	}
+	var again []BumpDrop
 	found := func(m Move) bool { return slices.Contains(in.Units, m.Group) }
 	// the cards file in the order they start in
 	slices.SortStableFunc(res.Units, func(a, b Move) int {
@@ -120,6 +127,9 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 			first, err := r.Seen.Listed(ctx, p.Name, m, res.Main[m.Group], now)
 			if err != nil {
 				return updateRun{}, fmt.Errorf("when the update first saw %s: %w", moveText(m), err)
+			}
+			if len(o.filed.With) > 0 {
+				continue // the next version waits for the joint card's end
 			}
 			if !oldEnough(first, now) {
 				aged, some := res.Aged[m.Group]
@@ -141,8 +151,14 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 				}
 			}
 		}
-		if d, ok := dropped(drops, m); ok {
-			did.drops = append(did.drops, d)
+		if d, was := dropped(drops, m); was {
+			d.Move = m
+			switch {
+			case d.First != "" || ok && o.filed.Move.To != m.To:
+				did.drops = append(did.drops, d)
+			case !ok:
+				again = append(again, d)
+			}
 			continue
 		}
 		if source == kernel.SourcePart {
@@ -184,8 +200,8 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 		}
 	}
 	for _, group := range slices.Sorted(maps.Keys(open)) {
-		o := open[group]
-		if listed[group] {
+		o, ok := open[group]
+		if !ok || listed[group] {
 			continue
 		}
 		closed, err := r.closeUnlisted(ctx, o.ID, head)
@@ -194,9 +210,58 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 		}
 		if closed {
 			did.closed = append(did.closed, cases.ShownName(o.Task))
+			maps.DeleteFunc(open, func(_ string, c openBump) bool { return c.ID == o.ID })
 		}
 	}
-	return did, nil
+	return did, r.tryAgain(ctx, p, rt, n, source, again, &did)
+}
+
+// tryAgain files the second try of each version of again, which failed once and
+// has no open card, and adds it to did. Units of pinned versions that dropped
+// within jointWithin of each other get one card that moves them together. Any
+// other version, and each one of a part, waits until the move of another unit
+// merged after its drop. The mark that a version had its second try is the drop
+// that this try writes (BumpDrop.First), so a card that ends for a cause outside
+// it leaves the try to the next run.
+func (r *Jobs) tryAgain(ctx context.Context, p kernel.Project, rt policy.Routine, n int, source string, again []BumpDrop, did *updateRun) error {
+	slices.SortStableFunc(again, func(a, b BumpDrop) int { return a.At.Compare(b.At) })
+	for len(again) > 0 {
+		set := again[:1]
+		for source == kernel.SourceBump && len(set) < len(again) && again[len(set)].At.Sub(again[0].At) <= jointWithin {
+			set = again[:len(set)+1]
+		}
+		again = again[len(set):]
+		f := BumpFiled{Routine: rt.Name, Run: n, Move: set[0].Move}
+		note := ""
+		if len(set) > 1 {
+			for _, d := range set[1:] {
+				f.With = append(f.With, d.Move)
+			}
+			f.Again = jointText(set)
+		} else {
+			since, ok, err := r.Routines.MovedSince(ctx, p.Repository, f.Move.Group, set[0].At)
+			if err != nil {
+				return err
+			}
+			if !ok || source == kernel.SourcePart && r.nodesRefuse(ctx, p, f.Move) {
+				did.drops = append(did.drops, set[0])
+				continue
+			}
+			word := "unit"
+			if source == kernel.SourcePart {
+				word = "part"
+			}
+			f.Again, note = againText(set[0], word, since), " (after the move of "+moveText(since)+")"
+		}
+		filed, err := r.fileBump(ctx, p, rt, f, source, 0)
+		if err != nil {
+			return err
+		}
+		if filed {
+			did.again = append(did.again, f.text()+note)
+		}
+	}
+	return nil
 }
 
 // reaches reports whether move m brings each package of needs, "<package>
@@ -239,7 +304,9 @@ func (r *Jobs) openBumps(ctx context.Context, repository string) (map[string]ope
 		if err != nil {
 			return nil, err
 		}
-		out[f.Move.Group] = openBump{c.Task, f}
+		for _, m := range f.moves() {
+			out[m.Group] = openBump{c.Task, f}
+		}
 	}
 	return out, nil
 }
@@ -285,7 +352,7 @@ func (r *Jobs) retarget(ctx context.Context, p kernel.Project, rt policy.Routine
 	switch {
 	case waits(o.Task):
 	case o.Source == kernel.SourceBump && o.Status == "in-review" && o.PRNumber != 0 && o.Usage.Attempts == 0:
-		l, err := r.updateLookup(ctx, p, head, f.Move.Group, f.Move.Pins)
+		l, err := r.updateLookup(ctx, p, head, []Move{f.Move})
 		if err != nil || len(l.moves) == 0 || l.moves[0].To != f.Move.To {
 			return false, err
 		}
@@ -387,10 +454,11 @@ func (u updateRun) note() string {
 			parts = append(parts, head+strings.Join(lines, ", "))
 		}
 	}
-	if len(u.filed)+len(u.moved)+len(u.closed) == 0 {
+	if len(u.filed)+len(u.again)+len(u.moved)+len(u.closed) == 0 {
 		parts = append(parts, "no new move")
 	}
 	add("filed ", bumpMovesText(u.filed))
+	add("filed the second try of ", u.again)
 	add("moved open cards to ", bumpMovesText(u.moved))
 	add("closed, since the list names their unit no more: ", u.closed)
 	var stay []string
@@ -418,7 +486,7 @@ func (u updateRun) weekly(title string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s: the units that stay at their version. A unit is a set of pinned versions that move together.\n", messenger.NothingForYou, title)
 	if len(u.drops) > 0 {
-		b.WriteString("\nTried, and main keeps the old version. The update tries the next version:\n")
+		b.WriteString("\nTried, and main keeps the old version. The update tries a version at most twice, then it waits for the next one:\n")
 		for _, d := range u.drops {
 			fmt.Fprintf(&b, "- %s: %s\n", moveText(d.Move), d.why())
 		}
@@ -447,8 +515,8 @@ func bumpMovesText(moves []Move) []string {
 	return out
 }
 
-// lookup is one unit's update with its copy into the store: the unit's
-// move, none when there is nothing to move, the move the list could not
+// lookup is the update of a card's units with its copy into the store: their
+// moves, none when there is nothing to move, those the list could not
 // make, with why, the result, the files it changes and deletes, the copy's findings and the pins the store
 // lacked after a copy, each with why.
 type lookup struct {
@@ -474,25 +542,28 @@ func (l lookup) text() string {
 	return text
 }
 
-// updateLookup runs p's update in the update pod over main's head for unit
-// alone: the list command, then the apply command. Its move is the unit's
-// listed one, to the version pins names, or to the newest with none. When main holds
+// updateLookup runs p's update in the update pod over main's head for the units
+// of moves alone: the list command, then the apply command. Its moves are the
+// listed ones, each to the version its pins name, or to the newest with none. When main holds
 // upstream-images.txt, the factory's store copies what the update adds
 // before any pull request starts the checks, and answers for each new
 // pin. A unit moves only when the store holds the copy of each of its new
 // pins: a pin the store lacks is refused, and the update runs again with
 // it in UPDATE_REFUSED, which holds its unit. A copy that fails as a whole,
 // or a store that still lacks a new pin after bumpRounds runs, moves
-// nothing. An update that does not list the unit moves nothing, and one that lists it
-// and changes no file keeps it.
-func (r *Jobs) updateLookup(ctx context.Context, p kernel.Project, head, unit, pins string) (lookup, error) {
+// nothing. An update that lists no unit of moves moves nothing, and one that lists
+// some and changes no file keeps them.
+func (r *Jobs) updateLookup(ctx context.Context, p kernel.Project, head string, moves []Move) (lookup, error) {
 	run, err := r.updateRunOf(ctx, p, head)
 	if err != nil {
 		return lookup{}, err
 	}
-	run.Names = []string{unit}
-	if pins != "" {
-		run.Pins = map[string]string{unit: pins}
+	run.Pins = map[string]string{}
+	for _, m := range moves {
+		run.Names = append(run.Names, m.Group)
+		if m.Pins != "" {
+			run.Pins[m.Group] = m.Pins
+		}
 	}
 	main, err := r.storeInputs(ctx, run.Repo, head)
 	if err != nil {
@@ -504,7 +575,7 @@ func (r *Jobs) updateLookup(ctx context.Context, p kernel.Project, head, unit, p
 		if l.res, err = r.Upstream.Update(ctx, run); err != nil {
 			return lookup{}, err
 		}
-		unasked := func(m Move) bool { return m.Group != unit }
+		unasked := func(m Move) bool { return !slices.Contains(run.Names, m.Group) }
 		l.moves, l.kept = slices.DeleteFunc(l.res.Units, unasked), slices.DeleteFunc(l.res.Kept, unasked)
 		l.want, l.gone = l.res.Files, l.res.Gone
 		if len(l.moves) > 0 && len(l.want)+len(l.gone) == 0 {

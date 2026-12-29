@@ -846,11 +846,12 @@ func TestTheFinderLeavesACardThatStartedMeanwhile(t *testing.T) {
 }
 
 // Monday's scheduled run reports the units that stay at their version, each
-// with why; another day's sends nothing.
+// with why; another day's sends nothing. The two drops lie too far
+// apart for a joint card.
 func TestMondaysRunReportsTheUnitsThatStay(t *testing.T) {
 	kept := upkeep.Move{Group: "golang.org/x/net", From: "v0.63.0", To: "v0.65.0", Why: "go mod tidy: exit status 1"}
 	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove, bumpNodeMove, kept}})
-	b.exec(`INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, dropped_at) VALUES ($1, 'weekly-bump', 'go', '1.26.11', '1.26.10', 3, 41, '[{"Name":"test","Tail":"x"}]', now())`, bumpProject)
+	b.exec(`INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, dropped_at) VALUES ($1, 'weekly-bump', 'go', '1.26.11', '1.26.10', 3, 41, '[{"Name":"test","Tail":"x"}]', now() - interval '8 days')`, bumpProject)
 	b.exec(`INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, why, dropped_at) VALUES ($1, 'weekly-bump', 'node v24.22.2', 'v24.22.3', 'v24.22.2', 4, 42, '[]', 'the policy keeps a human on that change', now())`, bumpProject)
 	monday := bumpDue.Add(5 * 24 * time.Hour)
 	res, err := b.runAt(monday)
@@ -865,7 +866,7 @@ func TestMondaysRunReportsTheUnitsThatStay(t *testing.T) {
 		t.Fatalf("%d routine_ran events (%v), want two", len(ran), err)
 	}
 	want := "Nothing for you. Update the fixed versions of outside software every week: the units that stay at their version. A unit is a set of pinned versions that move together.\n\n" +
-		"Tried, and main keeps the old version. The update tries the next version:\n- go 1.26.10 → 1.26.11: it failed the checks \"test\" in pull request #41\n" +
+		"Tried, and main keeps the old version. The update tries a version at most twice, then it waits for the next one:\n- go 1.26.10 → 1.26.11: it failed the checks \"test\" in pull request #41\n" +
 		"- node v24.22.2 → v24.22.3: the policy keeps a human on that change, so pull request #42 closed\n\n" +
 		"The update could not make these moves. It tries them again each run:\n- golang.org/x/net v0.63.0 → v0.65.0: go mod tidy: exit status 1"
 	if ran[0].Detail["poke"] != want || ran[1].Detail["poke"] != nil {
@@ -964,4 +965,210 @@ func filedHead(t *testing.T, b *bumpRig, id string) string {
 	card, _ := filed[0].Detail["filed"].(map[string]any)
 	head, _ := card["Head"].(string)
 	return head
+}
+
+// drop ends update card id as the run of a card that did not pass does, with
+// the failed check and pull request pr.
+func (b *bumpRig) drop(id string, pr int64, check string) {
+	b.t.Helper()
+	b.exec(`UPDATE tasks SET pr_number = $2 WHERE id = $1`, id, pr)
+	if err := b.runner.BumpRed(b.t.Context(), id, []activityio.FailedCheck{{Name: check}}); err != nil {
+		b.t.Fatal(err)
+	}
+	for range 2 { // the step may run again
+		if err := b.runner.BumpDrop(b.t.Context(), id, true); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+	b.exec(`UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = $1`, id)
+}
+
+// cardOf is the newest update card that moves unit group.
+func cardOf(t *testing.T, b *bumpRig, group string) kernel.Task {
+	t.Helper()
+	for _, c := range slices.Backward(updateCards(t, b)) {
+		if filedMove(t, b, c.ID).Group == group {
+			return c
+		}
+	}
+	t.Fatalf("no card moves %s", group)
+	return kernel.Task{}
+}
+
+// night runs the finder n days after the first night and answers its note.
+func (b *bumpRig) night(n int) string {
+	b.t.Helper()
+	res, err := b.runAt(bumpDue.Add(time.Duration(n) * 24 * time.Hour))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return res.Note
+}
+
+// A dropped version gets its second try once another unit's move merged after
+// the drop: a move that is open, or that merged before it, is not enough. The
+// card comes after the night's others. A second try that ends for a cause
+// outside it is no try, and one that fails ends the version with both causes.
+func TestADroppedVersionGetsOneMoreTryAfterAnotherUnitMoved(t *testing.T) {
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove, bumpNodeMove}}, bumpUpdated{units: []upkeep.Move{bumpGoMove, bumpNodeMove}},
+		bumpUpdated{units: []upkeep.Move{bumpGoMove, bumpSlimA}}, bumpUpdated{units: []upkeep.Move{bumpGoMove, bumpSlimA}})
+	b.night(0)
+	node := cardOf(t, b, bumpNodeMove.Group)
+	b.drop(cardOf(t, b, "go").ID, 41, "test")
+	merged := func(at string) {
+		t.Helper()
+		b.exec(`DELETE FROM events WHERE task_id = $1 AND kind = $2`, node.ID, kernel.EventPullRequestMerged)
+		b.exec(`INSERT INTO events (repository, task_id, kind, actor, via, detail, at) VALUES ($1, $2, $3, 'factory', 'factoryd', '{}', now() + $4::interval)`, bumpRepo, node.ID, kernel.EventPullRequestMerged, at)
+	}
+
+	const once = `no new move; not tried: go 1.26.10 → 1.26.11 (it failed the checks "test" in pull request #41)`
+	if note := b.night(1); note != once {
+		t.Fatalf("node's move is open: %q, want %q", note, once)
+	}
+	b.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, node.ID)
+	merged("-1 hour")
+	if note, want := b.night(2), "filed docker.io/library/debian bookworm-slim: a new digest; not tried: go"; !strings.HasPrefix(note, want) {
+		t.Fatalf("node merged before the drop: %q, want %q", note, want)
+	}
+	b.exec(`DELETE FROM tasks WHERE id = $1`, cardOf(t, b, bumpSlimA.Group).ID)
+	merged("1 second")
+	if note, want := b.night(3), "filed docker.io/library/debian bookworm-slim: a new digest; filed the second try of go 1.26.10 → 1.26.11 (after the move of node v24.22.2 → v24.22.3)"; note != want {
+		t.Fatalf("node merged: %q, want %q", note, want)
+	}
+	second := cardOf(t, b, "go")
+	want := `This is the second try of this version. The first try failed: it failed the checks "test" in pull request #41. After that, another unit moved: node v24.22.2 → v24.22.3. ` +
+		"So the same version can pass now. If this try fails too, the update does not try this version again."
+	if cards := updateCards(t, b); cards[len(cards)-1].ID != second.ID || !strings.HasSuffix(second.Objective, "\n\n"+want) {
+		t.Errorf("the newest card is %q: %q, want go's with %q", titles(cards), second.Objective, want)
+	}
+	if note := b.night(4); note != "no new move" {
+		t.Errorf("the second try is open: %q, want nothing new", note)
+	}
+
+	b.exec(`UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = $1`, second.ID)
+	if err := b.runner.BumpDrop(t.Context(), second.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if note := b.night(5); !strings.HasPrefix(note, "filed the second try of go ") {
+		t.Fatalf("after a cause outside the card: %q, want the second try again", note)
+	}
+	b.drop(cardOf(t, b, "go").ID, 52, "lint")
+	merged("1 hour")
+	const twice = `no new move; not tried: go 1.26.10 → 1.26.11 (it failed twice. The first try: it failed the checks "test" in pull request #41. The second try: it failed the checks "lint" in pull request #52)`
+	for n := 6; n < 8; n++ {
+		if note := b.night(n); note != twice {
+			t.Errorf("night %d after two failures: %q, want %q", n, note, twice)
+		}
+	}
+}
+
+// Units that dropped within 7 days of each other get one card that moves all
+// of them, once: its failure ends each version. A unit dropped later than that
+// stays alone.
+func TestUnitsThatDroppedTogetherGetOneJointCard(t *testing.T) {
+	slim := "docker.io/library/debian bookworm-slim"
+	for name, c := range map[string]struct {
+		units []upkeep.Move
+		late  string // dropped 8 days before the others
+		title string
+		with  map[string]string
+	}{
+		"two": {[]upkeep.Move{bumpGoMove, bumpNodeMove}, "", "Move 2 units together: go and node", map[string]string{"go": "node", bumpNodeMove.Group: "go"}},
+		"three": {[]upkeep.Move{bumpGoMove, bumpNodeMove, bumpSlimA}, "", "Move 3 units together: go, node and " + slim[:len(slim)-len(" bookworm-slim")],
+			map[string]string{"go": "node and docker.io/library/debian", bumpNodeMove.Group: "go and docker.io/library/debian", bumpSlimA.Group: "go and node"}},
+		"two of three": {[]upkeep.Move{bumpGoMove, bumpNodeMove, bumpSlimA}, bumpSlimA.Group, "Move 2 units together: go and node", map[string]string{"go": "node", bumpNodeMove.Group: "go", bumpSlimA.Group: ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBumpRig(t, bumpUpdated{units: c.units})
+			b.night(0)
+			for i, m := range c.units {
+				b.drop(cardOf(t, b, m.Group).ID, int64(41+i), "test")
+				b.exec(`UPDATE bump_drops SET dropped_at = now() - make_interval(mins => $2) WHERE grp = $1`, m.Group, 10-i)
+			}
+			b.exec(`UPDATE bump_drops SET dropped_at = now() - interval '8 days' WHERE grp = $1`, c.late)
+			b.night(1)
+			cards := updateCards(t, b)
+			if len(cards) != len(c.units)+1 || titles(cards)[len(c.units)] != c.title {
+				t.Fatalf("cards %q, want one more: %q", titles(cards), c.title)
+			}
+			joint := cards[len(c.units)]
+			for _, want := range []string{"This card moves these units at once:\n- go 1.26.10 → 1.26.11\n- node v24.22.2 → v24.22.3\n",
+				"This is the second try of these versions. Each one failed on a card of its own:\n- go 1.26.10 → 1.26.11: it failed the checks \"test\" in pull request #41\n- node v24.22.2 → v24.22.3: it failed the checks \"test\" in pull request #42\n",
+				"\n\nSome versions pass only together, so this card moves them at once. If this try fails too, the update does not try these versions again."} {
+				if !strings.Contains(joint.Objective, want) {
+					t.Errorf("the joint card %q lacks %q", joint.Objective, want)
+				}
+			}
+			b.night(2)
+			b.drop(joint.ID, 60, "lint")
+			b.night(3)
+			if got := updateCards(t, b); len(got) != len(cards) {
+				t.Errorf("cards %q after the joint card failed, want no other", titles(got))
+			}
+			with := map[string]string{}
+			for _, d := range bumpDrops(t, b) {
+				with[d.Group] = d.With
+				if (d.First != "") != (d.Group != c.late) || d.Group != c.late && d.PR != 60 {
+					t.Errorf("drop %+v, want both causes on each unit of the joint card alone", d)
+				}
+			}
+			if !maps.Equal(with, c.with) {
+				t.Errorf("moved with %q, want %q", with, c.with)
+			}
+			if note, want := b.night(4), "go 1.26.10 → 1.26.11 (it failed twice. The first try: it failed the checks \"test\" in pull request #41. The second try moved it together with "+c.with["go"]+
+				", and none of them passed: it failed the checks \"lint\" in pull request #60)"; !strings.Contains(note, want) {
+				t.Errorf("note %q lacks %q", note, want)
+			}
+		})
+	}
+}
+
+// A joint card makes one commit of all its moves, through one apply of its
+// units. Once the list names one of them no more, or in another version, it
+// moves nothing, and one that still waits closes.
+func TestAJointCardMovesAllOfItsUnitsOrNone(t *testing.T) {
+	both := []upkeep.Move{bumpGoMove, bumpNodeMove}
+	files := map[string]string{"go.mod": "module m\n\ntoolchain go1.26.11\n", "web/node": "v24.22.3\n"}
+	file := func(t *testing.T) (*bumpRig, kernel.Task) {
+		b := newBumpRig(t, bumpUpdated{units: both})
+		b.night(0)
+		b.drop(cardOf(t, b, "go").ID, 41, "test")
+		b.drop(cardOf(t, b, bumpNodeMove.Group).ID, 42, "test")
+		b.night(1)
+		return b, updateCards(t, b)[2]
+	}
+	for name, c := range map[string]struct {
+		units []upkeep.Move
+		moves bool
+	}{"both": {both, true}, "one is gone": {both[:1], false}, "one is newer": {[]upkeep.Move{bumpGoNext, bumpNodeMove}, false}} {
+		t.Run(name, func(t *testing.T) {
+			b, card := file(t)
+			b.exec(`UPDATE tasks SET status = 'running', admitted_at = now() WHERE id = $1`, card.ID)
+			b.bumpAtMove(bumpUpdated{}, bumpUpdated{units: c.units, files: files, text: "Moved"})
+			moved, err := b.runner.BumpMove(t.Context(), card.ID)
+			if err != nil || (moved.Commit != "") != c.moves || (moved.Current != "") == c.moves {
+				t.Fatalf("moved %+v, %v; want a commit %v", moved, err, c.moves)
+			}
+			if got := b.updates[len(b.updates)-1]["names"]; got != "go\nnode v24.22.2\n" {
+				t.Errorf("applied %q, want both units", got)
+			}
+			if got, _ := b.fj.File(bumpFork, "factory/"+card.ID, "web/node"); (got == "v24.22.3\n") != c.moves {
+				t.Errorf("the branch holds node %q, want the move %v", got, c.moves)
+			}
+			b.drop(card.ID, 60, "lint")
+			for _, d := range bumpDrops(t, b) {
+				if d.First == "" {
+					t.Errorf("drop %+v, want both causes", d)
+				}
+			}
+		})
+	}
+	b, card := file(t)
+	b.mu.Lock()
+	b.results = []bumpUpdated{{}}
+	b.mu.Unlock()
+	b.night(2)
+	if is := b.fj.Issue(bumpRepo, card.IssueNumber); is.State != "closed" || len(is.Comments) != 1 {
+		t.Errorf("the issue %s with %d comments, want it closed once", is.State, len(is.Comments))
+	}
 }

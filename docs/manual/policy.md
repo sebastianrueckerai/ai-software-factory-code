@@ -1423,7 +1423,8 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    `part-guard` restore the backup if it made one, before it reads Forgejo, which may be the
    broken part. Then it reverts the merge on main, waits until `part-guard` has let Flux go
    on, 40 minutes at most, and waits until the chain is green. The
-   card ends failed, and the version is dropped: the update waits for the part's next one.
+   card ends failed, and the version is dropped: the update tries it once more after another part
+   moved, then it waits for the part's next one.
    A move that never merged drops nothing. A session that the platform ended returns the
    move and drops nothing either, since the cause may be another one: the next run tries it
    again.

@@ -178,7 +178,7 @@ var SourceBriefs = map[string]func(BriefFacts) brief.Text{
 	kernel.SourceBump: func(f BriefFacts) brief.Text {
 		return brief.Text{Title: f.Name,
 			Why: cmp.Or(f.Why, "The routine "+f.Of+" files this card on its schedule."),
-			Summary: "The factory moves one unit of pinned versions, and the checks judge the move. " +
+			Summary: "The factory moves pinned versions to newer ones, and the checks judge the move. " +
 				"An agent works on this card only when the checks stay red."}
 	},
 	kernel.SourcePart: func(f BriefFacts) brief.Text {

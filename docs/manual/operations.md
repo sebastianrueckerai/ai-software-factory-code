@@ -214,8 +214,8 @@ keeps a project's pins current. Its terms:
   ([The move of a part](policy.md#the-move-of-a-part)).
 - The **finder** is the routine's run, on the routine's schedule
   (`internal/upkeep/bumppass.go`). It files the update cards.
-- A **dropped** version is one that did not pass. The update does not try
-  it again and waits for the unit's next version.
+- A **dropped** version is one that did not pass. The update tries it once
+  more ("The second try" below), then it waits for the unit's next version.
 
 The project's own commands look up and write the versions. The checks
 decide which move lands. A model works on a move only when its checks stay
@@ -424,7 +424,7 @@ red:
 
   | Case | What the finder does |
   |---|---|
-  | The version is dropped (`bump_drops`) | It files no card. |
+  | The version is dropped (`bump_drops`) | It files no card but the one of the second try. |
   | The unit has no open card | It files one, queued, with no pull request. |
   | The newest version is new: the finder saw it first less than 3 days ago (`update_seen`) | It takes the newest version that is old enough in its place. When there is none, it files no card and moves none. |
   | The open card moves to the same version | Nothing. |
@@ -454,6 +454,23 @@ red:
   and did not record is recorded and not made again. A second run over the same list changes nothing,
   and the run ends itself. The routine's history names in a note what the
   run filed, moved and closed, and which units stay, with why.
+- **The second try.** A dropped version gets one more try (`tryAgain`).
+  The finder files its card after the night's other cards, and the card says
+  that it is the second try.
+  - Units of pinned versions that dropped within 7 days of each other get one
+    joint card. It moves all of them at once, since some versions pass only
+    together.
+  - Any other dropped version waits until the move of another unit of the
+    project merged after the drop. The card names that unit. A part always
+    takes this way: it never shares a card. A part of the nodes gets no second
+    try while the job node-update marks its version as failed.
+
+  The joint card is the second try of each of its units. If the second try
+  fails too, the drop keeps both causes (`first_why`, and `moved_with` for a
+  joint card), and the version is never tried again. A second try that ends for
+  a cause outside its card counts as no try, as for any update card. A joint
+  card moves exactly the versions it names. If the list no longer names all of
+  them when the card starts, the card moves nothing.
 - **The turn.** Update cards of one project run one at a time (`UpdateTurn`,
   `internal/factoryd/bounded.go`). A queued one waits on the one in flight,
   then on the queued ones ahead of it: the higher priority first, then the
@@ -511,7 +528,7 @@ red:
   card closed, a gate refused the change, or a human closed the pull request.
   An error of a step, such as checks that never finish or a forge that does
   not answer, drops nothing, also after a session. A human who does not want
-  a version closes its card. A failed update card has no retry, so its issue
+  a version closes its card, and the card of its second try too. A failed update card has no retry, so its issue
   closes with it.
 - **The weekly report.** The finder's scheduled run on Monday tells the
   inbox which units stay at their version: the dropped ones, each with its
@@ -580,7 +597,7 @@ database, and the scan carries the date.
   `go.mod` requires, direct or indirect.
 - **Every other finding.** A finding with no fixed version, or whose
   package no listed unit names, or whose unit's move to that version the
-  update dropped (`bump_drops`), or on a project without an update
+  update dropped (`bump_drops`), once or twice, or on a project without an update
   routine, goes on the project's one open human card of the routine
   (source `routine`): "Decide what <project> does about <n> known
   vulnerabilities no update moves". The first such finding files the card;

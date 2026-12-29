@@ -315,7 +315,7 @@ func RetryRefusal(old kernel.Task, name func(action string) string) error {
 	case kernel.IsReport(old):
 		return ErrNoRetry(fmt.Sprintf("Task %s is the %s report of task %s, not a work card: retry that card if it failed.", old.ID, old.Source, old.Parent))
 	case kernel.IsUpdate(old.Source):
-		return ErrNoRetry(fmt.Sprintf("Card #%d moves a pinned version. Only the project's update routine files such cards, so run that routine now. It files no new card for a version that did not pass: that unit waits for its next version.", old.IssueNumber))
+		return ErrNoRetry(fmt.Sprintf("Card #%d moves a pinned version. Only the project's update routine files such cards, so run that routine now. It tries a version that did not pass at most once more, then that unit waits for its next version.", old.IssueNumber))
 	case old.Track != policy.TrackDirect || !(kernel.IsPlanCard(old) || slices.Contains([]string{kernel.SourceWebhook, kernel.SourceAPI, kernel.SourceRoutine}, old.Source)):
 		return ErrNoRetry(fmt.Sprintf("Card #%d is no work card of a person, a routine or a plan: file the work as a new card if it is still needed.", old.IssueNumber))
 	case old.Status != "failed":
