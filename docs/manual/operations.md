@@ -803,9 +803,9 @@ request's in three points:
 - **The size.** The pod has the size of the race run (`mainCheckSize` and
   `mainCheckLimit`), not one of the project file.
 
-Main's check takes room on a node before every card that waits, since every
-merge waits for it (`CIQueue.First`). Among the CI jobs that wait, the oldest
-still goes first. It ends no running pod. The
+Each job of main's run takes room on a node before every card that waits, since
+every merge waits for it (`CIQueue.First`). Among the CI jobs that wait, main's
+`images` goes first and then the oldest. It ends no running pod. The
 pause of a part's move holds it back as it holds every other job of this
 repository, so main's CI stands still until the move ends, which can take
 hours.
@@ -872,11 +872,23 @@ Both jobs run the program of the live factoryd. The pod's init container
 `factoryd` has the image that the Deployment `factoryd` names, and copies the
 program to `/var/run/factoryd`, so the job itself needs no right on that image.
 
-The infra repository is no project that agents work on, so no standing token
-registers runners in it. At its start factoryd makes one with the site admin's
-login: a token of `factory-ci` for that repository alone, named
-`ci-infra-runners`. It lives in factoryd's memory, and the next factoryd
-replaces it.
+The spawner makes its own tokens with the site admin's login from OpenBao
+(`internal/chain/chain_logins.go`). Forgejo shows a repository's jobs to an
+owner alone, so the tokens belong to `factory-ci` for this and the infra
+repository, and to `factory-projects` for a project's:
+
+- `ci-read <repository>` reads the jobs, runs and runners of one repository. It
+  lives in factoryd's memory. A token that Forgejo refuses is made anew.
+- `ci-write <repository>` registers one runner, deletes one or cancels one run.
+  The spawner makes it for that call and revokes it right after.
+
+The spawner revokes all of them when it stops, and at its start whatever a crash
+left. After a factoryd that was killed, and that an older version follows,
+delete the tokens whose name begins with `ci-` by hand.
+
+While OpenBao is sealed or Forgejo does not answer, the spawner reads no jobs,
+so no pull request gets its checks. After 10 minutes it raises the cause `CI
+runner pods do not start: factoryd cannot read which jobs wait`.
 
 A new test that reads another file of the infra repository lands in two
 releases. The first adds the path to `infraPaths`, and factoryd must run it

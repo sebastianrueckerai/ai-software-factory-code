@@ -21,9 +21,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-// CIRepo is a repository the spawner serves and the token that lists its
-// jobs and registers its runners, which Forgejo keeps to the repository's
-// owner (Forgejo.Access's Actions token). Project names a factory
+// CIRepo is a repository the spawner serves. Token lists its jobs and its
+// runners and can write nothing; the spawner makes it. Project names a factory
 // project, whose main workflow runs here too and reaches
 // factoryd and Forgejo's SSH.
 type CIRepo struct {

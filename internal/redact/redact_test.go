@@ -89,3 +89,16 @@ func TestValuesMasksOnlyTheConfiguredSecrets(t *testing.T) {
 		t.Fatalf("Values = %q, want %q", got, want)
 	}
 }
+
+// A token made while the process runs is masked from its making to its end.
+func TestHoldMasksATokenUntilItsRelease(t *testing.T) {
+	s := redact.New("hunter2-master")
+	release := s.Hold(hex)
+	if got := s.String("the token " + hex); got != "the token [redacted]" {
+		t.Errorf("while it is held: %q", got)
+	}
+	release()
+	if got := s.String("the commit " + hex + " by hunter2-master"); got != "the commit "+hex+" by [redacted]" {
+		t.Errorf("after its release: %q", got)
+	}
+}

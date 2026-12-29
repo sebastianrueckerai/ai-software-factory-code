@@ -100,9 +100,7 @@ func TestAProjectsImageGetsAVMAndTheLoginsOfItsRun(t *testing.T) {
 
 // The infra repository's check of main gets a pod with the live factoryd's
 // program and no login: the runner's registration is its only secret. It
-// reaches Forgejo and the store and no outside host. factoryd registers its
-// runner with a token for that repository alone, which the next factoryd
-// replaces.
+// reaches Forgejo and the store and no outside host.
 func TestTheInfraRepositorysCheckGetsAPodWithNoLogin(t *testing.T) {
 	r := newCIRig(t)
 	r.waits(ciInfra, 1, configRun, "config-check", "main-config-check")
@@ -123,11 +121,6 @@ func TestTheInfraRepositorysCheckGetsAPodWithNoLogin(t *testing.T) {
 		}
 		if made, _ := r.bao.signing(); made != 0 || len(r.storeTokens()) != 0 || r.creates() != 0 {
 			t.Errorf("signing tokens %d, store tokens %v, servers %d; want none", made, r.storeTokens(), r.creates())
-		}
-		r.restart()
-		tokens := r.fj.Tokens("factory-ci")
-		if len(tokens) != 1 || tokens[0].Name != "ci-infra-runners" || !slices.Equal(tokens[0].Scopes, []string{"write:repository"}) {
-			t.Errorf("the registrar's tokens %+v, want one that writes a repository", tokens)
 		}
 	})
 }

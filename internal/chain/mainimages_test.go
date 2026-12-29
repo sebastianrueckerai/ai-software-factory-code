@@ -35,6 +35,7 @@ type ciBao struct {
 	made  []string
 	live  map[string]bool
 	seals bool // no signing token is made
+	down  bool // sealed: it answers nothing
 }
 
 func newCIBao(t *testing.T, fj *forgetest.Forgejo) *ciBao {
@@ -42,6 +43,11 @@ func newCIBao(t *testing.T, fj *forgetest.Forgejo) *ciBao {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b.mu.Lock()
 		defer b.mu.Unlock()
+		if b.down {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			fmt.Fprint(w, `{"errors":["Vault is sealed"]}`)
+			return
+		}
 		token := r.Header.Get("X-Vault-Token")
 		switch what := r.Method + " " + r.URL.Path; {
 		case what == "POST /v1/auth/kubernetes/login":
@@ -290,6 +296,20 @@ func TestMainsImagesThatWaitAnHourForAMachineAreRaised(t *testing.T) {
 		h := x.last().holds
 		if len(h) != 1 || h[0].Key != "unmade" || len(h[0].Lines) != 1 || !strings.Contains(h[0].Lines[0], "job 2 (main-images) gets no runner pod: no build VM slot") {
 			t.Errorf("after 60 minutes: %+v, want the cause unmade for job 2", h)
+		}
+	})
+}
+
+// Every roll waits for main's images, so they take the one build machine before
+// a project's image that waits longer.
+func TestMainsImagesTakeTheMachineBeforeAProjectsImage(t *testing.T) {
+	r := newCIRig(t)
+	r.vmMax = 1
+	r.waits(ciCode, 1, imageRun, "project-image", "main-project-image")
+	r.mainImages(ciCode, 2, mainRun, "images")
+	r.run(func() {
+		if r.pod(2) == nil || r.pod(1) != nil {
+			t.Errorf("pods %v, want main's images alone", r.pods())
 		}
 	})
 }

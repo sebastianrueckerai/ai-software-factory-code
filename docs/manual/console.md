@@ -1631,13 +1631,15 @@ newest event (a provisioner's refusal), else on the scheduler's refusal or
 a waiting container, named with the pod's newest event; a job whose runner
 pods failed their pull three times is a cause of its own, so is a job
 whose runner pod factoryd failed to make for 10 minutes, such as main's
-check while its run or the infra repository's files cannot be read, and so
+check while its run or the infra repository's files cannot be read, so
+is a repository whose jobs factoryd could not read for 10 minutes, and so
 is a job that waited 10 minutes with no node having room for it, unless a runner
 pod or a session pod runs, or a card that began to wait for room before
 the job would lose room to its pod (the job then waits in a queue behind
 the factory's own work, and its 10 minutes count again once none runs) or
-no node could hold it even empty. Main's check and main's images are the
-exception, since every merge or every roll waits for them. 10 minutes without
+no node could hold it even empty. Main's check and images, and each other
+job of the same run that they wait for, are the exception, since every merge or
+every roll waits for them. 10 minutes without
 room and behind nothing is the cause `main's check or images wait for room`. An
 hour behind running sessions, runners or the cap of live runners is the cause
 `main's check or images have waited an hour behind running work`, whose action
@@ -1672,7 +1674,7 @@ path.
 
 The CI spawner serves the infra repository and every active project on
 `agents: coder`, each with
-its Actions token (Forgejo keeps the runner API to the repository's owner):
+tokens of its own (`operations.md`, "The untrusted pull-request runner"):
 pull requests, and a factory project's own main workflow too, which never
 touches `sf`'s privileged org runner. A factory project's runs get two more
 callees: Forgejo's SSH

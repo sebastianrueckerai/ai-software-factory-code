@@ -5,7 +5,9 @@ package redact
 
 import (
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 )
 
 // Scrubber replaces PEM blocks, the configured secrets, URL userinfo,
@@ -13,6 +15,7 @@ import (
 // key characters that holds a digit, a + or an = and is not a commit id, a
 // sha256 digest or a lowercase path with a marker.
 type Scrubber struct {
+	mu      sync.RWMutex
 	secrets []string
 }
 
@@ -55,6 +58,23 @@ func New(secrets ...string) *Scrubber {
 	return s
 }
 
+// Hold masks secret as well, a token made while the process runs, until release.
+func (s *Scrubber) Hold(secret string) (release func()) {
+	if s == nil || len(secret) < minSecret {
+		return func() {}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.secrets = append(s.secrets, secret)
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if i := slices.Index(s.secrets, secret); i >= 0 {
+			s.secrets = slices.Delete(slices.Clone(s.secrets), i, i+1)
+		}
+	}
+}
+
 // String is v with every rule applied; a nil scrubber applies the rules
 // with no configured secret.
 func (s *Scrubber) String(v string) string {
@@ -93,7 +113,10 @@ func (s *Scrubber) Values(v string) string {
 	if s == nil {
 		return v
 	}
-	for _, secret := range s.secrets {
+	s.mu.RLock()
+	secrets := s.secrets
+	s.mu.RUnlock()
+	for _, secret := range secrets {
 		v = strings.ReplaceAll(v, secret, "[redacted]")
 	}
 	return v

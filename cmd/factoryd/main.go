@@ -346,18 +346,19 @@ func main() {
 	docsToken := secrets["FORGEJO_DOCS_TOKEN"]
 	scrub := redact.New(bootSecrets...)
 	runner.Scrub = scrub
-	placer := &factoryd.Placer{Kube: kubeClient, Repos: chain.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace,
+	placer := &factoryd.Placer{Kube: kubeClient, Repos: chain.CIReposOf(store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace,
 		Cards: store.RoomWaiters, Jobs: ciQueue.RoomWaits, Pauses: store}
 	runner.Placer = placer
 	workflows.Placer = placer
 	signer := openBao("factoryd-images")
 	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
 		FactoryNamespace: kubeClient.Namespace(),
-		Repos:            chain.CIReposOf(forgejo, store),
+		Repos:            chain.CIReposOf(store),
 		RunnerImage:      mustEnv("CI_RUNNER_IMAGE"),
 		PullSecret:       env("PULL_SECRET", "forgejo-registry"),
 		GitBaseURL:       gitBase,
 		Infra:            configSource,
+		ProjectsUser:     projectsUser(),
 		OpenBao:          openBao("factoryd"),
 		Signer:           signer,
 		RegistryHost:     registryHost,
