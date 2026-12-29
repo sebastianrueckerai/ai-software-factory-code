@@ -48,6 +48,9 @@ type RevertBook interface {
 	// SetDiffSize writes the task's diff size: the changed files and the
 	// hunks' inserted and deleted lines.
 	SetDiffSize(ctx context.Context, id string, files, insertions, deletions int) error
+	// MergedCard is the card of repository that merged as commit, or whose issue
+	// or pull request is number: 0 and "" match none.
+	MergedCard(ctx context.Context, repository string, number int64, commit string) (kernel.Task, bool, error)
 	// Task is the task id, found or not.
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	// CreateTask files the row of task t.
@@ -212,14 +215,20 @@ func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []forge.Merged
 	return nil
 }
 
-// undid reports whether the merge of card t took merged work off main.
+// undid reports whether the merge of card t took the work of a merged card off
+// main.
 func (p *RevertPass) undid(ctx context.Context, t kernel.Task) (bool, error) {
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil || t.MergeCommit == "" {
 		return false, err
 	}
 	off, err := factoryd.RevertsOf(ctx, p.Forgejo, repo, t.MergeCommit)
-	return len(off) > 0, err
+	for _, sha := range off {
+		if _, ok, err := p.Book.MergedCard(ctx, t.Repository, 0, sha); err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, err
 }
 
 // RefileLine is the first line of the card that does the work of card old

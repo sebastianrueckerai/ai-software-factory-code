@@ -165,9 +165,10 @@ func (r *gateRig) waitStage() activityio.ChecksResult {
 	return res
 }
 
-// The red head of a card on hold gets no verdict, though main is green and the
+// The red head of a card that the factory holds gets no verdict, though main is green and the
 // head fails alone: main lacks the work it builds on until the hold ends. The
-// card shows the hold, and after its end the head is judged.
+// card shows the hold, and after its end the head is judged. A human's hold says
+// nothing of main, so the head is judged at once.
 func TestAHeldCardsRedHeadWaitsForTheEndOfItsHold(t *testing.T) {
 	r := mainRig(t, map[string]string{"1/1": failing("TestB")}, map[string]string{"1/1": failing("TestA")})
 	r.edit(11, func(j *forgetest.Job) { j.Logs["1"] = testRed })
@@ -194,5 +195,11 @@ func TestAHeldCardsRedHeadWaitsForTheEndOfItsHold(t *testing.T) {
 	}
 	if res := r.waitStage(); res.State != activityio.ChecksFailure {
 		t.Fatalf("after the hold: %+v, want the head judged", res)
+	}
+	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE tasks SET hold_at = now(), hold_by = 'sebastian', hold_reason = 'r' WHERE id = $1`, r.task); err != nil {
+		t.Fatal(err)
+	}
+	if res := r.waitStage(); res.State != activityio.ChecksFailure {
+		t.Fatalf("on a human's hold: %+v, want the head judged", res)
 	}
 }

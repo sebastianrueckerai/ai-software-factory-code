@@ -250,7 +250,7 @@ func (w *wipServe) commit(own string, onCommit bool) (string, error) {
 		return "", nil
 	}
 	parents, _ := sessionParents(w.e, own, w.base, bases)
-	message, err := commitMessage(w.e, own, w.base, agent, w.mainHead)
+	message, err := commitMessage(w.e, own, w.base, agent, w.mainHead, revertUnderWay(w.repoDir))
 	if err != nil {
 		return "", err
 	}

@@ -3,6 +3,7 @@ package roll_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -375,6 +376,11 @@ func TestASecondRevertGoesOnTheBranchByHand(t *testing.T) {
 		!strings.Contains(err.Error(), "Run `git revert -m 1 "+b.MergeCommit+"` on your branch") {
 		t.Fatalf("the second ask = %v, want a refusal with the command", err)
 	}
+	_, err = g.r.AdmitCardRevert(t.Context(), "fix", a.IssueNumber)
+	if !errors.As(err, new(factoryd.ErrCardRevert)) || !strings.Contains(err.Error(), "takes the work of card #"+itoa(a.IssueNumber)+" off main already. Your session goes on. Finish the card") ||
+		strings.Contains(err.Error(), "git revert") {
+		t.Fatalf("the ask for the same card = %v, want no second revert of it", err)
+	}
 	if got := g.forkBranch("factory/fix"); got != head {
 		t.Fatalf("the branch moved from %s to %s", head, got)
 	}
@@ -411,5 +417,108 @@ func TestTheSuccessorOfARepairCardIsThePausesRepairCard(t *testing.T) {
 	p, paused, err := g.s.QueuePause(ctx, grRepo)
 	if err != nil || !paused || p.FixTask != next.ID || p.RunID != 7 || p.SHA != "bad" || next.Source != kernel.SourceMainFix || p.Holds(next) {
 		t.Fatalf("pause %+v (%v, %v), successor %+v; want the pause on the successor, a repair card", p, paused, err, next)
+	}
+}
+
+// A card that built on two reverted cards is held until both are back: the end of
+// the hold on the first gives way to one on the second.
+func TestACardOnTwoRevertedCardsWaitsForBoth(t *testing.T) {
+	g := newTbRig(t)
+	ctx := t.Context()
+	g.card("b", "b.go", "package b\n")
+	g.exec(`UPDATE tasks SET status = 'merged', plan_key = 'b' WHERE id = 'b'`)
+	g.file(kernel.Task{ID: "works", Source: kernel.SourcePlan, Parent: "p", PlanKey: "works", Status: "in-review"}, "a", "b")
+	g.f.Commit(grRepo, "by-hand", "Take both off\n\nThis reverts commit "+g.task("a").MergeCommit+".\nThis reverts commit "+g.task("b").MergeCommit+".", map[string]string{"c.go": "package c\n"})
+	g.mergeFix(grRepo, "by-hand")
+	left := map[string]bool{plans.RefileID("a"): true, plans.RefileID("b"): true}
+	for len(left) > 0 {
+		c := g.task("works")
+		if !c.Held() || !left[c.Hold.Release] || c.Hold.By != kernel.FactoryDecider ||
+			!strings.HasPrefix(c.Hold.Reason, "the work it builds on came off main, and #"+itoa(g.task(c.Hold.Release).IssueNumber)+" does it again.") {
+			t.Fatalf("hold %+v, want the factory's on one of %v", c.Hold, left)
+		}
+		if ahead, err := g.r.EnterQueue(ctx, "works"); err != nil || ahead != 1 {
+			t.Fatalf("the turn of works: %d ahead, %v; want it to wait", ahead, err)
+		}
+		delete(left, c.Hold.Release)
+		g.exec(`UPDATE tasks SET status = 'merged', finished_at = now() WHERE id = $1`, c.Hold.Release)
+		if ahead, err := g.r.EnterQueue(ctx, "works"); err != nil || (ahead == 0) != (len(left) == 0) {
+			t.Fatalf("%d of the two are off main: %d ahead, %v", len(left), ahead, err)
+		}
+	}
+	if g.task("works").Held() {
+		t.Fatalf("hold %+v, want none", g.task("works").Hold)
+	}
+}
+
+// The card that does the work again failed, or its retry waits: the work is off
+// main still, so a human's hold on a card that built on it gives way to the
+// factory's all the same.
+func TestAFailedReplacementKeepsTheWorkOffMain(t *testing.T) {
+	for _, retried := range []bool{false, true} {
+		t.Run(map[bool]string{false: "failed", true: "retried"}[retried], func(t *testing.T) {
+			g := newTbRig(t)
+			g.file(kernel.Task{ID: "works", Source: kernel.SourcePlan, Parent: "p", PlanKey: "works", Status: "in-review"}, "a")
+			g.exec(`UPDATE tasks SET hold_at = now(), hold_by = 'sebastian', hold_reason = 'r' WHERE id = 'works'`)
+			g.revertByTool(g.task("a").IssueNumber)
+			on := plans.RefileID("a")
+			g.exec(`UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = $1`, on)
+			if retried {
+				if _, err := g.r.RetryCard(t.Context(), on, "sebastian"); err != nil {
+					t.Fatal(err)
+				}
+				on = plans.RetryID(on)
+			}
+			if ended, err := g.r.ReleaseCardHold(t.Context(), "works"); err != nil || !ended {
+				t.Fatalf("release: %v, %v", ended, err)
+			}
+			if c := g.task("works"); !c.Held() || c.Hold.By != kernel.FactoryDecider || c.Hold.Release != on {
+				t.Fatalf("hold %+v, want the factory's on %s", c.Hold, on)
+			}
+		})
+	}
+}
+
+// A human's release ends the hold where no revert took work that the card builds
+// on off main: an open dependency such as a tool card, and a card that was
+// reverted before this one started, say nothing of its branch.
+func TestAReleaseEndsTheHoldOfACardThatNoRevertTouched(t *testing.T) {
+	g := newTbRig(t)
+	g.exec(`UPDATE tasks SET status = 'done', finished_at = now(), reverted_at = now() - interval '1 day' WHERE id = 'a'`)
+	g.file(kernel.Task{ID: "tool", Source: policy.SourceToolRequest, Status: "queued"})
+	g.file(kernel.Task{ID: "works", Source: kernel.SourceWebhook, Status: "running"}, "a", "tool")
+	g.exec(`UPDATE tasks SET hold_at = now(), hold_by = 'sebastian', hold_reason = 'r' WHERE id = 'works'`)
+	if ended, err := g.r.ReleaseCardHold(t.Context(), "works"); err != nil || !ended || g.task("works").Held() {
+		t.Fatalf("release: %v, %v, hold %+v; want none", ended, err, g.task("works").Hold)
+	}
+}
+
+// After a conflict the reverts of a repair card are its agent's by hand, and
+// perhaps not pushed yet, so the tool refuses every later one, of another card
+// too, with the command: it would put a new branch in the place of that work.
+func TestAfterAConflictEveryRevertIsByHand(t *testing.T) {
+	g := newTbRig(t)
+	g.card("later", "a.go", "package a\n\nfunc A() int { return 2 }\n")
+	g.card("b", "b.go", "package b\n")
+	if _, err := g.r.AdmitCardRevert(t.Context(), "fix", g.task("a").IssueNumber); err == nil {
+		t.Fatal("the revert of a applies, want a conflict")
+	}
+	b := g.task("b")
+	_, err := g.r.AdmitCardRevert(t.Context(), "fix", b.IssueNumber)
+	if !errors.As(err, new(factoryd.ErrCardRevert)) || !strings.Contains(err.Error(), "a revert on this card stopped at a conflict before") ||
+		!strings.Contains(err.Error(), "Run `git revert -m 1 "+b.MergeCommit+"` on your branch, unless your branch holds that revert already") {
+		t.Fatalf("the ask for b = %v, want a refusal with the command", err)
+	}
+}
+
+// Forgejo does not answer the read of the branch: the ask says so and what to do.
+func TestARevertThatCannotBeTriedSaysWhatToDo(t *testing.T) {
+	g := newTbRig(t)
+	g.exec(`UPDATE tasks SET sha = $1 WHERE id = 'fix'`, g.f.Branch(grRepo, "main"))
+	g.f.Fail("GET /api/v1/repos/"+g.f.BotUser+"/repo/branches/{branch...}", http.StatusInternalServerError, `{"message": "boom"}`)
+	_, err := g.r.AdmitCardRevert(t.Context(), "fix", g.task("a").IssueNumber)
+	if err == nil || !strings.Contains(err.Error(), "the factory could not try the revert of card #"+itoa(g.task("a").IssueNumber)+" now: ") ||
+		!strings.Contains(err.Error(), "call `revert_card` again in a minute") {
+		t.Fatalf("the ask = %v, want the state and the action", err)
 	}
 }

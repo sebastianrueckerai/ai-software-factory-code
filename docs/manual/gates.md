@@ -786,8 +786,9 @@ revert. Its tool `revert_card` ([Policy](policy.md)) names the merged card. The
 factory tries `git revert` of its merge on main's head and, when it applies, stops
 the session and puts the revert on the card's branch as its push, so the gates
 judge it like any work. At a conflict the tool names the commit, and the agent
-reverts it by hand. So it does with a second card once the pushed branch takes one
-off main, since the tool would put a new branch in its place. A push is one commit
+reverts it by hand. From then on, and once the pushed branch takes a card off main,
+every further revert of the card is by hand too, since the tool would put a new
+branch in the place of that work. A push is one commit
 of the worker's, and its message keeps the lines `This reverts commit` that the
 agent's commits leave standing (`worker.PushMessage`), the interim push's too. A
 later session takes a revert back with `git revert` of that commit. Once the repair
@@ -807,13 +808,18 @@ off main:
   waits for it. One that started goes on hold with the new card as its release
   card ([Tasks](tasks.md)): its session goes on and gets a message, and its next
   session, its turn, its merge and the verdict on its red checks wait until the new
-  card merged. `SyncWithMain`, which every merge of main into a branch runs, leaves
-  the branch of a held card as it is. So main never takes the old lines out of the
+  card merged. `SyncWithMain`, the factory's own merge of main into a branch, leaves
+  the branch of a held card as it is. The agent's `git merge origin/main`, which the
+  hand-in asks for at a conflict and the worker's push records (`SyncMerge`), takes
+  the main of the session's clone: nothing in the sandbox fetches a newer one. A
+  clone from before the revert still holds the work, and a session with a later one
+  stops for the hold (`HoldSession`). So main never takes the old lines out of the
   branch without the new ones. When no card does the work again, the hold has no
   release card and a human ends it. The hold's reason says that a release by hand
   takes the work out of the branch.
-- A card that a human holds keeps that hold, and the factory's takes its place when
-  it ends (`EndCardHold`).
+- A hold that ends, a human's or the factory's for another card, gives way to the
+  factory's while work that the card builds on is off main still (`EndCardHold`,
+  `offMain`). A human's release of the factory's own hold ends it.
 
 While the pause stands, no work starts on the broken main (`mainWait`, the
 one read of the pause that every place below asks):

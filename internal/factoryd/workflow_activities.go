@@ -2736,8 +2736,8 @@ type rerunNote struct {
 // after a quarter of its time, before its gate watch trips.
 // With follow, a head whose every red check fails the same way on the commit
 // that pauses the merge queue waits like that too, and so does the red head of a
-// card on hold, whose checks may fail for the work that main lacks: its card shows
-// why, and the wait ends as ChecksMainRed.
+// card that the factory holds, whose checks may fail for the work that main lacks:
+// its card shows why, and the wait ends as ChecksMainRed.
 func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) (activityio.ChecksResult, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -2794,11 +2794,10 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 		}
 		var pause string
 		if res.State == activityio.ChecksFailure && follow {
-			why, err := freshHoldWait(ctx, r.store, t.ID)
-			onHold := why != ""
-			if err == nil && !onHold {
-				why, err = mainWait(ctx, r.store, t)
-			}
+			why, err := mainWait(ctx, r.store, t)
+			now, _, terr := r.store.Task(ctx, t.ID)
+			err = errors.Join(err, terr)
+			onHold := now.Held() && now.Hold.By == kernel.FactoryDecider
 			switch {
 			case err != nil:
 				log.Printf("task %s: the pause of the merge queue: %s", t.ID, r.Scrub.String(err.Error()))

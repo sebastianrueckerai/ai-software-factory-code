@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -24,6 +25,8 @@ type liveSession struct {
 	// replan, hold: an ask of that kind is on its way to the session or
 	// was taken.
 	replan, hold bool
+	// since is when the session registered, its clone made before that.
+	since time.Time
 }
 
 // sessionWorker is a running session's pod and the bearer of its worker's
@@ -169,6 +172,38 @@ func (r *session) heldAtStart(ctx context.Context, t kernel.Task, s sessionSpec)
 	return cases.AgentAsk{}, false
 }
 
+// HoldSession tells the session of held card taskID that a merge at merged took
+// work that it builds on off main: live into one at work, whose clone is older than
+// that merge, else later for the next one. Nothing in the sandbox fetches a newer
+// main, so only a clone made after the merge can bring that main into the branch,
+// by the agent's own merge or the worker's record of it: its session stops for hold
+// h, as heldAtStart stops one that registers later.
+func (r *session) HoldSession(ctx context.Context, taskID string, h kernel.CardHold, merged time.Time, live, later string) error {
+	r.liveMu.Lock()
+	ls, ok := r.live[taskID]
+	newer := ok && !ls.since.Before(merged)
+	r.liveMu.Unlock()
+	if !newer {
+		if err := r.MessageSession(ctx, taskID, kernel.FactoryDecider, live); err == nil {
+			return nil
+		}
+		return r.KeepMessage(ctx, taskID, kernel.FactoryDecider, later)
+	}
+	go func() { // a session that pushes reads no ask until it ends
+		ctx := metrics.Detached(ctx)
+		ask, cancel := context.WithTimeout(ctx, HoldAskWait)
+		defer cancel()
+		if err := r.EscalateSession(ask, taskID, holdAsk(h)); err != nil && !errors.Is(err, sessionfacts.ErrNoLiveSession) {
+			log.Printf("task %s: stop its session for its hold: %s", taskID, r.scrub(err.Error()))
+		}
+		// past the session's last model step, so its next session reads it
+		if err := r.timeline.Append(ctx, taskID, "message", map[string]any{"session": ls.worker.session, "from": kernel.FactoryDecider, "text": r.Scrub.String(later)}); err != nil {
+			log.Printf("task %s: keep the message on its hold: %s", taskID, r.scrub(err.Error()))
+		}
+	}()
+	return nil
+}
+
 // AdmitAsk passes an agent's escalation or information request on card t
 // through the filing door as an ask on the card: the question is the ask,
 // and a request for information's needs is its why line. An escalation's
@@ -269,7 +304,7 @@ func (r *session) sandboxPod(taskID string) (ns, name string, ok bool) {
 // liveSession registers a running session for EscalateSession and
 // MessageSession until the returned func (idempotent) ends it.
 func (r *session) liveSession(taskID string, worker sessionWorker) (<-chan cases.AgentAsk, func()) {
-	ls := &liveSession{ch: make(chan cases.AgentAsk), done: make(chan struct{}), worker: worker}
+	ls := &liveSession{ch: make(chan cases.AgentAsk), done: make(chan struct{}), worker: worker, since: time.Now()}
 	r.liveMu.Lock()
 	if r.live == nil {
 		r.live = map[string]*liveSession{}

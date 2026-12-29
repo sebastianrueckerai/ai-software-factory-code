@@ -43,6 +43,9 @@ const (
 	IntakeAgentCut         = "agent_cut"
 	IntakeAgentClose       = "agent_close"
 	IntakeAgentRevert      = "agent_revert"
+	// IntakeRevertByHand: a revert_card stopped at a conflict, so the card's
+	// reverts go on its branch by hand from here on.
+	IntakeRevertByHand = "revert_by_hand"
 )
 
 // IntakePosterComment is a comment on the issue by its author when they

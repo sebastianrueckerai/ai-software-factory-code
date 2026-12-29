@@ -1281,7 +1281,7 @@ func commitAndPush(ctx context.Context, agentRepo string, e workerEnv, base, mai
 	}
 	// one commit of the worker's own: the agent's commits, and the mentions
 	// or closing keywords their messages may carry, stay out
-	message, err := commitMessage(e, send, base, agent, mainHead)
+	message, err := commitMessage(e, send, base, agent, mainHead, revertUnderWay(agentRepo))
 	if err != nil {
 		return "", err
 	}
@@ -1541,16 +1541,39 @@ func dropScratchReproTests(own string, env []string, e workerEnv) error {
 	return nil
 }
 
+// revertUnderWay is the commit of the revert that the agent began in repo and
+// never committed, "" for none: its files are in the work tree that the push takes.
+// The file is the agent's, so no more than a commit id is read of it.
+func revertUnderWay(repo string) string {
+	root, err := os.OpenRoot(repo)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	f, err := root.OpenFile(filepath.Join(".git", "REVERT_HEAD"), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, _ := io.ReadAll(io.LimitReader(f, 41))
+	if id := strings.TrimSpace(string(b)); commitID.MatchString(id) {
+		return id
+	}
+	return ""
+}
+
+var commitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
 // commitMessage is the message of the worker's commit of agent's work since base:
 // the task and the card's title, sanitised, and the trailers that attribute the
 // commit, written here from the session's env and never by the agent. Of the
 // agent's own messages it keeps what they revert (worker.PushMessage).
-func commitMessage(e workerEnv, dir, base, agent, mainHead string) (string, error) {
+func commitMessage(e workerEnv, dir, base, agent, mainHead, underWay string) (string, error) {
 	subject := e.title
 	if len(subject) > 72 {
 		subject = subject[:72]
 	}
-	subject, err := worker.PushMessage(pushRulesGit{context.Background(), e}, dir, base, agent, mainHead,
+	subject, err := worker.PushMessage(pushRulesGit{context.Background(), e}, dir, base, agent, mainHead, underWay,
 		fmt.Sprintf("factory task %s: %s", e.taskID, sanitize.Outbound(subject, nil)))
 	return forge.Attribution{Role: "agent", Task: e.taskID, Session: e.sessionID, Human: e.author}.Message(subject), err
 }

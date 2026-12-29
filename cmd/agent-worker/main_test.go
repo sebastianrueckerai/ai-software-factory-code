@@ -1273,6 +1273,18 @@ func TestThePushKeepsWhatTheAgentsCommitsRevert(t *testing.T) {
 		})
 		says(t, pushed, "")
 	})
+	t.Run("of a commit of its own", func(t *testing.T) {
+		pushed := session(t, other, func(dir string) {
+			write(dir, "wrong.txt", "wrong\n")
+			in(dir, "revert", "--no-edit", "HEAD")
+			write(dir, "fix.txt", "fix\n")
+		})
+		says(t, pushed, "")
+	})
+	t.Run("never committed", func(t *testing.T) {
+		pushed := session(t, other, func(dir string) { in(dir, "revert", "--no-commit", "-m", "1", merge) })
+		says(t, pushed, "This reverts commit "+merge+".\n\n")
+	})
 	t.Run("main's own revert, merged in", func(t *testing.T) {
 		in(seed, "revert", "--no-edit", other)
 		in(seed, "push", "-q", remote, "main")

@@ -75,6 +75,44 @@ func TestTheFactorysMessageReachesTheRunningSession(t *testing.T) {
 	}
 }
 
+// A merge took work that a running card builds on off main. A session whose clone is
+// older goes on with the message: main in its clone still holds the work. One whose
+// clone came after the merge, or in its second, could merge that main, so it stops
+// for the card's hold, its message kept for the next session.
+func TestASessionWithACloneFromAfterTheRevertStopsForTheHold(t *testing.T) {
+	for name, tc := range map[string]struct {
+		merged time.Duration // from now, long after the session registered
+		stops  bool
+	}{"an older clone": {0, false}, "a newer clone": {-24 * time.Hour, true}} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+			res, err := w.drive(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small", HoldStop: true}, func() error {
+				if err := waitBrief(w); err != nil {
+					return err
+				}
+				time.Sleep(2 * time.Second)
+				h := kernel.CardHold{By: kernel.FactoryDecider, Reason: "its work came off main"}
+				if err := w.runner.HoldSession(context.Background(), "t1", h, time.Now().Add(tc.merged), "the live text", "the later text"); err != nil {
+					return err
+				}
+				time.Sleep(time.Second)
+				w.moreLog("t1", resultLine(!tc.stops, "done")+"\n")
+				return nil
+			}, commands(0, 2))
+			if err != nil {
+				t.Fatalf("RunSession: %v", err)
+			}
+			if told := strings.Contains(strings.Join(w.worker.Posts(), "\n"), "the live text"); told == tc.stops || (res.Outcome == activityio.OutcomeHeld) != tc.stops {
+				t.Fatalf("outcome %s, told %v; want it stopped: %v", res.Outcome, told, tc.stops)
+			}
+			if kept := strings.Contains(timelineOf(t, w, "t1"), "the later text"); kept != tc.stops {
+				t.Fatalf("the later text kept: %v, want %v", kept, tc.stops)
+			}
+		})
+	}
+}
+
 // A message the session never read reaches the next session: it came after
 // the session's last model step started and the session ended with no step
 // after it, so the next session's brief holds it once among its findings,

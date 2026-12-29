@@ -791,7 +791,7 @@ func (s *Server) toolServer() *mcp.Server {
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestCloseIn) (*mcp.CallToolResult, any, error) {
 			return s.requestClose(ctx, callerOf(ctx), in), nil, nil
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRevertCard, Description: "One merged card broke main, and its fix is not small or not clear? Name the card here. Your session ends, the factory reverts its merge on your branch, and once that lands the card's work is filed again. At a conflict you get the commit to revert by hand."},
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRevertCard, Description: "One merged card broke main, and its fix is not small or not clear? Name the card here. Your session ends, the factory puts the revert of its merge on your branch in place of your commits, and once that lands the card's work is filed again. At a conflict you get the commit to revert by hand."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RevertCardIn) (*mcp.CallToolResult, any, error) {
 			return s.revertCard(ctx, callerOf(ctx), in), nil, nil
 		})

@@ -2296,26 +2296,81 @@ const startedCards = `(tasks.status IN ('running', 'in-review', 'waiting-human',
 
 // EndCardHold ends card id's hold while it holds the card (Held): any
 // hold for release "", else only one whose release card is release.
-// False: no such hold holds it. A human's hold on a started card whose
-// dependency came off main meanwhile gives way to the factory's
-// (roll.holdBuiltOn), in the same statement, so nothing of main comes into the
-// card's branch between the two.
+// False: no such hold holds it. Work that the card builds on and that is off
+// main still (offMain) keeps it: the factory's hold on that work takes the ended
+// one's place at once, but for a human's release of the factory's own.
 func (s *storeBase) EndCardHold(ctx context.Context, id, release string) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET (hold_at, hold_by, hold_reason, hold_release) = (
-			SELECT max(f.at), COALESCE(max(f.by), ''), COALESCE(max(f.reason), ''), max(f.release) FROM (
-				SELECT now() AS at, $4::text AS by, CASE WHEN d.reverted_at IS NULL THEN format($5::text, d.issue_number) ELSE format($6::text, d.issue_number) END AS reason,
-					CASE WHEN d.reverted_at IS NULL THEN d.id END AS release
-				FROM task_deps e JOIN tasks d ON d.id = e.depends_on
-				WHERE e.task_id = tasks.id AND tasks.hold_by <> $4 AND `+startedCards+`
-					AND (d.reverted_at IS NOT NULL OR d.status <> 'merged' AND d.status <> ALL($3))
-				ORDER BY d.issue_number, d.id LIMIT 1) f)
-		WHERE id = $1 AND hold_at IS NOT NULL AND status <> ALL($3) AND ($2 = '' OR hold_release = $2)`,
-		id, release, cases.FinalStatuses, kernel.FactoryDecider, holdForAgain, holdForNone) // #nosec G202 -- the conditions are built from constants
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
+	var by string
+	err = tx.QueryRowContext(ctx, `SELECT hold_by FROM tasks WHERE id = $1 AND hold_at IS NOT NULL AND status <> ALL($3) AND ($2 = '' OR hold_release = $2) FOR UPDATE`,
+		id, release, cases.FinalStatuses).Scan(&by)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	next, off := kernel.CardHold{}, false
+	if release != "" || by != kernel.FactoryDecider {
+		if next, off, err = offMain(ctx, tx, id); err != nil {
+			return false, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET hold_at = CASE WHEN $2 THEN now() END, hold_by = $3, hold_reason = $4, hold_release = NULLIF($5, '') WHERE id = $1`,
+		id, off, next.By, next.Reason, next.Release); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// offMain is the factory's hold on started card id for work that a revert took
+// off main after the card started, false for none: a dependency that does such
+// work again, itself or as the retry or successor of the card that did, and has
+// not merged, or a reverted one whose work no card does again.
+func offMain(ctx context.Context, tx *sql.Tx, id string) (kernel.CardHold, bool, error) {
+	rows, err := tx.QueryContext(ctx, `WITH RECURSIVE line(dep, id) AS (
+			SELECT depends_on, depends_on FROM task_deps WHERE task_id = $1
+			UNION SELECT line.dep, COALESCE(v.detail->>'replaces', v.detail->>'successor_of') FROM line JOIN events v ON v.task_id = line.id AND v.kind = $2
+				WHERE COALESCE(v.detail->>'replaces', v.detail->>'successor_of') IS NOT NULL)
+		SELECT DISTINCT d.issue_number, d.id, o.id = d.id FROM tasks JOIN line ON true JOIN tasks d ON d.id = line.dep JOIN tasks o ON o.id = line.id
+		WHERE tasks.id = $1 AND `+startedCards+` AND o.reverted_at > COALESCE(tasks.admitted_at, tasks.created_at) AND (o.id = d.id OR d.status NOT IN `+dependencyMet+`)
+		ORDER BY 1, 2`, id, kernel.EventCardCreated) // #nosec G202 -- the conditions are built from constants
+	if err != nil {
+		return kernel.CardHold{}, false, err
+	}
+	defer rows.Close()
+	type dep struct {
+		id, issue string
+		reverted  bool
+	}
+	var deps []dep
+	for rows.Next() {
+		var d dep
+		if err := rows.Scan(&d.issue, &d.id, &d.reverted); err != nil {
+			return kernel.CardHold{}, false, err
+		}
+		deps = append(deps, d)
+	}
+	if err := rows.Err(); err != nil {
+		return kernel.CardHold{}, false, err
+	}
+	for _, d := range deps {
+		if !d.reverted {
+			return kernel.CardHold{By: kernel.FactoryDecider, Reason: fmt.Sprintf(holdForAgain, d.issue), Release: d.id}, true, nil
+		}
+		var again bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM tasks WHERE id = $1)`, plans.RefileID(d.id)).Scan(&again); err != nil {
+			return kernel.CardHold{}, false, err
+		}
+		if !again {
+			return kernel.CardHold{By: kernel.FactoryDecider, Reason: fmt.Sprintf(holdForNone, d.issue)}, true, nil
+		}
+	}
+	return kernel.CardHold{}, false, nil
 }
 
 func (s *storeBase) HeldOn(ctx context.Context, release string) ([]kernel.Task, error) {
