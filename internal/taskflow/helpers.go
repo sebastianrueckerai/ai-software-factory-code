@@ -86,7 +86,7 @@ func reproOptions() workflow.ActivityOptions {
 }
 
 // requestPlanOptions: asking for a plan also proposes its hold-outs, one
-// review model call; it heartbeats while the call runs.
+// review model call; it heartbeats while it runs.
 func requestPlanOptions() workflow.ActivityOptions {
 	budget := policy.ReviewParts*policy.MaxSupervisorTimeout + 10*time.Minute
 	return workflow.ActivityOptions{

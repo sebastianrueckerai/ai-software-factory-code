@@ -56,7 +56,6 @@ type holdoutProposal struct {
 // failure leaves the round empty, the confirmation question stands on its
 // own, and the timeline names why.
 func (r *proofs) askHoldouts(ctx context.Context, t kernel.Task, revision int, p plans.Plan) error {
-	defer beatUntilDone(ctx, "holdouts")()
 	rows, err := r.store.PlanProofs(ctx, t.ID)
 	if err != nil {
 		return err
