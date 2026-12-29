@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1137,6 +1139,98 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	}
 	if dirs := pgDirs(t, base); len(dirs) != 0 {
 		t.Errorf("directories after every run ended = %v, want none", dirs)
+	}
+}
+
+// Each step of the workflows names the secrets of its own use alone: the
+// pull a login that reads, the copy one that writes the organisation
+// upstream, the image jobs one that writes sf, and the fetch of the infra
+// repository one that reads it. A step names them as secrets.NAME in its env
+// or its command: any other mention, such as secrets['NAME'],
+// toJSON(secrets) or secrets: inherit, could hand a job every secret.
+func TestEachWorkflowStepNamesTheSecretsOfItsUse(t *testing.T) {
+	want := []string{
+		"ci.yml check, the infra repository's factory tree at its main's head: INFRA_READ_PASSWORD INFRA_READ_USER",
+		"ci.yml image, registry login: STORE_PUSH_PASSWORD STORE_PUSH_USER",
+		"ci.yml image, sign the gateway image: COSIGN_PASSWORD COSIGN_PRIVATE_KEY",
+		"ci.yml image-fake-provider, registry login: STORE_PUSH_PASSWORD STORE_PUSH_USER",
+		"ci.yml image-fake-provider, sign the fake provider image: COSIGN_PASSWORD COSIGN_PRIVATE_KEY",
+		"ci.yml image-gate, registry login: STORE_PUSH_PASSWORD STORE_PUSH_USER",
+		"ci.yml image-gate, sign the gate image: COSIGN_PASSWORD COSIGN_PRIVATE_KEY",
+		"ci.yml image-runner, registry login: STORE_PUSH_PASSWORD STORE_PUSH_USER",
+		"ci.yml image-runner, sign the CI runner image: COSIGN_PASSWORD COSIGN_PRIVATE_KEY",
+		"ci.yml image-sandbox, registry login: STORE_PUSH_PASSWORD STORE_PUSH_USER",
+		"ci.yml image-sandbox, sign the sandbox images: COSIGN_PASSWORD COSIGN_PRIVATE_KEY",
+		"ci.yml upstream, copy the outside images and build inputs into the store: UPSTREAM_COPY_PASSWORD UPSTREAM_COPY_USER",
+		"ci.yml upstream, registry login: STORE_READ_PASSWORD STORE_READ_USER",
+		"project-image.yml build, copy the image's files into the store: UPSTREAM_COPY_PASSWORD UPSTREAM_COPY_USER",
+		"project-image.yml build, registry login: STORE_PUSH_PASSWORD STORE_PUSH_USER",
+		"project-image.yml build, sign the image: IMAGES_COSIGN_PASSWORD IMAGES_COSIGN_PRIVATE_KEY",
+	}
+	secret := regexp.MustCompile(`(?i)\bsecrets\.(\w+)`)
+	mention := regexp.MustCompile(`(?i)\bsecrets\b`)
+	// the mentions in the keys and values below n, comments left out
+	var mentions func(n *yaml.Node) int
+	mentions = func(n *yaml.Node) int {
+		c := 0
+		if n.Kind == yaml.ScalarNode {
+			c = len(mention.FindAllString(n.Value, -1))
+		}
+		for _, child := range n.Content {
+			c += mentions(child)
+		}
+		return c
+	}
+	files, err := os.ReadDir("../.forgejo/workflows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, file := range files {
+		f, inSteps := file.Name(), 0
+		raw, err := os.ReadFile("../.forgejo/workflows/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc yaml.Node
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		var wf struct {
+			Jobs map[string]struct {
+				Steps []struct {
+					Name string            `yaml:"name"`
+					Env  map[string]string `yaml:"env"`
+					Run  string            `yaml:"run"`
+				} `yaml:"steps"`
+			} `yaml:"jobs"`
+		}
+		if err := doc.Decode(&wf); err != nil {
+			t.Fatal(err)
+		}
+		for job, j := range wf.Jobs {
+			for _, st := range j.Steps {
+				var names []string
+				for _, text := range append(slices.Collect(maps.Values(st.Env)), st.Run) {
+					for _, m := range secret.FindAllStringSubmatch(text, -1) {
+						names = append(names, m[1])
+					}
+				}
+				if len(names) == 0 {
+					continue
+				}
+				inSteps += len(names)
+				slices.Sort(names)
+				got = append(got, fmt.Sprintf("%s %s, %s: %s", f, job, st.Name, strings.Join(names, " ")))
+			}
+		}
+		if n := mentions(&doc); n != inSteps {
+			t.Errorf("%s mentions secrets %d times, %d of them as secrets.NAME in the env or the command of a step", f, n, inSteps)
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("the steps name:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

@@ -79,11 +79,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: registry login
-        run: echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.REGISTRY_USER }}" --password-stdin
+        run: echo "${{ secrets.STORE_READ_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_READ_USER }}" --password-stdin
       - name: copy the outside images and build inputs into the store
         env:
-          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+          REGISTRY_USER: ${{ secrets.UPSTREAM_COPY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.UPSTREAM_COPY_PASSWORD }}
         run: |
           set -euo pipefail
           runner=$(sed -n '/name: CI_RUNNER_IMAGE/{n;s/.*value: //p}' k8s/factoryd.yaml)
@@ -104,8 +104,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: registry login
-        run: echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.REGISTRY_USER }}" --password-stdin
       - name: build the CI runner image on the layer cache
         # roadmap 232: the runner image's epoch, the one its image job
         # builds with, so the layers after its ARG come from the cache
@@ -117,18 +115,17 @@ jobs:
         # stream below and neither go test ./... nor the test that reads the
         # repository's top-level trees sees it: both skip a name that starts
         # with a dot. Its own .git goes: the tests read files, not history.
-        # The repository is private, so the fetch carries the factory
-        # account in a header, which no log holds; main's runner is the
-        # trusted one, and the tests' container gets the tree, never the
-        # account.
+        # The repository is private, so the fetch carries a login that reads
+        # it and nothing else, in a header, which no log holds. The tests'
+        # container gets the tree, never the login.
         env:
-          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+          INFRA_READ_USER: ${{ secrets.INFRA_READ_USER }}
+          INFRA_READ_PASSWORD: ${{ secrets.INFRA_READ_PASSWORD }}
         run: |
           set -euo pipefail
           rm -rf .infra
           git init -q .infra
-          auth="Authorization: Basic $(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_PASSWORD" | base64 -w0)"
+          auth="Authorization: Basic $(printf '%s:%s' "$INFRA_READ_USER" "$INFRA_READ_PASSWORD" | base64 -w0)"
           GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$auth" \
             git -C .infra fetch -q "$INFRA_REMOTE" main
           git -C .infra checkout -q FETCH_HEAD
@@ -199,7 +196,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: registry login
-        run: echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.REGISTRY_USER }}" --password-stdin
+        run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
       - name: build and push gateway image
         # also as :main, the newest green main's factoryd, which the infra
         # repository's config-check runs against the configuration
@@ -247,7 +244,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: registry login
-        run: echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.REGISTRY_USER }}" --password-stdin
+        run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
       - name: build and push the sandbox images
         # the base too, sandbox-base: the sandbox without the harness and
         # the stack, which project images build on
@@ -295,6 +292,8 @@ jobs:
         # own opencode on its baked home (OPENCODE_BAKE, the plugin package
         # installed, so a session starts in about 2 s), captures every
         # mode's prompt and fails when a plugin no longer lands.
+        # opencode's own fetches are off, as in a session's pod: the runner
+        # reaches none of their hosts, and a dropped dial stalls.
         run: |
           set -euo pipefail
           tar -c . | docker run -i --rm --user 0:0 \
@@ -302,6 +301,7 @@ jobs:
             -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
             -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
             -e OPENCODE_RECORD_BIN=/usr/local/bin/opencode -e OPENCODE_BAKE=/opt/opencode-home/.config/opencode \
+            -e OPENCODE_DISABLE_AUTOUPDATE=1 -e OPENCODE_DISABLE_MODELS_FETCH=1 -e OPENCODE_DISABLE_LSP_DOWNLOAD=1 \
             --entrypoint /bin/bash git.aisoftwarefactory.world/sf/opencode-worker:${GITHUB_SHA::7} \
             -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && go test -count=1 -timeout 10m -run "^TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool$" ./internal/agentdoc/capture/'
   image-runner:
@@ -312,7 +312,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: registry login
-        run: echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.REGISTRY_USER }}" --password-stdin
+        run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
       - name: build and push CI runner image
         run: |
           SHA=${GITHUB_SHA::7}
@@ -349,7 +349,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: registry login
-        run: echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.REGISTRY_USER }}" --password-stdin
+        run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
       - name: build and push the fake provider image
         run: |
           SHA=${GITHUB_SHA::7}
@@ -386,7 +386,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: registry login
-        run: echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.REGISTRY_USER }}" --password-stdin
+        run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
       - name: build and push the gate image
         run: |
           SHA=${GITHUB_SHA::7}

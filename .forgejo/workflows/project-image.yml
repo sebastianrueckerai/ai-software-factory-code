@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: registry login
-        run: echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.REGISTRY_USER }}" --password-stdin
+        run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
       - name: render the Dockerfile and the copy list
         # the job's docker is the runner's dind, which cannot see the job's
         # files: factoryd's static binary is copied out of its image. A key
@@ -66,8 +66,8 @@ jobs:
       - name: copy the image's files into the store
         # as the upstream job of ci.yml, on the rendered list
         env:
-          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+          REGISTRY_USER: ${{ secrets.UPSTREAM_COPY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.UPSTREAM_COPY_PASSWORD }}
         run: |
           set -euo pipefail
           runner=$(sed -n '/name: CI_RUNNER_IMAGE/{n;s/.*value: //p}' k8s/factoryd.yaml)
