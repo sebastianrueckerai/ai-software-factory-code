@@ -1626,8 +1626,10 @@ pod still Pending 10 minutes after its scheduling was decided waits on a
 volume claim of its namespace that is not bound, named with the claim's
 newest event (a provisioner's refusal), else on the scheduler's refusal or
 a waiting container, named with the pod's newest event; a job whose runner
-pods failed their pull three times is a cause of its own, and so is a job
-that waited 10 minutes with no node having room for it, unless a runner
+pods failed their pull three times is a cause of its own, so is a job
+whose runner pod factoryd failed to make for 10 minutes, such as main's
+check while its run or the infra repository's files cannot be read, and so
+is a job that waited 10 minutes with no node having room for it, unless a runner
 pod or a session pod runs, or a card that began to wait for room before
 the job would lose room to its pod (the job then waits in a queue behind
 the factory's own work, and its 10 minutes count again once none runs) or

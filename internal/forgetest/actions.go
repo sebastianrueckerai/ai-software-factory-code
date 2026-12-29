@@ -28,6 +28,7 @@ type Run struct {
 	PrettyRef    string    `json:"prettyref"`
 	Event        string    `json:"event"`
 	TriggerEvent string    `json:"trigger_event"`
+	WorkflowID   string    `json:"workflow_id"`
 	Status       string    `json:"status"`
 	Created      time.Time `json:"created"`
 	Started      time.Time `json:"started"`

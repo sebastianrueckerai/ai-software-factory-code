@@ -35,6 +35,7 @@ import (
 const (
 	ciCode      = "sf/code"
 	ciCodeToken = "ci-code-tok"
+	ciInfra     = "sf/infra"
 	ciPrefix    = "factory-agents-ci-"
 	ciRunnerPod = "ci-runner"
 	ciRegSecret = "ci-runner-registration"
@@ -110,6 +111,10 @@ func newCIRig(t *testing.T) *ciRig {
 	r.fj.AddUser("ci-code", "pw")
 	r.fj.AddToken(ciCodeToken, "ci-code")
 	r.fj.Grant(ciCode, "ci-code", "admin")
+	r.fj.AddRepo(ciInfra, map[string]string{"README.md": "x\n"})
+	r.fj.AddUser("ci-config", "pw")
+	r.fj.AddToken("ci-config-tok", "ci-config")
+	r.fj.Grant(ciInfra, "ci-config", "read")
 	r.fjOut = &ciFaults{next: noKeepAlive(http.DefaultTransport)}
 	r.forgejo = &forge.Forgejo{BaseURL: r.fj.URL, HTTP: &http.Client{Transport: r.fjOut}}
 
@@ -119,6 +124,7 @@ func newCIRig(t *testing.T) *ciRig {
 
 	r.repos = []factoryd.CIRepo{{Repo: kernel.Repo{Owner: "sf", Name: "code"}, Token: ciCodeToken}}
 	r.cfg = chain.CIConfig{FactoryNamespace: "factory", RunnerImage: ciImage, PullSecret: "forgejo-registry", GitBaseURL: ciGitBase,
+		Infra:        &forge.ConfigTree{Forgejo: r.forgejo, Token: "ci-config-tok", Repo: kernel.Repo{Owner: "sf", Name: "infra"}, Branch: "main", Dir: "factory"},
 		PollInterval: time.Minute}
 
 	prev := log.Writer()
@@ -246,7 +252,7 @@ func (r *ciRig) wait(d time.Duration) {
 
 // inNamespace are the paths of every object the spawner creates in a CI
 // namespace.
-var inNamespace = []string{"pods/ci-runner", "secrets/ci-runner-registration", "secrets/forgejo-registry", "secrets/buildkit-client",
+var inNamespace = []string{"pods/ci-runner", "secrets/ci-runner-registration", "secrets/forgejo-registry", "secrets/buildkit-client", "secrets/infra-files",
 	"serviceaccounts/ci-runner", "resourcequotas/ci", "limitranges/ci"}
 
 // apiServer does what the API server does beyond the fake once a request
