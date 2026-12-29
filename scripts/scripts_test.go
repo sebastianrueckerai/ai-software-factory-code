@@ -344,7 +344,7 @@ func TestMainPacksWhatTheChecksCompile(t *testing.T) {
 			}
 		}
 	}
-	if run := step(t, "ci.yml", "race detector"); !strings.Contains(run, "scripts/pg-test.sh go test -race -timeout 30m ./...") {
+	if run := step(t, "ci.yml", "race detector"); !strings.Contains(run, "scripts/pg-test.sh go test -race -timeout 45m ./...") {
 		t.Errorf("main does not test every package with the race detector: %s", run)
 	}
 	if run := step(t, "ci.yml", "the infra repository's files"); !strings.Contains(run, "tar -xzm -C /tmp/src/.infra") {

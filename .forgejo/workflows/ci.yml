@@ -143,7 +143,8 @@ jobs:
           done
       - name: test every package with the race detector
         if: always()
-        run: cd /tmp/src && scripts/pg-test.sh go test -race -timeout 30m ./...
+        # gVisor: the slowest package took 20 minutes with an empty cache
+        run: cd /tmp/src && scripts/pg-test.sh go test -race -timeout 45m ./...
       - name: gofmt names the files it would change
         if: always()
         run: |
