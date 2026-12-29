@@ -167,8 +167,9 @@ type ErrUnsigned string
 
 func (e ErrUnsigned) Error() string { return string(e) }
 
-// ParseSigningKey reads the public key of the factory's cosign key pair,
-// PEM as cosign generate-key-pair writes cosign.pub: ECDSA on P-256.
+// ParseSigningKey reads a public key that signs images, PEM as OpenBao's
+// transit engine answers it and cosign generate-key-pair writes cosign.pub:
+// ECDSA on P-256.
 func ParseSigningKey(raw []byte) (*ecdsa.PublicKey, error) {
 	block, _ := pem.Decode(raw)
 	if block == nil || block.Type != "PUBLIC KEY" {

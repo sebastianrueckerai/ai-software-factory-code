@@ -1,19 +1,30 @@
 package main
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 )
 
-// One key in both COSIGN_PUB and IMAGES_COSIGN_PUB is refused, naming
-// both: the images key signs project images only, the factory key factory
-// images only.
-func TestFactorydRefusesOneKeyForFactoryAndProjectImages(t *testing.T) {
-	pub := func() string {
+// The roller accepts an image by every version of OpenBao's key, so an image
+// signed before a new version still rolls. A version that is no key of the
+// signatures' kind is an error, not a version left out.
+func TestTheRollerReadsEveryVersionOfOpenBaosKey(t *testing.T) {
+	versions := map[string]map[string]string{}
+	var want []*ecdsa.PublicKey
+	for _, v := range []string{"1", "2"} {
 		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {
 			t.Fatal(err)
@@ -22,20 +33,33 @@ func TestFactorydRefusesOneKeyForFactoryAndProjectImages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+		versions[v] = map[string]string{"public_key": string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}
+		want = append(want, &key.PublicKey)
 	}
-	factory := pub()
-	t.Setenv("COSIGN_PUB", factory)
-	t.Setenv("IMAGES_COSIGN_PUB", pub())
-	if f, i, err := signingKeys(); err != nil || f == nil || i == nil || f.Equal(i) {
-		t.Fatalf("two keys: %v %v %v", f, i, err)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/auth/kubernetes/login" {
+			_, _ = w.Write([]byte(`{"auth":{"client_token":"t","lease_duration":3600}}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"keys": versions}})
+	}))
+	t.Cleanup(srv.Close)
+	jwt := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(jwt, []byte("jwt"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	t.Setenv("IMAGES_COSIGN_PUB", factory)
-	if _, _, err := signingKeys(); err == nil || err.Error() != "IMAGES_COSIGN_PUB holds the key of COSIGN_PUB: the images key signs project images only, the factory key factory images only" {
-		t.Fatalf("one key twice: %v", err)
+	read := mainKeys(&openbao.Client{BaseURL: srv.URL, AuthRole: "factoryd-images", TokenFile: jwt, HTTP: srv.Client()})
+	got, err := read(context.Background())
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%d keys, %v; want both versions", len(got), err)
 	}
-	t.Setenv("COSIGN_PUB", "")
-	if f, i, err := signingKeys(); err != nil || f != nil || i == nil {
-		t.Fatalf("no key from before OpenBao's: %v %v %v", f, i, err)
+	for _, k := range want {
+		if !slices.ContainsFunc(got, func(g *ecdsa.PublicKey) bool { return g.Equal(k) }) {
+			t.Error("a version of the key is missing")
+		}
+	}
+	versions["3"] = map[string]string{"public_key": "no PEM"}
+	if keys, err := read(context.Background()); err == nil {
+		t.Errorf("%d keys and no error with a version that does not parse", len(keys))
 	}
 }

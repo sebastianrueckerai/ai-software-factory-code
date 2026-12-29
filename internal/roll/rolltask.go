@@ -489,17 +489,11 @@ func (r *Roller) noteFluxRefused(ctx context.Context) error {
 	return nil
 }
 
-// imageContexts are the commit-status contexts of the jobs of main's CI that
-// publish the images a roll rolls: the one job images, or the five that came
-// before it. The judge reads every target of factoryd.RollTargets, so a job
-// left out here would be read before its image is in the registry.
-var imageContexts = [][]string{
-	{"ci / images (push)"},
-	{"ci / image (push)", "ci / image-sandbox (push)", "ci / image-runner (push)",
-		"ci / image-fake-provider (push)", "ci / image-gate (push)"},
-}
+// imagesContext is the commit-status context of the job of main's CI that
+// publishes the images a roll rolls, every target of factoryd.RollTargets.
+const imagesContext = "ci / images (push)"
 
-// imagesGreen reads whether sha's image jobs report success. The
+// imagesGreen reads whether sha's job images reports success. The
 // roller judges a run on this, not on the run's own state: the run may
 // still be running when its images are green.
 func (r *Roller) imagesGreen(ctx context.Context, sha string) (bool, error) {
@@ -507,15 +501,7 @@ func (r *Roller) imagesGreen(ctx context.Context, sha string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	green := map[string]bool{}
-	for _, s := range cs.Statuses {
-		if s.State == "success" {
-			green[s.Context] = true
-		}
-	}
-	return slices.ContainsFunc(imageContexts, func(jobs []string) bool {
-		return !slices.ContainsFunc(jobs, func(job string) bool { return !green[job] })
-	}), nil
+	return slices.ContainsFunc(cs.Statuses, func(s forge.CommitStatus) bool { return s.Context == imagesContext && s.State == "success" }), nil
 }
 
 // rollStatus reports the roller's verdict on sha as a commit status. A
@@ -696,7 +682,7 @@ func RetryRoll(ctx context.Context, store RollRetryStore, forgejo *forge.Forgejo
 		"A human pressed “Try the roll again”. The failed attempts no longer count, and one roll of main's newest green images starts"+when+". This issue closes.")
 }
 
-// judge decides one run of main whose image jobs are green: a skip, a roll
+// judge decides one run of main whose job images is green: a skip, a roll
 // task, or a fold into the open one. done: it filed or folded, or waits
 // while the open roll has no pull request yet; the older runs wait for the
 // next poll. A skip says the commit is live through Flux alone
@@ -1183,10 +1169,10 @@ func RollRefusedQuestion(short string, names, lines []string, runURL string) cas
 	return cases.HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
-		Info: "Main CI's run is green at commit " + short + ", and the factory rolls none of its images: an image it rolls must carry a cosign signature by the factory's key (k8s/cosign.pub), and these do not." +
+		Info: "Main CI's run is green at commit " + short + ", and the factory rolls none of its images: an image it rolls must carry a cosign signature by the factory's key in OpenBao (factory-images), and these do not." +
 			"\n\nThe run: " + runURL + "\n\n- " + strings.Join(lines, "\n- ") + "\n\n" +
-			"Main CI's image jobs sign each image they push. No signature means a job did not sign it or the tag was pushed outside main CI. " +
-			"A signature by another key means the code repository's Actions secret `COSIGN_PRIVATE_KEY` is not the key k8s/cosign.pub holds. " +
+			"Main CI's job images signs each image it pushes. No signature means the job did not sign it or the tag was pushed outside main CI. " +
+			"A signature by another key means the image was signed outside main CI, or by a key of an OpenBao from before a rebuild. " +
 			"Find which, fix it, and close this issue. The next green push run of main is judged again, and an empty commit on main starts one.",
 		Choices:  factoryd.HumanDoneChoices,
 		Happened: fmt.Sprintf("Main's run is green at commit %s, and %s of it %s no signature by the factory's key.", short, textutil.Plural(len(names), "image", "images"), factoryd.Carry(len(names))),
