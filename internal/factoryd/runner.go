@@ -302,7 +302,8 @@ type roll struct {
 	revertLocks sync.Map
 	// Rollout checks the factory after the rollout of a roll; nil checks
 	// the smoke check alone.
-	Rollout *RolloutChecks
+	Rollout  *RolloutChecks
+	reverted revertedCards
 }
 
 type session struct {
@@ -427,6 +428,10 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	if !ok {
 		return nil, fmt.Errorf("runner: the store %T lacks the proofs part's methods (proofRows)", store)
 	}
+	reverted, ok := store.(revertedCards)
+	if !ok {
+		return nil, fmt.Errorf("runner: the store %T finds no reverted card (MergedCard, HoldStarted)", store)
+	}
 	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New(),
 		Checkin:   &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token},
@@ -435,6 +440,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	runner.session.gateWait, runner.flow.gateWait = gateWait, gateWait
 	runner.planning.revisionWait = revisionWait
 	runner.proofs.rows = rows
+	runner.roll.reverted = reverted
 	return runner, nil
 }
 

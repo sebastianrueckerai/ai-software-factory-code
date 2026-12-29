@@ -18,6 +18,9 @@ const (
 	// request_close; the check-in judges it
 	TripAgentCut   TripKind = "agent_cut"
 	TripAgentClose TripKind = "agent_close"
+	// TripAgentRevert: the agent called revert_card, and the revert applies;
+	// decided already, no supervisor call
+	TripAgentRevert TripKind = "agent_revert"
 	// TripLoop: loopNudges nudges delivered with no new file content in between
 	// (NudgeSent), or the provider's refusal of repeated calls
 	// (sessionResult); a redirect, no supervisor call

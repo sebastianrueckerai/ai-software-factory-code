@@ -443,7 +443,7 @@ func (s *Supervisor) Lengthen(d time.Duration) { s.deadline = s.deadline.Add(d) 
 
 // AgentAsk trips on the agent's own escalate, request_info or
 // request_tool: an escalation with its question, the information request,
-// or the tool request with its tool and need; or on a person's replan or a
+// the tool request with its tool and need, or the revert of a merged card; or on a person's replan or a
 // human's hold with its reason. The supervisor model is not asked. The
 // agent's request_cut trips undecided, for the check-in, with its reason
 // and parts.
@@ -457,6 +457,8 @@ func (s *Supervisor) AgentAsk(a cases.AgentAsk) *sessionfacts.Trip {
 		kind, detail = sessionfacts.TripAgentInfoRequest, "the agent asked for information"
 	case cases.AskTool:
 		kind, detail = sessionfacts.TripAgentToolRequest, "the agent asked for a tool"
+	case cases.AskRevert:
+		kind, detail, action = sessionfacts.TripAgentRevert, fmt.Sprintf("the agent takes the work of #%d off main", a.Card), sessionfacts.ActionRevert
 	case cases.AskReplan:
 		kind, detail, action = sessionfacts.TripReplan, "a person asked for the replan", sessionfacts.ActionReplan
 	case cases.AskHold:
@@ -475,7 +477,7 @@ func (s *Supervisor) AgentAsk(a cases.AgentAsk) *sessionfacts.Trip {
 		evidence := strings.TrimSuffix(textutil.OneLine(sanitize.Inbound(a.Evidence)), ".")
 		return s.trip(&sessionfacts.Trip{Kind: sessionfacts.TripAgentClose, Detail: "the agent asks to close the card: " + textutil.Truncate(why, 1000) + ". Its evidence: " + textutil.Truncate(evidence, 1000)})
 	}
-	return s.trip(&sessionfacts.Trip{Kind: kind, Detail: detail, Decided: &sessionfacts.Decision{Action: action, Reason: a.ReasonText(), Choices: a.Choices, Tool: a.Tool, Need: a.Need, Asked: a.Facts()}})
+	return s.trip(&sessionfacts.Trip{Kind: kind, Detail: detail, Decided: &sessionfacts.Decision{Action: action, Reason: a.ReasonText(), Choices: a.Choices, Tool: a.Tool, Need: a.Need, Merge: a.Merge, Asked: a.Facts()}})
 }
 
 // TakeNudge is the nudge the last event earned, once.

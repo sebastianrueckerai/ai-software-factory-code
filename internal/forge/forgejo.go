@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -2532,12 +2533,17 @@ func (f *Forgejo) postContents(ctx context.Context, r kernel.Repo, req map[strin
 }
 
 // ComparedCommit is one commit of a range: its sha, its message's first
-// line and how many parents it has (a merge has two).
+// line, how many parents it has (a merge has two), and the commit that its
+// message says it reverts, "" for none.
 type ComparedCommit struct {
 	SHA     string
 	Subject string
 	Parents int
+	Reverts string
 }
+
+// revertedCommit is the line git revert writes into a commit's message.
+var revertedCommit = regexp.MustCompile(`(?m)^This reverts commit ([0-9a-f]{40})`)
 
 // maxRangeCommits bounds the commits CommitsBetween reads: a range longer
 // than this is an error naming it, not a read that grows with the work
@@ -2581,6 +2587,9 @@ func (f *Forgejo) CommitsBetween(ctx context.Context, owner, repo, base, head st
 	out := make([]ComparedCommit, len(all))
 	for i, c := range all {
 		out[i] = ComparedCommit{SHA: c.SHA, Subject: textutil.FirstLine(c.Commit.Message), Parents: len(c.Parents)}
+		if m := revertedCommit.FindStringSubmatch(c.Commit.Message); m != nil {
+			out[i].Reverts = m[1]
+		}
 	}
 	return out, nil
 }

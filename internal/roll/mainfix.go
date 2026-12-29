@@ -688,9 +688,10 @@ func MainFixCard(red forge.ActionRun, failed, runURL string, green *forge.Action
 			"`git log --oneline %s..%s` in your clone lists them.", green.Index, green.CommitSHA, green.CommitSHA, red.CommitSHA)
 	}
 	b.Body = fmt.Sprintf("CI run %d on main, at commit %s, failed: %s. The run: %s.\n\n%s\n\n"+
-		"The project's merge queue is paused until a push run of main is green. Find the cause, then take the remedy your reading points to: "+
-		"fix main forward on this card's branch from main's head, or revert the commit that broke it. Push, and this card merges ahead of the queue. "+
-		"Main's next green run ends the pause. `ci_log` reads the whole log of any job of a run.", red.Index, red.CommitSHA, failed, runURL, since)
+		"The project's merge queue is paused until a push run of main is green. Find the cause, then take the remedy your reading points to. "+
+		"Fix main forward on this card's branch from main's head, and push. Or, when one merged card broke main and its fix is not small or not clear, call `revert_card` with that card: "+
+		"the factory makes the revert, files the card's work again and holds the cards that built on it. "+
+		"Either way this card merges ahead of the queue, and main's next green run ends the pause. `ci_log` reads the whole log of any job of a run.", red.Index, red.CommitSHA, failed, runURL, since)
 	return b
 }
 

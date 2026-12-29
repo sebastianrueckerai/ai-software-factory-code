@@ -28,6 +28,9 @@ const (
 	// ActionClose stops the session, which changed nothing, and the card
 	// ends closed, because it needs no change.
 	ActionClose SupervisorAction = "close"
+	// ActionRevert stops the session, and the card's branch takes the revert of
+	// the merge Decision.Merge in place of the session's work.
+	ActionRevert SupervisorAction = "revert"
 )
 
 const ActionWait SupervisorAction = "wait" // extend the run's bound once by its own length
@@ -41,6 +44,8 @@ type Decision struct {
 	// model's answer.
 	Choices    []string `json:"-"`
 	Tool, Need string   `json:"-"`
+	// Merge is the merge commit that a revert_card takes off main.
+	Merge string `json:"-"`
 	// Asked are the typed facts of the agent's escalation or request for
 	// information.
 	Asked *casekinds.AskFacts `json:"-"`

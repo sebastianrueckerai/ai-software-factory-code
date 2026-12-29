@@ -428,13 +428,28 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 	}
 	// past the commit, a request whose client left must not stop the retry half done
 	ctx = metrics.Detached(ctx)
-	stopped := func(step string, err error) error {
-		return fmt.Errorf("the retry of %s as %s stopped at %s (Retry finishes it): %w", old.ID, t.ID, step, err)
+	if t, err = r.startReplacement(ctx, repo, old, t, by, true); err != nil {
+		return 0, fmt.Errorf("the retry of %s (Retry finishes it): %w", old.ID, err)
+	}
+	if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, old, fmt.Sprintf("Retried as #%d.", t.IssueNumber)); err != nil {
+		return 0, fmt.Errorf("the retry of %s (Retry finishes it): closing the failed card's issue: %w", old.ID, err)
+	}
+	r.record(ctx, old.ID, "retried", map[string]any{"by": by, "as": t.ID, "issue": t.IssueNumber})
+	return t.IssueNumber, nil
+}
+
+// startReplacement gives card t, which took card old's place in the store, its
+// issue, and old's branch when carry is set, and starts it: the dependents wake
+// and the issues show the waits it took over. Each step is safe to repeat, so a
+// call that stopped is finished by the next. It answers t with its issue.
+func (r *planning) startReplacement(ctx context.Context, repo kernel.Repo, old, t kernel.Task, by string, carry bool) (kernel.Task, error) {
+	stopped := func(step string, err error) (kernel.Task, error) {
+		return t, fmt.Errorf("%s in the place of %s stopped at %s: %w", t.ID, old.ID, step, err)
 	}
 	if t.IssueNumber == 0 {
 		all, err := r.forgejo.Issues(ctx, repo.Owner, repo.Name)
 		if err != nil {
-			return 0, stopped("searching its issue", err)
+			return stopped("searching its issue", err)
 		}
 		title, body, _ := strings.Cut(t.Objective, "\n\n")
 		marker := retryMarker(old.ID)
@@ -445,38 +460,105 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 		} else {
 			ref, err := r.forgejo.CreateIssue(ctx, repo.Owner, repo.Name, title, brief.IssueText(brief.Text{Why: t.Why, Summary: t.Summary, Body: body})+"\n\n"+marker)
 			if err != nil {
-				return 0, stopped("filing its issue", err)
+				return stopped("filing its issue", err)
 			}
 			t.IssueNumber = ref.Number
 		}
 		if err := r.store.SetTaskIssue(ctx, t.ID, t.IssueNumber); err != nil {
-			return 0, stopped("linking its issue #"+fmt.Sprint(t.IssueNumber), err)
+			return stopped("linking its issue #"+fmt.Sprint(t.IssueNumber), err)
 		}
 		created := map[string]any{"by": by, "issue": t.IssueNumber, "replaces": old.ID, "track": t.Track, "budget_eur": t.BudgetEUR}
-		if old.Parent != "" {
-			created["plan"] = old.Parent
+		if t.Parent != "" {
+			created["plan"] = t.Parent
 		}
 		r.timeline.RecordEvent(ctx, t.ID, kernel.EventCardCreated, created)
 	}
-	// a retry that stopped at the labels labels it the next time
+	// a call that stopped at the labels labels it the next time
 	if t.Status == "queued" {
 		if err := r.forgejo.ReplaceIssueLabels(ctx, repo.Owner, repo.Name, t.IssueNumber, []string{LabelAgent, "state/queued"}); err != nil {
-			return 0, stopped("labelling its issue", err)
+			return stopped("labelling its issue", err)
 		}
 	}
-	if err := r.forgejo.CopyBranch(ctx, r.forgejo.Fork(repo), sessionfacts.TaskBranch(old), sessionfacts.TaskBranch(t)); err != nil {
-		return 0, stopped("copying the branch", err)
+	if carry {
+		if err := r.forgejo.CopyBranch(ctx, r.forgejo.Fork(repo), sessionfacts.TaskBranch(old), sessionfacts.TaskBranch(t)); err != nil {
+			return stopped("copying the branch", err)
+		}
 	}
 	if err := r.cfg.Workflows.Start(ctx, t.ID); err != nil {
 		log.Printf("task %s: start the replacement %s: %v", old.ID, t.ID, err)
 	}
 	signalDependents(ctx, r.store, r.cfg.Workflows, t.ID)
 	r.showTakeOver(ctx, old, t)
-	if err := CloseIssueAsFactory(ctx, r.store, r.forgejo, old, fmt.Sprintf("Retried as #%d.", t.IssueNumber)); err != nil {
-		return 0, stopped("closing the failed card's issue", err)
+	return t, nil
+}
+
+// revertedAgain files the work of card old again, which the merged repair card
+// fix took off main: a card with old's brief that starts from main's head,
+// without old's branch, whose commits git counts as merged. In an open plan, or
+// outside one, it takes old's place, its key and every card that waits on old.
+// The card of a plan that ended is a card of its own (SourceRework). A second
+// call finds the card by its id and finishes its filing.
+func (r *planning) revertedAgain(ctx context.Context, repo kernel.Repo, old, fix kernel.Task, why string) (kernel.Task, error) {
+	t, found, err := r.store.Task(ctx, plans.RefileID(old.ID))
+	if err != nil {
+		return kernel.Task{}, err
 	}
-	r.record(ctx, old.ID, "retried", map[string]any{"by": by, "as": t.ID, "issue": t.IssueNumber})
-	return t.IssueNumber, nil
+	if !found {
+		p, ok, err := r.store.ProjectByRepository(ctx, old.Repository)
+		if err != nil {
+			return kernel.Task{}, err
+		}
+		class, has := plans.TrackClass(p, policy.TrackDirect)
+		if !ok || !has {
+			return kernel.Task{}, plans.ErrNoTrack(p)
+		}
+		var plan kernel.Task
+		ended := false
+		if kernel.IsPlanCard(old) {
+			if plan, _, err = r.Task(ctx, old.Parent); err != nil {
+				return kernel.Task{}, err
+			}
+			if _, ended, err = r.store.PlanClosed(ctx, plan.ID); err != nil {
+				return kernel.Task{}, err
+			}
+			ended = ended || plan.Status == "closed" || plan.Status == "failed"
+		}
+		t = kernel.Task{ID: plans.RefileID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass, BudgetEUR: old.BudgetEUR, Status: "queued",
+			Track: policy.TrackDirect, RequiredCapabilities: []string{class}, Process: old.Process, Objective: AgainObjective(old, fix, plan, ended, why), Repository: old.Repository,
+			Kind: "agent", Source: old.Source, Parent: old.Parent, PlanKey: old.PlanKey, Rung: old.Rung, Image: old.Image, Author: old.Author, AuthorWriter: old.AuthorWriter,
+			ToolImage: old.ToolImage, ChatFiled: old.ChatFiled, Why: old.Why, Summary: old.Summary}
+		if ended {
+			t.Source, t.Parent, t.PlanKey = kernel.SourceRework, "", ""
+			err = r.store.CreateTask(ctx, t)
+		} else if ok, err = r.store.ReplaceCard(ctx, old.ID, old.Status, t); err == nil && !ok {
+			err = fmt.Errorf("card %s is no longer %s", old.ID, old.Status)
+		}
+		if err != nil {
+			return kernel.Task{}, fmt.Errorf("file the work of %s again: %w", old.ID, err)
+		}
+	}
+	return r.startReplacement(ctx, repo, old, t, kernel.FactoryDecider, false)
+}
+
+// AgainObjective is the objective of the card that does the work of card old
+// again after merged repair card fix took it off main: old's title, what
+// happened, why in the words of the repair ("" for none), whose work it
+// restores when old is a card of plan, which ended or waits for it, then old's
+// text.
+func AgainObjective(old, fix, plan kernel.Task, ended bool, why string) string {
+	line := fmt.Sprintf("Card #%d took the merged work of #%d (pull request #%d) off main, because it broke main. This card does that work again on main as it stands now, without the fault. "+
+		"`git diff %[4]s^1 %[4]s` shows the work as it was.", fix.IssueNumber, old.IssueNumber, old.PRNumber, old.MergeCommit)
+	if why != "" {
+		line += "\n\nWhat it broke, as card #" + fmt.Sprint(fix.IssueNumber) + " says: " + why
+	}
+	switch {
+	case plan.ID != "" && ended:
+		line += fmt.Sprintf("\n\nIt restores work of plan #%d, which ended before, so this card stands outside the plan.", plan.IssueNumber)
+	case plan.ID != "":
+		line += fmt.Sprintf("\n\nIt restores work of plan #%d and has the place of #%d there: the plan waits for it.", plan.IssueNumber, old.IssueNumber)
+	}
+	_, body, _ := strings.Cut(old.Objective, "\n\n")
+	return alerts.IssueObjective(brief.CardTitle(old), alerts.IssueObjective(line, body))
 }
 
 // ErrNoGo refuses the go of a card that is no human card waiting on a

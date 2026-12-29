@@ -73,7 +73,8 @@ func (r *roll) salvagePair(ctx context.Context, repo kernel.Repo, plan string) (
 // it, main's head goes to the fork's salvage branch unless salvage is ""
 // or salvageExists. A revert that fails is aborted and answered as
 // conflict, and the reverts are not pushed; else they go to the fork's
-// branch. It makes no API call; a test substitutes it.
+// branch, or nowhere for "", which only tries them. It makes no API call; a test
+// substitutes it.
 var GroupRevertBranch = func(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, shas []string, salvage string, salvageExists bool, branch string) (conflict string, err error) {
 	dir, err := os.MkdirTemp("", "revert-")
 	if err != nil {
@@ -121,7 +122,11 @@ var GroupRevertBranch = func(ctx context.Context, f *forge.Forgejo, repo kernel.
 			return sha, nil
 		}
 	}
-	// forced: a retry before the revert's card exists finds its branch
+	if branch == "" {
+		return "", nil
+	}
+	// forced: a retry before the revert's card exists finds its branch, and a
+	// repair card's holds its session's work
 	_, err = forge.Git(ctx, src, login, "push", "-q", fork, "+HEAD:refs/heads/"+branch)
 	return "", err
 }

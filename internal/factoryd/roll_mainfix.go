@@ -10,19 +10,12 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
-
-// pauseStore reads the pause of a merge queue and the card that ends it.
-type pauseStore interface {
-	QueuePause(ctx context.Context, project string) (cases.QueuePause, bool, error)
-	Task(ctx context.Context, id string) (kernel.Task, bool, error)
-}
 
 // startWait is why no session of card t starts now: the pause of a part's move,
 // or on the first start of a build card the pause of its merge queue. A card
 // that worked already and a plan go on. "" when nothing holds it.
-func startWait(ctx context.Context, store pauseStore, placer *Placer, t kernel.Task) (string, error) {
+func startWait(ctx context.Context, store Store, placer *Placer, t kernel.Task) (string, error) {
 	why, err := placer.paused(ctx, t.ID)
 	if err != nil || why != "" || t.Usage.Attempts > 0 || t.Track == policy.TrackPlan {
 		return why, err
@@ -30,9 +23,18 @@ func startWait(ctx context.Context, store pauseStore, placer *Placer, t kernel.T
 	return mainWait(ctx, store, t)
 }
 
-// mainWait is why card t waits for the pause of its repository's merge queue,
-// "" while no pause holds it (QueuePause.Holds).
-func mainWait(ctx context.Context, store pauseStore, t kernel.Task) (string, error) {
+// mainWait is why card t takes nothing from main and brings nothing to it now:
+// its own hold, read afresh, since a repair of main may have set it while the
+// caller waited, else the pause of its repository's merge queue. "" while neither
+// holds it (QueuePause.Holds).
+func mainWait(ctx context.Context, store Store, t kernel.Task) (string, error) {
+	if now, ok, err := store.Task(ctx, t.ID); err != nil {
+		return "", err
+	} else if ok {
+		if line, err := cardHoldWait(ctx, store, now); err != nil || line != "" {
+			return line, err
+		}
+	}
 	p, paused, err := store.QueuePause(ctx, t.Repository)
 	if err != nil || !paused || !p.Holds(t) {
 		return "", err

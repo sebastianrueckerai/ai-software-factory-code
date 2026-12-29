@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -50,6 +51,27 @@ func TestAHumanMessageReachesTheRunningSession(t *testing.T) {
 	timeline := timelineOf(t, w, "t1")
 	if !strings.Contains(timeline, `"step":"message"`) || !strings.Contains(timeline, `"from":"sebastian"`) {
 		t.Fatalf("the record lacks the delivery: %s", timeline)
+	}
+}
+
+// The factory's own message to a running session names the factory, not a human
+// or the project agent: here that the work the card built on came off main.
+func TestTheFactorysMessageReachesTheRunningSession(t *testing.T) {
+	w := newWorld(t)
+	w.task(kernel.Task{ID: "t1", Status: "running", Objective: "add a README line", Repository: repo, SHA: "abc123", BudgetEUR: 2, Track: "direct"})
+	live, _ := factoryd.BuiltOnReverted(kernel.Task{IssueNumber: 5}, kernel.Task{IssueNumber: 9})
+	if _, err := w.drive(activityio.SessionInput{TaskID: "t1", Attempt: 1, Model: "factory/small"}, func() error {
+		if err := waitBrief(w); err != nil {
+			return err
+		}
+		defer w.moreLog("t1", resultLine(true, "done")+"\n")
+		return w.runner.MessageSession(context.Background(), "t1", kernel.FactoryDecider, live)
+	}, commands(0, 2)); err != nil {
+		t.Fatalf("RunSession: %v", err)
+	}
+	joined := strings.Join(w.worker.Posts(), "\n")
+	if !slices.Contains(w.worker.Steps(), "message-responder") || !strings.Contains(joined, "A message from the factory: The repair of main took the merged work of card #5 off main") {
+		t.Fatalf("worker steps %q, posts %q; want the factory's message", w.worker.Steps(), joined)
 	}
 }
 

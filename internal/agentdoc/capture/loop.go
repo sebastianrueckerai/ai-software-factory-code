@@ -105,7 +105,7 @@ func agentDocLoopBrief(id string, v policy.Version) harness.TaskBrief {
 	}
 	b.IssueURL = "https://git.example/owner/name/issues/7"
 	b.Repository = agentDocLoopRepo
-	b.Tools = prompts.Offered(b.Step, v.Document.Tools([]string{agentDocLoopClass(id)}, false), policy.StepChange{})
+	b.Tools = prompts.Offered(b.Step, v.Document.Tools([]string{agentDocLoopClass(id)}, "", ""), policy.StepChange{})
 	b.PosterInfo, b.LeftOut = agentDocLoopPosters()
 	if id == "coding" || id == "message-responder" {
 		b.Facts = factoryd.SessionFacts{BudgetEUR: 5, SpentEUR: 1.25, ReserveEUR: v.Document.Limits.GateReserve(), TimeLeft: 97 * time.Minute,
@@ -663,7 +663,7 @@ func agentDocMomentBrief(id, moment string, v policy.Version, card ContextFixtur
 	if b.AuthorStanding == "" {
 		b.AuthorStanding = harness.StandingOutside
 	}
-	b.Tools = prompts.Offered(step, v.Document.Tools([]string{agentDocLoopClass(id)}, false), policy.StepChange{})
+	b.Tools = prompts.Offered(step, v.Document.Tools([]string{agentDocLoopClass(id)}, "", ""), policy.StepChange{})
 	switch id {
 	case "planner":
 		b.ReportMode, b.Report = true, factoryd.PlanGuide(factoryd.StepPlanSpec, policy.PlanShape{MinCards: 1, MaxCards: 20}, nil, policy.AutonomyAutonomous)

@@ -1362,7 +1362,7 @@ func (r *session) recordDecision(ctx context.Context, t kernel.Task, s sessionSp
 		detail["session"] = s.id
 		r.record(ctx, t.ID, "checkin", detail)
 	}
-	if trip.Kind == sessionfacts.TripAgentEscalation || trip.Kind == sessionfacts.TripAgentInfoRequest || trip.Kind == sessionfacts.TripAgentToolRequest || trip.Kind == sessionfacts.TripAgentCut || trip.Kind == sessionfacts.TripAgentClose || trip.Kind == sessionfacts.TripCheckIn || trip.Kind == sessionfacts.TripReplan || trip.Kind == sessionfacts.TripHold {
+	if trip.Kind == sessionfacts.TripAgentEscalation || trip.Kind == sessionfacts.TripAgentInfoRequest || trip.Kind == sessionfacts.TripAgentToolRequest || trip.Kind == sessionfacts.TripAgentCut || trip.Kind == sessionfacts.TripAgentClose || trip.Kind == sessionfacts.TripAgentRevert || trip.Kind == sessionfacts.TripCheckIn || trip.Kind == sessionfacts.TripReplan || trip.Kind == sessionfacts.TripHold {
 		return // the agent's ask (its case is its record; an information request has its alert), a person's replan, a human's hold, or no detector
 	}
 	a := alerts.Alert{Kind: alerts.AlertSupervisorTrip, Source: string(trip.Kind), TaskID: t.ID, Verdict: alerts.TripVerdict(d.Action), ResolvedBy: "checkin",

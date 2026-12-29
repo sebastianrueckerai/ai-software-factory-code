@@ -26,7 +26,8 @@ import (
 // request_tool (AskTool: the tool the sandbox lacks and what for) or
 // request_cut (AskCut: why the card is too big, and the Parts it
 // proposes) or request_close (AskClose: why the card needs no change, and
-// the Evidence).
+// the Evidence) or revert_card (AskRevert: the merged Card whose work comes
+// off main, and why).
 type AgentAsk struct {
 	Kind           string   `json:"kind"`
 	Question       string   `json:"question"`
@@ -43,6 +44,10 @@ type AgentAsk struct {
 	Parts  []string `json:"parts,omitempty"`
 	// Evidence is what shows that the card needs no change (AskClose).
 	Evidence string `json:"evidence,omitempty"`
+	// Card is the number of the merged card to revert (AskRevert), and Merge
+	// the commit that merged it, which factoryd sets.
+	Card  int64  `json:"card,omitempty"`
+	Merge string `json:"-"`
 	// Unchecked names the fields that still broke the door's rules on the
 	// last try and pass as written (AdmitAsk): the question, or a request
 	// for information's needs. No agent sets it.
@@ -80,6 +85,11 @@ func (a AgentAsk) Validate() error {
 			return errors.New(refusal)
 		}
 		return nil
+	case AskRevert:
+		if refusal := policy.RevertAskRefusal(a.Card, a.Reason); refusal != "" {
+			return errors.New(refusal)
+		}
+		return nil
 	}
 	fields := map[string]int{"question": len(a.Question)}
 	switch a.Kind {
@@ -88,7 +98,7 @@ func (a AgentAsk) Validate() error {
 	case AskInfo:
 		fields["tried"], fields["needs"] = len(a.Tried), len(a.Needs)
 	default:
-		return fmt.Errorf("kind %q: want %s, %s, %s, %s or %s", a.Kind, AskEscalation, AskInfo, AskTool, AskCut, AskClose)
+		return fmt.Errorf("kind %q: want %s, %s, %s, %s, %s or %s", a.Kind, AskEscalation, AskInfo, AskTool, AskCut, AskClose, AskRevert)
 	}
 	for name, n := range fields {
 		limit := maxEscalationText
@@ -122,7 +132,7 @@ func (a AgentAsk) Stop() Stop {
 
 func (a AgentAsk) ReasonText() string {
 	switch a.Kind {
-	case AskReplan, AskHold:
+	case AskReplan, AskHold, AskRevert:
 		return a.Reason
 	case AskInfo:
 		return InfoRequestReason(a.Question, a.Tried, a.Needs)
@@ -160,6 +170,7 @@ const (
 	AskTool       = "missing_tool"
 	AskCut        = "cut"
 	AskClose      = "close"
+	AskRevert     = "revert"
 	AskReplan     = "replan"
 	AskHold       = "hold"
 )

@@ -76,7 +76,8 @@ var ErrNoClose = errors.New("this card cannot close: it is on a plan, or its bra
 // once the session took the ask; a session that ends or stops first
 // answers ErrNoLiveSession, a report session's request_tool
 // ErrNoImageWait, a request_tool that cannot park ErrImageRequest
-// (admitToolAsk), a cut of a session that cannot be cut ErrNoCut, and a
+// (admitToolAsk), a revert that does not apply ErrCardRevert
+// (AdmitCardRevert), a cut of a session that cannot be cut ErrNoCut, and a
 // close of a session that cannot close ErrNoClose. A
 // session takes one replan ask: a later one answers errReplanAsked at
 // once. It takes one hold ask, and only when its run takes a held stop
@@ -117,6 +118,12 @@ func (r *session) EscalateSession(ctx context.Context, taskID string, ask cases.
 		if err := r.admitToolAsk(ctx, taskID, ask.Tool); err != nil {
 			return err
 		}
+	case ask.Kind == cases.AskRevert:
+		merge, err := r.AdmitCardRevert(ctx, taskID, ask.Card)
+		if err != nil {
+			return err
+		}
+		ask.Merge = merge
 	}
 	select {
 	case ls.ch <- ask:

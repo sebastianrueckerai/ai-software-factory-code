@@ -2,8 +2,6 @@ package roll
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -20,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // RevertWindow is how long after a task finished a revert of its pull
@@ -207,12 +206,6 @@ func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []forge.Merged
 	return nil
 }
 
-// RefileID is the id of the card that files card id's undone work again.
-func RefileID(id string) string {
-	sum := sha256.Sum256([]byte("refile " + id))
-	return "t-" + hex.EncodeToString(sum[:6])
-}
-
 // RefileLine is the first line of the card that does the work of card old
 // again after pull request pr undid it.
 func RefileLine(old kernel.Task, pr forge.MergedPullRequest) string {
@@ -229,7 +222,7 @@ func (p *RevertPass) refile(ctx context.Context, t kernel.Task, pr forge.MergedP
 	if t.Track != policy.TrackDirect || t.PlanKey != "" || !slices.Contains([]string{kernel.SourceWebhook, kernel.SourceAPI, kernel.SourceRoutine}, t.Source) {
 		return nil
 	}
-	if _, found, err := p.Book.Task(ctx, RefileID(t.ID)); err != nil || found {
+	if _, found, err := p.Book.Task(ctx, plans.RefileID(t.ID)); err != nil || found {
 		return err
 	}
 	project, ok, err := p.Book.ProjectByRepository(ctx, t.Repository)
@@ -237,7 +230,7 @@ func (p *RevertPass) refile(ctx context.Context, t kernel.Task, pr forge.MergedP
 		return err
 	}
 	body := alerts.IssueObjective(RefileLine(t, pr), cardfaces.ContinuesBody(kernel.Task{Objective: t.Objective}))
-	card := kernel.Task{ID: RefileID(t.ID), Priority: t.Priority, RiskClass: t.RiskClass, BudgetEUR: t.BudgetEUR, Source: t.Source, Author: t.Author,
+	card := kernel.Task{ID: plans.RefileID(t.ID), Priority: t.Priority, RiskClass: t.RiskClass, BudgetEUR: t.BudgetEUR, Source: t.Source, Author: t.Author,
 		AuthorWriter: t.AuthorWriter, Image: t.Image, ToolImage: t.ToolImage, Rung: t.Rung, SHA: t.SHA, ChatFiled: t.ChatFiled, Repository: t.Repository}
 	title := brief.CardTitle(t)
 	filed, ref, err := factoryd.FileAgentTask(ctx, p.Book, p.Forgejo, p.Workflows, p.Timeline, project,

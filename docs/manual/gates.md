@@ -699,7 +699,7 @@ the repair card, a `coder` card that merges ahead of the queue. Its
 brief names the red run and its commit, main's last green push run and
 its commit, so the agent runs `git log --oneline <green>..<red>` in its
 clone for the commits that can have broken main, and the remedies it may
-take: fix main forward, or revert the commit that broke it when its
+take: fix main forward, or take the card that broke it off main when its
 reading points there. For each failed job it names the failed steps and
 the command each ran, read from the push workflow of the red commit, and
 says that a pull request's checks run a workflow of their own (this
@@ -775,6 +775,30 @@ not the synced head whose checks just started, and so do the request's
 case and the merge; no checked head outlives its pass. A cheap turn happens only when the old head's checks passed: red checks that went to the card run again on the synced head, and its own checks decide the request.
 
 A merge approval of a pull request the factory opened, of a class that keeps a human (`human`, `migration`, `forbidden`), is the human's to decide: rung 2's one action on it is `rerun_checks` on red checks, once per head, since a re-run decides nothing, while a denial or a close would close the pull request and end its card with no person's word. So a red test that fails by timing runs again on the project agent's word, at autonomous and above (below, its re-run is a proposal the human presses). Whether a red test is the pull request's fault is the project agent's judgment, not code's: no job log names the failing test's file for every test runner a project's `check` may run.
+
+The repair card's agent decides between a fix and a revert, and code does the
+revert. Its tool `revert_card` ([Policy](policy.md)) names the merged card. The
+factory tries `git revert` of its merge on main's head and, when it applies, stops
+the session and puts the revert on the card's branch as its push, so the gates
+judge it like any work. At a conflict the tool names the commit, and the agent
+reverts it by hand. Once the repair card merges, `endReverted` reads the commits that
+it brought to main. Each one that says `This reverts commit`, by the tool or by
+hand, and that no later one reverted again, names a merge. The card of that merge
+came off main:
+
+- It ends `closed` with the reason `reverted by #N` and gets the revert's time. A
+  card that ended `done` before stays `done` and gets the time.
+- Its work is filed again as a card that starts from main's head, without the old
+  branch, since git counts its commits as merged. In an open plan the new card
+  takes the old one's key, and the plan waits for it. For a plan that ended it is a
+  card of its own (`rework`) whose text names the plan. An alert's fix and the
+  cards of the factory's own passes are not filed again: the alert or the pass
+  does that.
+- The cards that depend on it depend on the new card. One that has not started
+  waits for it. One that started goes on hold with the new card as its release
+  card ([Tasks](tasks.md)): its session goes on and gets a message, and its next
+  session, its turn and its merge wait until the new card merged. So main never
+  takes the old lines out of its branch without the new ones.
 
 While the pause stands, no work starts on the broken main (`mainWait`, the
 one read of the pause that every place below asks):

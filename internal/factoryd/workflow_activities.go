@@ -1236,6 +1236,13 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 	}
 	res := sessionResult(s, out)
 	res.Model, res.Started = s.model, startedAt
+	if d := out.decision; d != nil && d.Action == sessionfacts.ActionRevert {
+		if commit, err := r.LandCardRevert(ctx, t, d.Merge); err != nil {
+			res.Findings = append(res.Findings, fmt.Sprintf("The factory did not put the revert of %s on this card's branch: %s. Call `revert_card` again, or fix main another way.", textutil.ShortSHA(d.Merge), r.Scrub.String(err.Error())))
+		} else {
+			res.Outcome, res.Commit, res.Summary = activityio.OutcomePushed, commit, fmt.Sprintf("Reverts the merge %s: %s", textutil.ShortSHA(d.Merge), d.Reason)
+		}
+	}
 	if res.Outcome == activityio.OutcomeNoPush && out.commit != "" {
 		// the card's budget stopped the session after its worker pushed the
 		// work in progress: the branch goes to verification, no later
@@ -1652,6 +1659,8 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res activityio.SessionRes
 			res.Outcome, res.Reason, res.Asked, res.Kind = activityio.OutcomeNeedsInfo, d.Reason, d.Asked, casekinds.CaseAgentRequestInfo
 		case out.trip.Kind == sessionfacts.TripAgentToolRequest:
 			res.Outcome, res.Reason, res.Tool, res.Need, res.Commit = activityio.OutcomeMissingTool, d.Reason, d.Tool, d.Need, cmp.Or(out.commit, out.wip)
+		case d.Action == sessionfacts.ActionRevert:
+			// the revert's landing makes it a push (landCardRevert)
 		case d.Action == sessionfacts.ActionRedirect:
 			res.Outcome, res.DeadEnd = activityio.OutcomeRedirect, d.Judged
 		case d.Action == sessionfacts.ActionRetryStronger:
@@ -3591,6 +3600,12 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	if merged && !afterMerge {
 		if err := cleanup(taskID, "file its late findings", r.fileLateFindings(ctx, t)); err != nil {
 			return err
+		}
+		if repoErr == nil {
+			// no step to skip: a card left as it is would end done
+			if err := r.endReverted(ctx, repo, t); err != nil {
+				return fmt.Errorf("end the cards that %s reverted: %w", taskID, err)
+			}
 		}
 	}
 	v := alertVerdict(final, reason)

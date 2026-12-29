@@ -58,6 +58,35 @@ func (s *rollStore) QueuePause(ctx context.Context, project string) (cases.Queue
 	return p, err == nil, err
 }
 
+func (s *rollStore) MergedCard(ctx context.Context, repository string, number int64, commit string) (kernel.Task, bool, error) {
+	cards, err := s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1 AND merge_commit <> '' AND status IN ('merged', 'done', 'closed')
+		AND ($2 > 0 AND (issue_number = $2 OR pr_number = $2) OR merge_commit = $3) ORDER BY finished_at DESC NULLS LAST, id LIMIT 1`, repository, number, commit)
+	if err != nil || len(cards) == 0 {
+		return kernel.Task{}, false, err
+	}
+	return cards[0], true, nil
+}
+
+func (s *rollStore) HoldStarted(ctx context.Context, h kernel.CardHold) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `UPDATE tasks SET hold_at = $2, hold_by = $3, hold_reason = $4, hold_release = $1
+		WHERE id IN (SELECT task_id FROM task_deps WHERE depends_on = $1) AND hold_at IS NULL AND `+boundCards+`
+		AND (status IN ('running', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND (admitted_at IS NOT NULL OR resumed_at IS NOT NULL))
+		RETURNING id`, h.Release, h.At, h.By, h.Reason) // #nosec G202 -- boundCards is built from constants
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // PlanQueuePauses are the pauses that name a plan, in project order.
 func (s *rollStore) PlanQueuePauses(ctx context.Context) ([]cases.QueuePause, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+queuePauseColumns+` FROM queue_pauses WHERE plan <> '' ORDER BY project`)

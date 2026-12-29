@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const grRefileObjective = "Parse dates\n\nHandle two digit years.\n\nAcceptance: both formats parse."
@@ -40,7 +40,7 @@ func TestTheRevertPassFilesAWebhookCardsWorkAgainOnce(t *testing.T) {
 	r.run()
 	r.run()
 
-	got, found := r.task(roll.RefileID("t-orig"))
+	got, found := r.task(plans.RefileID("t-orig"))
 	if !found {
 		t.Fatal("no successor filed")
 	}
@@ -73,7 +73,7 @@ func TestTheRevertPassFilesNothingForAPlanCardOrAnAlertFix(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r, _ := refileRig(t, mod)
 			r.run()
-			if _, found := r.task(roll.RefileID("t-orig")); found {
+			if _, found := r.task(plans.RefileID("t-orig")); found {
 				t.Error("a successor was filed")
 			}
 			if r.revertedAt("t-orig") == nil {
@@ -88,7 +88,7 @@ func TestTheRevertPassFilesNothingForAPlanCardOrAnAlertFix(t *testing.T) {
 
 func TestTheRevertPassOnlyMarksACardWhoseSuccessorStands(t *testing.T) {
 	r, _ := refileRig(t, nil)
-	r.cardOf(kernel.Task{ID: roll.RefileID("t-orig"), Objective: "o", Repository: "sf/other", Source: kernel.SourceWebhook}, 99, grDay(30, 0))
+	r.cardOf(kernel.Task{ID: plans.RefileID("t-orig"), Objective: "o", Repository: "sf/other", Source: kernel.SourceWebhook}, 99, grDay(30, 0))
 	r.run()
 	if r.revertedAt("t-orig") == nil {
 		t.Error("t-orig is not marked")

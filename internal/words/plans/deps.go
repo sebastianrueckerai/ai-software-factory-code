@@ -99,3 +99,10 @@ func RetryID(id string) string {
 	sum := sha256.Sum256([]byte("retry " + id))
 	return "t-" + hex.EncodeToString(sum[:6])
 }
+
+// RefileID is the id of the card that files card id's work again after a revert
+// took it off main.
+func RefileID(id string) string {
+	sum := sha256.Sum256([]byte("refile " + id))
+	return "t-" + hex.EncodeToString(sum[:6])
+}

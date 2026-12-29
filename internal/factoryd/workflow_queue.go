@@ -21,8 +21,8 @@ import (
 // EnterQueue is the activity that puts the task into its project's merge
 // queue and answers how many entries are ahead of it. A task behind
 // others is in gate merge-queue since it began to wait; the head records
-// its turn. A plan's card that groupWait holds back leaves the queue and
-// answers 1, in gate merge-queue too.
+// its turn. A plan's card that groupWait holds back and a card on hold leave the
+// queue and answer 1, in gate merge-queue too.
 func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -31,17 +31,14 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 	if g, wait, err := r.groupWait(ctx, t); err != nil {
 		return 0, err
 	} else if wait {
-		left, err := r.leaveQueue(ctx, t.ID, fmt.Sprintf("waits for plan #%d to close on main: merge.groups is one_at_a_time", g.Issue))
-		if err != nil {
-			return 0, err
-		}
-		if left || t.Gate != gateresults.GateMergeQueue {
-			r.record(ctx, t.ID, "queue_group_wait", map[string]any{"project": t.Repository, "plan": g.Plan, "issue": g.Issue})
-		}
-		if t.Gate == gateresults.GateMergeQueue {
-			return 1, nil
-		}
-		return 1, r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
+		return 1, r.waitOutOfQueue(ctx, t, fmt.Sprintf("waits for plan #%d to close on main: merge.groups is one_at_a_time", g.Issue),
+			"queue_group_wait", map[string]any{"project": t.Repository, "plan": g.Plan, "issue": g.Issue})
+	}
+	// a held card merges nothing, and main does not come into its branch
+	if line, err := cardHoldWait(ctx, r.store, t); err != nil {
+		return 0, err
+	} else if line != "" {
+		return 1, r.waitOutOfQueue(ctx, t, line, "queue_hold_wait", map[string]any{"project": t.Repository, "why": line})
 	}
 	spot, err := r.store.EnterQueue(ctx, t.Repository, t.ID)
 	if err != nil {
@@ -102,6 +99,22 @@ func (r *flow) groupWait(ctx context.Context, t kernel.Task) (gateresults.Group,
 		return gateresults.Group{}, false, nil
 	}
 	return open[0], true, nil
+}
+
+// waitOutOfQueue takes t out of its queue for why, recorded as step once, and
+// keeps it in gate merge-queue, where it asks for its turn again.
+func (r *flow) waitOutOfQueue(ctx context.Context, t kernel.Task, why, step string, detail map[string]any) error {
+	left, err := r.leaveQueue(ctx, t.ID, why)
+	if err != nil {
+		return err
+	}
+	if left || t.Gate != gateresults.GateMergeQueue {
+		r.record(ctx, t.ID, step, detail)
+	}
+	if t.Gate == gateresults.GateMergeQueue {
+		return nil
+	}
+	return r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
 }
 
 // SyncWithMain merges main into the head branch of the task's pull

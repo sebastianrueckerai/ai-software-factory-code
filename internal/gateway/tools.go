@@ -173,7 +173,8 @@ type Briefer interface {
 // issue's author (request_info: the question, what it tried, what it
 // needs), the factory for a tool (request_tool: the tool, what for) or
 // the check-in for a cut of its card (request_cut: why, and the parts) or
-// for its close (request_close: why, and the evidence).
+// for its close (request_close: why, and the evidence), or the factory for the
+// revert of a merged card (revert_card: the card, and why).
 type Escalation struct {
 	Kind           string   `json:"kind"`
 	Question       string   `json:"question"`
@@ -190,6 +191,9 @@ type Escalation struct {
 	Parts  []string `json:"parts,omitempty"`
 	// Evidence is what shows that the card needs no change (request_close).
 	Evidence string `json:"evidence,omitempty"`
+	// Card is the number of the merged card whose work comes off main
+	// (revert_card).
+	Card int64 `json:"card,omitempty"`
 }
 
 // Escalation kinds.
@@ -199,6 +203,7 @@ const (
 	KindMissingTool = "missing_tool"
 	KindCut         = "cut"
 	KindClose       = "close"
+	KindRevert      = "revert"
 )
 
 var (
@@ -281,7 +286,11 @@ func unserved(err error) bool {
 // unreachable, or has no live session until the retried one reattaches
 // (roadmap 222, item 2): the ask waits for it.
 func (f *Factoryd) Escalate(ctx context.Context, taskID string, e Escalation) error {
-	_, err := f.ask(ctx, "/internal/escalations", escalationTimeout, escalateRetries, struct {
+	timeout := escalationTimeout
+	if e.Kind == KindRevert { // factoryd tries the revert on a clone of main first
+		timeout = FactorydTimeout
+	}
+	_, err := f.ask(ctx, "/internal/escalations", timeout, escalateRetries, struct {
 		TaskID string `json:"task_id"`
 		Escalation
 	}{taskID, e})
@@ -593,6 +602,11 @@ type RequestCloseIn struct {
 	Evidence string `json:"evidence" jsonschema:"what you ran or read that shows it: the command and its output, or the file and its line"`
 }
 
+type RevertCardIn struct {
+	Card   int64  `json:"card" jsonschema:"the number of the merged card whose work broke main, such as 12"`
+	Reason string `json:"reason" jsonschema:"what its work broke, and why a revert fits better than a fix"`
+}
+
 type ProofsIn struct {
 	Proofs []ProofIn `json:"proofs" jsonschema:"one entry per criterion and extra promise your brief lists"`
 }
@@ -776,6 +790,10 @@ func (s *Server) toolServer() *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRequestClose, Description: "Card needs no change, because its fault is gone or its work is already on main? Say why, show the evidence. The check-in reads your record, then closes the card or tells you to go on."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in RequestCloseIn) (*mcp.CallToolResult, any, error) {
 			return s.requestClose(ctx, callerOf(ctx), in), nil, nil
+		})
+	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolRevertCard, Description: "One merged card broke main, and its fix is not small or not clear? Name the card here. Your session ends, the factory reverts its merge on your branch, and once that lands the card's work is filed again. At a conflict you get the commit to revert by hand."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in RevertCardIn) (*mcp.CallToolResult, any, error) {
+			return s.revertCard(ctx, callerOf(ctx), in), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: policy.ToolDelegate, Description: "Found work this card does not need, but someone should do? File it here as a new card, move on. A cheaper model builds it after your card merges.", InputSchema: delegateSchema},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DelegateIn) (*mcp.CallToolResult, any, error) {
@@ -986,18 +1004,17 @@ func (c *toolCaller) allows(tool string) bool {
 }
 
 // refusal is why the task may not call tool, "" when it may: none of its
-// classes lists it, it is the request_tool of a card that may ask for no tool
-// (policy.CardToolRefusal), or it is
+// classes lists it, the card may not call it (policy.CardToolRefusal), or it is
 // deployment_health and the task's project lists no namespaces
 // (policy.OffersTool).
 func (c *toolCaller) refusal(tool string) string {
 	_, p, _ := c.pv.ProjectOf(c.task.Repository)
-	ask := policy.CardToolRefusal(c.task.Source, c.task.ToolImage)
+	refusal := policy.CardToolRefusal(c.task.Source, c.task.ToolImage, tool)
 	switch {
 	case !c.pv.Document.AllowsTool(c.task.Classes, tool):
 		return fmt.Sprintf("%s is not allowed for capability classes %q under policy version %d", tool, c.task.Classes, c.pv.ID)
-	case !c.pv.Document.AllowsSessionTool(c.task.Classes, ask != "", tool):
-		return ask
+	case refusal != "":
+		return refusal
 	case !policy.OffersTool(tool, p.Namespaces):
 		return "this card's project lists no namespaces, so nothing of it runs in the cluster to read. " +
 			"Go on without `deployment_health`. If the card needs a deployment's health, ask a human with `escalate`"
@@ -1648,6 +1665,24 @@ func (s *Server) requestClose(ctx context.Context, c *toolCaller, in RequestClos
 		"asked to close the card; the check-in judges it. Go on with the work until it answers.")
 }
 
+// revertCard hands the revert of a merged card to factoryd, which stops the
+// session once the revert applies. Free, for the classes that list it.
+func (s *Server) revertCard(ctx context.Context, c *toolCaller, in RevertCardIn) *mcp.CallToolResult {
+	tool := policy.ToolRevertCard
+	if c.task.Status != "running" {
+		return s.refuseTool(c, tool, "refused_task_status", "the task is "+c.task.Status)
+	}
+	if r := s.admitTool(c, tool); r != nil {
+		return r
+	}
+	why := strings.TrimSpace(in.Reason)
+	if refusal := policy.RevertAskRefusal(in.Card, why); refusal != "" {
+		return s.refuseTool(c, tool, "refused_arguments", refusal)
+	}
+	return s.handOver(ctx, c, tool, Escalation{Kind: KindRevert, Card: in.Card, Reason: why}, "revert_requested",
+		fmt.Sprintf("the merge of card #%d reverts cleanly; this session will end. The factory puts the revert on this card's branch in place of what it holds, and opens the pull request. Stop working now.", in.Card))
+}
+
 func (s *Server) requestCut(ctx context.Context, c *toolCaller, in RequestCutIn) *mcp.CallToolResult {
 	tool := policy.ToolRequestCut
 	if c.task.Status != "running" {
@@ -2121,6 +2156,8 @@ func (s *Server) handOver(ctx context.Context, c *toolCaller, tool string, e Esc
 		asked = e.Tool + ": " + e.Need
 	case KindCut, KindClose:
 		asked = e.Reason
+	case KindRevert:
+		asked = fmt.Sprintf("#%d: %s", e.Card, e.Reason)
 	}
 	s.auditTool(c, tool, decision, textutil.Truncate(asked, 500), &c.task.SpentEUR, nil)
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: answer}}}
