@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -79,7 +80,7 @@ type RoutineStore interface {
 	// row of each project and moves the merge pass's cursor to through, in
 	// one transaction.
 	CountRoutineMerges(ctx context.Context, through int64, merged map[string]int) error
-	// BumpDrops are the moves the update routine does not try again, one
+	// BumpDrops are the update routine's moves that did not pass, one
 	// for each unit and version, oldest first.
 	BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error)
 	// PutOffs counts the nights that put the move of repository's part off,
@@ -88,6 +89,10 @@ type RoutineStore interface {
 	// DropBump records d, whose card run run of routine filed, over an
 	// earlier drop of its unit and version.
 	DropBump(ctx context.Context, project, routine string, run int, d BumpDrop) error
+	// MovedSince is the newest move of a unit of repository other than group
+	// that merged after since and stayed, false for none. A part's move
+	// stays once its card is done.
+	MovedSince(ctx context.Context, repository, group string, since time.Time) (Move, bool, error)
 	// RetargetBump writes objective on update card taskID and raises its
 	// priority to at least priority, false for a card that is in none of
 	// the statuses from, was admitted and still queues, or has a session
@@ -377,7 +382,7 @@ func (s *Store) LastQuestion(ctx context.Context, repository, marker string) (ke
 }
 
 func (s *Store) BumpDrops(ctx context.Context, project, routine string) ([]BumpDrop, error) {
-	rows, err := s.DB().QueryContext(ctx, `SELECT grp, from_version, version, pr, checks, why, dropped_at FROM bump_drops
+	rows, err := s.DB().QueryContext(ctx, `SELECT grp, from_version, version, pr, checks, why, dropped_at, first_why, moved_with FROM bump_drops
 		WHERE project = $1 AND routine = $2 ORDER BY dropped_at, grp, version`, project, routine)
 	if err != nil {
 		return nil, err
@@ -387,7 +392,7 @@ func (s *Store) BumpDrops(ctx context.Context, project, routine string) ([]BumpD
 	for rows.Next() {
 		var d BumpDrop
 		var checks []byte
-		if err := rows.Scan(&d.Group, &d.From, &d.To, &d.PR, &checks, &d.Why, &d.At); err != nil {
+		if err := rows.Scan(&d.Group, &d.From, &d.To, &d.PR, &checks, &d.Why, &d.At, &d.First, &d.With); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(checks, &d.Checks); err != nil {
@@ -412,12 +417,32 @@ func (s *Store) DropBump(ctx context.Context, project, routine string, run int, 
 	if err != nil {
 		return err
 	}
-	_, err = s.DB().ExecContext(ctx, `INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, why, dropped_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	_, err = s.DB().ExecContext(ctx, `INSERT INTO bump_drops (project, routine, grp, version, from_version, run, pr, checks, why, dropped_at, first_why, moved_with)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (project, routine, grp, version) DO UPDATE SET from_version = EXCLUDED.from_version, run = EXCLUDED.run,
-			pr = EXCLUDED.pr, checks = EXCLUDED.checks, why = EXCLUDED.why, dropped_at = EXCLUDED.dropped_at`,
-		project, routine, d.Group, d.To, d.From, run, d.PR, checks, d.Why, d.At)
+			pr = EXCLUDED.pr, checks = EXCLUDED.checks, why = EXCLUDED.why, dropped_at = EXCLUDED.dropped_at,
+			first_why = EXCLUDED.first_why, moved_with = EXCLUDED.moved_with`,
+		project, routine, d.Group, d.To, d.From, run, d.PR, checks, d.Why, d.At, d.First, d.With)
 	return err
+}
+
+func (s *Store) MovedSince(ctx context.Context, repository, group string, since time.Time) (Move, bool, error) {
+	var raw []byte
+	err := s.DB().QueryRowContext(ctx, `SELECT f.move FROM tasks t,
+		LATERAL (SELECT min(COALESCE((e.detail->>'merged_at')::timestamptz, e.at)) AS at FROM events e
+			WHERE e.task_id = t.id AND (e.kind = $4 OR e.kind = $5 AND starts_with(e.detail->>'step', $6))) m,
+		LATERAL (SELECT e.detail->'filed'->'Move' AS move FROM events e WHERE e.task_id = t.id AND e.kind = $7 ORDER BY e.id DESC LIMIT 1) f
+		WHERE t.repository = $1 AND (t.source = $8 AND t.status IN ('merged', 'done') OR t.source = $9 AND t.status = 'done')
+			AND m.at > $3 AND f.move->>'group' <> $2 ORDER BY m.at DESC LIMIT 1`,
+		repository, group, since, kernel.EventPullRequestMerged, kernel.EventPartStep, kernel.PartMerged, kernel.EventBumpFiled, kernel.SourceBump, kernel.SourcePart).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Move{}, false, nil
+	}
+	if err != nil {
+		return Move{}, false, err
+	}
+	var m Move
+	return m, true, json.Unmarshal(raw, &m)
 }
 
 func (s *Store) RetargetBump(ctx context.Context, taskID, objective string, priority int, from []string) (bool, error) {

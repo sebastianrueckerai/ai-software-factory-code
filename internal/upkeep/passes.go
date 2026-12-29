@@ -18,7 +18,7 @@ func (r *Jobs) updateRoutine(ctx context.Context, rr *routineRun) (RoutineRunRes
 		}
 	}
 	outcome := "filed"
-	if len(did.filed)+len(did.moved) == 0 {
+	if len(did.filed)+len(did.again)+len(did.moved) == 0 {
 		outcome = "no change"
 	}
 	return rr.end(outcome, did.note(), "")

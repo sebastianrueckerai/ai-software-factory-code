@@ -193,6 +193,9 @@ func (r *Jobs) PartOpen(ctx context.Context, taskID string) (taskflow.PartOpened
 	if line, err := r.storeLacks(ctx, tree, res); err != nil || line != "" {
 		return taskflow.PartOpened{}, cmp.Or(err, activityio.TerminalError("%s", line))
 	}
+	if m.filed.Move.To != list.Units[i].To {
+		m.filed.Again = "" // of another version
+	}
 	m.filed.Move, m.filed.Data, m.filed.Nodes = list.Units[i], partData(res), m.part.NodeJob
 	b, objective := r.bumpFace(m.Repository, m.rt, m.filed, kernel.SourcePart, "The references that move:\n- "+strings.Join(movesText(res.Moves), "\n- "))
 	if m.part.Notes != "" { // the project file's own link
@@ -256,6 +259,14 @@ func (r *Jobs) nodeJobWaits(ctx context.Context) (string, error) {
 		return fmt.Sprintf("the job node-update starts nothing before %s, since it gave up its last try. The next run tries this move again", alerts.Stamp(until)), nil
 	}
 	return "", nil
+}
+
+// nodesRefuse reports whether the job node-update marked the version of move m
+// as failed: it starts nothing for that version until a human clears the mark.
+func (r *Jobs) nodesRefuse(ctx context.Context, p kernel.Project, m Move) bool {
+	parts := r.Policy().Projects[p.Name].Parts
+	i := slices.IndexFunc(parts, func(o policy.Part) bool { return o.Name == m.Group })
+	return i >= 0 && parts[i].NodeJob && r.nodeJob(ctx, partRun{part: parts[i], filed: BumpFiled{Move: m}}, "").failed
 }
 
 // opened is m's open pull request pr as the card's run reads it.

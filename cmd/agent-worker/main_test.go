@@ -722,6 +722,7 @@ func TestCommitAndPushLeavesScratchReproTestsOut(t *testing.T) {
 func TestCommitAndPushIgnoresAgentPlantedGitPrograms(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	run := func(args ...string) string { return gitRun(t, args...) }
 	backend := filepath.Join(run("--exec-path"), "git-http-backend")
