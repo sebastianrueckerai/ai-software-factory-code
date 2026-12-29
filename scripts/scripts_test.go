@@ -86,6 +86,22 @@ func affected(t *testing.T, dir, base string) string {
 	return string(out)
 }
 
+// manualReaders commits a test that opens the manual by one path string
+// (d), a source that joins it (b), and two that only name it (a, c).
+func manualReaders(t *testing.T, dir string) {
+	t.Helper()
+	// split, so that this file reads as no reader of the manual itself
+	write(t, dir, map[string]string{
+		"d/d_test.go": "package d\n\nconst page = \"../" + "docs/manual/policy.md\"\n",
+		"b/b.go":      "package b\n\nimport (\n\t_ \"example.com/m/a\"\n\t\"path/filepath\"\n)\n\nvar Manual = filepath.Join(\"..\", " + "\"docs\", \"manual\")\n",
+		"a/a_test.go": "package a\n\nconst out = \"docs/manual/policy.md\"\n",
+		"c/c_test.go": "package c\n\nimport _ \"example.com/m/a\"\n\nconst other = \"../docs/" + "tests/a.md\"\n",
+	})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "readers")
+	git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+}
+
 func TestAffectedPackages(t *testing.T) {
 	for name, tt := range map[string]struct {
 		change func(t *testing.T, dir string)
@@ -116,6 +132,36 @@ func TestAffectedPackages(t *testing.T) {
 		"a diff confined to k8s/ that no test reads": {func(t *testing.T, dir string) {
 			write(t, dir, map[string]string{"k8s/probe.yaml": "kind: ConfigMap\n"})
 		}, ""},
+		"a manual page alone": {func(t *testing.T, dir string) {
+			manualReaders(t, dir)
+			write(t, dir, map[string]string{"docs/manual/policy.md": "new\n"})
+		}, "example.com/m/b example.com/m/d\n"},
+		"a manual page and a Go file": {func(t *testing.T, dir string) {
+			manualReaders(t, dir)
+			write(t, dir, map[string]string{"docs/manual/policy.md": "new\n", "a/a.go": "package a\n\nconst X = 1\n"})
+		}, "example.com/m/a example.com/m/b example.com/m/c example.com/m/d\n"},
+		"a manual page and another non-Go file": {func(t *testing.T, dir string) {
+			manualReaders(t, dir)
+			write(t, dir, map[string]string{"docs/manual/policy.md": "new\n", "docs/notes.md": "n\n"})
+		}, "./...\n"},
+		"a manual page that no package reads": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"docs/manual/policy.md": "new\n"})
+		}, ""},
+		"a Go file and a manual page that no package reads": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{"docs/manual/policy.md": "new\n", "d/d.go": "package d\n\nconst X = 1\n"})
+		}, "example.com/m/d\n"},
+		"an embedded manual page and its importers": {func(t *testing.T, dir string) {
+			write(t, dir, map[string]string{
+				"docs/docs.go":          "package docs\n\nimport _ \"embed\"\n\n//go:embed manual/policy.md\nvar Policy string\n",
+				"docs/manual/policy.md": "old\n",
+				"e/e.go":                "package e\n\nimport _ \"example.com/m/docs\"\n",
+				"e/e_test.go":           "package e\n",
+			})
+			git(t, dir, "add", "-A")
+			git(t, dir, "commit", "-q", "-m", "embed")
+			git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+			write(t, dir, map[string]string{"docs/manual/policy.md": "new\n"})
+		}, "example.com/m/docs example.com/m/e\n"},
 		"a Go change before more k8s/ paths than a pipe holds": {func(t *testing.T, dir string) {
 			files := map[string]string{"a/a.go": "package a\n\nconst X = 1\n"}
 			for i := range 16000 {
