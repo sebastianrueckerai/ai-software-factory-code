@@ -1434,10 +1434,13 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo factoryd.CIRepo, vm *Buil
 	if s.cfg.PullSecret != "" {
 		pullSecrets = append(pullSecrets, map[string]any{"name": s.cfg.PullSecret})
 	}
+	size := repo.CI.Job(kind.job)
+	// the project file's validation holds the quantity
+	milli, _ := kube.ParseMilli(size.CPU)
 	env := []any{
 		map[string]any{"name": "HOME", "value": "/home/runner"},
-		// go test takes -p from GOMAXPROCS: two packages compile, vet and run at once
-		map[string]any{"name": "GOMAXPROCS", "value": "2"},
+		// go test takes -p from GOMAXPROCS: a package compiles, vets and runs per requested CPU
+		map[string]any{"name": "GOMAXPROCS", "value": strconv.FormatInt(max(milli/1000, 1), 10)},
 		map[string]any{"name": "RUNNER_UUID", "valueFrom": map[string]any{
 			"secretKeyRef": map[string]any{"name": ciSecretName, "key": "uuid"}}},
 	}
@@ -1479,7 +1482,6 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo factoryd.CIRepo, vm *Buil
 			map[string]any{"name": "modcache", "emptyDir": map[string]any{"sizeLimit": "8Gi"}})
 	}
 	securityContext := CISecurityContext()
-	size := repo.CI.Job(kind.job)
 	resources := map[string]any{"requests": map[string]any{"cpu": size.CPU, "memory": size.Memory, "ephemeral-storage": ciStorage}, "limits": ciLimits}
 	initContainers := []any{}
 	if vm != nil {

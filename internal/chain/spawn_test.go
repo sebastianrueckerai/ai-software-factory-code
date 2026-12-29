@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // sameJSON fails unless got, as JSON, is the JSON want.
@@ -118,7 +120,7 @@ func TestAWaitingJobGetsARunnerInANamespaceOfItsOwn(t *testing.T) {
 				"command":["/bin/sh","-c","umask 0000; exec \"$0\" \"$@\"","/usr/local/bin/forgejo-runner"],
 				"args":["one-job","--url","http://forgejo-http.forgejo.svc.cluster.local:3000","--uuid","$(RUNNER_UUID)",
 					"--token-url","file:/var/run/secrets/ci/token","--label","pr-untrusted:host","--handle","h-42","--wait"],
-				"env":[{"name":"HOME","value":"/home/runner"},{"name":"GOMAXPROCS","value":"2"},
+				"env":[{"name":"HOME","value":"/home/runner"},{"name":"GOMAXPROCS","value":"1"},
 					{"name":"RUNNER_UUID","valueFrom":{"secretKeyRef":{"name":"ci-runner-registration","key":"uuid"}}},
 					{"name":"GOPATH","value":"/cache/go"},{"name":"GOMODCACHE","value":"/modcache"},{"name":"GOCACHE","value":"/cache/go-build"},
 					{"name":"npm_config_cache","value":"/cache/npm"},
@@ -138,6 +140,23 @@ func TestAWaitingJobGetsARunnerInANamespaceOfItsOwn(t *testing.T) {
 				{"matchFields":[{"key":"metadata.name","operator":"In","values":["n1"]}]}]}}}}`)
 		sameJSON(t, "egress", r.object("/apis/cilium.io/v2/namespaces/" + ns(42) + "/ciliumnetworkpolicies/ci-egress")["spec"], codeEgress)
 	})
+}
+
+// go test runs a package per whole CPU the job requests, and at least one.
+func TestTheRunnerRunsAsManyPackagesAsItRequestsCPUs(t *testing.T) {
+	for cpu, want := range map[string]string{"4": "4", "2500m": "2", "1.5": "1", "500m": "1"} {
+		r := newCIRig(t)
+		r.setRepos(codeCIRepo(0, &policy.CIConfig{Jobs: map[string]policy.CIJob{"check": {CPU: cpu}}}))
+		r.job(1, "check", "pr-untrusted")
+		r.run(func() {
+			r.poll()
+			env := container(r.pod(1))["env"].([]any)
+			i := slices.IndexFunc(env, func(e any) bool { return e.(map[string]any)["name"] == "GOMAXPROCS" })
+			if got := env[i].(map[string]any)["value"]; got != want {
+				t.Errorf("cpu %s: GOMAXPROCS %v, want %s", cpu, got, want)
+			}
+		})
+	}
 }
 
 // A job keeps its one runner across polls and across a restart of
