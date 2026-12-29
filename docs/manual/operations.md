@@ -185,7 +185,11 @@ pulls images, `STORE_PUSH` writes the packages of `sf`, `UPSTREAM_COPY`
 writes the organisation `upstream`, and `INFRA_READ` reads the infra
 repository. No job holds a token of the site admin. The infra repository's
 `scripts/seed-secrets.sh` makes the accounts and the secrets, and its README
-says how to replace one. Every image the factory uses and does not
+says how to replace one. A network policy of the infra repository
+(`k8s/platform/forgejo/runner-policy.yaml`) limits the runner to the hosts
+these jobs reach. A new host of the lists goes into that policy first, then
+into `upstreamFQDNs` in `internal/upkeep/upstream_pod.go`: main's `check`
+fails while the two lists differ. Every image the factory uses and does not
 build is a line of `upstream-images.txt`, pinned by its linux/amd64
 digest (roadmaps 203 and 242); the `upstream` job runs
 `scripts/upstream-copy`, which copies each line the store lacks to

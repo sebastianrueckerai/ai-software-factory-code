@@ -3,6 +3,7 @@ package forge_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -116,5 +117,44 @@ func TestSweepKeepsTheBranchOfACardThatHasNotEnded(t *testing.T) {
 	}
 	if !slices.Contains(s.branches(), "factory/t-run") {
 		t.Errorf("branches = %v, want factory/t-run kept", s.branches())
+	}
+}
+
+// A plan's salvage branches go a retention after the plan closed, also when it closed with no plan_closed
+// row: a close in Forgejo before any of its work reached main. Those of an open plan stay, and so do those
+// of a plan whose last card ended since: its stage's work was saved then.
+func TestSweepDropsTheSalvageOfAClosedPlan(t *testing.T) {
+	s := newSweepRig(t, map[string]string{"demo-app": sweepRepo})
+	now := time.Now()
+	for _, id := range []string{"t-shut", "t-open", "t-late"} {
+		s.card(id, "in-review", time.Time{})
+		if id != "t-open" {
+			if err := s.pg.EndClosed(t.Context(), id, []string{"in-review"}, "closed in Forgejo by ana"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := s.pg.CreateTask(t.Context(), kernel.Task{ID: "t-card", Kind: "agent", Status: "in-review", Repository: sweepRepo, Objective: "a card", Track: "direct",
+		Source: kernel.SourcePlan, Parent: "t-late", PlanKey: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pg.DB().Exec(`UPDATE tasks SET status = 'closed', finished_at = $1 WHERE id = 't-card'`, now.Add(35*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	all := []string{"salvage/t-late", "salvage/t-open", "salvage/t-shut", "salvage/t-shut.0a1b2c3d"}
+	for _, b := range all {
+		s.fj.SetBranch(s.fork, b, s.sha)
+	}
+	for _, step := range []struct {
+		days int
+		want []string
+	}{{1, all}, {40, all[:2]}, {70, all[1:2]}} {
+		if err := s.runner.SweepBranches(t.Context(), now.Add(time.Duration(step.days)*24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		got := slices.DeleteFunc(s.branches(), func(b string) bool { return !strings.HasPrefix(b, "salvage/") })
+		if !slices.Equal(got, step.want) {
+			t.Errorf("after %d days the salvage branches are %v, want %v", step.days, got, step.want)
+		}
 	}
 }

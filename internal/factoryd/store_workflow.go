@@ -29,9 +29,10 @@ func (s *workflowStore) RoomWaiters(ctx context.Context) ([]kernel.Task, error) 
 }
 
 // EnterQueue puts taskID at the end of project's merge queue for the branch it
-// merges into unless it is in it, and answers its place.
+// merges into unless it is in it, and answers its place. A card that ends or
+// ended takes none: ErrNotFound.
 func (s *workflowStore) EnterQueue(ctx context.Context, project, taskID string) (QueueSpot, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO merge_queue (project, task_id, base) SELECT $1, id, CASE WHEN integration THEN 'main' ELSE base END FROM tasks WHERE id = $2 ON CONFLICT (task_id) DO NOTHING`, project, taskID)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO merge_queue (project, task_id, base) SELECT $1, id, CASE WHEN integration THEN 'main' ELSE base END FROM tasks WHERE id = $2 AND status NOT IN ('closing', 'done', 'failed', 'closed') ON CONFLICT (task_id) DO NOTHING`, project, taskID)
 	if err != nil {
 		return QueueSpot{}, err
 	}
@@ -41,7 +42,11 @@ func (s *workflowStore) EnterQueue(ctx context.Context, project, taskID string) 
 	}
 	spot := QueueSpot{New: n == 1}
 	err = s.db.QueryRowContext(ctx, `SELECT me.entered_at, (SELECT count(*) FROM merge_queue o WHERE (o.project, o.base) = (me.project, me.base)
-		AND (o.entered_at, o.task_id) < (me.entered_at, me.task_id)) FROM merge_queue me WHERE me.task_id = $1`, taskID).Scan(&spot.EnteredAt, &spot.Ahead)
+		AND (o.entered_at, o.task_id) < (me.entered_at, me.task_id)) FROM merge_queue me JOIN tasks t ON t.id = me.task_id
+		WHERE me.task_id = $1 AND t.status NOT IN ('closing', 'done', 'failed', 'closed')`, taskID).Scan(&spot.EnteredAt, &spot.Ahead)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = kernel.ErrNotFound
+	}
 	return spot, err
 }
 

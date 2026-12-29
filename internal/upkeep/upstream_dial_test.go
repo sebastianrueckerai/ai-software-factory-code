@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -201,4 +203,68 @@ func TestUpstreamPodEgressAdmitsEveryHostTheScriptsDial(t *testing.T) {
 			}
 		}
 	}
+}
+
+// main's runner copies the same lists as the pod, under a policy of the
+// infra repository. With INFRA_FACTORY_DIR set to that repository's factory/
+// directory, the policy beside it admits on 443 the hosts of the pod's
+// policy and the two that main's jobs dial besides: the actions of a
+// workflow and the images' PostgreSQL packages.
+func TestTheRunnersPolicyAdmitsTheHostsOfTheCopy(t *testing.T) {
+	dir := os.Getenv("INFRA_FACTORY_DIR")
+	if dir == "" {
+		t.Skip("INFRA_FACTORY_DIR unset")
+	}
+	const file = "k8s/platform/forgejo/runner-policy.yaml"
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(dir), file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var runner map[string]any
+	if err := yaml.Unmarshal(raw, &runner); err != nil {
+		t.Fatal(err)
+	}
+	got := fqdnsOn443(t, runner["spec"])
+	want := append(fqdnsOn443(t, upstreamRunPolicy(t)), "matchName data.forgejo.org", "matchName apt-archive.postgresql.org")
+	for _, h := range want {
+		if !slices.Contains(got, h) {
+			t.Errorf("the copy dials %s, which the runner's policy lacks: add it to %s of the infra repository first, then to upstreamFQDNs in internal/upkeep/upstream_pod.go", h, file)
+		}
+	}
+	for _, h := range got {
+		if !slices.Contains(want, h) {
+			t.Errorf("the runner's policy admits %s, which upstreamFQDNs in internal/upkeep/upstream_pod.go lacks: add it there, or take it out of %s of the infra repository", h, file)
+		}
+	}
+}
+
+// fqdnsOn443 are the toFQDNs entries, kind and name, of the egress rules of
+// a policy's spec that admit port 443.
+func fqdnsOn443(t *testing.T, spec any) []string {
+	t.Helper()
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var policy struct {
+		Egress []struct {
+			ToFQDNs []map[string]string
+			ToPorts []struct{ Ports []struct{ Port string } }
+		}
+	}
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, rule := range policy.Egress {
+		if len(rule.ToPorts) != 1 || len(rule.ToPorts[0].Ports) != 1 || rule.ToPorts[0].Ports[0].Port != "443" {
+			continue
+		}
+		for _, e := range rule.ToFQDNs {
+			for kind, name := range e {
+				out = append(out, kind+" "+name)
+			}
+		}
+	}
+	return out
 }

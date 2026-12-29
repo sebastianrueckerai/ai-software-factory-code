@@ -767,13 +767,10 @@ func (r *proofs) planEnded(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, closed, err := r.store.PlanClosed(ctx, id); err != nil || closed || plan.Status == "closed" {
-		if closed || plan.Status == "closed" {
-			return "plan " + id + " is closed", err
-		}
+	if over, err := planOver(ctx, r.store, plan); err != nil || !over {
 		return "", err
 	}
-	return "", nil
+	return "plan " + id + " is closed", nil
 }
 
 // proverSummary is prover t's summary in factoryd's own words, never the

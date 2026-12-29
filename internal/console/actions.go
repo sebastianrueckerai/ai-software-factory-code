@@ -2567,7 +2567,7 @@ func (c *Console) planCloseCheck(ctx context.Context, a actor, t kernel.Task, no
 // dependencies come off
 // (freeForClose), as Forgejo refuses to close over them; then factoryd
 // waives every open criterion with the note as the reason, ends the plan's
-// criteria asks and, once every card is final, records plan_closed, in one
+// criteria asks and records plan_closed, in one
 // write, an approver's act as the waive press is; then the issue hears the
 // closing words and closes as a, so the card ends closed. An issue close
 // that fails after the write is finished by the sweep.

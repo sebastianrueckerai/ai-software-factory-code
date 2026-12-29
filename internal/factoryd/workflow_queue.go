@@ -22,12 +22,18 @@ import (
 // EnterQueue is the activity that puts the task into its project's merge
 // queue and answers how many entries are ahead of it. A task behind
 // others is in gate merge-queue since it began to wait; the head records
-// its turn. A plan's card that groupWait holds back and a card on hold leave the
-// queue and answer 1, in gate merge-queue too.
+// its turn. A plan's card that groupWait holds back, a card on hold and one
+// whose plan closed leave the queue and answer 1, in gate merge-queue too. A
+// card that ended, whose run may outlive it, takes no place and answers 1.
 func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
+	}
+	if line, err := closedPlanWait(ctx, r.store, t); err != nil {
+		return 0, err
+	} else if line != "" {
+		return 1, r.waitOutOfQueue(ctx, t, line, "queue_plan_closed", map[string]any{"project": t.Repository, "why": line})
 	}
 	if g, wait, err := r.groupWait(ctx, t); err != nil {
 		return 0, err
@@ -42,6 +48,10 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 		return 1, r.waitOutOfQueue(ctx, t, line, "queue_hold_wait", map[string]any{"project": t.Repository, "why": line})
 	}
 	spot, err := r.store.EnterQueue(ctx, t.Repository, t.ID)
+	if errors.Is(err, kernel.ErrNotFound) {
+		_, err := r.leaveQueue(ctx, t.ID, "the card ended")
+		return 1, err
+	}
 	if err != nil {
 		return 0, err
 	}

@@ -119,7 +119,9 @@ func upstreamSweepAge() time.Duration {
 // go.dev and cloud.debian.org redirect a download; and the npm registry,
 // which fills the plugin's tarball. The Go modules come from Athens.
 // TestUpstreamPodEgressAdmitsEveryHostTheScriptsDial holds the list to what
-// the scripts dial and the second hops it names.
+// the scripts dial and the second hops it names, and
+// TestTheRunnersPolicyAdmitsTheHostsOfTheCopy holds the infra repository's
+// policy of main's runner to it.
 var upstreamFQDNs = []any{
 	map[string]any{"matchName": "index.docker.io"},
 	map[string]any{"matchName": "auth.docker.io"},
@@ -813,7 +815,7 @@ func unadmittedLines(files map[string][]byte) []string {
 			host = "index.docker.io"
 		}
 		if !admits(upstreamFQDNs, host) {
-			out = append(out, fmt.Sprintf("%s: %s names %s, outside the copy's egress: a commit adds the host to upstreamFQDNs in internal/upkeep/upstream_pod.go", list, ref, host))
+			out = append(out, fmt.Sprintf("%s: %s names %s, outside the copy's egress: add the host first to k8s/platform/forgejo/runner-policy.yaml of the infra repository, then to upstreamFQDNs in internal/upkeep/upstream_pod.go", list, ref, host))
 		}
 	}
 	images, _ := pins.ParseImages(string(files[upstreamImagesPath]))

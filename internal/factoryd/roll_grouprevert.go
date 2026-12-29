@@ -52,7 +52,9 @@ const revertHookOwns = time.Minute
 
 // salvageBranch is the fork's branch that keeps main as it stood before
 // plan's first group revert, the plan's work then on it. A later revert
-// keeps it: the work it takes off stays in main's history.
+// keeps it: the work it takes off stays in main's history. It also keeps a
+// stage's branch that goes with no merge into main (salvageStage), and what it
+// kept before then stands beside it as salvage/<plan>.<commit>.
 func salvageBranch(plan string) string { return "salvage/" + plan }
 
 // salvagePair is the clone's branch pair of plan's salvage branch on

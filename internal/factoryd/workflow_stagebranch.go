@@ -480,13 +480,32 @@ func (r *flow) takeOffStage(ctx context.Context, p kernel.Task, cards []kernel.T
 }
 
 // salvageStage puts commit of clone src, the head of a branch of plan's stage,
-// on the plan's salvage branch.
+// on the plan's salvage branch. A head there that holds work commit lacks, an
+// earlier save, moves to a branch of its own beside it (salvageBranch).
 func (r *flow) salvageStage(ctx context.Context, repo kernel.Repo, plan, src, commit string) error {
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
 		return err
 	}
-	_, err := forge.Git(ctx, src, forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), "push", "-q", r.forgejo.BaseURL+"/"+r.forgejo.Fork(repo).String()+".git",
-		"+"+commit+":refs/heads/"+salvageBranch(plan))
+	fork, salvage := r.forgejo.Fork(repo), salvageBranch(plan)
+	login, url := forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), r.forgejo.BaseURL+"/"+fork.String()+".git"
+	refs := []string{"+" + commit + ":refs/heads/" + salvage}
+	kept, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, salvage)
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
+		return err
+	}
+	if err == nil {
+		if _, err := forge.Git(ctx, src, login, "fetch", "-q", url, salvage); err != nil {
+			return err
+		}
+		lacks, err := forge.Git(ctx, src, "", "rev-list", "-n", "1", commit+".."+kept)
+		if err != nil {
+			return err
+		}
+		if lacks != "" {
+			refs = append(refs, kept+":refs/heads/"+salvage+"."+kept[:8])
+		}
+	}
+	_, err = forge.Git(ctx, src, login, append([]string{"push", "-q", "--atomic", url}, refs...)...)
 	return err
 }
 
@@ -538,19 +557,8 @@ func (r *flow) unmakeStage(ctx context.Context, p kernel.Task, cards []kernel.Ta
 	if err != nil {
 		return err
 	}
-	switch _, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, b.Branch); {
-	case errors.Is(err, kernel.ErrNotFound): // an earlier call deleted it
-	case err != nil:
+	if err := r.keepStage(ctx, repo, b); err != nil {
 		return err
-	default:
-		src, cleanup, err := r.cloneBranch(ctx, repo, b.Branch)
-		if err != nil {
-			return err
-		}
-		defer cleanup()
-		if err := r.salvageStage(ctx, repo, p.ID, src, "HEAD"); err != nil {
-			return err
-		}
 	}
 	if err := r.deleteStageBranch(ctx, b); err != nil {
 		return err
@@ -560,6 +568,22 @@ func (r *flow) unmakeStage(ctx context.Context, p kernel.Task, cards []kernel.Ta
 		return err
 	}
 	return r.store.UnmakeStageBranch(ctx, b.Branch)
+}
+
+// keepStage puts stage branch b as it stands on its plan's salvage branch. A
+// branch that an earlier call deleted is kept already.
+func (r *flow) keepStage(ctx context.Context, repo kernel.Repo, b StageBranch) error {
+	if _, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, b.Branch); errors.Is(err, kernel.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	src, cleanup, err := r.cloneBranch(ctx, repo, b.Branch)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	return r.salvageStage(ctx, repo, b.Plan, src, "HEAD")
 }
 
 // StageBranchPass ends, each minute, the stage of each plan that closed before
@@ -592,11 +616,15 @@ func (r *flow) StageBranchPass(ctx context.Context) {
 }
 
 // endClosedStage ends the stage of branch b once its plan is closed and no card
-// of the stage runs: the cards that merged into b end closed, and main never
-// takes their work.
+// of the stage runs (stopClosedPlans stops them): the cards that merged into b
+// end closed, and main never takes their work, which the plan's salvage branch
+// keeps.
 func (r *flow) endClosedStage(ctx context.Context, b StageBranch) error {
-	p, _, err := r.Task(ctx, b.Plan)
-	if err != nil || p.Status != "closed" {
+	p, repo, err := r.Task(ctx, b.Plan)
+	if err != nil {
+		return err
+	}
+	if over, err := planOver(ctx, r.store, p); err != nil || !over {
 		return err
 	}
 	cards, err := PlanWaits(ctx, r.store, b.Plan)
@@ -606,6 +634,23 @@ func (r *flow) endClosedStage(ctx context.Context, b StageBranch) error {
 	cards = slices.DeleteFunc(cards, func(c kernel.Task) bool { return c.Base != b.Branch })
 	if slices.ContainsFunc(cards, func(c kernel.Task) bool { return !kernel.Final(c.Status) && c.Status != "merged" }) {
 		return nil
+	}
+	if held := onStage(cards); len(held) > 0 {
+		if err := r.keepStage(ctx, repo, b); err != nil {
+			return err
+		}
+		if p.IssueNumber != 0 {
+			var issues []int64
+			for _, c := range held {
+				issues = append(issues, c.IssueNumber)
+			}
+			slices.Sort(issues)
+			if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, p.IssueNumber, fmt.Sprintf(
+				"This plan closed before its stage merged into main. Main does not take the work of these cards: %s. The branch %s of %s keeps it.",
+				IssueRefs(issues), salvageBranch(b.Plan), r.forgejo.Fork(repo))); err != nil {
+				return err
+			}
+		}
 	}
 	for _, c := range cards {
 		if c.Status != "merged" {

@@ -184,7 +184,8 @@ func goOnWith(k kernel.Task) string {
 // ReplanChild sends the work of plan card childID (Task.PlanCard), cut at
 // its session, back to its plan's planner: the plan's cards that wait on
 // the child wait on the plan, and the plan replans, or its running replan
-// takes the child in. A plan that can take no replan refuses, and nothing
+// takes the child in. A child still open ends with its plan once that closed;
+// any other plan that can take no replan refuses, and nothing
 // is recorded or moved. Safe to repeat: the join of a queued plan reopens
 // it again, so a reopen that failed before its run started is healed.
 func (r *planning) ReplanChild(ctx context.Context, childID, work string) (plans.ReplanChildResult, error) {
@@ -216,6 +217,11 @@ func (r *planning) ReplanChild(ctx context.Context, childID, work string) (plans
 			}
 			return plans.ReplanChildResult{Reason: droppedReason(n)}, nil
 		}
+	}
+	if over, err := planOver(ctx, r.store, p); err != nil {
+		return plans.ReplanChildResult{}, err
+	} else if over && Stoppable(k) {
+		return plans.ReplanChildResult{Reason: planClosedReason(p)}, nil
 	}
 	replannable, closed, err := r.planReplannable(ctx, p)
 	if err != nil {

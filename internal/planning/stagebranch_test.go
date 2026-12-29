@@ -1,10 +1,16 @@
 package planning_test
 
 import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +19,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
@@ -119,33 +126,158 @@ func (w *world) holds(repo, branch string, files ...string) []string {
 	return out
 }
 
-// A plan that closes with a stage that never merged leaves main as it was: the stage's branch goes
-// once none of its cards runs, and the cards that merged into it end closed.
-func TestAClosedPlanDropsItsStagesBranch(t *testing.T) {
+// However a plan closes, no card of it starts or merges from then on, and the next pass ends the open
+// ones. Main stays as it was, and the salvage branch keeps the work that only the stage's branch held.
+func TestAClosedPlanStopsItsCardsAndDropsItsStagesBranch(t *testing.T) {
+	const secret = "hook-secret"
+	for name, closes := range map[string]func(*testing.T, *world, string){
+		"on the console": func(t *testing.T, w *world, _ string) {
+			if _, _, _, err := w.runner.CloseHeldPlan(t.Context(), plancTask, "alice", "not needed", true); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"in Forgejo": func(t *testing.T, w *world, integration string) {
+			var met []gateresults.CriterionVerdict
+			for _, c := range testPlan().Criteria {
+				met = append(met, gateresults.CriterionVerdict{Criterion: c.ID, Verdict: "waived", Evidence: "not needed", Kind: c.Kind})
+			}
+			if err := w.pg.PutCriteriaVerdicts(t.Context(), integration, factoryd.CriteriaSourceApprover, "alice", met); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.pg.EnsureProjectRows(t.Context(), []string{"linkshort"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.pg.SetProjectTokens(t.Context(), "linkshort", factoryd.ProjectTokens{MergeToken: "merge-tok"}); err != nil {
+				t.Fatal(err)
+			}
+			w.f.AddUser("alice", "")
+			w.f.Grant(repo, "alice", "write")
+			w.f.Close(repo, 1, "alice")
+			body := []byte(`{"action":"closed","issue":{"number":1,"user":{"login":"alice"}},"repository":{"full_name":"` + repo + `"},"sender":{"login":"alice"}}`)
+			mac := hmac.New(sha256.New, []byte(secret))
+			mac.Write(body)
+			req := httptest.NewRequest(http.MethodPost, "/webhooks/forgejo", bytes.NewReader(body))
+			req.Header.Set("X-Forgejo-Event-Type", "issues")
+			req.Header.Set("X-Forgejo-Signature", hex.EncodeToString(mac.Sum(nil)))
+			rec := httptest.NewRecorder()
+			(&intake.Intake{Store: w.pg, Forgejo: w.fj, Workflows: w.wf, BotUser: w.f.BotUser, Secret: secret, Projects: w.pg, Filings: w.pg,
+				Policy: func() policy.Tree { return w.version.Tree }, Timeline: w.runner.Timeline()}).ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK || w.task(plancTask).Status != "closed" {
+				t.Fatalf("the close answers %d %s, and the plan is %s", rec.Code, rec.Body, w.task(plancTask).Status)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := plancStage(t)
+			stood, main := w.f.Branch(repo, plancBranch), w.f.Branch(repo, "main")
+			cards := w.plancCards()
+			queued, integration := cards["redirects"], cards["integration"]
+			w.f.SetBranch(repo, "last", stood)
+			head := w.f.Commit(repo, "last", "the stage", map[string]string{"last.go": "package last\n"})
+			pull := w.f.AddPull(repo, "", "last", "main", w.f.BotUser, "the stage").Number
+			w.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, plancTask)
+			w.exec(`UPDATE tasks SET status = 'in-review', plan_revision = 1, pr_number = $2 WHERE id = $1`, integration.ID, pull)
+			closes(t, w, integration.ID)
+
+			bounded := factoryd.BoundedWorkflows{Workflows: w.wf, Store: w.pg, Timelines: w.objects, Policy: func() policy.Tree { return w.version.Tree }}
+			before := w.wf.startedIDs()
+			if err := bounded.Start(t.Context(), queued.ID); err != nil {
+				t.Fatal(err)
+			}
+			if k := w.task(queued.ID); len(w.wf.startedIDs()) != len(before) || k.QueueReason != "waits on #1, the plan, which closed: the card stops" {
+				t.Errorf("the runs %q became %q, the queued card's reason is %q; want it held for its plan's close", before, w.wf.startedIDs(), k.QueueReason)
+			}
+			var res gateresults.MergeResult
+			if err := w.activity(stepnames.ActivityMerge, &res, integration.ID, pull, head, "alice", "", []string(nil)); err != nil {
+				t.Fatal(err)
+			}
+			if res.Merged || res.Paused != "waits on #1, the plan, which closed: the card stops" {
+				t.Errorf("the merge into main answers %+v, want it held for the plan's close", res)
+			}
+
+			w.runner.CriteriaPass(t.Context())
+			w.runner.StageBranchPass(t.Context())
+			for key, why := range map[string]string{
+				"redirects": "plan #1 closed, and this card stops with it", "integration": "plan #1 closed, and this card stops with it",
+				"foundation": "plan #1 closed before the stage of this card merged into main", "links-api": "plan #1 closed before the stage of this card merged into main",
+			} {
+				if c := w.task(cards[key].ID); c.Status != "closed" || c.ClosingReason != why {
+					t.Errorf("card %s ends %s for %q, want closed for %q", key, c.Status, c.ClosingReason, why)
+				}
+			}
+			if is := w.f.Issue(repo, pull); is.State != "closed" || is.Pull.Merged {
+				t.Errorf("the pull request into main is %s, merged %t; want it closed", is.State, is.Pull.Merged)
+			}
+			if got := w.f.Branch(repo, "main"); got != main {
+				t.Errorf("main moved from %s to %s", main, got)
+			}
+			if got, kept := w.f.Branch(repo, plancBranch), w.f.Branch(w.f.BotUser+"/linkshort", "salvage/"+plancTask); got != "" || kept != stood {
+				t.Errorf("the stage's branch is at %q and the salvage branch at %q, want the first gone and the second at %s", got, kept, stood)
+			}
+			if _, open, err := w.pg.StageBranch(t.Context(), plancTask); err != nil || open {
+				t.Errorf("the stage is still open: %t, %v", open, err)
+			}
+			w.runner.CriteriaPass(t.Context())
+			w.runner.StageBranchPass(t.Context())
+			for _, want := range []string{
+				fmt.Sprintf("This plan is closed. These cards stop with it and do not merge: #%d, #%d.", queued.IssueNumber, integration.IssueNumber),
+				fmt.Sprintf("This plan closed before its stage merged into main. Main does not take the work of these cards: #%d, #%d. The branch salvage/%s of %s/linkshort keeps it.",
+					cards["foundation"].IssueNumber, cards["links-api"].IssueNumber, plancTask, w.f.BotUser),
+			} {
+				said := 0
+				for _, c := range w.f.Issue(repo, 1).Comments {
+					if strings.HasPrefix(c.Body, want) {
+						said++
+					}
+				}
+				if said != 1 {
+					t.Errorf("the plan's issue says %d times %q, want once; it has %+v", said, want, w.f.Issue(repo, 1).Comments)
+				}
+			}
+		})
+	}
+}
+
+// Retry files no new card of a closed plan, which would stop at once.
+func TestACardOfAClosedPlanTakesNoRetry(t *testing.T) {
 	w := plancStage(t)
-	main := w.f.Branch(repo, "main")
-	cards := w.plancCards()
-	w.exec(`UPDATE tasks SET status = 'closed', finished_at = now() WHERE id = $1`, plancTask)
-	w.exec(`UPDATE tasks SET status = 'running' WHERE id = $1`, cards["redirects"].ID)
+	failed := w.plancCards()["redirects"]
+	w.setStatus(failed.ID, "failed")
+	w.setStatus(plancTask, "done")
+	if err := w.pg.EndClosed(t.Context(), plancTask, []string{"done"}, "closed in Forgejo by ana"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := w.runner.RetryCard(t.Context(), failed.ID, "ana")
+	want := fmt.Sprintf("Card #%d belongs to plan #1, which is closed, so no card of it starts again: file the work as a new card if it is still needed.", failed.IssueNumber)
+	if no := factoryd.ErrNoRetry(""); !errors.As(err, &no) || string(no) != want {
+		t.Errorf("the retry answers %v, want the refusal %q", err, want)
+	}
+	if got := w.task(failed.ID); got.Status != "failed" {
+		t.Errorf("the card is %s, want it left failed", got.Status)
+	}
+}
+
+// The salvage branch takes the stage's last head. Work that it kept before and that head lacks stays on a
+// branch of its own.
+func TestAStageThatEndsKeepsTheWorkSavedBefore(t *testing.T) {
+	w := plancStage(t)
+	bot := w.f.BotUser + "/linkshort"
+	if err := w.fj.EnsureFork(t.Context(), kernel.Repo{Owner: "linkshort", Name: "linkshort"}); err != nil {
+		t.Fatal(err)
+	}
+	earlier := w.f.Commit(bot, "salvage/"+plancTask, "work of a stage that was made again", map[string]string{"earlier.go": "package earlier\n"})
+	stood := w.f.Branch(repo, plancBranch)
+	w.setStatus(plancTask, "done")
+	if err := w.pg.EndClosed(t.Context(), plancTask, []string{"done"}, "closed in Forgejo by ana"); err != nil {
+		t.Fatal(err)
+	}
+	w.runner.CriteriaPass(t.Context())
 	w.runner.StageBranchPass(t.Context())
-	if w.f.Branch(repo, plancBranch) == "" || w.task(cards["foundation"].ID).Status != "merged" {
-		t.Fatal("the stage ended while one of its cards runs")
+	if got := w.f.Branch(bot, "salvage/"+plancTask); got != stood {
+		t.Errorf("the salvage branch is at %q, want the stage's last head %s", got, stood)
 	}
-	w.exec(`UPDATE tasks SET status = 'closed', finished_at = now() WHERE id = ANY($1)`, []string{cards["redirects"].ID, cards["integration"].ID})
-	w.runner.StageBranchPass(t.Context())
-	if got := w.f.Branch(repo, plancBranch); got != "" {
-		t.Errorf("the stage's branch is still at %s", got)
-	}
-	for _, key := range []string{"foundation", "links-api"} {
-		if c := w.task(cards[key].ID); c.Status != "closed" {
-			t.Errorf("card %s ends %s, want closed", key, c.Status)
-		}
-	}
-	if got := w.f.Branch(repo, "main"); got != main {
-		t.Errorf("main moved from %s to %s", main, got)
-	}
-	if _, open, err := w.pg.StageBranch(t.Context(), plancTask); err != nil || open {
-		t.Errorf("the stage is still open: %t, %v", open, err)
+	if got := w.f.Branch(bot, "salvage/"+plancTask+"."+earlier[:8]); got != earlier {
+		t.Errorf("the work saved before is at %q, want %s", got, earlier)
 	}
 }
 
