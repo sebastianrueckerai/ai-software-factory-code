@@ -179,7 +179,13 @@ privileged dind runner: it copies the
 outside images and files into the store (a pull request's copy put them
 there already; after a re-seed this fills the empty store), tests, then
 builds the factory image, the sandbox image and the CI runner image
-into the Forgejo registry. Every image the factory uses and does not
+into the Forgejo registry. Each step logs in with the account of its own
+use, whose name and password are a pair of Actions secrets: `STORE_READ`
+pulls images, `STORE_PUSH` writes the packages of `sf`, `UPSTREAM_COPY`
+writes the organisation `upstream`, and `INFRA_READ` reads the infra
+repository. No job holds a token of the site admin. The infra repository's
+`scripts/seed-secrets.sh` makes the accounts and the secrets, and its README
+says how to replace one. Every image the factory uses and does not
 build is a line of `upstream-images.txt`, pinned by its linux/amd64
 digest (roadmaps 203 and 242); the `upstream` job runs
 `scripts/upstream-copy`, which copies each line the store lacks to
