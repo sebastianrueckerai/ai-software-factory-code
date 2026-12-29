@@ -49,6 +49,7 @@ type Contraction struct {
 
 const (
 	doesDrop      = "drops a table, a column, a default or another object"
+	doesTruncate  = "empties a table"
 	doesRename    = "renames a table, a column or another object"
 	doesType      = "changes the type of a column"
 	doesSetNull   = "sets NOT NULL on an existing column"
@@ -377,6 +378,8 @@ func (sc *scan) judge(s stmt) {
 		}
 	case s.at(0, "drop") && s.word(1) != "":
 		sc.dropStatement(s)
+	case s.at(0, "truncate"):
+		sc.truncate(s)
 	case s.at(0, "copy"):
 		if s.holds("program") {
 			sc.add(s, doesProgram)
@@ -467,6 +470,20 @@ func (sc *scan) dropStatement(s stmt) {
 		}
 	}
 	sc.drop(s, keys, s.has("cascade"))
+}
+
+// truncate judges a TRUNCATE: it contracts unless the file created each table it names.
+func (sc *scan) truncate(s stmt) {
+	for j := s.skip(1, "table"); j < len(s); j++ {
+		var table string
+		if table, j = s.qname(s.skip(j, "only")); !sc.tables[table] {
+			sc.add(s, doesTruncate)
+			return
+		}
+		if j >= len(s) || s[j].sign != ',' {
+			return
+		}
+	}
 }
 
 // alterTable judges each action of an ALTER TABLE on a table that the

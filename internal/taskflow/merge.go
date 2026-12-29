@@ -208,6 +208,7 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 		default:
 			met = append(met, "the roll changes only paths under k8s/")
 		}
+		unmet = append(unmet, g.Policy.Kept...)
 		return len(unmet) == 0, met, unmet
 	}
 	switch {

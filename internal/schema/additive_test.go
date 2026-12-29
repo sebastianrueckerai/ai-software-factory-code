@@ -76,6 +76,10 @@ func TestContractions(t *testing.T) {
 			[]schema.Contraction{{"ALTER TABLE ledger RENAME COLUMN a TO b", "renames"}}},
 		{"a function body", "CREATE FUNCTION g() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN DROP TABLE x; END $f$",
 			[]schema.Contraction{{"DROP TABLE x", "drops"}}},
+		{"a truncate", "TRUNCATE links;\nTRUNCATE TABLE ONLY public.a, b CASCADE", []schema.Contraction{{"TRUNCATE links", "empties"}, {"TRUNCATE TABLE ONLY public.a, b CASCADE", "empties"}}},
+		{"a truncate of what the file created", "CREATE TABLE a (id int);\nCREATE TABLE b (id int);\nTRUNCATE TABLE a, public.b", nil},
+		{"a truncate of one table more", "CREATE TABLE a (id int);\nTRUNCATE a, tasks", []schema.Contraction{{"TRUNCATE a, tasks", "empties"}}},
+		{"a trigger on truncate", "CREATE TRIGGER t BEFORE TRUNCATE ON a FOR EACH STATEMENT EXECUTE FUNCTION f()", nil},
 		{"comments and strings", "-- DROP TABLE tasks;\n/* ALTER TABLE t RENAME TO u; */\n" +
 			"INSERT INTO notes (body) VALUES ('DROP TABLE tasks; ALTER TABLE t RENAME TO u');\n" +
 			"COMMENT ON TABLE t IS $$DROP TABLE t$$", nil},

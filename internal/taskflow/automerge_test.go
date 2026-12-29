@@ -85,6 +85,10 @@ func TestAutoMergeAtFullAuto(t *testing.T) {
 		{"class migration", "api", func(g *gateresults.GateResults, _ *gateresults.Review) {
 			g.Policy.Class, g.Policy.Outcome, g.Audit = "migration", policy.OutcomeRequiresApproval, clear
 		}, []string{"risk class migration needs a human's approval"}},
+		{"a template update that removes", kernel.SourceTemplateUpdate, func(g *gateresults.GateResults, _ *gateresults.Review) {
+			g.Policy.Kept = []string{"migration x is a removal"}
+		}, []string{"migration x is a removal"}},
+		{"a template update that adds", kernel.SourceTemplateUpdate, func(*gateresults.GateResults, *gateresults.Review) {}, nil},
 		{"a migration that removes, in a change of class high", "api", func(g *gateresults.GateResults, rv *gateresults.Review) {
 			g2HighClass(g, rv)
 			g.Policy.Kept, g.Audit = []string{"migration x drops a table"}, clear

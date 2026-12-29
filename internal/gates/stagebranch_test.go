@@ -509,6 +509,31 @@ func TestAStageCardThatMergedMainChangedNoWorkflowFile(t *testing.T) {
 	}
 }
 
+// A card that merged main and set a file back to main's content takes off what an earlier card of the stage
+// changed there, and so does one that drops a file which only the stage holds: both steer the later sessions.
+// A file that main itself changed since is main's change.
+func TestAStageCardThatSetsASessionFileBackAsksItsHuman(t *testing.T) {
+	r := stageMergeRig(t, nil)
+	r.fj.SetBranch(repoFull, stageBranch, r.fj.Commit(repoFull, "main", "before the stage", map[string]string{"check": "main\n", "opencode.json": "{}\n"}))
+	stage := r.fj.Commit(repoFull, stageBranch, "an earlier card", map[string]string{"check": "stage\n", "AGENTS.md": "stage\n"})
+	main := r.fj.Commit(repoFull, "main", "main moves on", map[string]string{"opencode.json": "{\"a\": 1}\n"})
+	fork := r.fj.BotUser + "/repo"
+	r.head = r.fj.CommitMerge(fork, "factory/t1", "main merged in, with main's files", map[string]string{"card.txt": "card\n"}, main, stage)
+	r.pr = r.fj.AddPull(repoFull, fork, "factory/t1", stageBranch, r.fj.BotUser, "the card").Number
+	r.card(func(k *kernel.Task) {
+		k.Source, k.Parent, k.PlanKey, k.Base = kernel.SourcePlan, g3Plan, "later", stageBranch
+	})
+	g, err := g1Policy(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for file, asks := range map[string]bool{"check": true, "AGENTS.md": true, "opencode.json": false} {
+		if got := slices.ContainsFunc(g.Kept, func(why string) bool { return strings.HasPrefix(why, "it changes "+file+": ") }); got != asks {
+			t.Errorf("%s asks a human: %t, want %t; the reasons are %q", file, got, asks, g.Kept)
+		}
+	}
+}
+
 // A gate that searches the names of a claim reads them on the branch that the pull request merges into: main
 // lacks what the earlier cards of a stage defined.
 func TestTheClaimsOfAStagesCardAreReadOnItsStagesBranch(t *testing.T) {

@@ -581,7 +581,8 @@ a unique index made again in place of one the file dropped passes too.
 The scan refuses what it cannot read: an `EXECUTE` in a body, a `COPY`
 with a `PROGRAM`, and a set `search_path`, also one an `ALTER DATABASE`
 or `ALTER ROLE` keeps for later sessions. It cannot judge what a
-statement does to rows, such as an `UPDATE` or a `DELETE`, nor a
+statement does to rows, such as an `UPDATE` or a `DELETE` (a `TRUNCATE`
+of a table that the file did not create it refuses), nor a
 constraint made again with fewer values. The job `check` sees
 these only where a store test of the rolled release meets them.
 
@@ -617,9 +618,12 @@ migrations from before the rule stay as they are: `beforeTheRule` and
 In every project the policy gate runs the same scan on each `.sql` file of a
 migration class that a pull request into main adds or changes. A statement
 that the file on main does not hold already keeps a human, also under the
-merge rule `auto`. The reason names the file and the statement, and tells
-the agent to move it into a file named `<time>_removal.sql`. The gate covers
-only what the scan covers: it judges no `UPDATE` and no `DELETE`, it reads
+merge rule `auto`. The reason names the file and the statement, and says
+what fits: a migration needs no human when it adds the new object beside the
+old one, and a removal, in a file named `<time>_removal.sql`, keeps a human
+in every case. This holds for a pull request that the factory wrote too. The
+gate covers only what the scan covers: a `TRUNCATE` of a table that the file
+did not create counts, but it judges no `UPDATE` and no `DELETE`, it reads
 no migration that is not SQL, and it knows no other tool's marks, so the
 down part of a migration counts as any statement.
 

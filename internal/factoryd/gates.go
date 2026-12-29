@@ -214,7 +214,8 @@ func (r *gates) removing(ctx context.Context, repo kernel.Repo, pr int64, migrat
 		for _, c := range found {
 			if !slices.Contains(before, c) {
 				out = append(out, fmt.Sprintf("migration %s: the statement `%s` %s, and the release before it still runs on this schema. "+
-					"To merge with no human, the card moves the statement into a file of its own named <UTC yyyymmddhhmmss>_<slug>%s, which merges after the release that no longer uses what it removes",
+					"A migration needs no human when it removes and changes nothing that exists: it adds the new object beside the old one. "+
+					"A removal keeps a human in every case. It goes in a file of its own named <UTC yyyymmddhhmmss>_<slug>%s, after the release that no longer uses what it removes",
 					p, textutil.Truncate(c.Statement, 200), c.Does, schema.RemovalSuffix))
 			}
 		}
@@ -234,7 +235,7 @@ func keptWhy(g gateresults.PolicyGate) string {
 	case g.Into != "":
 		return "It changes a file that steers the sessions of the stage's later cards."
 	}
-	return "A migration of it takes something away that the release before it may still use."
+	return "A migration of it may take data away, fail on existing data or break the code that still runs."
 }
 
 // GatePolicy classifies the pull request's changed paths (a rename counts

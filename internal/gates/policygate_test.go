@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
@@ -266,7 +267,8 @@ func TestAMigrationThatRemovesKeepsAHuman(t *testing.T) {
 	const next, old = dir + "20261201120000_x.sql", dir + "0001_old.sql"
 	drops := func(p string) string {
 		return "migration " + p + ": the statement `DROP TABLE links` drops a table, a column, a default or another object, and the release before it still runs on this schema. " +
-			"To merge with no human, the card moves the statement into a file of its own named <UTC yyyymmddhhmmss>_<slug>_removal.sql, which merges after the release that no longer uses what it removes"
+			"A migration needs no human when it removes and changes nothing that exists: it adds the new object beside the old one. " +
+			"A removal keeps a human in every case. It goes in a file of its own named <UTC yyyymmddhhmmss>_<slug>_removal.sql, after the release that no longer uses what it removes"
 	}
 	for name, tc := range map[string]struct {
 		base, head map[string]string
@@ -297,6 +299,13 @@ func TestAMigrationThatRemovesKeepsAHuman(t *testing.T) {
 			free := tc.kept == nil
 			if g.Class != tc.class || !slices.Equal(g.Kept, tc.kept) || g.MigrationsMerge != free || (g.Outcome == policy.OutcomeAuto) != free {
 				t.Fatalf("class %s, kept %q, migrations merge %t, outcome %s; want %s and %q", g.Class, g.Kept, g.MigrationsMerge, g.Outcome, tc.class, tc.kept)
+			}
+			why := ""
+			if !free {
+				why = "A migration of it may take data away, fail on existing data or break the code that still runs."
+			}
+			if _, spec := factoryd.MergeRequest(kernel.Task{}, gateresults.ApprovalInput{Gates: gateresults.GateResults{Policy: g}}, nil, 0); spec.Kept != why {
+				t.Errorf("the ask says %q, want %q", spec.Kept, why)
 			}
 			if c := g1PolicyComment(t, r); strings.Contains(c, "DROP TABLE links") != (!free && !strings.Contains(tc.kept[0], "is a removal")) {
 				t.Errorf("comment = %q", c)

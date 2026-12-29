@@ -212,8 +212,10 @@ func reviewRemark(tl []byte) string {
 }
 
 // withoutMains are paths, which pull request pr of card t changes at head commit
-// of headRepo, without those that the head holds as main does. A card of a stage
-// may merge main itself, and what main changed is no change of the card.
+// of headRepo, without those that main changed since the stage last took it and
+// that the head holds as main does. A card of a stage may merge main itself, and
+// what main changed is no change of the card. A path that main left as it was and
+// that the card sets back to main's content is one: it takes the stage's change off.
 func (r *gates) withoutMains(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, headRepo, commit string, paths []string) ([]string, error) {
 	if t.MergesInto() == kernel.MainBranch || headRepo == "" {
 		return paths, nil
@@ -235,13 +237,24 @@ func (r *gates) withoutMains(ctx context.Context, t kernel.Task, repo kernel.Rep
 		return nil, err
 	}
 	defer cleanup()
-	if _, err := forge.Git(ctx, src, forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), "fetch", "-q", "origin", fmt.Sprintf("refs/pull/%d/head", pr)); err != nil {
+	if _, err := forge.Git(ctx, src, forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), "fetch", "-q", "origin", fmt.Sprintf("refs/pull/%d/head", pr), "refs/heads/"+t.Base); err != nil {
 		return nil, err
 	}
-	differ, err := forge.Git(ctx, src, "", "diff", "--name-only", "--no-renames", "-z", took, commit)
+	had, err := forge.Git(ctx, src, "", "merge-base", stage, took)
 	if err != nil {
 		return nil, err
 	}
-	own := strings.Split(differ, "\x00")
-	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return !slices.Contains(own, p) }), nil
+	changed := func(from, to string) ([]string, error) {
+		out, err := forge.Git(ctx, src, "", "diff", "--name-only", "--no-renames", "-z", from, to)
+		return strings.Split(out, "\x00"), err
+	}
+	own, err := changed(took, commit)
+	if err != nil {
+		return nil, err
+	}
+	mains, err := changed(had, took)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return slices.Contains(mains, p) && !slices.Contains(own, p) }), nil
 }
