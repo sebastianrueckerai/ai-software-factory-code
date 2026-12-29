@@ -174,7 +174,10 @@ large one out: they run where it would not, and the first room that fits
 it is its own. CI jobs and cards that wait for room stand in one line by
 when each began to wait: a card by its `queue_since`, a job by the first
 poll that saw it waiting, a time the store keeps (`ci_job_waits`) while the
-job is listed waiting, so a restart of factoryd keeps its place. A runner pod takes room ahead of the cards that
+job is listed waiting, so a restart of factoryd keeps its place. The repair
+card of a red main (source `mainfix`) stands first in this line, before every
+waiting card and every CI job except main's check. No card of its project
+merges before it. Its CI jobs wait by their own time. A runner pod takes room ahead of the cards that
 wait for room since before its job only by the same rule, and else waits
 in a queue; a card passes the jobs that the spawner's last poll found no
 room for and that waited longer only so too, else it waits with

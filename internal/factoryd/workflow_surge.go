@@ -16,7 +16,7 @@ import (
 // cap, an image or a dependency, in the approval gate, back from a wait on
 // a case a rung held, or already waiting queued to resume (resumed_at).
 func resumesIntoSlot(t kernel.Task) bool {
-	if t.Kind != "agent" || plans.IsUnbound(t) {
+	if t.Kind != "agent" || plans.IsUnbound(t) || firstForRoom(t) {
 		return false
 	}
 	if t.ResumedAt != nil {

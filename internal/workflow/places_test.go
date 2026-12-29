@@ -734,6 +734,61 @@ func TestARunnerPodsFreedRoomGoesToWhoeverWaitedFirst(t *testing.T) {
 	}
 }
 
+// The repair card of a red main stands first in the line for room, however
+// late it began to wait. Node a has 8Gi with a running session of 4Gi and a
+// runner pod of 4Gi. Card c waits since t0, the repair card since a minute
+// later. When the runner pod ends, a has 4Gi free, room for one of the two:
+// a CI job that began to wait at t0 and card c leave it to the repair card,
+// whose pod takes it. Once node b has 4Gi too, c starts. The running
+// session's pod stays.
+func TestTheRepairCardOfARedMainTakesRoomBeforeACardThatWaitedLonger(t *testing.T) {
+	ctx := context.Background()
+	api := kubetest.New(t)
+	putNode(api, "a", "89671164575", "7950m", "8Gi", "[]")
+	putPod(api, "ns-h", "worker-s-h", "a", "7Gi", "500m", "4Gi")
+	putPod(api, "factory-agents-ci-1", "ci-runner", "a", "6Gi", "1", "4Gi")
+	s := factorydtest.Store(t, "workflow")
+	p := placer(t, api)
+	p.Cards = s.RoomWaiters
+	w, rec := bounded(s, p)
+	if admit(t, s, w, "direct", "c") != 0 {
+		t.Fatal("the card was admitted on a full node")
+	}
+	waitsSince(t, s, "c", t0)
+	if err := s.CreateTask(ctx, kernel.Task{ID: "fix", Kind: "agent", Track: "direct", Status: "running", Source: kernel.SourceMainFix, Repository: "o/app", IssueNumber: 9000, BudgetEUR: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if parked, err := s.SetResumeWait(ctx, "fix", sessionfacts.NodeWaitReason+"a session needs 4Gi of memory", true, t0.Add(time.Minute)); !parked || err != nil {
+		t.Fatalf("the repair card was not parked: %v", err)
+	}
+	waiting, err := s.RoomWaiters(ctx)
+	if err != nil || len(waiting) != 2 || waiting[0].ID != "fix" || !waiting[0].QueueSince.IsZero() || !waiting[1].QueueSince.Equal(t0) {
+		t.Fatalf("the line = %+v, %v; want the repair card first at the zero time, then c since t0", waiting, err)
+	}
+	api.Delete("/api/v1/namespaces/factory-agents-ci-1/pods/ci-runner")
+	rec.ids = nil
+	if _, r, why, _, err := p.Take(ctx, "factory-agents-ci-2/ci-runner", bigJobNeed, t0); r != nil || why != "1 ahead in line for a node" || err != nil {
+		t.Fatalf("the CI job: placed %v, why %q, %v; want it waits behind the repair card", r != nil, why, err)
+	}
+	if err := w.Start(ctx, "c"); err != nil || len(rec.ids) != 0 {
+		t.Fatalf("c started %v, %v; want it waits behind the repair card", rec.ids, err)
+	}
+	if got, want := reason(t, s, "c"), "work bound 0 of 100, 1 resumed first"; got != want {
+		t.Errorf("c's reason = %q, want %q", got, want)
+	}
+	if node, r, why, _, err := p.Take(ctx, "ns-fix/worker-s-fix", codingNeed, time.Time{}); r == nil || node != "a" {
+		t.Fatalf("the repair card's pod: node %q, %s %v; want a", node, why, err)
+	}
+	setStatus(t, s, "running", "fix")
+	putNode(api, "b", "89671164575", "7950m", "4Gi", "[]")
+	if err := w.Start(ctx, "c"); err != nil || fmt.Sprint(rec.ids) != "[c]" {
+		t.Fatalf("with room on b c started %v, %v; want [c]", rec.ids, err)
+	}
+	if _, ok := api.Object("/api/v1/namespaces/ns-h/pods/worker-s-h"); !ok {
+		t.Fatal("the running session's pod is gone")
+	}
+}
+
 // A gate's runner pod stands in the same line as a CI job: node a's 4Gi
 // are free once its runner pod ended, a direct card waits for room since
 // t0, and a reproduction pod that began to wait a minute later waits

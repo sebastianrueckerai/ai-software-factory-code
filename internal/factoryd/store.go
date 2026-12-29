@@ -2389,12 +2389,13 @@ func (s *storeBase) SetResumeWait(ctx context.Context, id, reason string, factor
 		`id = $1 AND (status IN ('waiting-deps', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND resumed_at IS NOT NULL OR status = 'running' AND (hold_at IS NOT NULL OR resumed_at IS NOT NULL OR $4))`, id, reason, now, factory)
 }
 
-// ResumeWaiters lists repository's bound cards waiting queued to resume,
-// the oldest resumption first; repository "" lists every project's.
+// ResumeWaiters lists repository's bound cards waiting queued to resume, the
+// repair card of a red main first (firstForRoom), then the oldest
+// resumption; repository "" lists every project's.
 func (s *storeBase) ResumeWaiters(ctx context.Context, repository string) ([]kernel.Task, error) {
 	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+`
 		FROM tasks WHERE ($1 = '' OR repository = $1) AND `+boundCards+` AND status = 'queued' AND resumed_at IS NOT NULL
-		ORDER BY resumed_at, id`, repository) // #nosec G202 -- boundCards is built from constants
+		ORDER BY source <> $2, resumed_at, id`, repository, kernel.SourceMainFix) // #nosec G202 -- boundCards is built from constants
 }
 
 // SetQueueReason writes reason and factory (Task.QueueFactory) on card id, with now as queue_since when

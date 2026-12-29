@@ -19,14 +19,25 @@ import (
 type workflowStore struct{ *storeBase }
 
 // RoomWaiters lists every project's cards waiting queued for room on the
-// nodes, the longest waiting first (queue_since, then id): the placer's
-// Cards.
+// nodes, the placer's Cards: a card that stands first in the line
+// (firstForRoom) with the zero time as its QueueSince, then the longest
+// waiting first (queue_since, then id).
 func (s *workflowStore) RoomWaiters(ctx context.Context) ([]kernel.Task, error) {
-	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+`
+	cards, err := s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+`
 		FROM tasks WHERE `+boundCards+` AND status = 'queued' AND hold_at IS NULL AND queue_since IS NOT NULL
 			AND starts_with(queue_reason, $1)
-		ORDER BY queue_since, id`, sessionfacts.NodeWaitReason) // #nosec G202 -- boundCards is built from constants
+		ORDER BY source <> $2, queue_since, id`, sessionfacts.NodeWaitReason, kernel.SourceMainFix) // #nosec G202 -- boundCards is built from constants
+	for i := range cards {
+		if firstForRoom(cards[i]) {
+			cards[i].QueueSince = &time.Time{}
+		}
+	}
+	return cards, err
 }
+
+// firstForRoom reports whether card t stands first in the line for room: the
+// repair card of a red main, since no card of its project merges before it.
+func firstForRoom(t kernel.Task) bool { return t.Source == kernel.SourceMainFix }
 
 // EnterQueue puts taskID at the end of project's merge queue for the branch it
 // merges into unless it is in it, and answers its place. A card that ends or
