@@ -2485,7 +2485,7 @@ func (r *ladder) openTrip(ctx context.Context, in cases.TripInput) (cases.TripOu
 // factory closes instead of asking a human: on a stop of its own, on a change
 // whose class the policy keeps with a human, and on a stop whose cause lies outside the card.
 const (
-	updateEnded = "The factory could not make this move pass, and no human is asked about an update. The factory closes this card and its pull request, and main keeps the old version. The update tries the next version."
+	updateEnded = "The factory could not make this move pass, and no human is asked about an update. The factory closes this card and its pull request, and main keeps the old version. The update tries a version at most twice, then it waits for the next one."
 	updateKept  = "The policy keeps a human on this change, and no human is asked about an update. The factory closes this card and its pull request, and main keeps the old version. The weekly report names the unit."
 	updateAgain = "A cause outside this card stopped it, and no human is asked about an update. The factory closes this card and its pull request, and main keeps the old version for now. The update's next run tries the same version again."
 )
