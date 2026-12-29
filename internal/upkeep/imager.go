@@ -764,9 +764,6 @@ func (i *Imager) copyFiles(ctx context.Context, spec policy.ImageSpec) (string, 
 	if err != nil {
 		return "", err
 	}
-	if files == nil {
-		return "", fmt.Errorf("main of %s lacks the scripts that copy into the store", i.Builder)
-	}
 	files[upstreamImagesPath], files[upstreamFilesPath] = nil, list
 	findings, err := i.Copy(ctx, files)
 	return strings.Join(findings, "; "), err

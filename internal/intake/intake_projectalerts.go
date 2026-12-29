@@ -175,7 +175,7 @@ func namespaceAlerts(ctx context.Context, reader factoryd.AlertRowReader, deploy
 		switch {
 		case fromFlux(a.Fingerprint):
 			source = "flux"
-		case fromSpawner(a.Fingerprint):
+		case fromHold(a.Fingerprint):
 			source = "factoryd"
 		}
 		summary, _ := a.Detail["summary"].(string)

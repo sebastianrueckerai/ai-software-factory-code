@@ -823,11 +823,11 @@ func admits(fqdns []any, host string) bool {
 // pull request's head the copy cannot make.
 const upstreamStatusContext = "factory/upstream"
 
-// CopyUpstreamHeads copies into the store what main of the factory's own code
-// repository (Jobs.Code) holds (copyMain) and what the head of each of its open
-// pull requests adds to the build inputs, before the checks read the store. The
-// copy runs main's scripts with a login that writes the store, so no other
-// project's main gets one. Each copy of a head posts the status factory/upstream on the
+// CopyUpstreamHeads copies into the store what the head of each open pull
+// request of the factory's own code repository (Jobs.Code) adds to the build
+// inputs, before its checks read the store. The copy runs main's scripts with a
+// login that writes the store, so no other project's main gets one.
+// Each copy posts the status factory/upstream on the
 // head: success when it made every line, failure naming the lines it could
 // not make. The last copy's status stands, so a copy after a restart clears
 // an earlier failure. A head with nothing to copy gets no status, as the
@@ -864,9 +864,6 @@ func (r *Jobs) CopyUpstreamHeads(ctx context.Context) error {
 			delete(r.copiedHeads, head)
 		}
 	}
-	if err := r.copyMain(ctx, r.Code); err != nil {
-		errs = append(errs, fmt.Errorf("main of %s: %w", r.Code, err))
-	}
 	return errors.Join(errs...)
 }
 
@@ -885,70 +882,100 @@ func (r *Jobs) copyPullRequestHead(ctx context.Context, repo kernel.Repo, pr for
 	return r.Forgejo.CreateCommitStatus(ctx, repo.Owner, repo.Name, pr.HeadSHA, status)
 }
 
-// mainCopy is what the copy of a repository's main came to: head was read last,
-// files were copied, and failed says that the store lacks a line of them since
-// at.
+// mainCopy is the last copy of main's build inputs: files, tried at main's
+// commit head, ended at. why is what it could not copy, "" for nothing, since
+// when copies have failed one after the other, and red the commit that carries
+// the failed status.
 type mainCopy struct {
-	head   string
-	files  map[string][]byte
-	failed bool
-	at     time.Time
+	head  string
+	files map[string][]byte
+	at    time.Time
+	why   string
+	since time.Time
+	red   string
 }
 
-// mainCopyRetry is how long a copy of main that left a line out rests.
+// mainCopyRetry is how long a copy of main that failed rests.
 const mainCopyRetry = 10 * time.Minute
 
-// copyMain copies into the store every line of the lists of repo's main, once
-// for each state of main's files and at factoryd's start: a push to main that no
-// pull request brought, and a store that a rebuild left empty. A line it could
-// not copy is a failed status factory/upstream on main's head, and the copy
-// runs again.
-func (r *Jobs) copyMain(ctx context.Context, repo kernel.Repo) error {
-	head, err := r.Forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
+// CopyMain copies into the store every line of the lists of main of the
+// factory's own code repository, once for each state of main's files and at
+// factoryd's start: a push to main that no pull request brought, and a store
+// that a rebuild left empty. A copy that fails is a failed status
+// factory/upstream on main's head and runs again after mainCopyRetry. The next
+// good one clears the status. Copies that keep failing raise an alert
+// (RaiseCopy). It is a pass of its own: a copy that hangs holds no pull
+// request's.
+func (r *Jobs) CopyMain(ctx context.Context) error {
+	if r.Upstream == nil {
+		return nil
+	}
+	head, err := r.Forgejo.BranchHeadSHA(ctx, r.Code.Owner, r.Code.Name, kernel.MainBranch)
 	if err != nil {
 		return err
 	}
-	last := r.copiedMain[repo.String()]
-	retry := last.failed && time.Since(last.at) >= mainCopyRetry
+	clock := r.Clock
+	if clock == nil {
+		clock = time.Now
+	}
+	last := r.copiedMain
+	retry := (last.why != "" || last.red != "") && clock().Sub(last.at) >= mainCopyRetry
 	if last.head == head && !retry {
 		return nil
 	}
-	files, err := upstreamInputs(ctx, r.Forgejo, repo)
+	files, err := upstreamInputs(ctx, r.Forgejo, r.Code)
 	if err != nil {
 		return err
 	}
-	if files != nil && (retry || !maps.EqualFunc(files, last.files, bytes.Equal)) {
-		findings, err := r.Upstream.Copy(ctx, files)
-		if err != nil {
-			return err
+	if !retry && maps.EqualFunc(files, last.files, bytes.Equal) {
+		r.copiedMain.head = head
+		return nil
+	}
+	findings, copyErr := r.Upstream.Copy(ctx, files)
+	if errors.As(copyErr, new(errPaused)) {
+		return copyErr
+	}
+	now := mainCopy{head: head, files: files, at: clock(), why: strings.Join(findings, "; "), red: last.red}
+	if copyErr != nil {
+		now.why = copyErr.Error()
+	}
+	var statusErr, raiseErr error
+	switch {
+	case now.why != "":
+		now.since = now.at
+		if last.why != "" {
+			now.since = last.since
 		}
-		last = mainCopy{files: files, failed: len(findings) > 0, at: time.Now()}
-		if last.failed {
-			if err := r.Forgejo.CreateCommitStatus(ctx, repo.Owner, repo.Name, head,
-				forge.CommitStatus{State: "failure", Context: upstreamStatusContext, Description: strings.Join(findings, "; ")}); err != nil {
-				return err
+		if statusErr = r.mainStatus(ctx, head, "failure", now.why); statusErr == nil {
+			now.red = head
+		}
+		if now.at.Sub(now.since) >= mainCopyRetry {
+			raiseErr = r.RaiseCopy(ctx, []chain.RunnerHold{{Key: "main", At: now.since, Lines: []string{now.why},
+				Alert:  "The store lacks a copy of a build input of main",
+				Action: "read the lines, fix the entry in the list or wait for its upstream. factoryd copies again every 10 minutes, and the alert clears with the first good copy."}}, true, now.at)
+		}
+	default:
+		if now.red != "" {
+			if statusErr = r.mainStatus(ctx, now.red, "success", "the store holds every line"); statusErr == nil {
+				now.red = ""
 			}
 		}
+		raiseErr = r.RaiseCopy(ctx, nil, true, now.at)
 	}
-	last.head = head
-	if r.copiedMain == nil {
-		r.copiedMain = map[string]mainCopy{}
-	}
-	r.copiedMain[repo.String()] = last
-	return nil
+	r.copiedMain = now
+	return errors.Join(copyErr, statusErr, raiseErr)
+}
+
+func (r *Jobs) mainStatus(ctx context.Context, head, state, text string) error {
+	return r.Forgejo.CreateCommitStatus(ctx, r.Code.Owner, r.Code.Name, head, forge.CommitStatus{State: state, Context: upstreamStatusContext, Description: text})
 }
 
 // upstreamInputs are the files a copy of repo's main reads, upstreamScripts and
-// upstreamHeadFiles; nil when main lacks one of them: such a repository keeps
-// no build inputs of its own, as the infra repository with its copy of the
-// lists.
+// upstreamHeadFiles.
 func upstreamInputs(ctx context.Context, f *forge.Forgejo, repo kernel.Repo) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	for _, p := range slices.Concat(upstreamScripts, upstreamHeadFiles) {
 		b, err := f.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, p)
-		if errors.Is(err, kernel.ErrNotFound) {
-			return nil, nil
-		}
 		if err != nil {
 			return nil, fmt.Errorf("main's %s: %w", p, err)
 		}

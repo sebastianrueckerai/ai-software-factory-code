@@ -240,7 +240,7 @@ images and Cilium's from the store too, by digest or by that tag, and
 egress policy admits the edge gateway (entity `ingress`, 443), where
 buildctl fetches the VM's registry tokens. The store gets a pull
 request's new inputs before its checks: a pass every minute reads the
-open pull requests of each project repository, a card's and a human's
+open pull requests of the factory's own code repository, a card's and a human's
 alike, and for each new head whose lists, `go.mod`, `go.sum` or plugin
 package files differ from its merge base's, factoryd runs a one-shot pod (`internal/upkeep/upstream_pod.go`) that
 runs main's `scripts/upstream-copy` and `scripts/upstream-files`, as main
@@ -256,10 +256,13 @@ list in code and the store through the edge gateway. Each copy posts the
 commit status `factory/upstream` on the head: success when it made every
 line, failure naming each line it could not copy with what the script
 printed, such as `its URL does not serve the pinned sha256 <sum>`, or with
-the host the list lacks. The same pass copies what `main` itself holds: once
-at factoryd's start, which also fills the empty store of a rebuild, and again
-when a push changes one of these files. A line it cannot copy is a failed status
-`factory/upstream` on `main`'s head, and the copy runs again after 10 minutes.
+the host the list lacks. No other project gets a copy: the scripts run with a
+login that writes the store. The pass `upstream_main` copies what `main` itself
+holds: once at factoryd's start, which also fills the empty store of a rebuild,
+and again when a push changes one of these files. A copy that fails is a failed
+status `factory/upstream` on `main`'s head and runs again after 10 minutes. Its
+second failure raises the alert `The store lacks a copy of a build input of
+main`. The next good copy clears both.
 The last copy's status stands, so a copy after a
 restart of factoryd clears an earlier failure. A head with nothing to copy
 gets no status. The checks gate and a human read that status as they read

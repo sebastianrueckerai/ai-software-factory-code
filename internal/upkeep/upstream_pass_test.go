@@ -1,9 +1,12 @@
 package upkeep_test
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -29,15 +32,6 @@ func (b *bumpRig) copyPass() error {
 	return b.runner.CopyUpstreamHeads(b.t.Context())
 }
 
-// mainCopied runs the pass once, which copies what main holds, and forgets that copy.
-func (b *bumpRig) mainCopied() {
-	b.t.Helper()
-	if err := b.copyPass(); err != nil {
-		b.t.Fatal(err)
-	}
-	b.copies = nil
-}
-
 func (b *bumpRig) upstreamStatuses(head string) []forgetest.Status {
 	var out []forgetest.Status
 	for _, s := range b.fj.Repo(bumpRepo).Statuses[head] {
@@ -54,7 +48,6 @@ func (b *bumpRig) upstreamStatuses(head string) []forgetest.Status {
 // new to copy gets no status and runs no pod.
 func TestAHumansPullRequestGetsItsNewBuildInputsCopiedAndAStatus(t *testing.T) {
 	b := newBumpRig(t)
-	b.mainCopied()
 	b.copyLogs = []string{""}
 	head := b.pullOn("adds-input", map[string]string{"upstream-files.txt": bumpGosecLine})
 	if err := b.copyPass(); err != nil {
@@ -69,7 +62,6 @@ func TestAHumansPullRequestGetsItsNewBuildInputsCopiedAndAStatus(t *testing.T) {
 	}
 
 	other := newBumpRig(t)
-	other.mainCopied()
 	other.copyLogs, other.copyExit = []string{bumpCopyFailed}, 1
 	failing := other.pullOn("adds-input", map[string]string{"upstream-files.txt": bumpGosecLine})
 	if err := other.copyPass(); err != nil {
@@ -81,7 +73,6 @@ func TestAHumansPullRequestGetsItsNewBuildInputsCopiedAndAStatus(t *testing.T) {
 	}
 
 	quiet := newBumpRig(t)
-	quiet.mainCopied()
 	same := quiet.pullOn("no-change", map[string]string{"README.md": "x\n"})
 	if err := quiet.copyPass(); err != nil {
 		t.Fatal(err)
@@ -140,12 +131,21 @@ func TestAnUpdatesCopyRunsMainsScripts(t *testing.T) {
 
 // Main's own inputs reach the store too: all of them at factoryd's start, which
 // fills a store that a rebuild left empty, and again when a push to main changes
-// one. A line that the copy could not make is a failed status on main's head.
+// one. A line that the copy could not make is a failed status on main's head. It
+// rests for 10 minutes, raises an alert at its second failure, and the next good
+// copy clears both.
 func TestMainsBuildInputsAreCopiedAtTheStartAndWhenTheyChange(t *testing.T) {
 	b := newBumpRig(t)
+	now := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	b.runner.Clock = func() time.Time { return now }
+	var raised [][]chain.RunnerHold
+	b.runner.RaiseCopy = func(_ context.Context, holds []chain.RunnerHold, _ bool, _ time.Time) error {
+		raised = append(raised, holds)
+		return nil
+	}
 	pass := func(copies int) {
 		t.Helper()
-		if err := b.copyPass(); err != nil || len(b.copies) != copies {
+		if err := b.runner.CopyMain(t.Context()); err != nil || len(b.copies) != copies {
 			t.Fatalf("after the pass: %v, %d copy pods in all, want %d", err, len(b.copies), copies)
 		}
 	}
@@ -162,5 +162,43 @@ func TestMainsBuildInputsAreCopiedAtTheStartAndWhenTheyChange(t *testing.T) {
 	if st := b.upstreamStatuses(head); b.copies[1]["upstream-files.txt"] != bumpGosecLine || len(st) != 1 || st[0].State != "failure" || !strings.Contains(st[0].Description, "upstream-") {
 		t.Fatalf("copied %q, statuses %+v; want the new list and one failure that names the line", b.copies[1]["upstream-files.txt"], st)
 	}
+	now = now.Add(9 * time.Minute)
 	pass(2)
+	if len(raised) != 1 || len(raised[0]) != 0 {
+		t.Fatalf("raised %+v; want the first copy's clear alone", raised)
+	}
+	now = now.Add(time.Minute)
+	pass(3)
+	if len(raised) != 2 || len(raised[1]) != 1 || !strings.Contains(raised[1][0].Lines[0], bumpGosecURL) {
+		t.Fatalf("raised %+v; want an alert that names the line after 10 minutes", raised)
+	}
+	b.copyLogs, b.copyExit = nil, 0
+	now = now.Add(10 * time.Minute)
+	pass(4)
+	st := b.upstreamStatuses(head)
+	if len(raised) != 3 || len(raised[2]) != 0 || st[len(st)-1].State != "success" {
+		t.Fatalf("raised %+v, statuses %+v; want the alert and the status cleared", raised, st)
+	}
+	now = now.Add(time.Hour)
+	pass(4)
+}
+
+// A copy whose pod fails names no line. It rests as well, so it does not start a
+// pod every minute.
+func TestACopyOfMainWhosePodFailsRests(t *testing.T) {
+	b := newBumpRig(t)
+	now := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	b.runner.Clock = func() time.Time { return now }
+	b.runner.RaiseCopy = func(context.Context, []chain.RunnerHold, bool, time.Time) error { return nil }
+	b.copyLogs, b.copyExit = []string{"no room on the disk\n"}, 2
+	if err := b.runner.CopyMain(t.Context()); err == nil || !strings.Contains(err.Error(), "no room on the disk") {
+		t.Fatalf("the first copy: %v, want its reason", err)
+	}
+	if err := b.runner.CopyMain(t.Context()); err != nil || len(b.copies) != 1 {
+		t.Fatalf("a minute later: %v, %d pods; want a rest", err, len(b.copies))
+	}
+	now = now.Add(10 * time.Minute)
+	if err := b.runner.CopyMain(t.Context()); err == nil || len(b.copies) != 2 {
+		t.Fatalf("10 minutes later: %v, %d pods; want the second try", err, len(b.copies))
+	}
 }

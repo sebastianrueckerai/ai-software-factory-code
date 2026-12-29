@@ -563,6 +563,8 @@ func main() {
 	passes.Run(ctx, "case_wake", 5*time.Second, 4*time.Minute, monitor.WakeCases)
 	passes.Run(ctx, "case_retake", time.Minute, 4*time.Minute, monitor.Retake)
 	passes.Run(ctx, "upstream_copy", time.Minute, 30*time.Minute, jobs.CopyUpstreamHeads)
+	jobs.RaiseCopy = alertIntake.CopyPass
+	passes.Run(ctx, "upstream_main", time.Minute, 30*time.Minute, jobs.CopyMain)
 	passes.Run(ctx, "branch_sweep", time.Hour, 10*time.Minute, func(ctx context.Context) error {
 		return runner.SweepBranches(ctx, time.Now())
 	})

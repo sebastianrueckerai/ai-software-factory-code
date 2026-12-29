@@ -232,12 +232,13 @@ func (s *CISpawner) RaiseStarts(raise func(ctx context.Context, holds []RunnerHo
 // RunnerHold is one cause that keeps runner pods from starting, as a poll
 // saw it: Key and Words name it, At is when its first pod or job had waited
 // on it for its bound, and Lines say what each one waits on. Action is what a
-// human does about it, "" for the alert's own words.
+// human does about it, "" for the alert's own words. A cause that keeps no pod
+// from starting names its Alert instead of Words.
 type RunnerHold struct {
-	Key, Words string
-	Action     string
-	At         time.Time
-	Lines      []string
+	Key, Words    string
+	Alert, Action string
+	At            time.Time
+	Lines         []string
 }
 
 // runnerStarts is what one poll saw of the runner pods' starts: the

@@ -67,12 +67,13 @@ const fluxAlert = "Kustomization not Ready"
 
 // fluxPrefix starts a fluxAlert's fingerprint, flux/<namespace>/<name>,
 // rolloutPrefix a stuck rollout's, rollout/<kind>/<namespace>/<name>
-// (RolloutPass), and runnerPrefix the CI spawner's, ci/<cause>
-// (RunnerPass); SigNoz's fingerprints are hexadecimal.
+// (RolloutPass), runnerPrefix the CI spawner's, ci/<cause> (RunnerPass), and
+// copyPrefix the copy's into the store, copy/<cause> (CopyPass); SigNoz's fingerprints are hexadecimal.
 const (
 	fluxPrefix    = "flux/"
 	rolloutPrefix = "rollout/"
 	runnerPrefix  = "ci/"
+	copyPrefix    = "copy/"
 )
 
 // fromFlux reports whether fingerprint is of an alert factoryd raises
@@ -81,9 +82,11 @@ func fromFlux(fingerprint string) bool {
 	return strings.HasPrefix(fingerprint, fluxPrefix) || strings.HasPrefix(fingerprint, rolloutPrefix)
 }
 
-// fromSpawner reports whether fingerprint is of an alert factoryd raises
-// from what its CI spawner saw of the runner pods' starts.
-func fromSpawner(fingerprint string) bool { return strings.HasPrefix(fingerprint, runnerPrefix) }
+// fromHold reports whether fingerprint is of an alert factoryd raises from a
+// cause that it saw itself (holdPass).
+func fromHold(fingerprint string) bool {
+	return strings.HasPrefix(fingerprint, runnerPrefix) || strings.HasPrefix(fingerprint, copyPrefix)
+}
 
 // fluxGrace is how long a Kustomization that applied once reads not
 // Ready before its alert fires: ten of its one-minute reconciles, so a
@@ -562,7 +565,7 @@ func (in *AlertIntake) SweepSigNoz(ctx context.Context, now time.Time) error {
 		f, listed := active[row.Fingerprint]
 		var a SigNozAlert
 		switch _, firing := factoryd.FiringSince(row); {
-		case !firing || fromFlux(row.Fingerprint) || fromSpawner(row.Fingerprint):
+		case !firing || fromFlux(row.Fingerprint) || fromHold(row.Fingerprint):
 			continue
 		case !listed:
 			ns, _ := row.Detail["namespace"].(string)
@@ -1121,6 +1124,16 @@ func (in *AlertIntake) RolloutPass(ctx context.Context, now time.Time) error {
 // restart it is not seen until the spawner gives up again, which alone
 // says nothing of the cause.
 func (in *AlertIntake) RunnerPass(ctx context.Context, holds []chain.RunnerHold, started bool, now time.Time) error {
+	return in.holdPass(ctx, runnerPrefix, holds, started, now)
+}
+
+// CopyPass is RunnerPass for the copy of main's build inputs into the store
+// (upkeep.Jobs.CopyMain).
+func (in *AlertIntake) CopyPass(ctx context.Context, holds []chain.RunnerHold, started bool, now time.Time) error {
+	return in.holdPass(ctx, copyPrefix, holds, started, now)
+}
+
+func (in *AlertIntake) holdPass(ctx context.Context, prefix string, holds []chain.RunnerHold, started bool, now time.Time) error {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	rows, err := in.Store.NewestAlertRows(ctx, alerts.AlertSigNoz, in.Namespace)
@@ -1129,13 +1142,13 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []chain.RunnerHold,
 	}
 	firing := map[string]alerts.Alert{}
 	for _, row := range rows {
-		if _, ok := factoryd.FiringSince(row); ok && fromSpawner(row.Fingerprint) {
+		if _, ok := factoryd.FiringSince(row); ok && strings.HasPrefix(row.Fingerprint, prefix) {
 			firing[row.Fingerprint] = row
 		}
 	}
 	var errs []error
 	for _, h := range holds {
-		fp := runnerPrefix + h.Key
+		fp := prefix + h.Key
 		start, ok := factoryd.FiringSince(firing[fp])
 		if !ok {
 			start = h.At
@@ -1146,7 +1159,7 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []chain.RunnerHold,
 			value += fmt.Sprintf("; and %d more", n)
 		}
 		a := SigNozAlert{Status: "firing", StartsAt: start, Fingerprint: fp,
-			Labels: map[string]string{"alertname": "CI runner pods do not start: " + h.Words, "namespace": in.Namespace},
+			Labels: map[string]string{"alertname": cmp.Or(h.Alert, "CI runner pods do not start: "+h.Words), "namespace": in.Namespace},
 			Annotations: map[string]string{"value": value,
 				"action": cmp.Or(h.Action, "fix what the runner pods wait on, in the cluster or its configuration. The alert clears once runner pods start again and none waits on its cause.")}}
 		if err := in.take(ctx, a, now); err != nil {
@@ -1495,7 +1508,7 @@ func AlertHumanWhy(p kernel.Project, a SigNozAlert) string {
 		return "the project runs no agents"
 	case a.Labels["capacity"] != "":
 		return "a capacity alert needs a human's evidence: a coding agent can only raise a limit"
-	case fromSpawner(a.Fingerprint):
+	case fromHold(a.Fingerprint):
 		return "the cause lies in the cluster, which no agent works on"
 	}
 	return ""
@@ -1720,7 +1733,7 @@ func alertParts(a SigNozAlert) (name, on, source string) {
 	switch {
 	case fromFlux(a.Fingerprint):
 		source = "Flux"
-	case fromSpawner(a.Fingerprint):
+	case fromHold(a.Fingerprint):
 		source = "factoryd"
 	}
 	if s := alertService(a.Labels); s != "" {
