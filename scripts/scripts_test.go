@@ -2,6 +2,7 @@ package scripts
 
 import (
 	"bufio"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -1063,8 +1064,10 @@ func TestEveryGosecRunGoesThroughTheScript(t *testing.T) {
 
 // The job images builds each image of main with its layer cache copied through
 // the pod, pushes it, copies its new cache back, and signs all six by the
-// digests pushed with OpenBao's key and the run's token. A cache that cannot
-// be read or written fails nothing.
+// digests pushed with OpenBao's key and the run's token. The new cache goes into
+// the old one's folder, whose index.json is gone by then: crane pushes a folder
+// whose index names one cache. A cache that cannot be read or written fails
+// nothing.
 func TestMainBuildsPushesAndSignsEveryImage(t *testing.T) {
 	dir := t.TempDir()
 	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
@@ -1072,6 +1075,7 @@ func TestMainBuildsPushesAndSignsEveryImage(t *testing.T) {
 		"buildctl": `echo "buildctl $*" >>"$DIR/calls"
 while [ $# -gt 0 ]; do
   case $1 in
+    --export-cache) dest=${2#*dest=}; [ ! -e "${dest%%,*}/index.json" ] || exit 1 ;;
     --metadata-file) printf '{\n  "containerimage.config.digest": "` + digest("c") + `",\n  "containerimage.digest": "` + digest("d") + `"\n}\n' >"$2" ;;
   esac
   shift
@@ -1080,6 +1084,7 @@ done`,
 case "$1 $3 $4" in
   "digest store:5000/cache/gate:main "*) exit 1 ;;
   digest*) echo ` + digest("a") + ` ;;
+  pull*) mkdir "$5" && touch "$5/index.json" ;;
   "push "*"/fake-provider:main") exit 1 ;;
 esac`,
 		"curl":      `printf '#!/bin/sh\necho "cosign $VAULT_TOKEN $*" >>"$DIR/calls"\n' >"$5"`,
@@ -1125,18 +1130,18 @@ esac`,
 		{"fake-provider", "cmd/fake-provider/Dockerfile", store + "fake-provider:abcdef1", ""},
 		{"gate", "Dockerfile.gate", store + "gate:abcdef1", ""},
 	} {
-		cached := `--import-cache type=local,src=\S+/old,digest=` + digest("a") + ` `
+		cached := `--import-cache type=local,src=\S+/cache,digest=` + digest("a") + ` `
 		if im.image == "gate" {
 			cached = ""
 		}
 		build := regexp.MustCompile(`(?m)^buildctl --tlsdir /tls --tlsservername buildkitd build --progress=plain --frontend dockerfile\.v0 --local context=\. --local dockerfile=\. ` +
 			regexp.QuoteMeta("--opt filename="+im.file+" --opt build-arg:SOURCE_DATE_EPOCH="+epoch+" --opt attest:provenance=mode=min"+im.extra+" ") + cached +
-			`--export-cache type=local,dest=\S+/new,mode=max,ignore-error=true --metadata-file \S+ ` +
+			`--export-cache type=local,dest=\S+/cache,mode=max,ignore-error=true --metadata-file \S+ ` +
 			regexp.QuoteMeta(`--output type=image,"name=`+im.names+`",push=true,rewrite-timestamp=true`) + `$`)
 		if !build.MatchString(calls) {
 			t.Errorf("%s: no build %s", im.image, build)
 		}
-		if !regexp.MustCompile(`(?m)^crane push --insecure \S+/new store:5000/cache/` + im.image + `:main$`).MatchString(calls) {
+		if !regexp.MustCompile(`(?m)^crane push --insecure \S+/cache store:5000/cache/` + im.image + `:main$`).MatchString(calls) {
 			t.Errorf("%s: its layer cache is not written", im.image)
 		}
 		signed = append(signed, store+im.image+"@"+digest("d"))
@@ -1151,6 +1156,69 @@ esac`,
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, "workspace/tmp.*")); len(left) != 0 {
 		t.Errorf("the caches stay on the pod's disk: %v", left)
+	}
+}
+
+// The pod of main's job images holds two logins as files, so no step of it is
+// an action, whose code comes from outside.
+func TestMainsImagesRunNoAction(t *testing.T) {
+	raw, err := os.ReadFile("../.forgejo/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Uses  string
+			Steps []struct{ Name, Uses, Run string }
+		}
+	}
+	if err := yaml.Unmarshal(raw, &wf); err != nil {
+		t.Fatal(err)
+	}
+	job := wf.Jobs["images"]
+	if job.Uses != "" || len(job.Steps) == 0 {
+		t.Errorf("the job uses %q and has %d steps", job.Uses, len(job.Steps))
+	}
+	for i, st := range job.Steps {
+		if st.Uses != "" || st.Run == "" {
+			t.Errorf("step %d %q uses %q, want a command of this file", i+1, st.Name, st.Uses)
+		}
+	}
+}
+
+// The job images fetches the run's commit with its history, also when main has
+// moved on, and leaves the job's token nowhere in the checkout.
+func TestMainsImagesFetchTheRunsCommit(t *testing.T) {
+	forge := t.TempDir()
+	origin := filepath.Join(forge, "sf", "code.git")
+	write(t, origin, map[string]string{"f": "1\n"})
+	git(t, origin, "init", "-q")
+	git(t, origin, "add", "-A")
+	git(t, origin, "commit", "-q", "-m", "one")
+	git(t, origin, "commit", "-q", "--allow-empty", "-m", "two")
+	sha := strings.TrimSpace(git(t, origin, "rev-parse", "HEAD"))
+	git(t, origin, "commit", "-q", "--allow-empty", "-m", "three")
+	dir := t.TempDir()
+	cmd := exec.Command("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", jobStep(t, "ci.yml", "images", "the run's commit"))
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "FORGEJO_TOKEN=job-token", "FORGEJO_SERVER_URL=file://"+forge, "FORGEJO_REPOSITORY=sf/code", "GITHUB_SHA="+sha)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := strings.Fields(git(t, dir, "rev-list", "HEAD")); len(got) != 2 || got[0] != sha {
+		t.Errorf("the checkout has the commits %v, want two with %s first", got, sha)
+	}
+	if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if strings.Contains(string(b), "job-token") || strings.Contains(string(b), base64.StdEncoding.EncodeToString([]byte("x-access-token:job-token"))) {
+			t.Errorf("%s holds the job's token", path)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -1263,10 +1331,11 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 // pull a login that reads, the copy one that writes the organisation
 // upstream, and the project image one that writes sf. The checks, which run the
 // repository's code, name none, nor does main's job images, whose logins are
-// files that factoryd made for the run; both of main's leave the job's own token
-// out of their commands and their checkout. A step names them as secrets.NAME in its env
-// or its command: any other mention, such as secrets['NAME'],
-// toJSON(secrets) or secrets: inherit, could hand a job every secret.
+// files that factoryd made for the run. main's check leaves the job's own token
+// out of its commands and its checkout; main's images names it in its fetch
+// alone. A step names them as secrets.NAME in its env or its command: any other
+// mention, such as secrets['NAME'], toJSON(secrets) or secrets: inherit, could
+// hand a job every secret.
 func TestEachWorkflowStepNamesTheSecretsOfItsUse(t *testing.T) {
 	want := []string{
 		"ci.yml upstream, copy the outside images and build inputs into the store: UPSTREAM_COPY_PASSWORD UPSTREAM_COPY_USER",
@@ -1346,18 +1415,23 @@ func TestEachWorkflowStepNamesTheSecretsOfItsUse(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &ci); err != nil {
 		t.Fatal(err)
 	}
-	for _, job := range []string{"check", "images"} {
+	for job, tokens := range map[string]int{"check": 0, "images": 1} {
 		node := ci.Jobs[job]
 		body, err := yaml.Marshal(&node)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if m := regexp.MustCompile(`(?i)\bsecrets\b|\b(github|forge|forgejo|gitea)\.token\b|\b(GITHUB|FORGEJO|GITEA)_TOKEN\b`).FindString(string(body)); m != "" {
-			t.Errorf("main's %s names %s", job, m)
+		if m := regexp.MustCompile(`(?i)\bsecrets\b|\b(github|forge|forgejo|gitea)\.token\b|\b(GITHUB|FORGEJO|GITEA)_TOKEN\b`).FindAllString(string(body), -1); len(m) != tokens {
+			t.Errorf("main's %s names %v, want %d", job, m, tokens)
 		}
-		if n, off := strings.Count(string(body), "uses: actions/checkout@"), strings.Count(string(body), "persist-credentials: false"); n != 1 || off != 1 {
-			t.Errorf("main's %s has %d checkouts, %d of them with persist-credentials: false; want one with it", job, n, off)
-		}
+	}
+	check := ci.Jobs["check"]
+	body, err := yaml.Marshal(&check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, off := strings.Count(string(body), "uses: actions/checkout@"), strings.Count(string(body), "persist-credentials: false"); n != 1 || off != 1 {
+		t.Errorf("main's check has %d checkouts, %d of them with persist-credentials: false; want one with it", n, off)
 	}
 	slices.Sort(got)
 	if !slices.Equal(got, want) {

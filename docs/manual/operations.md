@@ -803,7 +803,7 @@ The job builds the six images one after another on its one VM. `buildctl` asks
 the store for a bearer for each request of the VM and hands over only that, so
 the login never reaches the VM. Each image's layer cache goes through the pod:
 `crane` copies it from the build cache into a folder, `buildctl` streams it to
-the VM, and the new cache goes the same way back. Then the job runs the pinned
+the VM, and the layers that the folder lacks come back. Then the job runs the pinned
 opencode's test as a build step on the sandbox image it pushed. Last, cosign
 signs all six by their digests. A job that fails before that leaves its images
 unsigned, and the roller rolls none of them. It waits for the job's status

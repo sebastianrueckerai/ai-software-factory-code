@@ -24,7 +24,6 @@ on:
         required: true
 env:
   CACHE: build-cache.forgejo.svc.cluster.local:5000/cache
-  FACTORYD_IMAGE: git.aisoftwarefactory.world/sf/factory-gateway:main
 concurrency:
   group: project-image-${{ inputs.project }}-${{ inputs.image }}
   cancel-in-progress: false
@@ -45,15 +44,16 @@ jobs:
         run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
       - name: render the Dockerfile and the copy list
         # the job's docker is the runner's dind, which cannot see the job's
-        # files: factoryd's static binary is copied out of its image. A key
-        # that differs means the file or the base changed since factoryd
-        # asked: nothing is built from it.
+        # files: factoryd's static binary is copied out of the image that
+        # k8s/ pins, which is the factoryd that asked. A key that differs means
+        # the file or the base changed since then: nothing is built from it.
         run: |
           set -euo pipefail
           [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "the project name is not a safe path" >&2; exit 1; }
           [[ "$IMAGE" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || { echo "the image name is not a safe path" >&2; exit 1; }
-          docker pull -q "$FACTORYD_IMAGE" >/dev/null
-          id=$(docker create "$FACTORYD_IMAGE")
+          factoryd=$(sed -n 's/^ *image: \(.*\/factory-gateway@sha256:[0-9a-f]\{64\}\)$/\1/p' k8s/factoryd.yaml)
+          docker pull -q "$factoryd" >/dev/null
+          id=$(docker create "$factoryd")
           docker cp "$id:/usr/local/bin/factoryd" /tmp/factoryd
           docker rm "$id" >/dev/null
           printf %s "$FILE" | base64 -d > /tmp/images.yaml

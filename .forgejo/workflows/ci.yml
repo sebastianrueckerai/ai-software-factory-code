@@ -207,18 +207,25 @@ jobs:
     # job's pod (ciJobKind.main in internal/chain/chain_ci.go) with a build VM
     # and two logins made for this run, which end with the pod: the store's in
     # DOCKER_CONFIG, and vault-token beside it, which asks OpenBao for
-    # signatures. Of the repository the pod runs these steps and go-cache.sh
-    # alone: the images build and their test runs on the VM. buildctl gives the VM no login, only the
-    # store's bearer for each request.
+    # signatures. So the job runs no action, whose code comes from outside. Of
+    # the repository the pod runs these steps and go-cache.sh alone: the images
+    # build and their test runs on the VM. buildctl gives the VM no login, only
+    # the store's bearer for each request.
     needs: check
     runs-on: main-images
     # under the pod's 60-minute deadline, as check
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - name: the run's commit with its history
+        # The job's own token reads this repository. It goes with this one
+        # request and not into .git.
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
+          git init -q .
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+            git fetch -q --no-tags "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
       - name: build and push the images
         # One after another on the one VM. The gateway's also as :main, the
         # newest green main's factoryd, which the infra repository's
@@ -234,26 +241,30 @@ jobs:
           # build <line of image-inputs.txt> <Dockerfile> <image> [tag]
           # [buildctl option]... pushes the image and adds its reference by
           # digest to /tmp/pushed. The image's layer cache goes through the pod,
-          # as in pr.yml: the VM does not reach the cache store. A cache that
-          # fails only makes a build slower.
+          # as in pr.yml: the VM does not reach the cache store. The new cache
+          # goes into the folder of the old one, so a layer that the folder
+          # holds does not travel back. crane pushes the one cache that
+          # index.json names, so the old one's goes; the import has its digest.
+          # A cache that fails only makes a build slower.
           build() {
             local inputs=$1 file=$2 image=$3 tag=$4 epoch dir digest names import=()
             shift 4
             epoch=$(git log -1 --pretty=%ct -- $(sed -n "s/^$inputs //p" image-inputs.txt))
             dir=$(mktemp -d -p /workspace)
             if digest=$(timeout 60 crane digest --insecure "$CACHE/$image:main") &&
-              timeout 180 crane pull --insecure --format=oci "$CACHE/$image@$digest" "$dir/old"; then
-              import=(--import-cache "type=local,src=$dir/old,digest=$digest")
+              timeout 180 crane pull --insecure --format=oci "$CACHE/$image@$digest" "$dir/cache"; then
+              import=(--import-cache "type=local,src=$dir/cache,digest=$digest")
             else
               echo "::warning::no layer cache of $image: it builds from zero"
             fi
+            rm -f "$dir/cache/index.json"
             names=$store/$image:${GITHUB_SHA::7}${tag:+,$store/$image:$tag}
             timeout 2700 buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
               build --progress=plain --frontend dockerfile.v0 --local context=. --local dockerfile=. --opt filename="$file" \
               --opt build-arg:SOURCE_DATE_EPOCH="$epoch" --opt attest:provenance=mode=min "$@" "${import[@]}" \
-              --export-cache "type=local,dest=$dir/new,mode=max,ignore-error=true" --metadata-file "$dir/pushed.json" \
+              --export-cache "type=local,dest=$dir/cache,mode=max,ignore-error=true" --metadata-file "$dir/pushed.json" \
               --output "type=image,\"name=$names\",push=true,rewrite-timestamp=true"
-            timeout 300 crane push --insecure "$dir/new" "$CACHE/$image:main" >/dev/null ||
+            timeout 300 crane push --insecure "$dir/cache" "$CACHE/$image:main" >/dev/null ||
               echo "::warning::no new layer cache of $image"
             digest=$(sed -n 's/^ *"containerimage.digest": "\(sha256:[0-9a-f]\{64\}\)".*/\1/p' "$dir/pushed.json")
             [ -n "$digest" ]
