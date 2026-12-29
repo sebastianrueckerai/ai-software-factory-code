@@ -63,6 +63,7 @@ jobs:
           set -euo pipefail
           [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "the project name is not a safe path" >&2; exit 1; }
           [[ "$IMAGE" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || { echo "the image name is not a safe path" >&2; exit 1; }
+          [[ "$BASE" =~ ^git\.aisoftwarefactory\.world/sf/sandbox-base@sha256:[0-9a-f]{64}$ ]] || { echo "the base is not an image of sf/sandbox-base" >&2; exit 1; }
           printf %s "$FILE" | base64 -d > /tmp/images.yaml
           got=$(/var/run/factoryd/factoryd image key -file /tmp/images.yaml -name "$IMAGE" -base "${BASE#*@}")
           if [ "$got" != "$KEY" ]; then

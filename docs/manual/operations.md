@@ -866,6 +866,9 @@ host, and neither job runs an action:
   The job builds one sandbox image of a project. Its pod gets a build VM and the
   same two logins as `images`, but its signing token signs with the key
   `project-images` alone and has 3 uses. It does not reach the build cache.
+  The base is an image of `sf/sandbox-base` alone. An account that writes this
+  repository can dispatch the job too. It then gets a signed image of Debian
+  packages and files of the store, under a key that factoryd never asks for.
 - **`main-config-check`** is for the job `config-check` of `config-check.yml`,
   when a push to `main` of the infra repository started the run. The pod gets no
   login. It reads the store with the token that Forgejo makes for each job.

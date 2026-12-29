@@ -1953,12 +1953,14 @@ func TestLintTakesAMigrationAsMainHoldsIt(t *testing.T) {
 // from the one asked for builds nothing.
 func TestAProjectsImageIsBuiltPushedAndSigned(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("d", 64)
-	for name, tc := range map[string]struct{ key, calls string }{
-		"the key asked for": {"k-1", `factoryd image key -file DIR/tmp/images.yaml -name web -base sha256:b
-factoryd image render -file DIR/tmp/images.yaml -name web -base store/sf/sandbox-base@sha256:b -out DIR/tmp/img
+	base := "sha256:" + strings.Repeat("b", 64)
+	for name, tc := range map[string]struct{ store, key, calls string }{
+		"the key asked for": {"git.aisoftwarefactory.world", "k-1", `factoryd image key -file DIR/tmp/images.yaml -name web -base ` + base + `
+factoryd image render -file DIR/tmp/images.yaml -name web -base git.aisoftwarefactory.world/sf/sandbox-base@` + base + ` -out DIR/tmp/img
 buildctl --tlsdir /tls --tlsservername buildkitd build --progress=plain --frontend dockerfile.v0 --local context=DIR/tmp/img --local dockerfile=DIR/tmp/img --opt build-arg:SOURCE_DATE_EPOCH=0 --opt attest:provenance=mode=min --metadata-file DIR/tmp/pushed.json --output type=image,name=git.aisoftwarefactory.world/sf/sandbox-demo.web:k-1,push=true,rewrite-timestamp=true
 cosign run-token sign --yes --key hashivault://project-images --signing-config DIR/tmp/signing-config.json -a image=sf/sandbox-demo.web git.aisoftwarefactory.world/sf/sandbox-demo.web@` + digest + "\n"},
-		"another key": {"k-2", "factoryd image key -file DIR/tmp/images.yaml -name web -base sha256:b\n"},
+		"another key":            {"git.aisoftwarefactory.world", "k-2", "factoryd image key -file DIR/tmp/images.yaml -name web -base " + base + "\n"},
+		"a base of another host": {"store.example", "k-1", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -1980,17 +1982,17 @@ printf '{\n  "containerimage.digest": "` + digest + `"\n}\n' >"$DIR/tmp/pushed.j
 				script := strings.NewReplacer("/tmp/", dir+"/tmp/", "/var/run/factoryd/", dir+"/factoryd/").Replace(jobStep(t, "project-image.yml", "project-image", step))
 				cmd := exec.Command("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
 				cmd.Dir = filepath.Join(dir, "work")
-				cmd.Env = append(os.Environ(), "PATH="+dir+"/bin:"+os.Getenv("PATH"), "DIR="+dir, "PROJECT=demo", "IMAGE=web", "FILE=eA==", "BASE=store/sf/sandbox-base@sha256:b", "KEY="+tc.key,
+				cmd.Env = append(os.Environ(), "PATH="+dir+"/bin:"+os.Getenv("PATH"), "DIR="+dir, "PROJECT=demo", "IMAGE=web", "FILE=eA==", "BASE="+tc.store+"/sf/sandbox-base@"+base, "KEY="+tc.key,
 					"BUILDKIT_TLS_DIR=/tls", "BUILDKIT_TLS_SERVERNAME=buildkitd", "DOCKER_CONFIG="+dir+"/logins", "FORGEJO_SERVER_URL=http://forge")
 				if out, err := cmd.CombinedOutput(); err != nil {
-					if tc.key == "k-1" {
+					if name == "the key asked for" {
 						t.Fatalf("%s: %v\n%s", step, err, out)
 					}
 					break
 				}
 			}
 			raw, err := os.ReadFile(filepath.Join(dir, "calls"))
-			if err != nil {
+			if err != nil && tc.calls != "" {
 				t.Fatal(err)
 			}
 			if got := strings.ReplaceAll(string(raw), dir, "DIR"); got != tc.calls {
