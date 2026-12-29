@@ -494,10 +494,17 @@ func ResendCaseSignals(ctx context.Context, store Store, wf Workflows, now time.
 	}
 }
 
+// CaseHealStore is the store the heal pass runs on: Store and the ladder
+// part's sweep of the repositories that left the registry.
+type CaseHealStore interface {
+	Store
+	WithdrawUnregisteredCases(ctx context.Context, registered []string) (int, error)
+}
+
 // ReconcileCases runs the store's ReconcileCases on every project's repository,
 // withdraws the cases of the repositories no project names and logs what it
 // changed.
-func ReconcileCases(ctx context.Context, store Store, projects interface {
+func ReconcileCases(ctx context.Context, store CaseHealStore, projects interface {
 	Projects(ctx context.Context) ([]kernel.Project, error)
 }) {
 	if projects == nil {

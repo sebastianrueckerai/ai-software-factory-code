@@ -44,7 +44,7 @@ const DeliveryRetention = 30 * 24 * time.Hour
 // at its approval whose merge request was withdrawn with none after it is
 // asked again (HealWithdrawnAsk). An open report
 // task whose card is gone is ended (endOrphanReport).
-func HealPass(ctx context.Context, store factoryd.Store, wf factoryd.Workflows, in *Intake, completion *factoryd.Completion, completed func(ctx context.Context, taskID string) (bool, error), runner *factoryd.Runner) {
+func HealPass(ctx context.Context, store factoryd.CaseHealStore, wf factoryd.Workflows, in *Intake, completion *factoryd.Completion, completed func(ctx context.Context, taskID string) (bool, error), runner *factoryd.Runner) {
 	// first, so an answer's own signal reaches its run before the comments
 	// the resyncs send again: a run that took the comment first would take it
 	// as a plain continue and lose the answer's action
