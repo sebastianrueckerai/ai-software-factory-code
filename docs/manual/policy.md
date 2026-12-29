@@ -995,7 +995,10 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   is noticed too. After three builds of a key leave no signed image, one
   alert names the builder, and the key is asked for once a day; a build
   that lands forgets the key's failed dispatches. A dispatch Forgejo
-  refuses for 45 minutes raises one alert too. The builder unpacks every
+  refuses for 45 minutes raises one alert too. The builder downloads an
+  `upstream` file only from a host that the infra repository's
+  `k8s/platform/forgejo/runner-policy.yaml` lists. For a file on another
+  host, a human adds the host there first. The builder unpacks every
   upstream file as root in a stage of its own, under `/stage`, and the
   image takes `/opt` and `/usr/local` from it by `COPY` after its apt
   step, with nothing run after: a symlink one upstream line plants cannot
