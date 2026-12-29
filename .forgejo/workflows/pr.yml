@@ -28,8 +28,7 @@ on:
 # Compiling internal/factoryd's test binary peaks near 5 GiB of process
 # memory without it, and gVisor holds that memory where the host cannot
 # reclaim it, so the 5Gi pod was killed mid-test. With it the compile
-# peaks near 3.3 GiB. TestPullRequestJobsKeepGoUnderThePodLimit ties it
-# to the pod's limit (ciLimits in internal/chain/chain_ci.go). The compiler
+# peaks near 3.3 GiB. The compiler
 # writes no debug information: the compile of that test binary then needs
 # about 800 MiB less, and stack traces and the race detector read the
 # pclntab, not DWARF. scripts/scripts_test.go holds the flag in every
@@ -55,26 +54,14 @@ jobs:
           fetch-depth: 0
       # The compiled packages of main, which its CI packed (ci.yml, the last
       # step of its job check): Go compiles only what this change reaches.
-      # crane ends with an error when the bytes do not have the digest the
-      # manifest names, and then nothing is unpacked. Without a pack the
-      # check compiles everything.
       # A compiled package holds the path of its folder, so the Go steps
       # below run in a git worktree at main's path, /tmp/src. A link there
       # would not do: a walk from the root of the checkout does not follow
-      # it. tar -m dates the entries now, or
-      # Go would delete those of a pack older than five days.
+      # it.
       - name: the Go build cache that main packed
         run: |
           git worktree add -q --detach /tmp/src
-          timeout -k 5 60 bash -euo pipefail -c '
-            repo=build-cache.forgejo.svc.cluster.local:5000/cache/go-build
-            layer=$(crane manifest --insecure "$repo:main" | grep -o "sha256:[0-9a-f]\{64\}" | tail -n 1)
-            crane blob --insecure "$repo@$layer" >/tmp/pack.tgz
-            mkdir -p "$GOCACHE"
-            tar -xzmf /tmp/pack.tgz -C "$GOCACHE"
-            echo "Go build cache: $layer, unpacked after $SECONDS s"' ||
-            echo "::warning::no Go build cache from main, or not all of it: this check compiles what is missing"
-          rm -f /tmp/pack.tgz
+          .forgejo/go-cache.sh get main
       - name: gofmt names the files it would change
         if: always()
         run: |

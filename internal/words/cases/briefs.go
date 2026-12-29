@@ -55,7 +55,7 @@ var SourceBriefs = map[string]func(BriefFacts) brief.Text{
 	},
 	kernel.SourceRerun: func(f BriefFacts) brief.Text {
 		return brief.Text{Title: "Re-run the " + checksOf(f.Name) + " on main after a lost runner",
-			Why: "A lost runner, not the code, turned main red."}
+			Why: "A lost runner turned main red, not a step that failed."}
 	},
 	kernel.SourceStillRed: func(BriefFacts) brief.Text {
 		return brief.Text{Title: "Main stays red after its repair card. How should it go on?",

@@ -411,7 +411,6 @@ func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 		}
 	}
 	want := []string{
-		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^runner //p' image-inputs.txt))",
 		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^gateway //p' image-inputs.txt))",
 		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox //p' image-inputs.txt))",
 		"BASE_EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox-base //p' image-inputs.txt))",

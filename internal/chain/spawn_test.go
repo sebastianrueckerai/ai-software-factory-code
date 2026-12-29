@@ -226,26 +226,35 @@ func pullRequestWorkflow(t *testing.T) []byte {
 	return data
 }
 
-// The pull-request workflow's job check ends itself before its pod's
-// deadline, an hour by default, so the runner fails it with a log that
-// says so: its timeout-minutes leaves the pod 5 minutes to start, check
-// out and report.
-func TestThePullRequestCheckEndsBeforeItsPod(t *testing.T) {
-	var wf struct {
-		Jobs map[string]struct {
-			TimeoutMinutes int `yaml:"timeout-minutes"`
-		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(pullRequestWorkflow(t), &wf); err != nil {
-		t.Fatal(err)
-	}
-	r := newCIRig(t)
-	r.job(1, "check", "pr-untrusted")
-	r.run(func() {
-		deadline := time.Duration(spec(r.pod(1))["activeDeadlineSeconds"].(float64)) * time.Second
-		got := time.Duration(wf.Jobs["check"].TimeoutMinutes) * time.Minute
-		if deadline != time.Hour || got <= 0 || got+5*time.Minute > deadline {
-			t.Fatalf("job check's timeout-minutes %v, the pod's deadline %v: want an hour's deadline and the check 5 minutes inside it", got, deadline)
+// Each workflow's job check ends itself before its pod's deadline, an hour
+// by default, so the runner fails it with a log that says so: its
+// timeout-minutes leaves the pod 5 minutes to start, check out and report.
+func TestEachCheckEndsBeforeItsPod(t *testing.T) {
+	for file, label := range map[string]string{"pr.yml": "pr-untrusted", "ci.yml": "main-check"} {
+		data, err := os.ReadFile("../../.forgejo/workflows/" + file)
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
+		var wf struct {
+			Jobs map[string]struct {
+				RunsOn         string `yaml:"runs-on"`
+				TimeoutMinutes int    `yaml:"timeout-minutes"`
+			} `yaml:"jobs"`
+		}
+		if err := yaml.Unmarshal(data, &wf); err != nil {
+			t.Fatal(err)
+		}
+		r := newCIRig(t)
+		r.job(1, "check", wf.Jobs["check"].RunsOn)
+		r.run(func() {
+			if r.pod(1) == nil {
+				t.Fatalf("%s: the spawner serves no job that runs on %q, want %s", file, wf.Jobs["check"].RunsOn, label)
+			}
+			deadline := time.Duration(spec(r.pod(1))["activeDeadlineSeconds"].(float64)) * time.Second
+			got := time.Duration(wf.Jobs["check"].TimeoutMinutes) * time.Minute
+			if deadline != time.Hour || got <= 0 || got+5*time.Minute > deadline {
+				t.Fatalf("%s: job check's timeout-minutes %v, the pod's deadline %v: want an hour's deadline and the check 5 minutes inside it", file, got, deadline)
+			}
+		})
+	}
 }

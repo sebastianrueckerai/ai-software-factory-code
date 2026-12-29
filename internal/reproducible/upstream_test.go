@@ -147,7 +147,7 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 		t.Error("ci.yml: no upstream job copies the list into the store")
 	}
 	if needs := workflow.Jobs["check"].Needs; needs != "upstream" {
-		t.Errorf("ci.yml: the check job needs %v, want upstream: it builds the runner image from the store, so the copy comes first", needs)
+		t.Errorf("ci.yml: the check job needs %v, want upstream: the image jobs need check alone and build from the store, so the copy comes first", needs)
 	}
 	pr, err := os.ReadFile(filepath.Join("..", "..", ".forgejo", "workflows", "pr.yml"))
 	if err != nil {
