@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -1130,12 +1132,12 @@ func TestTheLinesFollowAnOlderTalosByItsPins(t *testing.T) {
 	}
 }
 
-// Only the releases of Talos and Cilium are read, so a line that follows another image stays with it.
+// Only the releases of Talos, Cilium and Flux are read, so a line that follows another image stays with it.
 func TestALineThatFollowsAnotherImageStays(t *testing.T) {
 	w, _ := newWeb(nil)
 	list := "docker.io/signoz/signoz:v0.153.0@" + digestOf("a") + "\ndocker.io/signoz/zookeeper:3.7.2@" + digestOf("a") + " named-by docker.io/signoz/signoz\n"
 	changed, report := Bump(context.Background(), w, images(list), nil, nil, Known{})
-	if want := "docker.io/signoz/zookeeper carries named-by docker.io/signoz/signoz, and only a release of ghcr.io/siderolabs/talosctl or quay.io/cilium/cilium is read for the versions it names"; len(changed) != 0 || len(report.Failed) == 0 || !strings.Contains(report.Failed[0], want) {
+	if want := "docker.io/signoz/zookeeper carries named-by docker.io/signoz/signoz, and only a release of flux2 or ghcr.io/siderolabs/talosctl or quay.io/cilium/cilium is read for the versions it names"; len(changed) != 0 || len(report.Failed) == 0 || !strings.Contains(report.Failed[0], want) {
 		t.Errorf("changed %q, failed %q; want nothing and %q", changed, report.Failed, want)
 	}
 }
@@ -1246,6 +1248,115 @@ func TestAHeldCiliumHoldsItsEnvoy(t *testing.T) {
 	changed, report = MoveHeld(context.Background(), w, files, nil, []string{"quay.io/cilium/cilium:v1.20.6"})
 	if want := ciliumLines("b", "1.20.6", envoyOf6, "hold "); changed[imagesList] != want {
 		t.Errorf("the held move gives\n%s\nfailed %q; want\n%s", changed[imagesList], report.Failed, want)
+	}
+}
+
+// fluxLists are Flux's lines at digest d: the release's file, of sha256 sum, leads the
+// controllers, whose versions are source's and helm's.
+func fluxLists(d, v, sum, source, helm, hold string) map[string]string {
+	return map[string]string{
+		filesList: "flux2 v" + v + " install.yaml https://github.com/fluxcd/flux2/releases/download/v" + v + "/install.yaml " + sum + strings.TrimSuffix(" "+hold, " ") + "\n",
+		imagesList: "ghcr.io/fluxcd/source-controller:" + source + "@" + digestOf(d) + " bootstrap " + hold + "named-by flux2\n" +
+			"ghcr.io/fluxcd/helm-controller:" + helm + "@" + digestOf(d) + " bootstrap " + hold + "named-by flux2\n",
+	}
+}
+
+const (
+	fluxNext = "GET https://github.com/fluxcd/flux2/releases/download/v2.10.2/install.yaml"
+	fluxHub  = "GET https://ghcr.io/v2/fluxcd/"
+)
+
+// fluxInstall is an install.yaml as v2.10.2 has it: a Deployment for each controller,
+// one that no list holds, and other objects that name images.
+func fluxInstall(source, helm string) string {
+	deployment := func(name, image string) string {
+		return "---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: " + name + "\nspec:\n  template:\n    spec:\n      containers:\n      - name: manager\n        image: " + image + "\n"
+	}
+	return "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: flux-system\n" +
+		"---\nkind: DaemonSet\nmetadata:\n  name: source-controller\nspec:\n  template:\n    spec:\n      containers:\n      - image: ghcr.io/fluxcd/source-controller:v9.9.9\n" +
+		deployment("source-controller", "ghcr.io/fluxcd/source-controller:"+source) + deployment("helm-controller", "ghcr.io/fluxcd/helm-controller:"+helm) +
+		deployment("source-watcher", "ghcr.io/fluxcd/source-watcher:v2.3.2")
+}
+
+// fluxWeb is Flux at v2.9.5 and v2.10.2, whose install.yaml is install, with newer
+// controllers that no release names.
+func fluxWeb(install string) map[string]answer {
+	a := map[string]answer{
+		gh + "fluxcd/flux2/releases?per_page=100":      releaseList("v2.10.2", "v2.9.5"),
+		fluxHub + "source-controller/tags/list?n=1000": tagList("v1.9.5", "v1.10.3", "v1.10.4"),
+		fluxHub + "helm-controller/tags/list?n=1000":   tagList("v1.6.4", "v1.7.3", "v1.7.4"),
+		fluxNext: {body: install},
+	}
+	withManifests(a, fluxHub+"source-controller", "v1.10.3", "v1.10.4")
+	return withManifests(a, fluxHub+"helm-controller", "v1.7.3", "v1.7.4")
+}
+
+func fluxSum(install string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(install))) }
+
+// A Flux release moves its file and each controller to exactly the version that the
+// Deployment of the controller's name has there, in one move, though newer controllers
+// exist. With hold on the lines nothing moves, the list names what the next move takes,
+// and the held move of the release's name writes it.
+func TestAFluxReleaseMovesTheControllersItNames(t *testing.T) {
+	install := fluxInstall("v1.10.3", "v1.7.3")
+	old := strings.Repeat("a", 64)
+	w, _ := newWeb(fluxWeb(install))
+	changed, report := Bump(context.Background(), w, fluxLists("a", "2.9.5", old, "v1.9.5", "v1.6.4", ""), nil, nil, Known{})
+	if want := fluxLists("b", "2.10.2", fluxSum(install), "v1.10.3", "v1.7.3", ""); !reflect.DeepEqual(changed, want) || !reflect.DeepEqual(report.Groups, []Move{{Group: "flux2 v2.9.5", From: "v2.9.5", To: "v2.10.2"}}) {
+		t.Errorf("changed %q, failed %q, moves %+v; want %q", changed, report.Failed, report.Groups, want)
+	}
+	held := fluxLists("a", "2.9.5", old, "v1.9.5", "v1.6.4", "hold ")
+	w, _ = newWeb(fluxWeb(install))
+	changed, report = Bump(context.Background(), w, held, nil, nil, Known{})
+	behind := []Move{{Group: "flux2", From: "v2.9.5", To: "v2.10.2"}, {Group: "ghcr.io/fluxcd/source-controller", From: "v1.9.5", To: "v1.10.3"}, {Group: "ghcr.io/fluxcd/helm-controller", From: "v1.6.4", To: "v1.7.3"}}
+	if len(changed) != 0 || len(report.Failed) != 0 || !reflect.DeepEqual(report.Behind, behind) {
+		t.Errorf("held: changed %q, failed %q, behind %+v; want nothing and %+v", changed, report.Failed, report.Behind, behind)
+	}
+	// hold on the release's line alone holds the controllers
+	alone := fluxLists("a", "2.9.5", old, "v1.9.5", "v1.6.4", "")
+	alone[filesList] = held[filesList]
+	w, _ = newWeb(fluxWeb(install))
+	if changed, report := Bump(context.Background(), w, alone, nil, nil, Known{}); len(changed) != 0 || len(report.Failed) != 0 || !reflect.DeepEqual(report.Behind, behind) {
+		t.Errorf("a held leader: changed %q, failed %q, behind %+v; want nothing and %+v", changed, report.Failed, report.Behind, behind)
+	}
+	for _, name := range []string{"flux2", "flux2:v2.10.2"} {
+		w, _ = newWeb(fluxWeb(install))
+		changed, report = MoveHeld(context.Background(), w, held, nil, []string{name})
+		if want := fluxLists("b", "2.10.2", fluxSum(install), "v1.10.3", "v1.7.3", "hold "); !reflect.DeepEqual(changed, want) {
+			t.Errorf("the held move of %s gives %q, failed %q; want %q", name, changed, report.Failed, want)
+		}
+	}
+	w, _ = newWeb(nil)
+	if changed, report := MoveHeld(context.Background(), w, held, nil, []string{"ghcr.io/fluxcd/helm-controller"}); len(changed) != 0 ||
+		!slices.Equal(report.Failed, []string{"ghcr.io/fluxcd/helm-controller: this line takes the version that the release of flux2 names: name that line, and this one moves with it"}) {
+		t.Errorf("a controller's name: changed %q, failed %q; want the name refused", changed, report.Failed)
+	}
+}
+
+// A Flux release that names no version or an older one for a controller, or that nobody
+// can read, moves nothing, and the text says which line. So does a line that follows a
+// package of no file line.
+func TestAFluxReleaseWithoutAFittingControllerMovesNothing(t *testing.T) {
+	for name, tc := range map[string]struct{ install, why string }{
+		"no Deployment of its name": {strings.ReplaceAll(fluxInstall("v1.10.3", "v1.7.3"), "name: helm-controller", "name: helm"), "Flux v2.10.2 names no version of ghcr.io/fluxcd/helm-controller"},
+		"no tag":                    {strings.ReplaceAll(fluxInstall("v1.10.3", "v1.7.3"), "helm-controller:v1.7.3", "helm-controller"), "Flux v2.10.2 names no version of ghcr.io/fluxcd/helm-controller"},
+		"an older version":          {fluxInstall("v1.10.3", "v1.6.3"), "Flux v2.10.2 names v1.6.3 of ghcr.io/fluxcd/helm-controller, which is older than v1.6.4 on the list"},
+		"no yaml":                   {"kind: [", "the versions that Flux v2.10.2 names: " + fluxNext + ": yaml: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := newWeb(fluxWeb(tc.install))
+			changed, report := Bump(context.Background(), w, fluxLists("a", "2.9.5", strings.Repeat("a", 64), "v1.9.5", "v1.6.4", ""), nil, nil, Known{})
+			if len(changed) != 0 || len(report.Failed) != 1 || !strings.HasPrefix(report.Failed[0], tc.why) || !strings.Contains(report.Text(), tc.why) {
+				t.Errorf("changed %q, failed %q; want nothing and %q", changed, report.Failed, tc.why)
+			}
+		})
+	}
+	w, _ := newWeb(nil)
+	lists := fluxLists("a", "2.9.5", strings.Repeat("a", 64), "v1.9.5", "v1.6.4", "")
+	lists[filesList] = ""
+	changed, report := Bump(context.Background(), w, lists, nil, nil, Known{})
+	if want := `upstream-images.txt: "ghcr.io/fluxcd/source-controller:v1.9.5@` + digestOf("a") + `": named-by names flux2, and no line of upstream-files.txt is that package`; len(changed) != 0 || len(report.Failed) != 2 || report.Failed[0] != want {
+		t.Errorf("changed %q, failed %q; want nothing and %q", changed, report.Failed, want)
 	}
 }
 

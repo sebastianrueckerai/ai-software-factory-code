@@ -65,6 +65,10 @@ golang 1.26.12 go1.26.12.linux-amd64.tar.gz https://go.dev/dl/go1.26.12.linux-am
 cnpg-operator 1.31.0 cnpg-1.31.0.yaml https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.31.0/cnpg-1.31.0.yaml 8c21ba315125dc9b32f7c7e91dd25afd417b13865d5d4b1fd924b3387a404520 group cnpg
 barman-cloud-plugin v0.16.0 manifest.yaml https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml aee614683892dd4b44ff9f7afaca55254f1c28de17abbaa0552bf2e1228f7155 group barman-cloud
 local-path-provisioner v0.0.39 local-path-storage.yaml https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.39/deploy/local-path-storage.yaml 6e588dc255fea9799e13e5d34336fbd84fe1d9a9700acf61c6dd6138cc754103 group local-path-provisioner
+# The infra repository's copy of it is clusters/sf/flux-system/gotk-components.yaml.
+# The image lines of Flux's controllers are named-by this line, so hold here holds
+# them too: a human moves Flux.
+flux2 v2.9.5 install.yaml https://github.com/fluxcd/flux2/releases/download/v2.9.5/install.yaml cc3dcd743af16215838b6937e1fce83745bf24c0dcc6c59737c59df15429caaf hold
 
 # What runs outside the cluster, on the runbook's machine: OpenTofu, its
 # Hetzner provider and the command-line tools. The update never moves
@@ -80,8 +84,8 @@ terraform-provider-hcloud v1.69.0 terraform-provider-hcloud_1.69.0_linux_amd64.z
 # no file of the infra repository names it (versions.tf asks >= 1.9): this
 # line is the version the runbook's machine runs
 tofu v1.12.6 tofu_1.12.6_linux_amd64.tar.gz https://github.com/opentofu/opentofu/releases/download/v1.12.6/tofu_1.12.6_linux_amd64.tar.gz 50a6106fa4de523d09c87af85f3db1dd47535fc005727fdca6852146476b88ec hold
-# infra README.md (flux bootstrap, pinned) and
-# clusters/sf/flux-system/gotk-components.yaml (Flux Version)
+# no file of the infra repository names it: this line is the version the
+# runbook's machine runs. The cluster's Flux is the line flux2 above
 flux v2.9.5 flux_2.9.5_linux_amd64.tar.gz https://github.com/fluxcd/flux2/releases/download/v2.9.5/flux_2.9.5_linux_amd64.tar.gz b853df82adfd7736f580692f9f734473d571606307139f8fd20c2a80dd1ff473 hold
 # no file of the infra repository names it: this line is the version the
 # runbook's machine runs. Helm's GitHub release carries only the

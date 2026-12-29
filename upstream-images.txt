@@ -34,7 +34,8 @@
 # a tool of that part. named-by <image>, alone or after hold, says that the
 # release of that image's line here names this line's version: the line
 # takes exactly that version, and moves with that image's line alone, in one
-# move. A release that names no version for one such line does not move, and the
+# move. A name without a slash is the package of a line of
+# upstream-files.txt, whose release then names the version. A release that names no version for one such line does not move, and the
 # text says for which. Then
 # group <name> puts the line in a group: the lines of this list and of
 # upstream-files.txt that name one group move together, to the newest
@@ -154,7 +155,9 @@ quay.io/jetstack/cert-manager-acmesolver:v1.21.3@sha256:5d9c98380d108c34fba252ce
 quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:6b9e17adc075c80c0c5cb1f901654f0efa4c5d4b1a8b369985ac67f5bbb0b8d2 bootstrap group cert-manager
 docker.io/rancher/local-path-provisioner:v0.0.39@sha256:66278e2b9763760fab110ea01a9a2be1f40e14718f8ebb861bca5cd41407e9ab bootstrap group local-path-provisioner
 docker.io/library/busybox:1.38.0@sha256:60b3536cdae28c42a469bc8291dbedbf721fee7507b4ddb0f6e1b8a79e88e339 bootstrap major
-ghcr.io/fluxcd/source-controller:v1.9.5@sha256:b2ac269f9d13d82514bcbf0e7057a4ae1d98504058b9353cead7e2452a64384f bootstrap hold
-ghcr.io/fluxcd/kustomize-controller:v1.9.5@sha256:ed11ebded23c9e9fe475f7d54b08cc34697e8f01bcd5cfd144fd5aef7b5d8f0d bootstrap hold
-ghcr.io/fluxcd/helm-controller:v1.6.4@sha256:2ba739b5c0df833dcd463fc1984673f506a5fd0aff64c2f8b28d528b0796f066 bootstrap hold
-ghcr.io/fluxcd/notification-controller:v1.9.4@sha256:69e484e937549694240d5754541feed0993a162000dbc07e7e262b9f41340348 bootstrap hold
+# Flux's controllers: each at the version that the install.yaml of the flux2
+# line in upstream-files.txt names for its Deployment
+ghcr.io/fluxcd/source-controller:v1.9.5@sha256:b2ac269f9d13d82514bcbf0e7057a4ae1d98504058b9353cead7e2452a64384f bootstrap hold named-by flux2
+ghcr.io/fluxcd/kustomize-controller:v1.9.5@sha256:ed11ebded23c9e9fe475f7d54b08cc34697e8f01bcd5cfd144fd5aef7b5d8f0d bootstrap hold named-by flux2
+ghcr.io/fluxcd/helm-controller:v1.6.4@sha256:2ba739b5c0df833dcd463fc1984673f506a5fd0aff64c2f8b28d528b0796f066 bootstrap hold named-by flux2
+ghcr.io/fluxcd/notification-controller:v1.9.4@sha256:69e484e937549694240d5754541feed0993a162000dbc07e7e262b9f41340348 bootstrap hold named-by flux2

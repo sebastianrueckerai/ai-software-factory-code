@@ -299,7 +299,7 @@ func (m member) reach() string {
 	return m.img.Reach
 }
 
-// follows is the image whose release names m's version, "" for a line that has a
+// follows is the image or package whose release names m's version, "" for a line that has a
 // version of its own.
 func (m member) follows() string {
 	of, ok := strings.CutPrefix(m.reach(), pins.ReachNamedBy)
@@ -404,7 +404,7 @@ func (m member) newerThan(tag string) bool {
 // a move differently, or when its members without hold carry different
 // rules: a group moves whole from one version, by one rule, and a held
 // member holds it. A member that follows has none of these, and only a release of
-// an image of naming is read for what it names.
+// a line of naming is read for what it names.
 func (g *group) uniform() error {
 	for _, m := range g.members[len(g.leads()):] {
 		if _, ok := naming[m.follows()]; !ok {
@@ -472,11 +472,15 @@ func (p *pass) groups() []*group {
 	}
 	for i := range images {
 		m := member{img: &images[i]}
-		if of := m.follows(); of != "" { // ParseImages holds that one line is of
-			g := out[slices.IndexFunc(out, func(g *group) bool {
-				return slices.ContainsFunc(g.members, func(o member) bool { return o.img != nil && o.label() == of })
-			})]
-			g.members = append(g.members, m)
+		if of := m.follows(); of != "" { // ParseImages holds that one image is of
+			i := slices.IndexFunc(out, func(g *group) bool {
+				return slices.ContainsFunc(g.leads(), func(o member) bool { return o.label() == of })
+			})
+			if i < 0 {
+				p.failed("%s: %q: named-by names %s, and no line of %s is that package", imagesList, m.pin(), of, filesList)
+				continue
+			}
+			out[i].members = append(out[i].members, m)
 		}
 	}
 	return out
@@ -644,7 +648,7 @@ func (p *pass) look(m member) (line, error) {
 }
 
 // follow gives each member of g that follows its line at key: the version that the
-// release of the followed image at key names, never an older one than its own. At
+// release of the followed line at key names, never an older one than its own. At
 // the version g stands at each keeps its own.
 func (p *pass) follow(g *group, lines []line, key string) error {
 	leads := g.leads()
@@ -652,7 +656,7 @@ func (p *pass) follow(g *group, lines []line, key string) error {
 		return nil
 	}
 	moves := key != g.members[0].key()
-	named := map[string]map[string]string{} // by the followed image
+	named := map[string]map[string]string{} // by the followed line
 	for i, m := range g.members[len(leads):] {
 		to := m.version()
 		if of := m.follows(); moves {
