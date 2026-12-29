@@ -1,7 +1,7 @@
 name: project-image
 # The trusted builder of one project image (sandbox images): factoryd
 # dispatches it with the project's factory/images.yaml and the base it was
-# keyed on. The runner is the one the factory's own image jobs use; the
+# keyed on. It runs on the trusted runner; the
 # project's file only picks tools and copy-list lines, rendered by factoryd
 # into the Dockerfile this builds.
 on:

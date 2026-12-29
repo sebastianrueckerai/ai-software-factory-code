@@ -226,11 +226,15 @@ func pullRequestWorkflow(t *testing.T) []byte {
 	return data
 }
 
-// Each workflow's job check ends itself before its pod's deadline, an hour
-// by default, so the runner fails it with a log that says so: its
+// Each workflow's job check, and main's job images, ends itself before its
+// pod's deadline, an hour by default, so the runner fails it with a log that
+// says so: its
 // timeout-minutes leaves the pod 5 minutes to start, check out and report.
 func TestEachCheckEndsBeforeItsPod(t *testing.T) {
-	for file, label := range map[string]string{"pr.yml": "pr-untrusted", "ci.yml": "main-check"} {
+	for _, tc := range []struct{ file, job, label string }{
+		{"pr.yml", "check", "pr-untrusted"}, {"ci.yml", "check", "main-check"}, {"ci.yml", "images", "main-images"},
+	} {
+		file, job, label := tc.file, tc.job, tc.label
 		data, err := os.ReadFile("../../.forgejo/workflows/" + file)
 		if err != nil {
 			t.Fatal(err)
@@ -245,15 +249,15 @@ func TestEachCheckEndsBeforeItsPod(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := newCIRig(t)
-		r.job(1, "check", wf.Jobs["check"].RunsOn)
+		r.job(1, job, wf.Jobs[job].RunsOn)
 		r.run(func() {
 			if r.pod(1) == nil {
-				t.Fatalf("%s: the spawner serves no job that runs on %q, want %s", file, wf.Jobs["check"].RunsOn, label)
+				t.Fatalf("%s: the spawner serves no job that runs on %q, want %s", file, wf.Jobs[job].RunsOn, label)
 			}
 			deadline := time.Duration(spec(r.pod(1))["activeDeadlineSeconds"].(float64)) * time.Second
-			got := time.Duration(wf.Jobs["check"].TimeoutMinutes) * time.Minute
+			got := time.Duration(wf.Jobs[job].TimeoutMinutes) * time.Minute
 			if deadline != time.Hour || got <= 0 || got+5*time.Minute > deadline {
-				t.Fatalf("%s: job check's timeout-minutes %v, the pod's deadline %v: want an hour's deadline and the check 5 minutes inside it", file, got, deadline)
+				t.Fatalf("%s: job %s's timeout-minutes %v, the pod's deadline %v: want an hour's deadline and the job 5 minutes inside it", file, job, got, deadline)
 			}
 		})
 	}

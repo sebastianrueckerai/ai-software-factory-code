@@ -298,7 +298,7 @@ func main() {
 		}
 		ciCollector.Deleted = buildVMs.Deleted
 	case "none":
-		log.Printf("ci: this base has no build machines: a pull request's image-build builds nothing, main's image jobs build every image")
+		log.Printf("ci: this base has no build machines: a pull request's image-build builds nothing, and main's job images waits for one")
 	default:
 		log.Fatalf("CI_BUILD_MACHINES %q: want hetzner, local or none", machines)
 	}

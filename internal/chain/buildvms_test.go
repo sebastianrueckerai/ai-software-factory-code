@@ -280,7 +280,7 @@ func TestWithoutBuildMachinesImageBuildEndsWithoutABuild(t *testing.T) {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
 	log, err := cmd.CombinedOutput()
-	if err != nil || string(log) != "No image built: this base has no build machines. Main's image jobs build every image after the merge, and a failed build there stops the deploy.\n" {
+	if err != nil || string(log) != "No image built: this base has no build machines. Main's job images needs one too, so no new image reaches this base.\n" {
 		t.Fatalf("buildkitd step: %v\n%s", err, log)
 	}
 	if got, _ := os.ReadFile(out); string(got) != "none=1\n" {

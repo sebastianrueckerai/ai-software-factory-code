@@ -109,7 +109,6 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	var workflow struct {
-		Env  map[string]string `yaml:"env"`
 		Jobs map[string]struct {
 			Needs any `yaml:"needs"`
 		} `yaml:"jobs"`
@@ -117,16 +116,10 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 	if err := yaml.Unmarshal(ci, &workflow); err != nil {
 		t.Fatal(err)
 	}
-	// the image jobs read the buildkitd pin from the list as they run, so
-	// the weekly bump moves it there and touches nothing under .forgejo/:
-	// one read per image job, no literal in env, one moby/buildkit line to read
+	// project-image.yml reads the buildkitd pin from the list as it runs, so
+	// the weekly bump moves it there and touches nothing under .forgejo/: one
+	// moby/buildkit line to read
 	buildkitRead := "BUILDKIT=" + store + "$(awk '$1 ~ /^docker\\.io\\/moby\\/buildkit:/ {print $1; exit}' upstream-images.txt)"
-	if n := strings.Count(string(ci), buildkitRead); n != 5 {
-		t.Errorf("ci.yml: %d image jobs read BUILDKIT from upstream-images.txt, want 5", n)
-	}
-	if v, ok := workflow.Env["BUILDKIT"]; ok {
-		t.Errorf("ci.yml: BUILDKIT=%s in env, want each image job to read it from upstream-images.txt", v)
-	}
 	buildkitLines := 0
 	for ref := range listed {
 		if strings.HasPrefix(ref, "docker.io/moby/buildkit:") {
@@ -147,7 +140,7 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 		t.Error("ci.yml: no upstream job copies the list into the store")
 	}
 	if needs := workflow.Jobs["check"].Needs; needs != "upstream" {
-		t.Errorf("ci.yml: the check job needs %v, want upstream: the image jobs need check alone and build from the store, so the copy comes first", needs)
+		t.Errorf("ci.yml: the check job needs %v, want upstream: the job images needs check alone and builds from the store, so the copy comes first", needs)
 	}
 	pr, err := os.ReadFile(filepath.Join("..", "..", ".forgejo", "workflows", "pr.yml"))
 	if err != nil {
