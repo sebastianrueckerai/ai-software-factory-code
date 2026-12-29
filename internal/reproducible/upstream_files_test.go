@@ -93,11 +93,11 @@ func storePath(url string) string {
 }
 
 // notBuilt are the packages of upstream-files.txt that no build of this
-// repository downloads: the infra repository's follow reads three, the
+// repository downloads: the infra repository's follow reads four, the
 // factory image's stack as a project image's entry (FactoryStack) and the
 // infra repository's template golang, the runbook's machine runs four held
 // ones, and the local base's build VMs boot debian-cloud.
-var notBuilt = []string{"cnpg-operator", "barman-cloud-plugin", "local-path-provisioner", "golang",
+var notBuilt = []string{"cnpg-operator", "barman-cloud-plugin", "local-path-provisioner", "flux2", "golang",
 	"terraform-provider-hcloud", "tofu", "flux", "helm", "debian-cloud"}
 
 // buildFiles is upstream-files.txt's lines that the builds read.
@@ -241,7 +241,8 @@ func TestPinsParseTheLists(t *testing.T) {
 		"example.org/y:21" + digest + " major named-by example.org/a\n" +
 		"example.org/z:22" + digest + " named-by\n" +
 		"example.org/aa:23" + digest + " named-by example.org/nobody\n" +
-		"example.org/bb:24" + digest + " named-by example.org/u\n")
+		"example.org/bb:24" + digest + " named-by example.org/u\n" +
+		"example.org/cc:25" + digest + " bootstrap hold named-by tool\n")
 	wantImages := []pins.Image{
 		{Ref: "example.org/a:1" + digest},
 		{Ref: "example.org/b:2" + digest, Kind: "bootstrap"},
@@ -255,11 +256,12 @@ func TestPinsParseTheLists(t *testing.T) {
 		{Ref: "example.org/p:12" + digest, Kind: "bootstrap", Rule: "hold", Reach: "step", Group: "g"},
 		{Ref: "example.org/q:13" + digest, Reach: "minor-of example.org/a"},
 		{Ref: "example.org/u:17" + digest, Kind: "bootstrap", Rule: "hold", Reach: "named-by example.org/a"},
+		{Ref: "example.org/cc:25" + digest, Kind: "bootstrap", Rule: "hold", Reach: "named-by tool"},
 	}
 	if !slices.Equal(images, wantImages) {
 		t.Errorf("images %+v, want %+v", images, wantImages)
 	}
-	kinds := "want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>, or after nothing or hold named-by <image> alone"
+	kinds := "want a reference, then nothing, bootstrap, helm or onto <name>:<tag>, then nothing, patch, major or hold, then nothing, step or minor-of <image>, then nothing or group <name>, or after nothing or hold named-by <image or package> alone"
 	if got, wantErr := fmt.Sprint(err), `"example.org/e:3`+digest+` later": `+kinds+"\n"+
 		`"https://example.org/f.bin`+digest+` onto": `+kinds+"\n"+
 		`"example.org/j:6`+digest+` hold patch": `+kinds+"\n"+

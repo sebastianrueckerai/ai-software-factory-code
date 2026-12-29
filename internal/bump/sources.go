@@ -156,8 +156,8 @@ func imageSource(name string) source {
 	return registryTags{name}
 }
 
-// naming are the images whose releases name the versions of other images, by the
-// name of the image on the list: what the texts call its maker's product, and the
+// naming are the lines whose releases name the versions of images, by the name of an
+// image or the package of a file on the lists: what the texts call its maker's product, and the
 // read of the tags that its release tag names, by image. An image that the release
 // does not name is missing.
 var naming = map[string]struct {
@@ -168,6 +168,8 @@ var naming = map[string]struct {
 	"ghcr.io/siderolabs/talosctl": {"Talos", talosNames},
 	// Cilium's agent runs with the build of envoy that its chart pins
 	"quay.io/cilium/cilium": {"Cilium", ciliumNames},
+	// Flux's release is one manifest, which names its controllers
+	"flux2": {"Flux", fluxNames},
 }
 
 // The program's source at the tag holds the set as text, which talosctl images
@@ -227,6 +229,42 @@ func ciliumNames(ctx context.Context, w *Web, tag string) (map[string]string, er
 		return map[string]string{}, nil
 	}
 	return map[string]string{values.Envoy.Image.Repository: values.Envoy.Image.Tag}, nil
+}
+
+// fluxNames are the tags of the controllers that Flux release tag names: the image of
+// each Deployment of its install.yaml, the file of the line flux2, whose image has the
+// Deployment's name.
+func fluxNames(ctx context.Context, w *Web, tag string) (map[string]string, error) {
+	u := "https://github.com/fluxcd/flux2/releases/download/" + tag + "/install.yaml"
+	b, _, err := w.get(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for docs := yaml.NewDecoder(bytes.NewReader(b)); ; {
+		var o struct {
+			Kind     string
+			Metadata struct{ Name string }
+			Spec     struct {
+				Template struct {
+					Spec struct{ Containers []struct{ Image string } }
+				}
+			}
+		}
+		switch err := docs.Decode(&o); {
+		case err == io.EOF:
+			return names, nil
+		case err != nil:
+			return nil, fmt.Errorf("GET %s: %w", u, err)
+		case o.Kind != "Deployment":
+			continue
+		}
+		for _, c := range o.Spec.Template.Spec.Containers {
+			if image, version, ok := strings.Cut(c.Image, ":"); ok && strings.HasSuffix(image, "/"+o.Metadata.Name) {
+				names[image] = version
+			}
+		}
+	}
 }
 
 // fileSource is where the versions of a file's URL are listed, and the tag

@@ -305,10 +305,10 @@ red:
   follow
   `registry.k8s.io/kube-apiserver`, or stand at the newest minor below it
   until their makers have that one.
-  `named-by <image>`, alone or after `hold`, gives a line of
+  `named-by <image or package>`, alone or after `hold`, gives a line of
   `upstream-images.txt` no version of its own to look for: it takes exactly the
-  version that the release of `<image>` names for it, and moves with that image's
-  line alone, on one card. Kubernetes's components, the kubelet, etcd, coredns and pause
+  version that the release of that image, or of that package of `upstream-files.txt`,
+  names for it, and moves with that line alone, on one card. Kubernetes's components, the kubelet, etcd, coredns and pause
   carry `named-by ghcr.io/siderolabs/talosctl`, since a Talos release is tested with
   one set of them and the nodes pull the tags it names. The lookup reads that set from the
   source of Talos at the release's tag (`pkg/machinery/constants/constants.go` and
@@ -316,12 +316,14 @@ red:
   name the set each time. A newer patch of Kubernetes alone moves nothing.
   `cilium-envoy` carries `named-by quay.io/cilium/cilium`: Cilium's agent runs with the build of envoy
   that its chart pins, and the lookup reads that tag from the chart's values in Cilium's source at the
-  release's tag (`install/kubernetes/cilium/values.yaml`). The table `naming` (`internal/bump/sources.go`)
-  names these two images and how each is read, and a line named-by any other image stays.
+  release's tag (`install/kubernetes/cilium/values.yaml`). Flux's four controllers carry
+  `named-by flux2`, the package of the release's `install.yaml`: the lookup reads that file at the
+  release and takes the image of the Deployment of each controller's name. The table `naming` (`internal/bump/sources.go`)
+  names these three lines and how each is read, and a line named-by any other stays.
   When the lookup fails, or the release names no version for one of these lines or an older
   one than the list holds, the release and all the lines that follow it stay, and the text says why. For an
   envoy of the same version the time of the build in its tag decides which is older. A `hold` on the followed
-  image or on any line that follows it holds them all.
+  line or on any line that follows it holds them all.
   Then `group <name>` puts the line in a group. A line of
   `upstream-files.txt` takes the same words after its sha256. The lines of
   both lists that name one group move together: the lookup looks up each
@@ -377,13 +379,13 @@ red:
   follow the lists by cards of their own. The job `node-update` carries each
   move of the first two to one node after the other ([Policy](policy.md)). The parts that run outside
   the cluster, on the runbook's machine, hold the same way: OpenTofu, its
-  Hetzner provider, the flux and helm CLIs (`upstream-files.txt`) and the
+  Hetzner provider, the flux CLI, which is not the cluster's Flux, and the helm CLI (`upstream-files.txt`) and the
   Debian image of the local base's images (`upstream-images.txt`); the
   runbook machine's talosctl and the local base's Talos disk image take the
   version of group talos, its kubectl that of the kube-apiserver line. The comment above each of these lines
   names the infra file that holds its pin, or says that the line is the
-  pin. The held lines of kind `bootstrap` (Flux, the Debian image) and of the
-  runbook's machine that are behind also go to `list` with `"held": true`, and the
+  pin. The held lines of kind `bootstrap` (Flux's controllers, the Debian image) and of
+  `upstream-files.txt` that are behind also go to `list` with `"held": true`, and the
   run files one human card that names them and asks for the update round
   with a local agent (skill `update-round`): never while that card waits,
   and at most every 60 days from its filing (`heldCard`,
