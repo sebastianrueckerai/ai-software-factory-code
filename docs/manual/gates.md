@@ -643,6 +643,15 @@ into main.
   of the stage with its class, its migrations and its paths.
 - **After it.** `LandStage` gives each card of the stage the base `main` and the stage's one merge
   commit. The pass `stage_branches` deletes the branch, as it does when the plan closes.
+- **Work that comes off.** A replan that names a card whose work only the stage's branch holds
+  reverts that card's merge on the branch (`takeOffStage`). When the revert conflicts, the planner
+  gets a finding and files a card that removes the work. A replan that takes the whole plan off main
+  deletes the running stage's branch, and the stage's next start makes it again (`unmakeStage`). A
+  plan that closes before its stage merged ends the stage: its merged cards close, the branch goes,
+  and main stays as it was. The plan's salvage branch keeps the work.
+- **A merged stage that comes off main** comes off whole, by the revert of its one merge commit. A
+  replan names every card of the stage. A repair card that calls `revert_card` on any card of the
+  stage takes the stage off, and one card, in the integration card's place, brings it back.
 
 ## The merge queue (merge: {queue: project})
 

@@ -522,3 +522,40 @@ func TestARevertThatCannotBeTriedSaysWhatToDo(t *testing.T) {
 		t.Fatalf("the ask = %v, want the state and the action", err)
 	}
 }
+
+// A stage came to main in the one merge of its integration card. The revert of any of its cards takes
+// that merge off: every card of the stage counts as reverted, and one card, in the integration card's
+// place, does the whole work again. What waited on a card of the stage waits for that card.
+func TestARevertedStageComesBackAsOneCard(t *testing.T) {
+	g := newTbRig(t)
+	merge := g.task("a").MergeCommit
+	g.exec(`UPDATE tasks SET plan_key = 'integration', integration = true WHERE id = 'a'`)
+	g.file(kernel.Task{ID: "one", Source: kernel.SourcePlan, Parent: "p", PlanKey: "one", Status: "queued"})
+	g.exec(`UPDATE tasks SET status = 'merged', finished_at = now(), pr_number = 77, merge_commit = $1 WHERE id = 'one'`, merge)
+	if err := g.s.AddTaskDeps(t.Context(), "a", []string{"one"}); err != nil {
+		t.Fatal(err)
+	}
+	g.file(kernel.Task{ID: "next", Source: kernel.SourceWebhook, Status: "waiting-deps"}, "one")
+	g.file(kernel.Task{ID: "works", Source: kernel.SourceWebhook, Status: "running"}, "one", "a")
+
+	g.revertByTool(g.task("one").IssueNumber)
+
+	a, one, again := g.task("a"), g.task("one"), g.task(plans.RefileID("a"))
+	if a.Status != "closed" || a.RevertedAt == nil || one.Status != "done" || one.RevertedAt == nil {
+		t.Errorf("a %s, reverted %v; one %s, reverted %v; want both reverted", a.Status, a.RevertedAt, one.Status, one.RevertedAt)
+	}
+	if again.PlanKey != "integration" || again.OffMain() || !strings.Contains(again.Objective, "The merge of #"+itoa(a.IssueNumber)+" brought the work of its whole stage to main, so this card brings all of it back.") {
+		t.Errorf("again = %+v; want a card on main in the integration card's place that brings the whole stage back", again)
+	}
+	if _, found, err := g.s.Task(t.Context(), plans.RefileID("one")); err != nil || found {
+		t.Errorf("card one is filed again %t, %v; want the stage's one card alone", found, err)
+	}
+	for _, id := range []string{"next", "works"} {
+		if got := g.dependencies(id); !slices.Equal(got, []string{again.ID}) || g.task(id).Held() != (id == "works") {
+			t.Errorf("%s waits on %v, held %t; want it on %s", id, got, g.task(id).Held(), again.ID)
+		}
+	}
+	if got := g.dependencies(again.ID); !slices.Equal(got, []string{"one"}) {
+		t.Errorf("the new card waits on %v, want the stage's done card alone", got)
+	}
+}

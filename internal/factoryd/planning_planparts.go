@@ -180,7 +180,10 @@ func revertFindings(st replanState, a answers.RevertAnswer) []string {
 	for _, k := range st.old {
 		old[fromRef(k)] = k
 	}
-	var found []string
+	var found, keys []string
+	for _, c := range a.Cards {
+		keys = append(keys, c.Key)
+	}
 	seen := map[string]bool{}
 	for _, c := range a.Cards {
 		if seen[c.Key] {
@@ -188,7 +191,7 @@ func revertFindings(st replanState, a answers.RevertAnswer) []string {
 			continue
 		}
 		seen[c.Key] = true
-		if refusal := takeOffRefusal(st, old, c.Key); refusal != "" {
+		if refusal := takeOffRefusal(st, old, c.Key, keys); refusal != "" {
 			found = append(found, "plan: "+refusal)
 		}
 		if strings.TrimSpace(c.Reason) == "" {

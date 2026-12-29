@@ -1462,7 +1462,7 @@ func (r *flow) startRef(ctx context.Context, t *kernel.Task, repo kernel.Repo, g
 		return "", "", err
 	}
 	base := start
-	if t.Integration && t.OffMain() {
+	if t.LandsStage() {
 		if base, err = r.integrationStart(ctx, *t, repo, start); err != nil {
 			return "", "", fmt.Errorf("put the stage's work on the branch of its last card: %w", err)
 		}

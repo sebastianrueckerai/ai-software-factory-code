@@ -38,7 +38,7 @@ const (
 // whole one, or, on a stage's merge into main, what no gate of the stage's
 // cards read. view is the commit the second one starts from, "" for the whole.
 func (r *gates) gateDiffs(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64) (files []forge.FileDiff, view string, err error) {
-	if t.Integration && t.OffMain() {
+	if t.LandsStage() {
 		files, view, err = r.stageOwnDiffs(ctx, t, repo, pr)
 		if err != nil || view != "" {
 			return files, view, err
@@ -135,7 +135,7 @@ const maxStagePaths = 10
 // brings to main: its risk class, its migrations and its paths. None for any
 // other card.
 func (r *gates) stageLines(ctx context.Context, t kernel.Task, repo kernel.Repo, risk policy.Risk) ([]string, error) {
-	if !t.Integration || !t.OffMain() {
+	if !t.LandsStage() {
 		return nil, nil
 	}
 	cards, err := r.stageMerges(ctx, t)
@@ -150,6 +150,9 @@ func (r *gates) stageLines(ctx context.Context, t kernel.Task, repo kernel.Repo,
 	}
 	var out []string
 	for _, c := range cards {
+		if c.RevertedAt != nil {
+			continue // its work came off the stage's branch
+		}
 		files, err := r.forgejo.PullRequestFiles(ctx, repo.Owner, repo.Name, c.PRNumber)
 		if err != nil {
 			return nil, fmt.Errorf("the files of card #%d: %w", c.IssueNumber, err)

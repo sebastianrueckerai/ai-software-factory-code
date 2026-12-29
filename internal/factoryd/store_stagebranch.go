@@ -31,8 +31,13 @@ type stageBranches interface {
 	// of the stage has main as its base, and those whose work the branch held
 	// that commit as the one that brought it.
 	LandStage(ctx context.Context, branch, commit string) error
+	// LiveStageBranches are the branches of the stages that run.
+	LiveStageBranches(ctx context.Context) ([]StageBranch, error)
 	// EndStageBranch ends branch without a merge into main.
 	EndStageBranch(ctx context.Context, branch string) error
+	// UnmakeStageBranch records that branch, whose stage runs on, does not
+	// exist: the stage's next start makes it again.
+	UnmakeStageBranch(ctx context.Context, branch string) error
 	// EndedStageBranches are the ended branches the repository may still hold,
 	// and DroppedStageBranch says that it holds branch no more.
 	EndedStageBranches(ctx context.Context) ([]StageBranch, error)
@@ -56,6 +61,15 @@ func (s *storeBase) StageBranch(ctx context.Context, plan string) (StageBranch, 
 	return b, err == nil, err
 }
 
+func (s *storeBase) LiveStageBranches(ctx context.Context) ([]StageBranch, error) {
+	return s.stageBranchRows(ctx, `ended_at IS NULL`)
+}
+
+func (s *storeBase) UnmakeStageBranch(ctx context.Context, branch string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE stage_branches SET main_at = NULL WHERE branch = $1`, branch)
+	return err
+}
+
 func (s *storeBase) SetStageMain(ctx context.Context, branch string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE stage_branches SET main_at = $2 WHERE branch = $1`, branch, at)
 	return err
@@ -74,7 +88,7 @@ func (s *storeBase) LandStage(ctx context.Context, branch, commit string) error 
 		return err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
-	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET base = 'main', merge_commit = CASE WHEN status = 'merged' OR merge_commit <> '' AND reverted_at IS NULL THEN $2 ELSE merge_commit END,
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET base = 'main', merge_commit = CASE WHEN (status = 'merged' OR merge_commit <> '') AND reverted_at IS NULL THEN $2 ELSE merge_commit END,
 		finished_at = CASE WHEN status = 'merged' THEN now() ELSE finished_at END WHERE base = $1`, branch, commit); err != nil {
 		return err
 	}
@@ -90,7 +104,12 @@ func (s *storeBase) EndStageBranch(ctx context.Context, branch string) error {
 }
 
 func (s *storeBase) EndedStageBranches(ctx context.Context) ([]StageBranch, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT branch, repository, plan FROM stage_branches WHERE ended_at IS NOT NULL AND deleted_at IS NULL ORDER BY branch`)
+	return s.stageBranchRows(ctx, `ended_at IS NOT NULL AND deleted_at IS NULL`)
+}
+
+// stageBranchRows are the stage branches that match where, a constant.
+func (s *storeBase) stageBranchRows(ctx context.Context, where string) ([]StageBranch, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT branch, repository, plan, main_at FROM stage_branches WHERE `+where+` ORDER BY branch`) // #nosec G202 -- where is a constant
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +117,7 @@ func (s *storeBase) EndedStageBranches(ctx context.Context) ([]StageBranch, erro
 	var out []StageBranch
 	for rows.Next() {
 		var b StageBranch
-		if err := rows.Scan(&b.Branch, &b.Repository, &b.Plan); err != nil {
+		if err := rows.Scan(&b.Branch, &b.Repository, &b.Plan, &b.MainAt); err != nil {
 			return nil, err
 		}
 		out = append(out, b)

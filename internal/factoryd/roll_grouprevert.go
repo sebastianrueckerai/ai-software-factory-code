@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -95,6 +96,20 @@ var GroupRevertBranch = func(ctx context.Context, f *forge.Forgejo, repo kernel.
 			return "", err
 		}
 	}
+	if conflict, err = revertNewest(ctx, src, f.BotUser, shas); err != nil || conflict != "" || branch == "" {
+		return conflict, err
+	}
+	// forced: a retry before the revert's card exists finds its branch, and a
+	// repair card's holds its session's work
+	_, err = forge.Git(ctx, src, login, "push", "-q", fork, "+HEAD:refs/heads/"+branch)
+	return "", err
+}
+
+// revertNewest reverts shas on the checked out branch of clone src as user,
+// newest first by their place in its first-parent history; it sorts shas in
+// place in that order. It answers the one whose revert conflicts, and aborts
+// that revert.
+func revertNewest(ctx context.Context, src, user string, shas []string) (conflict string, err error) {
 	history, err := forge.Git(ctx, src, "", "rev-list", "--first-parent", "HEAD")
 	if err != nil {
 		return "", err
@@ -114,7 +129,7 @@ var GroupRevertBranch = func(ctx context.Context, f *forge.Forgejo, repo kernel.
 		if err != nil {
 			return "", err
 		}
-		args := []string{"-c", "user.name=" + f.BotUser, "-c", "user.email=" + f.BotUser + "@factory", "revert", "--no-edit"}
+		args := []string{"-c", "user.name=" + user, "-c", "user.email=" + user + "@factory", "revert", "--no-edit"}
 		if len(strings.Fields(parents)) > 1 {
 			args = append(args, "-m", "1")
 		}
@@ -125,13 +140,19 @@ var GroupRevertBranch = func(ctx context.Context, f *forge.Forgejo, repo kernel.
 			return sha, nil
 		}
 	}
-	if branch == "" {
-		return "", nil
+	return "", nil
+}
+
+// byMerge are cards by their merge commit. A stage's merge brought each card of
+// the stage, and its integration card stands for them.
+func byMerge(cards []kernel.Task) map[string]kernel.Task {
+	out := map[string]kernel.Task{}
+	for _, c := range cards {
+		if !out[c.MergeCommit].Integration {
+			out[c.MergeCommit] = c
+		}
 	}
-	// forced: a retry before the revert's card exists finds its branch, and a
-	// repair card's holds its session's work
-	_, err = forge.Git(ctx, src, login, "push", "-q", fork, "+HEAD:refs/heads/"+branch)
-	return "", err
+	return out
 }
 
 // RevertGroup takes plan p's merged cards off main while its project's
@@ -345,11 +366,8 @@ func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.R
 	if err != nil {
 		return 0, 0, err
 	}
-	bySHA := map[string]kernel.Task{}
-	shas := make([]string, len(cards))
-	for i, c := range cards {
-		shas[i], bySHA[c.MergeCommit] = c.MergeCommit, c
-	}
+	bySHA := byMerge(cards)
+	shas := slices.Collect(maps.Keys(bySHA))
 	conflict, err := GroupRevertBranch(ctx, r.forgejo, repo, shas, salvage, salvageExists, branch)
 	if err != nil {
 		return 0, 0, fmt.Errorf("revert plan #%d's merges: %w", p.IssueNumber, err)
@@ -510,7 +528,9 @@ func (r *roll) endGroupRevert(ctx context.Context, t kernel.Task, pause cases.Qu
 			if k.PlanRevision <= 0 || k.PlanRevision > replan.Revision || slices.Contains(replan.Stops, k.ID) {
 				continue
 			}
-			if may, err := r.replanStoppable(ctx, k, p, ""); err != nil {
+			if k.LandsStage() && Stoppable(k) {
+				replan.Stops = append(replan.Stops, k.ID)
+			} else if may, err := r.replanStoppable(ctx, k, p, ""); err != nil {
 				return err
 			} else if may {
 				replan.Stops = append(replan.Stops, k.ID)
@@ -699,14 +719,13 @@ func (r *roll) fileHandover(ctx context.Context, t kernel.Task, pause cases.Queu
 		return kernel.Task{}, fmt.Errorf("no project has the repository %s", t.Repository)
 	}
 	reverts := pause.Reverts
-	bySHA := map[string]kernel.Task{}
-	for _, c := range reverts {
-		card, _, err := r.Task(ctx, c)
-		if err != nil {
+	cards := make([]kernel.Task, len(reverts))
+	for i, c := range reverts {
+		if cards[i], _, err = r.Task(ctx, c); err != nil {
 			return kernel.Task{}, err
 		}
-		bySHA[card.MergeCommit] = card
 	}
+	bySHA := byMerge(cards)
 	merges := make([]kernel.Task, len(shas))
 	for i, sha := range shas {
 		m, ok := bySHA[sha]
@@ -715,8 +734,8 @@ func (r *roll) fileHandover(ctx context.Context, t kernel.Task, pause cases.Queu
 		}
 		merges[i] = m
 	}
-	if len(merges) != len(reverts) {
-		return kernel.Task{}, activityio.TerminalError("plan #%d's timeline records the merges of revert %s for %d of its %d cards", p.IssueNumber, t.ID, len(merges), len(reverts))
+	if len(merges) != len(bySHA) {
+		return kernel.Task{}, activityio.TerminalError("plan #%d's timeline records %d of the %d merges of revert %s", p.IssueNumber, len(merges), len(bySHA), t.ID)
 	}
 	if _, err := r.ContinueBranch(ctx, t, kernel.Task{ID: id}); errors.Is(err, ErrNoBranch) {
 		return kernel.Task{}, activityio.TerminalError("continue the branch of %s: %v", t.ID, err)

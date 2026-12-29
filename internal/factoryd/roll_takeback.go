@@ -28,6 +28,12 @@ type revertedCards interface {
 	// which h follows when it ends (EndCardHold). A card that has not started waits
 	// for its dependency.
 	HoldStarted(ctx context.Context, on string, h kernel.CardHold) ([]string, error)
+	// StageOf are the other cards that merge commit of card brought to main: the
+	// cards of the stage whose integration card it is, none for any other card.
+	StageOf(ctx context.Context, card kernel.Task) ([]kernel.Task, error)
+	// MoveWaits points the cards that wait on a card of from, and are none of
+	// from or to itself, at to.
+	MoveWaits(ctx context.Context, from []string, to string) error
 }
 
 // ErrCardRevert refuses a revert_card with its reason and what fits.
@@ -208,11 +214,18 @@ var refiledSources = []string{kernel.SourceWebhook, kernel.SourceAPI, kernel.Sou
 // cardOffMain ends card, whose merge fix reverted: its work is filed again where
 // the factory does so (refiledSources), each card that built on it is held until
 // that work is back or a human ends the hold, and card is marked reverted. A
-// merged card ends closed, and one that ended done stays so. merged is when fix did.
+// merged card ends closed, and one that ended done stays so. merged is when fix
+// did. A stage came to main in the one merge of its integration card: its other
+// cards come off with card, and the one card that does card's work again does
+// theirs too.
 func (r *roll) cardOffMain(ctx context.Context, repo kernel.Repo, card, fix kernel.Task, merged time.Time) error {
+	stage, err := r.reverted.StageOf(ctx, card)
+	if err != nil {
+		return err
+	}
 	var again kernel.Task
 	if card.Kind == "agent" && (kernel.IsPlanCard(card) || slices.Contains(refiledSources, card.Source)) {
-		why, err := r.revertReason(ctx, card, fix)
+		why, err := r.revertReason(ctx, append(stage, card), fix)
 		if err != nil {
 			return err
 		}
@@ -220,16 +233,36 @@ func (r *roll) cardOffMain(ctx context.Context, repo kernel.Repo, card, fix kern
 			return err
 		}
 	}
-	// marked first: a hold that ends from here on finds the work off main
-	marked, err := r.store.MarkReverted(ctx, card.ID, time.Now())
-	if err != nil {
-		return err
+	if len(stage) > 0 {
+		ids := make([]string, len(stage))
+		for i, c := range stage {
+			ids[i] = c.ID
+		}
+		if err := r.reverted.MoveWaits(ctx, ids, again.ID); err != nil {
+			return err
+		}
 	}
-	if marked {
-		CountReverted(ctx, r.cfg.Metrics, r.store, card.Repository)
+	// marked first: a hold that ends from here on finds the work off main
+	for _, c := range append(stage, card) {
+		marked, err := r.store.MarkReverted(ctx, c.ID, time.Now())
+		if err != nil {
+			return err
+		}
+		if marked {
+			CountReverted(ctx, r.cfg.Metrics, r.store, c.Repository)
+		}
 	}
 	if err := r.holdBuiltOn(ctx, card, again, merged); err != nil {
 		return err
+	}
+	for _, c := range stage {
+		if c.Status != "merged" {
+			continue
+		}
+		// done, not closed: the card that does the work again depends on it
+		if err := r.finish(ctx, c.ID, "done", fmt.Sprintf("reverted with its stage by #%d", fix.IssueNumber), true); err != nil {
+			return err
+		}
 	}
 	if card.Status != "merged" {
 		return nil
@@ -237,17 +270,19 @@ func (r *roll) cardOffMain(ctx context.Context, repo kernel.Repo, card, fix kern
 	return r.finish(ctx, card.ID, "closed", fmt.Sprintf("reverted by #%d", fix.IssueNumber), true)
 }
 
-// revertReason is why fix's agent took card off main, in its own words from its
-// revert_card, "" when it reverted by hand and said none.
-func (r *roll) revertReason(ctx context.Context, card, fix kernel.Task) (string, error) {
+// revertReason is why fix's agent took cards off main, in its own words from its
+// revert_card of one of them, "" when it reverted by hand and said none.
+func (r *roll) revertReason(ctx context.Context, cards []kernel.Task, fix kernel.Task) (string, error) {
 	events, err := r.store.IntakeEvents(ctx, fix.ID)
 	if err != nil {
 		return "", err
 	}
 	for _, e := range slices.Backward(events) {
-		for _, n := range []int64{card.IssueNumber, card.PRNumber} {
-			if why, ok := strings.CutPrefix(e.Body, revertAsked(n)); ok && e.Kind == IntakeAgentRevert {
-				return r.untrusted(card, textutil.OneLine(why)), nil
+		for _, c := range cards {
+			for _, n := range []int64{c.IssueNumber, c.PRNumber} {
+				if why, ok := strings.CutPrefix(e.Body, revertAsked(n)); ok && e.Kind == IntakeAgentRevert {
+					return r.untrusted(c, textutil.OneLine(why)), nil
+				}
 			}
 		}
 	}

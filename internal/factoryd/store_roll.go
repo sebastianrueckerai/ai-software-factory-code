@@ -67,6 +67,19 @@ func (s *rollStore) MergedCard(ctx context.Context, repository string, number in
 	return cards[0], true, nil
 }
 
+func (s *rollStore) StageOf(ctx context.Context, card kernel.Task) ([]kernel.Task, error) {
+	if !card.Integration {
+		return nil, nil
+	}
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1 AND merge_commit = $2 AND id <> $3 ORDER BY id`, card.Repository, card.MergeCommit, card.ID)
+}
+
+func (s *rollStore) MoveWaits(ctx context.Context, from []string, to string) error {
+	_, err := s.db.ExecContext(ctx, `WITH moved AS (DELETE FROM task_deps WHERE depends_on = ANY($1) AND task_id <> $2 AND NOT task_id = ANY($1) RETURNING task_id)
+		INSERT INTO task_deps (task_id, depends_on) SELECT DISTINCT task_id, $2 FROM moved ON CONFLICT DO NOTHING`, from, to)
+	return err
+}
+
 func (s *rollStore) HoldStarted(ctx context.Context, on string, h kernel.CardHold) ([]string, error) {
 	started := `id IN (SELECT task_id FROM task_deps WHERE depends_on = $1) AND ` + boundCards + ` AND ` + startedCards
 	rows, err := s.db.QueryContext(ctx, `WITH held AS (UPDATE tasks SET hold_at = $3, hold_by = $4, hold_reason = $5, hold_release = NULLIF($2, '')

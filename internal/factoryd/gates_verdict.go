@@ -1403,7 +1403,16 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 				log.Printf("plan %s: deny the %s approval: %v", parent, kind, err)
 			}
 		}
-		r.closePlan(ctx, t, repo, len(p.Criteria), "The plan card was closed, so the plan is closed. Its merged cards stay on main.")
+		merged, err := r.store.PlanMerged(ctx, parent)
+		if err != nil {
+			log.Printf("plan %s: the close check: %v", parent, err)
+			return
+		}
+		comment := "The plan card was closed, so the plan is closed."
+		if merged {
+			comment += " Its merged cards stay on main."
+		}
+		r.closePlan(ctx, t, repo, len(p.Criteria), comment)
 		return
 	}
 	cards, err := PlanWaits(ctx, r.store, parent)

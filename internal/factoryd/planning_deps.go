@@ -549,6 +549,9 @@ func (r *planning) revertedAgain(ctx context.Context, repo kernel.Repo, old, fix
 func AgainObjective(old, fix, plan kernel.Task, ended bool, why string) string {
 	line := fmt.Sprintf("Card #%d took the merged work of #%d (pull request #%d) off main, because it broke main. This card does that work again on main as it stands now, without the fault. "+
 		"`git diff %[4]s^1 %[4]s` shows the work as it was.", fix.IssueNumber, old.IssueNumber, old.PRNumber, old.MergeCommit)
+	if old.Integration {
+		line += fmt.Sprintf(" The merge of #%d brought the work of its whole stage to main, so this card brings all of it back.", old.IssueNumber)
+	}
 	if why != "" {
 		line += "\n\nWhat it broke, as card #" + fmt.Sprint(fix.IssueNumber) + " says: " + why
 	}

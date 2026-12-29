@@ -1,9 +1,19 @@
 package planning_test
 
 import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -68,5 +78,229 @@ func TestAStagesCardsFileOnItsBranchAndLandWithItsLastCard(t *testing.T) {
 	}
 	if _, open, err := w.pg.StageBranch(t.Context(), p.id); err != nil || open {
 		t.Errorf("the stage's branch is still open: %t, %v", open, err)
+	}
+}
+
+const plancBranch = "stage-" + plancTask + "-r1"
+
+// plancStage is a plan whose stage's branch exists, with the work of its foundation in base.go and
+// of links-api in api.go merged into it.
+func plancStage(t *testing.T) *world {
+	t.Helper()
+	w := plancWorld(t)
+	w.f.AddUser(gateresults.MergeUser, "")
+	w.f.AddToken("merge-tok", gateresults.MergeUser)
+	w.f.Grant(repo, gateresults.MergeUser, "write")
+	w.fj.Seeded = map[string]string{"": "merge-tok", policy.SecretMerge: "merge-tok"}
+	if ref := w.plancFiled(testPlan()); len(ref.Filed) != 4 {
+		t.Fatalf("the children: %+v", ref)
+	}
+	w.f.SetBranch(repo, plancBranch, w.f.Branch(repo, "main"))
+	if err := w.pg.SetStageMain(t.Context(), plancBranch, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	w.plancMergeInto(plancBranch, "merged", "foundation", "base.go", "package base\n")
+	w.plancMergeInto(plancBranch, "merged", "links-api", "api.go", "package api\n")
+	return w
+}
+
+// holds are those of files that branch of repo holds.
+func (w *world) holds(repo, branch string, files ...string) []string {
+	var out []string
+	for _, f := range files {
+		if _, ok := w.f.File(repo, branch, f); ok {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// A plan that closes with a stage that never merged leaves main as it was: the stage's branch goes
+// once none of its cards runs, and the cards that merged into it end closed.
+func TestAClosedPlanDropsItsStagesBranch(t *testing.T) {
+	w := plancStage(t)
+	main := w.f.Branch(repo, "main")
+	cards := w.plancCards()
+	w.exec(`UPDATE tasks SET status = 'closed', finished_at = now() WHERE id = $1`, plancTask)
+	w.exec(`UPDATE tasks SET status = 'running' WHERE id = $1`, cards["redirects"].ID)
+	w.runner.StageBranchPass(t.Context())
+	if w.f.Branch(repo, plancBranch) == "" || w.task(cards["foundation"].ID).Status != "merged" {
+		t.Fatal("the stage ended while one of its cards runs")
+	}
+	w.exec(`UPDATE tasks SET status = 'closed', finished_at = now() WHERE id = ANY($1)`, []string{cards["redirects"].ID, cards["integration"].ID})
+	w.runner.StageBranchPass(t.Context())
+	if got := w.f.Branch(repo, plancBranch); got != "" {
+		t.Errorf("the stage's branch is still at %s", got)
+	}
+	for _, key := range []string{"foundation", "links-api"} {
+		if c := w.task(cards[key].ID); c.Status != "closed" {
+			t.Errorf("card %s ends %s, want closed", key, c.Status)
+		}
+	}
+	if got := w.f.Branch(repo, "main"); got != main {
+		t.Errorf("main moved from %s to %s", main, got)
+	}
+	if _, open, err := w.pg.StageBranch(t.Context(), plancTask); err != nil || open {
+		t.Errorf("the stage is still open: %t, %v", open, err)
+	}
+}
+
+// A replan that takes the plan's work off main drops the branch of the running stage, with no pause
+// and no revert on main, which holds none of the work. The stage's next start makes the branch again.
+func TestAnOffMainReplanDropsTheRunningStagesBranch(t *testing.T) {
+	w := plancStage(t)
+	stood, main := w.f.Branch(repo, plancBranch), w.f.Branch(repo, "main")
+	cards := w.plancCards()
+	w.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, plancTask)
+	w.exec(`UPDATE tasks SET status = 'in-review', plan_revision = 1 WHERE id = $1`, cards["integration"].ID)
+	if _, err := w.runner.Replan(t.Context(), plancTask, factoryd.ReplanAsk{By: "ana", Comment: "start again", OffMain: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.f.Branch(repo, plancBranch); got != "" {
+		t.Errorf("the stage's branch is still at %s", got)
+	}
+	if got := w.f.Branch(w.f.BotUser+"/linkshort", "salvage/"+plancTask); got != stood {
+		t.Errorf("the salvage branch is at %q, want the stage's last head %s", got, stood)
+	}
+	for _, key := range []string{"foundation", "links-api"} {
+		if w.task(cards[key].ID).RevertedAt == nil {
+			t.Errorf("card %s still counts as merged", key)
+		}
+	}
+	if c := w.task(cards["integration"].ID); c.Status != "closed" {
+		t.Errorf("the integration card, whose pull request holds the stage, is %s; want it stopped", c.Status)
+	}
+	if _, paused, err := w.pg.QueuePause(t.Context(), repo); err != nil || paused || w.f.Branch(repo, "main") != main {
+		t.Errorf("main's queue is paused %t, %v, main at %s; want main untouched at %s", paused, err, w.f.Branch(repo, "main"), main)
+	}
+	if b, open, err := w.pg.StageBranch(t.Context(), plancTask); err != nil || !open || b.Branch != plancBranch || b.MainAt != nil {
+		t.Errorf("the stage's branch %+v, open %t, %v; want it open and to be made again", b, open, err)
+	}
+}
+
+// again is testPlan with a new card in the place of key, and takeOff named to come off main.
+func again(key string, takeOff ...string) plans.Plan {
+	p := testPlan()
+	i := slices.IndexFunc(p.Cards, func(c plans.PlanCard) bool { return c.Key == key })
+	p.Cards[i].Key = key + "-2"
+	if key == "links-api" {
+		p.Criteria[0].ID, p.Criteria[0].Replaces = "links_crud_2", "links_crud"
+		p.Cards[1].Acceptance[0].Criterion = "links_crud_2"
+		p.Cards[2].DependsOn = []string{"links-api-2"}
+	}
+	p.TakeOffMain, p.TakeOffReasons = takeOff, map[string]string{}
+	for _, k := range takeOff {
+		p.TakeOffReasons[k] = "its work breaks the redirects"
+	}
+	return p
+}
+
+// A revision takes a card off whose work is on the stage's branch alone by a revert on that branch:
+// main, its queue and the stage's other cards stay as they were.
+func TestARevisionTakesACardOffItsStagesBranch(t *testing.T) {
+	w := plancStage(t)
+	main, api := w.f.Branch(repo, "main"), w.plancCards()["links-api"].ID
+	w.plancReplan(1, "the api is wrong", map[string]any{"off_main": true})
+	if res, err := w.plancFileReplan(again("links-api", "links-api")); err != nil || res.Revision != 2 || len(res.Findings) > 0 {
+		t.Fatalf("revision 2: %+v, %v", res, err)
+	}
+	w.confirmSpec(plancTask, 2)
+	for range 2 { // a filing run again reverts nothing again
+		w.plancFileRevision2()
+		if got := w.holds(repo, plancBranch, "base.go", "api.go"); !slices.Equal(got, []string{"base.go"}) {
+			t.Fatalf("the stage's branch holds %q, want the foundation's file alone", got)
+		}
+	}
+	if w.task(api).RevertedAt == nil || w.f.Branch(repo, "main") != main || len(w.plancRevertCards()) != 0 {
+		t.Errorf("reverted %v, main at %s, revert cards %q; want the card marked, main at %s and no revert card", w.task(api).RevertedAt, w.f.Branch(repo, "main"), w.plancRevertCards(), main)
+	}
+	if c := w.plancCards()["links-api-2"]; c.BaseBranch() != plancBranch {
+		t.Errorf("the new card starts at %s, want the stage's branch", c.BaseBranch())
+	}
+}
+
+// A card whose revert on the stage's branch conflicts with later work goes back to the planner,
+// which gets the action that fits, and the branch stays as it was.
+func TestATakeOffThatConflictsOnTheStagesBranchGoesBack(t *testing.T) {
+	w := plancStage(t)
+	w.plancMergeInto(plancBranch, "merged", "redirects", "base.go", "package base\n\nfunc Redirect() {}\n")
+	stood := w.f.Branch(repo, plancBranch)
+	w.plancReplan(1, "the layout is wrong", map[string]any{"off_main": true})
+	if res, err := w.plancFileReplan(again("foundation", "foundation")); err != nil || res.Revision != 2 || len(res.Findings) > 0 {
+		t.Fatalf("revision 2: %+v, %v", res, err)
+	}
+	w.confirmSpec(plancTask, 2)
+	ref, err := w.requestPlan(plancTask, 2)
+	if err != nil || len(ref.Refused) != 1 || !strings.HasPrefix(ref.Refused[0], "the revision takes foundation off, and later work of the stage changed the same lines") {
+		t.Fatalf("the filing: %+v, %v; want it refused for the conflict", ref, err)
+	}
+	if got := w.f.Branch(repo, plancBranch); got != stood || w.task(w.plancCards()["foundation"].ID).RevertedAt != nil {
+		t.Errorf("the stage's branch moved from %s to %s, or the card is marked", stood, got)
+	}
+}
+
+// One merge brought a stage to main, so its cards come off main together: a revision that names one
+// of them is told the others, and one that names them all takes the merge off once.
+func TestACardOfAMergedStageComesOffMainWithItsStage(t *testing.T) {
+	w := plancStage(t)
+	w.plancMergeInto(plancBranch, "merged", "redirects", "redirects.go", "package redirects\n")
+	cards := w.plancCards()
+	w.f.SetBranch(repo, "the-stage", w.f.Branch(repo, plancBranch))
+	w.f.Commit(repo, "the-stage", "integration", map[string]string{"acceptance/links_test.go": "package acceptance\n"})
+	is := w.f.AddPull(repo, "", "the-stage", "main", w.f.BotUser, "the stage")
+	if err := w.fj.MergePullRequestAsBot(t.Context(), "linkshort", "linkshort", is.Number, w.f.Branch(repo, "the-stage"), forge.Attribution{}, "the stage"); err != nil {
+		t.Fatal(err)
+	}
+	merge := w.f.Branch(repo, "main")
+	w.exec(`UPDATE tasks SET status = 'merged', finished_at = now(), plan_revision = 1, pr_number = $2, merge_commit = $3 WHERE id = $1`, cards["integration"].ID, is.Number, merge)
+	if err := w.pg.LandStage(t.Context(), plancBranch, merge); err != nil {
+		t.Fatal(err)
+	}
+	w.exec(`UPDATE tasks SET status = 'done' WHERE status = 'merged'`)
+
+	p := again("links-api", "links-api")
+	p.Cards[3].Key = "integration-2"
+	w.plancReplan(1, "the api is wrong", map[string]any{"off_main": true})
+	const want = "plan: the revision takes links-api off main, and one merge brought links-api to main with its whole stage, so only the whole stage comes off. " +
+		"Take off foundation, redirects too, or leave links-api out and put a card that removes its work"
+	if res, err := w.plancFileReplan(p); err != nil || !slices.Equal(res.Findings, []string{want}) {
+		t.Fatalf("the take-off of one card: %+v, %v; want the finding %q", res, err, want)
+	}
+
+	if _, err := w.runner.RevertGroup(t.Context(), w.task(plancTask), slices.Collect(maps.Values(w.plancCards())), "the api is wrong"); err != nil {
+		t.Fatal(err)
+	}
+	pulls := w.plancOpenPulls()
+	if named := fmt.Sprintf("newest first: #%d %s.", cards["integration"].IssueNumber, merge); len(pulls) != 1 || !strings.Contains(pulls[0], named) {
+		t.Errorf("pull requests %q, want one that names the stage's one merge: %q", pulls, named)
+	}
+	if got := w.holds(w.f.BotUser+"/linkshort", "factory/"+w.plancRevertCards()[0], "base.go", "api.go", "redirects.go", "acceptance/links_test.go"); len(got) != 0 {
+		t.Errorf("the revert leaves %q on main", got)
+	}
+}
+
+// The branch of an integration card that started holds the stage as it was then, so a revision that
+// changes what the stage holds stops that card and files a new one.
+func TestAChangedStageGetsANewIntegrationCard(t *testing.T) {
+	w := plancStage(t)
+	w.exec(`UPDATE tasks SET status = 'running', plan_revision = 1 WHERE id = $1`, w.plancCards()["integration"].ID)
+	w.plancReplan(1, "the layout is wrong", map[string]any{"off_main": true})
+	const want = "card integration is the integration card and started: its branch holds the stage as it was before this revision. " +
+		"plan_drop integration with stops_running true to stop it, and put a new integration card"
+	if res, err := w.runner.FilePart(t.Context(), plancTask, "planner-revert", json.RawMessage(`{"cards":[{"key":"foundation","reason":"its layout is wrong"}]}`)); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("the take-off: %+v, %v", res, err)
+	}
+	card := testPlan().Cards[0]
+	raw, err := json.Marshal(map[string]any{"key": "foundation-2", "role": card.Role, "title": card.Title, "why": card.Why, "summary": card.Summary,
+		"directories": card.Directories, "acceptance": card.Acceptance, "rung": "cheap"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := w.runner.FileAnswer(t.Context(), plancTask, policy.ToolPutCard, raw); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("the new card: %+v, %v", res, err)
+	}
+	res, err := w.runner.FilePart(t.Context(), plancTask, "planner-replan", json.RawMessage(`{}`))
+	if err != nil || !slices.ContainsFunc(res.Findings, func(f string) bool { return strings.HasSuffix(f, want) }) {
+		t.Fatalf("revision 2: %+v, %v; want the finding %q", res, err, want)
 	}
 }

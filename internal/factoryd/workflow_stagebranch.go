@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -227,22 +228,195 @@ func (r *flow) landStage(ctx context.Context, t kernel.Task) error {
 	return nil
 }
 
-// StageBranchPass deletes, each minute, the branches whose stage ended, their
-// protection first: Forgejo deletes no protected branch.
+// onStage are the cards of cards whose merged work the branch of their
+// stage holds.
+func onStage(cards []kernel.Task) []kernel.Task {
+	var out []kernel.Task
+	for _, k := range cards {
+		if k.MergeCommit != "" && k.OffMain() && k.RevertedAt == nil {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// takeOffStage reverts the merges of cards, which merged into the branch of
+// plan p's running stage, on that branch, and marks the cards reverted; try
+// only tries the reverts. It answers the card whose revert conflicts, and
+// changes nothing then. The branch as it stood goes to the plan's salvage
+// branch. A revert that an earlier call pushed is not made again.
+func (r *flow) takeOffStage(ctx context.Context, p kernel.Task, cards []kernel.Task, try bool) (conflict kernel.Task, err error) {
+	if len(cards) == 0 {
+		return kernel.Task{}, nil
+	}
+	repo, err := kernel.SplitRepo(p.Repository)
+	if err != nil {
+		return kernel.Task{}, err
+	}
+	r.stageMu.Lock()
+	defer r.stageMu.Unlock()
+	branch := cards[0].Base
+	src, cleanup, err := r.cloneBranch(ctx, repo, branch)
+	if err != nil {
+		return kernel.Task{}, err
+	}
+	defer cleanup()
+	bySHA, shas := byMerge(cards), []string(nil)
+	for sha := range bySHA {
+		made, err := forge.Git(ctx, src, "", "log", "--format=%H", "--fixed-strings", "--grep=This reverts commit "+sha)
+		if err != nil {
+			return kernel.Task{}, err
+		}
+		if made == "" {
+			shas = append(shas, sha)
+		}
+	}
+	stood, err := forge.Git(ctx, src, "", "rev-parse", "HEAD")
+	if err != nil {
+		return kernel.Task{}, err
+	}
+	sha, err := revertNewest(ctx, src, gateresults.MergeUser, shas)
+	if err != nil || sha != "" || try {
+		return bySHA[sha], err
+	}
+	if len(shas) > 0 {
+		if err := r.salvageStage(ctx, repo, p.ID, src, stood); err != nil {
+			return kernel.Task{}, err
+		}
+		project, _, err := r.store.ProjectByRepository(ctx, repo.String())
+		if err != nil {
+			return kernel.Task{}, err
+		}
+		if _, err := forge.Git(ctx, src, forge.BasicLogin(gateresults.MergeUser, r.forgejo.Access(project).Merge), "push", "-q", "origin", "HEAD:refs/heads/"+branch); err != nil {
+			return kernel.Task{}, err
+		}
+	}
+	return kernel.Task{}, r.markOffStage(ctx, cards)
+}
+
+// salvageStage puts commit of clone src, the head of a branch of plan's stage,
+// on the plan's salvage branch.
+func (r *flow) salvageStage(ctx context.Context, repo kernel.Repo, plan, src, commit string) error {
+	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
+		return err
+	}
+	_, err := forge.Git(ctx, src, forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), "push", "-q", r.forgejo.BaseURL+"/"+r.forgejo.Fork(repo).String()+".git",
+		"+"+commit+":refs/heads/"+salvageBranch(plan))
+	return err
+}
+
+// markOffStage marks cards reverted: their stage's branch holds their work no more.
+func (r *flow) markOffStage(ctx context.Context, cards []kernel.Task) error {
+	now := time.Now()
+	for _, c := range cards {
+		marked, err := r.store.MarkReverted(ctx, c.ID, now)
+		if err != nil {
+			return err
+		}
+		if marked {
+			CountReverted(ctx, r.cfg.Metrics, r.store, c.Repository)
+		}
+	}
+	return nil
+}
+
+// unmakeStage deletes the branch of plan p's running stage with the work of
+// cards, p's, that merged into it: main never held that work. The stage's next
+// start makes the branch again from main. The branch as it stood goes to the
+// plan's salvage branch.
+func (r *flow) unmakeStage(ctx context.Context, p kernel.Task, cards []kernel.Task) error {
+	r.stageMu.Lock()
+	defer r.stageMu.Unlock()
+	b, ok, err := r.store.StageBranch(ctx, p.ID)
+	if err != nil || !ok || b.MainAt == nil {
+		return err
+	}
+	repo, err := kernel.SplitRepo(b.Repository)
+	if err != nil {
+		return err
+	}
+	switch _, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, b.Branch); {
+	case errors.Is(err, kernel.ErrNotFound): // an earlier call deleted it
+	case err != nil:
+		return err
+	default:
+		src, cleanup, err := r.cloneBranch(ctx, repo, b.Branch)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		if err := r.salvageStage(ctx, repo, p.ID, src, "HEAD"); err != nil {
+			return err
+		}
+	}
+	if err := r.markOffStage(ctx, onStage(cards)); err != nil {
+		return err
+	}
+	if err := r.deleteStageBranch(ctx, b); err != nil {
+		return err
+	}
+	return r.store.UnmakeStageBranch(ctx, b.Branch)
+}
+
+// StageBranchPass ends, each minute, the stage of each plan that closed before
+// the stage merged into main, and deletes the branches whose stage ended.
 func (r *flow) StageBranchPass(ctx context.Context) {
+	live, err := r.store.LiveStageBranches(ctx)
+	if err != nil {
+		log.Printf("stage branches: %s", MaskedErr(err))
+		return
+	}
+	for _, b := range live {
+		if err := r.endClosedStage(ctx, b); err != nil {
+			log.Printf("stage branch %s of %s: %s", b.Branch, b.Repository, MaskedErr(err))
+		}
+	}
 	ended, err := r.store.EndedStageBranches(ctx)
 	if err != nil {
 		log.Printf("stage branches: %s", MaskedErr(err))
 		return
 	}
 	for _, b := range ended {
-		if err := r.dropStageBranch(ctx, b); err != nil {
+		err := r.deleteStageBranch(ctx, b)
+		if err == nil {
+			err = r.store.DroppedStageBranch(ctx, b.Branch)
+		}
+		if err != nil {
 			log.Printf("stage branch %s of %s: %s", b.Branch, b.Repository, MaskedErr(err))
 		}
 	}
 }
 
-func (r *flow) dropStageBranch(ctx context.Context, b StageBranch) error {
+// endClosedStage ends the stage of branch b once its plan is closed and no card
+// of the stage runs: the cards that merged into b end closed, and main never
+// takes their work.
+func (r *flow) endClosedStage(ctx context.Context, b StageBranch) error {
+	p, _, err := r.Task(ctx, b.Plan)
+	if err != nil || p.Status != "closed" {
+		return err
+	}
+	cards, err := PlanWaits(ctx, r.store, b.Plan)
+	if err != nil {
+		return err
+	}
+	cards = slices.DeleteFunc(cards, func(c kernel.Task) bool { return c.Base != b.Branch })
+	if slices.ContainsFunc(cards, func(c kernel.Task) bool { return !kernel.Final(c.Status) && c.Status != "merged" }) {
+		return nil
+	}
+	for _, c := range cards {
+		if c.Status != "merged" {
+			continue
+		}
+		if err := r.finish(ctx, c.ID, "closed", fmt.Sprintf("plan #%d closed before the stage of this card merged into main", p.IssueNumber), true); err != nil {
+			return err
+		}
+	}
+	return r.store.EndStageBranch(ctx, b.Branch)
+}
+
+// deleteStageBranch deletes branch b, its protection first: Forgejo deletes no
+// protected branch.
+func (r *flow) deleteStageBranch(ctx context.Context, b StageBranch) error {
 	repo, err := kernel.SplitRepo(b.Repository)
 	if err != nil {
 		return err
@@ -256,8 +430,5 @@ func (r *flow) dropStageBranch(ctx context.Context, b StageBranch) error {
 			return err
 		}
 	}
-	if err := r.forgejo.DeleteBranch(ctx, repo.Owner, repo.Name, b.Branch); err != nil {
-		return err
-	}
-	return r.store.DroppedStageBranch(ctx, b.Branch)
+	return r.forgejo.DeleteBranch(ctx, repo.Owner, repo.Name, b.Branch)
 }

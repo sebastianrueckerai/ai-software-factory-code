@@ -273,6 +273,10 @@ func (t Task) MergesInto() string {
 	return t.BaseBranch()
 }
 
+// LandsStage tells that card t is the integration card of a stage that works on
+// its own branch: its merge brings that branch to main.
+func (t Task) LandsStage() bool { return t.Integration && t.OffMain() }
+
 // OffMain tells that card t works on its stage's branch: its merge brings
 // nothing to main until the stage merges, which makes main its base.
 func (t Task) OffMain() bool { return t.BaseBranch() != MainBranch }
