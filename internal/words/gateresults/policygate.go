@@ -4,7 +4,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -17,7 +16,6 @@ type PolicyGate struct {
 	Migrations    []string
 	Changed       int
 	Lines         int // added and deleted
-	LargeLines    int // the policy's risk.large_lines
 	PolicyVersion int64
 	MergeRule     string
 	// Files, Insertions and Deletions are the diff the gate read: the
@@ -55,14 +53,27 @@ type PolicyGate struct {
 	// factory made and nothing else, so its checks judge it, and no review
 	// and no approval of the project agent.
 	OwnMove bool `json:",omitempty"`
+	// Into is the stage's branch the pull request merges into, "" for main: the
+	// project's merge rule asks no human for that merge.
+	Into string `json:",omitempty"`
+	// Kept are the reasons of the change itself that a human approves its merge,
+	// whatever its class: into a stage's branch the files that steer the sessions
+	// of the stage's later cards, and into main the migrations that remove.
+	Kept []string `json:",omitempty"`
+	// High: the change holds a path of class high, whichever class it has as a whole.
+	High bool `json:",omitempty"`
+	// MigrationsMerge: the change's migrations merge without a schema review.
+	MigrationsMerge bool `json:",omitempty"`
+	// StageRemarks are what the reviews of a stage's cards left open, for the
+	// human who approves the stage's merge into main.
+	StageRemarks []string `json:",omitempty"`
+	// Stage is one line for each card whose work a stage's merge into main
+	// brings: its class, its migrations and its paths, for the human who
+	// approves that merge.
+	Stage []string `json:",omitempty"`
 	// Bound is the card's line bound at the gate (EffectiveLineBound),
 	// which the gate's reading records.
 	Bound int `json:",omitempty"`
-}
-
-// Large: the pull request is class large by its lines.
-func (g PolicyGate) Large() bool {
-	return g.Class == policy.ClassLarge && g.LargeLines > 0 && g.Lines > g.LargeLines
 }
 
 // GateResults are the gates' verdicts, for the model review and the card.

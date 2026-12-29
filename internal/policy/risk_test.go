@@ -39,7 +39,7 @@ func TestClassify(t *testing.T) {
 		"k8s is high, over normal":                     {[]string{"k8s/factoryd.yaml", "main.go"}, "high", []string{"k8s/factoryd.yaml"}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c := d.Risk.Classify(tc.changed, 0)
+			c := d.Risk.Classify(tc.changed)
 			if c.Class.Name != tc.class || !reflect.DeepEqual(c.Paths, tc.paths) || !reflect.DeepEqual(c.Migrations, tc.migrations) {
 				t.Fatalf("Classify(%v) = %+v, want class %s paths %v migrations %v", tc.changed, c, tc.class, tc.paths, tc.migrations)
 			}
@@ -83,18 +83,20 @@ func TestRiskClassRefusals(t *testing.T) {
 const infraRisk = `risk:
   classes:
     - {name: forbidden, outcome: forbidden}
-    - {name: migration, outcome: requires_approval, migration: true}
+    - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
     - {name: runner, outcome: requires_approval}
     # factoryd's own mechanical pull requests (schema copy, template update,
     # revert, roll) carry code reviewed in the code repository and stay automatic
     - {name: policy, outcome: requires_approval, human: true}
-    - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
+    - {name: removal, outcome: requires_approval, migration: true, human: true}
+    - {name: migration, outcome: requires_approval, migration: true}
     - {name: architecture, outcome: architect}
     - {name: high, outcome: requires_approval}
     - {name: normal, outcome: auto}
   rules:
     - {class: architecture, paths: [".forgejo/layers/**"]}
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
+    - {class: removal, paths: ["**/migrations/**/*_removal.sql"]}
     - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
     - {class: runner, paths: ["check", "scripts/pg-test.sh", "tool-versions", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml", "**/biome.json", "**/biome.jsonc", "**/.shellcheckrc", ".gitleaksignore"]}
     - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
@@ -116,7 +118,6 @@ const infraRisk = `risk:
         "**/CODEOWNERS",
         ".*/**"]
   default: normal
-  large_lines: 1000
 `
 
 // The copy above is the infra repository's block: with INFRA_FACTORY_DIR
@@ -189,7 +190,7 @@ func TestInfraRiskKeepsAHumanOnWhatUpdatesTheCluster(t *testing.T) {
 		}
 	}
 	for p, class := range want {
-		if c := d.Risk.Classify([]string{p}, 0); c.Class.Name != class {
+		if c := d.Risk.Classify([]string{p}); c.Class.Name != class {
 			t.Errorf("Classify(%s) = %s, want %s", p, c.Class.Name, class)
 		}
 	}
@@ -217,7 +218,7 @@ func TestInfraRiskGivesTheRuleProgramToTheArchitect(t *testing.T) {
 		{[]string{".forgejo/layers/main.go", ".forgejo/workflows/pr.yml"}, "forbidden", []string{".forgejo/workflows/pr.yml"}},
 		{[]string{".forgejo/layersx/main.go"}, "forbidden", []string{".forgejo/layersx/main.go"}},
 	} {
-		if c := d.Risk.Classify(tc.changed, 0); c.Class.Name != tc.class || !slices.Equal(c.Paths, tc.paths) {
+		if c := d.Risk.Classify(tc.changed); c.Class.Name != tc.class || !slices.Equal(c.Paths, tc.paths) {
 			t.Errorf("Classify(%v) = class %s paths %v, want class %s paths %v", tc.changed, c.Class.Name, c.Paths, tc.class, tc.paths)
 		}
 	}
@@ -249,7 +250,7 @@ func TestInfraRiskClassesOfSettingsFilesAndRuleData(t *testing.T) {
 		{[]string{"web/tsconfig.json"}, "normal", []string{"web/tsconfig.json"}},
 		{[]string{"architecture/layers.json", "main.go"}, "normal", []string{"main.go"}},
 	} {
-		if c := d.Risk.Classify(tc.changed, 0); c.Class.Name != tc.class || !slices.Equal(c.Paths, tc.paths) {
+		if c := d.Risk.Classify(tc.changed); c.Class.Name != tc.class || !slices.Equal(c.Paths, tc.paths) {
 			t.Errorf("Classify(%v) = class %s paths %v, want class %s paths %v", tc.changed, c.Class.Name, c.Paths, tc.class, tc.paths)
 		}
 	}
@@ -281,7 +282,7 @@ func TestClassifyPolicyTreeKeptForHuman(t *testing.T) {
 		"tofu/prod/go.mod":             "high",
 		".forgejo/workflows/ci.yml":    "forbidden",
 	} {
-		c := d.Risk.Classify([]string{p}, 0)
+		c := d.Risk.Classify([]string{p})
 		if c.Class.Name != want {
 			t.Errorf("Classify(%s) = %s, want %s", p, c.Class.Name, want)
 		}
@@ -289,23 +290,68 @@ func TestClassifyPolicyTreeKeptForHuman(t *testing.T) {
 			t.Errorf("Classify(%s) outcome %s, want %s", p, c.Class.Outcome, policy.OutcomeRequiresApproval)
 		}
 	}
-	if c := d.Risk.Classify([]string{"tofu/main.tf", "factory/policy.yaml"}, 0); c.Class.Name != "policy" || !slices.Equal(c.Paths, []string{"factory/policy.yaml"}) {
+	if c := d.Risk.Classify([]string{"tofu/main.tf", "factory/policy.yaml"}); c.Class.Name != "policy" || !slices.Equal(c.Paths, []string{"factory/policy.yaml"}) {
 		t.Errorf("mixed change = %s %v, want policy on factory/policy.yaml", c.Class.Name, c.Paths)
 	}
 }
 
 // HumanPaths are the changed paths whose class keeps a human on the merge:
-// the runner's, a migration's and a class marked human.
+// the runner's and a class marked human, not a migration's.
 func TestRiskHumanPaths(t *testing.T) {
 	r := policy.Risk{Default: "normal", Classes: []policy.RiskClass{{Name: "forbidden", Outcome: policy.OutcomeForbidden}, {Name: "migration", Outcome: policy.OutcomeRequiresApproval, Migration: true},
 		{Name: "runner", Outcome: policy.OutcomeRequiresApproval}, {Name: "high", Outcome: policy.OutcomeRequiresApproval, Human: true}, {Name: "normal", Outcome: policy.OutcomeAuto}},
 		Rules: []policy.RiskRule{{Paths: []string{"migrations/**"}, Class: "migration"}, {Paths: []string{"internal/policy/**"}, Class: "high"}, {Paths: []string{"internal/runner/**"}, Class: "runner"}}}
 	changed := []string{"migrations/001_x.sql", "cmd/main.go", "internal/policy/policy.go", "internal/runner/x.go"}
-	if got := r.HumanPaths(changed); !slices.Equal(got, []string{"migrations/001_x.sql", "internal/policy/policy.go", "internal/runner/x.go"}) {
+	if got := r.HumanPaths(changed); !slices.Equal(got, []string{"internal/policy/policy.go", "internal/runner/x.go"}) {
 		t.Fatalf("HumanPaths = %v", got)
 	}
 	if got := r.HumanPaths([]string{"cmd/main.go", "docs/x.md"}); len(got) != 0 {
 		t.Fatalf("HumanPaths of a change no human class holds = %v, want none", got)
+	}
+}
+
+// A removal takes data away with no backup before it, so it keeps a human and stands above every class
+// that merges with none. It hides neither the prompts, whose approver is named, nor what an agent reads.
+func TestInfraRiskKeepsAHumanOnARemoval(t *testing.T) {
+	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
+	d, err := Parse([]byte(base + infraRisk + rest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dir = "internal/schema/migrations/factoryd/"
+	const plain, removal = dir + "20261201120000_x.sql", dir + "20261202120000_x_removal.sql"
+	for _, tc := range []struct {
+		class   string
+		changed []string
+	}{
+		{"removal", []string{plain, removal, "k8s/a.yaml"}},
+		{"prompts", []string{removal, "internal/prompts/a.md"}},
+		{"policy", []string{removal, "AGENTS.md"}},
+		// a stage's merge brings the prompts beside what another card changed, and only their approver may approve it
+		{"prompts", []string{"AGENTS.md", "check", "internal/prompts/a.md"}},
+		{"high", []string{plain, "k8s/a.yaml"}},
+		{"migration", []string{plain, "main.go"}},
+	} {
+		if c := d.Risk.Classify(tc.changed); c.Class.Name != tc.class {
+			t.Errorf("%v is class %s, want %s", tc.changed, c.Class.Name, tc.class)
+		}
+	}
+	if got := d.Risk.HumanPaths([]string{plain, removal}); !slices.Equal(got, []string{removal}) {
+		t.Errorf("a human keeps %v, want the removal alone", got)
+	}
+}
+
+// A migration class that keeps a human, or that agents may not touch, ranks where it is listed.
+func TestAMigrationClassThatKeepsAHumanStaysWhereItIsListed(t *testing.T) {
+	for want, first := range map[string]policy.RiskClass{
+		"high":  {Name: "first", Outcome: policy.OutcomeRequiresApproval, Migration: true},
+		"first": {Name: "first", Outcome: policy.OutcomeForbidden, Migration: true},
+	} {
+		r := policy.Risk{Default: "normal", Classes: []policy.RiskClass{first, {Name: "high", Outcome: policy.OutcomeRequiresApproval}, {Name: "normal", Outcome: policy.OutcomeAuto}},
+			Rules: []policy.RiskRule{{Paths: []string{"m/**"}, Class: "first"}, {Paths: []string{"k8s/**"}, Class: "high"}}}
+		if c := r.Classify([]string{"m/a.sql", "k8s/a.yaml"}); c.Class.Name != want {
+			t.Errorf("a class of outcome %s beside high gives %s, want %s", first.Outcome, c.Class.Name, want)
+		}
 	}
 }
 
@@ -320,7 +366,7 @@ func TestInfraRiskClassesEveryLockFileHigh(t *testing.T) {
 	}
 	for _, name := range policy.LockFiles {
 		for _, p := range []string{name, "web/app/" + name} {
-			if c := d.Risk.Classify([]string{p}, 0); c.Class.Name != "high" || !policy.LockFile(p) {
+			if c := d.Risk.Classify([]string{p}); c.Class.Name != "high" || !policy.LockFile(p) {
 				t.Errorf("Classify(%s) = class %s, LockFile %v; want high and a lock file", p, c.Class.Name, policy.LockFile(p))
 			}
 		}

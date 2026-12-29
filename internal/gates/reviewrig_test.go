@@ -56,12 +56,12 @@ func g1Policy(r *rig) (gateresults.PolicyGate, error) {
 	return run[gateresults.PolicyGate](r.t, r, stepnames.ActivityGatePolicy, r.task, r.pr, r.head, int64(0))
 }
 
-// g1Classes adds the classes the tests of group 1 classify by to the rig's tree, sets large_lines
+// g1Classes adds the classes the tests of group 1 classify by to the rig's tree
 // and gives the project the merge rule human.
-func g1Classes(large int) func(*policy.Tree) { return g1Tree(large, policy.MergeHuman) }
+func g1Classes() func(*policy.Tree) { return g1Tree(policy.MergeHuman) }
 
 // g1Tree is g1Classes at the merge rule rule.
-func g1Tree(large int, rule string) func(*policy.Tree) {
+func g1Tree(rule string) func(*policy.Tree) {
 	return func(tr *policy.Tree) {
 		p := tr.Projects["repo"]
 		p.MergeRule = rule
@@ -69,7 +69,6 @@ func g1Tree(large int, rule string) func(*policy.Tree) {
 		d := &tr.Document.Risk
 		d.Classes = slices.Insert(d.Classes, 1, policy.RiskClass{Name: "migration", Outcome: policy.OutcomeRequiresApproval, Migration: true})
 		d.Rules = append(d.Rules, policy.RiskRule{Class: "migration", Paths: []string{"internal/factoryd/migrations/*.sql"}})
-		d.LargeLines = large
 	}
 }
 

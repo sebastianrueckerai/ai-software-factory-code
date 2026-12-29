@@ -1221,12 +1221,16 @@ func workLine(k kernel.Task) string {
 }
 
 func goneLine(k kernel.Task) string {
-	return fmt.Sprintf("The branch of #%d is gone: start from main.", k.IssueNumber)
+	return fmt.Sprintf("The branch of #%d is gone: start from what this card's branch holds.", k.IssueNumber)
 }
 
 // againLine is the start line of a card that lands again the work of k,
-// taken off main.
-func againLine(k kernel.Task) string {
+// taken off main. inStage says that its merge brought a whole stage.
+func againLine(k kernel.Task, inStage bool) string {
+	if inStage {
+		return fmt.Sprintf("Lands again the work of #%[1]d (%[2]s), which was taken off main with its whole stage: take the part of #%[1]d, pull request #%[3]d, from the salvage branch, salvage in your clone "+
+			"(git diff %[4]s^1 %[4]s shows the whole stage), make it build green, and land it.", k.IssueNumber, k.PlanKey, k.PRNumber, k.MergeCommit)
+	}
 	return fmt.Sprintf("Lands again the work of #%d (%s), which was taken off main: apply its changes from the salvage branch, salvage in your clone "+
 		"(git diff %s^1 %s shows them), make it build green, and land it.", k.IssueNumber, k.PlanKey, k.MergeCommit, k.MergeCommit)
 }
@@ -2858,6 +2862,13 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 	if err != nil {
 		return ChildrenResult{}, fmt.Errorf("the timeline of %s: %w", t.ID, err)
 	}
+	// no card of the revision starts on a branch that its replan drops
+	switch open, err := r.dropStage(ctx, t); {
+	case err != nil:
+		return ChildrenResult{}, err
+	case len(open) > 0:
+		return ChildrenResult{}, fmt.Errorf("card %s still works on the branch of the stage that this replan drops: the revision files once it ended", strings.Join(open, ", "))
+	}
 	var findings []string
 	if n, started := openRevision(tl, stepFiling, plans.StepReplan); !started || n != revision {
 		st, err := r.replanState(ctx, t, tl, revision)
@@ -2865,6 +2876,20 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 			return ChildrenResult{}, err
 		}
 		p, findings = filingFindings(st, p, shape, v.Document.Limits, ProjectPins(r.cfg.Policy(), t.Repository))
+		if len(findings) == 0 {
+			// the take-off is part of the judgment: one that conflicts goes back
+			// to the planner before anything files
+			conflict, err := r.takeOffStage(ctx, t, takenOff(p, slices.DeleteFunc(slices.Clone(st.old), func(k kernel.Task) bool {
+				// one marked by a filing that stopped before the card ended comes again
+				return !k.OffMain() || k.MergeCommit == "" || k.RevertedAt != nil && k.Status != "merged"
+			})))
+			if err != nil {
+				return ChildrenResult{}, err
+			}
+			if conflict.ID != "" {
+				findings = []string{fmt.Sprintf("the revision takes %[1]s off, and later work of the stage changed the same lines, so the factory cannot revert its merge alone. Leave %[1]s out of the cards to take off main, and put a card that removes its work", conflict.PlanKey)}
+			}
+		}
 	}
 	if len(findings) > 0 {
 		note := fmt.Sprintf("revision %d files no cards. The planner was told:\n\n%s", revision, "- "+strings.Join(findings, "\n- "))
@@ -2921,6 +2946,17 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 	return ChildrenResult{Issues: issues}, nil
 }
 
+// takenOff are the cards of cards that revision p names in take_off_main.
+func takenOff(p plans.Plan, cards []kernel.Task) []kernel.Task {
+	var out []kernel.Task
+	for _, k := range cards {
+		if slices.Contains(p.TakeOffMain, k.PlanKey) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // revertTakenOff takes off main the merged cards of plan task t that
 // revision n, p, names in take_off_main and that are still on main; the
 // revision's findings let it name no other card. A filing run again finds
@@ -2934,11 +2970,17 @@ func (r *planning) revertTakenOff(ctx context.Context, t kernel.Task, repo kerne
 	if err != nil {
 		return err
 	}
+	main := onMain(cards)
+	named := byMerge(takenOff(p, main))
 	var dropped []kernel.Task
 	var refs, whys []string
-	for _, k := range onMain(cards) {
+	for _, k := range main {
+		if _, off := named[k.MergeCommit]; !off {
+			continue
+		}
+		dropped = append(dropped, k)
+		// the integration card of a stage comes off with the stage's one merge
 		if slices.Contains(p.TakeOffMain, k.PlanKey) {
-			dropped = append(dropped, k)
 			refs = append(refs, p.TakeOffLine(fmt.Sprintf("#%d", k.IssueNumber), k.PlanKey))
 			whys = append(whys, p.TakeOffLine(k.PlanKey, k.PlanKey))
 		}
@@ -2960,6 +3002,22 @@ func (r *planning) revertTakenOff(ctx context.Context, t kernel.Task, repo kerne
 	r.commentOnce(ctx, t, repo, t.IssueNumber, fmt.Sprintf("Revision %d drops %s (%s), and %s on main. %s",
 		n, textutil.Plural(len(dropped), "merged card", "merged cards"), strings.Join(refs, "; "), stay, no))
 	return nil
+}
+
+// stageBase is the branch the cards of the stage that p cuts start from:
+// the stage's own, when an integration card is to merge the work of other
+// cards. Main, when the stage has no such pair of cards, or when its
+// integration card's row says that the stage works on main or merged already.
+func (r *planning) stageBase(ctx context.Context, t kernel.Task, p plans.Plan, revision int, rows map[string]kernel.Task) (string, error) {
+	cards := stageCards(p)
+	i := slices.IndexFunc(cards, func(c plans.PlanCard) bool { return c.Role == kernel.RoleIntegration })
+	if i < 0 || len(cards) < 2 {
+		return kernel.MainBranch, nil
+	}
+	if row, filed := rows[cards[i].Key]; filed {
+		return row.BaseBranch(), nil
+	}
+	return r.store.OpenStageBranch(ctx, t.Repository, t.ID, stageBranchName(t.ID, revision))
 }
 
 // fileChildren files p's cards of task t, its process's, the cards of
@@ -3002,11 +3060,19 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		return nil, activityio.TerminalError("task %s: process %q has no direct track in configuration version %d", t.ID, process, v.ID)
 	}
 	byRef, rows := map[string]kernel.Task{}, map[string]kernel.Task{}
+	var off []kernel.Task // their work came off the stage's branch, so no card waits for it
 	for _, k := range old {
+		if k.OffMain() && k.RevertedAt != nil {
+			off = append(off, k)
+		}
 		byRef[fromRef(k)] = k
 		if k.PlanKey != "" {
 			rows[k.PlanKey] = k
 		}
+	}
+	branch, err := r.stageBase(ctx, t, p, revision, rows)
+	if err != nil {
+		return nil, err
 	}
 	fork := r.forgejo.Fork(repo)
 	cards := map[string]kernel.Task{}
@@ -3055,7 +3121,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		inherits := continues
 		switch {
 		case continues && from.RevertedAt != nil:
-			start, continues = againLine(from), false
+			start, continues = againLine(from, slices.ContainsFunc(old, func(k kernel.Task) bool { return k.ID != from.ID && k.MergeCommit == from.MergeCommit })), false
 		case continues:
 			switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(from)); {
 			case errors.Is(err, kernel.ErrNotFound):
@@ -3071,7 +3137,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 			BudgetEUR: policy.CardBudget(v.Document.Budget, project.Budget, policy.TrackDirect, 0), Status: "queued",
 			Track: policy.TrackDirect, RequiredCapabilities: []string{direct.Class}, SHA: base, Process: process,
 			Objective: title + "\n\n" + body, Repository: t.Repository, Kind: "agent", Source: kernel.SourcePlan, Parent: t.ID, PlanKey: c.Key,
-			Rung: c.Rung, Image: cardImage(c.Image), Author: approver, AuthorWriter: writer,
+			Base: branch, Integration: branch != kernel.MainBranch && c.Role == kernel.RoleIntegration, Rung: c.Rung, Image: cardImage(c.Image), Author: approver, AuthorWriter: writer,
 			Why: r.untrusted(t, c.Why), Summary: r.untrusted(t, c.Summary), BriefUnchecked: c.Unchecked}
 		if inherits {
 			row.Usage.RaisedSessions, row.Usage.RaisedTime = from.Usage.RaisedSessions, from.Usage.RaisedTime
@@ -3082,6 +3148,8 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		human := WorkflowOnly(c.Directories)
 		if human {
 			continues, inherits = false, false
+			// a human pushes a workflow file to main
+			row.Base, row.Integration = "", false
 			row.Kind, row.Status, row.Track, row.Process, row.RequiredCapabilities, row.SHA = "human", cases.HumanCardStatus(row.Source), "", "", nil, ""
 			row.Usage, row.CeilingEUR = kernel.TaskUsage{}, 0
 		}
@@ -3155,6 +3223,16 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		if len(ids) > 0 {
 			if err := r.store.AddTaskDeps(ctx, card.ID, ids); err != nil {
 				return nil, err
+			}
+		}
+		for _, k := range off {
+			if err := r.store.RemoveTaskDeps(ctx, card.ID, []string{k.ID}); err != nil {
+				return nil, err
+			}
+			if card.IssueNumber != 0 {
+				if err := r.forgejo.SetIssueDependency(ctx, repo, card.IssueNumber, k.IssueNumber, true); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if card.IssueNumber == 0 {

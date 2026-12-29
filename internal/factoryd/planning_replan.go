@@ -568,7 +568,9 @@ func (r *planning) commentImpasse(ctx context.Context, t kernel.Task, answer pla
 // ReplanStopped tells whether the cards plan planID's pending replan stops,
 // and its started cards its newest revision drops (dropped), each card cut
 // into a successor read as that successor, have ended, so its planner may
-// run on what they left and a revision may file on their last pushes.
+// run on what they left and a revision may file on their last pushes. Once they
+// have, a replan that takes the plan's work off main drops the branch of its
+// running stage (dropStage).
 func (r *planning) ReplanStopped(ctx context.Context, planID string) (plans.ReplanWait, error) {
 	p, _, err := r.Task(ctx, planID)
 	if err != nil {
@@ -611,6 +613,13 @@ func (r *planning) ReplanStopped(ctx context.Context, planID string) (plans.Repl
 				w.Open = append(w.Open, k.ID)
 			}
 		}
+	}
+	open, err := r.dropStage(ctx, p)
+	if err != nil {
+		return plans.ReplanWait{}, err
+	}
+	for _, id := range open {
+		w.Open = activityio.AppendNew(w.Open, id)
 	}
 	w.Stopped = len(w.Open) == 0
 	return w, nil
@@ -955,14 +964,16 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	detail := map[string]any{"origin": step.Origin, "by": step.By, "comment": step.Comment, "stops": step.Stops, "revision": step.Revision}
 	var merged []kernel.Task
 	if step.OffMain {
-		if merged = onMain(cards); len(merged) == 0 {
-			return "", plans.ErrNoReplan(plan + " has no card on main: replan without taking work off main.")
+		if merged = onMain(cards); len(merged) == 0 && len(onStage(cards)) == 0 {
+			return "", plans.ErrNoReplan(plan + " has no merged card: replan without taking work off main.")
 		}
-		switch pause, paused, err := r.store.QueuePause(ctx, p.Repository); {
-		case err != nil:
-			return "", err
-		case paused:
-			return "", r.pauseRefusal(ctx, p, pause)
+		if len(merged) > 0 {
+			switch pause, paused, err := r.store.QueuePause(ctx, p.Repository); {
+			case err != nil:
+				return "", err
+			case paused:
+				return "", r.pauseRefusal(ctx, p, pause)
+			}
 		}
 		detail["off_main"] = true
 	}
@@ -979,7 +990,7 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 		return "", beingReplanned(p, won)
 	}
 	note := ""
-	if step.OffMain {
+	if len(merged) > 0 {
 		if note, err = r.takeOffMain(ctx, p, step, merged); err != nil {
 			return "", err
 		}
@@ -1014,7 +1025,9 @@ func (r *planning) replanStops(ctx context.Context, p kernel.Task, cards []kerne
 		if k.PlanRevision <= 0 || !Stoppable(k) || ask.Card != k.ID && !ask.OffMain {
 			continue
 		}
-		if ask.Card != k.ID || !gateresults.IsPerson(ask.By) {
+		// the pull request of a stage's integration card holds the work that
+		// comes off, so its merge press spares it from no off-main replan
+		if (ask.Card != k.ID || !gateresults.IsPerson(ask.By)) && !(ask.OffMain && k.LandsStage()) {
 			may, err := r.replanStoppable(ctx, k, p, "")
 			if err != nil {
 				return nil, nil, err
@@ -1077,7 +1090,7 @@ func aliveNote(spared []kernel.Task) string {
 func onMain(cards []kernel.Task) []kernel.Task {
 	var out []kernel.Task
 	for _, k := range cards {
-		if k.MergeCommit != "" && k.RevertedAt == nil {
+		if k.MergeCommit != "" && !k.OffMain() && k.RevertedAt == nil {
 			out = append(out, k)
 		}
 	}
@@ -1194,6 +1207,20 @@ func beingReplanned(p kernel.Task, step plans.ReplanStep) plans.ErrNoReplan {
 func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans.ReplanStep) (string, error) {
 	acted := p.Status == "done" || p.Status == "failed"
 	var err error
+	if step.OffMain {
+		// marked before the planner reads the record. The branch goes once no
+		// card works on it (dropStage)
+		cards, err := PlanWaits(ctx, r.store, p.ID)
+		if err != nil {
+			return "", err
+		}
+		if err := r.markOffStage(ctx, onStage(cards)); err != nil {
+			return "", err
+		}
+		if err := r.store.DropStageBranch(ctx, p.ID); err != nil {
+			return "", err
+		}
+	}
 	if slices.Contains(reopenFrom, p.Status) {
 		err = r.reopenPlan(ctx, p)
 	} else {
@@ -1242,6 +1269,11 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 		}
 		acted = acted || stopped
 	}
+	if step.OffMain {
+		if err := r.endStageWait(ctx, p, step); err != nil {
+			return "", err
+		}
+	}
 	if len(spared) > 0 {
 		acted = true
 	}
@@ -1254,6 +1286,50 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 			k.IssueNumber, gateTriggerNote(k), step.Revision)
 	}
 	return note, nil
+}
+
+// dropStage takes the branch of plan p's running stage away, once a replan marked
+// it Dropping and no started card works on it: open are those that still do, and
+// the branch stays for them.
+func (r *planning) dropStage(ctx context.Context, p kernel.Task) (open []string, err error) {
+	b, ok, err := r.store.StageBranch(ctx, p.ID)
+	if err != nil || !ok || !b.Dropping {
+		return nil, err
+	}
+	cards, err := PlanWaits(ctx, r.store, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range cards {
+		if k.Base == b.Branch && k.PlanRevision > 0 && !kernel.Final(k.Status) && k.Status != "merged" {
+			open = append(open, k.ID)
+		}
+	}
+	if len(open) > 0 {
+		return open, nil
+	}
+	if err := r.unmakeStage(ctx, p, cards); err != nil {
+		return nil, fmt.Errorf("drop the branch of the running stage: %w", err)
+	}
+	return nil, nil
+}
+
+// endStageWait ends the wait of pending replan step of plan p, which takes the
+// plan's work off main, when main held none of that work, so no revert's end ends
+// it.
+func (r *planning) endStageWait(ctx context.Context, p kernel.Task, step plans.ReplanStep) error {
+	cards, err := PlanWaits(ctx, r.store, p.ID)
+	if err != nil {
+		return err
+	}
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
+	if err != nil {
+		return fmt.Errorf("the timeline of %s: %w", p.ID, err)
+	}
+	if !revertWaits(tl, step, true) || len(onMain(cards)) > 0 {
+		return nil
+	}
+	return r.timeline.Append(ctx, p.ID, stepGroupReverted, map[string]any{"cards": []string{}})
 }
 
 // stopsNote tells the person that plan p goes back to its planner and n
@@ -1583,10 +1659,14 @@ func replanFindings(st replanState, next plans.Plan) []string {
 	for _, k := range st.old {
 		old[fromRef(k)] = k
 	}
-	adds := false
+	adds, offStage := false, false
 	for _, c := range next.Cards {
 		_, row := old[c.Key]
 		adds = adds || !row
+	}
+	for _, x := range next.TakeOffMain {
+		k := old[x]
+		offStage = offStage || k.OffMain()
 	}
 	var found []string
 	first := map[string]string{}
@@ -1607,7 +1687,7 @@ func replanFindings(st replanState, next plans.Plan) []string {
 			continue
 		}
 		named[x] = true
-		if refusal := takeOffRefusal(st, old, x); refusal != "" {
+		if refusal := takeOffRefusal(st, old, x, next.TakeOffMain); refusal != "" {
 			found = append(found, refusal)
 		} else if still := metStill(next, st.met[x]); len(still) > 0 {
 			found = append(found, fmt.Sprintf("the revision takes %s off main, and %s met %s that this revision's criteria still cite: its work leaves main, so the criteria lose their proof. Put %s again with %s, each under a new id with replaces", x, x, strings.Join(still, ", "), strings.Join(still, ", "), policy.ToolPutCriterion))
@@ -1617,6 +1697,9 @@ func replanFindings(st replanState, next plans.Plan) []string {
 		k, row := old[c.Key]
 		if row && st.merged[k.ID] && !st.reverted[k.ID] && adds && st.prev != nil && c.Stage == next.Stage && gateresults.RoleOf(*st.prev, c.Key) == kernel.RoleIntegration {
 			found = append(found, fmt.Sprintf("card %s is the integration card and merged: %s it. The revision's new integration card checks the whole feature again", c.Key, policy.ToolPlanDrop))
+		}
+		if _, started := st.started[c.Key]; started && k.LandsStage() && (adds || offStage) {
+			found = append(found, fmt.Sprintf("card %s is the integration card and started: its branch holds the stage as it was before this revision. %s %s with %s true to stop it, and put a new integration card", c.Key, policy.ToolPlanDrop, c.Key, policy.ArgStopsRunning))
 		}
 	}
 	if st.cutWork {
@@ -1732,20 +1815,44 @@ func citedFindings(st replanState, next plans.Plan, c plans.PlanCard) []string {
 
 // takeOffRefusal is the refusal of a take-off of key x that the plan's record
 // alone gives: x is no merged card of the plan, was taken off main already, or
-// is the integration card; "" when the record lets x come off main.
-func takeOffRefusal(st replanState, old map[string]kernel.Task, x string) string {
+// is the integration card, or came to main with cards that takeOff, the keys
+// that come off, leaves out; "" when the record lets x come off main.
+func takeOffRefusal(st replanState, old map[string]kernel.Task, x string, takeOff []string) string {
 	k, known := old[x]
 	switch {
 	case !known || k.PlanKey == "":
 		return fmt.Sprintf("the revision takes %s off main, and %s is no card of this plan's record. Name the key of a merged card", x, x)
 	case !st.merged[k.ID]:
 		return fmt.Sprintf("the revision takes %s off main, and %s has not merged: its work is not on main. Leave it out of the cards to take off main", x, x)
+	case st.reverted[k.ID] && k.OffMain() && !k.RevertedAt.Before(st.step.Time):
+		// this replan's own filing took it off its stage's branch, and stopped
+		// before the cards
+		return ""
 	case st.reverted[k.ID]:
 		return fmt.Sprintf("the revision takes %s off main, and %s was taken off main already. Leave it out of the cards to take off main", x, x)
+	case k.Integration:
+		return fmt.Sprintf("the revision takes %s off main, and %s is the integration card, whose work comes off with the cards of its stage. Leave it out of the cards to take off main", x, x)
 	case st.integration[k.ID]:
 		return fmt.Sprintf("the revision takes %s off main, and %s is the integration card, whose code stays on main. Leave it out of the cards to take off main", x, x)
 	}
+	if rest := stageRest(st, k, takeOff); len(rest) > 0 {
+		return fmt.Sprintf("the revision takes %[1]s off main, and one merge brought %[1]s to main with its whole stage, so only the whole stage comes off. Take off %[2]s too, or leave %[1]s out and put a card that removes its work", x, strings.Join(rest, ", "))
+	}
 	return ""
+}
+
+// stageRest are the keys of the cards that merge commit of k brought to main
+// beside k and that takeOff does not name, but for the integration card, which
+// comes off with them: none for a card that merged alone.
+func stageRest(st replanState, k kernel.Task, takeOff []string) []string {
+	var rest []string
+	for _, o := range st.old {
+		if o.ID != k.ID && o.MergeCommit == k.MergeCommit && !st.integration[o.ID] && !st.reverted[o.ID] && o.PlanKey != "" && !slices.Contains(takeOff, o.PlanKey) {
+			rest = append(rest, o.PlanKey)
+		}
+	}
+	slices.Sort(rest)
+	return rest
 }
 
 // metStill is which of met next's criteria still cite: the criteria a

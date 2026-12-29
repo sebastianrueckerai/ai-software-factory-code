@@ -85,6 +85,25 @@ func (b TokenBudget) OutputLimit() (int, error) {
 	return b.AnswerTokens + b.HeadroomTokens, nil
 }
 
+// CheckFile is the check script of a repository, which the worker runs at a
+// session's hand-in.
+const CheckFile = "check"
+
+// sessionFiles are the files of a clone that instruct a session or check its work
+// straight from the clone, before any gate on main reads them. Beside CheckFile the
+// harness reads them, in a step whose profile has agents_md (v1.19.6): the
+// instruction files of the root and of each directory a session reads a file in
+// (session/instruction.ts), the project's configuration at the root
+// (config/config.ts), and the directory of its agents, commands, plugins and tools
+// (config/paths.ts). It also reads skills, which every step denies
+// (prompts.SessionConfig).
+var sessionFiles = []string{CheckFile, "**/AGENTS.md", "**/CLAUDE.md", "**/CONTEXT.md", "opencode.json", "opencode.jsonc", ".opencode/**"}
+
+// SteersSessions tells whether p is one of the files that steer a session.
+func SteersSessions(p string) bool {
+	return slices.ContainsFunc(sessionFiles, func(glob string) bool { return policy.GlobMatch(glob, p) })
+}
+
 // Opencode adapts the pinned opencode CLI (the sandbox image's OPENCODE_VERSION) to harness.Harness. It
 // runs the identity proxy on an ephemeral localhost port and points the
 // provider config at it, so the only credential the harness ever holds is

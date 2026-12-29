@@ -10,6 +10,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -271,6 +272,9 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 	s.repoDir = filepath.Join(ws, "repo")
 	if err := fetched(ws); err != nil {
 		return s, startError{"clone", err}
+	}
+	if s.env.trunk, err = s.env.mergesAlso(s.repoDir); err != nil {
+		return s, startError{"prepare repo", err}
 	}
 	if s.base, s.mainHead, err = prepareRepo(s.repoDir, s.env); err != nil {
 		return s, startError{"prepare repo", err}
@@ -647,6 +651,14 @@ var pushWaits = func() retry.Waits {
 // a worker can write, with the token factoryd posts at the push.
 type workerEnv struct {
 	taskID, sessionID, repository, repoSHA, branch string
+	// into (MERGES_INTO) is the branch the card's pull request merges into
+	// when that is not main
+	into string
+	// also (MERGES_ALSO) is the branch the session may have to merge beside into:
+	// main for a stage's card, the stage's branch for the card that lands it, ""
+	// for any other. trunk is its commit at the clone, recorded before the agent
+	// can move it
+	also, trunk string
 	// title is the card's title, the first line of its brief, which the
 	// session reads from the gateway; the commit's subject
 	title string
@@ -738,7 +750,8 @@ func loadEnv() (workerEnv, error) {
 	e.repository = str("REPOSITORY")
 	e.repoSHA = str("REPO_SHA")
 	e.startWip = str("START_WIP") == "1"
-	e.branch = str("BRANCH")
+	e.branch, e.into = str("BRANCH"), str("MERGES_INTO")
+	e.also = str("MERGES_ALSO")
 	messageHash := str("MESSAGE_TOKEN_SHA256")
 	// opencode inherits this process's environment
 	os.Unsetenv("MESSAGE_TOKEN_SHA256")
@@ -858,7 +871,7 @@ func runClone(log func(string, ...any), ws string) int {
 		branches, err = branchPairs(os.Getenv("BRANCHES"))
 	}
 	if err == nil {
-		e := workerEnv{repoURL: v["REPO_URL"], repoToken: v["REPO_TOKEN"], branch: v["BRANCH"], repoSHA: os.Getenv("REPO_SHA"), pushURL: os.Getenv("PUSH_URL"), pull: os.Getenv("PULL"), taskPR: os.Getenv("TASK_PR"), docsURL: os.Getenv("DOCS_URL"), companions: strings.Fields(os.Getenv("COMPANIONS")), branches: branches}
+		e := workerEnv{repoURL: v["REPO_URL"], repoToken: v["REPO_TOKEN"], branch: v["BRANCH"], repoSHA: os.Getenv("REPO_SHA"), into: os.Getenv("MERGES_INTO"), pushURL: os.Getenv("PUSH_URL"), pull: os.Getenv("PULL"), taskPR: os.Getenv("TASK_PR"), docsURL: os.Getenv("DOCS_URL"), companions: strings.Fields(os.Getenv("COMPANIONS")), branches: branches}
 		repoDir := filepath.Join(ws, "repo")
 		err = cloneBase(e, repoDir)
 		if err == nil {
@@ -1012,6 +1025,9 @@ func resolveDocLinks(log func(string, ...any), brief *harness.TaskBrief, docsDir
 	brief.DocLinks = doclinks.Lines(brief.Objective, tree, docsDir)
 }
 
+// mergesInto is the branch the session's work merges into.
+func (e workerEnv) mergesInto() string { return cmp.Or(e.into, kernel.MainBranch) }
+
 // cloneBase clones the task's repository at its base, with the head of a
 // carried pull request as branch pull/<n>, and, when the session resumes a
 // branch head that only the fork holds, fetches that branch from the fork,
@@ -1021,6 +1037,13 @@ func resolveDocLinks(log func(string, ...any), brief *harness.TaskBrief, docsDir
 func cloneBase(e workerEnv, repoDir string) error {
 	if err := e.gitAuth(e.repoToken, "", "clone", "-q", e.repoURL, repoDir); err != nil {
 		return err
+	}
+	// origin/HEAD is the branch the work merges into, which the push rules and
+	// the repository's own check compare it with
+	if e.into != "" {
+		if _, err := e.git(repoDir, "remote", "set-head", "origin", e.into); err != nil {
+			return err
+		}
 	}
 	if e.pull != "" {
 		if err := e.gitAuth(e.repoToken, repoDir, "fetch", "-q", e.repoURL, "+refs/pull/"+e.pull+"/head:refs/heads/pull/"+e.pull); err != nil {
@@ -1146,7 +1169,8 @@ func (b *capBuffer) ReadFrom(r io.Reader) (int64, error) {
 }
 
 // prepareRepo puts the clone on the task branch at the task SHA and returns
-// that base commit and main's head at the clone (origin/HEAD), recorded
+// that base commit and the head at the clone of the branch the work merges
+// into (origin/HEAD), main or the card's stage's, recorded
 // before the agent can move it. The commit identity goes into the repo
 // config so the agent's own commits carry it too.
 func prepareRepo(repoDir string, e workerEnv) (base, mainHead string, err error) {
@@ -1169,6 +1193,14 @@ func prepareRepo(repoDir string, e workerEnv) (base, mainHead string, err error)
 	}
 	base, err = e.git(repoDir, "rev-parse", "HEAD")
 	return base, mainHead, err
+}
+
+// mergesAlso is the commit of e.also in the clone, "" for no such branch.
+func (e workerEnv) mergesAlso(repoDir string) (string, error) {
+	if e.also == "" {
+		return "", nil
+	}
+	return e.git(repoDir, "rev-parse", "--verify", "refs/remotes/origin/"+e.also+"^{commit}")
 }
 
 // cardMap is the brief's repository map of the card's directories in the
@@ -1216,8 +1248,11 @@ func commitAndPush(ctx context.Context, agentRepo string, e workerEnv, base, mai
 	}
 	// the start commit and main too: an agent that reset its branch may no
 	// longer have them in its HEAD's history
-	if _, err := e.git(own, "fetch", "-q", "--no-tags", uploadPack, agentRepo, "+HEAD:refs/heads/agent", "+"+base+":refs/heads/start",
-		"+"+mainHead+":refs/heads/main"); err != nil {
+	refs := []string{"+HEAD:refs/heads/agent", "+" + base + ":refs/heads/start", "+" + mainHead + ":refs/heads/main"}
+	if e.trunk != "" {
+		refs = append(refs, "+"+e.trunk+":refs/heads/trunk")
+	}
+	if _, err := e.git(own, append([]string{"fetch", "-q", "--no-tags", uploadPack, agentRepo}, refs...)...); err != nil {
 		return "", err
 	}
 	tree, err := stageWorkTree(own, agentRepo, e)
@@ -1233,6 +1268,7 @@ func commitAndPush(ctx context.Context, agentRepo string, e workerEnv, base, mai
 		return "", err
 	}
 	bases := worker.ReadMainBases(pushRulesGit{context.Background(), e}, own, base, mainHead, agent)
+	bases.Into = e.into
 	// a session that leaves its start's tree has nothing to push, unless it
 	// merged main's newer commits onto the branch's own: that merge commit
 	// is what lets the pull request merge, also when its tree is the start's
@@ -1279,6 +1315,11 @@ func commitAndPush(ctx context.Context, agentRepo string, e workerEnv, base, mai
 	if tree == guardTree && !slices.Contains(parents, base) {
 		return "", nil
 	}
+	if took, err := mergedTrunk(e, send, base, agent); err != nil {
+		return "", err
+	} else if took != "" {
+		parents = append(parents, "-p", took)
+	}
 	// one commit of the worker's own: the agent's commits, and the mentions
 	// or closing keywords their messages may carry, stay out
 	message, err := commitMessage(e, send, base, agent, mainHead, revertUnderWay(agentRepo))
@@ -1298,7 +1339,7 @@ func commitAndPush(ctx context.Context, agentRepo string, e workerEnv, base, mai
 	if err := refuseMisnamedMigrations(e, send, guard, head); err != nil {
 		return "", err
 	}
-	if err := worker.RefuseRemovingMigrations(pushRulesGit{context.Background(), e}, send, guard, head); err != nil {
+	if err := worker.RefuseRemovingMigrations(pushRulesGit{context.Background(), e}, send, guard, e.trunk, head); err != nil {
 		return "", err
 	}
 	if err := worker.RefusePinChange(pushRulesGit{context.Background(), e}, e.pinFiles, send, base, tip, head); err != nil {
@@ -1397,6 +1438,28 @@ func sessionParents(e workerEnv, send, base string, bases worker.MainBases) ([]s
 	return []string{"-p", base, "-p", tip}, tip
 }
 
+// mergedTrunk is the commit of e.also that agent's HEAD holds and the start base
+// lacks, "" for none: the session merged that branch itself. The pushed commit
+// names it as a parent, so git knows that the card's branch holds it and brings
+// the same conflict no second time.
+func mergedTrunk(e workerEnv, send, base, agent string) (string, error) {
+	if e.trunk == "" {
+		return "", nil
+	}
+	took, err := e.git(send, "merge-base", agent, e.trunk)
+	if err != nil {
+		return "", err
+	}
+	had, err := e.git(send, "merge-base", base, e.trunk)
+	if err != nil || took == had {
+		return "", err
+	}
+	if _, err := e.git(send, "merge-base", "--is-ancestor", had, took); err != nil {
+		return "", nil
+	}
+	return took, nil
+}
+
 // pulledMain is the main commit the start is on (bases' Start) and the
 // newer one the agent pulled past it (bases' Fork, when that descends from
 // the start's), tip "" when it pulled none or a merge base could not be
@@ -1419,7 +1482,7 @@ func pulledMain(g worker.PushGit, dir string, bases worker.MainBases) (start, ti
 // (pushrules.go): no agent changes a workflow directory, and the refusal
 // names the action.
 func refuseWorkflowDirChange(e workerEnv, own, base, head string) error {
-	return worker.RefuseWorkflowDirChange(pushRulesGit{context.Background(), e}, own, base, head)
+	return worker.RefuseWorkflowDirChange(pushRulesGit{context.Background(), e}, own, base, e.trunk, head)
 }
 
 // workflowDirGuard watches the session's file-change events and, at the
@@ -1494,7 +1557,7 @@ func (g *workflowDirGuard) observe(ev harness.Event) {
 // (pushrules.go): it judges the added .sql files under the policy's
 // migration directory globs.
 func refuseMisnamedMigrations(e workerEnv, own, base, head string) error {
-	return worker.RefuseMisnamedMigrations(pushRulesGit{context.Background(), e}, e.migrationGlobs, own, base, head)
+	return worker.RefuseMisnamedMigrations(pushRulesGit{context.Background(), e}, e.migrationGlobs, own, base, e.trunk, head)
 }
 
 var botIdentity = []string{

@@ -581,7 +581,8 @@ a unique index made again in place of one the file dropped passes too.
 The scan refuses what it cannot read: an `EXECUTE` in a body, a `COPY`
 with a `PROGRAM`, and a set `search_path`, also one an `ALTER DATABASE`
 or `ALTER ROLE` keeps for later sessions. It cannot judge what a
-statement does to rows, such as an `UPDATE` or a `DELETE`, nor a
+statement does to rows, such as an `UPDATE` or a `DELETE` (a `TRUNCATE`
+of a table that the file did not create it refuses), nor a
 constraint made again with fewer values. The job `check` sees
 these only where a store test of the rolled release meets them.
 
@@ -590,6 +591,13 @@ it whatever its name. A boot applies no migration while one file's name
 is not `<UTC yyyymmddhhmmss>_<slug>.sql` or an old numbered name. The
 push rule `RefuseMisnamedMigrations` refuses an added file whose name
 ends in `.sql`, in any case, and is not `<UTC yyyymmddhhmmss>_<slug>.sql`.
+A database takes the migrations in the order of their names. So a pull
+request may add only a migration that is newer than each one of the branch it
+merges into. The checks of the pull request refuse an older one
+(`.forgejo/lint.sh migrations`, and the step `migration names` of a project's
+`pr.yml`), and the card's agent renames the file. The checks of a pull
+request with a migration run again at its turn in the merge queue, whatever
+files the branch changed since (`syncOverlap`).
 
 A removal is a migration that holds a statement the scan refuses. Its
 file name ends in `_removal.sql`:
@@ -599,11 +607,25 @@ a change to a file that is no migration and no test. A removal belongs
 after the release that stopped using what it removes has rolled. Only
 the job `check` holds that: its last step runs the store tests of the
 release that rolled last, and a test of that release that touches what
-the removal takes fails. `GateMigration` shows each removal to the human
-in a paragraph of its own. The factory takes no backup before a removal,
-and a revert does not bring back what a removal took away. The
+the removal takes fails. A removal keeps a human at every merge into main,
+also at full auto, and the approval names each removal: the factory takes
+no backup before a removal, and a revert does not bring back what a removal
+took away. On a stage's branch a removal asks nobody, and the stage's merge
+into main asks for it. The
 migrations from before the rule stay as they are: `beforeTheRule` and
 `policyBeforeTheRule` in `internal/schema/additive_test.go` name them.
+
+In every project the policy gate runs the same scan on each `.sql` file of a
+migration class that a pull request into main adds or changes. A statement
+that the file on main does not hold already keeps a human, also under the
+merge rule `auto`. The reason names the file and the statement, and says
+what fits: a migration needs no human when it adds the new object beside the
+old one, and a removal, in a file named `<time>_removal.sql`, keeps a human
+in every case. This holds for a pull request that the factory wrote too. The
+gate covers only what the scan covers: a `TRUNCATE` of a table that the file
+did not create counts, but it judges no `UPDATE` and no `DELETE`, it reads
+no migration that is not SQL, and it knows no other tool's marks, so the
+down part of a migration counts as any statement.
 
 Tests in `internal/policy` check the policy schema's blocks that convert
 an older database. Such a block goes in two releases: the first deletes

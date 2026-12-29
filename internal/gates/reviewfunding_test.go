@@ -20,7 +20,7 @@ func (p g1Prices) Price(_ context.Context, alias string) (policy.Price, error) {
 // card has budget EUR free and whose calls are priced at in and out a token.
 func g1Funded(t *testing.T, budget, in, out float64) *rig {
 	t.Helper()
-	r := newRig(t, g1Classes(0))
+	r := newRig(t, g1Classes())
 	g1Edit(r, nil, map[string]string{"README.md": "x\n"}, g1FourParts)
 	r.card(func(k *kernel.Task) { k.BudgetEUR = budget })
 	r.cfg.Prices = g1Prices{policy.Big: {In: in, Out: out}}

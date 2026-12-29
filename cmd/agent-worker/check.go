@@ -48,7 +48,7 @@ type repoCheck struct {
 // the tree the last run left. The two events are those of a tool call
 // named check, which factoryd's supervision and session time read.
 func (c *repoCheck) handIn(ctx context.Context) string {
-	path := filepath.Join(c.dir, "check")
+	path := filepath.Join(c.dir, worker.CheckFile)
 	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() || c.unchanged(ctx) || ctx.Err() != nil {
 		return ""
 	}
@@ -70,9 +70,9 @@ func (c *repoCheck) handIn(ctx context.Context) string {
 	c.emit(harness.Event{Time: began, Kind: harness.EventToolRunning, Detail: map[string]any{
 		"call_id": call, "tool": "check", "started": began.UnixMilli(), "args": map[string]any{}}})
 	if script, _ := os.ReadFile(path); fixMode.Match(script) { // #nosec G304 -- the check file of the session's own clone
-		_, _ = runGroup(ctx, c.dir, nil, c.limit, nil, "bash", "check", "fix")
+		_, _ = runGroup(ctx, c.dir, nil, c.limit, nil, "bash", worker.CheckFile, "fix")
 	}
-	exit, err := runGroup(ctx, c.dir, nil, c.limit-time.Since(began), out, "bash", "check", "changed")
+	exit, err := runGroup(ctx, c.dir, nil, c.limit-time.Since(began), out, "bash", worker.CheckFile, "changed")
 	took := time.Since(began)
 	seconds := int(took.Round(time.Second) / time.Second)
 	first, last, size := ends(out)

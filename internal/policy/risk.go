@@ -11,10 +11,10 @@ import (
 // Risk classifies a pull request by the paths it changes (architecture 7):
 // each changed path takes the class of the first rule with a matching glob,
 // else Default, and the pull request takes the most severe class among its
-// paths, or class large over LargeLines. Classes are listed most severe
-// first. Only auto, on class normal, and class high on a passed security
-// audit merge without a human, and only where the project's merge rule is
-// auto and the reproduction and the model review say so.
+// paths. Classes are listed most severe first, but for a migration class
+// (classes). Only auto, on class normal, a migration class, and class high on a
+// passed security audit merge without a human, and only where the project's
+// merge rule is auto and the reproduction and the model review say so.
 type Risk struct {
 	// Classes are the risk classes, most severe first.
 	Classes []RiskClass `yaml:"classes" json:"classes"`
@@ -22,12 +22,6 @@ type Risk struct {
 	Rules []RiskRule `yaml:"rules,omitempty" json:"rules"`
 	// Default is the class of a path no rule matches.
 	Default string `yaml:"default" json:"default"`
-	// LargeLines: a pull request changing more lines than this, added and
-	// deleted, lock files left out (LockFile), is class large (requires_approval: a person approves or
-	// denies it) unless a more severe class applies; 0 is off. Class
-	// large needs no entry in classes, where it ranks just above class
-	// normal; listed, it ranks where it is listed.
-	LargeLines int `yaml:"large_lines,omitempty" json:"large_lines"`
 }
 
 // RiskClass is a named class and what it means for the pull request.
@@ -41,7 +35,8 @@ type RiskClass struct {
 	// architect's cards change its paths (ArchitectPaths) and leaves them
 	// out of the pull request's class.
 	Outcome string `yaml:"outcome" json:"outcome"`
-	// Migration marks paths whose change needs the human's schema review.
+	// Migration marks the paths of a database migration: the merge rule auto
+	// merges one without a human, and any other asks for a schema review.
 	Migration bool `yaml:"migration,omitempty" json:"migration"`
 	// Human keeps a human on the merge of this class whatever the
 	// autonomy: no rung of the ladder approves it.
@@ -79,13 +74,13 @@ const ClassHigh = "high"
 const ClassRunner = "runner"
 
 // HumanClasses are the classes whose merge keeps a human whatever the
-// autonomy: the runner's, those the policy marks migration or human, and
+// autonomy: the runner's, those the policy marks human, and
 // those whose outcome is forbidden, which only a pull request factoryd
 // opened carries to an approval.
 func (r Risk) HumanClasses() []string {
 	out := []string{ClassRunner}
 	for _, c := range r.Classes {
-		if (c.Migration || c.Human || c.Outcome == OutcomeForbidden) && c.Name != ClassRunner {
+		if (c.Human || c.Outcome == OutcomeForbidden) && c.Name != ClassRunner {
 			out = append(out, c.Name)
 		}
 	}
@@ -99,6 +94,11 @@ func (r Risk) HumanPaths(changed []string) []string {
 	return slices.DeleteFunc(slices.Clone(changed), func(p string) bool { return !slices.Contains(human, r.classOf(p)) })
 }
 
+// Holds tells whether one of the changed paths is of class.
+func (r Risk) Holds(class string, changed []string) bool {
+	return slices.ContainsFunc(changed, func(p string) bool { return r.classOf(p) == class })
+}
+
 // ApproversOf are the approvers class names, nil for a class that names
 // none.
 func (r Risk) ApproversOf(class string) []string {
@@ -110,20 +110,24 @@ func (r Risk) ApproversOf(class string) []string {
 	return nil
 }
 
-// ClassLarge is the built-in class of a pull request over LargeLines.
-const ClassLarge = "large"
-
-// classes are Classes with class large, unless listed, just above class
-// normal, else last.
+// classes are Classes by severity, the most severe first: as they are listed,
+// with each migration class that keeps no human just above class normal, else
+// last. Such a migration merges without a human under the merge rule auto, so it
+// must not hide a class of the same change that keeps one.
 func (r Risk) classes() []RiskClass {
-	if slices.ContainsFunc(r.Classes, func(c RiskClass) bool { return c.Name == ClassLarge }) {
-		return r.Classes
+	var out, migrations []RiskClass
+	for _, c := range r.Classes {
+		if c.Migration && !c.Human && c.Outcome == OutcomeRequiresApproval {
+			migrations = append(migrations, c)
+		} else {
+			out = append(out, c)
+		}
 	}
-	i := slices.IndexFunc(r.Classes, func(c RiskClass) bool { return c.Name == ClassNormal })
+	i := slices.IndexFunc(out, func(c RiskClass) bool { return c.Name == ClassNormal })
 	if i < 0 {
-		i = len(r.Classes)
+		i = len(out)
 	}
-	return slices.Insert(slices.Clone(r.Classes), i, RiskClass{Name: ClassLarge, Outcome: OutcomeRequiresApproval})
+	return slices.Insert(out, i, migrations...)
 }
 
 func (r Risk) validate() error {
@@ -156,9 +160,6 @@ func (r Risk) validate() error {
 			return fmt.Errorf("policy: risk class %s: outcome auto is allowed on class %s only", c.Name, ClassNormal)
 		}
 		names = append(names, c.Name)
-	}
-	if r.LargeLines < 0 {
-		return fmt.Errorf("policy: risk.large_lines %d: want 0 (off) or more", r.LargeLines)
 	}
 	if !slices.Contains(names, r.Default) {
 		return fmt.Errorf("policy: risk.default %q is not a risk class", r.Default)
@@ -195,9 +196,8 @@ type Classification struct {
 	Migrations []string  `json:"migrations"`
 }
 
-// Classify classifies the changed paths (a rename lists both names) and
-// lines, added and deleted; class large takes every path.
-func (r Risk) Classify(changed []string, lines int) Classification {
+// Classify classifies the changed paths (a rename lists both names).
+func (r Risk) Classify(changed []string) Classification {
 	classes := r.classes()
 	rank := func(name string) int {
 		return slices.IndexFunc(classes, func(c RiskClass) bool { return c.Name == name })
@@ -215,9 +215,6 @@ func (r Risk) Classify(changed []string, lines int) Classification {
 		if classes[i].Migration {
 			migrations = append(migrations, p)
 		}
-	}
-	if large := rank(ClassLarge); r.LargeLines > 0 && lines > r.LargeLines && large < best {
-		best, byClass[large] = large, slices.Clone(changed)
 	}
 	slices.Sort(migrations)
 	paths := byClass[best]

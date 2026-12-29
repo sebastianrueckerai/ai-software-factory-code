@@ -9,7 +9,7 @@ import (
 )
 
 func TestTheMigrationGateFlagsTheMigrationsForAHuman(t *testing.T) {
-	r := newRig(t, g1Classes(0))
+	r := newRig(t, g1Classes())
 	from := g1InGate(r, gateresults.GateMigration)
 	if _, err := r.activity(t.Context(), stepnames.ActivityGateMigration, r.task, r.pr, []string{"internal/factoryd/migrations/0016_x.sql"}); err != nil {
 		t.Fatal(err)

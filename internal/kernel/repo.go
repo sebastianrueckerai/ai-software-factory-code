@@ -34,7 +34,8 @@ func NewID(prefix string) string {
 	return prefix + hex.EncodeToString(b)
 }
 
-// MainBranch is the branch every task pull request targets.
+// MainBranch is a repository's default branch, a card's base unless its row
+// names another (Task.Base).
 const MainBranch = "main"
 
 // NonNil is s, or an empty slice for nil: JSON writes [] instead of null.

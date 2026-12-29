@@ -39,12 +39,13 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 	if stop {
 		return v
 	}
-	whyHuman := card
+	// the one ask of a stage's merge names each card of the stage, whatever asks
+	whyHuman := slices.Concat(card, g.Policy.Kept, g.Policy.StageRemarks, g.Policy.Stage)
 	autoMoved := false // the auto merge's update or turn moved the head: no human is asked
 	if len(card) == 0 || alerts.MechanicalSource(t.source) && g.Policy.MergeRule == policy.MergeAuto {
 		auto, met, unmet := AutoMerge(g, review, t.source)
 		if !auto {
-			whyHuman = slices.Concat(card, unmet)
+			whyHuman = slices.Concat(card, unmet, g.Policy.Stage)
 		} else {
 			var done bool
 			var failed string
@@ -54,7 +55,7 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 			}
 			autoMoved = done
 			if !done {
-				whyHuman = slices.Concat(card, []string{failed})
+				whyHuman = slices.Concat(card, []string{failed}, g.Policy.Stage)
 				if t.humanWaitQueue >= versionHumanWaitQueue {
 					// the head the auto merge's turn made: the request
 					// names the pull request's head
@@ -172,9 +173,13 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 // condition that sends the pull request to a human's card; met every one
 // that holds, which the gate's approval names in factoryd's
 // words alone: no command, note or summary an issue, an agent or a model
-// wrote.
+// wrote. A card that merges into its stage's branch (PolicyGate.Into) needs its
+// checks, its class and its review alone (stageMerge). What the reviews of those
+// cards left open (PolicyGate.StageRemarks) holds the stage's merge into main.
 func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) (ok bool, met, unmet []string) {
-	if g.Policy.MergeRule == policy.MergeAuto {
+	if g.Policy.Into != "" {
+		met = append(met, "it merges into "+g.Policy.Into+", the branch of its plan's stage")
+	} else if g.Policy.MergeRule == policy.MergeAuto {
 		met = append(met, "the project's merge rule is auto")
 	} else {
 		unmet = append(unmet, "the project's merge rule is "+cmp.Or(g.Policy.MergeRule, policy.MergeHuman))
@@ -203,13 +208,15 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 		default:
 			met = append(met, "the roll changes only paths under k8s/")
 		}
+		unmet = append(unmet, g.Policy.Kept...)
 		return len(unmet) == 0, met, unmet
 	}
 	switch {
 	case g.Policy.Unread != "":
 		unmet = append(unmet, g.Policy.Unread)
-	case g.Policy.Large():
-		unmet = append(unmet, fmt.Sprintf("large change: %d lines over %d; approve it, or deny it (requesting changes sends it back to the agent)", g.Policy.Lines, g.Policy.LargeLines))
+		unmet = append(unmet, g.Policy.Kept...)
+	case len(g.Policy.Kept) > 0:
+		unmet = append(unmet, g.Policy.Kept...)
 	case g.Policy.Class == policy.ClassHigh && g.Policy.Outcome == policy.OutcomeRequiresApproval:
 		if g.Policy.MergeRule != policy.MergeAuto || g.Audit == nil || g.Audit.Verdict != gateresults.AuditClear {
 			unmet = append(unmet, "risk class high: the audit must pass for a merge without a human")
@@ -226,6 +233,11 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 	if g.Audit != nil && g.Audit.Verdict == gateresults.AuditClear {
 		met = append(met, "the security audit passed")
 	}
+	if g.Policy.Into != "" {
+		m, u := stageMerge(g, rv)
+		return len(unmet)+len(u) == 0, append(met, m...), append(unmet, u...)
+	}
+	unmet = append(unmet, g.Policy.StageRemarks...)
 	if g.Policy.OwnMove {
 		return len(unmet) == 0, append(met, "the pull request holds the factory's own move alone"), unmet
 	}
@@ -270,6 +282,28 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 		unmet = append(unmet, "the model review's verdict is "+rv.Verdict)
 	}
 	return len(unmet) == 0, met, unmet
+}
+
+// stageMerge is what a card that merges into its stage's branch needs beside its
+// checks and its class: tests that hold, a review that ran and, for a path of class
+// high, an audit that passed where the project has one. Their findings went to the
+// agent before. The stage's merge into main settles the rest: a review
+// that was not content, the plan's criteria on the whole stage and the project's
+// merge rule.
+func stageMerge(g gateresults.GateResults, rv gateresults.Review) (met, unmet []string) {
+	if g.Criteria != nil && len(g.Criteria.Open) > 0 {
+		unmet = append(unmet, standUnmet(g.Criteria.Open))
+	}
+	if g.Reproduction.Ran && g.Reproduction.Exit != 0 {
+		unmet = append(unmet, fmt.Sprintf("the reproduction exited %d at the head", g.Reproduction.Exit))
+	}
+	if g.Policy.High && g.Audit != nil && g.Audit.Skipped == "" && g.Audit.Verdict != gateresults.AuditClear {
+		unmet = append(unmet, "it changes a path of risk class high, and the security audit did not pass")
+	}
+	if rv.Verdict == "" {
+		return met, append(unmet, gateresults.NoVerdictLine+rv.Note)
+	}
+	return append(met, "the model review read the change"), unmet
 }
 
 // standUnmet is the line of the gate's open criteria.
@@ -473,7 +507,7 @@ func (t *taskRun) awaitApproval(commit string, g gateresults.GateResults, covere
 			// Merge voided the granted approval for the moved head
 			return verdict{moved: true, reason: res.Refusal}
 		case res.Conflict:
-			return conflictVerdict(res.Refusal)
+			return t.conflictVerdict(res.Refusal, res.Branch)
 		case res.RedHead && t.restageable():
 			return verdict{restage: true, reason: res.Refusal}
 		default:
@@ -551,8 +585,8 @@ func (t *taskRun) regate(commit string, g gateresults.GateResults, approver stri
 
 // askAgain files the merge ask on commit again, the press having decided
 // the last one: lines first, then the last ask's card lines, then why
-// AutoMerge on g leaves the merge to a human, with the last ask's reviews,
-// as approve asks. An approval sent before it is none of it.
+// AutoMerge on g leaves the merge to a human and each card of the stage that it
+// brings to main, with the last ask's reviews, as approve asks. An approval sent before it is none of it.
 func (t *taskRun) askAgain(commit string, g gateresults.GateResults, lines []string) error {
 	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
@@ -566,7 +600,7 @@ func (t *taskRun) askAgain(commit string, g gateresults.GateResults, lines []str
 	in := t.asked
 	in.Commit, in.CheckedHead, in.Gates, in.WhyHuman = commit, t.checkedHead, g, slices.Clone(card)
 	_, _, unmet := AutoMerge(g, in.Review, t.source)
-	for _, l := range unmet {
+	for _, l := range slices.Concat(unmet, g.Policy.Stage) {
 		in.WhyHuman = activityio.AppendNew(in.WhyHuman, l)
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRequestApproval, t.taskID, in).Get(t.ctx, nil); err != nil {
@@ -661,7 +695,7 @@ func (t *taskRun) autoMerge(commit string, g gateresults.GateResults, rv gateres
 	case res.MovedHead && t.autoMovedHead >= versionAutoMovedHead:
 		return verdict{moved: true, reason: res.Refusal}, true, ""
 	case res.Conflict:
-		return conflictVerdict(res.Refusal), true, ""
+		return t.conflictVerdict(res.Refusal, res.Branch), true, ""
 	case res.RedHead && t.restageable():
 		return verdict{restage: true, reason: res.Refusal}, true, ""
 	case res.RedHead:
@@ -746,12 +780,20 @@ func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, appr
 	}
 }
 
-// conflictVerdict sends a pull request that no longer merges into main
-// back to the agent. The worker bases its commit on the main commit the
-// merge brings in, so main's changes, .forgejo/ among them, stay main's.
-func conflictVerdict(refusal string) verdict {
-	return verdict{reason: "the pull request no longer merges into main", conflict: true, findings: []string{
-		"the pull request no longer merges into main: main moved under it (Forgejo: " + refusal + "). " + worker.MergeMainAction}}
+// conflictVerdict sends a pull request that no longer merges into its
+// branch, main or its stage's, back to the agent. The worker bases its commit
+// on the commit of that branch the merge brings in, so the branch's changes,
+// .forgejo/ among them, stay the branch's.
+// branch is the one that conflicts, "" for the one the pull request merges into.
+func (t *taskRun) conflictVerdict(refusal, branch string) verdict {
+	if branch != "" {
+		why := "the branch " + branch + " no longer merges into this card's branch"
+		return verdict{reason: why, conflict: true, findings: []string{why + ": " + refusal + ". " + worker.MergeAction(branch)}}
+	}
+	into := cmp.Or(t.pr.Into, kernel.MainBranch)
+	why := "the pull request no longer merges into " + into
+	return verdict{reason: why, conflict: true, findings: []string{
+		why + ": " + into + " moved under it (Forgejo: " + refusal + "). " + worker.MergeAction(into)}}
 }
 
 // mergeOptions: a merge is retried a few times; its last attempt reports

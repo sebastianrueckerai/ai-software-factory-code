@@ -18,7 +18,7 @@
 # change touched. staticcheck runs by .forgejo/staticcheck.sh at the version
 # of tool-versions, deadcode's version is golang.org/x/tools' in go.mod. The
 # programs for what is no Go code (shellcheck, shfmt, hadolint, squawk,
-# gitleaks, biome, tsc, guarded) run by .forgejo/lint.sh, as CI runs them.
+# migrations, gitleaks, biome, tsc, guarded) run by .forgejo/lint.sh, as CI runs them.
 # `bash check measure` prints the numbers of the working tree as one JSON
 # list on standard output, from scripts/measure: no analysis that fails, no
 # test, and no need of origin/HEAD.
@@ -137,7 +137,7 @@ step deadcode deadcode_check
 # a change that touched no package has nothing for gosec to examine
 if [ -n "$gosec_packages" ]; then step gosec env GOSEC_PACKAGES="$gosec_packages" .forgejo/gosec.sh go run "$gosec"; fi
 step layers go -C .forgejo/layers run . ../.. refs/remotes/origin/HEAD
-for program in shellcheck shfmt hadolint squawk gitleaks biome tsc guarded; do
+for program in shellcheck shfmt hadolint squawk migrations gitleaks biome tsc guarded; do
   step "$program" .forgejo/lint.sh "$program" refs/remotes/origin/HEAD
 done
 finish

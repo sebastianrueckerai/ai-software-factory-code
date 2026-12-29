@@ -195,7 +195,7 @@ func newWorld(t *testing.T) *world { return newWorldStore(t, worldOpts{}) }
 // loopback URL, for a git that runs as a subprocess and so reaches no
 // cluster name the in-process clients rewrite; with architect the
 // project has an architect for every structure rule.
-type worldOpts struct{ noProject, fakeGit, architect bool }
+type worldOpts struct{ noProject, fakeGit, architect, registered bool }
 
 // newWorldStore builds the world o shapes.
 func newWorldStore(t *testing.T, o worldOpts) *world {
@@ -220,6 +220,18 @@ func newWorldStore(t *testing.T, o worldOpts) *world {
 			return v
 		}
 	}
+	projectsToken := ""
+	if o.registered {
+		projectsToken = "projects-tok"
+		of := version
+		version = func() policy.Version {
+			v := of()
+			p := v.Projects["repo"]
+			p.Objects = policy.ObjectsFactory
+			v.Projects["repo"] = p
+			return v
+		}
+	}
 	cfg := factorydtest.Config(version)
 	cfg.WorkerImage = "store.test/factory/worker@sha256:abc"
 	cfg.PullSecret = "forgejo-registry"
@@ -235,7 +247,7 @@ func newWorldStore(t *testing.T, o worldOpts) *world {
 	cfg.Health = codehealth.NewStore(pg.DB())
 	cfg.Workflows = flows
 	cfg.Timeline = &factoryd.Timeline{Objects: s3, Store: pg, Events: pg}
-	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kc), &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
+	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kc), &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword, ProjectsToken: projectsToken, Seeded: map[string]string{policy.SecretMerge: "merge-tok"}},
 		&factoryd.Completion{Store: pg, Forgejo: &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
 			LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: gw.litellm, MasterKey: "mk"}},
 		s3, gw.sup)

@@ -1796,15 +1796,15 @@ func (f *Forgejo) treeEntries(ctx context.Context, owner, repo, commit string, r
 // ErrTreeCut is a tree listing whose pages ended before its total count.
 var ErrTreeCut = errors.New("the tree's pages ended")
 
-// MergeBase is the merge base of owner/repo's main and commit, a commit of
+// MergeBase is the merge base of owner/repo's branch into and commit, a commit of
 // the fork of owner/repo that headOwner holds, read by sha: Forgejo's
-// compare lists the commits commit has that main lacks, the parents they
+// compare lists the commits commit has that into lacks, the parents they
 // name outside the list all lie at or behind the merge base, and the
 // merge base is the one of them each other one reaches, which must be on
-// main. Forgejo 17's compare answer names no merge base.
-func (f *Forgejo) MergeBase(ctx context.Context, owner, repo, headOwner, commit string) (string, error) {
+// into. Forgejo 17's compare answer names no merge base.
+func (f *Forgejo) MergeBase(ctx context.Context, owner, repo, into, headOwner, commit string) (string, error) {
 	body, err := f.Call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/compare/%s...%s:%s?verification=false&files=false",
-		owner, repo, kernel.MainBranch, url.PathEscape(headOwner), url.PathEscape(commit)), nil, http.StatusOK)
+		owner, repo, url.PathEscape(into), url.PathEscape(headOwner), url.PathEscape(commit)), nil, http.StatusOK)
 	if err != nil {
 		return "", err
 	}
@@ -1818,12 +1818,12 @@ func (f *Forgejo) MergeBase(ctx context.Context, owner, repo, headOwner, commit 
 		} `json:"commits"`
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
-		return "", fmt.Errorf("forgejo compare of %s with %s/%s's main: %w", commit, owner, repo, err)
+		return "", fmt.Errorf("forgejo compare of %s with %s/%s's %s: %w", commit, owner, repo, into, err)
 	}
 	if len(res.Commits) != res.Total {
-		return "", fmt.Errorf("%w: forgejo's compare of %s with %s/%s's main lists %d of its %d commits", ErrNoMergeBase, commit, owner, repo, len(res.Commits), res.Total)
+		return "", fmt.Errorf("%w: forgejo's compare of %s with %s/%s's %s lists %d of its %d commits", ErrNoMergeBase, commit, owner, repo, into, len(res.Commits), res.Total)
 	}
-	// a head main already holds is its own merge base
+	// a head into already holds is its own merge base
 	base := commit
 	listed := map[string]bool{}
 	for _, c := range res.Commits {
@@ -1839,7 +1839,7 @@ func (f *Forgejo) MergeBase(ctx context.Context, owner, repo, headOwner, commit 
 	}
 	if res.Total > 0 {
 		if len(outside) == 0 {
-			return "", fmt.Errorf("%w: no commit of %s/%s's main is an ancestor of %s", ErrNoMergeBase, owner, repo, commit)
+			return "", fmt.Errorf("%w: no commit of %s/%s's %s is an ancestor of %s", ErrNoMergeBase, owner, repo, into, commit)
 		}
 		base = outside[0]
 		for _, p := range outside[1:] {
@@ -1852,12 +1852,12 @@ func (f *Forgejo) MergeBase(ctx context.Context, owner, repo, headOwner, commit 
 			}
 		}
 	}
-	onMain, err := f.Reaches(ctx, owner, repo, kernel.MainBranch, base)
+	held, err := f.Reaches(ctx, owner, repo, into, base)
 	if err != nil {
 		return "", err
 	}
-	if !onMain {
-		return "", fmt.Errorf("%w: %s, found for %s, is not on %s/%s's main", ErrNoMergeBase, base, commit, owner, repo)
+	if !held {
+		return "", fmt.Errorf("%w: %s, found for %s, is not on %s/%s's %s", ErrNoMergeBase, base, commit, owner, repo, into)
 	}
 	return base, nil
 }
@@ -2299,7 +2299,7 @@ func (f *Forgejo) PullRequestFileDiffs(ctx context.Context, owner, repo string, 
 	if err != nil {
 		return nil, err
 	}
-	return splitDiff(string(body)), nil
+	return SplitDiff(string(body)), nil
 }
 
 // MergePullRequest merges pull request number as factory-merge with token,

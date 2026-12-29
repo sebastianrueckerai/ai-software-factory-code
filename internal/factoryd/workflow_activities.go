@@ -1079,8 +1079,12 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 	// the branch head, when the branch exists, is where every attempt
 	// continues: the push of an earlier attempt, or of a session that died
 	// after pushing, which a non-force push must build on
-	if s.startRef, err = r.startRef(ctx, &t, repo, in.StartRef); err != nil {
+	var baseNote string
+	if s.startRef, baseNote, err = r.startRef(ctx, &t, repo, in.StartRef); err != nil {
 		return activityio.SessionResult{}, named("start ref", err)
+	}
+	if baseNote != "" {
+		s.findings = append(slices.Clone(s.findings), baseNote)
 	}
 	s.base = t.SHA
 	var dead sessionProgress
@@ -1430,33 +1434,72 @@ func (r *flow) LimitResume(ctx context.Context, taskID, model string) (bool, err
 }
 
 // startRef is where a session starts: the branch's head, else the given
-// ref, else the task's stamped base — main's head when the row carries no
-// stamp yet, written once. A retry, or any later session start, reads the
-// existing stamp, the fork point the first stamp recorded, instead of
-// re-reading main's head: a main that moved during the session must not
-// re-stamp a base the branch was not cut from.
-func (r *flow) startRef(ctx context.Context, t *kernel.Task, repo kernel.Repo, given string) (string, error) {
+// ref, else the task's stamped base — the head of the card's base branch when
+// the row carries no stamp yet, written once. A retry, or any later session
+// start, reads the existing stamp, the fork point the first stamp recorded,
+// instead of re-reading that head: a base branch that moved during the session
+// must not re-stamp a commit the branch was not cut from. note is what t's
+// agent must know of its stage's branch (stageHead).
+func (r *flow) startRef(ctx context.Context, t *kernel.Task, repo kernel.Repo, given string) (start, note string, err error) {
 	fork := r.forgejo.Fork(repo)
-	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(*t))
+	own, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(*t))
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
+		return "", "", fmt.Errorf("branch head: %w", err)
+	}
+	stage := ""
+	if t.OffMain() {
+		// the stage's branch exists from here on, whatever t starts from
+		if stage, note, err = r.stageHead(ctx, *t, repo, own); err != nil {
+			return "", "", err
+		}
+		if own != "" {
+			dropped, err := r.builtOnDropped(ctx, *t, repo, own, stage)
+			if err != nil {
+				return "", "", fmt.Errorf("does the branch of %s hold work that came off its stage: %w", t.ID, err)
+			}
+			if dropped {
+				if err := r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(*t)); err != nil {
+					return "", "", err
+				}
+				own, given, t.SHA = "", "", ""
+				note = strings.TrimSpace(note + " " + fmt.Sprintf("The branch that this card was to go on from holds work that came off its stage. So this card starts from %s without the work of that branch.", t.Base))
+			}
+		}
+	}
 	switch {
-	case err == nil:
-		return head, nil
-	case !errors.Is(err, kernel.ErrNotFound):
-		return "", fmt.Errorf("branch head: %w", err)
+	case own != "" && t.LandsStage() && t.SHA == "":
+		// an earlier start put the stage on the card's branch and stopped there
+		base, err := r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork.Owner, own)
+		if err != nil {
+			return "", "", err
+		}
+		return own, note, r.stampBase(ctx, t, base)
+	case own != "":
+		return own, note, nil
+	case t.LandsStage():
+		base, err := r.integrationStart(ctx, *t, repo, stage)
+		if err != nil {
+			return "", "", fmt.Errorf("put the stage's work on the branch of its last card: %w", err)
+		}
+		return stage, note, r.stampBase(ctx, t, base)
 	case given != "":
-		return given, nil
+		return given, note, nil
 	case t.SHA != "":
-		return t.SHA, nil
+		return t.SHA, note, nil
+	case t.OffMain():
+		return stage, note, r.stampBase(ctx, t, stage)
 	}
 	main, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {
-		return "", fmt.Errorf("main head: %w", err)
+		return "", "", fmt.Errorf("main head: %w", err)
 	}
-	if err := r.store.SetTaskSHA(ctx, t.ID, main); err != nil {
-		return "", err
-	}
-	t.SHA = main
-	return main, nil
+	return main, "", r.stampBase(ctx, t, main)
+}
+
+// stampBase stores base as the commit card t's work is measured from.
+func (r *flow) stampBase(ctx context.Context, t *kernel.Task, base string) error {
+	t.SHA = base
+	return r.store.SetTaskSHA(ctx, t.ID, base)
 }
 
 // reattachStart is a reattached session's start and what its interim
@@ -2061,7 +2104,7 @@ func (r *flow) agentTimeLeft(ctx context.Context, taskID string, own, remaining 
 }
 
 // OpenPullRequest opens the task's pull request from its branch on the
-// bot's fork into main, as the bot, or reuses the one already open for the
+// bot's fork into the card's branch (MergesInto), as the bot, or reuses the one already open for the
 // branch (the idempotency key: a retried or repeated call never opens a
 // second). A commit whose .forgejo/, .gitea/ or .github/ differs from the
 // task's base gets no pull request: PR workflows run
@@ -2098,7 +2141,7 @@ func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (gate
 		ref = *existing
 	} else {
 		title, body := PullRequestText(r.untrusted(t, t.Objective), t.IssueNumber)
-		if ref, err = r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, kernel.MainBranch, title, body); err != nil {
+		if ref, err = r.forgejo.CreatePullRequest(ctx, repo.Owner, repo.Name, fork.Owner+":"+branch, t.MergesInto(), title, body); err != nil {
 			return gateresults.PullRequest{}, err
 		}
 	}
@@ -2106,7 +2149,15 @@ func (r *flow) OpenPullRequest(ctx context.Context, taskID, commit string) (gate
 		return gateresults.PullRequest{}, err
 	}
 	r.record(ctx, taskID, "pr_opened", map[string]any{"number": ref.Number, "url": ref.URL, "commit": commit, "reused": existing != nil})
-	return gateresults.PullRequest{Number: ref.Number, URL: ref.URL}, nil
+	return gateresults.PullRequest{Number: ref.Number, URL: ref.URL, Into: intoBranch(t.MergesInto())}, nil
+}
+
+// intoBranch is branch as PullRequest.Into names it.
+func intoBranch(branch string) string {
+	if branch == kernel.MainBranch {
+		return ""
+	}
+	return branch
 }
 
 // PullRequestText is the title and the description of the pull request of
@@ -2117,14 +2168,15 @@ func PullRequestText(objective string, issue int64) (title, body string) {
 
 // refuseWorkflowDirChange returns a terminal error when any workflow
 // directory's tree entry in commit (on the fork, where the branch was
-// pushed) differs from the task base's, main's current head's and their
+// pushed) differs from the task base's, the current head's of the branch the
+// card merges into (main, or its stage's) and their
 // merge-base's (on the task's repository): a branch that merges main
 // forward carries main's own workflow edits — the head's when it merged
 // the newest main, the merge-base's when main has moved past the main it
 // merged — and only an entry no main ever held is the task's own change.
 func (r *flow) refuseWorkflowDirChange(ctx context.Context, t kernel.Task, repo kernel.Repo, commit string) error {
 	base := t.SHA
-	MainHead, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
+	MainHead, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, t.MergesInto())
 	if err != nil {
 		return err
 	}
@@ -2146,11 +2198,26 @@ func (r *flow) refuseWorkflowDirChange(ctx context.Context, t kernel.Task, repo 
 	if err != nil {
 		return err
 	}
-	var merged map[string]string
+	var merged, trunk map[string]string
 	mergeBase := base
 	for _, dir := range kernel.WorkflowDirs {
 		if now[dir] == was[dir] || main != nil && now[dir] == main[dir] {
 			continue
+		}
+		if t.MergesInto() != kernel.MainBranch {
+			// a stage's card may merge main itself
+			if trunk == nil {
+				took, err := r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork.Owner, commit)
+				if err != nil {
+					return err
+				}
+				if trunk, err = r.forgejo.WorkflowTreeEntries(ctx, repo.Owner, repo.Name, took); err != nil {
+					return err
+				}
+			}
+			if now[dir] == trunk[dir] {
+				continue
+			}
 		}
 		if merged == nil {
 			if mergeBase, err = r.mergeBase(ctx, repo, fork, commit, base, MainHead); err != nil {
@@ -2163,8 +2230,8 @@ func (r *flow) refuseWorkflowDirChange(ctx context.Context, t kernel.Task, repo 
 		if now[dir] == merged[dir] {
 			continue
 		}
-		return activityio.TerminalError("branch %s changes %s/ (commit %s against base %s, main %s and their merge-base %s); factoryd opens no pull request that edits a workflow directory",
-			sessionfacts.TaskBranch(t), dir, commit, base, MainHead, mergeBase)
+		return activityio.TerminalError("branch %s changes %s/ (commit %s against base %s, %s %s and their merge-base %s); factoryd opens no pull request that edits a workflow directory",
+			sessionfacts.TaskBranch(t), dir, commit, base, t.MergesInto(), MainHead, mergeBase)
 	}
 	return nil
 }
@@ -2366,7 +2433,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 		}
 		pr = &got
 	case !st.FactoryPR: // a card of a factory pull request has the one on its row
-		if pr, err = r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, r.forgejo.Fork(repo), sessionfacts.TaskBranch(t)); err != nil {
+		if pr, err = r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, t.MergesInto(), r.forgejo.Fork(repo), sessionfacts.TaskBranch(t)); err != nil {
 			return activityio.RunState{}, err
 		}
 	}
@@ -2382,7 +2449,7 @@ func (r *flow) Reconcile(ctx context.Context, taskID string) (activityio.RunStat
 	case pr.State == "closed":
 		st.PRClosed = true
 	default:
-		st.PR, st.Head = gateresults.PullRequest{Number: pr.Number, URL: pr.URL}, pr.HeadSHA
+		st.PR, st.Head = gateresults.PullRequest{Number: pr.Number, URL: pr.URL, Into: intoBranch(pr.Base)}, pr.HeadSHA
 		if st.Unfinished, _, err = r.wipCommitOfPR(ctx, repo, pr.HeadSHA); err != nil {
 			return activityio.RunState{}, err
 		}
@@ -3205,6 +3272,9 @@ func (r *flow) failsAsMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 // findings as they are: a pre-existing red must never sink the gate's
 // verdict.
 func (r *flow) annotateMainFailures(ctx context.Context, t kernel.Task, repo kernel.Repo, head forge.CombinedStatus, res *activityio.ChecksResult) {
+	if t.MergesInto() != kernel.MainBranch {
+		return // a stage's branch starts at a green main and has no run of its own
+	}
 	p, _, err := r.store.QueuePause(ctx, t.Repository)
 	mainSHA := p.SHA
 	if err == nil && mainSHA == "" {
@@ -3568,7 +3638,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 			return err
 		}
 	}
-	if final == "done" && !afterMerge && merged && EndsMerged(t, r.cfg.Policy().Tree) {
+	if final == "done" && !afterMerge && merged && (t.MergesInto() != kernel.MainBranch || EndsMerged(t, r.cfg.Policy().Tree)) {
 		state = "merged"
 	}
 	if err := r.store.DeleteLiveSession(ctx, taskID); err != nil {
@@ -3622,6 +3692,15 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 			if err := r.endReverted(ctx, repo, t); err != nil {
 				return fmt.Errorf("end the cards that %s reverted: %w", taskID, err)
 			}
+		}
+	}
+	if t.Integration && merged && !afterMerge {
+		// before t ends: a card that ended is not finished again
+		if t, _, err = r.store.Task(ctx, taskID); err != nil {
+			return err
+		}
+		if err := r.landStage(ctx, t); err != nil {
+			return fmt.Errorf("end the stage that %s merged: %w", taskID, err)
 		}
 	}
 	v := alertVerdict(final, reason)

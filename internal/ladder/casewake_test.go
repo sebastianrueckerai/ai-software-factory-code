@@ -247,7 +247,8 @@ func TestAMergeAskAtTheHumanSaysWhyItIsThere(t *testing.T) {
 	for _, tc := range []struct{ name, class, level, why string }{
 		{"handed up at full auto", "high", policy.AutonomyFullAuto, "The factory agent handed it to a human."},
 		{"no answer in time", "high", policy.AutonomyFullAuto, "The factory agent did not answer within 9m."},
-		{"a class that keeps a human", "migration", policy.AutonomyFullAuto, "The change alters the database, and the factory's rules let only a human merge it."},
+		{"a class that keeps a human", policy.ClassRunner, policy.AutonomyFullAuto, "The change touches files the factory's own runner reads, and the factory's rules let only a human merge it."},
+		{"a change that keeps a human itself", "high", policy.AutonomyFullAuto, "It changes a file that steers the sessions of the stage's later cards. The factory's rules let only a human merge it."},
 		{"below full auto", "high", policy.AutonomyAssisted, "The project's autonomy is assisted, and below full auto only a human merges a change."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -256,6 +257,9 @@ func TestAMergeAskAtTheHumanSaysWhyItIsThere(t *testing.T) {
 			c, _, _ := mergeAsk(t, w, func(h1 string) string { return h1 })
 			atLevel(w, tc.level)
 			w.exec(`UPDATE cases SET facts = jsonb_set(facts, '{class}', to_jsonb($2::text)) WHERE id = $1`, c.ID, tc.class)
+			if tc.name == "a change that keeps a human itself" {
+				w.exec(`UPDATE cases SET facts = jsonb_set(facts, '{kept}', '"It changes a file that steers the sessions of the stage''s later cards."') WHERE id = $1`, c.ID)
+			}
 			if err := w.monitor().WakeCases(ctx); err != nil {
 				t.Fatal(err)
 			}

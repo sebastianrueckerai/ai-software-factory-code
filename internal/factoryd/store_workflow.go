@@ -28,10 +28,10 @@ func (s *workflowStore) RoomWaiters(ctx context.Context) ([]kernel.Task, error) 
 		ORDER BY queue_since, id`, sessionfacts.NodeWaitReason) // #nosec G202 -- boundCards is built from constants
 }
 
-// EnterQueue puts taskID at the end of project's merge queue unless it is
-// in it, and answers its place.
+// EnterQueue puts taskID at the end of project's merge queue for the branch it
+// merges into unless it is in it, and answers its place.
 func (s *workflowStore) EnterQueue(ctx context.Context, project, taskID string) (QueueSpot, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO merge_queue (project, task_id) VALUES ($1, $2) ON CONFLICT (task_id) DO NOTHING`, project, taskID)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO merge_queue (project, task_id, base) SELECT $1, id, CASE WHEN integration THEN 'main' ELSE base END FROM tasks WHERE id = $2 ON CONFLICT (task_id) DO NOTHING`, project, taskID)
 	if err != nil {
 		return QueueSpot{}, err
 	}
@@ -40,15 +40,15 @@ func (s *workflowStore) EnterQueue(ctx context.Context, project, taskID string) 
 		return QueueSpot{}, err
 	}
 	spot := QueueSpot{New: n == 1}
-	err = s.db.QueryRowContext(ctx, `SELECT me.entered_at, (SELECT count(*) FROM merge_queue o WHERE o.project = me.project
+	err = s.db.QueryRowContext(ctx, `SELECT me.entered_at, (SELECT count(*) FROM merge_queue o WHERE (o.project, o.base) = (me.project, me.base)
 		AND (o.entered_at, o.task_id) < (me.entered_at, me.task_id)) FROM merge_queue me WHERE me.task_id = $1`, taskID).Scan(&spot.EnteredAt, &spot.Ahead)
 	return spot, err
 }
 
-// QueueHead is the task holding project's turn.
-func (s *workflowStore) QueueHead(ctx context.Context, project string) (string, bool, error) {
+// QueueHead is the task holding the turn of project's queue for branch base.
+func (s *workflowStore) QueueHead(ctx context.Context, project, base string) (string, bool, error) {
 	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT task_id FROM merge_queue WHERE project = $1 ORDER BY entered_at, task_id LIMIT 1`, project).Scan(&id)
+	err := s.db.QueryRowContext(ctx, `SELECT task_id FROM merge_queue WHERE project = $1 AND base = $2 ORDER BY entered_at, task_id LIMIT 1`, project, base).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -57,20 +57,20 @@ func (s *workflowStore) QueueHead(ctx context.Context, project string) (string, 
 
 // MergeQueuePlaces answers the place of every task in any project's merge
 // queue, as EnterQueue gives the turn: ordered as QueueHead orders them,
-// except that a paused queue puts its pause's own cards first and holds
-// every other task behind them.
+// except that a paused queue, always main's, puts its pause's own cards first
+// and holds every other task behind them.
 func (s *workflowStore) MergeQueuePlaces(ctx context.Context) (map[string]activityio.QueuePlace, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.task_id, r.ahead, r.head, COALESCE(h.issue_number, 0) FROM (
 		SELECT q.task_id,
 			CASE WHEN q.is_pause THEN 0
-			     ELSE row_number() OVER (PARTITION BY q.project, q.is_pause ORDER BY q.entered_at, q.task_id) - 1 + q.paused::int END AS ahead,
-			CASE WHEN q.paused THEN q.pause_head ELSE first_value(q.task_id) OVER (PARTITION BY q.project ORDER BY q.entered_at, q.task_id) END AS head
-		FROM (SELECT mq.project, mq.task_id, mq.entered_at, p.project IS NOT NULL AS paused,
+			     ELSE row_number() OVER (PARTITION BY q.project, q.base, q.is_pause ORDER BY q.entered_at, q.task_id) - 1 + q.paused::int END AS ahead,
+			CASE WHEN q.paused THEN q.pause_head ELSE first_value(q.task_id) OVER (PARTITION BY q.project, q.base ORDER BY q.entered_at, q.task_id) END AS head
+		FROM (SELECT mq.project, mq.base, mq.task_id, mq.entered_at, p.project IS NOT NULL AS paused,
 			COALESCE(mq.task_id IN (p.fix_task, p.revert_task), false) AS is_pause,
 			CASE WHEN EXISTS (SELECT 1 FROM merge_queue f WHERE f.task_id = p.fix_task) THEN p.fix_task
 			     WHEN EXISTS (SELECT 1 FROM merge_queue f WHERE f.task_id = p.revert_task) THEN p.revert_task
 			     WHEN p.fix_task <> '' THEN p.fix_task ELSE COALESCE(p.revert_task, '') END AS pause_head
-			FROM merge_queue mq LEFT JOIN queue_pauses p ON p.project = mq.project) q) r
+			FROM merge_queue mq LEFT JOIN queue_pauses p ON p.project = mq.project AND mq.base = 'main') q) r
 		LEFT JOIN tasks h ON h.id = r.head`)
 	if err != nil {
 		return nil, err
@@ -88,21 +88,21 @@ func (s *workflowStore) MergeQueuePlaces(ctx context.Context) (map[string]activi
 	return out, rows.Err()
 }
 
-// LeaveQueue takes taskID out of its project's merge queue; left: it was
-// in one.
-func (s *workflowStore) LeaveQueue(ctx context.Context, taskID string) (project string, left bool, err error) {
-	err = s.db.QueryRowContext(ctx, `DELETE FROM merge_queue WHERE task_id = $1 RETURNING project`, taskID).Scan(&project)
+// LeaveQueue takes taskID out of its project's merge queue for branch base;
+// left: it was in one.
+func (s *workflowStore) LeaveQueue(ctx context.Context, taskID string) (project, base string, left bool, err error) {
+	err = s.db.QueryRowContext(ctx, `DELETE FROM merge_queue WHERE task_id = $1 RETURNING project, base`, taskID).Scan(&project, &base)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
+		return "", "", false, nil
 	}
-	return project, err == nil, err
+	return project, base, err == nil, err
 }
 
 // WaitingQueueHeads are the heads of every merge queue still in gate
 // merge-queue: their turn came and no signal has woken them yet.
 func (s *workflowStore) WaitingQueueHeads(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT h.task_id FROM (SELECT DISTINCT ON (project) task_id FROM merge_queue
-		ORDER BY project, entered_at, task_id) h JOIN tasks t ON t.id = h.task_id WHERE t.gate = $1 ORDER BY h.task_id`, gateresults.GateMergeQueue)
+	rows, err := s.db.QueryContext(ctx, `SELECT h.task_id FROM (SELECT DISTINCT ON (project, base) task_id FROM merge_queue
+		ORDER BY project, base, entered_at, task_id) h JOIN tasks t ON t.id = h.task_id WHERE t.gate = $1 ORDER BY h.task_id`, gateresults.GateMergeQueue)
 	if err != nil {
 		return nil, err
 	}

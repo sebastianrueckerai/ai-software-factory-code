@@ -38,8 +38,8 @@ func ended(deps []plans.Dependency) *plans.Dependency {
 }
 
 // carryOn decides from its plan's record each closed dependency of card t
-// that a replan of its plan stopped, a stop of the replan's step or the
-// card it cut: while that replan has not filed its revision, the edge
+// that a replan of its plan stopped, a stop of the replan's step, the
+// card it cut or one whose work came off its stage's branch: while that replan has not filed its revision, the edge
 // stands and the card waits (Replan, revision 0), for the answer does not
 // exist yet; once it filed, the old card's replanned step after its end
 // names the card that carries its work on (into), and t's edge moves to
@@ -99,7 +99,7 @@ func (r *planning) carryOn(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		if err != nil {
 			return nil, err
 		}
-		if pending && slices.Contains(replanRuns, p.Status) && (step.Card == k.ID || slices.Contains(step.Stops, k.ID)) {
+		if pending && slices.Contains(replanRuns, p.Status) && (step.Card == k.ID || slices.Contains(step.Stops, k.ID) || k.OffMain() && k.RevertedAt != nil) {
 			deps[i].Replan = &plans.DepReplan{Plan: p.IssueNumber, Asks: p.Status == "waiting-human"}
 		}
 	}
@@ -549,6 +549,9 @@ func (r *planning) revertedAgain(ctx context.Context, repo kernel.Repo, old, fix
 func AgainObjective(old, fix, plan kernel.Task, ended bool, why string) string {
 	line := fmt.Sprintf("Card #%d took the merged work of #%d (pull request #%d) off main, because it broke main. This card does that work again on main as it stands now, without the fault. "+
 		"`git diff %[4]s^1 %[4]s` shows the work as it was.", fix.IssueNumber, old.IssueNumber, old.PRNumber, old.MergeCommit)
+	if old.Integration {
+		line += fmt.Sprintf(" The merge of #%d brought the work of its whole stage to main, so this card brings all of it back.", old.IssueNumber)
+	}
 	if why != "" {
 		line += "\n\nWhat it broke, as card #" + fmt.Sprint(fix.IssueNumber) + " says: " + why
 	}

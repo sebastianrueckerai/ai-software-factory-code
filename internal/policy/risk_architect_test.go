@@ -22,10 +22,10 @@ func TestArchitectOutcomeLeavesItsPathsOutOfTheClass(t *testing.T) {
 	if got, want := d.Risk.ArchitectPaths(changed), []string{"architecture/layers.json"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("ArchitectPaths = %v, want %v", got, want)
 	}
-	if c := d.Risk.Classify(changed, 0); c.Class.Name != "forbidden" || !reflect.DeepEqual(c.Paths, []string{".forgejo/x"}) {
+	if c := d.Risk.Classify(changed); c.Class.Name != "forbidden" || !reflect.DeepEqual(c.Paths, []string{".forgejo/x"}) {
 		t.Fatalf("mixed change: %+v, want forbidden by .forgejo/x", c)
 	}
-	if c := d.Risk.Classify([]string{"architecture/layers.json", "architecture/decisions/0001-x.md"}, 0); c.Class.Name != "normal" || len(c.Paths) != 0 {
+	if c := d.Risk.Classify([]string{"architecture/layers.json", "architecture/decisions/0001-x.md"}); c.Class.Name != "normal" || len(c.Paths) != 0 {
 		t.Fatalf("only architecture paths: %+v, want the default class and no paths", c)
 	}
 	if got := d.Risk.ArchitectPaths([]string{"README.md"}); len(got) != 0 {

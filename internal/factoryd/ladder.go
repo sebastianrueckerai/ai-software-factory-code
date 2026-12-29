@@ -207,7 +207,8 @@ func init() {
 		// inside a plan, the failed dependency's work goes to the plan's planner
 		{Name: "impasse", Needs: []string{"dependencies"}, Fire: func(_ context.Context, _ *ladder, c cases.Case, f cases.CaseFacts) (*cases.Resolution, error) {
 			d := caseDep(c, f)
-			if f.Plan == "" || d == nil || planFailedCase(c, f, d) {
+			// an ended plan's wait is a choice between the card and the plan
+			if f.Plan == "" || d == nil || planFailedCase(c, f, d) || f.Planner && f.Final != "" {
 				return nil, nil
 			}
 			return rungZeroMay(f, cases.Resolution{Action: cases.ActReplan, Args: map[string]any{"task_id": d.TaskID}})
@@ -2044,7 +2045,7 @@ func QuotedWriter(lead string) (writer, what string) {
 }
 
 // endedAlsoOf is cases.EndedAlso of case c on card t.
-func endedAlsoOf(c cases.Case, t kernel.Task) string {
+func endedAlsoOf(c cases.Case, t kernel.Task) []string {
 	flag, _ := c.Facts["flag"].(string)
 	return cases.EndedAlso(c.Kind, t.Track == policy.TrackPlan, flag)
 }

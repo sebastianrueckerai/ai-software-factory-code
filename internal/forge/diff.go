@@ -18,9 +18,9 @@ type FileDiff struct {
 	Piece, Pieces  int
 }
 
-// splitDiff cuts diff at its "diff --git" lines; text before the first one
+// SplitDiff cuts diff at its "diff --git" lines; text before the first one
 // is a file without a path.
-func splitDiff(diff string) []FileDiff {
+func SplitDiff(diff string) []FileDiff {
 	var files []FileDiff
 	for rest := diff; rest != ""; {
 		end := len(rest)

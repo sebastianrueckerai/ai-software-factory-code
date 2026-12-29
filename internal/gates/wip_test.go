@@ -19,7 +19,7 @@ const notFound = `{"message":"object does not exist"}`
 // gate asked about one refuses it, naming it, and merges, opens and spends nothing, also when
 // the base repository answers 404 for it at first, as it does a moment after a push to a fork.
 func TestEveryGateRefusesAnInterimHead(t *testing.T) {
-	r := newRig(t, g1Classes(0))
+	r := newRig(t, g1Classes())
 	r.fj.AddUser("factory-wip", "wip-pw")
 	r.fj.Grant(repoFull, "factory-wip", "write")
 	wip := &forge.Forgejo{BaseURL: r.fj.URL, BotUser: "factory-wip", BotPassword: "wip-pw"}
@@ -71,7 +71,7 @@ func TestEveryGateRefusesAnInterimHead(t *testing.T) {
 // A failed read of the head's commit is no refusal and no merge: the activity errors so the
 // workflow retries, the standing approval is untouched, and the second read merges.
 func TestAFailedCommitReadRetriesTheMerge(t *testing.T) {
-	r := newRig(t, g1Classes(0))
+	r := newRig(t, g1Classes())
 	g1Green(r)
 	g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head})
 	g1InGate(r, gateresults.GateMerge)
@@ -92,7 +92,7 @@ func TestAFailedCommitReadRetriesTheMerge(t *testing.T) {
 // (refs/pull/N/head): the checks wait reads it again until the base holds it and settles on its
 // checks; a commit the base never holds ends the wait, bounded, with the read's 404.
 func TestTheChecksWaitReadsARerunsHeadOnceTheBaseHoldsIt(t *testing.T) {
-	r := newRig(t, g1Classes(0))
+	r := newRig(t, g1Classes())
 	fork, branch := r.fj.BotUser+"/repo", "factory/template-update"
 	r.fj.AddRepo(fork, map[string]string{"README.md": "repo\n"})
 	head := r.fj.Commit(fork, branch, "the update", map[string]string{"x.go": "package x\n"})

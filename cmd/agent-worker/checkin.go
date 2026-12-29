@@ -576,10 +576,10 @@ func (c *checkinServe) evidence(ctx context.Context, name string, arg func(strin
 	return out, false, err
 }
 
-// changedPaths are the paths the card's change touches in the clone, main
-// against the head, one a line: the check of a hand_up's reason kind.
+// changedPaths are the paths the card's change touches in the clone, the branch
+// it merges into against the head, one a line: the check of a hand_up's reason kind.
 func (c *checkinServe) changedPaths(ctx context.Context) (string, bool, error) {
-	out, err := worker.ChangedPathsAt(ctx, c.evidenceGit, "main", "HEAD")
+	out, err := worker.ChangedPathsAt(ctx, c.evidenceGit, "origin/HEAD", "HEAD")
 	if err != nil {
 		return "", false, err
 	}

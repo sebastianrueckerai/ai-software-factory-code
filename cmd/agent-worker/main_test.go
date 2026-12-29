@@ -554,6 +554,79 @@ func TestCommitAndPushKeepsPulledMainOutOfTheChange(t *testing.T) {
 	}
 }
 
+// A stage's card that merges main itself, as its note asks, pushes a commit that names main as a parent.
+// So git brings the same conflict no second time, and main's workflow change is not the card's.
+func TestCommitAndPushKeepsTheMainAStagesCardMerged(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	run := func(args ...string) string { return gitRun(t, args...) }
+	id := []string{"-c", "user.name=x", "-c", "user.email=x@x"}
+	seed := t.TempDir()
+	commit := func(dir, workflow, file string) string {
+		os.MkdirAll(filepath.Join(dir, ".forgejo", "workflows"), 0o755)
+		os.WriteFile(filepath.Join(dir, ".forgejo", "workflows", "pr.yml"), []byte(workflow), 0o644)
+		os.WriteFile(filepath.Join(dir, file), []byte("x\n"), 0o644)
+		run("-C", dir, "add", "-A")
+		run(append([]string{"-C", dir}, append(id, "commit", "-q", "-m", file)...)...)
+		return run("-C", dir, "rev-parse", "HEAD")
+	}
+	run("init", "-q", "-b", "main", seed)
+	commit(seed, "v1\n", "init.txt")
+	run("-C", seed, "checkout", "-q", "-b", "stage-p-r1")
+	stage := commit(seed, "v1\n", "stage.txt")
+	run("-C", seed, "checkout", "-q", "main")
+	main := commit(seed, "v2\n", "main.txt")
+	remote, fork := filepath.Join(t.TempDir(), "remote.git"), filepath.Join(t.TempDir(), "fork.git")
+	run("clone", "-q", "--bare", seed, remote)
+	run("clone", "-q", "--bare", remote, fork)
+	for name, tc := range map[string]struct {
+		agent   func(dir string)
+		parents string
+		refused bool
+	}{
+		"merged main": {func(dir string) {
+			run(append([]string{"-C", dir}, append(id, "merge", "-q", "--no-edit", "origin/main")...)...)
+		}, stage + " " + main, false},
+		"own work": {func(string) {}, stage, false},
+		"merged main and changed a workflow": {func(dir string) {
+			run(append([]string{"-C", dir}, append(id, "merge", "-q", "--no-edit", "origin/main")...)...)
+			commit(dir, "v3\n", "evil.txt")
+		}, "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := workerEnv{taskID: "t1", title: "o", repoSHA: stage, branch: "factory/t1", into: "stage-p-r1", also: "main", repoURL: remote, pushURL: fork}
+			dir := filepath.Join(t.TempDir(), "repo")
+			if err := cloneBase(e, dir); err != nil {
+				t.Fatal(err)
+			}
+			e.repoURL = ""
+			var err error
+			if e.trunk, err = e.mergesAlso(dir); err != nil || e.trunk != main {
+				t.Fatalf("main in the clone = %s, %v; want %s", e.trunk, err, main)
+			}
+			base, tip, err := prepareRepo(dir, e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.agent(dir)
+			os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o644)
+			pushed, err := commitAndPush(t.Context(), dir, e, base, tip, func() error { return nil }, fixedToken("t"))
+			if tc.refused {
+				if err == nil || !strings.Contains(err.Error(), "refusing to push: .forgejo/") {
+					t.Fatalf("commitAndPush = %q, %v; want the workflow refusal", pushed, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := run("-C", fork, "rev-list", "--parents", "-n", "1", pushed); got != pushed+" "+tc.parents {
+				t.Fatalf("commit and parents = %q, want %q", got, pushed+" "+tc.parents)
+			}
+		})
+	}
+}
+
 // seedResetBehindTheStart seeds a session whose start s merges the card's
 // commit c1 (task's edit on m0) with main's m1 (mainEdit's on m0), the sync a
 // predecessor's push leaves, keeping the card's side where both edit a file:

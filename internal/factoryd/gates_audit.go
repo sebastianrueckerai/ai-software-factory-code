@@ -156,7 +156,7 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr gateresults.Pul
 	noVerdict := func(why string) {
 		res.Findings = append(res.Findings, gateresults.AuditFinding{Item: gateresults.AuditNoVerdict, Why: why})
 	}
-	prFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr.Number)
+	prFiles, view, err := r.gateDiffs(ctx, t, repo, pr.Number)
 	// the head is checked after the read, which goes by the pull request's
 	// number, so a push before it is a moved head, never another head's diff
 	if st, err := r.headIs(ctx, repo, pr.Number, commit); err != nil {
@@ -173,6 +173,9 @@ func (r *gates) GateAudit(ctx context.Context, taskID string, pr gateresults.Pul
 	}
 	if err != nil {
 		return gateresults.AuditResult{}, err
+	}
+	if view != "" && len(prFiles) == 0 {
+		return r.recordAudit(ctx, t, pr, commit, round, gates.Beside, res, redact.New())
 	}
 	var secrets []string
 	var hits []redact.Hit

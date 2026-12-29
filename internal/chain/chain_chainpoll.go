@@ -42,7 +42,7 @@ import (
 type ChainStore interface {
 	ChainHead(ctx context.Context, repository string) (int64, error)
 	ChainCovered(ctx context.Context, repository string) (map[string]int64, error)
-	MergedCardCommits(ctx context.Context, repository string, shas []string) (map[string]int64, error)
+	MergedCardCommits(ctx context.Context, repository string, shas []string) (map[string][]int64, error)
 	UncarriedMerged(ctx context.Context, repository string) ([]kernel.Task, error)
 	RecordChainRun(ctx context.Context, repository string, pr int64, sha string, run, index int64, status string) error
 	RecordChainHead(ctx context.Context, repository, sha string, run, index int64, status string) error
@@ -836,7 +836,7 @@ func (p *ChainPoller) chainCarried(ctx context.Context, repo kernel.Repo, run fo
 	if err != nil {
 		return nil, err
 	}
-	return slices.Sorted(maps.Values(cards)), nil
+	return slices.Sorted(slices.Values(slices.Concat(slices.Collect(maps.Values(cards))...))), nil
 }
 
 // rangeSHAs are the commits run brings over prev. The first run recorded
@@ -887,10 +887,10 @@ func (p *ChainPoller) recordLate(ctx context.Context, proj kernel.Project, seen 
 	if err := uncarried.load(ctx, p.Store, proj.Repository); err != nil {
 		return err
 	}
-	late := map[string]int64{}
+	late := map[string][]int64{}
 	for _, c := range uncarried.cards {
 		if c.MergeCommit != "" {
-			late[c.MergeCommit] = c.PRNumber
+			late[c.MergeCommit] = append(late[c.MergeCommit], c.PRNumber)
 		}
 	}
 	if len(late) == 0 {
@@ -913,7 +913,7 @@ func (p *ChainPoller) recordLate(ctx context.Context, proj kernel.Project, seen 
 			return err
 		}
 		for _, sha := range shas {
-			pr, ok := late[sha]
+			prs, ok := late[sha]
 			if !ok {
 				continue
 			}
@@ -921,11 +921,10 @@ func (p *ChainPoller) recordLate(ctx context.Context, proj kernel.Project, seen 
 			if err != nil {
 				return err
 			}
-			if err := p.Store.RecordChainRun(ctx, proj.Repository, pr, run.CommitSHA, run.ID, run.Index, v); err != nil {
+			if err := p.carry(ctx, proj.Repository, prs, run, v, uncarried); err != nil {
 				return err
 			}
 			delete(late, sha)
-			uncarried.cards = slices.DeleteFunc(uncarried.cards, func(c kernel.Task) bool { return c.PRNumber == pr })
 			if len(late) == 0 {
 				return nil
 			}
@@ -945,11 +944,22 @@ func (p *ChainPoller) recordLate(ctx context.Context, proj kernel.Project, seen 
 		if err != nil {
 			return err
 		}
-		if err := p.Store.RecordChainRun(ctx, proj.Repository, late[sha], tested, seen[i].ID, seen[i].Index, v); err != nil {
+		if err := p.carry(ctx, proj.Repository, late[sha], seen[i], v, uncarried); err != nil {
 			return err
 		}
-		uncarried.cards = slices.DeleteFunc(uncarried.cards, func(c kernel.Task) bool { return c.PRNumber == late[sha] })
 	}
+	return nil
+}
+
+// carry records run as the one that carries pull requests prs, which one merge
+// brought, with verdict, and takes their cards from uncarried.
+func (p *ChainPoller) carry(ctx context.Context, repository string, prs []int64, run forge.ActionRun, verdict string, uncarried *uncarriedCards) error {
+	for _, pr := range prs {
+		if err := p.Store.RecordChainRun(ctx, repository, pr, run.CommitSHA, run.ID, run.Index, verdict); err != nil {
+			return err
+		}
+	}
+	uncarried.cards = slices.DeleteFunc(uncarried.cards, func(c kernel.Task) bool { return slices.Contains(prs, c.PRNumber) })
 	return nil
 }
 

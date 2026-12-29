@@ -9,13 +9,21 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-// plancMerge merges a pull request of the card key that writes text to file
-// on main, and marks the card done at the merge. It answers the merge.
+// plancMerge merges a pull request of the card key, which works on main, that
+// writes text to file there, and marks the card done at the merge. It answers
+// the merge.
 func (w *world) plancMerge(key, file, text string) string {
 	w.t.Helper()
+	return w.plancMergeInto("main", "done", key, file, text)
+}
+
+// plancMergeInto is plancMerge of a card that works on base and ends status.
+func (w *world) plancMergeInto(base, status, key, file, text string) string {
+	w.t.Helper()
 	branch := "merge-" + key
+	w.f.SetBranch(repo, branch, w.f.Branch(repo, base))
 	w.f.Commit(repo, branch, key, map[string]string{file: text})
-	is := w.f.AddPull(repo, "", branch, "main", w.f.BotUser, key)
+	is := w.f.AddPull(repo, "", branch, base, w.f.BotUser, key)
 	if err := w.fj.MergePullRequestAsBot(context.Background(), "linkshort", "linkshort", is.Number, w.f.Branch(repo, branch), forge.Attribution{}, key); err != nil {
 		w.t.Fatal(err)
 	}
@@ -23,7 +31,8 @@ func (w *world) plancMerge(key, file, text string) string {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.exec(`UPDATE tasks SET status = 'done', plan_revision = 1, merge_commit = $2, finished_at = now() WHERE id = $1`, w.plancCards()[key].ID, pr.MergeCommit)
+	w.exec(`UPDATE tasks SET status = $3, base = $4, integration = integration AND $4 <> 'main', plan_revision = 1, pr_number = $5, merge_commit = $2, finished_at = now() WHERE id = $1`,
+		w.plancCards()[key].ID, pr.MergeCommit, status, base, is.Number)
 	return pr.MergeCommit
 }
 

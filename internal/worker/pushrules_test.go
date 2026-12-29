@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -97,11 +98,89 @@ func TestThePushRuleLetsTheRuleProgramChange(t *testing.T) {
 		}, true},
 	} {
 		head := c.change()
-		err := worker.RefuseWorkflowDirChange(g, dir, base, head)
+		err := worker.RefuseWorkflowDirChange(g, dir, base, "", head)
 		if c.refused != errors.Is(err, worker.ErrPushRefused) || !c.refused && err != nil {
 			t.Errorf("%s: %v, want refused %v", name, err, c.refused)
 		}
 		reset()
+	}
+}
+
+// A stage's card may merge main itself, so a workflow directory as main holds it passes. The card's own
+// change of one does not.
+func TestThePushRuleTakesTheWorkflowsOfTheBranchASessionMerged(t *testing.T) {
+	dir := t.TempDir()
+	g := gitRules{dir: dir}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
+		if out, err := g.run(nil, args...); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	const pr = ".forgejo/workflows/pr.yml"
+	base := g.commit(t, "base", map[string]string{pr: "v1\n"})
+	main := g.commit(t, "main moves on", map[string]string{pr: "v2\n"})
+	own := g.commit(t, "the card's own", map[string]string{pr: "v3\n"})
+	for name, c := range map[string]struct {
+		trunk, head string
+		refused     bool
+	}{
+		"as the merged branch holds it": {main, main, false},
+		"the card's own change":         {main, own, true},
+		"no other branch":               {"", main, true},
+	} {
+		err := worker.RefuseWorkflowDirChange(g, dir, base, c.trunk, c.head)
+		if c.refused != errors.Is(err, worker.ErrPushRefused) || !c.refused && err != nil {
+			t.Errorf("%s: %v, want refused %v", name, err, c.refused)
+		}
+	}
+}
+
+// A stage's card may merge main itself, or the stage's last card its branch. The migrations that come with
+// the merge are no push of the card: a removal beside the card's code, a statement that main's file holds and
+// a name of an older rule pass. The card's own still do not.
+func TestThePushRulesTakeTheMigrationsOfTheBranchASessionMerged(t *testing.T) {
+	const set = "internal/schema/migrations/factoryd/"
+	globs := []string{"internal/schema/migrations/**"}
+	dir := t.TempDir()
+	g := gitRules{dir: dir}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
+		if out, err := g.run(nil, args...); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	base := g.commit(t, "base", map[string]string{"main.go": "package main\n"})
+	trunk := g.commit(t, "main moves on", map[string]string{set + "20261201120000_x_removal.sql": "DROP TABLE a;\n", set + "0009_old.sql": "SELECT 1;\n", schema.PolicySchemaPath: "DROP TABLE b;\n"})
+	merged := g.commit(t, "the card's code on it", map[string]string{"own.go": "package main\n", schema.PolicySchemaPath: "DROP TABLE b;\nSELECT 2;\n"})
+	own := g.commit(t, "the card's own removal", map[string]string{set + "20261202120000_y_removal.sql": "DROP TABLE c;\n", set + "0010_own.sql": "SELECT 1;\n"})
+	for name, c := range map[string]struct {
+		trunk, head       string
+		removing, misname bool
+	}{
+		"with the merged branch":    {trunk, merged, false, false},
+		"with none":                 {"", merged, true, true},
+		"the card's own, beside it": {trunk, own, true, true},
+	} {
+		if err := worker.RefuseRemovingMigrations(g, dir, base, c.trunk, c.head); errors.Is(err, worker.ErrPushRefused) != c.removing || !c.removing && err != nil {
+			t.Errorf("%s: the removal rule: %v, want refused %t", name, err, c.removing)
+		}
+		if err := worker.RefuseMisnamedMigrations(g, globs, dir, base, c.trunk, c.head); errors.Is(err, worker.ErrPushRefused) != c.misname || !c.misname && err != nil {
+			t.Errorf("%s: the name rule: %v, want refused %t", name, err, c.misname)
+		}
+	}
+}
+
+// The files that steer a session are those that the harness or the worker reads from the clone. What only
+// takes effect once main has it is none of them.
+func TestTheFilesThatSteerASession(t *testing.T) {
+	for p, want := range map[string]bool{
+		"AGENTS.md": true, "web/AGENTS.md": true, "CLAUDE.md": true, "docs/CONTEXT.md": true, "opencode.json": true, "opencode.jsonc": true,
+		".opencode/agent/a.md": true, ".opencode/plugins/a.ts": true, "check": true,
+		"web/check": false, "web/opencode.json": false, ".claude/skills/a/SKILL.md": false, "internal/prompts/a.md": false, "factory/policy.yaml": false,
+		"factory/images.yaml": false, ".forgejo/workflows/pr.yml": false, "README.md": false,
+	} {
+		if got := worker.SteersSessions(p); got != want {
+			t.Errorf("%s steers a session: %t, want %t", p, got, want)
+		}
 	}
 }
 
@@ -129,14 +208,14 @@ func TestAMergeRefusesToChangeTheFactoryRules(t *testing.T) {
 
 	// the workflow directory changes: the push is refused, the work reverts
 	head := g.commit(t, "evil", map[string]string{".forgejo/pr.yml": "on: push\n  - evil\n"})
-	if err := worker.RefuseWorkflowDirChange(g, dir, base, head); err == nil || !errors.Is(err, worker.ErrPushRefused) {
+	if err := worker.RefuseWorkflowDirChange(g, dir, base, "", head); err == nil || !errors.Is(err, worker.ErrPushRefused) {
 		t.Fatalf("a workflow change: %v, want the push refused", err)
 	}
 
 	// a migration in a named directory that skips the naming rule is
 	// refused: migrations are numbered by time, never by hand
 	head = g.commit(t, "sql", map[string]string{"internal/x/migrations/3.sql": "select 2;\n"})
-	if err := worker.RefuseMisnamedMigrations(g, []string{"internal/*/migrations/**"}, dir, base, head); err == nil || !errors.Is(err, worker.ErrPushRefused) {
+	if err := worker.RefuseMisnamedMigrations(g, []string{"internal/*/migrations/**"}, dir, base, "", head); err == nil || !errors.Is(err, worker.ErrPushRefused) {
 		t.Fatalf("a misnamed migration: %v, want the push refused", err)
 	}
 
@@ -145,7 +224,7 @@ func TestAMergeRefusesToChangeTheFactoryRules(t *testing.T) {
 		t.Fatalf("reset: %v: %s", err, out)
 	}
 	head = g.commit(t, "sql", map[string]string{"internal/x/migrations/20261211120000_more.sql": "select 3;\n"})
-	if err := worker.RefuseMisnamedMigrations(g, []string{"internal/*/migrations/**"}, dir, base, head); err != nil {
+	if err := worker.RefuseMisnamedMigrations(g, []string{"internal/*/migrations/**"}, dir, base, "", head); err != nil {
 		t.Fatalf("a named migration: %v", err)
 	}
 

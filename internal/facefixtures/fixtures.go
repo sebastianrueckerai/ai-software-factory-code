@@ -1390,7 +1390,7 @@ func (b *builder) merge(group, name string) Fixture {
 	review := gateresults.Review{Verdict: "approve", Summary: "Moves the proposals into a table with an expiry index; the settlement pass purges them.",
 		Findings: []string{"chat.go: the purge deletes without a batch limit; fine at today's volume"}}
 	gates := gateresults.GateResults{ChecksPassed: true, Policy: gateresults.PolicyGate{Class: policy.ClassHigh, Outcome: policy.OutcomeRequiresApproval,
-		MergeRule: policy.MergeHuman, Migrations: []string{"internal/factoryd/migrations/0031_chat_proposals.sql"}, Lines: 212, LargeLines: 800}}
+		MergeRule: policy.MergeHuman, Migrations: []string{"internal/factoryd/migrations/0031_chat_proposals.sql"}, Lines: 212}}
 	_, _, unmet := taskflow.AutoMerge(gates, review, t.Source)
 	gates.Audit = &gateresults.AuditResult{Verdict: "findings", Model: "big", Deployment: "acme/model-large", Findings: []gateresults.AuditFinding{{Item: "token stored in clear",
 		File: "internal/factoryd/chat.go", Line: 268, Why: "the proposal row keeps its token unhashed; a database reader could replay a Do it within its 30 minutes"}}}

@@ -375,11 +375,11 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 	case strings.Contains(err.Error(), "couldn't find remote ref") && s.landed.get() != "":
 		return "", wipParts{}, fmt.Errorf("%w: the task branch is gone, not at %s, this session's last push: nothing is pushed", errWipLease, s.landed.get())
 	case strings.Contains(err.Error(), "couldn't find remote ref"):
-		// a first push: the fork has no task branch yet, and main is the
-		// start. A fork Forgejo answers "not found" for is an access refusal,
-		// no first push
-		if err := fetch(r.repoURL(s.repo), kernel.MainBranch); err != nil {
-			return "", wipParts{}, fmt.Errorf("the fork holds no task branch and main cannot be fetched: %w", err)
+		// a first push: the fork has no task branch yet, and the card's base
+		// branch is the start. A fork Forgejo answers "not found" for is an
+		// access refusal, no first push
+		if err := fetch(r.repoURL(s.repo), t.BaseBranch()); err != nil {
+			return "", wipParts{}, fmt.Errorf("the fork holds no task branch and %s cannot be fetched: %w", t.BaseBranch(), err)
 		}
 	default:
 		return "", wipParts{}, fmt.Errorf("fetch the task branch: %w", err)
@@ -418,7 +418,7 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 	}
 	for _, id := range prerequisites {
 		if _, err := run(nil, "cat-file", "-e", id+"^{commit}"); err != nil {
-			return "", wipParts{}, fmt.Errorf("the bundle builds on commit %s, which neither the task branch nor main holds: nothing is pushed", id)
+			return "", wipParts{}, fmt.Errorf("the bundle builds on commit %s, which neither the task branch nor %s holds: nothing is pushed", id, t.BaseBranch())
 		}
 	}
 	if _, err := forge.GitRun(ctx, own, "", nil, lim(wipGitOutput, io.NewSectionReader(f, int64(len(hdr)+2), size-int64(len(hdr)+2))), "index-pack", "--strict", "--fix-thin", "--stdin"); err != nil {
@@ -439,12 +439,12 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 	}
 	g := rulesGit{ctx}
 	if tip != "" {
-		// the first push fetched main as its start; a later one reads it
-		// for the parts, which are information, never a reason to refuse
-		_ = fetch(r.repoURL(s.repo), kernel.MainBranch)
+		// the first push fetched the base branch as its start; a later one
+		// reads it for the parts, which are information, never a reason to refuse
+		_ = fetch(r.repoURL(s.repo), t.BaseBranch())
 		if tipTree, err := run(nil, "rev-parse", tip+"^{tree}"); err == nil && tipTree == tree {
 			// the branch holds this tree: an earlier push landed it
-			return tip, listWipParts(g, own, s.startRef, tip), nil
+			return tip, listWipParts(g, own, t.BaseBranch(), s.startRef, tip), nil
 		}
 	}
 	// the pushed commit is factoryd's own: the shipped tree, the start as
@@ -459,14 +459,20 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 		return "", wipParts{}, err
 	}
 	// no line bound: the merge gate measures the card's final diff
-	parts := listWipParts(g, own, s.startRef, head)
-	if err := worker.RefuseWorkflowDirChange(g, own, s.startRef, head); err != nil {
+	parts := listWipParts(g, own, t.BaseBranch(), s.startRef, head)
+	trunk := mergesAlso(t)
+	if trunk != "" {
+		if err := fetch(r.repoURL(s.repo), trunk); err != nil {
+			return "", wipParts{}, fmt.Errorf("%s cannot be fetched: %w", trunk, err)
+		}
+	}
+	if err := worker.RefuseWorkflowDirChange(g, own, s.startRef, trunk, head); err != nil {
 		return "", wipParts{}, err
 	}
-	if err := worker.RefuseMisnamedMigrations(g, s.policy.Risk.MigrationGlobs(), own, s.startRef, head); err != nil {
+	if err := worker.RefuseMisnamedMigrations(g, s.policy.Risk.MigrationGlobs(), own, s.startRef, trunk, head); err != nil {
 		return "", wipParts{}, err
 	}
-	if err := worker.RefuseRemovingMigrations(g, own, s.startRef, head); err != nil {
+	if err := worker.RefuseRemovingMigrations(g, own, s.startRef, trunk, head); err != nil {
 		return "", wipParts{}, err
 	}
 	if err := worker.RefusePinChange(g, s.pins, own, s.startRef, "", head); err != nil {
@@ -482,12 +488,12 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 }
 
 // listWipParts lists the files the work changes, a move at its new path,
-// against the merge base of main and the work, the card's diff, else
-// against the start when main is not there to read. A failed listing lists
-// none, never an error.
-func listWipParts(g worker.PushGit, own, start, head string) wipParts {
+// against the merge base of the card's base branch and the work, the card's
+// diff, else against the start when that branch is not there to read. A failed
+// listing lists none, never an error.
+func listWipParts(g worker.PushGit, own, base, start, head string) wipParts {
 	from := start
-	if mb, err := g.Git(own, "merge-base", kernel.MainBranch, head); err == nil && mb != "" {
+	if mb, err := g.Git(own, "merge-base", base, head); err == nil && mb != "" {
 		from = mb
 	}
 	out, err := g.Git(own, "diff", "--numstat", "-z", "-M", from, head)
@@ -827,7 +833,7 @@ func (r *session) postWip(ctx context.Context, ns, pod, token, path string) (str
 		return "", "", nil // the tree equals the start's: nothing to ship
 	case resp.StatusCode != http.StatusOK:
 		text, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-		return "", "", &workerAnswer{code: resp.StatusCode, text: textutil.Truncate(string(bytes.TrimSpace(text)), 300)}
+		return "", "", &workerAnswer{code: resp.StatusCode, text: textutil.Truncate(string(bytes.TrimSpace(text)), 400)}
 	case !wipCommitID.MatchString(commit):
 		return "", "", badAnswer(0)
 	}

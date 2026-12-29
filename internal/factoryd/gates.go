@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -137,14 +138,118 @@ func outcomeWords(outcome string) string {
 	return "a human approves its merge"
 }
 
+// noHuman tells whether a merge of class c that requires an approval needs no
+// human: into a stage's branch, whose own merge into main asks for every class,
+// and into main a migration under the merge rule auto. A reason of the change
+// itself (PolicyGate.Kept) keeps the human.
+func noHuman(c policy.RiskClass, g gateresults.PolicyGate) bool {
+	if len(g.Kept) > 0 || g.Factory {
+		return false
+	}
+	return g.Into != "" || c.Migration && !c.Human && g.MergeRule == policy.MergeAuto
+}
+
+// steering are the reasons that a change of paths keeps a human at the merge into
+// a stage's branch: a file that a session reads or runs from its clone
+// (worker.SteersSessions) takes effect for the stage's later cards at once.
+func steering(paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if worker.SteersSessions(p) {
+			out = append(out, "it changes "+p+": this file steers the sessions of the stage's later cards, so a human approves it before they start")
+		}
+	}
+	return out
+}
+
+// maxRemovals bounds the statements that removing names.
+const maxRemovals = 10
+
+// removing are the reasons that migrations, which pull request pr changes, keep a
+// human at the merge into main: a removal, and a statement outside one that the
+// release before it cannot run beside (schema.Contractions), judged as the push
+// rule judges the factory's own (worker.RefuseRemovingMigrations). A file that is
+// no .sql is not read.
+func (r *gates) removing(ctx context.Context, repo kernel.Repo, pr int64, migrations []string) ([]string, error) {
+	migrations = slices.DeleteFunc(slices.Clone(migrations), func(p string) bool { return !strings.EqualFold(path.Ext(p), ".sql") })
+	if len(migrations) == 0 {
+		return nil, nil
+	}
+	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
+	if err != nil {
+		return nil, err
+	}
+	at := func(ref, p string) (string, bool, error) {
+		b, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, ref, p)
+		if errors.Is(err, kernel.ErrNotFound) {
+			return "", false, nil
+		}
+		if err != nil {
+			return "", false, fmt.Errorf("read migration %s at %s: %w", p, ref, err)
+		}
+		return string(b), true, nil
+	}
+	var out []string
+	for _, p := range migrations {
+		text, there, err := at(st.HeadSHA, p)
+		if err != nil {
+			return nil, err
+		}
+		if !there {
+			continue // the change deletes it
+		}
+		if schema.NamedRemoval(p) {
+			out = append(out, "migration "+p+" is a removal: it takes data away, and the factory takes no backup before it")
+			continue
+		}
+		found := schema.Contractions(text)
+		if len(found) == 0 {
+			continue
+		}
+		was, _, err := at(st.MergeBase, p)
+		if err != nil {
+			return nil, err
+		}
+		before := schema.Contractions(was)
+		for _, c := range found {
+			if !slices.Contains(before, c) {
+				out = append(out, fmt.Sprintf("migration %s: the statement `%s` %s, and the release before it still runs on this schema. "+
+					"A migration needs no human when it removes and changes nothing that exists: it adds the new object beside the old one. "+
+					"A removal keeps a human in every case. It goes in a file of its own named <UTC yyyymmddhhmmss>_<slug>%s, after the release that no longer uses what it removes",
+					p, textutil.Truncate(c.Statement, 200), c.Does, schema.RemovalSuffix))
+			}
+		}
+	}
+	if n := len(out) - maxRemovals; n > 0 {
+		out = append(out[:maxRemovals], fmt.Sprintf("and %d more statements like these", n))
+	}
+	return out, nil
+}
+
+// keptWhy is why a human approves the merge of g's change, whatever its class,
+// for the face of the ask: "" when no reason of the change itself does.
+func keptWhy(g gateresults.PolicyGate) string {
+	switch {
+	case len(g.Kept) == 0:
+		return ""
+	case g.Into != "":
+		return "It changes a file that steers the sessions of the stage's later cards."
+	}
+	return "A migration of it may take data away, fail on existing data or break the code that still runs."
+}
+
 // GatePolicy classifies the pull request's changed paths (a rename counts
-// both names) and lines under the version the task pinned (pin; 0 is the version in
+// both names) under the version the task pinned (pin; 0 is the version in
 // force), records the class on the
-// task and comments it on the pull request. A forbidden class is returned,
+// task and comments it on the pull request. The class of a stage's merge into main
+// counts every path of the stage, and its anti-cheat scan reads what no gate of the
+// stage's cards read (gateDiffs). A forbidden class is returned,
 // not an error: the workflow fails the task with the reason. It is
 // forbidden to agents only: on a card of a pull request factoryd opened
 // it requires a human's approval (Factory). A diff past MaxDiffRead,
-// which no gate reads, requires one too, and Unread says why.
+// which no gate reads, requires one too, and Unread says why. noHuman names the
+// merges that need none, and Kept the reasons that keep one whatever the class. The
+// stage's merge into main asks once for its cards, with a line for each (stageLines).
 func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit string, pin int64) (gateresults.PolicyGate, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -154,7 +259,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if err != nil {
 		return gateresults.PolicyGate{}, err
 	}
-	diffFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr)
+	diffFiles, view, err := r.gateDiffs(ctx, t, repo, pr)
 	unread := errors.Is(err, forge.ErrDiffTooLong)
 	if err != nil && !unread {
 		return gateresults.PolicyGate{}, err
@@ -162,10 +267,13 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	// the head is checked after the reads, which go by the pull request's
 	// number, so a push before them is a moved head and never classifies
 	// another head as commit; a call with no commit checks no head
+	headRepo := ""
 	if commit != "" {
-		if _, err := r.headIs(ctx, repo, pr, commit); err != nil {
+		st, err := r.headIs(ctx, repo, pr, commit)
+		if err != nil {
 			return gateresults.PolicyGate{}, err
 		}
+		headRepo = st.HeadRepo
 	}
 	// a path either list names counts against its class: a file moved out
 	// of a guarded directory by its old name, a path the diff parser misses
@@ -188,7 +296,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		add(f.Filename, f.PreviousFilename)
 	}
 	// a lock file's lines are its package manager's, not the change's
-	if unread {
+	if unread || view != "" {
 		for _, f := range files {
 			if !policy.LockFile(f.Filename) {
 				nfiles, insertions, deletions = nfiles+1, insertions+f.Additions, deletions+f.Deletions
@@ -207,9 +315,12 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if err != nil {
 		return gateresults.PolicyGate{}, err
 	}
-	c := v.Document.Risk.Classify(paths, lines)
+	if paths, err = r.withoutMains(ctx, t, repo, pr, headRepo, commit, paths); err != nil {
+		return gateresults.PolicyGate{}, err
+	}
+	c := v.Document.Risk.Classify(paths)
 	g := gateresults.PolicyGate{Class: c.Class.Name, Outcome: c.Class.Outcome, Paths: c.Paths, Migrations: c.Migrations,
-		Changed: len(paths), Lines: lines, OutsideK8s: outside, LargeLines: v.Document.Risk.LargeLines, PolicyVersion: v.ID, MergeRule: policy.MergeHuman,
+		Changed: len(paths), Lines: lines, OutsideK8s: outside, PolicyVersion: v.ID, MergeRule: policy.MergeHuman,
 		Files: nfiles, Insertions: insertions, Deletions: deletions}
 	if g.Outcome == policy.OutcomeForbidden && FactoryPRSources(t.Source) {
 		g.Outcome, g.Factory = policy.OutcomeRequiresApproval, true
@@ -256,7 +367,26 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if p, ok, err := r.store.ProjectByRepository(ctx, t.Repository); err != nil {
 		return gateresults.PolicyGate{}, err
 	} else if ok {
-		g.MergeRule = p.MergeRule
+		g.MergeRule = mergeRule(t, p)
+	}
+	if into := t.MergesInto(); into != kernel.MainBranch {
+		g.Into = into
+	}
+	g.High = v.Document.Risk.Holds(policy.ClassHigh, paths)
+	if g.Into != "" {
+		g.Kept = steering(paths)
+	} else if g.Kept, err = r.removing(ctx, repo, pr, c.Migrations); err != nil {
+		return gateresults.PolicyGate{}, err
+	}
+	switch {
+	case len(g.Kept) > 0 && g.Outcome == policy.OutcomeAuto:
+		g.Outcome = policy.OutcomeRequiresApproval
+	case g.Outcome == policy.OutcomeRequiresApproval && g.Unread == "" && noHuman(c.Class, g):
+		g.Outcome = policy.OutcomeAuto
+	}
+	g.MigrationsMerge = len(c.Migrations) > 0 && (g.Into != "" || g.MergeRule == policy.MergeAuto && len(g.Kept) == 0)
+	if g.Stage, g.StageRemarks, err = r.stageLines(ctx, t, repo, v.Document.Risk); err != nil {
+		return gateresults.PolicyGate{}, err
 	}
 	if g.OwnMove, err = OwnMove(ctx, r.forgejo, r.store, t, repo, commit); err != nil {
 		return gateresults.PolicyGate{}, err
@@ -272,8 +402,10 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		msg += "The factory opened this pull request, not an agent: it merges on the merge rule alone at full auto, else a human approves its change to these paths, which agents may not change:\n" + listPaths(g.Paths)
 	case g.Outcome == policy.OutcomeForbidden:
 		msg += "Agents may not change these paths:\n" + listPaths(g.Paths)
-	case g.Large():
-		msg += fmt.Sprintf("A large change, over the policy's %d lines: a human merges it with “Merge it”, or returns it to the agent with “Send it back”.", g.LargeLines)
+	case g.Into != "" && g.Outcome == policy.OutcomeAuto:
+		msg += "It merges into " + g.Into + ", the branch of its plan's stage, which asks no human for this class. The stage's merge into main counts it again.\n"
+	case g.Into != "":
+		msg += "It merges into " + g.Into + ", the branch of its plan's stage, and a human approves that merge. The stage's merge into main counts this class again.\n"
 	case g.Outcome == policy.OutcomeAuto && g.MergeRule == policy.MergeAuto && g.OwnMove:
 		msg += "The project's merge rule is auto, and this pull request holds the factory's own move alone: factory-merge merges it once the checks are green."
 	case g.Outcome == policy.OutcomeAuto && g.MergeRule == policy.MergeAuto:
@@ -285,6 +417,9 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if g.Unread != "" {
 		msg += "\n\n" + g.Unread
 	}
+	for _, why := range g.Kept {
+		msg += "\n- " + textutil.Capitalize(why) + "."
+	}
 	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, msg); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
@@ -292,6 +427,9 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		"paths": g.Paths, "migrations": g.Migrations, "changed": g.Changed, "lines": g.Lines, "policy_version": v.ID, "merge_rule": g.MergeRule, "cheats": g.Cheats, "images": g.FactoryFiles, "own_move": g.OwnMove}
 	if g.Unread != "" {
 		detail["unread"] = g.Unread
+	}
+	if len(g.Kept) > 0 {
+		detail["kept"] = g.Kept
 	}
 	r.record(ctx, t.ID, "gate_policy", gateresults.GateEnd(t, gateresults.GatePolicy, detail))
 	return g, nil
@@ -314,11 +452,11 @@ func OwnMove(ctx context.Context, f *forge.Forgejo, store Store, t kernel.Task, 
 	if move == "" || move == commit {
 		return move != "", nil
 	}
-	want, err := changeSetAt(ctx, f, repo, f.Fork(repo), move)
+	want, err := changeSetAt(ctx, f, repo, f.Fork(repo), t.MergesInto(), move)
 	if err != nil {
 		return false, readable(err)
 	}
-	have, err := changeSetAt(ctx, f, repo, f.Fork(repo), commit)
+	have, err := changeSetAt(ctx, f, repo, f.Fork(repo), t.MergesInto(), commit)
 	return err == nil && have == want, readable(err)
 }
 
@@ -524,17 +662,20 @@ func (r *gates) factoryFileFindings(ctx context.Context, repo kernel.Repo, pr in
 
 // GateMigration flags the pull request's schema migrations for the human's
 // review, on the pull request (the approval card lists them too). A
-// removal (schema.IsRemoval) gets its own paragraph.
+// removal (schema.NamedRemoval) gets its own paragraph.
 func (r *gates) GateMigration(ctx context.Context, taskID string, pr int64, migrations []string) error {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
 	msg := "**schema migration: human review required**. This pull request changes:\n" + listPaths(migrations)
-	if removals := slices.DeleteFunc(slices.Clone(migrations), func(p string) bool { return !schema.IsRemoval(p) }); len(removals) > 0 {
+	if removals := slices.DeleteFunc(slices.Clone(migrations), func(p string) bool { return !schema.NamedRemoval(p) }); len(removals) > 0 {
 		msg += "\n**removal**: these migrations may drop, rename, change a type or set NOT NULL:\n" + listPaths(removals) +
-			"\nThe release that rolled last must no longer use what they remove. A check of this pull request runs that release's store tests on this schema. " +
-			"A revert does not bring back what a removal took away.\n"
+			"\nThe release that rolled last must no longer use what they remove. "
+		if slices.ContainsFunc(removals, schema.IsRemoval) {
+			msg += "A check of this pull request runs that release's store tests on this schema. "
+		}
+		msg += "A revert does not bring back what a removal took away.\n"
 	}
 	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, msg); err != nil {
 		return err
@@ -1540,17 +1681,19 @@ func namedLost(lost []string) []string {
 // the gates, the whole diff's concurrency summary, the last review and the
 // task's cost and state block.
 type ReviewInput struct {
-	Brief       harness.TaskBrief `json:"brief"`
-	PR          int64             `json:"pull_request"`
-	Commit      string            `json:"head"`
-	Diff        string            `json:"diff"`
-	Part        string            `json:"part,omitempty"`
-	Files       string            `json:"files,omitempty"`
-	Names       string            `json:"names_in_other_parts,omitempty"`
-	Concurrency string            `json:"concurrency"`
-	Gates       ReviewGates       `json:"gates"`
-	LastReview  *reviewLast       `json:"last_review,omitempty"`
-	Fix         *reviewFix        `json:"fix,omitempty"`
+	Brief  harness.TaskBrief `json:"brief"`
+	PR     int64             `json:"pull_request"`
+	Commit string            `json:"head"`
+	// Scope says what part of the pull request Diff shows, "" for the whole
+	Scope       string      `json:"scope,omitempty"`
+	Diff        string      `json:"diff"`
+	Part        string      `json:"part,omitempty"`
+	Files       string      `json:"files,omitempty"`
+	Names       string      `json:"names_in_other_parts,omitempty"`
+	Concurrency string      `json:"concurrency"`
+	Gates       ReviewGates `json:"gates"`
+	LastReview  *reviewLast `json:"last_review,omitempty"`
+	Fix         *reviewFix  `json:"fix,omitempty"`
 	// CarriedRuns are the last review's carried claims and what their
 	// runs on this head showed: evidence that refutes the claim, the
 	// run's own words upholding it, or why no run settled it
@@ -1661,13 +1804,12 @@ type reviewPolicy struct {
 	Migrations []string
 	Changed    int
 	Lines      int
-	LargeLines int
 	Factory    bool
 }
 
 // ReviewPolicyOf is g as the review reads it.
 func ReviewPolicyOf(g gateresults.PolicyGate) reviewPolicy {
-	return reviewPolicy{Class: g.Class, Paths: g.Paths, Migrations: g.Migrations, Changed: g.Changed, Lines: g.Lines, LargeLines: g.LargeLines, Factory: g.Factory}
+	return reviewPolicy{Class: g.Class, Paths: g.Paths, Migrations: g.Migrations, Changed: g.Changed, Lines: g.Lines, Factory: g.Factory}
 }
 
 // carriedByPart is the carried runs of each part, each to the part
@@ -2014,7 +2156,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		}
 		return rv, nil
 	}
-	prFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr.Number)
+	prFiles, view, err := r.gateDiffs(ctx, t, repo, pr.Number)
 	// the head is checked after the read, which goes by the pull request's
 	// number, so a push before it is a moved head, never another head's diff
 	st, headErr := r.headIs(ctx, repo, pr.Number, commit)
@@ -2031,6 +2173,16 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	}
 	if err != nil {
 		return gateresults.Review{}, err
+	}
+	if view != "" && len(prFiles) == 0 {
+		yes := true
+		rv := gateresults.Review{Verdict: "approve", Summary: nothingOfItsOwn, StrictImprovement: &yes, Commit: commit, GateCriteria: gate}
+		r.comment(ctx, t, repo, pr.Number, rv.Summary)
+		r.record(ctx, t.ID, "model_review", reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "verdict": rv.Verdict, "summary": rv.Summary, "strict_improvement": true, "round": round}))
+		return rv, nil
+	}
+	if view != "" {
+		st.MergeBase = view
 	}
 	var lost []string
 	if st.MergeBase == "" {
@@ -2060,6 +2212,9 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		Gates: ReviewGates{Policy: ReviewPolicyOf(gates.Policy), Reproduction: ReviewRepro(gates.Reproduction), Audit: gates.Audit, Companions: gates.Companions}, LastReview: last,
 		CarriedRuns: carriedParts[0], Checks: checks, LostTests: namedLost(lost),
 		Cost: r.costState(ctx, t, 0),
+	}
+	if view != "" {
+		first.Scope = stageScope
 	}
 	if len(parts) > 1 {
 		first.Part, first.Files, first.Names = partLabel(parts, 0, len(prFiles)), fileList(parts, "part"), names.Others(0)
@@ -2190,6 +2345,9 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	}
 	detail := reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "model": by,
 		"verdict": rv.Verdict, "summary": rv.Summary, "findings": rv.Findings, "note": rv.Note, "round": round})
+	if rv.StrictImprovement != nil {
+		detail["strict_improvement"] = *rv.StrictImprovement
+	}
 	if len(rv.FollowUps) > 0 {
 		detail["follow_ups"] = rv.FollowUps
 	}
@@ -2341,7 +2499,7 @@ func MergeRequest(t kernel.Task, in gateresults.ApprovalInput, failed []gateresu
 		VerdictSummary: cmp.Or(in.Review.Summary, in.Review.Note), Review: in.Review, Reproduction: in.Gates.Reproduction,
 		HeadSHA: in.Commit, CheckedHead: in.CheckedHead, PRURL: in.PR.URL, PolicyVersion: g.PolicyVersion,
 		Recommendation: t.AgentSummary, WhyHuman: whyHuman, EarlierReviews: in.EarlierReviews, Audit: in.Gates.Audit,
-		Factory: in.Factory, RedChecks: in.RedChecks, FailedTests: failed, FailedTestsMore: failedMore,
+		Kept: keptWhy(g), Factory: in.Factory, RedChecks: in.RedChecks, FailedTests: failed, FailedTestsMore: failedMore,
 	}
 	if in.Gates.Criteria != nil {
 		spec.HumanOpen = in.Gates.Criteria.Human
@@ -2539,6 +2697,18 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	} else if why != "" {
 		return r.refuseMerge(ctx, t, repo, pr, commit, approver, why), nil
 	}
+	if t.LandsStage() {
+		// main holds each card of the stage once this merges, so the head holds
+		// the stage's branch as it is now
+		switch head, conflict, err := r.takeStage(ctx, t, repo, commit); {
+		case err != nil:
+			return gateresults.MergeResult{}, err
+		case conflict != "":
+			return r.mergeConflict(ctx, t, repo, pr, commit, approver, t.Base, conflict), nil
+		case head != commit:
+			return r.movedHead(ctx, t, repo, pr, commit, approver, head), nil
+		}
+	}
 	// an integration card whose criteria no review judged holds its merge
 	// on every path: the approval press, the retry timer, the auto approvers
 	if never, err := r.unjudgedCriteria(ctx, t); err != nil {
@@ -2546,8 +2716,8 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	} else if len(never) > 0 {
 		return r.holdMerge(ctx, t, repo, pr, commit, approver, never), nil
 	}
-	if st.Base != kernel.MainBranch {
-		return r.refuseMerge(ctx, t, repo, pr, commit, approver, fmt.Sprintf("the pull request merges into %q, not %s", st.Base, kernel.MainBranch)), nil
+	if into := t.MergesInto(); st.Base != into {
+		return r.refuseMerge(ctx, t, repo, pr, commit, approver, fmt.Sprintf("the pull request merges into %q, not %s", st.Base, into)), nil
 	}
 	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, cmp.Or(checkedHead, commit))
 	if err != nil {
@@ -2570,7 +2740,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	// are the factory's own: factory-gate's review carries either, and only
 	// on the merge rule auto, which now decides, not the rule they read
 	if approver == gateresults.AutoApprover || approver == kernel.ChatUser {
-		if p.MergeRule != policy.MergeAuto {
+		if mergeRule(t, p) != policy.MergeAuto {
 			return r.refuseMerge(ctx, t, repo, pr, commit, approver, "the project's merge rule is "+cmp.Or(p.MergeRule, policy.MergeHuman)+" now: a human approves"), nil
 		}
 		if access.Gate == "" {
@@ -2580,6 +2750,9 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 		body := "The project agent approved " + commit + " on the project's merge rule auto"
 		if approver == gateresults.AutoApprover {
 			body = "The merge gate passed " + commit + " on the project's merge rule auto"
+			if into := t.MergesInto(); into != kernel.MainBranch {
+				body = "The merge gate passed " + commit + " into " + into + ", the branch of its plan's stage"
+			}
 			if len(met) > 0 {
 				body += ":\n\n- " + strings.Join(met, "\n- ")
 			} else {
@@ -2595,7 +2768,10 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 		}
 	}
 	msg := fmt.Sprintf("factoryd task %s (issue #%d): approved by %s, merged by %s", t.ID, t.IssueNumber, approver, gateresults.MergeUser)
-	if approver == gateresults.AutoApprover {
+	switch {
+	case approver == gateresults.AutoApprover && t.MergesInto() != kernel.MainBranch:
+		msg = fmt.Sprintf("factoryd task %s (issue #%d): merged into its stage's branch by %s", t.ID, t.IssueNumber, gateresults.MergeUser)
+	case approver == gateresults.AutoApprover:
 		msg = fmt.Sprintf("factoryd task %s (issue #%d): merged by %s on the project's merge rule auto", t.ID, t.IssueNumber, gateresults.MergeUser)
 	}
 	err = r.forgejo.MergePullRequest(ctx, token, repo.Owner, repo.Name, pr, commit, forge.Attribution{Role: "merge", Task: t.ID, Human: t.Author, Approver: approver}, msg)
@@ -2622,7 +2798,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 			return r.mergedAlready(ctx, t, pr, commit, approver, st), nil
 		}
 		if serr == nil && st.State == "open" && !st.Mergeable {
-			why := err.Error()
+			why, branch := err.Error(), ""
 			switch {
 			case mergeWaitRefusal(err) && t.Source == kernel.SourceRoll:
 				// a roll merges from a branch behind main, as Forgejo allows:
@@ -2641,14 +2817,14 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 				case sync.Waits != "":
 					return gateresults.MergeResult{Paused: sync.Waits}, r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
 				case sync.Conflict != "":
-					why = sync.Conflict
+					why, branch = sync.Conflict, sync.Branch
 				case sync.To != commit:
 					return r.movedHead(ctx, t, repo, pr, commit, approver, sync.To), nil
 				default:
 					why = fmt.Sprintf("Forgejo still reported the pull request as not mergeable after %s, and merging main into the branch moved nothing", forge.MergeWaitBound)
 				}
 			}
-			return r.mergeConflict(ctx, t, repo, pr, commit, approver, why), nil
+			return r.mergeConflict(ctx, t, repo, pr, commit, approver, cmp.Or(branch, t.MergesInto()), why), nil
 		}
 		if serr == nil && st.State == "open" && st.HeadSHA != commit {
 			return r.movedHead(ctx, t, repo, pr, commit, approver, st.HeadSHA), nil
@@ -2818,7 +2994,7 @@ func (r *gates) movedHead(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 }
 
 // ChangeSet is what commit, a head of task taskID's pull request, changes
-// against main: "sha256:" and the hex sha256 of changeSetOf the trees at
+// against the branch it merges into: "sha256:" and the hex sha256 of changeSetOf the trees at
 // their merge base and at commit. Every read names its commit by sha in
 // the repository that holds the head, so no ref Forgejo moves after a push
 // stands in for it. "" when the change set cannot be read in full: a
@@ -2852,11 +3028,11 @@ func (r *gates) changeSet(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	if err != nil {
 		return "", err
 	}
-	return changeSetAt(ctx, f, repo, fork, commit)
+	return changeSetAt(ctx, f, repo, fork, t.MergesInto(), commit)
 }
 
-func changeSetAt(ctx context.Context, f *forge.Forgejo, repo, fork kernel.Repo, commit string) (string, error) {
-	base, err := f.MergeBase(ctx, repo.Owner, repo.Name, fork.Owner, commit)
+func changeSetAt(ctx context.Context, f *forge.Forgejo, repo, fork kernel.Repo, into, commit string) (string, error) {
+	base, err := f.MergeBase(ctx, repo.Owner, repo.Name, into, fork.Owner, commit)
 	if err != nil {
 		return "", err
 	}
@@ -2942,11 +3118,14 @@ func mergeWaitRefusal(err error) bool {
 // mergeConflict is a merge refused because the pull request no longer
 // merges into main: the workflow sends the task back to the agent,
 // whose new session supersedes the card.
-func (r *gates) mergeConflict(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, why string) gateresults.MergeResult {
+func (r *gates) mergeConflict(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, branch, why string) gateresults.MergeResult {
 	res := gateresults.MergeResult{Refusal: textutil.Truncate(r.Scrub.String(why), 500), Conflict: true}
+	if branch != t.MergesInto() {
+		res.Branch = branch
+	}
 	r.comment(ctx, t, repo, pr, fmt.Sprintf(
-		"The merge of %s after %s's approval was refused: the pull request no longer merges into main (%s). The task goes back to the agent to merge main into the branch.",
-		commit, approver, res.Refusal))
+		"The merge of %s after %s's approval was refused: the pull request and the branch %[4]s conflict (%[3]s). The task goes back to the agent to merge %[4]s into its branch.",
+		commit, approver, res.Refusal, branch))
 	r.record(ctx, t.ID, cases.StepMergeConflict, gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "refusal": res.Refusal}))
 	return res
 }

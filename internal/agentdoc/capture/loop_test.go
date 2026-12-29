@@ -114,7 +114,6 @@ risk:
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
     - {class: high, paths: ["k8s/**", "**/go.mod", "**/go.sum", "**/AGENTS.md"]}
   default: normal
-  large_lines: 1000
 envelope_default:
   monthly_eur: 10
   server_types: [cx23, cx33]

@@ -967,7 +967,7 @@ func (in *Intake) endByClose(ctx context.Context, t kernel.Task, closer string) 
 		return nil
 	}
 	if DonePlan(t) {
-		// factoryd's own close of a finished plan leaves it done
+		// factoryd's own close of a finished plan, whose work main holds, leaves it done
 		if later, err := factoryd.LeavesStages(ctx, in.Store, t.ID); closer == in.BotUser && (err != nil || !later) {
 			return err
 		}

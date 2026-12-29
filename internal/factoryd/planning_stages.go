@@ -533,9 +533,15 @@ type planRevisions interface {
 	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
 }
 
-// LeavesStages tells whether plan id's newest revision leaves stages
-// ahead. A plan without a revision leaves none.
-func LeavesStages(ctx context.Context, store planRevisions, id string) (bool, error) {
+// LeavesStages tells whether plan id leaves stages: its newest revision has some
+// ahead, or its running stage did not land. A plan without a revision leaves none.
+func LeavesStages(ctx context.Context, store interface {
+	planRevisions
+	StageBranch(ctx context.Context, plan string) (StageBranch, bool, error)
+}, id string) (bool, error) {
+	if _, runs, err := store.StageBranch(ctx, id); err != nil || runs {
+		return runs, err
+	}
 	rev, ok, err := store.PlanRevision(ctx, id, 0)
 	if err != nil || !ok {
 		return false, err

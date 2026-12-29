@@ -249,7 +249,8 @@ func reportLatest(activityDeadline time.Time, room time.Duration) time.Time {
 // findings, a human's answers and extra, in the task's own sandbox: the read token on
 // the repository and the project's document repository, and on the bot's
 // fork when extra has branches to fetch; no push token. A planner's
-// session starts at main's head, any other at the task's base.
+// session starts at the head of its plan's work (workBranch), any other at the
+// task's base.
 func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.Repo, model, standing, step string, pin int64, guide string, findings, answers []string, extra reportExtra) (end reportEnd, err error) {
 	info := activity.GetInfo(ctx)
 	s := sessionSpec{id: kernel.NewID("s-"), owner: r.ownerID(), activity: info.WorkflowExecution.RunID + "/" + info.ActivityID, model: model, repo: repo, startRef: t.SHA, step: step, report: true, guide: guide, standing: standing, findings: findings, answers: answers, planner: slices.Contains(plannerSteps, step),
@@ -257,8 +258,12 @@ func (r *session) reportSession(ctx context.Context, t kernel.Task, repo kernel.
 	if s.planner {
 		// a planner plans on the code as it is now, the merged cards of its
 		// plan included; the plan's base stays the commit it was filed at
-		if s.startRef, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch); err != nil {
-			return reportEnd{}, fmt.Errorf("main head: %w", err)
+		branch, err := workBranch(ctx, r.store, t.ID)
+		if err != nil {
+			return reportEnd{}, err
+		}
+		if s.startRef, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, branch); err != nil {
+			return reportEnd{}, fmt.Errorf("%s head: %w", branch, err)
 		}
 	}
 	v, err := r.pinnedVersion(ctx, pin)

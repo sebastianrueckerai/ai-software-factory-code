@@ -89,6 +89,7 @@ type TaskCallTotals struct {
 // Store is the durable task and session state. The production implementation
 // is Postgres; tests use an in-memory fake.
 type Store interface {
+	stageBranches
 	CreateTask(ctx context.Context, t kernel.Task) error
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	// CardBrief is card taskID's brief, as its agent and its face read it
@@ -721,8 +722,8 @@ type Store interface {
 	SetTaskSHA(ctx context.Context, id, sha string) error
 	// The merge queue (workflow_queue.go).
 	EnterQueue(ctx context.Context, project, taskID string) (QueueSpot, error)
-	QueueHead(ctx context.Context, project string) (string, bool, error)
-	LeaveQueue(ctx context.Context, taskID string) (project string, left bool, err error)
+	QueueHead(ctx context.Context, project, base string) (string, bool, error)
+	LeaveQueue(ctx context.Context, taskID string) (project, base string, left bool, err error)
 	MergeQueuePlaces(ctx context.Context) (map[string]activityio.QueuePlace, error)
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
 	// RoutineRunOfTask and EndRoutineRun end the run of a routine's card
@@ -1042,20 +1043,20 @@ func InsertTask(ctx context.Context, db interface {
 	q := `INSERT INTO tasks (id, priority, required_capabilities, risk_class, budget_eur, spent_eur, status,
 		                    objective, repository, sha, repro_base, kind, issue_number, source, repro_command, created_at, gate, gate_since,
 		                    author, author_writer, parent_task, track, process, plan_key, alert_fingerprint, rung, track_open, pr_number, carry_pr, ships_ruling, ships_clauses, image, finished_at, roadmap_item, raised_sessions, raised_time_s, ceiling_eur,
-		                    why, summary, brief_unchecked, chat_filed, tool_image, plan_revision, moments)
+		                    why, summary, brief_unchecked, chat_filed, tool_image, plan_revision, moments, base, integration)
 	 VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13, $14, $15, COALESCE($16, now()),
          CASE WHEN $12 = 'agent' THEN $17 ELSE '' END,
          CASE WHEN $12 = 'agent' THEN COALESCE($16, now()) END, $18, $19, NULLIF($20, ''),
          NULLIF($21, ''), NULLIF($22, ''), NULLIF($23, ''), NULLIF($24, ''), $25, $26, $27, $31, $28, $29::jsonb, $30,
          CASE WHEN $7 IN ('done', 'failed', 'closed', 'merged') THEN COALESCE($16, now()) END, $32, $33, $34, NULLIF($35::numeric, 0),
-         $36, $37, $38, $39, NULLIF($40, ''), $41, $42::jsonb)
+         $36, $37, $38, $39, NULLIF($40, ''), $41, $42::jsonb, $43, $44)
 	 ` + onConflict // #nosec G202 -- onConflict is one of insertTask's constant clauses
 	_, err = db.ExecContext(ctx, q,
 		t.ID, t.Priority, caps, t.RiskClass, t.BudgetEUR, t.SpentEUR, t.Status,
 		t.Objective, t.Repository, t.SHA, t.ReproBase, defaultKind(t.Kind), t.IssueNumber, t.Source, t.ReproCommand, created, gateresults.GateIntake,
 		t.Author, t.AuthorWriter, t.Parent, t.Track, t.Process, t.PlanKey, t.AlertFingerprint, t.Rung, t.TrackOpen, t.PRNumber, t.ShipsRuling, ships, t.Image, t.CarryPR, t.RoadmapItem,
 		t.Usage.RaisedSessions, int64(t.Usage.RaisedTime/time.Second), t.CeilingEUR,
-		t.Why, t.Summary, t.BriefUnchecked, t.ChatFiled, t.ToolImage, t.PlanRevision, MomentsJSON(t.Moments))
+		t.Why, t.Summary, t.BriefUnchecked, t.ChatFiled, t.ToolImage, t.PlanRevision, MomentsJSON(t.Moments), t.BaseBranch(), t.Integration)
 	if err != nil || t.RoadmapItem == 0 || refile == 0 {
 		return err
 	}
@@ -1230,7 +1231,7 @@ func scanTask(scan func(dest ...any) error) (kernel.Task, error) {
 		&t.ModelAlias, &t.RevertedAt, &t.Track, &t.Process, &t.PlanKey, &t.PlanName, &t.Why, &t.Summary, &t.BriefUnchecked, &t.ChatFiled, &t.ToolImage, &t.Accent,
 		&t.GitHubPR, &t.GitHubPRURL, &t.GitHubPRState, &t.AlertFingerprint, &t.AdmittedAt, &t.Rung, &t.TrackOpen, &t.PlanRevision, &t.ShipsRuling, &ships, &t.MergeCommit,
 		&t.Image, &t.ImageDigest, &egress, &t.RoadmapItem, &t.QueueReason, &t.QueueFactory, &t.QueueSince, &t.ResumedAt, &t.ClosingFinal, &t.ClosingReason,
-		&holdAt, &hold.By, &hold.Reason, &hold.Release, &moments, &t.AgentRepro.Command, &t.AgentRepro.InTest, &t.AgentRepro.NotReproduced); err != nil {
+		&holdAt, &hold.By, &hold.Reason, &hold.Release, &moments, &t.AgentRepro.Command, &t.AgentRepro.InTest, &t.AgentRepro.NotReproduced, &t.Base, &t.Integration); err != nil {
 		return kernel.Task{}, err
 	}
 	if len(moments) > 0 {
@@ -2337,7 +2338,7 @@ func offMain(ctx context.Context, tx *sql.Tx, id string) (kernel.CardHold, bool,
 			UNION SELECT line.dep, COALESCE(v.detail->>'replaces', v.detail->>'successor_of') FROM line JOIN events v ON v.task_id = line.id AND v.kind = $2
 				WHERE COALESCE(v.detail->>'replaces', v.detail->>'successor_of') IS NOT NULL)
 		SELECT DISTINCT d.issue_number, d.id, o.id = d.id FROM tasks JOIN line ON true JOIN tasks d ON d.id = line.dep JOIN tasks o ON o.id = line.id
-		WHERE tasks.id = $1 AND `+startedCards+` AND o.reverted_at > COALESCE(tasks.admitted_at, tasks.created_at) AND (o.id = d.id OR d.status NOT IN `+dependencyMet+`)
+		WHERE tasks.id = $1 AND `+startedCards+` AND o.reverted_at > COALESCE(tasks.admitted_at, tasks.created_at) AND (o.id = d.id OR NOT `+dependencyMet("d", "tasks")+`)
 		ORDER BY 1, 2`, id, kernel.EventCardCreated) // #nosec G202 -- the conditions are built from constants
 	if err != nil {
 		return kernel.CardHold{}, false, err
@@ -4489,6 +4490,8 @@ type MergeSpec struct {
 	EarlierReviews []gateresults.Review `json:"earlier_reviews,omitempty"`
 	// Audit is the security audit's verdict, its own section.
 	Audit *gateresults.AuditResult `json:"audit,omitempty"`
+	// Kept is why a human approves this merge whatever its class (keptWhy).
+	Kept string `json:"kept,omitempty"`
 	// Factory marks a pull request factoryd opened, which no agent works
 	// on, in a run that hears its actions (roadmap 264): its approval
 	// offers a merge on green checks, a re-run of them on red, and a
@@ -5525,6 +5528,9 @@ func RequestCase(a kernel.ApprovalRequest) (cases.Case, error) {
 		c.Facts = map[string]any{"approval": a.ID, "pr": a.PRNumber, "head": spec.HeadSHA, "class": spec.RiskClass, "policy_version": spec.PolicyVersion,
 			"factory": spec.Factory, "red_checks": spec.RedChecks, "pr_open": true, "checks": checks,
 			"review_approved": spec.Review.Verdict == "approve" && spec.Review.Note == "", "review_findings": len(spec.Review.Findings)}
+		if spec.Kept != "" {
+			c.Facts["kept"] = spec.Kept
+		}
 		if spec.Review.Note == "" {
 			c.Facts["review_verdict"] = spec.Review.Verdict
 		}

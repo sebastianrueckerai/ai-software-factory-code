@@ -964,7 +964,7 @@ func (c *Console) doGithubExport(ctx context.Context, a actor, p kernel.Project,
 	if err := c.cfg.Mirrors.ClearGitHubFailures(ctx, p.Repository); err != nil {
 		log.Printf("console: the GitHub failures of %s: %v", p.Name, err)
 	}
-	note := "GitHub export of " + p.Name + " to " + remote + " is set: Forgejo pushes every branch and tag on each commit and every 8 h."
+	note := "GitHub export of " + p.Name + " to " + remote + " is set: Forgejo pushes main on each commit and every 8 h."
 	if mode == factoryd.ModePullRequests {
 		note = "GitHub export of " + p.Name + " to " + remote + " is set: each card that merges from now on is pushed there as its branch and opened as a pull request."
 	} else if err := c.cfg.Mirrors.SyncPushMirrors(ctx, repo); err != nil {

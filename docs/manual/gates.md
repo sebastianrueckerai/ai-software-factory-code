@@ -19,10 +19,7 @@ activities, each with a timeline step and a comment on the pull request:
    the card one time more than the project's `architect.attempts` (the
    finding counts them: "after 2 refusals" at the default 1), and a change to another such path that the card needs stays,
    built around by nothing, while the session asks a human with
-   `escalate` whether to land it. A pull request over the
-   policy's `large_lines` (1000; 0 switches it off) is class large: a
-   person approves it, or denies it (requesting changes sends it back to
-   the agent). A forbidden class fails the
+   `escalate` whether to land it. A forbidden class fails the
    task with the paths, which closes the pull request. The gate reads the
    diff whole for the anti-cheat scan, up to 8 MiB in a minute. The scan
    sends back to the agent an unconditional skip added to a test, a build
@@ -35,8 +32,17 @@ activities, each with a timeline step and a comment on the pull request:
    changed lines and the bound.
 2. `GateMigration`, when a migration-class path changed: the comment and
    the approval card list them under "schema migration: human review
-   required". A migration only adds (see policy.md). A removal is a
-   migration whose name ends in `_removal.sql`. The comment gives the
+   required". The stage does not run when the migrations merge with no
+   human (`MigrationsMerge`): on a stage's branch, and into main under the
+   merge rule `auto` when each of them only adds. The class `migration` ranks
+   just above `normal` wherever the policy lists it, so it hides no class
+   of the same change that keeps a human. A migration only adds (see
+   policy.md). A removal is a migration whose name ends in `_removal.sql`.
+   Into main the policy gate itself keeps a human for a removal, and for a
+   statement in another `.sql` migration that the release before it cannot
+   run beside (`removing`, `PolicyGate.Kept`). It does so in every project,
+   whatever the class and the pinned policy version, and the comment names
+   the file, the statement and the way on. The comment gives the
    removals a paragraph of their own, and the approval card a line of
    their own. Both say that a revert does not bring back what a removal
    took away.
@@ -519,8 +525,8 @@ the card's findings-repeated cases). A plain
    the same head otherwise, with no human act. The request's case opens at
    rung 0 and climbs as a stop's does, rung 1 skipped: on the merge rule
    `auto` rung 2 approves or denies the merge, but approves one head once
-   and no class the policy keeps a human on (a migration, the runner
-   image); on any other rule it
+   and no class the policy keeps a human on (the prompts, the policy tree,
+   the runner image, a removal); on any other rule it
    hands the merge up with `approve_merge` or `deny_merge` as its
    recommendation. Only then does the request reach Needs you, the card's
    drawer and the inbox, whose row offers “Merge it”, or “Run the failed checks again” on
@@ -615,6 +621,69 @@ reproduction command gets a `gate_reproduction` step saying so. The second pull 
 
 The first pull request merged this way added this sentence.
 
+
+## A stage's branch
+
+The cards of a plan's stage build on a branch of their own, `stage-<plan>-r<revision>`, and reach
+main in one merge. `tasks.base` names the branch a card starts from, `main` for every card outside a
+stage. `tasks.integration` marks the stage's integration card, whose pull request merges the branch
+into main.
+
+- **Its start.** factoryd makes the branch from main when the stage's first card starts, never while
+  main is red (`makeStageBranch`). In a project that it registered, it also protects the branch: only
+  factory-merge pushes to it. In a seed project, the factory's own among them, factoryd administers no
+  branch, so the branch has no protection. There the gates of the stage's merge read a branch whole that
+  holds a commit no card merged. A stage whose only card is the integration card gets no branch. The
+  table `stage_branches` holds one row per branch, with the time its content last took main (`main_at`)
+  and the commits that the factory made on it (`made`).
+- **A card of the stage** starts at the branch's head, merges into the branch and keeps the status
+  `merged` until the stage lands. The checks, the policy gate, the review and the audit run as on any
+  card, and their findings go the same way, to a human in the end. The project's merge rule asks nobody
+  for this merge, and neither does its class: the stage's merge into main asks once for all of them
+  (`noHuman`). One kind of file asks at the card, whatever its class: a file that steers a session or
+  checks its work straight from the clone, since the stage's later cards run with it before main has it.
+  These are `AGENTS.md`, `CLAUDE.md` and `CONTEXT.md` in any directory, `opencode.json`,
+  `opencode.jsonc` and `.opencode/` at the root, and `check` (`sessionFiles` in `internal/worker`). A
+  file that one of them names or calls, such as a script that `check` runs, is not in the list. A path of
+  class `high` needs a security audit that passed, in a project that has one.
+- **Its queue.** Each branch has a queue of its own. A red main does not hold it. The cheap turn is
+  main's alone: after a sync the checks run again.
+- **What "merged" means.** A dependent starts once the card it waits for is in the branch the
+  dependent starts from (`dependencyMet`). A card outside the stage waits until the stage is on main.
+  A card of the stage that waits for work that reached main later than the branch gets main merged
+  into the branch first, at its start or at its turn to merge (`bringMain`). When that merge conflicts,
+  the agent merges main into its own branch. The workflow files that main brings then count as main's.
+- **The merge into main.** The integration card's pull request holds the whole stage. Its class counts
+  every path. Its review, its audit and its anti-cheat scan read what no card's gate read: the
+  card's own commits and how it resolved the conflicts with main (`gateDiffs`). A branch that holds a
+  commit that neither a card merged nor the factory made is read whole. The merge takes the branch's
+  newest head: when the pull request lacks it, factoryd merges it in and the gates run again
+  (`takeStage`). When a human approves the merge, the one request lists each card of the stage with its
+  class, its migrations and its paths. A card's review that left a remark, or did not find the change a
+  strict improvement, asks that human too, unless a human or the project agent decided the card's own
+  merge.
+- **After it.** `LandStage` gives each card of the stage the base `main` and the stage's one merge
+  commit. The pass `stage_branches` deletes the branch, as it does when the plan closes. A merge in
+  Forgejo by hand may bring less than the branch holds. The head of its pull request says which cards it
+  brought (`landedPart`): those land, and the others stay on the branch.
+- **A stage that no card lands.** The integration card ended, or a merge by hand brought less, and work
+  waits on the branch. The plan neither closes nor starts its next stage. It asks its human once, with
+  the cards that main lacks and those it holds. The human replans the plan or closes it without that work
+  (`strandedStage`).
+- **Work that comes off.** A replan that names a card whose work only the stage's branch holds
+  reverts that card's merge on the branch (`takeOffStage`), and the card ends closed. When the revert conflicts, the planner
+  gets a finding and files a card that removes the work. A replan that takes the whole plan off main
+  marks the running stage's branch (`stage_branches.dropping`). The branch goes once no started card
+  works on it (`dropStage`), the revision files only after that, and the stage's next start makes the
+  branch again. A
+  plan that closes before its stage merged ends the stage: its merged cards close, the branch goes,
+  and main stays as it was. The plan's salvage branch keeps the work.
+- **A merged stage that comes off main** comes off whole, by the revert of its one merge commit. A
+  replan names every card of the stage. A repair card that calls `revert_card` on any card of the
+  stage takes the stage off, and one card, in the integration card's place, brings it back.
+- **Work of main that a stage built on** and that a repair card takes off main: the stage's integration
+  card waits for the card that does that work again, so main's revert does not take its lines out of the
+  stage (`StageWaitsOn`).
 
 ## The merge queue (merge: {queue: project})
 
@@ -777,9 +846,9 @@ the policy's `link_hosts`, the project's environments), since a fence
 renders none as a link. The approval
 stage's green read after a cheap turn reads the head whose checks hold,
 not the synced head whose checks just started, and so do the request's
-case and the merge; no checked head outlives its pass. A cheap turn happens only when the old head's checks passed: red checks that went to the card run again on the synced head, and its own checks decide the request.
+case and the merge; no checked head outlives its pass. A pull request that changes a migration takes no cheap turn, since main may hold a newer one. A cheap turn happens only when the old head's checks passed: red checks that went to the card run again on the synced head, and its own checks decide the request.
 
-A merge approval of a pull request the factory opened, of a class that keeps a human (`human`, `migration`, `forbidden`), is the human's to decide: rung 2's one action on it is `rerun_checks` on red checks, once per head, since a re-run decides nothing, while a denial or a close would close the pull request and end its card with no person's word. So a red test that fails by timing runs again on the project agent's word, at autonomous and above (below, its re-run is a proposal the human presses). Whether a red test is the pull request's fault is the project agent's judgment, not code's: no job log names the failing test's file for every test runner a project's `check` may run.
+A merge approval of a pull request the factory opened, of a class that keeps a human (`human`, `forbidden`), is the human's to decide: rung 2's one action on it is `rerun_checks` on red checks, once per head, since a re-run decides nothing, while a denial or a close would close the pull request and end its card with no person's word. So a red test that fails by timing runs again on the project agent's word, at autonomous and above (below, its re-run is a proposal the human presses). Whether a red test is the pull request's fault is the project agent's judgment, not code's: no job log names the failing test's file for every test runner a project's `check` may run.
 
 The repair card's agent decides between a fix and a revert, and code does the
 revert. Its tool `revert_card` ([Policy](policy.md)) names the merged card. The
@@ -940,12 +1009,11 @@ opened proofs, is a planning figure: the track step and the planner cut
 by it, and the session's brief states it in its facts line: "This card's
 line bound: at most N changed lines, added plus deleted, tests
 included, lock files left out." The size
-of a card's change is decided once, at the merge gate, on the final
+of a card's change is measured once, at the merge gate, on the final
 diff, its lock files left out (`policy.LockFile`: `go.sum`,
 `package-lock.json`, `pnpm-lock.yaml` and the other package managers'
-lock files, whose paths still count for the risk class): over `risk.large_lines` it is class large and goes to the merge
-approval. The merge gate's `gate_head` reading records the final lines
-against the bound.
+lock files, whose paths still count for the risk class): the merge gate's
+`gate_head` reading records the final lines against the bound. No size asks a human.
 The check-in trips at every `check_in` of the task's agent
 time (`policy.Time`), counted from the task's start, so it continues
 across sessions; a planner session's count starts with the session.

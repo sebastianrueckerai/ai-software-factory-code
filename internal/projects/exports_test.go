@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -168,6 +169,35 @@ func (r *exportRig) done(id, objective, file string) int64 {
 		r.t.Fatal(err)
 	}
 	return n
+}
+
+// A project's push mirror takes main alone to GitHub, never a stage's branch. One that an older factory made
+// for every branch gives way to one of main alone, once, and a mirror to another remote stays.
+func TestAnExportPushesMainAlone(t *testing.T) {
+	r := newExportRig(t)
+	ours, other := factoryd.GitHubAddress(exportRemote), "https://github.com/acme/other.git"
+	repo := r.fj.Repo(exportRepo)
+	repo.Mirrors = append(repo.Mirrors, forgetest.PushMirror{RemoteName: "every-branch", RemoteAddress: ours, LastUpdate: "1970-01-01T00:00:00Z"},
+		forgetest.PushMirror{RemoteName: "other", RemoteAddress: other, LastUpdate: "1970-01-01T00:00:00Z"})
+	r.put(factoryd.Mirror{Remote: exportRemote, State: "created"})
+	r.start()
+	branches := func() map[string][]string {
+		pms, err := r.f.PushMirrors(t.Context(), kernel.Repo{Owner: "demo-app", Name: "demo-app"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string][]string{}
+		for _, pm := range pms {
+			out[pm.RemoteAddress] = append(out[pm.RemoteAddress], pm.BranchFilter)
+		}
+		return out
+	}
+	want := map[string][]string{ours: {"main"}, other: {""}}
+	eventually(t, "a push mirror of main alone", func() bool { return reflect.DeepEqual(branches(), want) })
+	time.Sleep(100 * time.Millisecond) // several polls
+	if got := branches(); !reflect.DeepEqual(got, want) {
+		t.Errorf("the mirrors after more polls push %v, want %v", got, want)
+	}
 }
 
 func TestExportOpensAPullRequestForADoneCard(t *testing.T) {

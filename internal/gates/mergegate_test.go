@@ -62,7 +62,7 @@ func TestTheMergeGuardHoldsWhileACriterionHasNoRowAndMergesOnceJudged(t *testing
 		"every criterion judged": {{Criterion: "c2", Verdict: "met", Kind: plans.CriterionHuman}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newRig(t, g1Classes(0))
+			r := newRig(t, g1Classes())
 			p := g3CriteriaPlan()
 			p.Criteria = p.Criteria[1:2]
 			g1Plan(r, p, "integration", kernel.SourcePlan)
@@ -93,7 +93,7 @@ func TestTheMergeGuardHoldsWhileACriterionHasNoRowAndMergesOnceJudged(t *testing
 }
 
 func TestTheMergeNamesTheApproverAndItsTrailers(t *testing.T) {
-	r := newRig(t, g1Classes(0))
+	r := newRig(t, g1Classes())
 	r.card(func(k *kernel.Task) { k.Author = "alice" })
 	g1Green(r)
 	g1Press(r, factoryd.MergeSpec{RiskClass: "normal", HeadSHA: r.head})

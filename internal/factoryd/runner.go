@@ -234,6 +234,9 @@ type flow struct {
 	// factoryd replica)
 	requestLocks sync.Map
 	gateWait     gateWaitLine
+	// stageMu lets one card's start at a time make its stage's branch or bring
+	// main into it
+	stageMu sync.Mutex
 }
 
 type gates struct {
@@ -430,7 +433,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	}
 	reverted, ok := store.(revertedCards)
 	if !ok {
-		return nil, fmt.Errorf("runner: the store %T finds no reverted card (MergedCard, HoldStarted)", store)
+		return nil, fmt.Errorf("runner: the store %T finds no reverted card (MergedCard, HoldStarted, StageOf, StageWaitsOn, MoveWaits)", store)
 	}
 	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New(),

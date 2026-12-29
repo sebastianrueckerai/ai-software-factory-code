@@ -38,23 +38,26 @@ func (s *planningStore) SetRevisionWait(ctx context.Context, id, line string) er
 	return err
 }
 
-// dependencyMet is the SQL list of the statuses in which a card's work is in
-// main, so the cards that depend on it start: merged, or done, which a card
-// without a pull request reaches at once.
-const dependencyMet = `('merged', 'done')`
+// dependencyMet is the SQL test that the work of the card of row dep is in the
+// base of the card of row t, which depends on it, so that card starts
+// (kernel.Task.Lands): done, which a card without a pull request reaches at
+// once, or merged into main or into t's own base.
+func dependencyMet(dep, t string) string {
+	return `(` + dep + `.status = 'done' OR ` + dep + `.status = 'merged' AND ` + dep + `.base IN ('main', ` + t + `.base))`
+}
 
-// OpenDependencies are the cards task id waits for: not merged and not done.
+// OpenDependencies are the cards task id waits for: their work is not in its base.
 func (s *planningStore) OpenDependencies(ctx context.Context, id string) ([]plans.Dependency, error) {
 	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
-		FROM task_deps d JOIN tasks t ON t.id = d.depends_on
-		WHERE d.task_id = $1 AND t.status NOT IN `+dependencyMet+` ORDER BY t.issue_number, t.id`, id)
+		FROM task_deps d JOIN tasks t ON t.id = d.depends_on JOIN tasks me ON me.id = d.task_id
+		WHERE d.task_id = $1 AND NOT `+dependencyMet("t", "me")+` ORDER BY t.issue_number, t.id`, id)
 }
 
 // Dependencies are the cards task id depends on, those it waits for first.
 func (s *planningStore) Dependencies(ctx context.Context, id string) ([]plans.Dependency, error) {
 	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
-		FROM task_deps d JOIN tasks t ON t.id = d.depends_on
-		WHERE d.task_id = $1 ORDER BY t.status IN `+dependencyMet+`, t.issue_number, t.id`, id)
+		FROM task_deps d JOIN tasks t ON t.id = d.depends_on JOIN tasks me ON me.id = d.task_id
+		WHERE d.task_id = $1 ORDER BY `+dependencyMet("t", "me")+`, t.issue_number, t.id`, id)
 }
 
 // Dependents are the cards that depend on task id.
@@ -580,10 +583,13 @@ func (s *planningStore) SetTaskIssue(ctx context.Context, id string, issue int64
 	return OneRow(res, err, "task "+id)
 }
 
-// takeOverEdges gives card to, inside tx, every dependency of card from,
-// and points every card that waits on from at to, a hold whose release
-// card from is too.
+// takeOverEdges gives card to, inside tx, card from's place at its base and every
+// dependency of it, and points every card that waits on from at to, a hold
+// whose release card from is too.
 func takeOverEdges(ctx context.Context, tx *sql.Tx, from, to string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET base = f.base, integration = f.integration FROM tasks f WHERE tasks.id = $2 AND f.id = $1`, from, to); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO task_deps (task_id, depends_on) SELECT $2, depends_on FROM task_deps WHERE task_id = $1`,
 		from, to); err != nil {
 		return err

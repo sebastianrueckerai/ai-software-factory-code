@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -111,6 +112,31 @@ func TestThePassOpensTheProverOnceTheFoundationIsDone(t *testing.T) {
 	}
 	if !slices.Equal(wf.starts(), []string{got.ID}) {
 		t.Fatalf("started = %v, want the prover once", wf.starts())
+	}
+}
+
+// The foundation card of a stage merges into the stage's branch, so the prover reads the code there: main
+// holds none of it yet.
+func TestTheProverOfAStageReadsTheStagesBranch(t *testing.T) {
+	r, _ := newProverRig(t)
+	const branch = "stage-of-the-plan-r1"
+	r.seedPlan(filingPlan(), "done")
+	r.cardOf("c-base-"+r.task, "base", "merged")
+	r.cardOf("c-integ-"+r.task, "integ", "queued")
+	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE tasks SET base = $1 WHERE parent_task = $2`, branch, r.plan()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pg.OpenStageBranch(t.Context(), r.repo, r.plan(), branch); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.SetStageMain(t.Context(), branch, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	head := r.fj.Commit(r.repo, branch, "the foundation's merge", map[string]string{"base.go": "package base\n"})
+	r.runner.CriteriaPass(t.Context())
+	got, ok, err := r.pg.ReportOf(t.Context(), r.plan(), kernel.SourceProver)
+	if err != nil || !ok || got.SHA != head {
+		t.Fatalf("the prover reads %q, found %t, %v; want the head of the stage's branch %s, main is at %s", got.SHA, ok, err, head, r.mainHead())
 	}
 }
 

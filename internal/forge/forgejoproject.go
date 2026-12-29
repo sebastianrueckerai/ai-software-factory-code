@@ -268,6 +268,15 @@ func (f *Forgejo) SaveProjectBranchProtection(ctx context.Context, repo kernel.R
 	return err
 }
 
+// DeleteProjectBranchProtection takes branch's protection away; none is no error.
+func (f *Forgejo) DeleteProjectBranchProtection(ctx context.Context, repo kernel.Repo, branch string) error {
+	_, err := f.projectsCall(ctx, http.MethodDelete, "/api/v1/repos/"+repo.String()+"/branch_protections/"+url.PathEscape(branch), nil, http.StatusNoContent)
+	if errors.Is(err, kernel.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
 // ActionSecretNames lists repo's Actions secrets by name.
 func (f *Forgejo) ActionSecretNames(ctx context.Context, repo kernel.Repo) ([]string, error) {
 	secrets, err := GetPages[struct {
@@ -591,6 +600,8 @@ type PushMirror struct {
 	RemoteAddress string    `json:"remote_address"`
 	LastUpdate    time.Time `json:"last_update"`
 	LastError     string    `json:"last_error"`
+	// BranchFilter is the branches it pushes, "" for every branch.
+	BranchFilter string `json:"branch_filter"`
 }
 
 // PushMirrors are repo's push mirrors, each address without a login.
@@ -610,11 +621,11 @@ func (f *Forgejo) PushMirrors(ctx context.Context, repo kernel.Repo) ([]PushMirr
 	return ms, err
 }
 
-// AddPushMirror makes Forgejo push repo to address as username with
-// token on every commit and every 8 h.
+// AddPushMirror makes Forgejo push repo's main, no other branch, to address as
+// username with token on every commit and every 8 h.
 func (f *Forgejo) AddPushMirror(ctx context.Context, repo kernel.Repo, address, username, token string) error {
 	_, err := f.projectsCall(ctx, http.MethodPost, "/api/v1/repos/"+repo.String()+"/push_mirrors", MustJSON(map[string]any{
-		"remote_address": address, "remote_username": username, "remote_password": token, "interval": "8h", "sync_on_commit": true}), anySuccess)
+		"remote_address": address, "remote_username": username, "remote_password": token, "interval": "8h", "sync_on_commit": true, "branch_filter": kernel.MainBranch}), anySuccess)
 	return err
 }
 

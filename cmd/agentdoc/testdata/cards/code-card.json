@@ -39,7 +39,6 @@
     "Attempt": 2,
     "Sessions": 3,
     "Size": "small",
-    "LargeLines": 1000,
     "Usage": {
       "AgentTime": 3620484844316,
       "Attempts": 1,

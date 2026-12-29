@@ -188,6 +188,9 @@ func (t *taskRun) runStages(commit string) verdict {
 			continue
 		}
 		if s.Name == policy.StageReview && t.remarked(review) {
+			if g.Policy.Into != "" {
+				continue // a remark holds no merge into the stage's branch
+			}
 			card = append(card, s.Name+": remark, no finding: "+review.Summary)
 			continue
 		}
@@ -329,7 +332,7 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 			return nil, v, stop
 		}
 		if sync.Conflict != "" {
-			return nil, conflictVerdict(sync.Conflict), true
+			return nil, t.conflictVerdict(sync.Conflict, sync.Branch), true
 		}
 		if *head = sync.To; sync.To == commit {
 			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, commit).Get(t.ctx, head); err != nil {
@@ -477,7 +480,7 @@ func (t *taskRun) stageMigration(name string, head *string, g *gateresults.GateR
 	failed := func(what string, err error) (verdict, bool) {
 		return verdict{final: "failed", reason: what + ": " + activityio.ErrMessage(err)}, true
 	}
-	if len(g.Policy.Migrations) == 0 {
+	if len(g.Policy.Migrations) == 0 || g.Policy.MigrationsMerge {
 		return nil, verdict{}, false
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityGateMigration, t.taskID, t.pr.Number, g.Policy.Migrations).Get(t.ctx, nil); err != nil {
@@ -485,7 +488,7 @@ func (t *taskRun) stageMigration(name string, head *string, g *gateresults.GateR
 		return nil, v, stop
 	}
 	lines := []string{"schema migration, human review required: " + strings.Join(g.Policy.Migrations, ", ")}
-	if removals := slices.DeleteFunc(slices.Clone(g.Policy.Migrations), func(p string) bool { return !schema.IsRemoval(p) }); len(removals) > 0 {
+	if removals := slices.DeleteFunc(slices.Clone(g.Policy.Migrations), func(p string) bool { return !schema.NamedRemoval(p) }); len(removals) > 0 {
 		lines = append(lines, "removal, which a revert does not bring back: "+strings.Join(removals, ", "))
 	}
 	return lines, verdict{}, false

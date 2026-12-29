@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -26,7 +27,13 @@ type Task struct {
 	// (Moment): a screen shows them in the reader's zone.
 	Moments    Moments
 	Repository string
-	SHA        string
+	// Base is the branch the card starts from, where the work of the cards it
+	// depends on lands (BaseBranch); "" reads as main.
+	Base string
+	// Integration marks the card that merges its stage's branch, its Base, into
+	// main: the last card of the stage.
+	Integration bool
+	SHA         string
 	// Kind is "agent" (an agent run, the default) or "human" (Stage 7's
 	// person's card: no agent run).
 	Kind string
@@ -253,6 +260,31 @@ type CardHold struct {
 	Release string // the release card's task id, "" for none
 	By      string
 	At      time.Time
+}
+
+// BaseBranch is the branch card t starts from.
+func (t Task) BaseBranch() string { return cmp.Or(t.Base, MainBranch) }
+
+// MergesInto is the branch card t's pull request merges into.
+func (t Task) MergesInto() string {
+	if t.Integration {
+		return MainBranch
+	}
+	return t.BaseBranch()
+}
+
+// LandsStage tells that card t is the integration card of a stage that works on
+// its own branch: its merge brings that branch to main.
+func (t Task) LandsStage() bool { return t.Integration && t.OffMain() }
+
+// OffMain tells that card t works on its stage's branch: its merge brings
+// nothing to main until the stage merges, which makes main its base.
+func (t Task) OffMain() bool { return t.BaseBranch() != MainBranch }
+
+// Lands tells whether card t's work is in branch base: done, or merged into
+// main or into base itself.
+func (t Task) Lands(base string) bool {
+	return t.Status == "done" || t.Status == "merged" && (!t.OffMain() || t.BaseBranch() == base)
 }
 
 // Held reports whether t's hold holds it: one stands and the card has not

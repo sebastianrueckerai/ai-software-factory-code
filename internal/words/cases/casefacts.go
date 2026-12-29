@@ -123,7 +123,9 @@ type CaseFacts struct {
 	// RiskClass is the risk class a merge approval's change has, "" for any
 	// other case, and HumanClasses, on a merge approval alone, the classes
 	// whose merge the policy keeps with a human (policy.Risk.HumanClasses).
+	// Kept is why the change itself keeps a human on its merge, whatever its class.
 	RiskClass    string   `json:"risk_class,omitempty"`
+	Kept         string   `json:"kept,omitempty"`
 	HumanClasses []string `json:"human_classes,omitempty"`
 	// HandedUp, on a merge approval alone, is how the factory agent's
 	// newest step left it to the human, in the factory's words: it handed
@@ -375,6 +377,7 @@ func (f *CaseFacts) AtCase(c Case) {
 		f.Runnable = RawFactsOf(c).Runnable
 	}
 	f.RiskClass, _ = c.Facts["class"].(string)
+	f.Kept, _ = c.Facts["kept"].(string)
 	f.Factory, _ = c.Facts["factory"].(bool)
 	f.NoKeep, _ = c.Facts[FactNoKeep].(bool)
 	if f.Death == nil && c.Facts["death"] != nil {
@@ -470,8 +473,11 @@ var CapWaitKinds = map[string]casekinds.CaseKind{policy.RefusedDayCap: casekinds
 func Seconds(s float64) time.Duration { return time.Duration(math.Round(s * float64(time.Second))) }
 
 // KeepsHuman says the policy keeps a human on the merge of f's change,
-// whatever the autonomy: its risk class is one of HumanClasses.
-func (f CaseFacts) KeepsHuman() bool { return slices.Contains(f.HumanClasses, f.RiskClass) }
+// whatever the autonomy: its risk class is one of HumanClasses, or the change
+// itself keeps one (Kept).
+func (f CaseFacts) KeepsHuman() bool {
+	return f.Kept != "" || slices.Contains(f.HumanClasses, f.RiskClass)
+}
 
 // PartialHumanClasses names the read of the classes that keep a human on a
 // merge, in CaseFacts.Partial, when the policy version the class came from

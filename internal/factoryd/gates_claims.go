@@ -302,19 +302,27 @@ func gitGrep(ctx context.Context, dir string, refs []namedRef, symbol string) ([
 	return hits, nil
 }
 
-// CheckoutRefs fetches main and the pull request's head, both at depth
+// CheckoutRefs fetches the branch the pull request merges into and its head, both at depth
 // 1 without a working tree, into a temporary directory and names the two
 // refs to search; with no pull request (pr 0) it fetches main alone. A
 // test substitutes it, git being no fake's. The head must still be commit.
 var CheckoutRefs = func(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, pr int64, commit string) (dir string, refs []namedRef, cleanup func(), err error) {
+	base := kernel.MainBranch
+	if pr > 0 {
+		st, err := f.PullRequestState(ctx, repo.Owner, repo.Name, pr)
+		if err != nil {
+			return "", nil, nil, err
+		}
+		base = st.Base
+	}
 	tmp, err := os.MkdirTemp("", "claims-")
 	if err != nil {
 		return "", nil, nil, err
 	}
 	cleanup = func() { os.RemoveAll(tmp) } // #nosec G104 -- best-effort cleanup of a temporary directory
 	login, src := forge.BasicLogin(f.BotUser, f.BotPassword), filepath.Join(tmp, "src")
-	_, err = gitCapped(ctx, tmp, login, "clone", "-q", "--depth=1", "--no-checkout", "--branch", kernel.MainBranch, f.BaseURL+"/"+repo.String()+".git", src)
-	refs = []namedRef{{"main", kernel.MainBranch}}
+	_, err = gitCapped(ctx, tmp, login, "clone", "-q", "--depth=1", "--no-checkout", "--branch", base, f.BaseURL+"/"+repo.String()+".git", src)
+	refs = []namedRef{{"main", base}}
 	if err == nil && pr > 0 {
 		_, err = gitCapped(ctx, src, login, "fetch", "-q", "--depth=1", "origin", fmt.Sprintf("refs/pull/%d/head:refs/factory/head", pr))
 		var head string
@@ -324,7 +332,7 @@ var CheckoutRefs = func(ctx context.Context, f *forge.Forgejo, repo kernel.Repo,
 		if err == nil && head != commit {
 			err = fmt.Errorf("pull request %d head is %s, not %s", pr, head, commit)
 		}
-		refs = []namedRef{{"head", "refs/factory/head"}, {"main", kernel.MainBranch}}
+		refs = []namedRef{{"head", "refs/factory/head"}, {"main", base}}
 	}
 	if err != nil {
 		cleanup()

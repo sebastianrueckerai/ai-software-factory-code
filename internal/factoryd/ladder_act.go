@@ -420,10 +420,10 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		closeT := t
 		if cases.PlanWaitCase(c, t) {
 			// the wait's Close closes the failed card, whose end lets the
-			// plan close
+			// plan close. A stage that no card lands closes with the plan
 			if failed, ok, err := r.store.Task(ctx, c.StateKey); err != nil {
 				return out, err
-			} else if ok {
+			} else if ok && failed.Status == "failed" {
 				closeT = failed
 			}
 		}

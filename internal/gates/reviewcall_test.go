@@ -26,7 +26,7 @@ func g1Review(r *rig, gates gateresults.GateResults) (gateresults.Review, error)
 // g1ReviewRig is the rig with the review's diff served as diff.
 func g1ReviewRig(t *testing.T, diff string) *rig {
 	t.Helper()
-	r := newRig(t, g1Classes(0))
+	r := newRig(t, g1Classes())
 	g1Pull(r, map[string]string{"README.md": "x\n"})
 	g1Serve(r, diff)
 	return r

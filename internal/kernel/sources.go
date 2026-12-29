@@ -220,19 +220,24 @@ const (
 // the same task, so no application code has to.
 func WorkflowID(taskID string) string { return "task-" + taskID }
 
-// GroupOpenings is each plan's opening, its first actual child merge, a
-// successor's that carries a key among them: per child its earliest
+// GroupOpenings is each plan's opening, the first merge into main of a card of
+// it, a successor's that carries a key among them: per child its earliest
 // pull_request_merged row, else its finish when it holds its own merge
-// commit, reverted children out, and the plan's earliest of those.
+// commit, reverted children and those off main (Task.OffMain) out; of the
+// children one merge commit brought, a stage's, the last; and the plan's
+// earliest of those.
 // OpenGroups and the group-open panel read it.
 const GroupOpenings = `SELECT plan, repository, min(merged) AS first_merge FROM (
-		SELECT c.parent_task AS plan, c.repository,
+	SELECT plan, repository, max(merged) AS merged FROM (
+		SELECT c.parent_task AS plan, c.repository, COALESCE(NULLIF(c.merge_commit, ''), c.id) AS brought,
 			COALESCE(min(e.at), min(c.finished_at) FILTER (WHERE c.merge_commit <> '')) AS merged
 		FROM tasks c
 		LEFT JOIN events e ON e.task_id = c.id AND e.kind = 'pull_request_merged'
 		WHERE ` + PlanCardRow + ` AND c.plan_key IS NOT NULL AND (c.merge_commit <> '' OR e.id IS NOT NULL) AND c.reverted_at IS NULL
+			AND (c.base = '` + MainBranch + `' OR c.integration)
 		GROUP BY c.parent_task, c.repository, c.id
-	) child GROUP BY plan, repository`
+	) child GROUP BY plan, repository, brought
+	) merge GROUP BY plan, repository`
 
 // IsPlanCard reports whether card t is its key's card in its parent plan: a
 // card the plan filed, or the successor of one, which carries its key. Its
