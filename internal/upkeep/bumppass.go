@@ -731,7 +731,7 @@ func heldQuestion(rt policy.Routine, n int, head string, held []Move) cases.Huma
 	count := textutil.Plural(len(held), "line", "lines")
 	return cases.HumanQuestion{
 		Ask: fmt.Sprintf("Start the update round for %s%s", count, heldMarker),
-		Why: "The update never moves a held line, since a fault there breaks the factory's own way to undo a change: a human moves it.",
+		Why: "The update never moves a held line: Flux applies every move and its undo, and the other tools run outside the cluster. A human moves them.",
 		Info: fmt.Sprintf("The update of main %s found newer versions of these held lines:\n- %s\n\n", textutil.ShortSHA(head), strings.Join(lines, "\n- ")) +
 			"Start the update round with a local agent on the machine that runs the factory (skill `update-round`): it moves these lines. " +
 			"The update files this card at most every 60 days.\n\n" + RoutineProvenanceLine(rt.Name, n),
