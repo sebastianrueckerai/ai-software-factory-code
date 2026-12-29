@@ -10,7 +10,9 @@
 # splits a list past 16383 characters into separate go list calls, each its
 # own package: each part misses the others' names, so gosec reports type
 # errors and skips the package's analysis. gosec therefore runs from a
-# short link to the checkout, made for the run, and a package whose list
+# short link to the checkout, made for the run. A checkout whose own path is
+# as short needs none, and there gosec reads the packages go vet compiled:
+# a compiled package holds its path. A package whose list
 # would still pass the limit there is refused before it runs. gosec runs
 # without -quiet, so those errors fail every run; its progress lines (a
 # line for each file, each package, each directory and its rule sets) are
@@ -18,11 +20,13 @@
 # agent's context.
 set -euo pipefail
 : "${1:?usage: .forgejo/gosec.sh <gosec command>, run from the module root}"
-root=$(pwd -P)
-tmp=$(mktemp -d /tmp/gosec.XXXXXX)
-trap 'rm -rf "$tmp"' EXIT
-ln -s "$root" "$tmp/s"
-cd "$tmp/s"
+if [ ${#PWD} -gt 20 ]; then
+  root=$(pwd -P)
+  tmp=$(mktemp -d /tmp/gosec.XXXXXX)
+  trap 'rm -rf "$tmp"' EXIT
+  ln -s "$root" "$tmp/s"
+  cd "$tmp/s"
+fi
 # each package: its import path, its directory and the paths of the files
 # gosec checks
 read -ra want <<<"${GOSEC_PACKAGES:-./...}"
@@ -30,7 +34,7 @@ pkgs=$(go list -f '{{$d := .Dir}}{{.ImportPath}} {{.Dir}}{{range .GoFiles}} {{$d
 over=$(awk '{ n = 0; for (i = 3; i <= NF; i++) n += length($i) + 1; if (n > 16383) print $1, n }' <<<"$pkgs")
 if [ -n "$over" ]; then
   while read -r pkg n; do
-    echo "package $pkg lists $n characters of file paths from $tmp/s, past go/packages' 16383: gosec would type-check it in parts. Split the package." >&2
+    echo "package $pkg lists $n characters of file paths from $PWD, past go/packages' 16383: gosec would type-check it in parts. Split the package." >&2
   done <<<"$over"
   exit 1
 fi

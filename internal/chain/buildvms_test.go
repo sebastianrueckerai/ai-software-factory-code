@@ -243,7 +243,7 @@ func TestWithoutBuildMachinesImageBuildEndsWithoutABuild(t *testing.T) {
 		if _, ok := env["BUILDKIT_HOST"]; ok || len(initsOf(pod)) != 0 {
 			t.Fatalf("runner env %v, init containers %v", env, initsOf(pod))
 		}
-		sameJSON(t, "egress", r.egressOf(50), codeEgress)
+		sameJSON(t, "egress", r.egressOf(50), codeEgress(false))
 		r.setPod(50, `{"phase":"Succeeded"}`)
 		r.setJob(j, "success", 0)
 		r.poll()
