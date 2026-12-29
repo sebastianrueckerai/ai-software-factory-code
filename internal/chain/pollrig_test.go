@@ -121,6 +121,10 @@ func (r *pollRig) newPoller() *chain.ChainPoller {
 			defer r.treeMu.Unlock()
 			return policy.Version{Tree: r.tree}
 		},
+		RedMain: func(context.Context, kernel.Project, []forge.ActionRun, string, func(context.Context, forge.ActionRun) bool) error {
+			return nil
+		},
+		EndRedMain: func(context.Context, kernel.Project, string) error { return nil },
 		End: func(_ context.Context, id string, _ int64) error {
 			r.endMu.Lock()
 			defer r.endMu.Unlock()

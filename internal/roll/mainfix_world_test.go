@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +18,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -60,51 +61,14 @@ func (w *mfWorkflows) Signal(_ context.Context, id, name string, _ activityio.Ta
 
 func (w *mfWorkflows) Alive(context.Context, string) (bool, error) { return true, nil }
 
-// mfFlux is a Flux Kustomization that never resumes late.
-type mfFlux struct{ suspended bool }
-
-func (f *mfFlux) KustomizationState(context.Context, string, string) (kube.FluxState, error) {
-	return kube.FluxState{}, nil
-}
-
-func (f *mfFlux) SuspendKustomization(_ context.Context, _, _ string, suspend bool) error {
-	f.suspended = suspend
-	return nil
-}
-
-// mfPolls is a store that lets the roller's Run begin n polls: the call that
-// would start poll n+1 blocks until the context ends, so n polls ran whole.
-type mfPolls struct {
-	roll.RollerStore
-	mu    sync.Mutex
-	calls int
-	n     int
-	done  chan struct{}
-	once  sync.Once
-}
-
-func (s *mfPolls) SettleRollRequests(ctx context.Context) ([]factoryd.RollRequest, error) {
-	s.mu.Lock()
-	s.calls++
-	over := s.calls > s.n
-	s.mu.Unlock()
-	if over {
-		s.once.Do(func() { close(s.done) })
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}
-	return s.RollerStore.SettleRollRequests(ctx)
-}
-
-// mfWorld is main's roller on a real database and the fake Forgejo.
+// mfWorld is the repair of a red main on a real database and the fake Forgejo.
 type mfWorld struct {
 	t      *testing.T
 	F      *forgetest.Forgejo
 	Client *forge.Forgejo
 	S      *factoryd.PGStore
 	WF     *mfWorkflows
-	Flux   *mfFlux
-	Roller *roll.Roller
+	Main   *roll.MainFix
 	Policy policy.Version
 }
 
@@ -134,29 +98,29 @@ func mfNewWorld(t *testing.T) *mfWorld {
 	}
 	o := objectstest.New(t)
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, Store: s, Events: s}
-	w := &mfWorld{Policy: version, t: t, F: f, Client: client, S: s, WF: &mfWorkflows{}, Flux: &mfFlux{}}
-	w.Roller = &roll.Roller{Forgejo: client, Store: s, Workflows: w.WF, Timeline: tl, Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"},
-		Token: "actions-token", Budget: func() policy.Budget {
-			return policy.Budget{TaskDefaultEUR: 1.5, PlanEUR: 1.5, TaskMaxEUR: 4, DayEUR: 20, MonthEUR: 50}
-		},
-		Scrub: redact.New(), Flux: w.Flux, Poll: time.Hour}
+	w := &mfWorld{Policy: version, t: t, F: f, Client: client, S: s, WF: &mfWorkflows{}}
+	w.Main = &roll.MainFix{Forgejo: client, Store: s, Workflows: w.WF, Timeline: tl, Policy: func() policy.Version { return w.Policy }, Scrub: redact.New()}
 	return w
 }
 
-// Polls runs the roller's poll n times, each whole.
+// Polls judges main n times on what Forgejo lists then, as the chain poller
+// does. The platform turned no run red.
 func (w *mfWorld) Polls(n int) {
 	w.t.Helper()
-	ps := &mfPolls{RollerStore: w.Roller.Store, n: n, done: make(chan struct{})}
-	r := *w.Roller
-	r.Store, r.Poll = ps, time.Nanosecond
-	ctx, cancel := context.WithCancel(context.Background())
-	end := make(chan struct{})
-	go func() { r.Run(ctx); close(end) }()
-	<-ps.done
-	cancel()
-	<-end
-	*w.Roller = r
-	w.Roller.Store, w.Roller.Poll = ps.RollerStore, time.Hour
+	ctx := context.Background()
+	p, _, err := w.S.ProjectByRepository(ctx, mfRepo)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	for range n {
+		runs, err := w.Client.ActionRuns(ctx, "actions-token", "sf", "ai-software-factory-code", url.Values{"event": {"push"}})
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		if err := w.Main.Judge(ctx, p, runs, w.F.Branch(mfRepo, "main"), func(context.Context, forge.ActionRun) bool { return false }); err != nil {
+			w.t.Fatal(err)
+		}
+	}
 }
 
 // Run adds a push run of main at sha with jobs.
@@ -306,3 +270,12 @@ func (w *mfWorld) Finish(run *forgetest.Run, status string, logs ...string) {
 const mfRunnerLost = "2026-01-01T00:00:00.0000000Z #31 building\n" +
 	"2026-01-01T00:00:30.0000000Z \u2699\ufe0f [runner]: context canceled\\nGet \"https://127.0.0.1:2376/containers/6e2d/archive\": context canceled\n" +
 	"2026-01-01T00:00:31.0000000Z \U0001F3C1  Job failed\n"
+
+// TestContext makes the policy name context as the status that says a run of
+// main tested its commit.
+func (w *mfWorld) TestContext(context string) {
+	c := w.Policy.Projects["ai-software-factory-code"]
+	c.Chain.TestContext = context
+	w.Policy.Projects = maps.Clone(w.Policy.Projects)
+	w.Policy.Projects["ai-software-factory-code"] = c
+}

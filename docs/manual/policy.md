@@ -915,7 +915,8 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   nothing), the agent's tool error.
 - `request_tool` (`tool`, 1 to 80 characters, and `need`, 1 to 600; both
   required, each one line without control characters): free, through the
-  class's tool list (`request_tool: {}`), never a tool card's session; a
+  class's tool list (`request_tool: {}`), never a tool card's session nor the session of the repair
+  card of a red main, whose tool card would wait for that main; a
   report session's brief does not name it, and factoryd refuses it there
   ("this session cannot wait for a new image: finish with what the
   sandbox has"). factoryd refuses at the call, too, an ask that cannot
@@ -1052,6 +1053,18 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   work. Finish the card, or escalate".
   factoryd refuses any other session's ask ("this card cannot be cut:
   finish it as it is, or escalate").
+- `revert_card` (`card`, the number of a merged card or of its pull request, and
+  `reason`, 1 to 4000 bytes, checked by `policy.RevertAskRefusal` at the gateway and
+  in factoryd): free, through the class's tool list (`revert_card: {}`), and offered to
+  the repair card of a red main alone (`policy.CardToolRefusal`). factoryd refuses at
+  the call a number that no merged card has, a card that is off main already or whose
+  merge is not on main's own line, and, with the commit to revert by hand, a revert
+  that conflicts, every one after that (intake event `revert_by_hand`) and a second
+  card once the pushed branch reverts one. Else it records an
+  `agent_revert` intake event, the session stops (trip `agent_revert`), and
+  `LandCardRevert` puts the revert on the card's branch in place of what the branch
+  held: the session ends `pushed` with that head. What follows the merge is in
+  [Gates](gates.md).
 - `file_repro` (exactly one of `command`, at most 2000 bytes, with an
   optional `in_test`, and `not_reproduced`, at most 1000 bytes): free,
   through the class's tool list (`file_repro: {}`). A coding session files

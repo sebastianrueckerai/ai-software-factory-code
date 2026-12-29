@@ -103,7 +103,7 @@ stages:
 tracks:
   direct: {class: coder}
   plan: {class: planner, plan: {max_cards: 12, min_cards: 1, foundation: true, integration: true}}
-dependencies: {wait_until: done, on_failed: human}
+dependencies: {wait_until: merged, on_failed: human}
 merge: {queue: project}
 stages:
   - {name: policy, on_findings: fail, enabled: true}

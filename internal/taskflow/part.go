@@ -270,7 +270,7 @@ func (t *taskRun) partChecks(head string) (final, why string) {
 	rerun := false
 	for range maxHeadHolds + 1 {
 		var checks activityio.ChecksResult
-		for held := true; held; held = checks.State == activityio.ChecksHeld {
+		for held := true; held; held = checks.State == activityio.ChecksHeld || checks.State == activityio.ChecksMainRed {
 			checks = activityio.ChecksResult{}
 			final, why, err := t.partWait(t.checksOptions(), stepnames.ActivityWaitChecks, &checks, t.waitChecksArgs(head, true)...)
 			switch {

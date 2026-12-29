@@ -1,9 +1,10 @@
 package kernel
 
+import "github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+
 // SourceChainRepair is the source of the repair card the chain poller
-// files: a red head of a project's repository is code work, not a
-// verdict, and the repair runs the escalation ladder as its own agent
-// card.
+// files for a required context, such as a deploy's, that is red on a head whose
+// runs are green. A red run is a red main (SourceMainFix).
 const SourceChainRepair = "chain-repair"
 
 // SourceChainStall is the source of the stall card, the stall ladder's
@@ -95,21 +96,21 @@ const SourcePlatformDeaths = "platform_deaths"
 const SourceConfig = "config"
 
 // The backstop of the cheap merge turn (roadmap 222, item 4): a red push
-// run of main pauses the project's merge queue and re-runs each failed job
+// run of main pauses the merge queue of its project, whichever it is, and re-runs each failed job
 // once through Forgejo's job rerun API, so a flake (main's run 3176: the
 // build cache unreachable for seconds) files nothing. A re-run red too, or
 // one Forgejo refuses, files the repair card, whose agent fixes main
 // forward or reverts the commit that broke it. A repair card that ends
 // without a merge, or merges while main stays red, files the red main
 // card, whose case climbs the ladder and whose answer may file a new
-// repair card. No time bound ends the pause and nothing reverts by itself.
+// repair card. A repair card that cannot start files one too. No time bound ends the pause and nothing reverts by itself.
 // A red whose every failed job lost its runner (killed, shut down, or its
 // docker daemon restarted) is no commit's fault: its card is the human one
 // to re-run it. The next green run of main ends the pause and the pause's
 // card, unless the card's own merge made main green, then wakes the
 // queue's heads. SourceRevert is the source of a plan's revert card.
 const (
-	SourceMainFix = "mainfix"
+	SourceMainFix = policy.SourceMainFix
 	SourceRerun   = "rerun"
 	SourceRevert  = "revert"
 	// SourceStillRed is the red main card: the human card of a pause whose

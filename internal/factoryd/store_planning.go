@@ -38,17 +38,23 @@ func (s *planningStore) SetRevisionWait(ctx context.Context, id, line string) er
 	return err
 }
 
+// dependencyMet is the SQL list of the statuses in which a card's work is in
+// main, so the cards that depend on it start: merged, or done, which a card
+// without a pull request reaches at once.
+const dependencyMet = `('merged', 'done')`
+
+// OpenDependencies are the cards task id waits for: not merged and not done.
 func (s *planningStore) OpenDependencies(ctx context.Context, id string) ([]plans.Dependency, error) {
 	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
 		FROM task_deps d JOIN tasks t ON t.id = d.depends_on
-		WHERE d.task_id = $1 AND t.status <> 'done' ORDER BY t.issue_number, t.id`, id)
+		WHERE d.task_id = $1 AND t.status NOT IN `+dependencyMet+` ORDER BY t.issue_number, t.id`, id)
 }
 
-// Dependencies are the cards task id depends on, those not done first.
+// Dependencies are the cards task id depends on, those it waits for first.
 func (s *planningStore) Dependencies(ctx context.Context, id string) ([]plans.Dependency, error) {
 	return s.dependencies(ctx, `SELECT t.id, t.issue_number, COALESCE(t.plan_key, ''), t.status
 		FROM task_deps d JOIN tasks t ON t.id = d.depends_on
-		WHERE d.task_id = $1 ORDER BY t.status = 'done', t.issue_number, t.id`, id)
+		WHERE d.task_id = $1 ORDER BY t.status IN `+dependencyMet+`, t.issue_number, t.id`, id)
 }
 
 // Dependents are the cards that depend on task id.

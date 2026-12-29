@@ -612,7 +612,7 @@ func testProcesses() map[string]policy.Process {
 			Stages: stages, Merge: policy.Merge{Queue: "none"}},
 		"spec": {Tracks: policy.Tracks{Direct: policy.Track{Class: "coder"},
 			Plan: &policy.Track{Class: "planner", Plan: &policy.PlanShape{MaxCards: 12, Foundation: true, Integration: true}}},
-			Dependencies: &policy.Dependencies{WaitUntil: "done", OnFailed: "human"}, Stages: stages, Merge: policy.Merge{Queue: "project"}},
+			Dependencies: &policy.Dependencies{WaitUntil: "merged", OnFailed: "human"}, Stages: stages, Merge: policy.Merge{Queue: "project"}},
 	}
 }
 

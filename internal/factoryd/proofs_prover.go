@@ -1351,7 +1351,7 @@ func (r *proofs) proveAgain(ctx context.Context, plan, prover kernel.Task, revis
 }
 
 // proverDue tells whether plan owes proofs and its foundation card, when
-// it has one, is done.
+// it has one, is merged or done.
 func (r *proofs) proverDue(ctx context.Context, plan kernel.Task) (bool, error) {
 	if plan.Status == "closed" {
 		return false, nil
@@ -1361,7 +1361,7 @@ func (r *proofs) proverDue(ctx context.Context, plan kernel.Task) (bool, error) 
 		return false, err
 	}
 	card, named, err := r.foundationCard(ctx, plan.ID, s.plan)
-	return !named || card.Status == "done", err
+	return !named || card.Status == "merged" || card.Status == "done", err
 }
 
 // foundationCard is the card of plan id's foundation key of the stage p

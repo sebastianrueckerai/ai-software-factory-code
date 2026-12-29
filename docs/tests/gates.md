@@ -18,6 +18,8 @@ a change could merge unjudged.
 | Merge | refuses a head whose checks are not green, keeping the approval pending; refuses a head that moved after its gates and voids the approval, also when a checked head's green held for the synced one; refuses a plan revision that drops the card's key; holds while a plan criterion has no row | 1 | mergefail_test.go, planrev_test.go, mergegate_test.go |
 | Merge | the pause of a part's move holds every merge, of a card that has its turn and of a roll too, and lets it go once the move's card ended | 1 | partpause_test.go |
 | WaitChecks | checks that the pause of a part's move holds back show the pause on their card, and the wait ends as held, to start again; checks that end under the pause count | 1 | partpause_test.go |
+| Merge | the pause of the merge queue, for a red main or a plan's revert, holds the merge of a card that has its turn and of a roll, and lets its own card, a repair card it does not name yet and the canary merge | 1 | mergefail_test.go |
+| Merge | a card on hold does not merge and goes back to the queue | 1 | mergefail_test.go |
 | Merge | a revert card merges only under the pause that names it, a plan's | 1 | mergefail_test.go |
 | Merge | a failed read of the head's commit errors so the workflow retries it: nothing merges, the second read merges | 1,3 | wip_test.go |
 | every gate | an interim commit is refused by the approval, the review, the audit, the checks wait and the merge, naming it, also when the base repository answers 404 for it at first, and nothing is opened or merged | 1 | wip_test.go |
@@ -73,6 +75,7 @@ a change could merge unjudged.
 | CloseHeldPlan | only an approver closes a held plan; the close waives the open criteria and the sweep ends the plan on its issue | 2 | closesweep_test.go |
 | DecideCriterion | only a person waives or meets a criterion | 4 | decisions_test.go |
 | standing rows | a criterion's standing row ranks the approver over the gate over the judgement over the review | 2 | standingrows_test.go |
+| planCloseCheck | a stage that ended on a red main starts the next stage only once main is green | 4 | closemet_test.go |
 | met on main | the rows judge main only if no card merged or was reverted after them; a writer's close takes no met from a run main no longer holds | 2 | judgedonmain_test.go, closemet_test.go |
 
 ## The supervision of a gate and the track step

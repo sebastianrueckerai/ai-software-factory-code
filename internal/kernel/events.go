@@ -53,7 +53,8 @@ const (
 	// {"class", "closed", the freeze cards it closed, "woken" of "frozen",
 	// the frozen cards it woke}.
 	EventFreezeRetried = "freeze_retried"
-	// EventCardHeld is a human's hold put on a card, or put on it again:
+	// EventCardHeld is a hold put on a card, or put on it again, by a human, or
+	// by factoryd until the work it took off main is back:
 	// detail {"reason", and "release", the release card's issue, when it
 	// names one}.
 	EventCardHeld = "card_held"

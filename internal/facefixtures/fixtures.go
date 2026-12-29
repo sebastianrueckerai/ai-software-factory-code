@@ -730,7 +730,7 @@ var humanSources = []humanSource{
 			nil, roll.RerunWhy(nil, nil, same))
 	}), cases.BriefFacts{Name: "test"}},
 	{kernel.SourceStillRed, escalates(kernel.SourceStillRed, "factoryd", func(*builder) cases.HumanQuestion {
-		return roll.StillRedQuestion(3384, mainRedSHA, "the repair card #2090 ended failed without a merge", "https://git.example/sf/code/actions/runs/3384")
+		return roll.StillRedQuestion(3384, mainRedSHA, "the repair card #2090 ended failed without a merge", "https://git.example/sf/code/actions/runs/3384", true)
 	}), cases.BriefFacts{}},
 	{kernel.SourceChainStall, escalates(kernel.SourceChainStall, "the chain poller", func(b *builder) cases.HumanQuestion {
 		return chain.StallQuestion(Repository, chainSHA, b.now.Add(-160*time.Minute), []string{chain.RequiredContextLine("factory/roll", "pending")}, []int64{2064})

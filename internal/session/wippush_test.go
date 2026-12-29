@@ -22,7 +22,8 @@ import (
 // attempt continues from it: the commit's interim push lands the work in
 // progress on the task branch before factoryd's stop detaches the session,
 // and the retried attempt continues the same session from the pod, whose
-// own push ends pushed over the landed work.
+// own push ends pushed over the landed work. The landed commit names what the
+// work reverts.
 func TestAStoppedSessionPushesItsWorkInProgressAndTheNextAttemptContinuesFromIt(t *testing.T) {
 	w := newWorldStore(t, worldOpts{fakeGit: true})
 	seed := w.fj.Commit(repo, "main", "seed the task's start", map[string]string{"notes/plan.md": "seed\n"})
@@ -72,6 +73,9 @@ func TestAStoppedSessionPushesItsWorkInProgressAndTheNextAttemptContinuesFromIt(
 	if landed == "" || landed == seed {
 		t.Fatalf("task branch head = %q, want the pushed work in progress over %s", landed, seed)
 	}
+	if says := w.fj.Message(fork, landed); !strings.Contains(says, "\n\nThis reverts commit "+seed+".\n\nFactory-Role: agent\n") || strings.Contains(says, "closes #4") {
+		t.Fatalf("the interim commit says %q, want the revert that the shipped one names and no other word of it", says)
+	}
 	if timeline := timelineOf(t, w, "t1"); !strings.Contains(timeline, `"step":"wip_pushed"`) {
 		t.Fatalf("the timeline does not record the work in progress pushed:\n%s", timeline)
 	}
@@ -94,7 +98,7 @@ func TestAStoppedSessionPushesItsWorkInProgressAndTheNextAttemptContinuesFromIt(
 
 // wipBundle is the work in progress the pod ships for seed: a clone of the
 // base at seed, one commit of it on a branch named wip, packed as a git
-// bundle whose only prerequisite is seed.
+// bundle whose only prerequisite is seed. The commit says that it reverts seed.
 func wipBundle(t *testing.T, fj *forgetest.Forgejo, seed string) (string, []byte) {
 	t.Helper()
 	dir := t.TempDir()
@@ -118,7 +122,7 @@ func wipBundle(t *testing.T, fj *forgetest.Forgejo, seed string) (string, []byte
 	}
 	run("checkout", "-q", "-b", "wip")
 	run("-c", "user.name=test", "-c", "user.email=test@test", "add", "-A")
-	run("-c", "user.name=test", "-c", "user.email=test@test", "commit", "-q", "-m", "work in progress")
+	run("-c", "user.name=test", "-c", "user.email=test@test", "commit", "-q", "-m", "work in progress\n\nThis reverts commit "+seed+".\n\ncloses #4")
 	wip := run("rev-parse", "HEAD")
 	run("bundle", "create", "wip.bundle", seed+"..refs/heads/wip")
 	bundle, err := os.ReadFile(filepath.Join(dir, "wip.bundle"))

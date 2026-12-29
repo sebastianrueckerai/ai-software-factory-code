@@ -155,7 +155,7 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 
 // fileDelegation files the child of brief b on the direct track: the
 // issue and the row (FileTask), the dependency on the parent, then its
-// workflow, which waits in waiting-deps until the parent is done.
+// workflow, which waits in waiting-deps until the parent is merged or done.
 func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, parent kernel.Task, b brief.Text) (kernel.Task, forge.IssueRef, error) {
 	b.Body = cardfaces.DelegationBody(parent, b.Body)
 	t, err := plans.FileEntry(p, kernel.Task{

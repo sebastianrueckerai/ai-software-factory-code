@@ -2,8 +2,6 @@ package roll
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -20,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // RevertWindow is how long after a task finished a revert of its pull
@@ -49,6 +48,9 @@ type RevertBook interface {
 	// SetDiffSize writes the task's diff size: the changed files and the
 	// hunks' inserted and deleted lines.
 	SetDiffSize(ctx context.Context, id string, files, insertions, deletions int) error
+	// MergedCard is the card of repository that merged as commit, or whose issue
+	// or pull request is number: 0 and "" match none.
+	MergedCard(ctx context.Context, repository string, number int64, commit string) (kernel.Task, bool, error)
 	// Task is the task id, found or not.
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	// CreateTask files the row of task t.
@@ -193,6 +195,12 @@ func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []forge.Merged
 		if !reverts(agent, later) {
 			continue
 		}
+		// what undoes a revert brings work back: the revert itself did not fail
+		if undid, err := p.undid(ctx, t); err != nil {
+			return err
+		} else if undid {
+			return nil
+		}
 		if err := p.refile(ctx, t, pr); err != nil {
 			return err
 		}
@@ -207,10 +215,20 @@ func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []forge.Merged
 	return nil
 }
 
-// RefileID is the id of the card that files card id's undone work again.
-func RefileID(id string) string {
-	sum := sha256.Sum256([]byte("refile " + id))
-	return "t-" + hex.EncodeToString(sum[:6])
+// undid reports whether the merge of card t took the work of a merged card off
+// main.
+func (p *RevertPass) undid(ctx context.Context, t kernel.Task) (bool, error) {
+	repo, err := kernel.SplitRepo(t.Repository)
+	if err != nil || t.MergeCommit == "" {
+		return false, err
+	}
+	off, err := factoryd.RevertsOf(ctx, p.Forgejo, repo, t.MergeCommit)
+	for _, sha := range off {
+		if _, ok, err := p.Book.MergedCard(ctx, t.Repository, 0, sha); err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, err
 }
 
 // RefileLine is the first line of the card that does the work of card old
@@ -229,7 +247,7 @@ func (p *RevertPass) refile(ctx context.Context, t kernel.Task, pr forge.MergedP
 	if t.Track != policy.TrackDirect || t.PlanKey != "" || !slices.Contains([]string{kernel.SourceWebhook, kernel.SourceAPI, kernel.SourceRoutine}, t.Source) {
 		return nil
 	}
-	if _, found, err := p.Book.Task(ctx, RefileID(t.ID)); err != nil || found {
+	if _, found, err := p.Book.Task(ctx, plans.RefileID(t.ID)); err != nil || found {
 		return err
 	}
 	project, ok, err := p.Book.ProjectByRepository(ctx, t.Repository)
@@ -237,7 +255,7 @@ func (p *RevertPass) refile(ctx context.Context, t kernel.Task, pr forge.MergedP
 		return err
 	}
 	body := alerts.IssueObjective(RefileLine(t, pr), cardfaces.ContinuesBody(kernel.Task{Objective: t.Objective}))
-	card := kernel.Task{ID: RefileID(t.ID), Priority: t.Priority, RiskClass: t.RiskClass, BudgetEUR: t.BudgetEUR, Source: t.Source, Author: t.Author,
+	card := kernel.Task{ID: plans.RefileID(t.ID), Priority: t.Priority, RiskClass: t.RiskClass, BudgetEUR: t.BudgetEUR, Source: t.Source, Author: t.Author,
 		AuthorWriter: t.AuthorWriter, Image: t.Image, ToolImage: t.ToolImage, Rung: t.Rung, SHA: t.SHA, ChatFiled: t.ChatFiled, Repository: t.Repository}
 	title := brief.CardTitle(t)
 	filed, ref, err := factoryd.FileAgentTask(ctx, p.Book, p.Forgejo, p.Workflows, p.Timeline, project,

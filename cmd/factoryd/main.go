@@ -599,10 +599,11 @@ func main() {
 	log.Printf("roller: reads main CI's images as %s (read:package)", imageRegistry.User)
 	roller := &roll.Roller{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Repo: own.Repo(), Token: forgejo.Access(own).Actions, Budget: policyLoader.Budget, Poll: 15 * time.Second,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Registry:  imageRegistry, SigningKey: factoryKey, Scrub: scrub, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
-	runner.RepairMain = roller.RepairMain
+		Registry:  imageRegistry, SigningKey: factoryKey, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
+	redMain := &roll.MainFix{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Policy: policyLoader.Current, Scrub: scrub}
+	runner.RepairMain = redMain.RepairMain
 	begin.Loop(ctx, func(ctx context.Context) { roller.Run(ctx) })
-	chainPoller := newChainPoller(forgejo, store, policyLoader.Current, workflows, runner.Timeline(), own.Repo(), runner.EndCovered)
+	chainPoller := newChainPoller(forgejo, store, policyLoader.Current, workflows, runner.Timeline(), own.Repo(), runner.EndCovered, redMain)
 	chainPoller.Rollout = rollout
 	if err := chainPoller.RegisterPollAge(meters.Meter); err != nil {
 		log.Fatalf("telemetry: %v", err)
@@ -1370,9 +1371,9 @@ func workerOptions(scrub *redact.Scrubber, extra ...interceptor.WorkerIntercepto
 // the roll stays the factory's own repository's engine and writes none of
 // it.
 func newChainPoller(forgejo *forge.Forgejo, store *factoryd.PGStore, current func() policy.Version, workflows factoryd.BoundedWorkflows,
-	timeline *factoryd.Timeline, own kernel.Repo, end func(ctx context.Context, taskID string, run int64) error) *chain.ChainPoller {
+	timeline *factoryd.Timeline, own kernel.Repo, end func(ctx context.Context, taskID string, run int64) error, redMain *roll.MainFix) *chain.ChainPoller {
 	return &chain.ChainPoller{Forgejo: forgejo, Store: store, Projects: store, Policy: current,
-		Workflows: workflows, Timeline: timeline, Own: own, End: end, Now: time.Now, Poll: 15 * time.Second}
+		Workflows: workflows, Timeline: timeline, Own: own, End: end, RedMain: redMain.Judge, EndRedMain: redMain.End, Now: time.Now, Poll: 15 * time.Second}
 }
 
 // cancelQuiet is the Temporal SDK's log handler: an activity a cancel

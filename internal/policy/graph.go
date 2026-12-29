@@ -157,7 +157,7 @@ func (b *builder) planPath(plan Track) {
 func (b *builder) childPath(direct Track) {
 	created := b.node(Node{ID: "child/created", Name: "card created",
 		Head: "card created: by factoryd from a plan with no open question, on track direct, with the plan's dependencies"})
-	wait := b.node(Node{ID: "child/wait", Name: "dependency wait", Head: `track direct: waits until every card it depends on is done ("waiting on #n")`})
+	wait := b.node(Node{ID: "child/wait", Name: "dependency wait", Head: `track direct: waits until every card it depends on is merged ("waiting on #n")`})
 	stuck := b.node(Node{ID: "child/stuck", Name: "dependency human card", Ref: "human card", Kind: NodeHuman})
 	start := b.code(CardChild, direct, "", "end: done; the cards that depend on this one may start")
 	b.next(created, wait)

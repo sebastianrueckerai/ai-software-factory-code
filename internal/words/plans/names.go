@@ -17,7 +17,7 @@ const (
 )
 
 // The dependency wait (stage11-design.md section 1.5): a card of a process
-// with the dependencies block starts once every card it depends on is done.
+// with the dependencies block starts once every card it depends on is merged.
 const (
 	// SignalDepEnded wakes a waiting card: a card it depends on ended.
 	SignalDepEnded = "dep_ended"

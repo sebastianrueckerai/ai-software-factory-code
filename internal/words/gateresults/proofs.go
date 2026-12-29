@@ -185,6 +185,7 @@ var blockerWords = map[string]string{
 
 // ProofsAtMain is the proofs of a plan card's cited criteria run at main's head after a session ended without a push.
 type ProofsAtMain struct {
+	Waits    string   `json:",omitempty"` // why they cannot run yet: main is red
 	Head     string   `json:",omitempty"`
 	Met      bool     `json:",omitempty"`
 	Reason   string   `json:",omitempty"` // the done close's reason

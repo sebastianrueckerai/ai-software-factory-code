@@ -192,26 +192,36 @@ func TestTools(t *testing.T) {
 		{[]string{"coder", "researcher"}, []string{"replicate_predict", "web_scrape"}},
 		{[]string{"nobody"}, nil},
 	} {
-		if got := d.Tools(tc.classes, false); !slices.Equal(got, tc.want) {
+		if got := d.Tools(tc.classes, "", ""); !slices.Equal(got, tc.want) {
 			t.Errorf("Tools(%v) = %v, want %v", tc.classes, got, tc.want)
 		}
 	}
-	// a tool card's session never gets request_tool
+	// a card that may ask for no tool never gets request_tool
 	coder := d.Classes["coder"]
 	coder.Tools[policy.ToolRequestTool] = policy.ToolCap{}
-	if got := d.Tools([]string{"coder"}, false); !slices.Equal(got, []string{"replicate_predict", "request_tool", "web_scrape"}) {
+	if got := d.Tools([]string{"coder"}, "", ""); !slices.Equal(got, []string{"replicate_predict", "request_tool", "web_scrape"}) {
 		t.Errorf("a card's tools = %v", got)
 	}
-	if got := d.Tools([]string{"coder"}, true); !slices.Equal(got, []string{"replicate_predict", "web_scrape"}) || d.AllowsSessionTool([]string{"coder"}, true, policy.ToolRequestTool) {
-		t.Errorf("a tool card's tools = %v, want no request_tool", got)
+	if got := d.Tools([]string{"coder"}, policy.SourceToolRequest, ""); !slices.Equal(got, []string{"replicate_predict", "web_scrape"}) {
+		t.Errorf("the tools of a card that may ask for none = %v, want no request_tool", got)
+	}
+	// only the repair card of a red main is offered revert_card, and no request_tool
+	coder.Tools[policy.ToolRevertCard] = policy.ToolCap{}
+	if got := d.Tools([]string{"coder"}, policy.SourceMainFix, ""); !slices.Equal(got, []string{"replicate_predict", "revert_card", "web_scrape"}) {
+		t.Errorf("the tools of a red main's repair card = %v", got)
+	}
+	if got := d.Tools([]string{"coder"}, "webhook", ""); !slices.Equal(got, []string{"replicate_predict", "request_tool", "web_scrape"}) {
+		t.Errorf("the tools of another card = %v, want no revert_card", got)
 	}
 	// a card that continues a tool card carries its image and is one
-	for _, tc := range []struct {
-		source, image string
-		want          bool
-	}{{policy.SourceToolRequest, "", true}, {policy.SourceToolRequest, "video", true}, {"successor", "video", true}, {"successor", "", false}, {"", "", false}} {
-		if got := policy.ToolCard(tc.source, tc.image); got != tc.want {
-			t.Errorf("ToolCard(%q, %q) = %v, want %v", tc.source, tc.image, got, tc.want)
+	for _, tc := range []struct{ source, image, tool, want string }{
+		{policy.SourceToolRequest, "", policy.ToolRequestTool, "this card is a tool card."}, {policy.SourceToolRequest, "video", policy.ToolRequestTool, "this card is a tool card."},
+		{"successor", "video", policy.ToolRequestTool, "this card is a tool card."}, {policy.SourceMainFix, "", policy.ToolRequestTool, "this card repairs a red main,"},
+		{"successor", "", policy.ToolRequestTool, ""}, {policy.SourceToolRequest, "", policy.ToolEscalate, ""},
+		{"webhook", "", policy.ToolRevertCard, "only the repair card of a red main "}, {policy.SourceMainFix, "", policy.ToolRevertCard, ""},
+	} {
+		if got := policy.CardToolRefusal(tc.source, tc.image, tc.tool); (got == "") != (tc.want == "") || !strings.HasPrefix(got, tc.want) {
+			t.Errorf("CardToolRefusal(%q, %q, %s) = %q, want one that starts with %q", tc.source, tc.image, tc.tool, got, tc.want)
 		}
 	}
 	// task_costs is free: a class lists it with {} and gets the read
@@ -219,7 +229,7 @@ func TestTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a coder class listing task_costs: %v", err)
 	}
-	if got := d.Tools([]string{"coder"}, false); !slices.Equal(got, []string{"replicate_predict", "task_costs", "web_scrape"}) {
+	if got := d.Tools([]string{"coder"}, "", ""); !slices.Equal(got, []string{"replicate_predict", "task_costs", "web_scrape"}) {
 		t.Errorf("a coder class listing task_costs: tools = %v", got)
 	}
 }

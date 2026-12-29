@@ -145,6 +145,8 @@ type fakeEscalator struct {
 	choices [][]string
 	asks    []gateway.Escalation
 	err     error
+	// to takes each hand-over in the place of err, when set.
+	to gateway.Escalator
 }
 
 func (f *fakeEscalator) Escalate(ctx context.Context, taskID string, e gateway.Escalation) error {
@@ -156,6 +158,9 @@ func (f *fakeEscalator) Escalate(ctx context.Context, taskID string, e gateway.E
 	f.calls = append(f.calls, strings.Join([]string{taskID, e.Kind, e.Question, e.Reason, e.Recommendation, e.Tried, e.Needs}, "|"))
 	f.choices = append(f.choices, e.Choices)
 	f.asks = append(f.asks, e)
+	if f.to != nil {
+		return f.to.Escalate(ctx, taskID, e)
+	}
 	return f.err
 }
 
@@ -1144,6 +1149,157 @@ func (a *away) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func refusedDial(*http.Request) (*http.Response, error) {
 	return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+}
+
+// revertEnv is a toolEnv of running task 42, a card of source, whose class coder
+// lists revert_card and whose class odd does not, before a factoryd that answers
+// each ask with status and text. asked are the bodies it got.
+func revertEnv(t *testing.T, source string, status int, text string) (e *toolEnv, asked func() []string) {
+	t.Helper()
+	task := running("coder")
+	task.Source = source
+	e = newToolEnv(t, task, toolPolicy(policy.ToolCap{MaxRequests: 2, MaxEUR: 0.2}))
+	var mu sync.Mutex
+	var got []string
+	factoryd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		got = append(got, r.URL.Path+" "+string(b))
+		mu.Unlock()
+		if status != http.StatusAccepted {
+			http.Error(w, text, status)
+			return
+		}
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(factoryd.Close)
+	e.escalator.to = &gateway.Factoryd{BaseURL: factoryd.URL, Token: "shared", HTTP: factoryd.Client()}
+	return e, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(got)
+	}
+}
+
+func (e *toolEnv) lists(t *testing.T, tool string) bool {
+	t.Helper()
+	list, err := e.session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(list.Tools, func(tl *mcp.Tool) bool { return tl.Name == tool })
+}
+
+// A clean revert_card reaches factoryd as an ask with the card and the trimmed
+// reason, costs nothing, and its answer ends the session.
+func TestRevertCardHandsTheCardToFactoryd(t *testing.T) {
+	e, asked := revertEnv(t, "mainfix", http.StatusAccepted, "")
+	if !e.lists(t, policy.ToolRevertCard) {
+		t.Fatal("the repair card of a red main is not offered revert_card")
+	}
+	text, isErr := e.call(t, policy.ToolRevertCard, map[string]any{"card": 12, "reason": " it broke the build\n"})
+	if want := "the merge of card #12 reverts cleanly; this session will end. The factory puts the revert on this card's branch in place of what it holds, and opens the pull request. Stop working now."; isErr || text != want {
+		t.Fatalf("answer = %q (error %v), want %q", text, isErr, want)
+	}
+	got := asked()
+	if len(got) != 1 {
+		t.Fatalf("factoryd got %q, want one ask", got)
+	}
+	path, body, _ := strings.Cut(got[0], " ")
+	var ask struct {
+		TaskID string `json:"task_id"`
+		Kind   string `json:"kind"`
+		Card   int64  `json:"card"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal([]byte(body), &ask); err != nil || path != "/internal/escalations" || ask.TaskID != "42" || ask.Kind != "revert" || ask.Card != 12 || ask.Reason != "it broke the build" {
+		t.Fatalf("factoryd got %q (%v), want the revert of card 12 with its reason", got[0], err)
+	}
+	if a := e.lastAudit(t); a.Decision != "revert_requested" || a.Tool != policy.ToolRevertCard || a.Reason != "#12: it broke the build" || len(e.toolLedger()) != 0 {
+		t.Fatalf("audit = %+v, ledger %v; want a free revert_requested", a, e.toolLedger())
+	}
+}
+
+// revert_card is refused at the gateway, and factoryd hears nothing of it: for a
+// class that does not list it and a card that repairs no main, which are not
+// offered it either, for a task that does not run, and for arguments out of bounds.
+func TestRevertCardIsRefusedAtTheGateway(t *testing.T) {
+	const noArgs = "refused by policy (refused_arguments): card (the number of the merged card) and reason (1 to 4000 bytes) are required. The tool did not run."
+	clean := map[string]any{"card": 12, "reason": "it broke the build"}
+	for name, tc := range map[string]struct {
+		source string
+		change func(*gateway.Task)
+		args   map[string]any
+		listed bool
+		want   string
+	}{
+		"a class without it": {source: "mainfix", change: func(k *gateway.Task) { k.Classes = []string{"odd"} }, args: clean,
+			want: `refused by policy (refused_capability): revert_card is not allowed for capability classes ["odd"] under policy version 7. The tool did not run. Do not retry this call.`},
+		"a card of another source": {source: "webhook", args: clean,
+			want: "refused by policy (refused_capability): only the repair card of a red main takes a card's work off main. Do what your card asks for. If main needs the revert, ask a human with `escalate`. The tool did not run. Do not retry this call."},
+		"a task that does not run": {source: "mainfix", change: func(k *gateway.Task) { k.Status = "in-review" }, args: clean, listed: true,
+			want: "refused by policy (refused_task_status): the task is in-review. The tool did not run. Do not retry this call."},
+		"no card":            {source: "mainfix", args: map[string]any{"card": 0, "reason": "r"}, listed: true, want: noArgs},
+		"a negative card":    {source: "mainfix", args: map[string]any{"card": -1, "reason": "r"}, listed: true, want: noArgs},
+		"a blank reason":     {source: "mainfix", args: map[string]any{"card": 12, "reason": " \n"}, listed: true, want: noArgs},
+		"a reason of 4001 B": {source: "mainfix", args: map[string]any{"card": 12, "reason": strings.Repeat("r", 4001)}, listed: true, want: noArgs},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, asked := revertEnv(t, tc.source, http.StatusAccepted, "")
+			if tc.change != nil {
+				e.store.mu.Lock()
+				task := e.store.tasks["42"]
+				tc.change(&task)
+				e.store.tasks["42"] = task
+				e.store.mu.Unlock()
+			}
+			if got := e.lists(t, policy.ToolRevertCard); got != tc.listed {
+				t.Errorf("tools/list offers it: %v, want %v", got, tc.listed)
+			}
+			if text, isErr := e.call(t, policy.ToolRevertCard, tc.args); !isErr || text != tc.want {
+				t.Errorf("answer = %q (error %v), want %q", text, isErr, tc.want)
+			}
+			if got := asked(); len(got) != 0 {
+				t.Errorf("factoryd got %q, want nothing", got)
+			}
+		})
+	}
+	t.Run("a reason of 4000 B is taken", func(t *testing.T) {
+		e, asked := revertEnv(t, "mainfix", http.StatusAccepted, "")
+		if text, isErr := e.call(t, policy.ToolRevertCard, map[string]any{"card": 12, "reason": strings.Repeat("r", 4000)}); isErr || len(asked()) != 1 {
+			t.Fatalf("answer = %q (error %v), %d asks; want it handed over", text, isErr, len(asked()))
+		}
+	})
+	t.Run("an argument left out", func(t *testing.T) {
+		e, asked := revertEnv(t, "mainfix", http.StatusAccepted, "")
+		for _, args := range []map[string]any{{"card": 12}, {"reason": "r"}} {
+			if text, isErr := e.call(t, policy.ToolRevertCard, args); !isErr || len(asked()) != 0 {
+				t.Errorf("%v: answer = %q (error %v), %d asks; want a refusal", args, text, isErr, len(asked()))
+			}
+		}
+	})
+}
+
+// What factoryd refuses reaches the agent word for word, asked once.
+func TestRevertCardHandsBackFactorydsRefusal(t *testing.T) {
+	sha := strings.Repeat("ab", 20)
+	for name, refusal := range map[string]string{
+		"no such merged card": "no card of this project merged as #12. Name the card or the pull request whose merge broke main: `git log --first-parent` names both. A commit that no card merged needs no tool: revert it on your branch with `git revert`",
+		"off main already":    "the work of card #12 is off main already, so something else keeps main red. Name another card, or fix main on your branch",
+		"a conflict": "the revert of card #12 stops at a conflict in commit " + sha + ", so your session goes on. Run `git revert -m 1 " + sha + "` on your branch, resolve each conflict so that the later changes stay, and finish the card. " +
+			"Keep the line `This reverts commit` in the commit's message: by it the factory files the work of card #12 again",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, asked := revertEnv(t, "mainfix", http.StatusUnprocessableEntity, refusal)
+			text, isErr := e.call(t, policy.ToolRevertCard, map[string]any{"card": 12, "reason": "it broke the build"})
+			if want := "refused by policy (refused_session): " + refusal + ". The tool did not run. Do not retry this call."; !isErr || text != want {
+				t.Fatalf("answer = %q (error %v), want %q", text, isErr, want)
+			}
+			if a := e.lastAudit(t); a.Decision != "refused_session" || a.Reason != refusal || len(asked()) != 1 {
+				t.Fatalf("audit = %+v after %d asks, want the refusal of one", a, len(asked()))
+			}
+		})
+	}
 }
 
 // An escalation reaches a factoryd that comes back after 4 minutes. On one

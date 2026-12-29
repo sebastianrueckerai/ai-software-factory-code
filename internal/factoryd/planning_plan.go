@@ -1657,7 +1657,7 @@ func (r *planning) planStep(ctx context.Context, t kernel.Task, repo kernel.Repo
 	r.newBriefSession(t.ID)
 	began := time.Now()
 	change := v.StepChangeOf(t.Repository, step)
-	tools := prompts.Offered(step, v.Document.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)), change)
+	tools := prompts.Offered(step, v.Document.Tools(t.RequiredCapabilities, t.Source, t.ToolImage), change)
 	extra.role = step
 	end, err := r.reportSession(ctx, t, repo, run.model, AuthorStanding(t), step, run.pin, PlanGuide(step, shape, ProjectPins(r.cfg.Policy(), t.Repository), r.autonomyOf(t)), findings, answers, extra)
 	if err != nil {

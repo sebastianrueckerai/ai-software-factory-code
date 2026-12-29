@@ -131,7 +131,7 @@ func (r *flow) ParkForTool(ctx context.Context, taskID, tool, need string) (acti
 	if retry {
 		return r.onToolCard(ctx, t, repo, prev, c.Images, declared, raw)
 	}
-	if refusal := parkRefusal(policy.ToolCard(t.Source, t.ToolImage), r.configRepo(t.Repository), project, p.Target, c.Images, declared); refusal != "" {
+	if refusal := parkRefusal(policy.CardToolRefusal(t.Source, t.ToolImage, policy.ToolRequestTool), r.configRepo(t.Repository), project, p.Target, c.Images, declared); refusal != "" {
 		r.record(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": tool, "need": need, "refused": refusal})
 		return activityio.ToolPark{Park: p, Note: activityio.ToolRefused(tool, refusal)}, nil
 	}
@@ -449,14 +449,15 @@ func (r *flow) parkWaits(ctx context.Context, t kernel.Task, p activityio.ImageP
 
 // parkRefusal is why a session's request_tool cannot park on image target
 // of project, which pins pinned and whose file on main declares declared,
-// with the action that fits: from a tool card (toolCard), on the factory's
+// with the action that fits: from a card that may ask for none
+// (policy.CardToolRefusal), on the factory's
 // configuration repository (configRepo), or as a new image past the cap
 // (capRefusal). "" while it may park. The call checks it (admitToolAsk), and
 // the park again (ParkForTool).
-func parkRefusal(toolCard, configRepo bool, project, target string, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec) string {
+func parkRefusal(ask string, configRepo bool, project, target string, pinned map[string]policy.ImagePin, declared map[string]policy.ImageSpec) string {
 	switch {
-	case toolCard:
-		return policy.ToolCardRefusal
+	case ask != "":
+		return ask
 	case configRepo:
 		return "this card's repository is the factory's configuration repository, which declares no sandbox images. " +
 			"Go on without the tool. If the card needs it, ask a human with `escalate`"
@@ -484,7 +485,7 @@ func (r *flow) admitToolAsk(ctx context.Context, taskID, tool string) error {
 		log.Printf("task %s: request_tool: %v", t.ID, err)
 		return ErrImageRequest("The factory could not read this project's image list, `" + sessionfacts.ImagesPath + "` on main, to judge the ask. Call `request_tool` again.")
 	}
-	if refusal := parkRefusal(policy.ToolCard(t.Source, t.ToolImage), r.configRepo(t.Repository), project, cmp.Or(cardImage(t.Image), toolImage(tool)), c.Images, declared); refusal != "" {
+	if refusal := parkRefusal(policy.CardToolRefusal(t.Source, t.ToolImage, policy.ToolRequestTool), r.configRepo(t.Repository), project, cmp.Or(cardImage(t.Image), toolImage(tool)), c.Images, declared); refusal != "" {
 		return ErrImageRequest(refusal)
 	}
 	return nil

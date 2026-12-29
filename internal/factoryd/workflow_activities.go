@@ -437,6 +437,10 @@ func (r *flow) Successor(ctx context.Context, in activityio.SuccessorInput) (str
 		return "", err
 	}
 	pr := cmp.Or(in.PR, old.PRNumber)
+	source := kernel.SourceSuccessor
+	if old.Source == kernel.SourceMainFix { // main is red still: the pause names the successor below
+		source = old.Source
+	}
 	if !found {
 		p, ok, err := r.store.ProjectByRepository(ctx, old.Repository)
 		if err != nil {
@@ -451,7 +455,7 @@ func (r *flow) Successor(ctx context.Context, in activityio.SuccessorInput) (str
 		}
 		if t, err = plans.FileEntry(p, kernel.Task{ID: activityio.SuccessorID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass,
 			BudgetEUR: old.BudgetEUR, Objective: SuccessorObjective(old, in.Findings, pr, head != "", func(s string) string { return r.untrusted(old, s) }),
-			Repository: old.Repository, Source: kernel.SourceSuccessor, Parent: old.Parent, PlanKey: old.PlanKey, PlanRevision: old.PlanRevision, Rung: old.Rung,
+			Repository: old.Repository, Source: source, Parent: old.Parent, PlanKey: old.PlanKey, PlanRevision: old.PlanRevision, Rung: old.Rung,
 			Image: old.Image, Author: old.Author, AuthorWriter: old.AuthorWriter, CarryPR: pr, ToolImage: old.ToolImage}); err != nil {
 			return "", err
 		}
@@ -468,6 +472,14 @@ func (r *flow) Successor(ctx context.Context, in activityio.SuccessorInput) (str
 			return "", err
 		}
 		if err := r.store.CreateSuccessor(ctx, old.ID, t); err != nil {
+			return "", err
+		}
+	}
+	if pause, paused, err := r.store.QueuePause(ctx, old.Repository); err != nil {
+		return "", err
+	} else if paused && pause.FixTask == old.ID {
+		pause.FixTask = t.ID
+		if _, err := r.store.PauseQueue(ctx, pause); err != nil {
 			return "", err
 		}
 	}
@@ -1236,6 +1248,13 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 	}
 	res := sessionResult(s, out)
 	res.Model, res.Started = s.model, startedAt
+	if d := out.decision; d != nil && d.Action == sessionfacts.ActionRevert {
+		if commit, err := r.LandCardRevert(ctx, t, d.Merge); err != nil {
+			res.Findings = append(res.Findings, fmt.Sprintf("The factory did not put the revert of %s on this card's branch: %s. Call `revert_card` again, or fix main another way.", textutil.ShortSHA(d.Merge), r.Scrub.String(err.Error())))
+		} else {
+			res.Outcome, res.Commit, res.Summary = activityio.OutcomePushed, commit, fmt.Sprintf("Reverts the merge %s: %s", textutil.ShortSHA(d.Merge), d.Reason)
+		}
+	}
 	if res.Outcome == activityio.OutcomeNoPush && out.commit != "" {
 		// the card's budget stopped the session after its worker pushed the
 		// work in progress: the branch goes to verification, no later
@@ -1652,6 +1671,8 @@ func sessionResult(s sessionSpec, out sessionOutcome) (res activityio.SessionRes
 			res.Outcome, res.Reason, res.Asked, res.Kind = activityio.OutcomeNeedsInfo, d.Reason, d.Asked, casekinds.CaseAgentRequestInfo
 		case out.trip.Kind == sessionfacts.TripAgentToolRequest:
 			res.Outcome, res.Reason, res.Tool, res.Need, res.Commit = activityio.OutcomeMissingTool, d.Reason, d.Tool, d.Need, cmp.Or(out.commit, out.wip)
+		case d.Action == sessionfacts.ActionRevert:
+			// the revert's landing makes it a push (landCardRevert)
 		case d.Action == sessionfacts.ActionRedirect:
 			res.Outcome, res.DeadEnd = activityio.OutcomeRedirect, d.Judged
 		case d.Action == sessionfacts.ActionRetryStronger:
@@ -2713,6 +2734,10 @@ type rerunNote struct {
 // Checks that the pause of a part's move holds back lose no time: the card
 // shows the pause, and the wait ends as ChecksHeld once the pause ended, or
 // after a quarter of its time, before its gate watch trips.
+// With follow, a head whose every red check fails the same way on the commit
+// that pauses the merge queue waits like that too, and so does the red head of a
+// card that the factory holds, whose checks may fail for the work that main lacks:
+// its card shows why, and the wait ends as ChecksMainRed.
 func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) (activityio.ChecksResult, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -2734,6 +2759,7 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 	defer func() { show(context.WithoutCancel(ctx), "") }()
 	var reran []rerunNote
 	waited := map[[2]int64]bool{}
+	mainRed := false
 	for {
 		var pr forge.PullRequestRef
 		cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, sha)
@@ -2767,12 +2793,29 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 			}
 		}
 		var pause string
-		if res.State == "" {
+		if res.State == activityio.ChecksFailure && follow {
+			why, err := mainWait(ctx, r.store, t)
+			now, _, terr := r.store.Task(ctx, t.ID)
+			err = errors.Join(err, terr)
+			onHold := now.Held() && now.Hold.By == kernel.FactoryDecider
+			switch {
+			case err != nil:
+				log.Printf("task %s: the pause of the merge queue: %s", t.ID, r.Scrub.String(err.Error()))
+			case why != "" && (onHold || mainRed || r.failsAsMain(ctx, t, repo, cs, res)):
+				mainRed, pause, res.State = true, why, ""
+			case mainRed:
+				return activityio.ChecksResult{State: activityio.ChecksMainRed}, nil
+			}
+		}
+		if res.State == "" && pause == "" {
 			if pause, err = r.Placer.pausedJob(ctx, t.Repository); err != nil {
 				log.Printf("task %s: the pause of a part's move: %s", t.ID, r.Scrub.String(err.Error()))
 			}
 		}
 		if held != "" && res.State == "" && pause == "" || pause != "" && !time.Now().Before(quarter) {
+			if mainRed {
+				return activityio.ChecksResult{State: activityio.ChecksMainRed}, nil
+			}
 			return activityio.ChecksResult{State: activityio.ChecksHeld}, nil
 		}
 		show(ctx, pause)
@@ -3141,7 +3184,15 @@ func checksResult(cs forge.CombinedStatus, baseURL string, excerptOf func(target
 // 19, finding 195).
 const mainFailureSuffix = " (also failing on main: "
 
-// annotateMainFailures reads main's state, the checks of the commit main's
+// failsAsMain says every finding of res, the red head, fails on main the same way.
+func (r *flow) failsAsMain(ctx context.Context, t kernel.Task, repo kernel.Repo, head forge.CombinedStatus, res activityio.ChecksResult) bool {
+	res.Findings, res.Failed = slices.Clone(res.Findings), slices.Clone(res.Failed)
+	r.annotateMainFailures(ctx, t, repo, head, &res)
+	return len(res.Findings) > 0 && !slices.ContainsFunc(res.Findings, func(f string) bool { return !strings.Contains(f, mainFailureSuffix) })
+}
+
+// annotateMainFailures reads main's state, the checks of the commit whose red
+// pauses the merge queue, else of the one main's
 // head was tested as (TestedCommit), when a head run failed and marks
 // each finding whose check fails on main the same way: main fails the same
 // check (the check, not the context name, for main does not run the pull
@@ -3154,9 +3205,13 @@ const mainFailureSuffix = " (also failing on main: "
 // findings as they are: a pre-existing red must never sink the gate's
 // verdict.
 func (r *flow) annotateMainFailures(ctx context.Context, t kernel.Task, repo kernel.Repo, head forge.CombinedStatus, res *activityio.ChecksResult) {
-	mainSHA, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
-	if err == nil {
-		mainSHA, err = r.forgejo.TestedCommit(ctx, repo, mainSHA)
+	p, _, err := r.store.QueuePause(ctx, t.Repository)
+	mainSHA := p.SHA
+	if err == nil && mainSHA == "" {
+		mainSHA, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
+		if err == nil {
+			mainSHA, err = r.forgejo.TestedCommit(ctx, repo, mainSHA)
+		}
 	}
 	if err != nil {
 		log.Printf("checks gate: main head of %s/%s: %v", repo.Owner, repo.Name, err)
@@ -3562,6 +3617,12 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 		if err := cleanup(taskID, "file its late findings", r.fileLateFindings(ctx, t)); err != nil {
 			return err
 		}
+		if repoErr == nil {
+			// no step to skip: a card left as it is would end done
+			if err := r.endReverted(ctx, repo, t); err != nil {
+				return fmt.Errorf("end the cards that %s reverted: %w", taskID, err)
+			}
+		}
 	}
 	v := alertVerdict(final, reason)
 	if v == alerts.VerdictNoise && t.Source == kernel.SourceAlert && repoErr == nil {
@@ -3590,6 +3651,9 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	r.record(ctx, taskID, "final", map[string]any{"state": state, "reason": reason})
 	r.revertEnded(ctx, t, final, merged)
 	if state == "merged" {
+		// its work is in main, so the cards that wait for it start now
+		signalDependents(ctx, r.store, r.cfg.Workflows, taskID)
+		PullQueued(ctx, r.store, r.cfg.Workflows)
 		return nil
 	}
 	// after the final state, never ahead of an end that may not come; a

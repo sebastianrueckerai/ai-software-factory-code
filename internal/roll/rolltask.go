@@ -20,7 +20,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -134,8 +133,6 @@ type Roller struct {
 	// subjects and titles may point there or at the Forgejo host
 	LinkHosts func() []string
 	Poll      time.Duration
-	// Scrub cleans the job log lines a repair card carries of secrets
-	Scrub *redact.Scrubber
 	// Flux suspends the factory's own Kustomization while held (setFlux)
 	Flux FluxSwitch
 	// Kube and Namespace read the factory's Deployments: a retried roll is
@@ -165,12 +162,6 @@ type Roller struct {
 	// forgets it, and the commit, still unjudged, takes the same path again.
 	fluxWaiting   forge.ActionRun
 	unreadyLogged string
-	// stall is the main run stalledMain last saw blocked with a red job,
-	// and since when
-	stall struct {
-		run  int64
-		seen time.Time
-	}
 }
 
 // Run polls until ctx ends. A failed poll logs once until it recovers.
@@ -248,9 +239,6 @@ func (r *Roller) poll(ctx context.Context) error {
 		if !slices.ContainsFunc(runs, func(x forge.ActionRun) bool { return x.ID == id }) {
 			delete(r.waited, id)
 		}
-	}
-	if err := r.mainState(ctx, runs); err != nil {
-		return errors.Join(level, err)
 	}
 	if held {
 		if err := r.markHeld(ctx, runs, groups, deploy); err != nil {

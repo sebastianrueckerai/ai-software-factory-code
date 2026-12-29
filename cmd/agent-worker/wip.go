@@ -250,5 +250,9 @@ func (w *wipServe) commit(own string, onCommit bool) (string, error) {
 		return "", nil
 	}
 	parents, _ := sessionParents(w.e, own, w.base, bases)
-	return git(botIdentity, append(append([]string{"commit-tree", tree}, parents...), "-m", commitMessage(w.e))...)
+	message, err := commitMessage(w.e, own, w.base, agent, w.mainHead, revertUnderWay(w.repoDir))
+	if err != nil {
+		return "", err
+	}
+	return git(botIdentity, append(append([]string{"commit-tree", tree}, parents...), "-m", message)...)
 }

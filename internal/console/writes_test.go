@@ -673,6 +673,25 @@ func TestTheDependencyFieldRefusesAValueThatNamesNoCard(t *testing.T) {
 	}
 }
 
+// A merged card meets a dependency at once, so a wait on it is refused with the
+// reason, and no edge is set: the answer never promises a wait that no card has.
+func TestAMergedCardIsNoDependencyToWaitFor(t *testing.T) {
+	r, k := dependencyAskRig(t)
+	r.cards(t, cardfaces.BoardTask{Task: kernel.Task{ID: "t-merged", Kind: "agent", Status: "merged", Track: policy.TrackDirect, Process: "spec",
+		Repository: "sf/code", IssueNumber: 26, Objective: "Add the log.", Source: kernel.SourcePlan, Parent: "t-pl", PlanKey: "log"}})
+	ck, s := r.loggedIn(t)
+	rec := r.do(post("/tasks/t-w/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(k.ID, 10)},
+		"action": {cases.ActSetDependency}, cases.ActSetDependency + ".depends_on": {"#26"}}), ck)
+	want := "#26 is merged already, so #24 would not wait for it: #24 starts on the main that holds its work. Name a card that has not merged, or let #24 start."
+	if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("the press = %d %q, want 409 %q", rec.Code, rec.Body, want)
+	}
+	if deps, _ := r.pg.Dependencies(context.Background(), "t-w"); len(deps) != 1 || deps[0].TaskID != "t-dc" {
+		t.Fatalf("t-w's edges %+v, want t-dc's untouched", deps)
+	}
+	equal(t, "the issue dependencies", r.issueDeps, []string{"sf/code#24 on #23"})
+}
+
 // On a failed dependency's ask, too, the card named takes the failed one's
 // place.
 func TestTheFailedDependencysAskTakesTheCardItNames(t *testing.T) {

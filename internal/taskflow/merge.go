@@ -715,8 +715,8 @@ func (t *taskRun) mergeArgs(commit, approver string, met []string) []any {
 // mergeAtTurn runs Merge into res at a turn the card holds: holdTurn
 // before it, and again after a human answered the merge's stop, which
 // left the queue (verdict.retake); commit becomes the head the turn
-// merges. A merge that the move of a part holds waits and is asked for
-// again. decided: v is the task's, the turn's or the merge's. A roll
+// merges. A merge that a pause holds (the move of a part, a red main) waits and
+// is asked for again at a new turn. decided: v is the task's, the turn's or the merge's. A roll
 // that newer images were folded into merges nothing: the roll loop cuts
 // again (versionFoldBeforeMerge).
 func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, approver string, met []string) (verdict, bool, error) {
@@ -734,6 +734,9 @@ func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, appr
 		if !decided && err == nil && res.Paused != "" {
 			if v, stop := t.awaitWake(); stop {
 				return v, true, nil
+			}
+			if workflow.GetVersion(t.ctx, "paused-turn", workflow.DefaultVersion, versionPausedTurn) >= versionPausedTurn {
+				t.turnLost = true // main may move under the pause: the next turn merges it in
 			}
 			continue
 		}

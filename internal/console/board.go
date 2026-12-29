@@ -524,7 +524,7 @@ type card struct {
 	// session last reported, an input to the stale ring beside the newest
 	// event.
 	stepAt time.Time
-	// Blocked is how many cards this one depends on that are not done;
+	// Blocked is how many cards this one depends on that are not merged or done;
 	// BlockedOn names their issues in its title attribute ("#3, #5").
 	Blocked   int
 	BlockedOn string
@@ -1889,7 +1889,7 @@ func (c *Console) boardCard(ctx context.Context, v *boardView, bt cardfaces.Boar
 	}
 	k.WaitingOn, k.SlotWait, k.MergeBehind, k.HeldFor, k.Waits = bt.WaitingOn, bt.SlotWait, bt.MergeBehind, bt.HeldFor, bt.Waits
 	k.HoldLine = bt.HoldView.Line
-	// "blocked by n" counts the dependencies that are not done yet;
+	// "blocked by n" counts the dependencies that are not merged or done yet;
 	// WaitingOn already says so for a card in waiting-deps, where the
 	// face shows that chip and never both.
 	var refs []string

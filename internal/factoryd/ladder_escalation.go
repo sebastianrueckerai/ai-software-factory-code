@@ -35,13 +35,17 @@ type SessionEscalator interface {
 // IntakeAgentEscalation is the intake event of an agent's escalate,
 // IntakeAgentInfoRequest of its request_info, IntakeAgentToolRequest of its
 // request_tool, IntakeAgentCut of its request_cut, IntakeAgentClose of its
-// request_close: recorded, never signalled (the session's supervision acts on them).
+// request_close, IntakeAgentRevert of its revert_card: recorded, never signalled (the session's supervision acts on them).
 const (
 	IntakeAgentEscalation  = "agent_escalation"
 	IntakeAgentInfoRequest = "agent_info_request"
 	IntakeAgentToolRequest = "agent_tool_request"
 	IntakeAgentCut         = "agent_cut"
 	IntakeAgentClose       = "agent_close"
+	IntakeAgentRevert      = "agent_revert"
+	// IntakeRevertByHand: a revert_card stopped at a conflict, so the card's
+	// reverts go on its branch by hand from here on.
+	IntakeRevertByHand = "revert_by_hand"
 )
 
 // IntakePosterComment is a comment on the issue by its author when they

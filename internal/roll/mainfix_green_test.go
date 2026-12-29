@@ -40,3 +40,30 @@ func TestAGreenRunEndsTheRedMainCard(t *testing.T) {
 		t.Fatalf("events %+v (%v), want the red main card's close recorded", events, err)
 	}
 }
+
+// A run that skipped its tests for main's newer head ended green and tested
+// nothing: the pause and its card stay. The first run that tested its commit
+// ends both.
+func TestARunThatSkippedItsTestsEndsNoPause(t *testing.T) {
+	w := mfNewWorld(t)
+	w.TestContext("ci / check (push)")
+	bad := w.Commit("bad")
+	red := w.Run("failure", bad, mfJob("check", "failure", 2, "boom"))
+	fix := w.Card(kernel.Task{Source: kernel.SourceMainFix, Status: "running"})
+	w.PauseOf(red, bad, time.Now().Add(-time.Hour), fix.ID, "")
+	passed := w.Commit("passed")
+	w.Run("success", passed, mfJob("check", "skipped", 1, ""))
+	w.F.AddStatus(mfRepo, passed, "ci / check (push)", "skipped")
+	head := w.Commit("head")
+	next := w.Run("running", head, mfJob("check", "running", 1, ""))
+	w.Polls(2)
+	if p, ok := w.Pause(); !ok || p.FixTask != fix.ID {
+		t.Fatalf("pause %+v (%v), want it kept with card %s: the green run tested nothing", p, ok, fix.ID)
+	}
+	w.Finish(next, "success")
+	w.F.AddStatus(mfRepo, head, "ci / check (push)", "success")
+	w.Polls(1)
+	if p, ok := w.Pause(); ok {
+		t.Fatalf("pause %+v, want it ended by the run that tested main's head", p)
+	}
+}

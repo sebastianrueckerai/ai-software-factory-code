@@ -548,8 +548,8 @@ func (s *Store) ChainInform(ctx context.Context, repository string, pr int64, ta
 	var state string
 	var repair int64
 	if err := s.DB().QueryRowContext(ctx, `SELECT COALESCE((SELECT status FROM chain_runs WHERE repository = $1 AND pr_number = $2), ''),
-		COALESCE((SELECT min(issue_number) FROM tasks WHERE repository = $1 AND source = $3 AND status <> ALL($4) AND status <> 'merged' AND issue_number > 0), 0)`,
-		repository, pr, kernel.SourceChainRepair, cases.FinalStatuses).Scan(&state, &repair); err != nil {
+		COALESCE((SELECT min(issue_number) FROM tasks WHERE repository = $1 AND source = ANY($3) AND status <> ALL($4) AND status <> 'merged' AND issue_number > 0), 0)`,
+		repository, pr, []string{kernel.SourceChainRepair, kernel.SourceMainFix}, cases.FinalStatuses).Scan(&state, &repair); err != nil {
 		return "", 0, false, err
 	}
 	covered, err := s.ChainCovered(ctx, repository)

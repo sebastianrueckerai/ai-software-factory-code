@@ -477,12 +477,12 @@ func (s *consoleStore) ChainFacts(ctx context.Context, repository string, pr int
 	for _, actor := range []struct {
 		source string
 		into   **kernel.Task
-	}{{kernel.SourceChainStall, &f.Stall}, {kernel.SourceChainRepair, &f.Repair}} {
+	}{{kernel.SourceChainStall, &f.Stall}, {kernel.SourceChainRepair, &f.Repair}, {kernel.SourceMainFix, &f.Repair}} {
 		card, ok, err := s.ChainCard(ctx, repository, actor.source)
 		if err != nil {
 			return ChainFacts{}, err
 		}
-		if ok {
+		if ok && (*actor.into == nil || card.CreatedAt.After((*actor.into).CreatedAt)) {
 			*actor.into = &card
 		}
 	}
@@ -574,9 +574,9 @@ var boardTaskQuery = `SELECT ` + boardTaskColumns + boardTaskFrom
 // FinishedTasks reads one column more.
 var boardTaskColumns = kernel.TaskColumns + `, esc.at, esc.ask, COALESCE(esc.case_id, 0),
 		        CASE WHEN status = 'waiting-deps' THEN COALESCE((SELECT string_agg('#' || d.issue_number, ', ' ORDER BY d.issue_number)
-		        FROM task_deps td JOIN tasks d ON d.id = td.depends_on WHERE td.task_id = tasks.id AND d.status <> 'done'), '') ELSE '' END,
+		        FROM task_deps td JOIN tasks d ON d.id = td.depends_on WHERE td.task_id = tasks.id AND d.status NOT IN ` + dependencyMet + `), '') ELSE '' END,
 		        COALESCE((SELECT json_agg(json_build_object('task_id', d.id, 'issue', d.issue_number, 'status', d.status) ORDER BY d.issue_number, d.id)
-		        FROM task_deps td JOIN tasks d ON d.id = td.depends_on WHERE td.task_id = tasks.id AND d.status <> 'done'), '[]'),
+		        FROM task_deps td JOIN tasks d ON d.id = td.depends_on WHERE td.task_id = tasks.id AND d.status NOT IN ` + dependencyMet + `), '[]'),
 		        COALESCE((SELECT count(o.task_id) FROM merge_queue me LEFT JOIN merge_queue o ON o.project = me.project
 		        AND (o.entered_at, o.task_id) < (me.entered_at, me.task_id) WHERE me.task_id = tasks.id GROUP BY me.task_id), -1),
 		        COALESCE(esc.comment_id, 0),
@@ -708,7 +708,7 @@ func HoldsSlot(t kernel.Task) bool {
 	case "running", "closing":
 		return true
 	case "in-review":
-		return t.Gate != gateresults.GateApproval
+		return t.Gate != gateresults.GateApproval && !t.Held()
 	}
 	return t.Status == "queued" && t.AdmittedAt != nil
 }

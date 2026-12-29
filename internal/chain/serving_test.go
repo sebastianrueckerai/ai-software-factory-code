@@ -1,9 +1,12 @@
 package chain_test
 
 import (
+	"context"
 	"slices"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 )
 
@@ -33,4 +36,37 @@ func TestAnInvisibleRepositoryAlertsEveryPollUntilItIsSeen(t *testing.T) {
 	r.forge.Grant(pollDemo, "factory-projects", "read")
 	r.tick()
 	r.wantRows(pollDemo, row{0, run.CommitSHA, run.ID, run.Index, "success"})
+}
+
+// Only a project that the poller does not serve ends the pause of its red main:
+// its chain is off, it has no workflow, or it is not active. A repository that the
+// token does not see says nothing of its main, so the pause stands.
+func TestAPauseEndsWithTheServiceAndNotWithTheTokensSight(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(r *pollRig)
+		why    string
+	}{
+		"served":      {func(*pollRig) {}, ""},
+		"not visible": {func(r *pollRig) { r.forge.Grant(pollDemo, "factory-projects", "") }, ""},
+		"no mode run": {func(r *pollRig) { r.setChain(pollDemo, policy.ChainConfig{Mode: "none"}) }, "the project file sets the chain mode to none"},
+		"not active":  {func(r *pollRig) { r.projects.list[len(r.projects.list)-1].File = false }, "the project has no file in the configuration, or its registration has not run"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newPollRig(t, pollDemo)
+			tc.change(r)
+			var ends []string
+			r.poller.EndRedMain = func(_ context.Context, p kernel.Project, why string) error {
+				ends = append(ends, p.Repository+" "+why)
+				return nil
+			}
+			r.tick()
+			want := []string(nil)
+			if tc.why != "" {
+				want = []string{pollDemo + " " + tc.why}
+			}
+			if !slices.Equal(ends, want) {
+				t.Fatalf("ends = %q, want %q", ends, want)
+			}
+		})
+	}
 }

@@ -964,7 +964,7 @@ func (r *session) routes(store *PGStore, op *OperatorModel) []Route {
 const ReasonCardGone = "its card is gone: "
 
 // EscalationHandler is POST /internal/escalations, the gateway's hand-over
-// of an agent's escalate, request_info, request_tool or
+// of an agent's escalate, request_info, request_tool, revert_card or
 // request_cut (behind the gateway's bearer): the task must be running and
 // its session take the ask, which is then recorded as an intake event; the
 // session stops as on a supervisor's escalate: work in progress pushed,
@@ -1038,7 +1038,7 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 			switch {
 			case errors.Is(err, sessionfacts.ErrNoLiveSession):
 				status = http.StatusConflict
-			case errors.Is(err, ErrNoImageWait), errors.Is(err, ErrNoCut), errors.Is(err, ErrNoClose), errors.As(err, new(ErrImageRequest)):
+			case errors.Is(err, ErrNoImageWait), errors.Is(err, ErrNoCut), errors.Is(err, ErrNoClose), errors.As(err, new(ErrImageRequest)), errors.As(err, new(ErrCardRevert)):
 				status = http.StatusUnprocessableEntity
 			}
 			http.Error(w, err.Error(), status)
@@ -1056,6 +1056,9 @@ func EscalationHandler(store EscalationStore, sessions SessionEscalator) http.Ha
 			asked = fmt.Sprintf("%d parts: %s", len(ask.Parts), ask.Reason)
 		case cases.AskClose:
 			kind, body, asked = IntakeAgentClose, ask.Reason+"\n\nEvidence: "+ask.Evidence, ask.Reason
+		case cases.AskRevert:
+			kind, body = IntakeAgentRevert, revertAsked(ask.Card)+ask.Reason
+			asked = body
 		}
 		log.Printf("task %s: the agent asked (%s): %s", t.ID, ask.Kind, textutil.Truncate(asked, 200))
 		// the session already took it: a failed record is logged, not undone

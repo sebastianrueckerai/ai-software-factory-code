@@ -196,7 +196,7 @@ func (r *session) MessageSession(ctx context.Context, taskID, user, text string)
 	}
 	w := ls.worker
 	step := "message-responder-human"
-	if user == kernel.ChatUser {
+	if user == kernel.ChatUser || user == kernel.FactoryDecider {
 		step = "message-responder"
 	}
 	p, err := prompts.Build(step, SessionMessage(user, text))
@@ -230,12 +230,15 @@ func (r *session) KeepMessage(ctx context.Context, taskID, user, text string) er
 }
 
 // SessionMessage is the one composer of what a message looks like inside
-// the session: the wrapper that names who speaks, a writer of the project
-// or the project agent.
+// the session: the wrapper that names who speaks, a writer of the project, the
+// project agent or the factory.
 func SessionMessage(user, text string) string {
 	from := user + ", a writer of this project"
-	if user == kernel.ChatUser {
+	switch user {
+	case kernel.ChatUser:
 		from = "the project agent"
+	case kernel.FactoryDecider:
+		from = "the factory"
 	}
 	return "A message from " + from + ": " + text
 }

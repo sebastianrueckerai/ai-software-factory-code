@@ -309,7 +309,7 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 		return verdict{final: "failed", reason: what + ": " + activityio.ErrMessage(err)}, true
 	}
 	var checks activityio.ChecksResult
-	v, decided, err := t.waitChecks(commit, true, &checks)
+	onRedMain, v, decided, err := t.waitChecks(commit, true, &checks)
 	if decided {
 		return nil, v, true
 	}
@@ -319,6 +319,25 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 	}
 	if final, why, ok := t.decided(); ok {
 		return nil, verdict{final: final, reason: why}, true
+	}
+	if onRedMain {
+		// main is green now: merge it in, or run the checks again on a head
+		// that holds it
+		var sync activityio.SyncResult
+		if err := workflow.ExecuteActivity(t.short, stepnames.ActivitySyncWithMain, t.taskID, t.pr.Number, commit).Get(t.ctx, &sync); err != nil {
+			v, stop = failed("merge main into the pull request", err)
+			return nil, v, stop
+		}
+		if sync.Conflict != "" {
+			return nil, conflictVerdict(sync.Conflict), true
+		}
+		if *head = sync.To; sync.To == commit {
+			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, commit).Get(t.ctx, head); err != nil {
+				v, stop = failed("re-run the checks", err)
+				return nil, v, stop
+			}
+		}
+		return t.nextHead(name, commit, head, g, review, activityio.HeadMoved)
 	}
 	switch checks.State {
 	case activityio.ChecksMoved:
@@ -922,7 +941,7 @@ func (t *taskRun) headGreen(commit string, g gateresults.GateResults, card *[]st
 		return verdict{final: final, reason: why}, true, false
 	}
 	if checks.State == activityio.ChecksPending {
-		v, decided, err := t.waitChecks(commit, false, &checks)
+		_, v, decided, err := t.waitChecks(commit, false, &checks)
 		if decided {
 			return v, true, false
 		}

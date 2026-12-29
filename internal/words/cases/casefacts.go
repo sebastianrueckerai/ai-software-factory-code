@@ -482,7 +482,7 @@ const PartialHumanClasses = "human_classes"
 // CaseFacts.Partial, when it fails.
 const PartialApprovedCases = "approved_cases"
 
-// DepFact is one dependency of the card that is not done.
+// DepFact is one dependency of the card that is not merged or done.
 type DepFact struct {
 	TaskID   string `json:"task_id"`
 	Issue    int64  `json:"issue"`

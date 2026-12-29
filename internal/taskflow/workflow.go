@@ -366,6 +366,11 @@ const (
 	// its gates judged. Read in mergeAtTurn. A run from before merges that
 	// head and leaves the fold to the next roll.
 	versionFoldBeforeMerge workflow.Version = 1
+	// versionPausedTurn (change id "paused-turn"): a merge that a pause held
+	// takes its turn again, which merges main in, since main may have moved
+	// under the pause. Read in mergeAtTurn. A run from before merges its old
+	// head.
+	versionPausedTurn workflow.Version = 1
 	// versionCheapTurnGreen (change id "cheap-turn-green"): the merge
 	// queue's cheap turn reuses the old head's checks only when they passed;
 	// red checks that went to the card run again on the synced head. Read in
@@ -1758,6 +1763,22 @@ func (t *taskRun) lifecycle() (string, error) {
 			var atMain gateresults.ProofsAtMain
 			if t.gateRoom >= versionGateRoom {
 				v, decided, err := t.gateActivity(true, reproOptions(), &atMain, stepnames.ActivityProofsAtMain, t.taskID)
+				for noted := false; !decided && err == nil && atMain.Waits != ""; noted = true {
+					if !noted {
+						if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRecordStep, t.taskID, "proofs_wait", map[string]any{"why": atMain.Waits}).Get(t.ctx, nil); err != nil {
+							workflow.GetLogger(t.ctx).Warn("record the wait of the proofs at main", "task", t.taskID, "error", err)
+						}
+					}
+					atMain = gateresults.ProofsAtMain{}
+					if v, stop := t.awaitWake(); stop {
+						if v.final != "" {
+							return t.finish(v.final, v.reason)
+						}
+						own = append(own, v.findings...) // a change request goes to the next session
+						break
+					}
+					v, decided, err = t.gateActivity(true, reproOptions(), &atMain, stepnames.ActivityProofsAtMain, t.taskID)
+				}
 				if decided {
 					return t.finish(v.final, v.reason)
 				}

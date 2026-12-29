@@ -241,3 +241,23 @@ func TestEveryFigureOfTheWorld(t *testing.T) {
 	// 3 calls of 6 + 30 + 90 s = 2.1 min; Sep 20 1 call of 1 min; b5 1, b6 2
 	same(t, "chat tool work", r.ChatWork, metrics.ChatWork{Calls: 3, Minutes: 2.1, PrevCalls: 1, PrevMinutes: 1, Weeks: [7]float64{0, 0, 0, 1, 0, 1, 2}})
 }
+
+// A card that a revert closed after its merge landed and failed: the change
+// failure counts it, and the cards done do not. A card closed with no revert
+// counts in neither.
+func TestACardThatARevertClosedCountsAsAChangeThatFailed(t *testing.T) {
+	s := world(t)
+	put(t, s, card{id: "kr", repo: "sf/code", status: "closed", created: utc(10, 8, 5, 0), finished: utc(10, 9, 9, 0)})
+	put(t, s, card{id: "kx", repo: "sf/code", status: "closed", created: utc(10, 8, 5, 0), finished: utc(10, 9, 9, 0)})
+	exec(t, s, `UPDATE tasks SET reverted_at = $2 WHERE id = $1`, "kr", utc(10, 9, 9, 0))
+	r := reportOf(t, s, "sf/code")
+	// k1, k2 and kr of k1, k2, k3 and kr; b6 k2 and kr of k2, k3 and kr
+	same(t, "change failure", r.ChangeFailure, metrics.Figure{Value: 3.0 / 4, Prev: 1, Has: true, PrevHas: true,
+		Weeks: [7]float64{0, 0, 0, 1, 0, 1, 2.0 / 3}})
+	// kr is a second bare revert, in b6 beside k2
+	same(t, "reverted and refiled", r.RevertedRefiled, metrics.RevertedRefiled{Reverted: 2, Refiled: 1, Prev: [2]float64{1, 0}, Has: true,
+		Weeks: [7]float64{0, 0, 0, 0, 1, 1, 2}})
+	if r.Throughput.Value != 3 {
+		t.Fatalf("%v cards done, want k1, k2 and k3", r.Throughput.Value)
+	}
+}

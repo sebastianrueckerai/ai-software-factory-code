@@ -140,7 +140,7 @@ type Tasks interface {
 	// CriteriaVerdicts are task's criteria verdict rows (the spec-intake
 	// concept, pieces 7 and 8), every source's, in criterion order.
 	CriteriaVerdicts(ctx context.Context, taskID string) ([]gateresults.CriterionVerdict, error)
-	// Dependencies are the tasks task id depends on, those not done
+	// Dependencies are the tasks task id depends on, those it waits for
 	// first; Dependents those that depend on it.
 	Dependencies(ctx context.Context, id string) ([]plans.Dependency, error)
 	Dependents(ctx context.Context, id string) ([]plans.Dependency, error)

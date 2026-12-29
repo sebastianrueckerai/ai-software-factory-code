@@ -1413,6 +1413,9 @@ const (
 	// ToolRequestClose asks to close the caller's card when it needs no
 	// change; the check-in judges the ask.
 	ToolRequestClose = "request_close"
+	// ToolRevertCard takes the work of one merged card off main: the repair
+	// card of a red main calls it, and the factory makes the revert.
+	ToolRevertCard = "revert_card"
 	// ToolAnalyzeImage has the class's vision model look at an image of
 	// the card's issue or a file in the workspace; the look spends on the
 	// card's account as a model call.
@@ -1480,15 +1483,40 @@ const (
 // gets request_tool, as its sandbox never gets the tools it declares.
 const SourceToolRequest = "tool_request"
 
-// ToolCard reports whether a card of source carrying tool image image is a
-// tool card: one filed to add a tool, or one that continues it (a retry, a
-// successor, a hand-over), which carries its image.
-func ToolCard(source, image string) bool { return source == SourceToolRequest || image != "" }
+// SourceMainFix is the source of the repair card of a red main
+// (kernel.SourceMainFix): the tool card it would wait for merges only on a
+// green main.
+const SourceMainFix = "mainfix"
 
-// ToolCardRefusal is why a tool card's session may not call request_tool,
-// and what it does instead.
-const ToolCardRefusal = "this card is a tool card. Its own sandbox never gets the tools it declares in `factory/images.yaml`. " +
-	"Declare the tool there and finish. The factory's build and the check of `factory/images.yaml` on this pull request test the file"
+// CardToolRefusal is why a session of a card of source carrying tool image image
+// may not call tool, though its class lists it, and what it does instead, ""
+// when it may. Only the repair card of a red main takes a card's work off main,
+// and it asks for no tool, nor does a tool card: one filed to add a tool, or one
+// that continues it (a retry, a successor, a hand-over), which carries its image.
+func CardToolRefusal(source, image, tool string) string {
+	switch {
+	case tool == ToolRevertCard && source != SourceMainFix:
+		return "only the repair card of a red main takes a card's work off main. " +
+			"Do what your card asks for. If main needs the revert, ask a human with `escalate`"
+	case tool != ToolRequestTool:
+	case source == SourceToolRequest || image != "":
+		return "this card is a tool card. Its own sandbox never gets the tools it declares in `factory/images.yaml`. " +
+			"Declare the tool there and finish. The factory's build and the check of `factory/images.yaml` on this pull request test the file"
+	case source == SourceMainFix:
+		return "this card repairs a red main, and the card that adds a tool merges only once main is green. " +
+			"Go on without the tool, or take the work that broke main off it with `revert_card`. If neither works, ask a human with `escalate`"
+	}
+	return ""
+}
+
+// RevertAskRefusal is the refusal of a revert_card whose card or reason breaks
+// the bounds, the gateway's and factoryd's one check; "" when they hold.
+func RevertAskRefusal(card int64, reason string) string {
+	if card <= 0 || reason == "" || len(reason) > maxCloseText {
+		return fmt.Sprintf("card (the number of the merged card) and reason (1 to %d bytes) are required", maxCloseText)
+	}
+	return ""
+}
 
 // OffersTool reports whether a project that deploys into namespaces is
 // offered tool: a tool that reads where a project runs needs the project
@@ -1538,7 +1566,7 @@ func CutAskRefusal(reason string, parts []string) string {
 const EscalateChoiceMissing = "escalate: choice is missing: name the one of your choices you recommend, by label or number"
 
 // FreeTools are the tools a class lists without caps.
-var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolPutSpec, ToolPutStage, ToolPutCriterion, ToolPutCard, ToolWriteBrief, ToolEditBrief, ToolPlanList, ToolPlanRead, ToolPlanDrop, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolAnswerFinding, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats, ToolCILog, ToolStoreImages}
+var FreeTools = []string{ToolEscalate, ToolRequestInfo, ToolRequestTool, ToolRequestCut, ToolRequestClose, ToolRevertCard, ToolFileSpec, ToolFileCriteria, ToolFileCards, ToolFileReplan, ToolFileRevert, ToolPutSpec, ToolPutStage, ToolPutCriterion, ToolPutCard, ToolWriteBrief, ToolEditBrief, ToolPlanList, ToolPlanRead, ToolPlanDrop, ToolFileProofs, ToolFileScreening, ToolFileRepro, ToolAnswerFinding, ToolDelegate, ToolCloudPrices, ToolCommission, ToolListResources, ToolRelease, ToolSSHCertificate, ToolRequestStatus, ToolManual, ToolDeploymentHealth, ToolAnalyzeImage, ToolDigest, ToolTaskCosts, ToolCodeStats, ToolCILog, ToolStoreImages}
 
 // ToolPrices are the tool prices no provider API reports.
 type ToolPrices struct {
@@ -1864,19 +1892,13 @@ func (d Document) AllowsTool(classes []string, tool string) bool {
 	return ok
 }
 
-// AllowsSessionTool reports whether a session of a card with classes may
-// call tool: one of the classes lists it, and it is no tool card's
-// (ToolCard) request_tool.
-func (d Document) AllowsSessionTool(classes []string, toolCard bool, tool string) bool {
-	return d.AllowsTool(classes, tool) && (tool != ToolRequestTool || !toolCard)
-}
-
-// Tools are the tools a session of a card with classes may call, sorted:
-// what the gateway lists to the task and the brief names.
-func (d Document) Tools(classes []string, toolCard bool) []string {
+// Tools are the tools a session of a card of source with classes and tool image
+// image may call, sorted: what the gateway lists to the task and the brief
+// names.
+func (d Document) Tools(classes []string, source, image string) []string {
 	var out []string
 	for _, tool := range append(slices.Clone(PaidTools), FreeTools...) {
-		if d.AllowsSessionTool(classes, toolCard, tool) {
+		if d.AllowsTool(classes, tool) && CardToolRefusal(source, image, tool) == "" {
 			out = append(out, tool)
 		}
 	}

@@ -37,7 +37,7 @@ type MergeResult struct {
 	// the granted approval is void and the workflow asks again on the
 	// new head
 	MovedHead bool
-	// Paused: why the move of a part holds every merge now; the workflow
+	// Paused: why a pause holds the merge now, the move of a part or a red main; the workflow
 	// waits and merges again
 	Paused string
 }

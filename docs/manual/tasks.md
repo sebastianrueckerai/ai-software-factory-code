@@ -82,8 +82,9 @@ The work bound (`BoundedWorkflows`) is the one admission step every start
 passes: a queued card starts only while fewer than its project's
 `work_in_progress` cards hold a slot and fewer cards hold a slot, over
 every project, would leave no room on the nodes for its session pod (below), no human's hold keeps it, every
-card it depends on is done (or one ended closed, which its workflow takes
-to a human unless a replan of its plan carries its work on), and its project's month budget has headroom. Otherwise it
+card it depends on is merged or done (or one ended closed, which its workflow takes
+to a human unless a replan of its plan carries its work on), its project's month budget has headroom, and its project's main is not red
+([Gates](gates.md)). Otherwise it
 stays queued, holding no slot.
 
 A human holds a queued, `waiting-deps` or running card with "Put on
@@ -98,8 +99,11 @@ its dependency wait asks nothing, until the human releases it ("Release the hold
 card the session stops now and keeps its work, and the card waits in
 Queued; after the release it goes on from its saved work, ahead of the
 cards that have not started. A card in review, closing or merged, and one
-that waits for an answer, takes no hold: it is refused with its state and
-the action that fits. The hold
+that waits for an answer, takes no hold from a human: it is refused with its state and
+the action that fits. The factory itself holds such a card, and a running one without
+a stop of its session, when a revert took the work it builds on off main
+([Gates](gates.md)). A card held in review holds no work slot. A card on hold takes no turn in the merge queue and does not
+merge. The hold
 follows the release card's work into a retry or a successor, as a
 dependency edge does. A release card that ends `failed` or `closed`, or
 that a cut turns into a plan, releases nothing: the card stays held and

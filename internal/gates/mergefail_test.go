@@ -135,6 +135,61 @@ func TestARevertCardMergesOnlyUnderThePauseThatNamesIt(t *testing.T) {
 	}
 }
 
+// The pause of the merge queue holds the merge itself, of a card that already
+// has its turn and of a roll, which waits in no queue. The card that repairs
+// main merges under it, as does the canary, which proves the cluster, and the held
+// one once the pause ended.
+func TestARedMainHoldsEveryMergeButItsRepair(t *testing.T) {
+	for name, tc := range map[string]struct {
+		source string
+		card   string // the pause's card: none, another card or the merging one
+		plan   string
+		want   string
+	}{
+		"a card at its turn, while the red jobs run again": {source: kernel.SourceWebhook, want: "waits on main, which is red: the factory is on it"},
+		"a card at its turn, after the pause's card ended": {source: kernel.SourceWebhook, card: "t-ended", want: "waits on main, which is red: the factory is on it"},
+		"a card at its turn, while a card repairs main":    {source: kernel.SourceWebhook, card: "t-fix", want: "waits on main, which is red: card #40 is on it"},
+		"a roll": {source: kernel.SourceRoll, card: "t-fix", want: "waits on main, which is red: card #40 is on it"},
+		"a card at its turn, while a plan's work comes off main": {source: kernel.SourceWebhook, plan: "t-fix", want: "waits on main: the work of plan #40 comes off it"},
+		"the card that repairs main":                             {source: kernel.SourceMainFix, card: "own"},
+		"a repair card the pause does not name yet":              {source: kernel.SourceMainFix},
+		"the canary, which proves a part's move":                 {source: kernel.SourceCanary, card: "t-fix"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, nil)
+			g2Green(r)
+			r.card(func(c *kernel.Task) { c.Source = tc.source })
+			if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-fix", Kind: "agent", Status: "running", Objective: "fix main", Repository: repoFull, Source: kernel.SourceMainFix, Track: "direct", IssueNumber: 40}); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-ended", Kind: "human", Status: "closed", Objective: "main stays red", Repository: repoFull, Source: kernel.SourceStillRed, Track: "direct", IssueNumber: 41}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.card == "own" {
+				tc.card = r.task
+			}
+			p := cases.QueuePause{Project: repoFull, RunID: 7, SHA: "bad", Since: time.Now(), FixTask: tc.card, Plan: tc.plan}
+			pause := r.pg.PauseQueue
+			if tc.plan != "" {
+				pause = r.pg.PauseQueueForRevert
+			}
+			if ok, err := pause(t.Context(), p); err != nil || !ok {
+				t.Fatalf("pause = %v, %v", ok, err)
+			}
+			res, err := g2Merge(t, r, "sebastian")
+			if err != nil || res.Paused != tc.want || res.Merged != (tc.want == "") || g2Merged(r) != (tc.want == "") {
+				t.Fatalf("the merge under the pause = %+v, %v; want it held for %q", res, err, tc.want)
+			}
+			if err := r.pg.ClearQueuePause(t.Context(), repoFull); err != nil {
+				t.Fatal(err)
+			}
+			if res, err = g2Merge(t, r, "sebastian"); err != nil || !res.Merged {
+				t.Fatalf("the merge after the pause = %+v, %v; want it merged", res, err)
+			}
+		})
+	}
+}
+
 // The cheap turn's checked head holds for the synced head alone: a push past the synced head
 // leaves the merge of the synced head on the checked head's green refused as moved, and the
 // pushed change, which no check judged, is not merged.
@@ -150,5 +205,21 @@ func TestACheckedHeadsGreenMergesNoHeadPushedAfterIt(t *testing.T) {
 	}
 	if res.Merged || !res.MovedHead || !strings.Contains(res.Refusal, pushed) || g2Merged(r) {
 		t.Fatalf("result = %+v, merged %v; want a moved-head refusal naming %s", res, g2Merged(r), pushed)
+	}
+}
+
+// A card on hold does not merge: the merge answers the hold and the card goes
+// back to the queue, also when the hold came after its turn.
+func TestAHeldCardDoesNotMerge(t *testing.T) {
+	r := newRig(t, nil)
+	g2Green(r)
+	exec(t, r.pg, `UPDATE tasks SET hold_at = now(), hold_by = 'factoryd', hold_reason = 'its work came off main' WHERE id = $1`, r.task)
+	res, err := g2Merge(t, r, "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := r.pg.Task(t.Context(), r.task)
+	if res != (gateresults.MergeResult{Paused: "on hold: its work came off main"}) || g2Merged(r) || err != nil || got.Gate != gateresults.GateMergeQueue {
+		t.Fatalf("result %+v, merged %v, gate %q (%v); want the hold's wait in the queue", res, g2Merged(r), got.Gate, err)
 	}
 }

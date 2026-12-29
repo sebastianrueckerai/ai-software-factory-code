@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -116,7 +115,7 @@ func TestAMainRunThePlatformCancelledRunsAgainWithNoCard(t *testing.T) {
 		t.Fatalf("reruns %q, want checks and image, staging queued with image", got)
 	}
 	open, _ := r.alerts(alerts.AlertChainRed, verdictDemo)
-	if cards := r.repairCards(verdictDemo); len(cards) != 0 || len(open) != 0 {
+	if cards := r.mainFixes(verdictDemo); len(cards) != 0 || len(open) != 0 {
 		t.Fatalf("repair cards %+v, red alerts %+v; want none", cards, open)
 	}
 	r.tick()
@@ -125,14 +124,14 @@ func TestAMainRunThePlatformCancelledRunsAgainWithNoCard(t *testing.T) {
 	}
 	r.setJobs(run, "cancelled", map[string]string{"checks": "cancelled", "image": "cancelled", "staging": "cancelled"})
 	r.tick()
-	if cards := r.repairCards(verdictDemo); len(cards) != 1 || cards[0].SHA != sha || len(r.reruns()) != 2 {
+	if cards := r.mainFixes(verdictDemo); len(cards) != 1 || cards[0].SHA != sha || len(r.reruns()) != 2 {
 		t.Fatalf("repair cards %+v, reruns %q; want the one repair card at the second loss", cards, r.reruns())
 	}
 }
 
 // A main head whose run ended cancelled with no platform death behind it
-// is red at once, as a failed run is: its repair card files on the first
-// tick, with no stall bound waited out.
+// is red at once, as a failed run is: the merge queue pauses and the red jobs
+// run again on the first tick, with no stall bound waited out.
 func TestACancelledHeadIsRedAtOnce(t *testing.T) {
 	r := newVerdictRig(t, demoProject())
 	sha := r.push(verdictDemo)
@@ -141,11 +140,11 @@ func TestACancelledHeadIsRedAtOnce(t *testing.T) {
 	if _, got := r.head(verdictDemo); got != "failure" {
 		t.Fatalf("head %s, want failure", got)
 	}
-	if cards := r.repairCards(verdictDemo); len(cards) != 1 || cards[0].SHA != sha || cards[0].Source != kernel.SourceChainRepair {
-		t.Fatalf("repair cards %+v, want one on %s", cards, sha)
+	if p, ok := r.pause(verdictDemo); !ok || p.SHA != sha || p.FixTask != "" || len(r.mainFixes(verdictDemo)) != 0 {
+		t.Fatalf("pause %+v (%v), repair cards %d; want the queue paused on %s with no card", p, ok, len(r.mainFixes(verdictDemo)), sha)
 	}
-	if len(r.reruns()) != 0 || len(r.stallCards()) != 0 {
-		t.Fatalf("reruns %q, stall cards %d; want neither", r.reruns(), len(r.stallCards()))
+	if len(r.reruns()) != 2 || len(r.stallCards()) != 0 {
+		t.Fatalf("reruns %q, stall cards %d; want checks and image once and no stall", r.reruns(), len(r.stallCards()))
 	}
 }
 
@@ -153,7 +152,8 @@ func TestACancelledHeadIsRedAtOnce(t *testing.T) {
 // with an error, a started job whose log names no runner yet — holds the
 // red head: no card, no red alert and no judgement kept, and the next tick
 // that reads runs the jobs again. Past factoryd.PlatformReadWait after the
-// run's end, the head is judged on what was read and files its card.
+// run's end, the head is judged on what was read: a red main, whose jobs run
+// again once.
 func TestAFailedReadHoldsTheMainPlatformRerun(t *testing.T) {
 	for name, fault := range map[string]func(r *verdictRig, image *forgetest.Job) (heal func()){
 		"a log read fails": func(r *verdictRig, image *forgetest.Job) func() {
@@ -179,20 +179,20 @@ func TestAFailedReadHoldsTheMainPlatformRerun(t *testing.T) {
 				if late {
 					r.past()
 					r.tick()
-					if cards := r.repairCards(verdictDemo); len(cards) != 1 || len(r.reruns()) != 0 {
-						t.Fatalf("past the wait: repair cards %d, reruns %q; want the card and no re-run", len(cards), r.reruns())
+					if _, ok := r.pause(verdictDemo); !ok || len(r.reruns()) != 2 {
+						t.Fatalf("past the wait: paused %v, reruns %q; want the red main's one re-run", ok, r.reruns())
 					}
 					continue
 				}
 				r.tick()
 				open, _ := r.alerts(alerts.AlertChainRed, verdictDemo)
-				if cards := r.repairCards(verdictDemo); len(cards) != 0 || len(open) != 0 || len(r.reruns()) != 0 {
+				if cards := r.mainFixes(verdictDemo); len(cards) != 0 || len(open) != 0 || len(r.reruns()) != 0 {
 					t.Fatalf("repair cards %d, red alerts %d, reruns %q; want the head held", len(cards), len(open), r.reruns())
 				}
 				heal()
 				r.tick()
-				if len(r.reruns()) != 2 || len(r.repairCards(verdictDemo)) != 0 {
-					t.Fatalf("after the read heals: reruns %q, repair cards %d; want the re-run and no card", r.reruns(), len(r.repairCards(verdictDemo)))
+				if len(r.reruns()) != 2 || len(r.mainFixes(verdictDemo)) != 0 {
+					t.Fatalf("after the read heals: reruns %q, repair cards %d; want the re-run and no card", r.reruns(), len(r.mainFixes(verdictDemo)))
 				}
 			}
 		})
@@ -217,7 +217,7 @@ func (r *verdictRig) carry(pr int64) (int64, string) {
 func (r *verdictRig) wantNoRed() {
 	r.t.Helper()
 	open, _ := r.alerts(alerts.AlertChainRed, verdictDemo)
-	if cards := r.repairCards(verdictDemo); len(cards) != 0 || len(open) != 0 || len(r.reruns()) != 0 {
+	if cards := r.mainFixes(verdictDemo); len(cards) != 0 || len(open) != 0 || len(r.reruns()) != 0 {
 		r.t.Fatalf("repair cards %+v, red alerts %+v, reruns %q; want none", cards, open, r.reruns())
 	}
 }

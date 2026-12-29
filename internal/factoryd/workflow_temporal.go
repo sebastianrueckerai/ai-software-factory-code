@@ -524,7 +524,7 @@ func ReconcileCases(ctx context.Context, store Store, projects interface {
 }
 
 // HealDependencyWait signals dep_ended to waiting card t when its wait
-// would end: every dependency done, or one ended closed, and no hold
+// would end: every dependency merged or done, or one ended closed, and no hold
 // keeps it but one its release card ended.
 func HealDependencyWait(ctx context.Context, store Store, wf Workflows, t kernel.Task) {
 	if t.Held() {

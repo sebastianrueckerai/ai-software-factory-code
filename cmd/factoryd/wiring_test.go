@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 )
 
 // The console's Config literal in main.go must wire every function field it
@@ -50,7 +51,7 @@ func TestWiringBuildsThePollerAsMainDoes(t *testing.T) {
 		return nil
 	}
 	p := newChainPoller(&forge.Forgejo{}, store, func() policy.Version { return policy.Version{} }, factoryd.BoundedWorkflows{},
-		nil, kernel.Repo{}, end)
+		nil, kernel.Repo{}, end, &roll.MainFix{Store: store})
 	if err := p.Tick(ctx); err != nil {
 		t.Fatalf("tick: %v", err)
 	}

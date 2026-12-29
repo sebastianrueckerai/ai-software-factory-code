@@ -96,7 +96,7 @@ func TestACardOnATrackTheHeadDropsHoldsTheHeadBackUntilTheCardsLeave(t *testing.
 	}
 	noPlan := func(t *testing.T, fixture map[string][]byte) map[string][]byte {
 		files := edit(t, fixture, "processes/spec.yaml", "  plan:\n    class: planner\n    plan: {max_cards: 12, min_cards: 1, foundation: true, integration: true}\n", "")
-		return edit(t, files, "processes/spec.yaml", "dependencies: {wait_until: done, on_failed: human}\n", "")
+		return edit(t, files, "processes/spec.yaml", "dependencies: {wait_until: merged, on_failed: human}\n", "")
 	}
 	for name, head := range map[string]func(*testing.T, map[string][]byte) map[string][]byte{
 		"the process lost the track": noPlan,

@@ -662,7 +662,7 @@ func CardCeiling(d policy.Document, p policy.ProjectConfig) float64 {
 	return d.Budget.TaskMaxEUR
 }
 
-// depFacts are card id's dependencies that are not done: an ended one
+// depFacts are card id's dependencies that are not merged or done: an ended one
 // with the reason of its task_ended row and the card it replaced when a
 // retry filed it, a failed one with its replacement when a retry filed
 // one (RetryID). An open one carries its plan mark, its status's start

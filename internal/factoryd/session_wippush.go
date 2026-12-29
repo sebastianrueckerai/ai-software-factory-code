@@ -449,8 +449,12 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 	}
 	// the pushed commit is factoryd's own: the shipped tree, the start as
 	// its only parent, the factory's identity and message — never the
-	// sandbox's commit
-	head, err := run(wipIdentity, "commit-tree", tree, "-p", s.startRef, "-m", wipMessage(t, s))
+	// sandbox's commit, whose message gives the commits it reverts and no word more
+	shipped, err := run(nil, "show", "-s", "--format=%B", commit)
+	if err != nil {
+		return "", wipParts{}, err
+	}
+	head, err := run(wipIdentity, "commit-tree", tree, "-p", s.startRef, "-m", wipMessage(t, s, forge.RevertedBy(shipped)))
 	if err != nil {
 		return "", wipParts{}, err
 	}
@@ -687,8 +691,8 @@ const wipEmail = "factory-wip@factory.local"
 // Forgejo Actions from running on it, a push or a pull request's
 // synchronize alike (its SKIP_WORKFLOW_STRINGS): no gate judges an interim
 // commit, so its checks would be spent for nothing.
-func wipMessage(t kernel.Task, s sessionSpec) string {
-	return forge.Attribution{Role: "agent", Task: t.ID, Session: s.id, Human: t.Author}.Message("factory task " + t.ID + ": work in progress [skip ci]")
+func wipMessage(t kernel.Task, s sessionSpec, reverted []string) string {
+	return forge.Attribution{Role: "agent", Task: t.ID, Session: s.id, Human: t.Author}.Message(forge.RevertLines("factory task "+t.ID+": work in progress [skip ci]", reverted))
 }
 
 // pushBrief delivers the session's brief: its handover note, "" for none,

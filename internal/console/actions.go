@@ -3085,7 +3085,7 @@ func (c *Console) doEdit(ctx context.Context, a actor, id string, edit brief.Tex
 }
 
 // doSetDependency makes card id, which has not started, wait for card
-// dependsOn of its project until that one is done, or with remove no
+// dependsOn of its project until that one is merged or done, or with remove no
 // longer: on the issues as the bot, then in the store, whose edge the
 // dependency wait reads. A cycle refuses, and so does an edge in a
 // process without the dependencies block, where nothing waits.
@@ -3117,7 +3117,7 @@ type dependencyEdge struct {
 // dependsOn, set or removed, which it answers: two cards of one project,
 // one in its dependency wait (queued, waiting-deps, or waiting on a human
 // by the ask of a dependency that ended, which the answer sends back to
-// the wait), a dependency that has not ended, one group (a set on the ask
+// the wait), a dependency that has not merged or ended, one group (a set on the ask
 // of an ended dependency may join the group of the card whose place it
 // takes) and a process with a dependencies block, an edge that is there
 // to remove or not there to set, and no loop.
@@ -3150,6 +3150,9 @@ func (c *Console) dependencyCheck(ctx context.Context, a actor, id, dependsOn st
 		return e, wrongState(t, c.capFactsOf(ctx, t), "a card that has not started")
 	case !remove && kernel.Final(d.Status):
 		return e, wrongState(d, c.capFactsOf(ctx, d), "a card that is not final")
+	case !remove && d.Status == "merged":
+		return e, refuse(http.StatusConflict, fmt.Sprintf("#%[1]d is merged already, so #%[2]d would not wait for it: #%[2]d starts on the main that holds its work. Name a card that has not merged, or let #%[2]d start.",
+			d.IssueNumber, t.IssueNumber))
 	case t.IssueNumber == 0 || d.IssueNumber == 0:
 		return e, refuse(http.StatusConflict, "The card has no issue yet.")
 	}
@@ -3488,6 +3491,9 @@ func (c *Console) doReleaseHold(ctx context.Context, a actor, id string) (string
 	}
 	log.Printf("console: %s released %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardHoldEnded, map[string]any{"reason": t.Hold.Reason})
+	if now, err := c.cardIn(ctx, a, t.ID); err == nil && now.Held() {
+		return fmt.Sprintf("#%d's hold is released, and the factory holds it now: %s.", t.IssueNumber, now.Hold.Reason), nil
+	}
 	if t.Status == "waiting-deps" {
 		return fmt.Sprintf("#%d's hold is released: it waits on its dependencies alone.", t.IssueNumber), nil
 	}
@@ -3508,7 +3514,7 @@ func (c *Console) agentOnHeld(ctx context.Context, a actor, t kernel.Task, actio
 		t.IssueNumber, line, action, action))
 }
 
-// reaches: card from waits on card to, through dependencies not done and
+// reaches: card from waits on card to, through dependencies not merged or done and
 // the release cards of holds.
 func (c *Console) reaches(ctx context.Context, from, to string) (bool, error) {
 	seen := map[string]bool{from: true}
@@ -3519,7 +3525,7 @@ func (c *Console) reaches(ctx context.Context, from, to string) (bool, error) {
 		}
 		var waits []string
 		for _, x := range deps {
-			if x.Status != "done" {
+			if x.Status != "merged" && x.Status != "done" {
 				waits = append(waits, x.TaskID)
 			}
 		}

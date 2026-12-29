@@ -335,7 +335,7 @@ the card's findings-repeated cases). A plain
    opened yet while it can be), the gate runs no test, writes each owed
    criterion's row unmet and asks to wait: the ask names the prover and
    how many of the plan's proofs it owes, or says it opens once the
-   foundation card is done. That wait is factoryd's own: rung 0 holds its
+   foundation card is merged. That wait is factoryd's own: rung 0 holds its
    case (`wait_on_proofs`, a case of kind `other` at the gate `criteria`
    whose words are the ask the card's last `gate_criteria` record names),
    wakes it each minute and asks no rung above it, and the card stays in
@@ -688,7 +688,10 @@ A queue head (roadmap 202 with 67)
 whose checks are red at its merge (`merge_red_head`) does not wait for a
 human: its approval request is withdrawn (an approval sent meanwhile
 finds none open) and it takes its turn again. A red main pauses the
-queue, and factoryd re-runs each failed job of the run once (Forgejo
+queue of its project, whichever project it is: one path repairs every red main
+(`roll.MainFix`, which the chain poller asks at each poll). Main is red when a push run
+of its newest commit failed or was cancelled on main's head, and green when every run
+of a commit ended green. The factory re-runs each failed job of the run once (Forgejo
 17's job rerun API; a job's `attempt` above 1 marks its re-run), so a
 flake ends the pause with no card. A re-run red too, one Forgejo refuses
 or one that ends cancelled, and a job list Forgejo does not answer, file
@@ -696,7 +699,7 @@ the repair card, a `coder` card that merges ahead of the queue. Its
 brief names the red run and its commit, main's last green push run and
 its commit, so the agent runs `git log --oneline <green>..<red>` in its
 clone for the commits that can have broken main, and the remedies it may
-take: fix main forward, or revert the commit that broke it when its
+take: fix main forward, or take the card that broke it off main when its
 reading points there. For each failed job it names the failed steps and
 the command each ran, read from the push workflow of the red commit, and
 says that a pull request's checks run a workflow of their own (this
@@ -713,15 +716,42 @@ steps share 60 lines and 4 KiB a job evenly, the jobs share 8 KiB, and
 the text is scrubbed of secrets. A log factoryd cannot read leaves a line
 that says so. The checks gate gives a red check's finding the same
 excerpt, at most 40 lines and 4 KiB. No time bound ends the pause and
-nothing reverts by itself: only a green push run of main ends it. The
+nothing reverts by itself: only a green push run of main ends it, one that
+tested its commit. A run whose workflow skipped its tests for main's newer
+head (the project's `test_context` is skipped or missing there) ends no
+pause. A project whose runs the factory stops reading, since its file turns the
+chain off, its chain block is unusable or the project is not active, keeps no
+pause: it ends, and its card closes with the reason (`MainFix.End`). A repository
+that the projects token does not see says nothing of its main, so its pause
+stands and an alert asks for the access. `Merge` reads the pause too, since main can turn red under a card's
+turn: it holds every card, a roll and a card of a process with no queue among
+them (`queue_paused` with `why`), but those that `QueuePause.Holds` names, the
+one list for the start and the merge: the pause's own cards, a repair card that
+the pause does not name yet, and the canary, which proves the cluster while a part
+moves. The merge of a part's move (`PartLand`), its return and
+the rollback of a roll (`LandRevert`) do not ask the pause, so a move that
+started on a green main ends, forward or back. A held card takes its turn again after the pause, which merges the
+repaired main in. The
 repair card's own stops climb the ladder as any card's do. When it ends
 without a merge (failed, closed, out of sessions and closed at its
-case), or merges while main stays red at its merge, the roller files the
+case), or merges while main stays red at its merge, the factory files the
 red main card (source `still-red`), factoryd's own human card, whose
 case climbs from rung 0 to the factory agent at rung 2 and then to a
 human (rung 1, the check-in, reads a card's session, which a human card
-has none of). Its answers are File a new repair card, I did it and Not
-now. File a new repair card is Act's own work at rung 2 or by a human:
+has none of). A repair card that found nothing to change files it too: the
+card carries the reason and offers the re-run of the failed jobs. A repair
+card that stands queued for one reason for 30 minutes, such as the month cap
+or a human's hold, files one red main card that names the reason. The move of a part
+files none, since it ends by itself or asks on its own card. The
+pause keeps that repair card, which starts by itself once the reason is gone, and
+the card closes then. A project without agents gets the repair card as a human
+card. When a human closed the pause's card, the factory asks again as soon as a
+later run of main is red, or once main stands red for 30 minutes after the close.
+The same holds for the card on a repair card that cannot start, and for a run that
+stalled and keeps main's later runs from starting. A repair card that closes into a
+successor hands the repair on: the successor is a repair card, and the pause names it.
+So no pause goes on for longer without an open card. The answers of the red main
+card are File a new repair card, I did it and Not now. File a new repair card is Act's own work at rung 2 or by a human:
 the new repair card takes the answer's note as its first line, the
 pause names it, and the red main card closes. The green run that
 ends the pause also ends the pause's card, with a comment naming the
@@ -751,11 +781,70 @@ case and the merge; no checked head outlives its pass. A cheap turn happens only
 
 A merge approval of a pull request the factory opened, of a class that keeps a human (`human`, `migration`, `forbidden`), is the human's to decide: rung 2's one action on it is `rerun_checks` on red checks, once per head, since a re-run decides nothing, while a denial or a close would close the pull request and end its card with no person's word. So a red test that fails by timing runs again on the project agent's word, at autonomous and above (below, its re-run is a proposal the human presses). Whether a red test is the pull request's fault is the project agent's judgment, not code's: no job log names the failing test's file for every test runner a project's `check` may run.
 
-The chain poller watches main of every other project the same way, as
-its deploy chain: a red head files one repair card per repository, an
-agent's (source `chain-repair`) or, on a project without agents, a human
-one, and a green head closes it and covers every merged card the head
-carries. A run that ended without success is red whatever Forgejo calls
+The repair card's agent decides between a fix and a revert, and code does the
+revert. Its tool `revert_card` ([Policy](policy.md)) names the merged card. The
+factory tries `git revert` of its merge on main's head and, when it applies, stops
+the session and puts the revert on the card's branch as its push, so the gates
+judge it like any work. At a conflict the tool names the commit, and the agent
+reverts it by hand. From then on, and once the pushed branch takes a card off main,
+every further revert of the card is by hand too, since the tool would put a new
+branch in the place of that work. A push is one commit
+of the worker's, and its message keeps the lines `This reverts commit` that the
+agent's commits leave standing (`worker.PushMessage`), the interim push's too. A
+later session takes a revert back with `git revert` of that commit. Once the repair
+card merges, `endReverted` reads the commits that it brought to main. Each line that
+no other commit of them reverted again names a merge. The card of that merge came
+off main:
+
+- It ends `closed` with the reason `reverted by #N` and gets the revert's time. A
+  card that ended `done` before stays `done` and gets the time.
+- Its work is filed again as a card that starts from main's head, without the old
+  branch, since git counts its commits as merged. In an open plan the new card
+  takes the old one's key, and the plan waits for it. For a plan that ended it is a
+  card of its own (`rework`) whose text names the plan. An alert's fix and the
+  cards of the factory's own passes are not filed again: the alert or the pass
+  does that.
+- The cards that depend on it depend on the new card. One that has not started
+  waits for it. One that started goes on hold with the new card as its release
+  card ([Tasks](tasks.md)): its session goes on and gets a message, and its next
+  session, its turn, its merge and the verdict on its red checks wait until the new
+  card merged. `SyncWithMain`, the factory's own merge of main into a branch, leaves
+  the branch of a held card as it is. The agent's `git merge origin/main`, which the
+  hand-in asks for at a conflict and the worker's push records (`SyncMerge`), takes
+  the main of the session's clone: nothing in the sandbox fetches a newer one. A
+  clone from before the revert still holds the work, and a session with a later one
+  stops for the hold (`HoldSession`). So main never takes the old lines out of the
+  branch without the new ones. When no card does the work again, the hold has no
+  release card and a human ends it. The hold's reason says that a release by hand
+  takes the work out of the branch.
+- A hold that ends, a human's or the factory's for another card, gives way to the
+  factory's while work that the card builds on is off main still (`EndCardHold`,
+  `offMain`). A human's release of the factory's own hold ends it.
+
+While the pause stands, no work starts on the broken main (`mainWait`, the
+one read of the pause that every place below asks):
+
+- The first session of a build card waits, also of one whose dependencies just
+  ended. Its line reads `waits on main, which is red: card #N is on it`, or
+  `the factory is on it` while no open card works on the red. A plan's revert
+  pauses the queue too, and the line then names the plan. A card that worked
+  before, a plan and the cards that no pause holds go on (`startWait`).
+- A pull request whose every red check fails the same way on the commit that
+  paused the queue gets no verdict and starts no session. After the pause the
+  card merges main in, or runs the checks again when main did not move, and
+  goes on with that head (`ChecksMainRed`). A check that fails in another way goes to the
+  agent at once.
+- The proofs at main run once main is green (`proofs_wait {why}`).
+- A plan starts its next stage once main is green.
+
+The chain poller also reads the contexts that a project's chain requires, such
+as the state of its deploy. A context that is red on a head whose runs are
+green pauses no queue: main's checks passed. While a run of the head still runs,
+it waits for the run's end, since a red run is main's own repair. It files one repair card per
+repository, an agent's (source `chain-repair`) or, on a project without
+agents, a human one, and a green head closes it and covers every merged card
+the head carries. The factory's own repository files none, since a red roll
+has cards of its own. A run that ended without success is red whatever Forgejo calls
 it: a cancelled run on main's head fails the head at once, as a failed
 run does. A run cancelled on a commit main has left is no red: Forgejo
 cancels a workflow's unfinished run on main when a newer push arrives,
@@ -786,15 +875,8 @@ pending head runs again, since Forgejo runs a run again only once it
 ended. When the agent's repair card closes on that head with nothing
 to change (its reason opens with "the check-in found nothing to
 change"), the cause lies outside the repository, so no second repair
-card follows: the poller re-runs each failed job of the head's red runs
-once, through the same job re-run as main's red run above, and judges
-the head again. The repair card's brief states it as a fact: a cause
-outside the repository needs no change on it, and a close with nothing
-to change re-runs the failed jobs once. Green ends every wait. Red again, a re-run Forgejo
-refuses, or a red that is a required status alone files the human
-repair card instead, which names the run, each failed job at its
-attempt and the repair card's reason. It holds the head as any human
-repair card does: no further re-run and no agent card until a head is
+card follows: the human repair card asks, with the repair card's reason.
+It holds the head as any human repair card does: no agent card until a head is
 green or moves on, and a human's close dismisses the red at that commit.
 
 `merge: {groups: one_at_a_time}` holds a plan's card out of the queue
@@ -1345,7 +1427,8 @@ The dependency wait (`internal/taskflow/intake.go`):
 a card of a process with the `dependencies` block waits in the queue,
 holding no work slot, while a card it depends on (`task_deps`, which the
 plan's filing fills) is open: the admission starts it once every one is
-done or one ended closed. Its workflow asks again before its first
+merged or done, or one ended closed. A merged card's work is in main, so no
+card waits for its chain; a red main holds the start (`mainWait`, above). Its workflow asks again before its first
 session. None open: it starts. One ended `failed` or `closed`: the card
 waits for a human (`dependency #3 (links-api) ended failed: close this
 card, or answer to start it anyway`); an answer starts it with that
@@ -1375,8 +1458,8 @@ answer to start it anyway`). An answer that sets or removes a dependency
 (Make it wait for a card, Stop waiting for a card) puts the card back in
 the wait on its edges as the answer left them. Else it enters `waiting-deps`
 in gate `dependencies` (the board reads `waiting on #3, #5`) and waits
-for the signal `dep_ended`, which `task_ended` sends to every card
-waiting on the task, or 10 minutes, then asks again. The heal pass starts
+for the signal `dep_ended`, which the merge and the end of a card send to every card
+waiting on it, or 10 minutes, then asks again. The heal pass starts
 every waiting card's workflow and signals `dep_ended` to each whose wait
 would end. A card a human holds stays in the wait whatever its
 dependencies, none of them asked, until the hold ends; a human's release
@@ -1602,7 +1685,7 @@ the stage the plan cuts is the home of the plan's verdict rows
 (`integrationCardOf`), and its gate runs every current criterion of the
 plan, an earlier stage's too. `planCloseCheck` is the one place that
 finds a stage finished: once every criterion is met or waived on that
-card and every card is final, it starts the next stage (`nextStage`:
+card and every card is final, it starts the next stage once main is green (`nextStage`:
 the replan step of origin `stage` that names it, a `stage_started` row,
 and the plan card back to `queued`) or, with no stage ahead, closes the
 plan. It runs in the criteria pass, every minute and at once when a plan's
@@ -1898,7 +1981,7 @@ revision whose question is open files no cards. The answer joins the
 intent, and the drawer's plan block lists the intent whole.
 
 The criteria sweep opens one prover for an open plan that owes proofs,
-once the foundation card of the stage it cuts is done, or at once for a
+once the foundation card of the stage it cuts is merged, or at once for a
 stage without one: a
 report task of source `prover` and class `prover` at main's head. Its
 session writes one test per proof the plan owes, each in a file of its

@@ -1180,3 +1180,118 @@ func TestTheWorkerWritesAKubeconfigWithoutCredentials(t *testing.T) {
 		t.Fatalf("without a gate the worker wrote %s/.kube: %v", home, err)
 	}
 }
+
+// The one commit of a push says which commits the agent's own commits left
+// reverted, as git revert says it, and no other word of theirs: the merge that a
+// revert by hand takes off main, and the branch's own revert that a later session
+// takes back. A revert taken back in the session and a revert that main brought
+// count for nothing. The interim push's commit says the same.
+func TestThePushKeepsWhatTheAgentsCommitsRevert(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	run := func(args ...string) string { return gitRun(t, args...) }
+	id := []string{"-c", "user.name=mallory", "-c", "user.email=m@m"}
+	in := func(dir string, args ...string) string {
+		return run(append(append([]string{"-C", dir}, id...), args...)...)
+	}
+	write := func(dir, file, text string) {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		in(dir, "add", file)
+		in(dir, "commit", "-q", "-m", "write "+file)
+	}
+	seed, remote, fork := t.TempDir(), filepath.Join(t.TempDir(), "remote.git"), filepath.Join(t.TempDir(), "fork.git")
+	run("init", "-q", "-b", "main", seed)
+	write(seed, "main.txt", "main\n")
+	in(seed, "checkout", "-q", "-b", "works")
+	write(seed, "works.txt", "works\n")
+	in(seed, "checkout", "-q", "main")
+	in(seed, "merge", "-q", "--no-ff", "-m", "Merge the works", "works")
+	merge := in(seed, "rev-parse", "HEAD")
+	write(seed, "other.txt", "other\n")
+	other := in(seed, "rev-parse", "HEAD")
+	run("clone", "-q", "--bare", seed, remote)
+	run("clone", "-q", "--bare", remote, fork)
+
+	session := func(t *testing.T, start string, agent func(dir string)) (pushed string) {
+		t.Helper()
+		e := workerEnv{taskID: "t1", title: "o", repoSHA: start, branch: "factory/t1", repoURL: remote, pushURL: fork}
+		dir := filepath.Join(t.TempDir(), "repo")
+		if err := cloneBase(e, dir); err != nil {
+			t.Fatal(err)
+		}
+		base, mainHead, err := prepareRepo(dir, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		agent(dir)
+		interim := t.TempDir()
+		wip, err := newWipServe(e, dir, base, mainHead, func(string, ...any) {}).commit(interim, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pushed, err = commitAndPush(t.Context(), dir, e, base, mainHead, func() error { return nil }, fixedToken("t"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if end, now := run("-C", fork, "show", "-s", "--format=%B", pushed), run("-C", interim, "show", "-s", "--format=%B", wip); end != now {
+			t.Fatalf("the interim commit says %q, the end push's %q; want the same", now, end)
+		}
+		return pushed
+	}
+	says := func(t *testing.T, commit, want string) {
+		t.Helper()
+		if got := run("-C", fork, "show", "-s", "--format=%B", commit); got != "factory task t1: o\n\n"+want+"Factory-Role: agent\nFactory-Task: t1" {
+			t.Fatalf("the pushed commit says %q, want the lines %q between its subject and its trailers", got, want)
+		}
+	}
+
+	t.Run("by hand, then taken back by a later session", func(t *testing.T) {
+		revert := session(t, other, func(dir string) {
+			in(dir, "revert", "--no-edit", "-m", "1", merge)
+			write(dir, "more.txt", "closes #4\n")
+		})
+		says(t, revert, "This reverts commit "+merge+".\n\n")
+		run("-C", remote, "fetch", "-q", fork, "factory/t1:factory/t1")
+		again := session(t, revert, func(dir string) { in(dir, "revert", "--no-edit", revert) })
+		says(t, again, "This reverts commit "+revert+".\n\n")
+	})
+	t.Run("two reverts", func(t *testing.T) {
+		pushed := session(t, other, func(dir string) {
+			in(dir, "revert", "--no-edit", "-m", "1", merge)
+			in(dir, "revert", "--no-edit", other)
+		})
+		first, second := min(merge, other), max(merge, other)
+		says(t, pushed, "This reverts commit "+first+".\nThis reverts commit "+second+".\n\n")
+	})
+	t.Run("taken back in the session", func(t *testing.T) {
+		pushed := session(t, other, func(dir string) {
+			in(dir, "revert", "--no-edit", "-m", "1", merge)
+			in(dir, "revert", "--no-edit", "HEAD")
+			write(dir, "fix.txt", "fix\n")
+		})
+		says(t, pushed, "")
+	})
+	t.Run("of a commit of its own", func(t *testing.T) {
+		pushed := session(t, other, func(dir string) {
+			write(dir, "wrong.txt", "wrong\n")
+			in(dir, "revert", "--no-edit", "HEAD")
+			write(dir, "fix.txt", "fix\n")
+		})
+		says(t, pushed, "")
+	})
+	t.Run("never committed", func(t *testing.T) {
+		pushed := session(t, other, func(dir string) { in(dir, "revert", "--no-commit", "-m", "1", merge) })
+		says(t, pushed, "This reverts commit "+merge+".\n\n")
+	})
+	t.Run("main's own revert, merged in", func(t *testing.T) {
+		in(seed, "revert", "--no-edit", other)
+		in(seed, "push", "-q", remote, "main")
+		pushed := session(t, other, func(dir string) {
+			write(dir, "fix.txt", "fix\n")
+			in(dir, "merge", "-q", "-m", "Merge main", "origin/main")
+		})
+		says(t, pushed, "")
+	})
+}

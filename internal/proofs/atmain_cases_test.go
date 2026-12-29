@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -210,6 +212,22 @@ func TestProofsAtMainFailsClosedOnAnUnreadBranch(t *testing.T) {
 	r.cluster.script(runs(proofLines(passedRun(t, "door", "TestDoor"))))
 	if got, err := r.atMainRun(t, id); err == nil || !reflect.DeepEqual(got, gateresults.ProofsAtMain{}) {
 		t.Fatalf("got %+v, %v; want not met and the failed read", got, err)
+	}
+	r.idle(t, id)
+}
+
+// A red main proves nothing about the card's work: no proof runs, and the
+// answer says what the card waits for.
+func TestProofsAtMainWaitWhileMainIsRed(t *testing.T) {
+	r := atMain(t, "sizes", atMainCites("size_bound"), atMainRows()...)
+	r.cluster.script(runs(proofLines(passedRun(t, "size_bound", "TestSizeBound"))))
+	id := "c-" + r.task
+	if ok, err := r.pg.PauseQueue(t.Context(), cases.QueuePause{Project: r.repo, RunID: 7, SHA: "bad", Since: time.Now()}); err != nil || !ok {
+		t.Fatalf("pause = %v, %v", ok, err)
+	}
+	got, err := r.atMainRun(t, id)
+	if want := (gateresults.ProofsAtMain{Waits: "waits on main, which is red: the factory is on it"}); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, %v, want %+v", got, err, want)
 	}
 	r.idle(t, id)
 }

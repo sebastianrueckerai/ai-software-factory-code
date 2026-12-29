@@ -94,7 +94,8 @@ func (s PlanShape) Minimum() int {
 
 // Dependencies is how a card waits for the cards it depends on.
 type Dependencies struct {
-	// WaitUntil: done starts a card once every card it depends on is done.
+	// WaitUntil: merged starts a card once the work of every card it
+	// depends on is in main.
 	WaitUntil string `yaml:"wait_until" json:"wait_until"`
 	// OnFailed: human opens the card when a card it depends on ends failed
 	// or closed; an answer starts it anyway, a close ends it.
@@ -184,7 +185,7 @@ var Sessions = []string{SessionCode, SessionPlan, SessionReport}
 
 // The dependencies values.
 var (
-	WaitUntilValues = []string{"done"}
+	WaitUntilValues = []string{"merged"}
 	OnFailedValues  = []string{"human"}
 )
 

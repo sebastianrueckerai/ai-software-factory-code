@@ -19,6 +19,10 @@ const (
 	// ChecksHeld is the checks wait's answer when the pause of a part's move
 	// held the checks back: the wait starts again with its whole time.
 	ChecksHeld gateresults.ChecksState = "held"
+	// ChecksMainRed is the checks stage's wait's answer for a head that fails
+	// only what a red main fails too: the wait starts again, and once main is
+	// green the head merges main in before its checks run again.
+	ChecksMainRed gateresults.ChecksState = "main_red"
 )
 
 type ChecksResult struct {
