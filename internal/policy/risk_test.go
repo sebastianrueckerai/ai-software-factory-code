@@ -39,7 +39,7 @@ func TestClassify(t *testing.T) {
 		"k8s is high, over normal":                     {[]string{"k8s/factoryd.yaml", "main.go"}, "high", []string{"k8s/factoryd.yaml"}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c := d.Risk.Classify(tc.changed, 0)
+			c := d.Risk.Classify(tc.changed)
 			if c.Class.Name != tc.class || !reflect.DeepEqual(c.Paths, tc.paths) || !reflect.DeepEqual(c.Migrations, tc.migrations) {
 				t.Fatalf("Classify(%v) = %+v, want class %s paths %v migrations %v", tc.changed, c, tc.class, tc.paths, tc.migrations)
 			}
@@ -116,7 +116,6 @@ const infraRisk = `risk:
         "**/CODEOWNERS",
         ".*/**"]
   default: normal
-  large_lines: 1000
 `
 
 // The copy above is the infra repository's block: with INFRA_FACTORY_DIR
@@ -189,7 +188,7 @@ func TestInfraRiskKeepsAHumanOnWhatUpdatesTheCluster(t *testing.T) {
 		}
 	}
 	for p, class := range want {
-		if c := d.Risk.Classify([]string{p}, 0); c.Class.Name != class {
+		if c := d.Risk.Classify([]string{p}); c.Class.Name != class {
 			t.Errorf("Classify(%s) = %s, want %s", p, c.Class.Name, class)
 		}
 	}
@@ -217,7 +216,7 @@ func TestInfraRiskGivesTheRuleProgramToTheArchitect(t *testing.T) {
 		{[]string{".forgejo/layers/main.go", ".forgejo/workflows/pr.yml"}, "forbidden", []string{".forgejo/workflows/pr.yml"}},
 		{[]string{".forgejo/layersx/main.go"}, "forbidden", []string{".forgejo/layersx/main.go"}},
 	} {
-		if c := d.Risk.Classify(tc.changed, 0); c.Class.Name != tc.class || !slices.Equal(c.Paths, tc.paths) {
+		if c := d.Risk.Classify(tc.changed); c.Class.Name != tc.class || !slices.Equal(c.Paths, tc.paths) {
 			t.Errorf("Classify(%v) = class %s paths %v, want class %s paths %v", tc.changed, c.Class.Name, c.Paths, tc.class, tc.paths)
 		}
 	}
@@ -249,7 +248,7 @@ func TestInfraRiskClassesOfSettingsFilesAndRuleData(t *testing.T) {
 		{[]string{"web/tsconfig.json"}, "normal", []string{"web/tsconfig.json"}},
 		{[]string{"architecture/layers.json", "main.go"}, "normal", []string{"main.go"}},
 	} {
-		if c := d.Risk.Classify(tc.changed, 0); c.Class.Name != tc.class || !slices.Equal(c.Paths, tc.paths) {
+		if c := d.Risk.Classify(tc.changed); c.Class.Name != tc.class || !slices.Equal(c.Paths, tc.paths) {
 			t.Errorf("Classify(%v) = class %s paths %v, want class %s paths %v", tc.changed, c.Class.Name, c.Paths, tc.class, tc.paths)
 		}
 	}
@@ -281,7 +280,7 @@ func TestClassifyPolicyTreeKeptForHuman(t *testing.T) {
 		"tofu/prod/go.mod":             "high",
 		".forgejo/workflows/ci.yml":    "forbidden",
 	} {
-		c := d.Risk.Classify([]string{p}, 0)
+		c := d.Risk.Classify([]string{p})
 		if c.Class.Name != want {
 			t.Errorf("Classify(%s) = %s, want %s", p, c.Class.Name, want)
 		}
@@ -289,19 +288,19 @@ func TestClassifyPolicyTreeKeptForHuman(t *testing.T) {
 			t.Errorf("Classify(%s) outcome %s, want %s", p, c.Class.Outcome, policy.OutcomeRequiresApproval)
 		}
 	}
-	if c := d.Risk.Classify([]string{"tofu/main.tf", "factory/policy.yaml"}, 0); c.Class.Name != "policy" || !slices.Equal(c.Paths, []string{"factory/policy.yaml"}) {
+	if c := d.Risk.Classify([]string{"tofu/main.tf", "factory/policy.yaml"}); c.Class.Name != "policy" || !slices.Equal(c.Paths, []string{"factory/policy.yaml"}) {
 		t.Errorf("mixed change = %s %v, want policy on factory/policy.yaml", c.Class.Name, c.Paths)
 	}
 }
 
 // HumanPaths are the changed paths whose class keeps a human on the merge:
-// the runner's, a migration's and a class marked human.
+// the runner's and a class marked human, not a migration's.
 func TestRiskHumanPaths(t *testing.T) {
 	r := policy.Risk{Default: "normal", Classes: []policy.RiskClass{{Name: "forbidden", Outcome: policy.OutcomeForbidden}, {Name: "migration", Outcome: policy.OutcomeRequiresApproval, Migration: true},
 		{Name: "runner", Outcome: policy.OutcomeRequiresApproval}, {Name: "high", Outcome: policy.OutcomeRequiresApproval, Human: true}, {Name: "normal", Outcome: policy.OutcomeAuto}},
 		Rules: []policy.RiskRule{{Paths: []string{"migrations/**"}, Class: "migration"}, {Paths: []string{"internal/policy/**"}, Class: "high"}, {Paths: []string{"internal/runner/**"}, Class: "runner"}}}
 	changed := []string{"migrations/001_x.sql", "cmd/main.go", "internal/policy/policy.go", "internal/runner/x.go"}
-	if got := r.HumanPaths(changed); !slices.Equal(got, []string{"migrations/001_x.sql", "internal/policy/policy.go", "internal/runner/x.go"}) {
+	if got := r.HumanPaths(changed); !slices.Equal(got, []string{"internal/policy/policy.go", "internal/runner/x.go"}) {
 		t.Fatalf("HumanPaths = %v", got)
 	}
 	if got := r.HumanPaths([]string{"cmd/main.go", "docs/x.md"}); len(got) != 0 {
@@ -320,7 +319,7 @@ func TestInfraRiskClassesEveryLockFileHigh(t *testing.T) {
 	}
 	for _, name := range policy.LockFiles {
 		for _, p := range []string{name, "web/app/" + name} {
-			if c := d.Risk.Classify([]string{p}, 0); c.Class.Name != "high" || !policy.LockFile(p) {
+			if c := d.Risk.Classify([]string{p}); c.Class.Name != "high" || !policy.LockFile(p) {
 				t.Errorf("Classify(%s) = class %s, LockFile %v; want high and a lock file", p, c.Class.Name, policy.LockFile(p))
 			}
 		}

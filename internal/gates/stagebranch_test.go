@@ -1,13 +1,20 @@
 package gates_test
 
 import (
+	"encoding/json"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
@@ -146,5 +153,101 @@ func TestTheRowsOfACardOffMainDoNotJudgeMain(t *testing.T) {
 				t.Errorf("rows judge main = %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// stageRig is a stage with card #41 merged into its branch, main moved since, and integration
+// card t1, whose pull request into main holds head's files on the branch with main merged in.
+func stageRig(t *testing.T, head map[string]string) *rig {
+	t.Helper()
+	r := newRig(t, g1Tree(policy.MergeAuto))
+	exec(t, r.pg, `DELETE FROM tasks`)
+	g3Seed(r, g3CriteriaPlan(), "done")
+	r.fj.SetBranch(repoFull, stageBranch, r.base)
+	card := r.fj.Commit(repoFull, "card-one", "card one's work", map[string]string{"both.txt": "stage\n", "internal/factoryd/migrations/20261201120000_x.sql": "SELECT 1;\n"})
+	n := r.fj.AddPull(repoFull, repoFull, "card-one", stageBranch, r.fj.BotUser, "card one").Number
+	if err := r.f.MergePullRequest(t.Context(), "merge-tok", "sf", "repo", n, card, forge.Attribution{}, "card one"); err != nil {
+		t.Fatal(err)
+	}
+	g3Task(r, kernel.Task{ID: "card-foundation", Status: "merged", Source: kernel.SourcePlan, Parent: g3Plan, PlanKey: "foundation", Base: stageBranch, PRNumber: n, IssueNumber: 41, Objective: "Lay the store out"})
+	exec(t, r.pg, `UPDATE tasks SET merge_commit = $1 WHERE id = 'card-foundation'`, r.fj.Branch(repoFull, stageBranch))
+	main := r.fj.Commit(repoFull, "main", "another plan", map[string]string{"both.txt": "main\n"})
+	files := map[string]string{"both.txt": "main\nstage\n"}
+	maps.Copy(files, head)
+	r.head = r.fj.CommitMerge(repoFull, "factory/t1", "main merged in", files, r.fj.Branch(repoFull, stageBranch), main)
+	r.pr = r.fj.AddPull(repoFull, repoFull, "factory/t1", "main", r.fj.BotUser, "the stage").Number
+	r.card(func(k *kernel.Task) {
+		k.Source, k.Parent, k.PlanKey, k.Base, k.Integration = kernel.SourcePlan, g3Plan, "integration", stageBranch, true
+	})
+	return r
+}
+
+// The gates of a stage's merge read the class of every path of the stage, and of the diff only what
+// no card's gate read: this card's own file and its resolution of the conflict with main.
+func TestAStagesMergeIsReadWhereNoCardsGateRead(t *testing.T) {
+	r := stageRig(t, map[string]string{"own.go": "package own\n"})
+	g, err := g1Policy(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const migration = "internal/factoryd/migrations/20261201120000_x.sql"
+	line := "card #41, Lay the store out: risk class migration; migrations " + migration + "; changes both.txt, " + migration
+	if g.Class != "migration" || g.Outcome != policy.OutcomeAuto || g.Into != "" || !slices.Equal(g.Migrations, []string{migration}) || !slices.Equal(g.Stage, []string{line}) {
+		t.Errorf("gate = %+v, want the stage's class migration, no human, and the line %q", g, line)
+	}
+	r.gateway.replies = []reply{{args: g1Approve}}
+	if _, err := g1Review(r, gateresults.GateResults{Policy: g}); err != nil {
+		t.Fatal(err)
+	}
+	var in struct{ Scope, Diff string }
+	if err := json.Unmarshal([]byte(r.gateway.calls[0].user), &in); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(in.Scope, "This pull request merges the branch of a plan's stage into main.") {
+		t.Errorf("scope = %q", in.Scope)
+	}
+	for want, there := range map[string]bool{"+package own": true, "-<<<<<<<": true, "->>>>>>>": true, "SELECT 1;": false} {
+		if strings.Contains(in.Diff, want) != there {
+			t.Errorf("the review's diff holds %q: %t, want %t\n%s", want, !there, there, in.Diff)
+		}
+	}
+}
+
+// A commit on the stage's branch that no card merged is read whole, since no gate read it.
+func TestAStagesMergeIsReadWholeWithACommitNoCardMerged(t *testing.T) {
+	r := stageRig(t, nil)
+	exec(t, r.pg, `UPDATE tasks SET merge_commit = 'another' WHERE id = 'card-foundation'`)
+	r.gateway.replies = []reply{{args: g1Approve}}
+	if _, err := g1Review(r, gateresults.GateResults{}); err != nil {
+		t.Fatal(err)
+	}
+	if in := r.gateway.calls[0].user; !strings.Contains(in, "SELECT 1;") || strings.Contains(in, `"scope"`) {
+		t.Errorf("the review reads %s, want the whole diff", in)
+	}
+}
+
+// A card merges into its stage's branch with no human, whatever the project's merge rule and its class.
+func TestACardMergesIntoItsStagesBranchWithNoHuman(t *testing.T) {
+	r := newRig(t, g1Tree(policy.MergeHuman))
+	r.fj.SetBranch(repoFull, stageBranch, r.base)
+	r.head = r.fj.Commit(repoFull, "stage-card", "work", map[string]string{"k8s/a.yaml": "a: 1\n", "internal/factoryd/migrations/20261201120000_x.sql": "SELECT 1;\n"})
+	r.pr = r.fj.AddPull(repoFull, repoFull, "stage-card", stageBranch, r.fj.BotUser, "the card").Number
+	r.card(func(k *kernel.Task) { k.Base = stageBranch })
+	g1Green(r)
+	g, err := g1Policy(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := gateresults.GateResults{Policy: g, ChecksPassed: true}
+	ok, met, unmet := taskflow.AutoMerge(res, gateresults.Review{Verdict: "approve"}, kernel.SourcePlan)
+	if g.Class != "high" || g.Outcome != policy.OutcomeAuto || !ok {
+		t.Fatalf("gate = %+v, unmet %q; want class high recorded and no human", g, unmet)
+	}
+	if ok, _, unmet := taskflow.AutoMerge(res, gateresults.Review{Note: "the gateway refused"}, kernel.SourcePlan); ok || len(unmet) != 1 {
+		t.Errorf("a card with no review: ok %t, unmet %q; want the missing review alone", ok, unmet)
+	}
+	got, err := run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, gateresults.AutoApprover, "", met)
+	if err != nil || !got.Merged {
+		t.Fatalf("merge = %+v, %v; want merged", got, err)
 	}
 }

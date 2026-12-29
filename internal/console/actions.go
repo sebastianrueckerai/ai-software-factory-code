@@ -452,15 +452,13 @@ func (c *Console) pullClass(ctx context.Context, a actor, repo kernel.Repo, numb
 		return "", err
 	}
 	var paths []string
-	lines := 0
 	for _, f := range files {
 		paths = append(paths, f.Filename)
 		if f.PreviousFilename != "" {
 			paths = append(paths, f.PreviousFilename)
 		}
-		lines += f.Additions + f.Deletions
 	}
-	return v.Document.Risk.Classify(paths, lines).Class.Name, nil
+	return v.Document.Risk.Classify(paths).Class.Name, nil
 }
 
 // projectName is the name of the project of repository, the repository's

@@ -2299,7 +2299,7 @@ func (f *Forgejo) PullRequestFileDiffs(ctx context.Context, owner, repo string, 
 	if err != nil {
 		return nil, err
 	}
-	return splitDiff(string(body)), nil
+	return SplitDiff(string(body)), nil
 }
 
 // MergePullRequest merges pull request number as factory-merge with token,

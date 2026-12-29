@@ -33,15 +33,15 @@ func g1StoredRisk(t *testing.T, r *rig) string {
 }
 
 func TestThePolicyGateClassesAChangeByTheMostSevereOfItsPaths(t *testing.T) {
-	r := newRig(t, g1Classes(0))
+	r := newRig(t, g1Classes())
 	g1Pull(r, map[string]string{"internal/factoryd/store.go": "package x\n", "internal/factoryd/migrations/0016_x.sql": "select 1;\n", "k8s/factoryd.yaml": "a: b\n"})
 	from := g1InGate(r, gateresults.GatePolicy)
 	g, err := g1Policy(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mig := []string{"internal/factoryd/migrations/0016_x.sql"}
-	if g.Class != "migration" || g.Outcome != policy.OutcomeRequiresApproval || !slices.Equal(g.Paths, mig) || !slices.Equal(g.Migrations, mig) {
+	// a migration's class hides no other class of the change that may keep a human
+	if g.Class != "high" || g.Outcome != policy.OutcomeRequiresApproval || !slices.Equal(g.Paths, []string{"k8s/factoryd.yaml"}) || !slices.Equal(g.Migrations, []string{"internal/factoryd/migrations/0016_x.sql"}) {
 		t.Fatalf("class %q outcome %q paths %q migrations %q", g.Class, g.Outcome, g.Paths, g.Migrations)
 	}
 	if g.Changed != 3 || g.Lines != 3 || g.Files != 3 || g.Insertions != 3 || g.Deletions != 0 || g.PolicyVersion != r.v.ID || g.Bound != r.v.Document.Tracks.Direct.LineBound {
@@ -50,54 +50,77 @@ func TestThePolicyGateClassesAChangeByTheMostSevereOfItsPaths(t *testing.T) {
 	if want := []string{"internal/factoryd/migrations/0016_x.sql", "internal/factoryd/store.go"}; !slices.Equal(slices.Sorted(slices.Values(g.OutsideK8s)), want) {
 		t.Fatalf("outside k8s = %q, want %q", g.OutsideK8s, want)
 	}
-	if c := g1PolicyComment(t, r); !strings.Contains(c, fmt.Sprintf("policy version %d", r.v.ID)) || !strings.Contains(c, "**migration**") ||
+	if c := g1PolicyComment(t, r); !strings.Contains(c, fmt.Sprintf("policy version %d", r.v.ID)) || !strings.Contains(c, "**high**") ||
 		!strings.Contains(c, "this change of 3 paths and 3 lines") {
 		t.Fatalf("comment = %q", c)
 	}
-	if got := g1StoredRisk(t, r); got != "migration" {
+	if got := g1StoredRisk(t, r); got != "high" {
 		t.Fatalf("stored risk class = %q", got)
 	}
 	step := r.timelineStep("gate_policy")
-	if step["class"] != "migration" || step["lines"] != float64(3) {
+	if step["class"] != "high" || step["lines"] != float64(3) {
 		t.Fatalf("gate_policy step = %v", step)
 	}
 	g1Started(r, "gate_policy", from)
 }
 
-func TestAChangeOverLargeLinesIsClassLargeAndAHumanMergesIt(t *testing.T) {
-	r := newRig(t, g1Classes(50))
-	g1Pull(r, map[string]string{"internal/a.go": g1Lines(30), "docs/b.md": g1Lines(30)})
+// No number of lines sends a change to a human.
+func TestALongChangeKeepsTheClassOfItsPaths(t *testing.T) {
+	r := newRig(t, g1Tree(policy.MergeAuto))
+	g1Pull(r, map[string]string{"internal/a.go": g1Lines(3000), "docs/b.md": g1Lines(3000)})
 	g, err := g1Policy(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.Class != policy.ClassLarge || g.Outcome != policy.OutcomeRequiresApproval || g.Lines != 60 || g.LargeLines != 50 ||
-		!slices.Equal(g.Paths, []string{"docs/b.md", "internal/a.go"}) {
-		t.Fatalf("gate = %+v", g)
+	if g.Class != policy.ClassNormal || g.Outcome != policy.OutcomeAuto || g.Lines != 6000 {
+		t.Fatalf("gate = %+v, want class normal with 6000 lines and no human", g)
 	}
-	c := g1PolicyComment(t, r)
-	for _, want := range []string{"this change of 2 paths and 60 lines in risk class **large**: a human approves its merge.",
-		"over the policy's 50 lines: a human merges it with “Merge it”, or returns it to the agent with “Send it back”."} {
-		if !strings.Contains(c, want) {
-			t.Errorf("comment lacks %q: %s", want, c)
-		}
-	}
-	if got := g1StoredRisk(t, r); got != policy.ClassLarge {
-		t.Fatalf("stored risk class = %q", got)
+}
+
+// Under the merge rule auto a migration alone needs no human, and one beside a
+// path whose class keeps a human hides that class not.
+func TestAMigrationNeedsNoHumanAtFullAutoAndHidesNoStricterClass(t *testing.T) {
+	const migration = "internal/factoryd/migrations/20261201120000_x.sql"
+	for name, c := range map[string]struct {
+		rule           string
+		files          map[string]string
+		class, outcome string
+	}{
+		"full auto":            {policy.MergeAuto, map[string]string{migration: "SELECT 1;\n", "a.go": "package a\n"}, "migration", policy.OutcomeAuto},
+		"the merge rule human": {policy.MergeHuman, map[string]string{migration: "SELECT 1;\n", "a.go": "package a\n"}, "migration", policy.OutcomeRequiresApproval},
+		"beside a prompt":      {policy.MergeAuto, map[string]string{migration: "SELECT 1;\n", "internal/prompts/a.md": "a\n"}, "prompts", policy.OutcomeRequiresApproval},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, func(tr *policy.Tree) {
+				g1Tree(c.rule)(tr)
+				d := &tr.Document.Risk
+				d.Classes = append(d.Classes[:len(d.Classes):len(d.Classes)], policy.RiskClass{Name: "prompts", Outcome: policy.OutcomeRequiresApproval, Human: true})
+				d.Classes[len(d.Classes)-1], d.Classes[len(d.Classes)-2] = d.Classes[len(d.Classes)-2], d.Classes[len(d.Classes)-1]
+				d.Rules = append(d.Rules, policy.RiskRule{Class: "prompts", Paths: []string{"internal/prompts/**"}})
+			})
+			g1Pull(r, c.files)
+			g, err := g1Policy(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if g.Class != c.class || g.Outcome != c.outcome || !slices.Equal(g.Migrations, []string{migration}) {
+				t.Fatalf("gate = %+v, want class %s with outcome %s and the migration named", g, c.class, c.outcome)
+			}
+		})
 	}
 }
 
 // A lock file's lines count toward no size: one line of a manifest and 60
-// of its lock file is a change of 1 line under large_lines 50, while the
+// of its lock file is a change of 1 line, while the
 // lock file's path still counts toward the class.
 func TestALockFilesLinesCountTowardNoSize(t *testing.T) {
-	r := newRig(t, g1Classes(50))
+	r := newRig(t, g1Classes())
 	g1Pull(r, map[string]string{"web/package.json": g1Lines(1), "web/package-lock.json": g1Lines(60)})
 	g, err := g1Policy(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.Class == policy.ClassLarge || g.Changed != 2 || g.Lines != 1 || g.Files != 1 || g.Insertions != 1 || g.Deletions != 0 ||
+	if g.Changed != 2 || g.Lines != 1 || g.Files != 1 || g.Insertions != 1 || g.Deletions != 0 ||
 		!slices.Equal(g.Paths, []string{"web/package-lock.json", "web/package.json"}) {
 		t.Fatalf("gate = %+v", g)
 	}
@@ -107,7 +130,7 @@ func TestALockFilesLinesCountTowardNoSize(t *testing.T) {
 }
 
 func TestAnAgentsChangeToAForbiddenPathIsForbidden(t *testing.T) {
-	r := newRig(t, g1Classes(0))
+	r := newRig(t, g1Classes())
 	g1Pull(r, map[string]string{".forgejo/workflows/ci.yml": "on: push\n", "deploy/smoke.sh": "true\n"})
 	g, err := g1Policy(r)
 	if err != nil {
@@ -134,7 +157,7 @@ func TestARenameOutOfAGuardedDirectoryCountsTheOldPath(t *testing.T) {
 			`.forgejo/workflows/a"b.yml`, []string{`{"filename":".forgejo/workflows/a\"b.yml","additions":1,"status":"added"}`}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newRig(t, g1Classes(0))
+			r := newRig(t, g1Classes())
 			g1Pull(r, map[string]string{"README.md": "x\n"})
 			g1Serve(r, tc.diff, tc.files...)
 			g, err := g1Policy(r)
@@ -153,7 +176,7 @@ func g1Unread(lines int) string {
 }
 
 func TestADiffPastTheReadBoundIsUnreadAndNeedsAHuman(t *testing.T) {
-	r := newRig(t, g1Classes(0))
+	r := newRig(t, g1Classes())
 	g1Pull(r, map[string]string{"README.md": "x\n"})
 	g1Serve(r, strings.Repeat("d", 8<<20+1), `{"filename":"internal/a.go","additions":210000,"deletions":0}`)
 	g, err := g1Policy(r)
@@ -206,7 +229,7 @@ func TestThePolicyGateTellsTheFactorysOwnMove(t *testing.T) {
 		"another card":               {kernel.SourceAPI, func(*rig, string) {}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newRig(t, g1Tree(0, policy.MergeAuto))
+			r := newRig(t, g1Tree(policy.MergeAuto))
 			r.fj.Commit(repoFull, "main", "the pins", map[string]string{"go.mod": "go 1.26.10\n", "list.txt": "go 1\n"})
 			fork := r.f.Fork(kernel.Repo{Owner: "sf", Name: "repo"})
 			if err := r.f.EnsureFork(t.Context(), kernel.Repo{Owner: "sf", Name: "repo"}); err != nil {

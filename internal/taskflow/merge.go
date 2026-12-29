@@ -172,9 +172,13 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 // condition that sends the pull request to a human's card; met every one
 // that holds, which the gate's approval names in factoryd's
 // words alone: no command, note or summary an issue, an agent or a model
-// wrote.
+// wrote. A card that merges into its stage's branch (PolicyGate.Into) needs its
+// checks and its review alone (stageMerge). The stage's merge into main that a
+// human approves names each card of the stage (PolicyGate.Stage).
 func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) (ok bool, met, unmet []string) {
-	if g.Policy.MergeRule == policy.MergeAuto {
+	if g.Policy.Into != "" {
+		met = append(met, "it merges into "+g.Policy.Into+", the branch of its plan's stage")
+	} else if g.Policy.MergeRule == policy.MergeAuto {
 		met = append(met, "the project's merge rule is auto")
 	} else {
 		unmet = append(unmet, "the project's merge rule is "+cmp.Or(g.Policy.MergeRule, policy.MergeHuman))
@@ -208,8 +212,6 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 	switch {
 	case g.Policy.Unread != "":
 		unmet = append(unmet, g.Policy.Unread)
-	case g.Policy.Large():
-		unmet = append(unmet, fmt.Sprintf("large change: %d lines over %d; approve it, or deny it (requesting changes sends it back to the agent)", g.Policy.Lines, g.Policy.LargeLines))
 	case g.Policy.Class == policy.ClassHigh && g.Policy.Outcome == policy.OutcomeRequiresApproval:
 		if g.Policy.MergeRule != policy.MergeAuto || g.Audit == nil || g.Audit.Verdict != gateresults.AuditClear {
 			unmet = append(unmet, "risk class high: the audit must pass for a merge without a human")
@@ -225,6 +227,17 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 	}
 	if g.Audit != nil && g.Audit.Verdict == gateresults.AuditClear {
 		met = append(met, "the security audit passed")
+	}
+	if g.Policy.Into != "" {
+		m, u := stageMerge(g, rv)
+		return len(unmet)+len(u) == 0, append(met, m...), append(unmet, u...)
+	}
+	if len(g.Policy.Stage) > 0 {
+		defer func() {
+			if !ok {
+				unmet = append(unmet, g.Policy.Stage...)
+			}
+		}()
 	}
 	if g.Policy.OwnMove {
 		return len(unmet) == 0, append(met, "the pull request holds the factory's own move alone"), unmet
@@ -270,6 +283,23 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 		unmet = append(unmet, "the model review's verdict is "+rv.Verdict)
 	}
 	return len(unmet) == 0, met, unmet
+}
+
+// stageMerge is what a card that merges into its stage's branch needs beside its
+// checks and its class: tests that hold and a review that ran. Its findings went
+// to the agent before. The stage's merge into main settles the rest: the class,
+// the plan's criteria on the whole stage and the project's merge rule.
+func stageMerge(g gateresults.GateResults, rv gateresults.Review) (met, unmet []string) {
+	if g.Criteria != nil && len(g.Criteria.Open) > 0 {
+		unmet = append(unmet, standUnmet(g.Criteria.Open))
+	}
+	if g.Reproduction.Ran && g.Reproduction.Exit != 0 {
+		unmet = append(unmet, fmt.Sprintf("the reproduction exited %d at the head", g.Reproduction.Exit))
+	}
+	if rv.Verdict == "" {
+		return met, append(unmet, gateresults.NoVerdictLine+rv.Note)
+	}
+	return append(met, "the model review read the change"), unmet
 }
 
 // standUnmet is the line of the gate's open criteria.

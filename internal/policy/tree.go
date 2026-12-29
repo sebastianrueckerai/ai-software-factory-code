@@ -384,6 +384,7 @@ func parseBody[T any](b []byte, kind fileKind, check func(T) error) (T, error) {
 // retiredKeys are the strict decoder's refusals of a key a policy once
 // held, each with the key that took its place.
 var retiredKeys = map[string]string{
+	"field large_lines not found in type policy.Risk":  "risk.large_lines is gone: no pull request needs a human because of its size. Leave it out",
 	"field window not found in type policy.ChatConfig": "chat.window is gone: chat.compact_at is the context in tokens past which a thread compacts before its turn",
 	"field lane not found in type policy.Part":         "lane is gone: the factory merges and judges every part's move. by_hand: true names a part that a human moves",
 	"field after not found in type policy.Part":        "after is gone: the factory does the part's move and its judgment, so no human reads it. Leave it out",

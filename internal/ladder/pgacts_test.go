@@ -164,7 +164,7 @@ func TestRung2DecidesNoMergeWhereAHumanKeepsIt(t *testing.T) {
 		name, level, class, want string
 	}{
 		{"merge rule human", policy.AutonomyAssisted, "normal", "the merge rule is human at `assisted`"},
-		{"a migration class", policy.AutonomyFullAuto, "migration", "risk class migration keeps a human on its merge"},
+		{"a class that keeps a human", policy.AutonomyFullAuto, policy.ClassRunner, "risk class runner keeps a human on its merge"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -189,7 +189,7 @@ func TestRung2DecidesNoMergeWhereAHumanKeepsIt(t *testing.T) {
 			}
 			c := w.caseByID(mergeID(t, w, id))
 			for _, action := range []string{cases.ActApproveMerge, cases.ActDenyMerge} {
-				if tc.class == "migration" && action == cases.ActDenyMerge {
+				if tc.class == policy.ClassRunner && action == cases.ActDenyMerge {
 					continue
 				}
 				_, err = w.r.Act(t.Context(), factoryd.ActInput{TaskID: "t-merge", CaseID: c.ID, By: kernel.ChatUser, Via: kernel.ViaFactoryd, Rung: 2,

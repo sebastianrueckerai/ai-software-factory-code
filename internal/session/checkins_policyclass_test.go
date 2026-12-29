@@ -21,7 +21,8 @@ func TestAHandUpForAHumansApprovalNeedsAPathThePolicyReserves(t *testing.T) {
 		name, paths, tool string
 		refusal           string
 	}{
-		{"a migration", "internal/x/migrations/001_a.sql", "", ""},
+		{"a workflow file", ".forgejo/workflows/ci.yml", "", ""},
+		{"a migration", "internal/x/migrations/001_a.sql", "", "touches no path of a class the policy reserves for a human"},
 		{"a change of an ordinary class", "internal/console/x.go", "", "touches no path of a class the policy reserves for a human"},
 		{"a change code cannot read", "", "the clone holds no main", "could not be checked: "},
 	} {

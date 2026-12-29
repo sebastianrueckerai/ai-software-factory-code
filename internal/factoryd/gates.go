@@ -138,13 +138,18 @@ func outcomeWords(outcome string) string {
 }
 
 // GatePolicy classifies the pull request's changed paths (a rename counts
-// both names) and lines under the version the task pinned (pin; 0 is the version in
+// both names) under the version the task pinned (pin; 0 is the version in
 // force), records the class on the
-// task and comments it on the pull request. A forbidden class is returned,
+// task and comments it on the pull request. The class of a stage's merge into main
+// counts every path of the stage, and its anti-cheat scan reads what no gate of the
+// stage's cards read (gateDiffs). A forbidden class is returned,
 // not an error: the workflow fails the task with the reason. It is
 // forbidden to agents only: on a card of a pull request factoryd opened
 // it requires a human's approval (Factory). A diff past MaxDiffRead,
-// which no gate reads, requires one too, and Unread says why.
+// which no gate reads, requires one too, and Unread says why. A migration needs
+// none under the merge rule auto, and no class but a forbidden one does on a card
+// that merges into its stage's branch: the stage's merge into main asks once, with
+// a line for each card (stageLines).
 func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit string, pin int64) (gateresults.PolicyGate, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -154,7 +159,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if err != nil {
 		return gateresults.PolicyGate{}, err
 	}
-	diffFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr)
+	diffFiles, view, err := r.gateDiffs(ctx, t, repo, pr)
 	unread := errors.Is(err, forge.ErrDiffTooLong)
 	if err != nil && !unread {
 		return gateresults.PolicyGate{}, err
@@ -188,7 +193,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		add(f.Filename, f.PreviousFilename)
 	}
 	// a lock file's lines are its package manager's, not the change's
-	if unread {
+	if unread || view != "" {
 		for _, f := range files {
 			if !policy.LockFile(f.Filename) {
 				nfiles, insertions, deletions = nfiles+1, insertions+f.Additions, deletions+f.Deletions
@@ -207,9 +212,9 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if err != nil {
 		return gateresults.PolicyGate{}, err
 	}
-	c := v.Document.Risk.Classify(paths, lines)
+	c := v.Document.Risk.Classify(paths)
 	g := gateresults.PolicyGate{Class: c.Class.Name, Outcome: c.Class.Outcome, Paths: c.Paths, Migrations: c.Migrations,
-		Changed: len(paths), Lines: lines, OutsideK8s: outside, LargeLines: v.Document.Risk.LargeLines, PolicyVersion: v.ID, MergeRule: policy.MergeHuman,
+		Changed: len(paths), Lines: lines, OutsideK8s: outside, PolicyVersion: v.ID, MergeRule: policy.MergeHuman,
 		Files: nfiles, Insertions: insertions, Deletions: deletions}
 	if g.Outcome == policy.OutcomeForbidden && FactoryPRSources(t.Source) {
 		g.Outcome, g.Factory = policy.OutcomeRequiresApproval, true
@@ -256,7 +261,16 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if p, ok, err := r.store.ProjectByRepository(ctx, t.Repository); err != nil {
 		return gateresults.PolicyGate{}, err
 	} else if ok {
-		g.MergeRule = p.MergeRule
+		g.MergeRule = mergeRule(t, p)
+	}
+	if into := t.MergesInto(); into != kernel.MainBranch {
+		g.Into = into
+	}
+	if g.Outcome == policy.OutcomeRequiresApproval && g.Unread == "" && (g.Into != "" || c.Class.Migration && g.MergeRule == policy.MergeAuto) {
+		g.Outcome = policy.OutcomeAuto
+	}
+	if g.Stage, err = r.stageLines(ctx, t, repo, v.Document.Risk); err != nil {
+		return gateresults.PolicyGate{}, err
 	}
 	if g.OwnMove, err = OwnMove(ctx, r.forgejo, r.store, t, repo, commit); err != nil {
 		return gateresults.PolicyGate{}, err
@@ -272,8 +286,8 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		msg += "The factory opened this pull request, not an agent: it merges on the merge rule alone at full auto, else a human approves its change to these paths, which agents may not change:\n" + listPaths(g.Paths)
 	case g.Outcome == policy.OutcomeForbidden:
 		msg += "Agents may not change these paths:\n" + listPaths(g.Paths)
-	case g.Large():
-		msg += fmt.Sprintf("A large change, over the policy's %d lines: a human merges it with “Merge it”, or returns it to the agent with “Send it back”.", g.LargeLines)
+	case g.Into != "":
+		msg += "It merges into " + g.Into + ", the branch of its plan's stage, with no human once its gates pass. The stage's merge into main counts this class again.\n"
 	case g.Outcome == policy.OutcomeAuto && g.MergeRule == policy.MergeAuto && g.OwnMove:
 		msg += "The project's merge rule is auto, and this pull request holds the factory's own move alone: factory-merge merges it once the checks are green."
 	case g.Outcome == policy.OutcomeAuto && g.MergeRule == policy.MergeAuto:
@@ -1540,17 +1554,19 @@ func namedLost(lost []string) []string {
 // the gates, the whole diff's concurrency summary, the last review and the
 // task's cost and state block.
 type ReviewInput struct {
-	Brief       harness.TaskBrief `json:"brief"`
-	PR          int64             `json:"pull_request"`
-	Commit      string            `json:"head"`
-	Diff        string            `json:"diff"`
-	Part        string            `json:"part,omitempty"`
-	Files       string            `json:"files,omitempty"`
-	Names       string            `json:"names_in_other_parts,omitempty"`
-	Concurrency string            `json:"concurrency"`
-	Gates       ReviewGates       `json:"gates"`
-	LastReview  *reviewLast       `json:"last_review,omitempty"`
-	Fix         *reviewFix        `json:"fix,omitempty"`
+	Brief  harness.TaskBrief `json:"brief"`
+	PR     int64             `json:"pull_request"`
+	Commit string            `json:"head"`
+	// Scope says what part of the pull request Diff shows, "" for the whole
+	Scope       string      `json:"scope,omitempty"`
+	Diff        string      `json:"diff"`
+	Part        string      `json:"part,omitempty"`
+	Files       string      `json:"files,omitempty"`
+	Names       string      `json:"names_in_other_parts,omitempty"`
+	Concurrency string      `json:"concurrency"`
+	Gates       ReviewGates `json:"gates"`
+	LastReview  *reviewLast `json:"last_review,omitempty"`
+	Fix         *reviewFix  `json:"fix,omitempty"`
 	// CarriedRuns are the last review's carried claims and what their
 	// runs on this head showed: evidence that refutes the claim, the
 	// run's own words upholding it, or why no run settled it
@@ -1661,13 +1677,12 @@ type reviewPolicy struct {
 	Migrations []string
 	Changed    int
 	Lines      int
-	LargeLines int
 	Factory    bool
 }
 
 // ReviewPolicyOf is g as the review reads it.
 func ReviewPolicyOf(g gateresults.PolicyGate) reviewPolicy {
-	return reviewPolicy{Class: g.Class, Paths: g.Paths, Migrations: g.Migrations, Changed: g.Changed, Lines: g.Lines, LargeLines: g.LargeLines, Factory: g.Factory}
+	return reviewPolicy{Class: g.Class, Paths: g.Paths, Migrations: g.Migrations, Changed: g.Changed, Lines: g.Lines, Factory: g.Factory}
 }
 
 // carriedByPart is the carried runs of each part, each to the part
@@ -2014,7 +2029,7 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		}
 		return rv, nil
 	}
-	prFiles, err := r.forgejo.PullRequestFileDiffs(ctx, repo.Owner, repo.Name, pr.Number)
+	prFiles, view, err := r.gateDiffs(ctx, t, repo, pr.Number)
 	// the head is checked after the read, which goes by the pull request's
 	// number, so a push before it is a moved head, never another head's diff
 	st, headErr := r.headIs(ctx, repo, pr.Number, commit)
@@ -2031,6 +2046,16 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	}
 	if err != nil {
 		return gateresults.Review{}, err
+	}
+	if view != "" && len(prFiles) == 0 {
+		yes := true
+		rv := gateresults.Review{Verdict: "approve", Summary: nothingOfItsOwn, StrictImprovement: &yes, Commit: commit, GateCriteria: gate}
+		r.comment(ctx, t, repo, pr.Number, rv.Summary)
+		r.record(ctx, t.ID, "model_review", reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "verdict": rv.Verdict, "summary": rv.Summary, "strict_improvement": true, "round": round}))
+		return rv, nil
+	}
+	if view != "" {
+		st.MergeBase = view
 	}
 	var lost []string
 	if st.MergeBase == "" {
@@ -2060,6 +2085,9 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 		Gates: ReviewGates{Policy: ReviewPolicyOf(gates.Policy), Reproduction: ReviewRepro(gates.Reproduction), Audit: gates.Audit, Companions: gates.Companions}, LastReview: last,
 		CarriedRuns: carriedParts[0], Checks: checks, LostTests: namedLost(lost),
 		Cost: r.costState(ctx, t, 0),
+	}
+	if view != "" {
+		first.Scope = stageScope
 	}
 	if len(parts) > 1 {
 		first.Part, first.Files, first.Names = partLabel(parts, 0, len(prFiles)), fileList(parts, "part"), names.Others(0)
@@ -2570,7 +2598,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	// are the factory's own: factory-gate's review carries either, and only
 	// on the merge rule auto, which now decides, not the rule they read
 	if approver == gateresults.AutoApprover || approver == kernel.ChatUser {
-		if p.MergeRule != policy.MergeAuto {
+		if mergeRule(t, p) != policy.MergeAuto {
 			return r.refuseMerge(ctx, t, repo, pr, commit, approver, "the project's merge rule is "+cmp.Or(p.MergeRule, policy.MergeHuman)+" now: a human approves"), nil
 		}
 		if access.Gate == "" {
@@ -2580,6 +2608,9 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 		body := "The project agent approved " + commit + " on the project's merge rule auto"
 		if approver == gateresults.AutoApprover {
 			body = "The merge gate passed " + commit + " on the project's merge rule auto"
+			if into := t.MergesInto(); into != kernel.MainBranch {
+				body = "The merge gate passed " + commit + " into " + into + ", the branch of its plan's stage"
+			}
 			if len(met) > 0 {
 				body += ":\n\n- " + strings.Join(met, "\n- ")
 			} else {
@@ -2595,7 +2626,10 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 		}
 	}
 	msg := fmt.Sprintf("factoryd task %s (issue #%d): approved by %s, merged by %s", t.ID, t.IssueNumber, approver, gateresults.MergeUser)
-	if approver == gateresults.AutoApprover {
+	switch {
+	case approver == gateresults.AutoApprover && t.MergesInto() != kernel.MainBranch:
+		msg = fmt.Sprintf("factoryd task %s (issue #%d): merged into its stage's branch by %s", t.ID, t.IssueNumber, gateresults.MergeUser)
+	case approver == gateresults.AutoApprover:
 		msg = fmt.Sprintf("factoryd task %s (issue #%d): merged by %s on the project's merge rule auto", t.ID, t.IssueNumber, gateresults.MergeUser)
 	}
 	err = r.forgejo.MergePullRequest(ctx, token, repo.Owner, repo.Name, pr, commit, forge.Attribution{Role: "merge", Task: t.ID, Human: t.Author, Approver: approver}, msg)

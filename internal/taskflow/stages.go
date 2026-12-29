@@ -188,6 +188,9 @@ func (t *taskRun) runStages(commit string) verdict {
 			continue
 		}
 		if s.Name == policy.StageReview && t.remarked(review) {
+			if g.Policy.Into != "" {
+				continue // a remark holds no merge into the stage's branch
+			}
 			card = append(card, s.Name+": remark, no finding: "+review.Summary)
 			continue
 		}
@@ -477,7 +480,7 @@ func (t *taskRun) stageMigration(name string, head *string, g *gateresults.GateR
 	failed := func(what string, err error) (verdict, bool) {
 		return verdict{final: "failed", reason: what + ": " + activityio.ErrMessage(err)}, true
 	}
-	if len(g.Policy.Migrations) == 0 {
+	if len(g.Policy.Migrations) == 0 || g.Policy.Outcome == policy.OutcomeAuto {
 		return nil, verdict{}, false
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityGateMigration, t.taskID, t.pr.Number, g.Policy.Migrations).Get(t.ctx, nil); err != nil {

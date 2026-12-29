@@ -18,7 +18,7 @@ const (
 )
 
 func architectTree(t *policy.Tree) {
-	g1Classes(0)(t)
+	g1Classes()(t)
 	d := &t.Document.Risk
 	d.Classes = slices.Insert(d.Classes, 1, policy.RiskClass{Name: "architecture", Outcome: policy.OutcomeArchitect})
 	d.Rules = append(d.Rules, policy.RiskRule{Class: "architecture", Paths: []string{"architecture/**"}})

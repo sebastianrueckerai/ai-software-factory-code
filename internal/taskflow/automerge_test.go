@@ -85,9 +85,6 @@ func TestAutoMergeAtFullAuto(t *testing.T) {
 		{"class migration", "api", func(g *gateresults.GateResults, _ *gateresults.Review) {
 			g.Policy.Class, g.Policy.Outcome, g.Audit = "migration", policy.OutcomeRequiresApproval, clear
 		}, []string{"risk class migration needs a human's approval"}},
-		{"a large change", "api", func(g *gateresults.GateResults, _ *gateresults.Review) {
-			g.Policy.Class, g.Policy.Lines, g.Policy.LargeLines = policy.ClassLarge, 101, 100
-		}, []string{"large change: 101 lines over 100; approve it, or deny it (requesting changes sends it back to the agent)"}},
 		{"reproduction fails at the head", "api", func(g *gateresults.GateResults, _ *gateresults.Review) {
 			g.Reproduction = gateresults.ReproResult{Ran: true, Exit: 1, BaseExit: 1}
 		}, []string{"the reproduction exited 1 at the head"}},

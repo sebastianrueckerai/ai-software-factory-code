@@ -247,7 +247,7 @@ func TestAMergeAskAtTheHumanSaysWhyItIsThere(t *testing.T) {
 	for _, tc := range []struct{ name, class, level, why string }{
 		{"handed up at full auto", "high", policy.AutonomyFullAuto, "The factory agent handed it to a human."},
 		{"no answer in time", "high", policy.AutonomyFullAuto, "The factory agent did not answer within 9m."},
-		{"a class that keeps a human", "migration", policy.AutonomyFullAuto, "The change alters the database, and the factory's rules let only a human merge it."},
+		{"a class that keeps a human", policy.ClassRunner, policy.AutonomyFullAuto, "The change touches files the factory's own runner reads, and the factory's rules let only a human merge it."},
 		{"below full auto", "high", policy.AutonomyAssisted, "The project's autonomy is assisted, and below full auto only a human merges a change."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
