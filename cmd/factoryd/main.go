@@ -598,16 +598,14 @@ func main() {
 	// commit, read with a read:package token, open the roll's pull request
 	log.Printf("roller: reads main CI's images as %s (read:package)", imageRegistry.User)
 	roller := &roll.Roller{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Repo: own.Repo(), Token: forgejo.Access(own).Actions, Budget: policyLoader.Budget, Poll: 15 * time.Second,
-		TestContext: func() string {
-			_, p, _ := policyLoader.Current().ProjectOf(own.Repository)
-			return p.Chain.Resolved().TestContext
-		},
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Registry:  imageRegistry, SigningKey: factoryKey, Scrub: scrub, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
-	runner.RepairMain = roller.RepairMain
+		Registry:  imageRegistry, SigningKey: factoryKey, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
+	redMain := &roll.MainFix{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Policy: policyLoader.Current, Scrub: scrub}
+	runner.RepairMain = redMain.RepairMain
 	begin.Loop(ctx, func(ctx context.Context) { roller.Run(ctx) })
 	chainPoller := newChainPoller(forgejo, store, policyLoader.Current, workflows, runner.Timeline(), own.Repo(), runner.EndCovered)
 	chainPoller.Rollout = rollout
+	chainPoller.RedMain = redMain.Judge
 	if err := chainPoller.RegisterPollAge(meters.Meter); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}

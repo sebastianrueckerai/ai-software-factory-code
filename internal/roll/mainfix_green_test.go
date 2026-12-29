@@ -46,7 +46,7 @@ func TestAGreenRunEndsTheRedMainCard(t *testing.T) {
 // ends both.
 func TestARunThatSkippedItsTestsEndsNoPause(t *testing.T) {
 	w := mfNewWorld(t)
-	w.Roller.TestContext = func() string { return "ci / check (push)" }
+	w.TestContext("ci / check (push)")
 	bad := w.Commit("bad")
 	red := w.Run("failure", bad, mfJob("check", "failure", 2, "boom"))
 	fix := w.Card(kernel.Task{Source: kernel.SourceMainFix, Status: "running"})

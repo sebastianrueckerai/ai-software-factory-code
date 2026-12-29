@@ -23,7 +23,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
@@ -259,10 +258,9 @@ func newRtWorld(t *testing.T) *rtWorld {
 	w.store = &rtStore{PGStore: pg}
 	own, _ := kernel.SplitRepo(rtCode)
 	w.roller = &roll.Roller{
-		TestContext: func() string { return "" },
-		Forgejo:     w.fj, Store: w.store, Workflows: w.wf, Timeline: tl, Repo: own, Token: "projects-tok",
+		Forgejo: w.fj, Store: w.store, Workflows: w.wf, Timeline: tl, Repo: own, Token: "projects-tok",
 		Registry:   &registry.Registry{BaseURL: w.reg.URL, User: w.reg.User, Password: w.reg.Password},
-		SigningKey: &w.key.PublicKey, Scrub: redact.New(), Flux: kube, Kube: kube, Namespace: "factory",
+		SigningKey: &w.key.PublicKey, Flux: kube, Kube: kube, Namespace: "factory",
 		Budget: func() policy.Budget { return policy.Budget{TaskDefaultEUR: 5} }, Poll: time.Nanosecond,
 		LinkHosts: func() []string { return nil },
 	}

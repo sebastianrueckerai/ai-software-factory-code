@@ -77,7 +77,7 @@ func TestTheRedMainCardsAnswerFilesANewRepairCard(t *testing.T) {
 	redMain := w.Task(p.FixTask)
 	ctx := context.Background()
 
-	card, err := w.Roller.RepairMain(ctx, redMain, "Revert commit "+bad[:7]+": the parser change broke the check.")
+	card, err := w.Main.RepairMain(ctx, redMain, "Revert commit "+bad[:7]+": the parser change broke the check.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,9 +98,105 @@ func TestTheRedMainCardsAnswerFilesANewRepairCard(t *testing.T) {
 		t.Fatalf("events %+v (%v), want the red main card's close recorded", events, err)
 	}
 	issues := len(w.Issues())
-	_, err = w.Roller.RepairMain(ctx, w.Task(redMain.ID), "")
+	_, err = w.Main.RepairMain(ctx, w.Task(redMain.ID), "")
 	var refused factoryd.ErrActRefused
 	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "is not paused on card "+cases.ShownName(redMain)) || len(w.Issues()) != issues {
 		t.Fatalf("second press: %v, issues %d then %d; want a refusal naming the pause and no new issue", err, issues, len(w.Issues()))
+	}
+}
+
+// A repair card that stands queued for one reason for 30 minutes asks once, on
+// a red main card that names the reason. The pause keeps the repair card, which
+// starts by itself once the reason is gone, and the ask closes then or at main's
+// green. A shorter wait asks nothing.
+func TestARepairCardThatCannotStartAsksOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		waited time.Duration
+		reason string
+		ends   func(w *mfWorld, fix kernel.Task)
+	}{
+		"the month cap, then it starts": {waited: 31 * time.Minute, reason: "project month cap", ends: func(w *mfWorld, fix kernel.Task) {
+			if err := w.S.SetAdmitted(context.Background(), fix.ID); err != nil {
+				w.t.Fatal(err)
+			}
+		}},
+		"a part's move, then main turns green": {waited: 31 * time.Minute, reason: "waits for the update of forgejo, card #40: no session, check or merge starts until it ends", ends: func(w *mfWorld, _ kernel.Task) {
+			w.Run("success", w.Commit("fixed"), mfJob("check", "success", 1, "ok"))
+		}},
+		"29 minutes": {waited: 29 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := mfNewWorld(t)
+			bad := w.Commit("bad")
+			red := w.Run("failure", bad, mfJob("check", "failure", 2, "boom"))
+			fix := w.Card(kernel.Task{Source: kernel.SourceMainFix, Status: "queued"})
+			reason := tc.reason
+			if reason == "" {
+				reason = "project month cap"
+			}
+			if err := w.S.SetQueueReason(context.Background(), fix.ID, reason, false, time.Now().Add(-tc.waited)); err != nil {
+				t.Fatal(err)
+			}
+			w.PauseOf(red, bad, time.Now().Add(-time.Hour), fix.ID, "")
+			w.Polls(2)
+			ask, ok, err := w.S.ChainCard(context.Background(), mfRepo, kernel.SourceStillRed)
+			if err != nil || ok != (tc.reason != "") {
+				t.Fatalf("ask %+v (%v, %v) after %s, want one: %v", ask, ok, err, tc.waited, tc.reason != "")
+			}
+			if p, _ := w.Pause(); p.FixTask != fix.ID {
+				t.Fatalf("pause %+v, want it to keep the repair card %s", p, fix.ID)
+			}
+			if !ok {
+				return
+			}
+			want := "Main is red, and its repair card #" + itoa(fix.IssueNumber) + " cannot start. Can you free it?"
+			if !strings.HasPrefix(ask.Objective, want) || !strings.Contains(ask.Objective, "stands in the queue for this reason: "+tc.reason+".") || !strings.Contains(ask.Objective, "- I did it\n- Not now\n") {
+				t.Fatalf("objective %q", ask.Objective)
+			}
+			tc.ends(w, fix)
+			w.Polls(2)
+			events, err := w.S.IntakeEvents(context.Background(), ask.ID)
+			if err != nil || !cases.BotCloseRecorded(events, ask) {
+				t.Fatalf("events %+v (%v), want the ask's close recorded", events, err)
+			}
+			if cards, err := w.S.DB().QueryContext(context.Background(), `SELECT id FROM tasks WHERE source = $1`, kernel.SourceStillRed); err != nil {
+				t.Fatal(err)
+			} else {
+				defer cards.Close()
+				n := 0
+				for cards.Next() {
+					n++
+				}
+				if n != 1 {
+					t.Fatalf("%d red main cards, want the one", n)
+				}
+			}
+		})
+	}
+}
+
+// A human closed the red main card, and a run of main ended red after that:
+// the factory asks again. A red from before the close asks nothing.
+func TestARedAfterAHumanClosedTheRedMainCardAsksAgain(t *testing.T) {
+	w := mfNewWorld(t)
+	bad := w.Commit("bad")
+	red := w.Run("failure", bad, mfJob("check", "failure", 2, "boom"))
+	closed := w.Card(kernel.Task{Source: kernel.SourceStillRed, Kind: "human", Status: "waiting-human"})
+	if err := w.S.EndClosed(context.Background(), closed.ID, []string{"waiting-human"}, "done"); err != nil {
+		t.Fatal(err)
+	}
+	w.PauseOf(red, bad, time.Now().Add(-time.Hour), closed.ID, "")
+	w.F.Edit(func() { red.Stopped = time.Now().Add(-time.Hour) })
+	w.Polls(1)
+	if p, _ := w.Pause(); p.FixTask != closed.ID {
+		t.Fatalf("pause %+v, want the closed card kept: main has not run since", p)
+	}
+	next := w.Commit("a human's fix")
+	again := w.Run("failure", next, mfJob("check", "failure", 2, "boom"))
+	w.F.Edit(func() { again.Stopped = time.Now().Add(time.Second) })
+	w.Polls(2)
+	p, _ := w.Pause()
+	if card := w.Task(p.FixTask); card.ID == closed.ID || card.Source != kernel.SourceStillRed || p.RunID != again.ID || !strings.Contains(card.Objective, "failed after the card "+cases.ShownName(closed)+" closed.") {
+		t.Fatalf("pause %+v, card %+v; want a new red main card on run %d", p, card, again.ID)
 	}
 }

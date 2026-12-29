@@ -21,6 +21,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	mainfix "github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -43,6 +45,7 @@ type verdictRig struct {
 	client   *forge.Forgejo
 	store    *factoryd.PGStore
 	poller   *chain.ChainPoller
+	main     *mainfix.MainFix
 	flows    *workflows
 	version  policy.Version
 	logs     *syncBuffer
@@ -99,6 +102,8 @@ func newVerdictRig(t *testing.T, projects map[string]policy.ProjectConfig) *verd
 	r.poller = &chain.ChainPoller{Forgejo: r.client, Store: s, Projects: s, Workflows: r.flows,
 		Policy: func() policy.Version { return r.version },
 		End:    func(context.Context, string, int64) error { return nil }, Now: r.now}
+	r.main = &mainfix.MainFix{Forgejo: r.client, Store: s, Workflows: r.flows, Policy: r.poller.Policy, Scrub: redact.New()}
+	r.poller.RedMain = r.main.Judge
 	prev := log.Writer()
 	log.SetOutput(r.logs)
 	t.Cleanup(func() { log.SetOutput(prev) })

@@ -155,12 +155,12 @@ func TestAMainRunThatFailedWhileTheClusterMovedRunsAgainWithNoCard(t *testing.T)
 	run := r.run(verdictDemo, sha, "failure", ranRed(0))
 	r.tick()
 	open, _ := r.alerts(alerts.AlertChainRed, verdictDemo)
-	if got := r.reruns(); !slices.Equal(got, []string{jobRerunPath(run.Jobs[0])}) || len(r.repairCards(verdictDemo)) != 0 || len(open) != 0 {
-		t.Fatalf("reruns %q, repair cards %d, red alerts %d; want one re-run alone", got, len(r.repairCards(verdictDemo)), len(open))
+	if got := r.reruns(); !slices.Equal(got, []string{jobRerunPath(run.Jobs[0])}) || len(r.mainFixes(verdictDemo)) != 0 || len(open) != 0 {
+		t.Fatalf("reruns %q, repair cards %d, red alerts %d; want one re-run alone", got, len(r.mainFixes(verdictDemo)), len(open))
 	}
 	r.setJobs(run, "failure", map[string]string{"check": "failure"})
 	r.tick()
-	if cards := r.repairCards(verdictDemo); len(cards) != 1 || cards[0].SHA != sha || len(r.reruns()) != 1 {
+	if cards := r.mainFixes(verdictDemo); len(cards) != 1 || cards[0].SHA != sha || len(r.reruns()) != 1 {
 		t.Fatalf("repair cards %+v, reruns %q; want one card and no second re-run", cards, r.reruns())
 	}
 }
@@ -180,16 +180,22 @@ func TestTheChecksWaitReadsAgainWhileForgejoIsAway(t *testing.T) {
 	}
 }
 
-// A red run beside one that still runs on the same head is no platform's
-// business: the repair files at once.
+// A red run beside one that still runs on the same head is red at once, and a
+// green run beside it does not green it: its re-run red too, the card files.
 func TestARedHeadWithARunStillRunningFilesItsCard(t *testing.T) {
 	r := newVerdictRig(t, demoProject())
 	sha := r.push(verdictDemo)
-	r.run(verdictDemo, sha, "failure", ranRed(0))
+	run := r.run(verdictDemo, sha, "failure", ranRed(0))
+	r.run(verdictDemo, sha, "success", forgetest.Job{Name: "fast", Status: "success", Attempt: 1})
 	r.run(verdictDemo, sha, "running", forgetest.Job{Name: "slow", Status: "running", Attempt: 1})
 	r.tick()
-	if cards := r.repairCards(verdictDemo); len(cards) != 1 || len(r.reruns()) != 0 {
-		t.Fatalf("repair cards %+v, reruns %q; want one card and no re-run", cards, r.reruns())
+	if _, ok := r.pause(verdictDemo); !ok || len(r.mainFixes(verdictDemo)) != 0 || len(r.reruns()) != 1 {
+		t.Fatalf("paused %v, repair cards %d, reruns %q; want the queue paused on one re-run", ok, len(r.mainFixes(verdictDemo)), r.reruns())
+	}
+	r.setJobs(run, "failure", map[string]string{"check": "failure"})
+	r.tick()
+	if cards := r.mainFixes(verdictDemo); len(cards) != 1 || len(r.reruns()) != 1 {
+		t.Fatalf("repair cards %+v, reruns %q; want one card and no second re-run", cards, r.reruns())
 	}
 }
 
@@ -210,13 +216,13 @@ func TestTheReRunWaitsForTheDependencies(t *testing.T) {
 		if late {
 			want = 1
 		}
-		if len(r.reruns()) != want || len(r.repairCards(verdictDemo)) != 0 {
-			t.Fatalf("late %v, postgres down: reruns %q, repair cards %d; want %d and none", late, r.reruns(), len(r.repairCards(verdictDemo)), want)
+		if len(r.reruns()) != want || len(r.mainFixes(verdictDemo)) != 0 {
+			t.Fatalf("late %v, postgres down: reruns %q, repair cards %d; want %d and none", late, r.reruns(), len(r.mainFixes(verdictDemo)), want)
 		}
 		down = nil
 		r.tick()
-		if len(r.reruns()) != 1 || len(r.repairCards(verdictDemo)) != 0 {
-			t.Fatalf("late %v, postgres back: reruns %q, repair cards %d; want one and none", late, r.reruns(), len(r.repairCards(verdictDemo)))
+		if len(r.reruns()) != 1 || len(r.mainFixes(verdictDemo)) != 0 {
+			t.Fatalf("late %v, postgres back: reruns %q, repair cards %d; want one and none", late, r.reruns(), len(r.mainFixes(verdictDemo)))
 		}
 	}
 }
@@ -239,21 +245,20 @@ func TestARefusedReRunIsNoEvidenceAgainstACommit(t *testing.T) {
 			}
 		}
 		r.tick()
-		if cards := r.repairCards(verdictDemo); len(cards) != 1 {
+		if cards := r.mainFixes(verdictDemo); len(cards) != 1 {
 			t.Fatalf("flux/demo %s: %d repair cards, want one", state, len(cards))
 		}
 	}
 }
 
-// The record of a move may come after the poll judged the red run of its merge:
-// the verdict on the commit asks again and runs the red job.
+// The record of a move may come after a verdict judged the red run of its merge:
+// the next one asks again and runs the red job.
 func TestAMoveRecordedAfterThePollStillRunsTheCheckAgain(t *testing.T) {
 	r := newVerdictRig(t, demoProject())
 	sha := r.push(verdictDemo)
 	r.run(verdictDemo, sha, "failure", ranRed(0))
-	r.tick()
-	if len(r.reruns()) != 0 {
-		t.Fatalf("reruns %q before any move", r.reruns())
+	if got, _, err := r.poller.CommitVerdict(t.Context(), verdictDemo, sha); err != nil || got != "failure" || len(r.reruns()) != 0 {
+		t.Fatalf("verdict %s, %v, reruns %q before any move; want failure and none", got, err, r.reruns())
 	}
 	moved(t, r.store, kernel.SourcePart, 20*time.Minute, 0)
 	if got, _, err := r.poller.CommitVerdict(t.Context(), verdictDemo, sha); err != nil || got != "pending" || len(r.reruns()) != 1 {
@@ -385,12 +390,12 @@ func TestAMainRunCancelledUnderAPauseRunsAgainAfterIt(t *testing.T) {
 	r.forge.Edit(func() { run.Created = time.Now().Add(-25 * time.Hour) })
 	r.tick()
 	open, _ := r.alerts(alerts.AlertChainRed, verdictDemo)
-	if len(r.reruns()) != 0 || len(r.repairCards(verdictDemo)) != 0 || len(open) != 0 {
-		t.Fatalf("under the pause: reruns %q, repair cards %d, red alerts %d; want none", r.reruns(), len(r.repairCards(verdictDemo)), len(open))
+	if len(r.reruns()) != 0 || len(r.mainFixes(verdictDemo)) != 0 || len(open) != 0 {
+		t.Fatalf("under the pause: reruns %q, repair cards %d, red alerts %d; want none", r.reruns(), len(r.mainFixes(verdictDemo)), len(open))
 	}
 	resumed(t, r.store, 0)
 	r.tick()
-	if got := r.reruns(); !slices.Equal(got, []string{jobRerunPath(run.Jobs[0])}) || len(r.repairCards(verdictDemo)) != 0 {
-		t.Fatalf("after the pause: reruns %q, repair cards %d; want one re-run alone", got, len(r.repairCards(verdictDemo)))
+	if got := r.reruns(); !slices.Equal(got, []string{jobRerunPath(run.Jobs[0])}) || len(r.mainFixes(verdictDemo)) != 0 {
+		t.Fatalf("after the pause: reruns %q, repair cards %d; want one re-run alone", got, len(r.mainFixes(verdictDemo)))
 	}
 }

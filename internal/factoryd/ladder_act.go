@@ -1300,9 +1300,13 @@ func (r *ladder) conditionGone(ctx context.Context, t kernel.Task) (gone bool, w
 			standing = status != "success"
 		}
 		return sha != t.SHA || !standing, stands("the chain of %s is %s at %s", t.Repository, status, short), nil
-	case kernel.SourceStillRed, kernel.SourceRerun:
+	case kernel.SourceStillRed, kernel.SourceRerun, kernel.SourceMainFix:
 		pause, paused, err := r.store.QueuePause(ctx, t.Repository)
-		return !paused || pause.FixTask != t.ID, stands("main of %s is red and its merge queue paused on it", t.Repository), err
+		if err != nil || !paused || pause.FixTask == t.ID {
+			return err == nil && !paused, stands("main of %s is red and its merge queue paused on it", t.Repository), err
+		}
+		fix, _, err := r.store.Task(ctx, pause.FixTask)
+		return t.Source != kernel.SourceStillRed || fix.Status != "queued", stands("the repair card #%d of main's red has not started", fix.IssueNumber), err
 	case kernel.SourceConfig:
 		row, ok, err := r.store.AlertByFingerprint(ctx, alerts.AlertConfigRejected, t.SHA)
 		if err != nil || !ok {

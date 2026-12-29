@@ -688,7 +688,10 @@ A queue head (roadmap 202 with 67)
 whose checks are red at its merge (`merge_red_head`) does not wait for a
 human: its approval request is withdrawn (an approval sent meanwhile
 finds none open) and it takes its turn again. A red main pauses the
-queue, and factoryd re-runs each failed job of the run once (Forgejo
+queue of its project, whichever project it is: one path repairs every red main
+(`roll.MainFix`, which the chain poller asks at each poll). Main is red when a push run
+of its newest commit failed or was cancelled on main's head, and green when every run
+of a commit ended green. The factory re-runs each failed job of the run once (Forgejo
 17's job rerun API; a job's `attempt` above 1 marks its re-run), so a
 flake ends the pause with no card. A re-run red too, one Forgejo refuses
 or one that ends cancelled, and a job list Forgejo does not answer, file
@@ -723,11 +726,18 @@ roll and a card of a process with no queue among them (`queue_paused` with
 repaired main in. The
 repair card's own stops climb the ladder as any card's do. When it ends
 without a merge (failed, closed, out of sessions and closed at its
-case), or merges while main stays red at its merge, the roller files the
+case), or merges while main stays red at its merge, the factory files the
 red main card (source `still-red`), factoryd's own human card, whose
 case climbs from rung 0 to the factory agent at rung 2 and then to a
 human (rung 1, the check-in, reads a card's session, which a human card
-has none of). Its answers are File a new repair card, I did it and Not
+has none of). A repair card that found nothing to change files it too: the
+card carries the reason and offers the re-run of the failed jobs. A repair
+card that stands queued for one reason for 30 minutes, such as the month cap,
+the move of a part or a human's hold, files one red main card that names the reason. The
+pause keeps that repair card, which starts by itself once the reason is gone, and
+the card closes then. A project without agents gets the repair card as a human
+card. When a human closed the pause's card and a later run of main is red, the
+factory asks again. Its answers are File a new repair card, I did it and Not
 now. File a new repair card is Act's own work at rung 2 or by a human:
 the new repair card takes the answer's note as its first line, the
 pause names it, and the red main card closes. The green run that
@@ -758,11 +768,13 @@ case and the merge; no checked head outlives its pass. A cheap turn happens only
 
 A merge approval of a pull request the factory opened, of a class that keeps a human (`human`, `migration`, `forbidden`), is the human's to decide: rung 2's one action on it is `rerun_checks` on red checks, once per head, since a re-run decides nothing, while a denial or a close would close the pull request and end its card with no person's word. So a red test that fails by timing runs again on the project agent's word, at autonomous and above (below, its re-run is a proposal the human presses). Whether a red test is the pull request's fault is the project agent's judgment, not code's: no job log names the failing test's file for every test runner a project's `check` may run.
 
-The chain poller watches main of every other project the same way, as
-its deploy chain: a red head files one repair card per repository, an
-agent's (source `chain-repair`) or, on a project without agents, a human
-one, and a green head closes it and covers every merged card the head
-carries. A run that ended without success is red whatever Forgejo calls
+The chain poller also reads the contexts that a project's chain requires, such
+as the state of its deploy. A context that is red on a head whose runs are
+green pauses no queue: main's checks passed. It files one repair card per
+repository, an agent's (source `chain-repair`) or, on a project without
+agents, a human one, and a green head closes it and covers every merged card
+the head carries. The factory's own repository files none, since a red roll
+has cards of its own. A run that ended without success is red whatever Forgejo calls
 it: a cancelled run on main's head fails the head at once, as a failed
 run does. A run cancelled on a commit main has left is no red: Forgejo
 cancels a workflow's unfinished run on main when a newer push arrives,
@@ -793,15 +805,8 @@ pending head runs again, since Forgejo runs a run again only once it
 ended. When the agent's repair card closes on that head with nothing
 to change (its reason opens with "the check-in found nothing to
 change"), the cause lies outside the repository, so no second repair
-card follows: the poller re-runs each failed job of the head's red runs
-once, through the same job re-run as main's red run above, and judges
-the head again. The repair card's brief states it as a fact: a cause
-outside the repository needs no change on it, and a close with nothing
-to change re-runs the failed jobs once. Green ends every wait. Red again, a re-run Forgejo
-refuses, or a red that is a required status alone files the human
-repair card instead, which names the run, each failed job at its
-attempt and the repair card's reason. It holds the head as any human
-repair card does: no further re-run and no agent card until a head is
+card follows: the human repair card asks, with the repair card's reason.
+It holds the head as any human repair card does: no agent card until a head is
 green or moves on, and a human's close dismisses the red at that commit.
 
 `merge: {groups: one_at_a_time}` holds a plan's card out of the queue

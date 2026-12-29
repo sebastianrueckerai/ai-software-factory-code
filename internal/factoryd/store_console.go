@@ -477,12 +477,12 @@ func (s *consoleStore) ChainFacts(ctx context.Context, repository string, pr int
 	for _, actor := range []struct {
 		source string
 		into   **kernel.Task
-	}{{kernel.SourceChainStall, &f.Stall}, {kernel.SourceChainRepair, &f.Repair}} {
+	}{{kernel.SourceChainStall, &f.Stall}, {kernel.SourceChainRepair, &f.Repair}, {kernel.SourceMainFix, &f.Repair}} {
 		card, ok, err := s.ChainCard(ctx, repository, actor.source)
 		if err != nil {
 			return ChainFacts{}, err
 		}
-		if ok {
+		if ok && (*actor.into == nil || card.CreatedAt.After((*actor.into).CreatedAt)) {
 			*actor.into = &card
 		}
 	}
