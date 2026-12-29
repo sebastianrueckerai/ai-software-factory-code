@@ -19,7 +19,9 @@ from the link: split the package. It lives in `.forgejo/`, which no agent
 branch may change. `.forgejo/lint.sh` beside it runs the programs for what
 is no Go code, one for each call, the one way `bash check`, `ci.yml` and
 `pr.yml` run them: shellcheck and shfmt over the shell scripts, hadolint
-over the Dockerfiles, squawk over the migrations a change adds, gitleaks
+over the Dockerfiles, squawk over the migrations a change adds,
+`migrations`, which refuses an added migration whose name is older than one
+of the branch the change merges into, gitleaks
 over the commits of a change, biome and tsc over the scripts of the
 console, the lab and the plugin, and `guarded`, which refuses an object of
 `k8s/` in a namespace that the infra repository guards. A biome or a tsc of another version than
@@ -69,8 +71,8 @@ URL's user must be allowed to create databases.
 
 `pr.yml` checks a pull request in one job, `check`, on one runner pod.
 Its steps run in this order: gofmt, `go vet`, gosec, staticcheck,
-deadcode, the layers program, the eight programs of `.forgejo/lint.sh`
-(shellcheck, shfmt, hadolint, squawk, gitleaks, biome, tsc, guarded), the
+deadcode, the layers program, the nine programs of `.forgejo/lint.sh`
+(shellcheck, shfmt, hadolint, squawk, migrations, gitleaks, biome, tsc, guarded), the
 tests of the selected packages, and the store tests of the rolled
 release. Each step after gofmt runs when a step before it failed, so one
 run names every fault. The steps share one checkout, one module download

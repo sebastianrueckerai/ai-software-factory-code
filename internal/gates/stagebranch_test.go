@@ -68,12 +68,18 @@ func TestAStagesBranchHasItsOwnQueue(t *testing.T) {
 }
 
 // The branch moved on a file the pull request does not touch. On main its checks
-// hold, since main's own run follows. On a stage's branch no run follows, so
-// every file counts as changed and the checks run again.
+// hold, since main's own run follows. On a stage's branch no run follows, and
+// main may hold a newer migration than the pull request's, so there every file
+// counts as changed and the checks run again.
 func TestAMoveOfAStagesBranchRunsTheChecksAgain(t *testing.T) {
-	for into, want := range map[string][]string{"main": {}, stageBranch: {"Makefile", "x.go"}} {
-		t.Run(into, func(t *testing.T) {
-			r := newRig(t, nil)
+	const migration = "internal/factoryd/migrations/20261201120000_x.sql"
+	for _, tc := range []struct {
+		into, file string
+		want       []string
+	}{{"main", "x.go", []string{}}, {"main", migration, []string{"Makefile", migration}}, {stageBranch, "x.go", []string{"Makefile", "x.go"}}} {
+		into, want := tc.into, tc.want
+		t.Run(into+" "+tc.file, func(t *testing.T) {
+			r := newRig(t, g1Tree(policy.MergeAuto))
 			if into != "main" {
 				r.fj.SetBranch(repoFull, into, r.base)
 			}
@@ -82,7 +88,7 @@ func TestAMoveOfAStagesBranchRunsTheChecksAgain(t *testing.T) {
 				t.Fatal(err)
 			}
 			fork := r.f.Fork(repo).String()
-			r.head = r.fj.Commit(fork, "factory/t1", "the card's work", map[string]string{"x.go": "package x\n", "Makefile": "check:\n"})
+			r.head = r.fj.Commit(fork, "factory/t1", "the card's work", map[string]string{tc.file: "x\n", "Makefile": "check:\n"})
 			r.pr = r.fj.AddPull(repoFull, fork, "factory/t1", into, r.fj.BotUser, "the card").Number
 			r.card(func(k *kernel.Task) { k.Base = into })
 			moved := r.fj.Commit(repoFull, into, "another card", map[string]string{"other.txt": "other\n"})

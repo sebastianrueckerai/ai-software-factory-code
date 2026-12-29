@@ -590,6 +590,13 @@ it whatever its name. A boot applies no migration while one file's name
 is not `<UTC yyyymmddhhmmss>_<slug>.sql` or an old numbered name. The
 push rule `RefuseMisnamedMigrations` refuses an added file whose name
 ends in `.sql`, in any case, and is not `<UTC yyyymmddhhmmss>_<slug>.sql`.
+A database takes the migrations in the order of their names. So a pull
+request may add only a migration that is newer than each one of the branch it
+merges into. The checks of the pull request refuse an older one
+(`.forgejo/lint.sh migrations`, and the step `migration names` of a project's
+`pr.yml`), and the card's agent renames the file. The checks of a pull
+request with a migration run again at its turn in the merge queue, whatever
+files the branch changed since (`syncOverlap`).
 
 A removal is a migration that holds a statement the scan refuses. Its
 file name ends in `_removal.sql`:
@@ -599,8 +606,8 @@ a change to a file that is no migration and no test. A removal belongs
 after the release that stopped using what it removes has rolled. Only
 the job `check` holds that: its last step runs the store tests of the
 release that rolled last, and a test of that release that touches what
-the removal takes fails. `GateMigration` shows each removal to the human
-in a paragraph of its own. The factory takes no backup before a removal,
+the removal takes fails. `GateMigration` names each removal in a paragraph
+of its own. The factory takes no backup before a removal,
 and a revert does not bring back what a removal took away. The
 migrations from before the rule stay as they are: `beforeTheRule` and
 `policyBeforeTheRule` in `internal/schema/additive_test.go` name them.

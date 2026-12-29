@@ -185,8 +185,9 @@ const maxOverlapNames = 100
 // syncOverlap lists the pull request's files (a rename's old name too)
 // that main changed between base and main. A pull request with more than
 // maxOverlapNames names is not read, nor one that merges into a stage's branch,
-// which no run of its own checks: every name counts as overlapping, so
-// the head's checks run again.
+// which no run of its own checks, nor one with a migration, whose name the
+// checks hold against main's newest: every name counts as overlapping, so the
+// head's checks run again.
 func (r *flow) syncOverlap(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, base, main string) ([]string, error) {
 	files, err := r.forgejo.PullRequestFiles(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
@@ -200,7 +201,7 @@ func (r *flow) syncOverlap(ctx context.Context, t kernel.Task, repo kernel.Repo,
 			}
 		}
 	}
-	if len(names) > maxOverlapNames || t.MergesInto() != kernel.MainBranch {
+	if len(names) > maxOverlapNames || t.MergesInto() != kernel.MainBranch || len(r.cfg.Policy().Document.Risk.Classify(names).Migrations) > 0 {
 		return names, nil
 	}
 	overlap := []string{}

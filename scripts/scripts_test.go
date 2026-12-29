@@ -1475,3 +1475,50 @@ func TestTheGateRefusesWrites(t *testing.T) {
 	// the fetch loop meets a refused connection, logs it and goes on
 	gate.waitLine(t, "gate: owner/name: fetch failed, the next try is in 60 s\n")
 }
+
+// A database takes the migrations in the order of their names. An added one that is older than one of
+// the branch it merges into is refused with the rename that fits, whether the branch started before that
+// one landed or holds it already. Each directory has an order of its own.
+func TestLintRefusesAMigrationOlderThanTheBases(t *testing.T) {
+	lint, err := os.ReadFile("../.forgejo/lint.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const set, other = "internal/schema/migrations/factoryd/", "internal/schema/migrations/gateway/"
+	dir := t.TempDir()
+	write(t, dir, map[string]string{".forgejo/lint.sh": string(lint), "tool-versions": "SHFMT=v9.9.8\n", set + "0036_old.sql": "SELECT 1;\n"})
+	git(t, dir, "init", "-q", "-b", "main")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	git(t, dir, "checkout", "-q", "-b", "card")
+	write(t, dir, map[string]string{set + "20261201120000_card.sql": "SELECT 1;\n", other + "20261101120000_first.sql": "SELECT 1;\n"})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "card")
+	run := func() (string, error) {
+		cmd := exec.Command("bash", ".forgejo/lint.sh", "migrations", "main")
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run(); err != nil || out != "" {
+		t.Fatalf("newer than the base's: %q, %v; want no finding", out, err)
+	}
+	git(t, dir, "checkout", "-q", "main")
+	write(t, dir, map[string]string{set + "20261202120000_other.sql": "SELECT 1;\n"})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "other")
+	git(t, dir, "checkout", "-q", "card")
+	want := set + "20261201120000_card.sql: this migration is older than " + set + "20261202120000_other.sql, which the branch it merges into holds. " +
+		"Rename the file so that its time is newer: <UTC yyyymmddhhmmss>_<slug>.sql\n"
+	if out, err := run(); err == nil || out != want {
+		t.Errorf("before the branch takes main: %q, %v; want %q", out, err, want)
+	}
+	git(t, dir, "merge", "-q", "--no-edit", "main")
+	if out, err := run(); err == nil || out != want {
+		t.Errorf("with main in the branch: %q, %v; want %q", out, err, want)
+	}
+	git(t, dir, "mv", set+"20261201120000_card.sql", set+"20261203120000_card.sql")
+	if out, err := run(); err != nil || out != "" {
+		t.Errorf("after the rename: %q, %v; want no finding", out, err)
+	}
+}

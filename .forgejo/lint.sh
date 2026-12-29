@@ -4,9 +4,11 @@
 # caller names the program that failed. It lives in .forgejo, which no agent
 # branch may change.
 #   .forgejo/lint.sh <program> <base>   shellcheck, shfmt, hadolint, squawk,
-#                                       gitleaks, biome, tsc or guarded. squawk
-#                                       reads the migrations added since <base>,
-#                                       gitleaks the commits since it.
+#                                       migrations, gitleaks, biome, tsc or
+#                                       guarded. squawk reads the migrations
+#                                       added since <base>, gitleaks the commits
+#                                       since it, and migrations refuses an added
+#                                       one that is older than one <base> holds.
 #   .forgejo/lint.sh fix                shfmt and Biome correct what they can.
 # The images hold shellcheck, hadolint, squawk, biome, tsc and kubectl as binaries.
 # shfmt and gitleaks run by go run at the versions of tool-versions. A biome
@@ -38,6 +40,13 @@ pinned() {
     return 1
   fi
 }
+# added_migrations <commit>: the migrations of the working tree that commit does not hold
+added_migrations() {
+  {
+    git diff --name-only --no-renames --diff-filter=A "$1"
+    git ls-files --others --exclude-standard
+  } | sort -u | grep -E '^internal/schema/migrations/.*\.sql$' || true
+}
 biome_pinned() { pinned "$(sed -n 's/^ARG BIOME_VERSION=//p' Dockerfile.runner)" Dockerfile.runner biome --version; }
 case $1 in
   shellcheck)
@@ -58,14 +67,28 @@ case $1 in
       echo "squawk: this clone holds no branch point with $2" >&2
       exit 1
     }
-    mapfile -t list < <({
-      git diff --name-only --diff-filter=A "$base"
-      git ls-files --others --exclude-standard
-    } | sort -u | grep -E '^internal/schema/migrations/.*\.sql$' || true)
+    mapfile -t list < <(added_migrations "$base")
     # squawk colours its findings also into a pipe: the colour codes and the link codes go
     if [ ${#list[@]} -gt 0 ]; then
       squawk "${list[@]}" | sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\x1b\]8;;[^\x1b]*\x1b\\//g'
     fi
+    ;;
+  migrations)
+    # a database takes the migrations in the order of their names, so an added
+    # one comes after every one that the base holds
+    base=$(git rev-parse --verify -q "${2:?migrations needs the base of the change}^{commit}") || {
+      echo "migrations: this clone does not hold $2" >&2
+      exit 1
+    }
+    bad=0
+    while IFS= read -r f; do
+      newest=$(git ls-tree --name-only "$base" "$(dirname "$f")/" | grep '\.sql$' | LC_ALL=C sort | tail -n 1) || true
+      if [ -n "$newest" ] && [ "$(printf '%s\n' "$f" "$newest" | LC_ALL=C sort | head -n 1)" = "$f" ]; then
+        echo "$f: this migration is older than $newest, which the branch it merges into holds. Rename the file so that its time is newer: <UTC yyyymmddhhmmss>_<slug>.sql"
+        bad=1
+      fi
+    done < <(added_migrations "$base")
+    exit "$bad"
     ;;
   gitleaks)
     go run "github.com/zricethezav/gitleaks/v8@$(sed -n 's/^GITLEAKS=//p' tool-versions)" git --no-banner --no-color --redact --verbose --log-opts="${2:?gitleaks needs the base of the change}..HEAD" .
@@ -101,7 +124,7 @@ case $1 in
     biome check --write --colors=off . || true
     ;;
   *)
-    echo "usage: .forgejo/lint.sh <shellcheck|shfmt|hadolint|squawk|gitleaks|biome|tsc|guarded> <base>, or .forgejo/lint.sh fix" >&2
+    echo "usage: .forgejo/lint.sh <shellcheck|shfmt|hadolint|squawk|migrations|gitleaks|biome|tsc|guarded> <base>, or .forgejo/lint.sh fix" >&2
     exit 2
     ;;
 esac

@@ -814,7 +814,7 @@ the policy's `link_hosts`, the project's environments), since a fence
 renders none as a link. The approval
 stage's green read after a cheap turn reads the head whose checks hold,
 not the synced head whose checks just started, and so do the request's
-case and the merge; no checked head outlives its pass. A cheap turn happens only when the old head's checks passed: red checks that went to the card run again on the synced head, and its own checks decide the request.
+case and the merge; no checked head outlives its pass. A pull request that changes a migration takes no cheap turn, since main may hold a newer one. A cheap turn happens only when the old head's checks passed: red checks that went to the card run again on the synced head, and its own checks decide the request.
 
 A merge approval of a pull request the factory opened, of a class that keeps a human (`human`, `forbidden`), is the human's to decide: rung 2's one action on it is `rerun_checks` on red checks, once per head, since a re-run decides nothing, while a denial or a close would close the pull request and end its card with no person's word. So a red test that fails by timing runs again on the project agent's word, at autonomous and above (below, its re-run is a proposal the human presses). Whether a red test is the pull request's fault is the project agent's judgment, not code's: no job log names the failing test's file for every test runner a project's `check` may run.
 
