@@ -165,6 +165,9 @@ func TestAClosedPlanStopsItsCardsAndDropsItsStagesBranch(t *testing.T) {
 			if rec.Code != http.StatusOK || w.task(plancTask).Status != "closed" {
 				t.Fatalf("the close answers %d %s, and the plan is %s", rec.Code, rec.Body, w.task(plancTask).Status)
 			}
+			if got := w.f.Issue(repo, 1).Labels; !slices.Equal(got, []string{"plan", "state/closed"}) {
+				t.Errorf("the plan's issue is labelled %q, want plan and state/closed", got)
+			}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -176,6 +179,7 @@ func TestAClosedPlanStopsItsCardsAndDropsItsStagesBranch(t *testing.T) {
 			head := w.f.Commit(repo, "last", "the stage", map[string]string{"last.go": "package last\n"})
 			pull := w.f.AddPull(repo, "", "last", "main", w.f.BotUser, "the stage").Number
 			w.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, plancTask)
+			w.f.Issue(repo, 1).Labels = append(w.f.Issue(repo, 1).Labels, "plan", "state/done")
 			w.exec(`UPDATE tasks SET status = 'in-review', plan_revision = 1, pr_number = $2 WHERE id = $1`, integration.ID, pull)
 			closes(t, w, integration.ID)
 

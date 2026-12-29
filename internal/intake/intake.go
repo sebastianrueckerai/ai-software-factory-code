@@ -1046,7 +1046,7 @@ func (in *Intake) DropCloseAnswer(ctx context.Context, id int64) error {
 // none for why its records say closer's close of its issue ended it
 // (EndClosed).
 func (in *Intake) closeFailed(ctx context.Context, id, reason, closer string) error {
-	return factoryd.EndClosed(ctx, in.Store, id, []string{"failed"}, reason, closer, in.BotUser)
+	return factoryd.EndClosed(ctx, in.Store, in.Forgejo, id, []string{"failed"}, reason, closer, in.BotUser)
 }
 
 // decide records a decision — issue number closed, pull request number
@@ -1094,7 +1094,7 @@ func (in *Intake) finishHumanTask(ctx context.Context, t kernel.Task, final, why
 	}
 	var err error
 	if final == "closed" {
-		err = factoryd.EndClosed(ctx, in.Store, t.ID, cases.HumanCardWaits, why, closer, in.BotUser)
+		err = factoryd.EndClosed(ctx, in.Store, in.Forgejo, t.ID, cases.HumanCardWaits, why, closer, in.BotUser)
 	} else {
 		err = in.Store.TransitionTask(ctx, t.ID, cases.HumanCardWaits, final)
 	}

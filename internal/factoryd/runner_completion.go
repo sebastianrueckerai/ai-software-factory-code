@@ -66,7 +66,7 @@ func (c *Completion) Complete(ctx context.Context, taskID, state, final, reason 
 		if c.Forgejo != nil {
 			bot = c.Forgejo.BotUser
 		}
-		err = EndClosed(ctx, c.Store, taskID, []string{from}, reason, "", bot)
+		err = EndClosed(ctx, c.Store, c.Forgejo, taskID, []string{from}, reason, "", bot)
 	} else {
 		err = c.Store.TransitionTask(ctx, taskID, []string{from}, state)
 	}

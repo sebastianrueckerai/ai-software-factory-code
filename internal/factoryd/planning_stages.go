@@ -606,7 +606,7 @@ func (h PlanHolder) EndDonePlan(ctx context.Context, t kernel.Task, closer strin
 			return h.Forgejo.ReopenIssue(ctx, repo.Owner, repo.Name, t.IssueNumber)
 		}
 	}
-	return EndClosed(ctx, h.Store, t.ID, []string{"done"}, "", closer, h.Forgejo.BotUser)
+	return EndClosed(ctx, h.Store, h.Forgejo, t.ID, []string{"done"}, "", closer, h.Forgejo.BotUser)
 }
 
 // planHolder is the runner's hold of a done plan's issue.
