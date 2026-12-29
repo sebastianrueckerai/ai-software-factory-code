@@ -431,8 +431,9 @@ type StepChange struct {
 	RemoveSkills []string `yaml:"remove_skills,omitempty" json:"remove_skills,omitempty"`
 }
 
-// The version steps from which a part's move can change its stored data.
+// The version steps from which a move of a part is guarded.
 const (
+	DataPatch = "patch"
 	DataMinor = "minor"
 	DataMajor = "major"
 )
@@ -454,10 +455,11 @@ type Part struct {
 	// Needs names an earlier part of the project that moves first: while it
 	// is behind the lists, this part waits.
 	Needs string `yaml:"needs,omitempty" json:"needs,omitempty"`
-	// Data is the smallest version step that can change the data the part
-	// stores, minor or major. Such a move runs only with restore: proven,
-	// while no session runs and after a backup. Absent: the part stores no
-	// data that a version changes.
+	// Data is the smallest version step that needs the guard's way back,
+	// patch, minor or major: it can change the data the part stores, or a
+	// broken part cannot apply its own revert. Such a move runs only with
+	// restore: proven, while no session runs and after a backup. Absent: a
+	// revert undoes every move.
 	Data string `yaml:"data,omitempty" json:"data,omitempty"`
 	// Restore is proven once a restore of the part's data was proven on a
 	// trial cluster. Absent: the factory lists the part's data moves and
@@ -480,8 +482,8 @@ func (p Part) validate() error {
 		return fmt.Errorf("part %s: no paths: only a part with by_hand may have none", p.Name)
 	case p.ByHand && (p.Data != "" || p.Restore != "" || p.NodeJob):
 		return fmt.Errorf("part %s: by_hand says that a human moves the part, so leave data, restore and node_job out", p.Name)
-	case p.Data != "" && p.Data != DataMinor && p.Data != DataMajor:
-		return fmt.Errorf("part %s: data %q: write %s or %s", p.Name, p.Data, DataMinor, DataMajor)
+	case p.Data != "" && p.Data != DataPatch && p.Data != DataMinor && p.Data != DataMajor:
+		return fmt.Errorf("part %s: data %q: write %s, %s or %s", p.Name, p.Data, DataPatch, DataMinor, DataMajor)
 	case p.Restore != "" && p.Restore != RestoreProven:
 		return fmt.Errorf("part %s: restore %q: write %s, or leave it out while no restore was proven", p.Name, p.Restore, RestoreProven)
 	case p.Restore != "" && p.Data == "":

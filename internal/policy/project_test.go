@@ -136,7 +136,7 @@ func TestProjectPartsValidate(t *testing.T) {
 	}
 	cache, paths := policy.Part{Name: "cache", Paths: []string{"k8s/cache"}}, []string{"k8s/db"}
 	if err := infra(cache, policy.Part{Name: "db", Paths: paths, Needs: "cache", Data: policy.DataMajor, Restore: policy.RestoreProven},
-		policy.Part{Name: "talos", Paths: []string{"k8s/talos"}, NodeJob: true}, policy.Part{Name: "runner", ByHand: true}).Validate("x"); err != nil {
+		policy.Part{Name: "flux", Paths: []string{"k8s/flux"}, Data: policy.DataPatch}, policy.Part{Name: "talos", Paths: []string{"k8s/talos"}, NodeJob: true}, policy.Part{Name: "runner", ByHand: true}).Validate("x"); err != nil {
 		t.Fatalf("a project without agents that updates its parts: %v", err)
 	}
 	for name, tc := range map[string]struct {
@@ -146,7 +146,7 @@ func TestProjectPartsValidate(t *testing.T) {
 		"no parts and no agents":          {nil, "Only a project with parts runs it without agents"},
 		"no paths":                        {[]policy.Part{{Name: "db"}}, "part db: no paths: only a part with by_hand may have none"},
 		"by hand with data":               {[]policy.Part{{Name: "db", ByHand: true, Data: policy.DataMinor}}, "part db: by_hand says that a human moves the part, so leave data, restore and node_job out"},
-		"data at a patch":                 {[]policy.Part{{Name: "db", Paths: paths, Data: "patch"}}, `part db: data "patch": write minor or major`},
+		"data at no version step":         {[]policy.Part{{Name: "db", Paths: paths, Data: "digest"}}, `part db: data "digest": write patch, minor or major`},
 		"a restore that is not proven":    {[]policy.Part{{Name: "db", Paths: paths, Data: policy.DataMinor, Restore: "planned"}}, `part db: restore "planned": write proven, or leave it out while no restore was proven`},
 		"a restore without data":          {[]policy.Part{{Name: "db", Paths: paths, Restore: policy.RestoreProven}}, "part db: restore says that the part's data comes back, and the part names no data"},
 		"a node job with data":            {[]policy.Part{{Name: "talos", Paths: paths, NodeJob: true, Data: policy.DataMinor}}, "part talos: node_job moves the nodes, which hold no part's data: leave data out"},

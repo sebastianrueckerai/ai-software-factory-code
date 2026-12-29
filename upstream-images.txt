@@ -43,8 +43,8 @@
 # line up too: its text names the line,
 # held at its version and the newest, when a newer one exists, and only
 # counts the others. A line
-# of a part that the cluster does not follow by itself holds at the version
-# the cluster runs, which an upgrade by hand moves with the part.
+# of a part that a human moves by hand (Flux, the runner) holds at the
+# version the cluster runs, and the upgrade moves the line with the part.
 
 # the images' builds
 docker.io/library/golang:1.26.12@sha256:f428f2b6fd3eba673d716c52be465c3881127a51c1b4ebe3d6e21dc19a27530d patch group go
@@ -109,30 +109,31 @@ https://github.com/SigNoz/charts/releases/download/k8s-infra-0.18.0/k8s-infra-0.
 docker.io/curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a bootstrap major
 
 # the nodes' own: Talos's Kubernetes, the installer of its node image, and
-# Cilium, installed by its CLI; the nodes pull them through their registry
+# Cilium, which Flux applies; the nodes pull them through their registry
 # mirror (infra talos/patches.yaml), mostly by tag
-# The update round upgrades them, and upstream-bump -held apply moves their
-# lines, so every line holds at the version the cluster runs and the bump's
-# text names a newer one. The installer and the talosctl that runs the
-# upgrade (infra k8s/platform/node-update) form group talos. A Talos release
+# The update moves these lines by a card. The infra project's parts talos,
+# kubernetes and cilium follow them by cards of their own, and the job
+# node-update carries each move of the first two to one node after the other. The
+# installer and the talosctl that runs the upgrade (infra
+# k8s/platform/node-update) form group talos. A Talos release
 # is tested with one Kubernetes, kubelet, coredns, etcd and pause, and the nodes
 # pull the tags it names, so these lines are named-by talosctl. Cilium's image,
 # operator-generic and the chart form group cilium, and cilium-envoy, whose tag a
 # Cilium release names in the values of its chart, is named-by the image. The makers of Talos and Cilium test an upgrade between
 # neighbouring minors alone, so these groups carry step.
-registry.k8s.io/kube-apiserver:v1.38.0@sha256:7dd4229c6c460dda6997e9922e20f66f965903bd1a61a0ae07edb37c9376f48d bootstrap hold named-by ghcr.io/siderolabs/talosctl
-registry.k8s.io/kube-controller-manager:v1.38.0@sha256:8798e54ddffd7df73a91eac2daf5abae6612da3deb60b12191966e1ceee9837a bootstrap hold named-by ghcr.io/siderolabs/talosctl
-registry.k8s.io/kube-scheduler:v1.38.0@sha256:78bbaba1015fed8078dc9014e01b048f70c839aecfda7cab4fde1cab05700036 bootstrap hold named-by ghcr.io/siderolabs/talosctl
-registry.k8s.io/coredns/coredns:v1.15.0@sha256:3429e3bbffb1e839470c4a3541d4d78aca84a1394c75a539d0200c58c63196ac bootstrap hold named-by ghcr.io/siderolabs/talosctl
-registry.k8s.io/etcd:v3.7.5@sha256:b854c6de2e99a4c6997816f1a0dedb11fce7627fa6ca91734d1defe262e90f08 bootstrap hold named-by ghcr.io/siderolabs/talosctl
-registry.k8s.io/pause:3.10.2@sha256:412c4a7219cb8a299a37337f3d87810c5340095322e15594a1637785adad0f17 bootstrap hold named-by ghcr.io/siderolabs/talosctl
-ghcr.io/siderolabs/kubelet:v1.38.0@sha256:daf02d24b3bd0d6041b75a7c733aae5cac6e05fa358f0c72cd7919c532336836 bootstrap hold named-by ghcr.io/siderolabs/talosctl
-factory.talos.dev/installer/d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5:v1.15.0@sha256:dac5d4b7e363cd0a38174ddc43909fcc270b3593f8452a022e668dcccaa24100 bootstrap hold step group talos
-ghcr.io/siderolabs/talosctl:v1.15.0@sha256:e169f7e9e375d677977d44ff26d0bfa8d3659e835b3212e67d6dcfeb7a2beb93 bootstrap hold step group talos
-quay.io/cilium/cilium:v1.20.6@sha256:516fe85eea284bf84b52e164afe37dc867276c96153d9b532c6989ecf5cd8e37 bootstrap hold step group cilium
-quay.io/cilium/cilium-envoy:v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8@sha256:f51ff2a0451d9c57b566cb09a5b2f2df11489ee1b7ea0071432989279035bd9e bootstrap hold named-by quay.io/cilium/cilium
-quay.io/cilium/operator-generic:v1.20.6@sha256:66918fc6d00fe7bf38ce7201ac0d77126c1469c379dbffd11f22ab718d514652 bootstrap hold step group cilium
-quay.io/cilium/charts/cilium:1.20.6@sha256:f80f4a768cbf51123d989f9efcb3185143b8e372d5913a4c8ac70c090b414708 bootstrap hold step group cilium
+registry.k8s.io/kube-apiserver:v1.38.0@sha256:7dd4229c6c460dda6997e9922e20f66f965903bd1a61a0ae07edb37c9376f48d bootstrap named-by ghcr.io/siderolabs/talosctl
+registry.k8s.io/kube-controller-manager:v1.38.0@sha256:8798e54ddffd7df73a91eac2daf5abae6612da3deb60b12191966e1ceee9837a bootstrap named-by ghcr.io/siderolabs/talosctl
+registry.k8s.io/kube-scheduler:v1.38.0@sha256:78bbaba1015fed8078dc9014e01b048f70c839aecfda7cab4fde1cab05700036 bootstrap named-by ghcr.io/siderolabs/talosctl
+registry.k8s.io/coredns/coredns:v1.15.0@sha256:3429e3bbffb1e839470c4a3541d4d78aca84a1394c75a539d0200c58c63196ac bootstrap named-by ghcr.io/siderolabs/talosctl
+registry.k8s.io/etcd:v3.7.5@sha256:b854c6de2e99a4c6997816f1a0dedb11fce7627fa6ca91734d1defe262e90f08 bootstrap named-by ghcr.io/siderolabs/talosctl
+registry.k8s.io/pause:3.10.2@sha256:412c4a7219cb8a299a37337f3d87810c5340095322e15594a1637785adad0f17 bootstrap named-by ghcr.io/siderolabs/talosctl
+ghcr.io/siderolabs/kubelet:v1.38.0@sha256:daf02d24b3bd0d6041b75a7c733aae5cac6e05fa358f0c72cd7919c532336836 bootstrap named-by ghcr.io/siderolabs/talosctl
+factory.talos.dev/installer/d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5:v1.15.0@sha256:dac5d4b7e363cd0a38174ddc43909fcc270b3593f8452a022e668dcccaa24100 bootstrap step group talos
+ghcr.io/siderolabs/talosctl:v1.15.0@sha256:e169f7e9e375d677977d44ff26d0bfa8d3659e835b3212e67d6dcfeb7a2beb93 bootstrap step group talos
+quay.io/cilium/cilium:v1.20.6@sha256:516fe85eea284bf84b52e164afe37dc867276c96153d9b532c6989ecf5cd8e37 bootstrap step group cilium
+quay.io/cilium/cilium-envoy:v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8@sha256:f51ff2a0451d9c57b566cb09a5b2f2df11489ee1b7ea0071432989279035bd9e bootstrap named-by quay.io/cilium/cilium
+quay.io/cilium/operator-generic:v1.20.6@sha256:66918fc6d00fe7bf38ce7201ac0d77126c1469c379dbffd11f22ab718d514652 bootstrap step group cilium
+quay.io/cilium/charts/cilium:1.20.6@sha256:f80f4a768cbf51123d989f9efcb3185143b8e372d5913a4c8ac70c090b414708 bootstrap step group cilium
 
 # the local base's nodes and tools images (infra bases/local/Dockerfile and
 # Dockerfile.tools), built on the runbook's machine from Docker Hub: the

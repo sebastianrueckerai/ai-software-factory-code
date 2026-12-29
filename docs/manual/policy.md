@@ -1315,7 +1315,7 @@ The project file's `parts:` lists the parts in the order of their moves. The key
 | `paths` | files or directories; every marker under them belongs to the part. Needed unless `by_hand` is set |
 | `notes` | the https address of the maker's release notes, which the card links |
 | `needs` | a part above it that moves first: while that part is behind, this one waits |
-| `data` | the smallest version step that can change the part's stored data, `minor` or `major`. Leave it out for a part that stores none. A digest or a tag that is no version counts as such a step. The step is read from the pins that move: a chart's patch that carries a new minor of its app counts as a patch, unless the app's image has a pin of its own in the part |
+| `data` | the smallest version step after which only the guard's way back undoes a failed move: `patch`, `minor` or `major`. The factory makes such a move under a pause, with a backup first and a restore after a failure. A part that stores data names the step that can change it. `patch` names every version step, for a part such as Flux, which cannot apply its own revert once it is broken. Leave `data` out for any other part. A new digest under the same version is no step. A digest or a tag that is no version counts as one. The step is read from the pins that move: a chart's patch that carries a new minor of its app counts as a patch, unless the app's image has a pin of its own in the part |
 | `restore` | `proven` once a restore of the part's data was proven on a trial cluster. Without it, the factory makes no move that `data` names |
 | `node_job` | `true`: the job `node-update` carries the version to the nodes. The part's name is `talos` or `kubernetes`, and all its pins move to one version |
 | `by_hand` | `true`: a human moves the part by the runbook. Its paths may hold digests with no marker, and they may overlap |
@@ -1467,7 +1467,7 @@ The pause holds each merge at the merge itself (`gates.Merge`), so a roll and a 
 its turn wait too. It does not hold the factory's own small pull requests that no card's gates
 merge, such as an image pin.
 
-To roll out a release that changes the keys of `parts` or the allowed `tokens`, and to go back from it:
+To roll out a release that changes the keys of `parts`, the values of one, or the allowed `tokens`, and to go back from it:
 
 - Out: first commit the new keys and values and `projects/canary.yaml` to the infra repository. The old factoryd refuses them and keeps its version. Then roll the code: the new factoryd starts on that commit.
 - Back: first revert that commit in the infra repository. The new factoryd refuses it and keeps its version. Then roll the code back: the old factoryd starts on the revert.

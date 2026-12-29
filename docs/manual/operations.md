@@ -368,19 +368,22 @@ red:
   looked up like any other and never moved: the text names it as `held at X,
   newest Y` when a newer version exists, or for an image whose tag is no
   version (`trixie-slim`) a newer digest, names a failed lookup, and only
-  counts the held lines with nothing newer. The lines of the parts that the
-  cluster does not follow by itself (Talos, Kubernetes, Cilium, Flux, the
-  Forgejo runner with its docker-in-docker and job image) hold at the
-  version the cluster runs, so that text is the reminder that an upgrade
-  is due, and the upgrade moves the line. The parts that run outside
+  counts the held lines with nothing newer. The lines of the parts that a
+  human moves by hand (Flux, the Forgejo runner with its
+  docker-in-docker and job image) hold at the version the cluster runs, so
+  that text is the reminder that an upgrade is due, and the upgrade moves
+  the line. The lines of Talos, Kubernetes and Cilium do not hold: the update moves
+  them by a card, and the infra project's parts `talos`, `kubernetes` and `cilium`
+  follow the lists by cards of their own. The job `node-update` carries each
+  move of the first two to one node after the other ([Policy](policy.md)). The parts that run outside
   the cluster, on the runbook's machine, hold the same way: OpenTofu, its
   Hetzner provider, the flux and helm CLIs (`upstream-files.txt`) and the
   Debian image of the local base's images (`upstream-images.txt`); the
   runbook machine's talosctl and the local base's Talos disk image take the
   version of group talos, its kubectl that of the kube-apiserver line. The comment above each of these lines
   names the infra file that holds its pin, or says that the line is the
-  pin. The held lines of the nodes (kind `bootstrap`) and of the runbook's
-  machine that are behind also go to `list` with `"held": true`, and the
+  pin. The held lines of kind `bootstrap` (Flux, the Debian image) and of the
+  runbook's machine that are behind also go to `list` with `"held": true`, and the
   run files one human card that names them and asks for the update round
   with a local agent (skill `update-round`): never while that card waits,
   and at most every 60 days from its filing (`heldCard`,
@@ -388,8 +391,7 @@ red:
   `upstream-bump -held apply name...`, never by hand: a name, as `list`
   prints it, moves its line to the newest version of its major, with `step`
   of the next minor, and `name:tag` to that tag, of its major, no older and
-  not past that minor. The name of Talos brings the Kubernetes, etcd, coredns and pause that its
-  release names, the name of Cilium its envoy, and the name of a line that follows is refused. The line's group moves with it, as `apply` moves a unit, and the
+  not past that minor. The name of a line that follows another is refused. The line's group moves with it, as `apply` moves a unit, and the
   command prints each moved line, then the round's arguments (`round
   TALOS K8S`); a name of no held line writes nothing. The update pod names
   its units after `apply`, where the program refuses a flag, so an

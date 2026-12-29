@@ -59,15 +59,22 @@ type Move struct {
 }
 
 // ChangesData reports whether m can change data that a version step of
-// level, policy.DataMinor or DataMajor, or a larger one may change. A value
+// level, policy.DataPatch, DataMinor or DataMajor, or a larger one may change. A value
 // whose numbers up to that step cannot be read may.
 func (m Move) ChangesData(level string) bool {
-	n := map[string]int{policy.DataMajor: 1, policy.DataMinor: 2}[level]
+	n := map[string]int{policy.DataMajor: 1, policy.DataMinor: 2, policy.DataPatch: 3}[level]
 	if n == 0 {
 		return false
 	}
 	if strings.HasPrefix(m.Key, "image-of ") { // its tag is a hash
 		return true
+	}
+	if level == policy.DataPatch { // a fourth number or a build in the tag is a step too
+		before, _, _ := strings.Cut(m.Before, "@")
+		after, _, _ := strings.Cut(m.After, "@")
+		if before != after {
+			return true
+		}
 	}
 	was, ok := versionOf(m.Before)
 	now, ok2 := versionOf(m.After)

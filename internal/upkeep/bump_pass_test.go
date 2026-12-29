@@ -874,8 +874,8 @@ func TestMondaysRunReportsTheUnitsThatStay(t *testing.T) {
 }
 
 // bumpHeld are three held lines behind their newest.
-var bumpHeld = []upkeep.Move{{Group: "factory.talos.dev/installer", From: "v1.14.1", To: "v1.14.8"}, {Group: "tofu", From: "v1.12.6", To: "v1.13.11"},
-	{Group: "registry.k8s.io/kube-apiserver", From: "v1.37.0", To: "v1.38.2"}}
+var bumpHeld = []upkeep.Move{{Group: "ghcr.io/fluxcd/source-controller", From: "v1.9.5", To: "v1.10.3"}, {Group: "tofu", From: "v1.12.6", To: "v1.13.11"},
+	{Group: "flux", From: "v2.9.5", To: "v2.10.0"}}
 
 // bumpHeldCards are the code project's human cards.
 func bumpHeldCards(t *testing.T, b *bumpRig) []kernel.Task {
@@ -930,7 +930,7 @@ func TestTheUpdateFilesTheHeldCardAtMostEvery60Days(t *testing.T) {
 			}
 			card := cards[0]
 			for _, want := range []string{"Start the update round for 3 lines the update holds",
-				"- factory.talos.dev/installer held at v1.14.1, newest v1.14.8\n- tofu held at v1.12.6, newest v1.13.11\n- registry.k8s.io/kube-apiserver held at v1.37.0, newest v1.38.2\n",
+				"- ghcr.io/fluxcd/source-controller held at v1.9.5, newest v1.10.3\n- tofu held at v1.12.6, newest v1.13.11\n- flux held at v2.9.5, newest v2.10.0\n",
 				"Start the update round with a local agent on the machine that runs the factory (skill `update-round`)"} {
 				if !strings.Contains(card.Objective, want) {
 					t.Errorf("card %s's objective %q lacks %q", card.ID, card.Objective, want)
