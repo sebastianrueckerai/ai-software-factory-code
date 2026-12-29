@@ -98,12 +98,14 @@ type timelineReader interface {
 // its project spent its month cap, or it is an update card and the update
 // cards of the last updateDay spent the update routine's budget_eur. An
 // update card behind another one of its project waits on it with
-// QueueWaitsOn too.
+// QueueWaitsOn too. The plan of a card closed, so the card never starts and
+// the next criteria pass stops it (QueuePlanClosed).
 const (
 	QueueWaitsOn    = "waits on #"
 	QueueWaitsMain  = "waits on main"
 	QueuePlanFailed = ", the plan, which failed: the plan's card asks"
 	QueuePlanReplan = ", the plan: its new revision is not filed yet"
+	QueuePlanClosed = ", the plan, which closed: the card stops"
 	QueuePlanUnread = ", the plan: the factory could not read its record and tries again each minute"
 	QueueMonthCap   = "project month cap"
 	QueueUpdateCap  = "update budget"

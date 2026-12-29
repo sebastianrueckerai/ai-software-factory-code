@@ -2667,18 +2667,17 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	}
 	// a part's move that can change stored data holds every merge, a roll's
 	// too: a deploy would change the cluster while it runs
-	why, err := r.Placer.paused(ctx, t.ID)
+	why, err := closedPlanWait(ctx, r.store, t)
+	if err == nil && why == "" {
+		why, err = r.Placer.paused(ctx, t.ID)
+	}
 	if err == nil && why == "" { // main may have turned red under the card's turn
 		why, err = mainWait(ctx, r.store, t)
 	}
 	if err != nil {
 		return gateresults.MergeResult{}, err
 	} else if why != "" {
-		if t.Gate == gateresults.GateMergeQueue {
-			return gateresults.MergeResult{Paused: why}, nil
-		}
-		r.record(ctx, t.ID, "queue_paused", map[string]any{"project": t.Repository, "why": why})
-		return gateresults.MergeResult{Paused: why}, r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
+		return r.pauseMerge(ctx, t, why)
 	}
 	if err := r.refuseWip(ctx, repo, commit); activityio.IsWipHead(err) {
 		return r.refuseMerge(ctx, t, repo, pr, commit, approver, activityio.ErrMessage(err)), nil
@@ -2774,7 +2773,16 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	case approver == gateresults.AutoApprover:
 		msg = fmt.Sprintf("factoryd task %s (issue #%d): merged by %s on the project's merge rule auto", t.ID, t.IssueNumber, gateresults.MergeUser)
 	}
-	err = r.forgejo.MergePullRequest(ctx, token, repo.Owner, repo.Name, pr, commit, forge.Attribution{Role: "merge", Task: t.ID, Human: t.Author, Approver: approver}, msg)
+	closed := ""
+	send := func() (err error) {
+		r.mergeMu.RLock()
+		defer r.mergeMu.RUnlock()
+		if closed, err = closedPlanWait(ctx, r.store, t); err != nil || closed != "" {
+			return err
+		}
+		return r.forgejo.MergePullRequest(ctx, token, repo.Owner, repo.Name, pr, commit, forge.Attribution{Role: "merge", Task: t.ID, Human: t.Author, Approver: approver}, msg)
+	}
+	err = send()
 	// Forgejo answers 405 "Please try again later" and reports not
 	// mergeable while its own check runs, which every push to the head or
 	// to the base restarts: a wait, not a conflict. The gate sleeps, reads
@@ -2789,8 +2797,11 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 			break
 		}
 		if st.Mergeable {
-			err = r.forgejo.MergePullRequest(ctx, token, repo.Owner, repo.Name, pr, commit, forge.Attribution{Role: "merge", Task: t.ID, Human: t.Author, Approver: approver}, msg)
+			err = send()
 		}
+	}
+	if closed != "" { // the plan closed since the first read
+		return r.pauseMerge(ctx, t, closed)
 	}
 	if errors.Is(err, kube.ErrRefused) {
 		st, serr := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
@@ -2842,6 +2853,16 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	r.record(ctx, t.ID, "merged", gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "merged_by": gateresults.MergeUser}))
 	r.timeline.RecordEvent(ctx, t.ID, kernel.EventPullRequestMerged, map[string]any{"pr": pr, "by": gateresults.MergeUser, "head": commit})
 	return gateresults.MergeResult{Merged: true}, nil
+}
+
+// pauseMerge holds card t's merge for why, a pause or its plan's close, and
+// puts the card back in the merge queue.
+func (r *gates) pauseMerge(ctx context.Context, t kernel.Task, why string) (gateresults.MergeResult, error) {
+	if t.Gate == gateresults.GateMergeQueue {
+		return gateresults.MergeResult{Paused: why}, nil
+	}
+	r.record(ctx, t.ID, "queue_paused", map[string]any{"project": t.Repository, "why": why})
+	return gateresults.MergeResult{Paused: why}, r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
 }
 
 // mergedAlready credits a pull request found merged to whoever merged it:

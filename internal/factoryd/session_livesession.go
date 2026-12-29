@@ -147,8 +147,14 @@ func (r *session) EscalateSession(ctx context.Context, taskID string, ask cases.
 // asks: a press during its start check-in found no session to ask. It
 // takes the session's one hold ask, so a press that races it asks
 // nothing; false when s takes no held stop, no hold stands, or a press's
-// ask is on its way.
+// ask is on its way. The close of t's plan stops s first, as a replan does:
+// the pass that stops its cards found no session either.
 func (r *session) heldAtStart(ctx context.Context, t kernel.Task, s sessionSpec) (cases.AgentAsk, bool) {
+	if why, err := closedPlanWait(ctx, r.store, t); err != nil {
+		log.Printf("task %s: session %s: read its plan's close: %s", t.ID, s.id, r.scrub(err.Error()))
+	} else if why != "" {
+		return cases.AgentAsk{Kind: cases.AskReplan, Reason: why}, true
+	}
 	if !s.holdStop {
 		return cases.AgentAsk{}, false
 	}

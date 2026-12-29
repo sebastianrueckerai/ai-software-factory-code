@@ -66,7 +66,11 @@ func (r *forgeRun) sweepProjectBranches(ctx context.Context, repository string, 
 func (r *forgeRun) branchOutlived(ctx context.Context, name string, now time.Time) (bool, error) {
 	if plan, salvage := strings.CutPrefix(name, "salvage/"); salvage {
 		at, closed, err := r.store.PlanClosed(ctx, plan)
-		return closed && now.Sub(at) >= BranchRetention, err
+		if err != nil || closed {
+			return closed && now.Sub(at) >= BranchRetention, err
+		}
+		p, _, err := r.store.Task(ctx, plan)
+		return p.Status == "closed" && p.FinishedAt != nil && now.Sub(*p.FinishedAt) >= BranchRetention, err
 	}
 	id, card := strings.CutPrefix(name, "factory/")
 	if !card {

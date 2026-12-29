@@ -381,12 +381,12 @@ func (r *gates) CheckClosePlan(ctx context.Context, id, by, note string, approve
 
 // CloseHeldPlan is a person's close of plan id at rest: it waives every
 // open criterion with note as the reason (an approver's act, a person's
-// alone, and a note is required), ends the plan's criteria asks and, once
-// every key's card (PlanWaits) is final (a plan that filed none records
-// none), records plan_closed,
+// alone, and a note is required), ends the plan's criteria asks and records
+// plan_closed (a plan that filed no card records none),
 // in one transaction, so the close check never finds waivers without the
-// close. While a card still runs the sweep records plan_closed when the
-// last one ends. A failed plan whose plan_closed row stands (factoryd
+// close. From that row on no card of the plan starts or merges
+// (closedPlanWait), and the criteria pass, woken here, stops the open ones
+// (stopClosedPlans). A failed plan whose plan_closed row stands (factoryd
 // closed it, and the bot's close does not end a failed card) ends closed.
 // It reports how many criteria it waived, the words the close says on the
 // plan's issue and whether the plan holds a merge. The caller closes the
@@ -420,7 +420,7 @@ func (r *gates) CloseHeldPlan(ctx context.Context, id, by, note string, approver
 			pc.Waive = append(pc.Waive, gateresults.CriterionVerdict{Criterion: c.ID, Verdict: "waived", Evidence: note, Kind: c.Kind})
 		}
 		criteria, waived = len(p.Criteria), len(pc.Waive)
-		if len(cards) > 0 && !slices.ContainsFunc(cards, func(c kernel.Task) bool { return !kernel.Final(c.Status) }) {
+		if len(cards) > 0 {
 			pc.Closed = &kernel.Event{Repository: t.Repository, TaskID: id, IssueNumber: t.IssueNumber, Kind: kernel.EventPlanClosed, Actor: by, Via: kernel.ViaConsole,
 				Detail: map[string]any{"criteria": criteria, "waived": waived, "words": words}}
 			recorded = true
@@ -443,6 +443,7 @@ func (r *gates) CloseHeldPlan(ctx context.Context, id, by, note string, approver
 		if err := r.rulesEnded(ctx, t); err != nil {
 			return waived, "", false, err
 		}
+		r.wakePass(PassCriteria)
 	}
 	return waived, words, merged, nil
 }
@@ -2532,6 +2533,147 @@ func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q kernel.Approva
 	}
 }
 
+// planOver tells whether plan p closed, by whatever way: its card is closed, or
+// its plan_closed row stands.
+func planOver(ctx context.Context, store Store, p kernel.Task) (bool, error) {
+	if p.Status == "closed" {
+		return true, nil
+	}
+	_, closed, err := store.PlanClosed(ctx, p.ID)
+	return closed, err
+}
+
+// closedPlanWait is why card t neither starts nor merges once its plan closed,
+// "" for a card of an open plan or of none.
+func closedPlanWait(ctx context.Context, store Store, t kernel.Task) (string, error) {
+	if !kernel.IsPlanCard(t) {
+		return "", nil
+	}
+	p, ok, err := store.Task(ctx, t.Parent)
+	if err != nil || !ok {
+		return "", err
+	}
+	if over, err := planOver(ctx, store, p); err != nil || !over {
+		return "", err
+	}
+	return QueueWaitsOn + fmt.Sprint(p.IssueNumber) + QueuePlanClosed, nil
+}
+
+// planClosedReason closes a card that its plan's close stops.
+func planClosedReason(p kernel.Task) string {
+	return fmt.Sprintf("plan #%d closed, and this card stops with it", p.IssueNumber)
+}
+
+// openOfClosedPlans are the cards of closed plans that still run (Stoppable), by
+// plan: the card that lands its stage first, then the newest, so a card stops
+// before those it waits on.
+func (r *gates) openOfClosedPlans(ctx context.Context) ([]kernel.Task, error) {
+	var out []kernel.Task
+	for _, status := range closable {
+		cards, err := r.store.ListTasksByStatus(ctx, status)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range cards {
+			if !Stoppable(c) {
+				continue
+			}
+			if why, err := closedPlanWait(ctx, r.store, c); err != nil {
+				return nil, err
+			} else if why != "" {
+				out = append(out, c)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b kernel.Task) int {
+		if c := cmp.Compare(a.Parent, b.Parent); c != 0 {
+			return c
+		}
+		if a.Integration != b.Integration {
+			return map[bool]int{true: -1, false: 1}[a.Integration]
+		}
+		return cmp.Compare(b.IssueNumber, a.IssueNumber)
+	})
+	return out, nil
+}
+
+// stopClosedPlans stops the open cards of every closed plan, however the plan
+// closed. A plan that fails did not close: its Retry goes on with its cards.
+func (r *gates) stopClosedPlans(ctx context.Context) {
+	open, err := r.openOfClosedPlans(ctx)
+	if err != nil {
+		log.Printf("criteria pass: the open cards of closed plans: %v", err)
+		return
+	}
+	said := map[string]bool{}
+	for _, c := range open {
+		if !said[c.Parent] {
+			said[c.Parent] = true
+			if err := r.sayStopped(ctx, c.Parent, open); err != nil {
+				log.Printf("plan %s: name the cards its close stops: %s", c.Parent, MaskedErr(err))
+			}
+		}
+		if err := r.stopClosed(ctx, c); err != nil {
+			log.Printf("task %s: stop it for its plan's close: %s", c.ID, MaskedErr(err))
+		}
+	}
+}
+
+// sayStopped names on the issue of closed plan id the cards that its close
+// stops: those of open and those it stopped before.
+func (r *gates) sayStopped(ctx context.Context, id string, open []kernel.Task) error {
+	p, repo, err := r.Task(ctx, id)
+	if err != nil || p.IssueNumber == 0 {
+		return err
+	}
+	cards, err := PlanWaits(ctx, r.store, id)
+	if err != nil {
+		return err
+	}
+	var stopped []int64
+	for _, c := range cards {
+		if c.ClosingReason == planClosedReason(p) || slices.ContainsFunc(open, func(o kernel.Task) bool { return o.ID == c.ID }) {
+			stopped = append(stopped, c.IssueNumber)
+		}
+	}
+	slices.Sort(stopped)
+	return r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, p.IssueNumber,
+		"This plan is closed. These cards stop with it and do not merge: "+IssueRefs(stopped)+".")
+}
+
+// stopClosed stops card c of a closed plan: a live session is asked to stop, as
+// a replan asks it (ReplanChild then ends the card), and a card with none ends
+// closed. A card whose pull request merged before the close ends by its merge.
+func (r *gates) stopClosed(ctx context.Context, c kernel.Task) error {
+	p, repo, err := r.Task(ctx, c.Parent)
+	if err != nil {
+		return err
+	}
+	if merged, err := r.mergedBefore(ctx, repo, c); err != nil || merged {
+		return err
+	}
+	why := planClosedReason(p)
+	switch err := r.EscalateSession(ctx, c.ID, cases.AgentAsk{Kind: cases.AskReplan, Reason: why}); {
+	case errors.Is(err, sessionfacts.ErrNoLiveSession):
+		return r.Finish(ctx, c.ID, "closed", why)
+	case errors.Is(err, errReplanAsked):
+		return nil
+	default:
+		return err
+	}
+}
+
+// mergedBefore is cardMerged of card c of a closed plan once no merge is under
+// way: every later one reads the plan's close first (merge).
+func (r *gates) mergedBefore(ctx context.Context, repo kernel.Repo, c kernel.Task) (bool, error) {
+	if c.PRNumber == 0 {
+		return false, nil
+	}
+	r.mergeMu.Lock()
+	defer r.mergeMu.Unlock()
+	return r.cardMerged(ctx, repo, c)
+}
+
 // CriteriaPass is the criteria sweep, run beside the stale sweep, over the
 // plans with verdict rows, the plans of the open groups and the plans
 // awaiting their criteria, a person's closed ones too: it closes the plans
@@ -2540,8 +2682,10 @@ func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q kernel.Approva
 // without a merge, opens the gap question of a plan every card of which
 // ended with a criterion still open, and takes a person's close of a done
 // plan's issue (doneIssueCheck). It makes no model call: the delta rounds run in DeltaPass. First
-// it opens the provers due (proverPass).
+// it stops the open cards of closed plans (stopClosedPlans) and opens the
+// provers due (proverPass).
 func (r *gates) CriteriaPass(ctx context.Context) {
+	r.stopClosedPlans(ctx)
 	r.proverPass(ctx)
 	finish, err := r.store.PlanClosesToFinish(ctx)
 	if err != nil {

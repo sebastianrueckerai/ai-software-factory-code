@@ -1,7 +1,9 @@
 package gates_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -551,5 +553,69 @@ func TestTheClaimsOfAStagesCardAreReadOnItsStagesBranch(t *testing.T) {
 		if err != nil || got != want || len(refs) != 2 {
 			t.Errorf("a pull request into %s is read at %s with %d refs, %v; want %s and the head", into, got, len(refs), err, want)
 		}
+	}
+}
+
+// waivePromises settles each promise of the plan on the rig's card, so its merge waits for none.
+func waivePromises(t *testing.T, r *rig) {
+	t.Helper()
+	var rows []gateresults.CriterionVerdict
+	for _, c := range g3CriteriaPlan().Criteria {
+		rows = append(rows, gateresults.CriterionVerdict{Criterion: c.ID, Verdict: "waived", Evidence: "not needed", Kind: c.Kind})
+	}
+	if err := r.pg.PutCriteriaVerdicts(t.Context(), r.task, factoryd.CriteriaSourceApprover, "sebastian", rows); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A plan may close between a card's gates and its merge. The merge reads the close last, so the card
+// merges neither from a stage into main nor, in a plan without a stage's branch, on its own.
+func TestACardWhosePlanClosedAfterItsGatesDoesNotMerge(t *testing.T) {
+	for name, base := range map[string]string{"the stage's merge": stageBranch, "a card on main": "main"} {
+		t.Run(name, func(t *testing.T) {
+			r := stageMergeRig(t, map[string]string{"last.txt": "last\n"})
+			exec(t, r.pg, `UPDATE tasks SET base = $1, integration = $1 <> 'main' WHERE id = 't1'`, base)
+			waivePromises(t, r)
+			main := r.fj.Branch(repoFull, "main")
+			r.fj.Before("GET /api/v1/repos/{owner}/{repo}/commits/{ref}/status", func(int) {
+				if _, _, _, err := r.runner.CloseHeldPlan(context.Background(), g3Plan, "sebastian", "moved on", true); err != nil && !errors.Is(err, factoryd.ErrPlanClosed) {
+					t.Error(err)
+				}
+			})
+			res, err := run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
+			if err != nil || res.Merged || !strings.HasSuffix(res.Paused, ", the plan, which closed: the card stops") || r.fj.Branch(repoFull, "main") != main {
+				t.Errorf("merge = %+v, %v; want it held for the plan's close and main as it was", res, err)
+			}
+			if len(g7closes(t, r)) != 1 {
+				t.Error("the plan did not close during the merge")
+			}
+		})
+	}
+}
+
+// A merge that Forgejo has under way when the plan closes came first: the stop waits for its answer and
+// leaves the card to its merge.
+func TestACloseLeavesACardThatMergesAtThatMoment(t *testing.T) {
+	r := stageMergeRig(t, map[string]string{"last.txt": "last\n"})
+	waivePromises(t, r)
+	stopped := make(chan struct{})
+	r.fj.Before("POST /api/v1/repos/{owner}/{repo}/pulls/{n}/merge", func(int) {
+		if _, _, _, err := r.runner.CloseHeldPlan(context.Background(), g3Plan, "sebastian", "moved on", true); err != nil {
+			t.Error(err)
+		}
+		go func() {
+			defer close(stopped)
+			r.runner.CriteriaPass(context.Background())
+		}()
+		select {
+		case <-stopped:
+			t.Error("the stop did not wait for the merge")
+		case <-time.After(500 * time.Millisecond):
+		}
+	})
+	res, err := run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
+	<-stopped
+	if k := g7status(t, r, r.task); err != nil || !res.Merged || k.Status != "in-review" {
+		t.Errorf("merge = %+v, %v, the card %s for %q; want it merged and left to its run", res, err, k.Status, k.ClosingReason)
 	}
 }

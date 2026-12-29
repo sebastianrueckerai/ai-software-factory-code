@@ -12,12 +12,16 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// startWait is why no session of card t starts now: the pause of a part's move,
+// startWait is why no session of card t starts now: the close of its plan
+// (closedPlanWait), the pause of a part's move,
 // or on the first start of a build card that takes its work from main (takesMain)
 // the pause of its merge queue. A card
 // that worked already and a plan go on. "" when nothing holds it.
 func startWait(ctx context.Context, store Store, placer *Placer, t kernel.Task) (string, error) {
-	why, err := placer.paused(ctx, t.ID)
+	why, err := closedPlanWait(ctx, store, t)
+	if err == nil && why == "" {
+		why, err = placer.paused(ctx, t.ID)
+	}
 	if err != nil || why != "" || t.Usage.Attempts > 0 || t.Track == policy.TrackPlan {
 		return why, err
 	}

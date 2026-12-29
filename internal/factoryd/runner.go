@@ -252,6 +252,10 @@ type gates struct {
 	gateQueue []string
 	testRuns  []string
 	gateRun   string
+	// mergeMu is read-held from a merge's last read of its plan's close to
+	// Forgejo's answer, so the stop of a closed plan's cards sees every merge
+	// that came first (mergedBefore)
+	mergeMu sync.RWMutex
 }
 
 type ladder struct {

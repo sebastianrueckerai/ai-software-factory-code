@@ -118,3 +118,25 @@ func TestSweepKeepsTheBranchOfACardThatHasNotEnded(t *testing.T) {
 		t.Errorf("branches = %v, want factory/t-run kept", s.branches())
 	}
 }
+
+// A plan's salvage branch goes a retention after the plan closed, also when it closed with no plan_closed
+// row: a close in Forgejo before any of its work reached main. The branch of an open plan stays.
+func TestSweepDropsTheSalvageOfAPlanThatClosedInForgejo(t *testing.T) {
+	s := newSweepRig(t, map[string]string{"demo-app": sweepRepo})
+	for _, id := range []string{"t-shut", "t-open"} {
+		s.card(id, "in-review", time.Time{})
+		s.fj.SetBranch(s.fork, "salvage/"+id, s.sha)
+	}
+	if err := s.pg.EndClosed(t.Context(), "t-shut", []string{"in-review"}, "closed in Forgejo by ana"); err != nil {
+		t.Fatal(err)
+	}
+	for after, want := range map[time.Duration]bool{time.Hour: true, 365 * 24 * time.Hour: false} {
+		s.fj.SetBranch(s.fork, "salvage/t-shut", s.sha)
+		if err := s.runner.SweepBranches(t.Context(), time.Now().Add(after)); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.branches(); slices.Contains(got, "salvage/t-shut") != want || !slices.Contains(got, "salvage/t-open") {
+			t.Errorf("after %s the branches are %v; want salvage/t-shut there %t and salvage/t-open kept", after, got, want)
+		}
+	}
+}
