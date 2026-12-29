@@ -794,14 +794,15 @@ signing token, deletes the namespace and revokes the store's token. A sweep at
 factoryd's start and every 10 minutes revokes each store token whose namespace
 is gone. The store accepts a revoked token for up to 24 hours more, so the
 rights of the account are the bound. The pod reaches Forgejo, the store, the
-module proxy, the host of `actions/checkout`, its VM, OpenBao and the build
-cache. OpenBao's own policy (infra) lets it make only the two requests of a
-signature. The namespace label `factory.ai/ci-main=true` admits its writes to
-the image caches.
+module proxy, its VM, OpenBao and the build cache, and no outside host. The job
+runs no action, since an action would run beside the two logins. OpenBao's own
+policy (infra) lets it make only the two requests of a signature. The namespace
+label `factory.ai/ci-main=true` admits its writes to the image caches.
 
 It takes room before every waiting card, as main's `check` does. On a base
 without build machines the job waits, and the spawner raises the same cause as
-above.
+above. It also raises that cause when the job has waited 60 minutes for a build
+machine.
 
 A new test that reads another file of the infra repository lands in two
 releases. The first adds the path to `infraPaths`, and factoryd must run it

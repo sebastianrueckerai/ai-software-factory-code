@@ -512,7 +512,14 @@ func (s *CISpawner) poll(ctx context.Context) {
 				continue
 			}
 			if !free {
-				log.Printf("ci spawner: job %d (%s) stays queued: no build VM slot (%d live at most, or backing off a provider failure)", job.ID, kind.label, s.builds.cfg.Max)
+				noSlot := fmt.Errorf("no build VM slot (%d live at most, or backing off a provider failure)", s.builds.cfg.Max)
+				// each job that holds a slot meets its deadline within JobTimeout;
+				// raiseStarts adds ciStartWait to the first failure
+				if kind.main == mainImages && s.now().Sub(s.cfg.Queue.Since(job.ID)) >= s.cfg.JobTimeout-ciStartWait {
+					s.failed(job.ID, kind.label, noSlot)
+				} else {
+					log.Printf("ci spawner: job %d (%s) stays queued: %v", job.ID, kind.label, noSlot)
+				}
 				continue
 			}
 		}
@@ -1812,8 +1819,9 @@ const (
 // registry tokens through the client session, the token services of the
 // store and of Docker Hub (a project's Dockerfile may still name it);
 // layers and release downloads are the VM's. Main's job images reads and
-// writes the caches, asks OpenBao for its signatures, and reaches neither npm
-// nor Docker Hub, which none of its images names. In-cluster DNS answers the
+// writes the caches and asks OpenBao for its signatures. It reaches no
+// outside host: its workflow runs no action, which would run beside its logins,
+// and needs neither npm nor Docker Hub. In-cluster DNS answers the
 // store's public host with the edge gateway, whose envoy enforces this
 // policy and answers 403 to a destination the policy names by its FQDN:
 // the gateway is entity ingress, admitted on 443. With staging, the runner
@@ -1823,9 +1831,10 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, kind ciJobKi
 	project, images := repo.Project != "", kind.main == mainImages
 	readsCache := vm != nil || !project && kind.job == "check"
 	u, _ := url.Parse(s.cfg.GitBaseURL) // validated in NewCISpawner
-	fqdns := []string{"data.forgejo.org"} // DEFAULT_ACTIONS_URL: where actions/checkout resolves from
+	var fqdns []string
 	if !images {
-		fqdns = append(fqdns, "registry.npmjs.org") // npm ci
+		// DEFAULT_ACTIONS_URL, where actions/checkout resolves from, and npm ci
+		fqdns = append(fqdns, "data.forgejo.org", "registry.npmjs.org")
 	}
 	if vm != nil && !images {
 		fqdns = append(fqdns, "auth.docker.io") // buildctl's session fetches the build VM's registry tokens
@@ -1849,7 +1858,11 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, kind ciJobKi
 		dnsNames = append(dnsNames, map[string]any{"matchPattern": "*." + staging + ".svc.cluster.local"})
 	}
 
-	egress := []any{factoryd.ForgejoHTTPEgress(), factoryd.AthensEgress(), FQDNEgress(MatchNames(fqdns...)), DNSEgress(dnsNames)}
+	egress := []any{factoryd.ForgejoHTTPEgress(), factoryd.AthensEgress()}
+	if len(fqdns) > 0 {
+		egress = append(egress, FQDNEgress(MatchNames(fqdns...)))
+	}
+	egress = append(egress, DNSEgress(dnsNames))
 	if project {
 		// a project's main workflow pushes its roll commits with its deploy
 		// key over Forgejo's SSH and asks factoryd's alerts endpoint

@@ -102,8 +102,8 @@ func (r *ciRig) storeTokens() []string {
 // The job images of a push to the code repository's main gets a build VM and
 // two logins of its own as files: a store token of the account that writes
 // sf's packages, named after the job, and a signing token. Its namespace may
-// write the caches. It reaches Forgejo, the module proxy, the action's host,
-// its VM, the store, OpenBao and the cache. Both logins end with the pod.
+// write the caches. It reaches Forgejo, the module proxy, its VM, the store,
+// OpenBao and the cache, and no outside host. Both logins end with the pod.
 func TestMainsImagesGetAVMAndTheLoginsOfTheirRun(t *testing.T) {
 	r := newCIRig(t)
 	r.setRepos(codeCIRepo(0, &policy.CIConfig{Jobs: map[string]policy.CIJob{"images": {Memory: "1536Mi", CPU: "1"}}}))
@@ -154,9 +154,8 @@ func TestMainsImagesGetAVMAndTheLoginsOfTheirRun(t *testing.T) {
 			"egress":[
 			{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"forgejo","k8s:app.kubernetes.io/name":"forgejo"}}],"toPorts":[{"ports":[{"port":"3000","protocol":"TCP"}]}]},
 			{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"platform","k8s:app.kubernetes.io/name":"athens"}}],"toPorts":[{"ports":[{"port":"3000","protocol":"TCP"}]}]},
-			{"toFQDNs":[{"matchName":"data.forgejo.org"}],"toPorts":[{"ports":[{"port":"443","protocol":"TCP"}]}]},
 			{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}}],
-			 "toPorts":[{"ports":[{"port":"53","protocol":"ANY"}],"rules":{"dns":[{"matchName":"data.forgejo.org"},
+			 "toPorts":[{"ports":[{"port":"53","protocol":"ANY"}],"rules":{"dns":[
 			 {"matchName":"forgejo-http.forgejo.svc.cluster.local"},{"matchName":"athens.platform.svc.cluster.local"},
 			 {"matchName":"build-cache.forgejo.svc.cluster.local"},{"matchName":"git.aisoftwarefactory.world"},{"matchName":"127.0.0.1"}]}}]},
 			{"toCIDR":["`+ip+`/32"],"toPorts":[{"ports":[{"port":"1234","protocol":"TCP"}]}]},
@@ -199,7 +198,7 @@ func TestAnotherJobThatNamesTheImagesLabelGetsNoLogin(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := demoRig(t)
-					r.setRepos(codeCIRepo(0, nil), demoRepo)
+			r.setRepos(codeCIRepo(0, nil), demoRepo)
 			run := mainRun
 			tc.change(&run)
 			r.mainImages(tc.full, 1, run, tc.job)
@@ -248,7 +247,7 @@ func TestMainsImagesThatCannotGetTheirPodAreRaised(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newCIRig(t)
-					var x raises
+			var x raises
 			x.hook(r)
 			tc.prepare(r)
 			r.mainImages(ciCode, 1, mainRun, "images")
@@ -264,6 +263,29 @@ func TestMainsImagesThatCannotGetTheirPodAreRaised(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Main's images wait in line for the one build machine. After 60 minutes, by
+// when each job that holds a machine has met its deadline, the wait is raised.
+func TestMainsImagesThatWaitAnHourForAMachineAreRaised(t *testing.T) {
+	r := newCIRig(t)
+	r.vmMax = 1
+	var x raises
+	x.hook(r)
+	j := r.job(1, "image", "pr-untrusted-build")
+	r.mainImages(ciCode, 2, mainRun, "images")
+	r.run(func() {
+		r.takes(1, j)
+		r.wait(59 * time.Minute)
+		if h := x.last().holds; len(h) != 0 {
+			t.Errorf("after 59 minutes: %+v, want no cause", h)
+		}
+		r.poll()
+		h := x.last().holds
+		if len(h) != 1 || h[0].Key != "unmade" || len(h[0].Lines) != 1 || !strings.Contains(h[0].Lines[0], "job 2 (main-images) gets no runner pod: no build VM slot") {
+			t.Errorf("after 60 minutes: %+v, want the cause unmade for job 2", h)
+		}
+	})
 }
 
 // pods are the jobs that have a runner pod.
