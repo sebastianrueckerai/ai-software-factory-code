@@ -1480,15 +1480,26 @@ const (
 // gets request_tool, as its sandbox never gets the tools it declares.
 const SourceToolRequest = "tool_request"
 
-// ToolCard reports whether a card of source carrying tool image image is a
-// tool card: one filed to add a tool, or one that continues it (a retry, a
-// successor, a hand-over), which carries its image.
-func ToolCard(source, image string) bool { return source == SourceToolRequest || image != "" }
+// SourceMainFix is the source of the repair card of a red main
+// (kernel.SourceMainFix): the tool card it would wait for merges only on a
+// green main.
+const SourceMainFix = "mainfix"
 
-// ToolCardRefusal is why a tool card's session may not call request_tool,
-// and what it does instead.
-const ToolCardRefusal = "this card is a tool card. Its own sandbox never gets the tools it declares in `factory/images.yaml`. " +
-	"Declare the tool there and finish. The factory's build and the check of `factory/images.yaml` on this pull request test the file"
+// CardToolRefusal is why a session of a card of source carrying tool image image
+// may not call request_tool, and what it does instead, "" when it may. A tool
+// card is one filed to add a tool, or one that continues it (a retry, a
+// successor, a hand-over), which carries its image.
+func CardToolRefusal(source, image string) string {
+	switch {
+	case source == SourceToolRequest || image != "":
+		return "this card is a tool card. Its own sandbox never gets the tools it declares in `factory/images.yaml`. " +
+			"Declare the tool there and finish. The factory's build and the check of `factory/images.yaml` on this pull request test the file"
+	case source == SourceMainFix:
+		return "this card repairs a red main, and the card that adds a tool merges only once main is green. " +
+			"Go on without the tool, or revert the commit that broke main. If neither works, ask a human with `escalate`"
+	}
+	return ""
+}
 
 // OffersTool reports whether a project that deploys into namespaces is
 // offered tool: a tool that reads where a project runs needs the project
@@ -1865,18 +1876,18 @@ func (d Document) AllowsTool(classes []string, tool string) bool {
 }
 
 // AllowsSessionTool reports whether a session of a card with classes may
-// call tool: one of the classes lists it, and it is no tool card's
-// (ToolCard) request_tool.
-func (d Document) AllowsSessionTool(classes []string, toolCard bool, tool string) bool {
-	return d.AllowsTool(classes, tool) && (tool != ToolRequestTool || !toolCard)
+// call tool: one of the classes lists it, and it is not the request_tool of a
+// card that may ask for none, noAsk (CardToolRefusal).
+func (d Document) AllowsSessionTool(classes []string, noAsk bool, tool string) bool {
+	return d.AllowsTool(classes, tool) && (tool != ToolRequestTool || !noAsk)
 }
 
 // Tools are the tools a session of a card with classes may call, sorted:
 // what the gateway lists to the task and the brief names.
-func (d Document) Tools(classes []string, toolCard bool) []string {
+func (d Document) Tools(classes []string, noAsk bool) []string {
 	var out []string
 	for _, tool := range append(slices.Clone(PaidTools), FreeTools...) {
-		if d.AllowsSessionTool(classes, toolCard, tool) {
+		if d.AllowsSessionTool(classes, noAsk, tool) {
 			out = append(out, tool)
 		}
 	}

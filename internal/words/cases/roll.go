@@ -1,6 +1,11 @@
 package cases
 
-import "time"
+import (
+	"slices"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+)
 
 // QueuePause is a project's paused merge queue: main is red since the run.
 // A pause with no card waits on its run's re-run.
@@ -17,8 +22,17 @@ type QueuePause struct {
 	Reverts             []string
 }
 
-// Holds reports whether the pause holds card id: every card but its own.
-func (p QueuePause) Holds(id string) bool { return id != p.FixTask && id != p.RevertTask }
+// unheldSources are the sources whose cards no pause holds: the repair card of a
+// red main, also before the pause names it, and the canary, which proves the
+// cluster and whose move of a part waits for it. A report merges nothing and
+// waits for no slot, so no pause is asked for it.
+var unheldSources = []string{kernel.SourceMainFix, kernel.SourceCanary}
+
+// Holds reports whether the pause holds card t: every card but its own and
+// those of unheldSources.
+func (p QueuePause) Holds(t kernel.Task) bool {
+	return t.ID != p.FixTask && t.ID != p.RevertTask && !slices.Contains(unheldSources, t.Source)
+}
 
 // RollWatched is what a roll's watch time found. Why is empty when the
 // roll held.

@@ -3117,7 +3117,7 @@ type dependencyEdge struct {
 // dependsOn, set or removed, which it answers: two cards of one project,
 // one in its dependency wait (queued, waiting-deps, or waiting on a human
 // by the ask of a dependency that ended, which the answer sends back to
-// the wait), a dependency that has not ended, one group (a set on the ask
+// the wait), a dependency that has not merged or ended, one group (a set on the ask
 // of an ended dependency may join the group of the card whose place it
 // takes) and a process with a dependencies block, an edge that is there
 // to remove or not there to set, and no loop.
@@ -3150,6 +3150,9 @@ func (c *Console) dependencyCheck(ctx context.Context, a actor, id, dependsOn st
 		return e, wrongState(t, c.capFactsOf(ctx, t), "a card that has not started")
 	case !remove && kernel.Final(d.Status):
 		return e, wrongState(d, c.capFactsOf(ctx, d), "a card that is not final")
+	case !remove && d.Status == "merged":
+		return e, refuse(http.StatusConflict, fmt.Sprintf("#%[1]d is merged already, so #%[2]d would not wait for it: #%[2]d starts on the main that holds its work. Name a card that has not merged, or let #%[2]d start.",
+			d.IssueNumber, t.IssueNumber))
 	case t.IssueNumber == 0 || d.IssueNumber == 0:
 		return e, refuse(http.StatusConflict, "The card has no issue yet.")
 	}

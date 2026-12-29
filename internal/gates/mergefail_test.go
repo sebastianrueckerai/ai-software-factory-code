@@ -137,7 +137,8 @@ func TestARevertCardMergesOnlyUnderThePauseThatNamesIt(t *testing.T) {
 
 // The pause of the merge queue holds the merge itself, of a card that already
 // has its turn and of a roll, which waits in no queue. The card that repairs
-// main merges under it, and the held one once the pause ended.
+// main merges under it, as does the canary, which proves the cluster, and the held
+// one once the pause ended.
 func TestARedMainHoldsEveryMergeButItsRepair(t *testing.T) {
 	for name, tc := range map[string]struct {
 		source string
@@ -145,17 +146,23 @@ func TestARedMainHoldsEveryMergeButItsRepair(t *testing.T) {
 		plan   string
 		want   string
 	}{
-		"a card at its turn, while the red jobs run again": {source: kernel.SourceWebhook, want: "waits on main, which is red: its failed jobs run again"},
+		"a card at its turn, while the red jobs run again": {source: kernel.SourceWebhook, want: "waits on main, which is red: the factory is on it"},
+		"a card at its turn, after the pause's card ended": {source: kernel.SourceWebhook, card: "t-ended", want: "waits on main, which is red: the factory is on it"},
 		"a card at its turn, while a card repairs main":    {source: kernel.SourceWebhook, card: "t-fix", want: "waits on main, which is red: card #40 is on it"},
 		"a roll": {source: kernel.SourceRoll, card: "t-fix", want: "waits on main, which is red: card #40 is on it"},
 		"a card at its turn, while a plan's work comes off main": {source: kernel.SourceWebhook, plan: "t-fix", want: "waits on main: the work of plan #40 comes off it"},
 		"the card that repairs main":                             {source: kernel.SourceMainFix, card: "own"},
+		"a repair card the pause does not name yet":              {source: kernel.SourceMainFix},
+		"the canary, which proves a part's move":                 {source: kernel.SourceCanary, card: "t-fix"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, nil)
 			g2Green(r)
 			r.card(func(c *kernel.Task) { c.Source = tc.source })
 			if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-fix", Kind: "agent", Status: "running", Objective: "fix main", Repository: repoFull, Source: kernel.SourceMainFix, Track: "direct", IssueNumber: 40}); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-ended", Kind: "human", Status: "closed", Objective: "main stays red", Repository: repoFull, Source: kernel.SourceStillRed, Track: "direct", IssueNumber: 41}); err != nil {
 				t.Fatal(err)
 			}
 			if tc.card == "own" {

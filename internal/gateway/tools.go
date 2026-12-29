@@ -986,16 +986,18 @@ func (c *toolCaller) allows(tool string) bool {
 }
 
 // refusal is why the task may not call tool, "" when it may: none of its
-// classes lists it, it is a tool card's request_tool, or it is
+// classes lists it, it is the request_tool of a card that may ask for no tool
+// (policy.CardToolRefusal), or it is
 // deployment_health and the task's project lists no namespaces
 // (policy.OffersTool).
 func (c *toolCaller) refusal(tool string) string {
 	_, p, _ := c.pv.ProjectOf(c.task.Repository)
+	ask := policy.CardToolRefusal(c.task.Source, c.task.ToolImage)
 	switch {
 	case !c.pv.Document.AllowsTool(c.task.Classes, tool):
 		return fmt.Sprintf("%s is not allowed for capability classes %q under policy version %d", tool, c.task.Classes, c.pv.ID)
-	case !c.pv.Document.AllowsSessionTool(c.task.Classes, policy.ToolCard(c.task.Source, c.task.ToolImage), tool):
-		return policy.ToolCardRefusal
+	case !c.pv.Document.AllowsSessionTool(c.task.Classes, ask != "", tool):
+		return ask
 	case !policy.OffersTool(tool, p.Namespaces):
 		return "this card's project lists no namespaces, so nothing of it runs in the cluster to read. " +
 			"Go on without `deployment_health`. If the card needs a deployment's health, ask a human with `escalate`"

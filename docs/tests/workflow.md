@@ -69,6 +69,7 @@ the replan is the planning part's.
 | Entry point | Behaviour | Damage | Who notices | Test |
 |---|---|---|---|---|
 | AdmitResume | a card back from a wait takes a slot at the work bound: resumed cards before fresh ones, the rest queued; the slot's release wakes the next; a plan card passes the bound, a roll and a red-main fix take none | 3,4 | the factory (the bound that never releases a card, or holds every session past the spend) | surge_test.go |
+| ParkForTool | the repair card of a red main gets no tool: its ask is refused with the reason and the card goes on, since the tool card would merge only on the main that it repairs | 3 | the human (a red main whose repair waits for a card that waits for main) | toolpark_test.go |
 | `Placer` | a promised pod holds its room until a read counts its pod, so no node is booked twice; an admission promises the card its room until its session pod takes it, so admission never starts more than the nodes hold, and a card holding a slot with no pod and no promise holds no room | 3,4 | the factory (pods booked past a node's memory, killed or stuck pending) | places_test.go |
 
 ## Rolls and successors

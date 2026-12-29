@@ -20,32 +20,31 @@ type pauseStore interface {
 }
 
 // startWait is why no session of card t starts now: the pause of a part's move,
-// or on the first start of a build card a red main. A card that worked already,
-// a plan and the pause's own cards go on, and a repair card does before the
-// pause names it. "" when nothing holds it.
+// or on the first start of a build card the pause of its merge queue. A card
+// that worked already and a plan go on. "" when nothing holds it.
 func startWait(ctx context.Context, store pauseStore, placer *Placer, t kernel.Task) (string, error) {
 	why, err := placer.paused(ctx, t.ID)
-	if err != nil || why != "" || t.Usage.Attempts > 0 || t.Track == policy.TrackPlan || t.Source == kernel.SourceMainFix {
+	if err != nil || why != "" || t.Usage.Attempts > 0 || t.Track == policy.TrackPlan {
 		return why, err
 	}
 	return mainWait(ctx, store, t)
 }
 
 // mainWait is why card t waits for the pause of its repository's merge queue,
-// "" while no pause holds it.
+// "" while no pause holds it (QueuePause.Holds).
 func mainWait(ctx context.Context, store pauseStore, t kernel.Task) (string, error) {
 	p, paused, err := store.QueuePause(ctx, t.Repository)
-	if err != nil || !paused || !p.Holds(t.ID) {
+	if err != nil || !paused || !p.Holds(t) {
 		return "", err
 	}
 	on, ok, err := store.Task(ctx, cmp.Or(p.FixTask, p.Plan))
 	switch {
 	case err != nil:
 		return "", err
-	case !ok:
-		return QueueWaitsMain + ", which is red: its failed jobs run again", nil
 	case p.Plan != "":
 		return fmt.Sprintf("%s: the work of plan #%d comes off it", QueueWaitsMain, on.IssueNumber), nil
+	case !ok || kernel.Final(on.Status):
+		return QueueWaitsMain + ", which is red: the factory is on it", nil
 	}
 	return fmt.Sprintf("%s, which is red: card #%d is on it", QueueWaitsMain, on.IssueNumber), nil
 }

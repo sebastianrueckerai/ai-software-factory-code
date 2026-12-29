@@ -102,7 +102,9 @@ func TestARedMainPausesItsQueueAndStartsItsRepairPastAFullLimit(t *testing.T) {
 
 // A required context red on a head whose runs are green is the deploy's: it
 // files one repair card per repository and pauses no queue. The factory's own
-// repository files none, since the roll's own cards ask.
+// repository files none, since the roll's own cards ask. While the head's run
+// still runs nothing is filed: ended red, the red is main's, and its one card
+// is the pause's.
 func TestARedDeployFilesOneRepairCardAndPausesNoQueue(t *testing.T) {
 	const code = "sf/code"
 	r := newVerdictRig(t, map[string]policy.ProjectConfig{"demo": project(verdictDemo, "flux/platform"), "code": project(code, "flux/platform")})
@@ -120,6 +122,31 @@ func TestARedDeployFilesOneRepairCardAndPausesNoQueue(t *testing.T) {
 	}
 	if p, ok := r.pause(verdictDemo); ok || len(r.mainFixes(verdictDemo)) != 0 {
 		t.Fatalf("pause %+v, %d red-main cards; want neither: main's checks are green", p, len(r.mainFixes(verdictDemo)))
+	}
+}
+
+// A required context red beside a run that still runs files nothing yet. The
+// run's end decides: red, main's one repair card alone is filed, green, the
+// deploy's.
+func TestARedDeployBesideARunningRunWaitsForTheRunsEnd(t *testing.T) {
+	for end, want := range map[string]struct{ deploy, main int }{"failure": {0, 1}, "success": {1, 0}} {
+		t.Run(end, func(t *testing.T) {
+			r := newVerdictRig(t, demoProject("flux/platform"))
+			sha := r.push(verdictDemo)
+			run := r.run(verdictDemo, sha, "running", forgetest.Job{Name: "check", Status: "running", Attempt: 2})
+			r.status(verdictDemo, sha, "flux/platform", "failure", "")
+			r.tick()
+			r.tick()
+			if n, m := len(r.repairCards(verdictDemo)), len(r.mainFixes(verdictDemo)); n+m != 0 {
+				t.Fatalf("while the run runs: %d deploy cards, %d red-main cards; want none", n, m)
+			}
+			r.setJobs(run, end, map[string]string{"check": end})
+			r.tick()
+			r.tick()
+			if n, m := len(r.repairCards(verdictDemo)), len(r.mainFixes(verdictDemo)); n != want.deploy || m != want.main {
+				t.Fatalf("after the run's end: %d deploy cards, %d red-main cards; want %d and %d", n, m, want.deploy, want.main)
+			}
+		})
 	}
 }
 
@@ -145,6 +172,49 @@ func TestARedMainWithoutAgentsAsksAHuman(t *testing.T) {
 	r.tick()
 	if _, ok := r.pause(verdictDemo); ok || len(r.factoryCloses(cards[0].ID)) != 1 {
 		t.Fatalf("paused %v, closes %q; want the pause and its card ended", ok, r.factoryCloses(cards[0].ID))
+	}
+}
+
+// A project whose runs the poller stops reading keeps no pause of a red main,
+// since no later run could end it: the pause ends, and its repair card closes
+// with the reason. A plan's pause stays, which its revert ends.
+func TestAPauseEndsWhenThePollerStopsServingTheProject(t *testing.T) {
+	for name, tc := range map[string]struct {
+		chain policy.ChainConfig
+		why   string
+	}{
+		"mode none":    {policy.ChainConfig{Mode: "none"}, "the project file sets the chain mode to none"},
+		"unknown mode": {policy.ChainConfig{Mode: "runs"}, `the project file's chain mode "runs" is neither run nor none`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newVerdictRig(t, demoProject())
+			r.run(verdictDemo, r.push(verdictDemo), "failure", forgetest.Job{Name: "check", Status: "failure", Attempt: 2})
+			r.tick()
+			fix := r.mainFixes(verdictDemo)
+			if p, ok := r.pause(verdictDemo); !ok || len(fix) != 1 || p.FixTask != fix[0].ID {
+				t.Fatalf("pause %+v (%v), %d repair cards; want one the pause names", p, ok, len(fix))
+			}
+			demo := r.projects["demo"]
+			demo.Chain = tc.chain
+			r.projects["demo"] = demo
+			r.configure()
+			r.tick()
+			if p, ok := r.pause(verdictDemo); ok {
+				t.Fatalf("pause %+v, want it ended", p)
+			}
+			want := "The factory no longer reads main's CI runs, because " + tc.why + ": the merge queue's pause has ended. Closing this issue."
+			if closes := r.factoryCloses(fix[0].ID); len(closes) != 1 || !strings.Contains(closes[0], want) {
+				t.Fatalf("close records %q, want %q", closes, want)
+			}
+			plan := cases.QueuePause{Project: verdictDemo, Since: r.now(), Plan: "t-plan", RevertTask: "t-revert"}
+			if ok, err := r.store.PauseQueueForRevert(t.Context(), plan); err != nil || !ok {
+				t.Fatalf("the plan's pause = %v, %v", ok, err)
+			}
+			r.tick()
+			if p, ok := r.pause(verdictDemo); !ok || p.Plan != "t-plan" {
+				t.Fatalf("pause %+v (%v), want the plan's", p, ok)
+			}
+		})
 	}
 }
 
@@ -319,7 +389,7 @@ func TestARedMainThatNoCodeFixesOffersTheReRun(t *testing.T) {
 		t.Fatalf("red main cards %+v, want one", asks)
 	}
 	for _, want := range []string{
-		"failed after the repair card #" + strconv.FormatInt(fixes[0].IssueNumber, 10) + " found nothing to change: " + dnsReason,
+		"is red after the repair card #" + strconv.FormatInt(fixes[0].IssueNumber, 10) + " found nothing to change: " + dnsReason,
 		"re-run the failed jobs from the run's page",
 		"The run: " + public + "/sf/demo/actions/runs/1",
 	} {

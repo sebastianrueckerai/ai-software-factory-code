@@ -27,6 +27,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // stallGrace is how long a main run stays blocked with a red job before
@@ -35,8 +36,9 @@ import (
 const stallGrace = 5 * time.Minute
 
 // fixStartGrace is how long a pause's repair card may stand queued for one
-// reason before the factory asks for help with it (askStart). A place in line
-// ends well before it.
+// reason before the factory asks for help with it (askStart), and how long main
+// may stay red after a human closed the pause's card before it asks again
+// (stillRed). A place in line ends well before it.
 const fixStartGrace = 30 * time.Minute
 
 // MainFix repairs the red main of every project (kernel.SourceMainFix): it is
@@ -103,17 +105,7 @@ func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.Acti
 		return nil
 	}
 	if paused && green != nil && green.ID >= pause.RunID {
-		// no woken card takes its turn before the pause's cards end, and
-		// a pause whose cards did not end stands for the next poll
-		if err := r.endCards(ctx, pause, *green); err != nil {
-			return fmt.Errorf("end the cards of the pause: %w", err)
-		}
-		if err := r.Store.ClearQueuePause(ctx, p.Repository); err != nil {
-			return err
-		}
-		log.Printf("red main: main is green again at %s (run %d): the merge queue of %s goes on", green.CommitSHA, green.ID, p.Repository)
-		factoryd.SignalQueueHeads(ctx, r.Store, r.Workflows)
-		return nil
+		return r.end(ctx, pause, fmt.Sprintf("CI run %d on main, at commit %s, is green (%s)", green.Index, textutil.ShortSHA(green.CommitSHA), r.runLink(*green)))
 	}
 	if !paused {
 		pause.Since = time.Now()
@@ -129,12 +121,39 @@ func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.Acti
 	return r.stillRed(ctx, pause, *red, runs, stands)
 }
 
+// End ends the pause of p's red main, if one stands, though no run made main
+// green: the factory no longer reads p's runs, why says, so no later run could
+// end it. A plan's pause ends with its revert.
+func (m *MainFix) End(ctx context.Context, p kernel.Project, why string) error {
+	pause, paused, err := m.Store.QueuePause(ctx, p.Repository)
+	if err != nil || !paused || pause.Plan != "" {
+		return err
+	}
+	return m.of(p).end(ctx, pause, "The factory no longer reads main's CI runs, because "+why)
+}
+
+// end ends pause and its cards, why the first words of their closing comment,
+// and wakes the queue. No woken card takes its turn before the pause's cards
+// end, and a pause whose cards did not end stands for the next poll.
+func (r mainOf) end(ctx context.Context, pause cases.QueuePause, why string) error {
+	if err := r.endCards(ctx, pause, why+": the merge queue's pause has ended. Closing this issue."); err != nil {
+		return fmt.Errorf("end the cards of the pause: %w", err)
+	}
+	if err := r.Store.ClearQueuePause(ctx, pause.Project); err != nil {
+		return err
+	}
+	log.Printf("red main: %s: the merge queue of %s goes on", why, pause.Project)
+	factoryd.SignalQueueHeads(ctx, r.Store, r.Workflows)
+	return nil
+}
+
 // stillRed is the one place that decides what follows the pause's card while
 // main is red at run. It files the red main card, a human card whose case
 // climbs the ladder (rung 0, rung 2 the factory agent, then a human), once the
 // repair card ended without a merge (failed, closed, done) or merged while run
-// is red at another commit, and once a human's card closed and run ended red
-// after that. The red main card's answer may file a new repair card
+// is red at another commit. It files it again once a human's card closed and
+// run ended red after that, or is red still fixStartGrace after the close, so
+// no pause outlives its card. The red main card's answer may file a new repair card
 // (RepairMain). A merged repair card counts once main ran at the commit it was
 // tested as (TestedCommit), which runs must hold: a red pushed by hand before
 // it says nothing of the repair. A repair card that cannot start is asked about
@@ -147,7 +166,7 @@ func (r mainOf) stillRed(ctx context.Context, pause cases.QueuePause, run forge.
 	}
 	var after string
 	if fix.Kind == "human" {
-		if fix.FinishedAt == nil || !run.Stopped.After(*fix.FinishedAt) {
+		if fix.FinishedAt == nil || !run.Stopped.After(*fix.FinishedAt) && time.Since(*fix.FinishedAt) < fixStartGrace {
 			return nil
 		}
 		after = fmt.Sprintf("the card %s closed", cases.ShownName(fix))
@@ -196,7 +215,8 @@ func (r mainOf) stillRed(ctx context.Context, pause cases.QueuePause, run forge.
 // askStart files a red main card, once per repair card, on repair card fix
 // that has stood queued for one reason since fixStartGrace, and closes it once
 // fix started. The pause keeps fix, which starts by itself once the reason is
-// gone.
+// gone. The move of a part ends by itself, or asks on its own card, so nobody
+// is asked to end it here.
 func (r mainOf) askStart(ctx context.Context, fix kernel.Task, run forge.ActionRun) error {
 	asked, ok, err := r.startAsk(ctx, fix)
 	if err != nil {
@@ -206,7 +226,7 @@ func (r mainOf) askStart(ctx context.Context, fix kernel.Task, run forge.ActionR
 	switch {
 	case ok && !waits && slices.Contains(cases.HumanCardWaits, asked.Status):
 		return r.closeAsk(ctx, asked, fmt.Sprintf("The repair card #%d started. Closing this card.", fix.IssueNumber))
-	case ok || !waits || time.Since(*fix.QueueSince) < fixStartGrace:
+	case ok || !waits || strings.HasPrefix(fix.QueueReason, sessionfacts.PartWaitReason) || time.Since(*fix.QueueSince) < fixStartGrace:
 		return nil
 	}
 	t, err := factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, CannotStartQuestion(run.Index, run.CommitSHA, fix, r.runLink(run)), "factoryd",
@@ -476,15 +496,11 @@ func (r mainOf) failedLogs(ctx context.Context, red []forge.ActionJob) string {
 	return b.String()
 }
 
-// endCards ends the pause's cards once run, main's green push run, ended the
-// pause: a comment naming the run, then the issue's close as factoryd's own
-// (issueClosed). A human's card ends, askStart's too, and a repair card still
-// open stops its session: the red it was filed for is gone. A card that merged
-// made main green itself and is left as it is, as is one that ended or is
-// ending.
-func (r mainOf) endCards(ctx context.Context, pause cases.QueuePause, run forge.ActionRun) error {
-	green := fmt.Sprintf("CI run %d on main, at commit %s, is green (%s)", run.Index, textutil.ShortSHA(run.CommitSHA), r.runLink(run))
-	msg := green + ": the merge queue's pause has ended. Closing this issue."
+// endCards ends the pause's cards with the comment msg, then the issue's close
+// as factoryd's own (issueClosed). A human's card ends, askStart's too, and a
+// repair card still open stops its session. A card that merged is left as it
+// is, as is one that ended or is ending.
+func (r mainOf) endCards(ctx context.Context, pause cases.QueuePause, msg string) error {
 	t, ok, err := r.Store.Task(ctx, pause.FixTask)
 	if err != nil || !ok {
 		return err
@@ -505,7 +521,7 @@ func (r mainOf) endCards(ctx context.Context, pause cases.QueuePause, run forge.
 	if _, merged, err := factoryd.RemedyMerge(ctx, r.Forgejo, t); err != nil || merged {
 		return err
 	}
-	return factoryd.CloseIssueAsFactory(ctx, r.Store, r.Forgejo, t, green+": the red this card was filed for is gone. Closing this issue.")
+	return factoryd.CloseIssueAsFactory(ctx, r.Store, r.Forgejo, t, msg)
 }
 
 // lostRunners answers, for each of run's failed statuses, the job's link
@@ -859,12 +875,12 @@ func StillRedQuestion(index int64, sha, after, link string, agents bool) cases.H
 	return cases.HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
-		Info: fmt.Sprintf("CI run %d on main, at commit %s, failed after %s. The run: %s", index, short, after, link) +
+		Info: fmt.Sprintf("CI run %d on main, at commit %s, is red after %s. The run: %s", index, short, after, link) +
 			"\n\n" + next + "If the cause lies outside the code, such as the runner or a service, fix it there and re-run the failed jobs from the run's page. " +
 			"Or fix main by hand. The project's merge queue is paused until a push run of main is green: that run ends the pause, and the factory closes this card.",
 		Choices:     choices,
 		Recommended: recommended,
-		Happened:    fmt.Sprintf("CI run %d on main failed at commit %s after %s.", index, short, after),
+		Happened:    fmt.Sprintf("CI run %d on main is red at commit %s after %s.", index, short, after),
 		Waits:       factoryd.QueuePaused,
 		Check:       factoryd.MainRunChecked,
 	}

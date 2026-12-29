@@ -196,22 +196,23 @@ func TestTools(t *testing.T) {
 			t.Errorf("Tools(%v) = %v, want %v", tc.classes, got, tc.want)
 		}
 	}
-	// a tool card's session never gets request_tool
+	// a card that may ask for no tool never gets request_tool
 	coder := d.Classes["coder"]
 	coder.Tools[policy.ToolRequestTool] = policy.ToolCap{}
 	if got := d.Tools([]string{"coder"}, false); !slices.Equal(got, []string{"replicate_predict", "request_tool", "web_scrape"}) {
 		t.Errorf("a card's tools = %v", got)
 	}
 	if got := d.Tools([]string{"coder"}, true); !slices.Equal(got, []string{"replicate_predict", "web_scrape"}) || d.AllowsSessionTool([]string{"coder"}, true, policy.ToolRequestTool) {
-		t.Errorf("a tool card's tools = %v, want no request_tool", got)
+		t.Errorf("the tools of a card that may ask for none = %v, want no request_tool", got)
 	}
-	// a card that continues a tool card carries its image and is one
-	for _, tc := range []struct {
-		source, image string
-		want          bool
-	}{{policy.SourceToolRequest, "", true}, {policy.SourceToolRequest, "video", true}, {"successor", "video", true}, {"successor", "", false}, {"", "", false}} {
-		if got := policy.ToolCard(tc.source, tc.image); got != tc.want {
-			t.Errorf("ToolCard(%q, %q) = %v, want %v", tc.source, tc.image, got, tc.want)
+	// a card that continues a tool card carries its image and is one, and the
+	// repair card of a red main asks for no tool, whose card waits for main
+	for _, tc := range []struct{ source, image, want string }{
+		{policy.SourceToolRequest, "", "this card is a tool card."}, {policy.SourceToolRequest, "video", "this card is a tool card."},
+		{"successor", "video", "this card is a tool card."}, {policy.SourceMainFix, "", "this card repairs a red main,"}, {"successor", "", ""}, {"", "", ""},
+	} {
+		if got := policy.CardToolRefusal(tc.source, tc.image); (got == "") != (tc.want == "") || !strings.HasPrefix(got, tc.want) {
+			t.Errorf("CardToolRefusal(%q, %q) = %q, want one that starts with %q", tc.source, tc.image, got, tc.want)
 		}
 	}
 	// task_costs is free: a class lists it with {} and gets the read

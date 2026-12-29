@@ -103,7 +103,7 @@ func newVerdictRig(t *testing.T, projects map[string]policy.ProjectConfig) *verd
 		Policy: func() policy.Version { return r.version },
 		End:    func(context.Context, string, int64) error { return nil }, Now: r.now}
 	r.main = &mainfix.MainFix{Forgejo: r.client, Store: s, Workflows: r.flows, Policy: r.poller.Policy, Scrub: redact.New()}
-	r.poller.RedMain = r.main.Judge
+	r.poller.RedMain, r.poller.EndRedMain = r.main.Judge, r.main.End
 	prev := log.Writer()
 	log.SetOutput(r.logs)
 	t.Cleanup(func() { log.SetOutput(prev) })

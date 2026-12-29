@@ -719,10 +719,16 @@ excerpt, at most 40 lines and 4 KiB. No time bound ends the pause and
 nothing reverts by itself: only a green push run of main ends it, one that
 tested its commit. A run whose workflow skipped its tests for main's newer
 head (the project's `test_context` is skipped or missing there) ends no
-pause. `Merge` reads the pause too, since main can turn red under a card's
-turn: it merges the pause's own cards alone and holds every other one, a
-roll and a card of a process with no queue among them (`queue_paused` with
-`why`). A held card takes its turn again after the pause, which merges the
+pause. A project whose runs the factory stops reading, since its file turns the
+chain off or its chain block is unusable, keeps no pause: it ends, and its card
+closes with the reason (`MainFix.End`). `Merge` reads the pause too, since main can turn red under a card's
+turn: it holds every card, a roll and a card of a process with no queue among
+them (`queue_paused` with `why`), but those that `QueuePause.Holds` names, the
+one list for the start and the merge: the pause's own cards, a repair card that
+the pause does not name yet, and the canary, which proves the cluster while a part
+moves. The merge of a part's move (`PartLand`), its return and
+the rollback of a roll (`LandRevert`) do not ask the pause, so a move that
+started on a green main ends, forward or back. A held card takes its turn again after the pause, which merges the
 repaired main in. The
 repair card's own stops climb the ladder as any card's do. When it ends
 without a merge (failed, closed, out of sessions and closed at its
@@ -732,13 +738,15 @@ case climbs from rung 0 to the factory agent at rung 2 and then to a
 human (rung 1, the check-in, reads a card's session, which a human card
 has none of). A repair card that found nothing to change files it too: the
 card carries the reason and offers the re-run of the failed jobs. A repair
-card that stands queued for one reason for 30 minutes, such as the month cap,
-the move of a part or a human's hold, files one red main card that names the reason. The
+card that stands queued for one reason for 30 minutes, such as the month cap
+or a human's hold, files one red main card that names the reason. The move of a part
+files none, since it ends by itself or asks on its own card. The
 pause keeps that repair card, which starts by itself once the reason is gone, and
 the card closes then. A project without agents gets the repair card as a human
-card. When a human closed the pause's card and a later run of main is red, the
-factory asks again. Its answers are File a new repair card, I did it and Not
-now. File a new repair card is Act's own work at rung 2 or by a human:
+card. When a human closed the pause's card, the factory asks again as soon as a
+later run of main is red, or once main stands red for 30 minutes after the close.
+So no pause goes on for longer without an open card. The answers of the red main
+card are File a new repair card, I did it and Not now. File a new repair card is Act's own work at rung 2 or by a human:
 the new repair card takes the answer's note as its first line, the
 pause names it, and the red main card closes. The green run that
 ends the pause also ends the pause's card, with a comment naming the
@@ -772,9 +780,10 @@ While the pause stands, no work starts on the broken main (`mainWait`, the
 one read of the pause that every place below asks):
 
 - The first session of a build card waits, also of one whose dependencies just
-  ended. Its line reads `waits on main, which is red: card #N is on it`. A card
-  that worked before, a plan, a prover and the pause's own cards go on
-  (`startWait`).
+  ended. Its line reads `waits on main, which is red: card #N is on it`, or
+  `the factory is on it` while no open card works on the red. A plan's revert
+  pauses the queue too, and the line then names the plan. A card that worked
+  before, a plan and the cards that no pause holds go on (`startWait`).
 - A pull request whose every red check fails the same way on the commit that
   paused the queue gets no verdict and starts no session. After the pause the
   card merges main in, or runs the checks again when main did not move, and
@@ -785,7 +794,8 @@ one read of the pause that every place below asks):
 
 The chain poller also reads the contexts that a project's chain requires, such
 as the state of its deploy. A context that is red on a head whose runs are
-green pauses no queue: main's checks passed. It files one repair card per
+green pauses no queue: main's checks passed. While a run of the head still runs,
+it waits for the run's end, since a red run is main's own repair. It files one repair card per
 repository, an agent's (source `chain-repair`) or, on a project without
 agents, a human one, and a green head closes it and covers every merged card
 the head carries. The factory's own repository files none, since a red roll

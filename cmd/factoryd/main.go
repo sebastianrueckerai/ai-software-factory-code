@@ -605,7 +605,7 @@ func main() {
 	begin.Loop(ctx, func(ctx context.Context) { roller.Run(ctx) })
 	chainPoller := newChainPoller(forgejo, store, policyLoader.Current, workflows, runner.Timeline(), own.Repo(), runner.EndCovered)
 	chainPoller.Rollout = rollout
-	chainPoller.RedMain = redMain.Judge
+	chainPoller.RedMain, chainPoller.EndRedMain = redMain.Judge, redMain.End
 	if err := chainPoller.RegisterPollAge(meters.Meter); err != nil {
 		log.Fatalf("telemetry: %v", err)
 	}

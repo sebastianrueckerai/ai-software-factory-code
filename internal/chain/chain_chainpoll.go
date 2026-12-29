@@ -147,6 +147,9 @@ type ChainPoller struct {
 	// commit, and repairs a red one (roll.MainFix.Judge). stands is
 	// platformRerun on one run.
 	RedMain func(ctx context.Context, proj kernel.Project, runs []forge.ActionRun, head string, stands func(context.Context, forge.ActionRun) bool) error
+	// EndRedMain ends the pause of a red main that no poll can judge any more,
+	// since the project is not served, why says (roll.MainFix.End).
+	EndRedMain func(ctx context.Context, proj kernel.Project, why string) error
 	// Own is the factory's own repository: a red required context there files
 	// no repair card, since the roll task owns a red roll.
 	Own kernel.Repo
@@ -338,12 +341,17 @@ func (p *ChainPoller) polledNow(repository string) {
 
 // project serves one repository: its file's chain block read, its
 // workflow list watched, its chain recorded and the merged cards that
-// recording covers ended. The merged cards the chain still does not carry
+// recording covers ended. A repository not served keeps no pause of a red
+// main. The merged cards the chain still does not carry
 // are watched whether the repository is served or recording fails.
 func (p *ChainPoller) project(ctx context.Context, proj kernel.Project) error {
-	serving, chain, err := p.serves(ctx, proj)
+	unserved, chain, err := p.serves(ctx, proj)
 	var cards uncarriedCards
-	if err == nil && serving {
+	switch {
+	case err != nil:
+	case unserved != "":
+		err = p.EndRedMain(ctx, proj, unserved)
+	default:
 		if err = p.record(ctx, proj, chain, &cards); err == nil {
 			p.reconcile(ctx, proj.Repository)
 		}
@@ -475,25 +483,26 @@ func (p *ChainPoller) reconcile(ctx context.Context, repository string) {
 
 // serves reads whether the poller serves proj's repository — its file's
 // chain block usable, its mode run, its pushes running a workflow — and
-// answers the chain config it serves with.
-func (p *ChainPoller) serves(ctx context.Context, proj kernel.Project) (bool, policy.ChainConfig, error) {
+// answers the chain config it serves with. unserved says why it does not serve
+// it, "" when it does.
+func (p *ChainPoller) serves(ctx context.Context, proj kernel.Project) (unserved string, _ policy.ChainConfig, _ error) {
 	_, cfg, _ := p.Policy().ProjectOf(proj.Repository)
 	if c := chainComplaint(cfg.Chain); c != "" {
 		if !p.noted[proj.Repository+" "+c] {
 			p.noted[proj.Repository+" "+c] = true
 			log.Printf("chain poller: %s: %s: the repository stays unrecorded until its file is fixed", proj.Repository, c)
 		}
-		return false, policy.ChainConfig{}, nil
+		return "the project file's " + c, policy.ChainConfig{}, nil
 	}
 	chain := cfg.Chain.Resolved()
 	if chain.Mode != policy.ChainModeRun {
-		return false, chain, nil
+		return "the project file sets the chain mode to " + chain.Mode, chain, nil
 	}
 	watching, err := p.watching(ctx, proj.Repo())
 	if err != nil || !watching {
-		return false, chain, err
+		return "the factory sees no workflow in the repository", chain, err
 	}
-	return true, chain, nil
+	return "", chain, nil
 }
 
 // watching reads whether repository's pushes run a workflow at all: a
@@ -1373,14 +1382,15 @@ func (p *ChainPoller) projectOf(ctx context.Context, repository string) (kernel.
 // repair is the red head's seam: the head row of repository that run
 // concludes failed; findings name each red run and each red required
 // context, stuck holds the runs that did not end green. A red run is RedMain's
-// to repair, so only red contexts on green runs file a card here.
+// to repair and a running one may still end red, so only red contexts on green
+// runs file a card here.
 func (p *ChainPoller) repair(ctx context.Context, repository string, run forge.ActionRun, findings []string, stuck []forge.ActionRun) {
 	if stands, _ := p.platformRerun(ctx, repository, stuck); stands {
 		return
 	}
 	log.Printf("chain poller: %s head %s red: %s", repository, run.CommitSHA, strings.Join(findings, "; "))
 	p.raiseChainAlert(ctx, repository, alerts.AlertChainRed, map[string]any{"sha": run.CommitSHA, "run": run.ID, "findings": findings})
-	if !slices.ContainsFunc(stuck, forge.ActionRun.Finished) {
+	if len(stuck) == 0 {
 		p.fileRepair(ctx, repository, run, findings)
 	}
 }

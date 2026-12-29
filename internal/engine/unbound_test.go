@@ -94,8 +94,8 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 
 // While main is red no build card starts, whether it is new or its
 // dependencies just ended, and its row says that it waits on main as the
-// factory's own wait. The repair card, a plan and a card that worked before go
-// on. After the pause the new card starts.
+// factory's own wait. The repair card, a plan, the canary, a report and a card
+// that worked before go on. After the pause the new card starts.
 func TestARedMainHoldsTheFirstStartOfABuildCard(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t, 9, nil)
@@ -107,6 +107,8 @@ func TestARedMainHoldsTheFirstStartOfABuildCard(t *testing.T) {
 	card("t-fix", "queued", "direct", kernel.SourceMainFix, 5)
 	card("t-freed", "waiting-deps", "direct", kernel.SourceWebhook, 6)
 	card("t-back", "waiting-human", "direct", kernel.SourceWebhook, 7)
+	card("t-canary", "queued", "direct", kernel.SourceCanary, 8)
+	card("t-report", "waiting-human", "direct", kernel.SourceProver, 0)
 	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET attempts = 1 WHERE id = 't-back'`); err != nil {
 		t.Fatal(err)
 	}
@@ -114,15 +116,15 @@ func TestARedMainHoldsTheFirstStartOfABuildCard(t *testing.T) {
 		t.Fatalf("pause = %v, %v", ok, err)
 	}
 	b := bounded(w.pg, 9, w.flows, nil, nil)
-	for _, id := range []string{"t-new", "t-plan", "t-fix"} {
+	for _, id := range []string{"t-new", "t-plan", "t-fix", "t-canary"} {
 		if err := b.Start(ctx, id); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := w.flows.started; !slices.Equal(got, []string{"t-plan", "t-fix"}) {
-		t.Fatalf("starts = %v, want the plan and the repair card", got)
+	if got := w.flows.started; !slices.Equal(got, []string{"t-plan", "t-fix", "t-canary"}) {
+		t.Fatalf("starts = %v, want the plan, the repair card and the canary", got)
 	}
-	for id, granted := range map[string]bool{"t-freed": false, "t-back": true} {
+	for id, granted := range map[string]bool{"t-freed": false, "t-back": true, "t-report": true} {
 		slot, err := w.r.AdmitResume(ctx, id, time.Now())
 		if err != nil || slot.Granted != granted {
 			t.Fatalf("%s: slot %+v, %v; want granted %v", id, slot, err, granted)

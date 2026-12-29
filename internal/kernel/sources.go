@@ -1,5 +1,7 @@
 package kernel
 
+import "github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+
 // SourceChainRepair is the source of the repair card the chain poller
 // files for a required context, such as a deploy's, that is red on a head whose
 // runs are green. A red run is a red main (SourceMainFix).
@@ -108,7 +110,7 @@ const SourceConfig = "config"
 // card, unless the card's own merge made main green, then wakes the
 // queue's heads. SourceRevert is the source of a plan's revert card.
 const (
-	SourceMainFix = "mainfix"
+	SourceMainFix = policy.SourceMainFix
 	SourceRerun   = "rerun"
 	SourceRevert  = "revert"
 	// SourceStillRed is the red main card: the human card of a pause whose

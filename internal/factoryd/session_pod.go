@@ -464,7 +464,7 @@ func compactionModel(d policy.Document, t kernel.Task, step string, change polic
 }
 
 func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
-	tools := prompts.Offered(s.step, s.policy.Tools(t.RequiredCapabilities, policy.ToolCard(t.Source, t.ToolImage)), s.change)
+	tools := prompts.Offered(s.step, s.policy.Tools(t.RequiredCapabilities, policy.CardToolRefusal(t.Source, t.ToolImage) != ""), s.change)
 	if s.report {
 		// a report session's card restarts on no image
 		tools = slices.DeleteFunc(tools, func(tool string) bool { return tool == policy.ToolRequestTool })

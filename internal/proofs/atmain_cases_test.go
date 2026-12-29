@@ -226,7 +226,7 @@ func TestProofsAtMainWaitWhileMainIsRed(t *testing.T) {
 		t.Fatalf("pause = %v, %v", ok, err)
 	}
 	got, err := r.atMainRun(t, id)
-	if want := (gateresults.ProofsAtMain{Waits: "waits on main, which is red: its failed jobs run again"}); err != nil || !reflect.DeepEqual(got, want) {
+	if want := (gateresults.ProofsAtMain{Waits: "waits on main, which is red: the factory is on it"}); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, %v, want %+v", got, err, want)
 	}
 	r.idle(t, id)

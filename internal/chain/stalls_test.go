@@ -70,7 +70,7 @@ func TestADismissedStallAsksNothingUntilTheHeadChanges(t *testing.T) {
 	r.finish(first.ID)
 	r.past()
 	r.tick()
-	restarted := &chain.ChainPoller{Forgejo: r.client, Store: r.store, Projects: r.store, Workflows: r.flows, Policy: r.poller.Policy, End: r.poller.End, Now: r.now, RedMain: r.poller.RedMain}
+	restarted := &chain.ChainPoller{Forgejo: r.client, Store: r.store, Projects: r.store, Workflows: r.flows, Policy: r.poller.Policy, End: r.poller.End, Now: r.now, RedMain: r.poller.RedMain, EndRedMain: r.poller.EndRedMain}
 	if err := restarted.Tick(t.Context()); err != nil {
 		t.Fatal(err)
 	}

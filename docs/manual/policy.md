@@ -915,7 +915,8 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   nothing), the agent's tool error.
 - `request_tool` (`tool`, 1 to 80 characters, and `need`, 1 to 600; both
   required, each one line without control characters): free, through the
-  class's tool list (`request_tool: {}`), never a tool card's session; a
+  class's tool list (`request_tool: {}`), never a tool card's session nor the session of the repair
+  card of a red main, whose tool card would wait for that main; a
   report session's brief does not name it, and factoryd refuses it there
   ("this session cannot wait for a new image: finish with what the
   sandbox has"). factoryd refuses at the call, too, an ask that cannot

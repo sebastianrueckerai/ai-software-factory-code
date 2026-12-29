@@ -30,7 +30,7 @@ func TestARedAfterTheRepairCardMergedFilesTheRedMainCard(t *testing.T) {
 	if got.RunID != run.ID || got.SHA != merged || !got.Since.Equal(since) || card.Source != kernel.SourceStillRed || card.Kind != "human" || card.SHA != merged {
 		t.Fatalf("pause %+v, card %+v; want the pause on the new red run with the red main card", got, card)
 	}
-	if !strings.Contains(card.Objective, "failed after the repair card #"+itoa(fix.IssueNumber)+" merged. The run: https://git.example/"+mfRepo+"/actions/runs/"+itoa(run.Index)) {
+	if !strings.Contains(card.Objective, "is red after the repair card #"+itoa(fix.IssueNumber)+" merged. The run: https://git.example/"+mfRepo+"/actions/runs/"+itoa(run.Index)) {
 		t.Fatalf("objective %q", card.Objective)
 	}
 	if is := w.Issue(fix.IssueNumber); len(is.Comments) != 0 || len(w.Pulls()) != 0 {

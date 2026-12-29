@@ -55,7 +55,7 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 	// pause's own cards
 	if p, paused, err := r.store.QueuePause(ctx, t.Repository); err != nil {
 		return 0, err
-	} else if paused && !p.Holds(t.ID) {
+	} else if paused && !p.Holds(t) {
 		spot.Ahead = 0
 	} else if paused {
 		if t.Gate != gateresults.GateMergeQueue {

@@ -1040,7 +1040,8 @@ resources page, a period that recurs and no instant.
   On that ask an added dependency takes the ended one's place, whose edge
   goes too. The field names the card by its number (`12` or `#12`), a
   console link or a task id; a value that names no card of the project is
-  refused with what to enter. An added
+  refused with what to enter, and so is a merged card, which a dependent would
+  not wait for. An added
   dependency joins two cards of one plan, or, in an ended one's place, the
   plan of that one; a card of no plan is a group of
   one, and the refusal of an edge across two names the fitting action: a
