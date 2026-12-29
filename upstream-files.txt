@@ -66,9 +66,8 @@ cnpg-operator 1.31.0 cnpg-1.31.0.yaml https://github.com/cloudnative-pg/cloudnat
 barman-cloud-plugin v0.16.0 manifest.yaml https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml aee614683892dd4b44ff9f7afaca55254f1c28de17abbaa0552bf2e1228f7155 group barman-cloud
 local-path-provisioner v0.0.39 local-path-storage.yaml https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.39/deploy/local-path-storage.yaml 6e588dc255fea9799e13e5d34336fbd84fe1d9a9700acf61c6dd6138cc754103 group local-path-provisioner
 # The infra repository's copy of it is clusters/sf/flux-system/gotk-components.yaml.
-# The image lines of Flux's controllers are named-by this line, so hold here holds
-# them too: a human moves Flux.
-flux2 v2.9.5 install.yaml https://github.com/fluxcd/flux2/releases/download/v2.9.5/install.yaml cc3dcd743af16215838b6937e1fce83745bf24c0dcc6c59737c59df15429caaf hold
+# The image lines of Flux's controllers are named-by this line, so they move with it.
+flux2 v2.9.5 install.yaml https://github.com/fluxcd/flux2/releases/download/v2.9.5/install.yaml cc3dcd743af16215838b6937e1fce83745bf24c0dcc6c59737c59df15429caaf
 
 # What runs outside the cluster, on the runbook's machine: OpenTofu, its
 # Hetzner provider and the command-line tools. The update never moves
