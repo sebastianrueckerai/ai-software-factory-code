@@ -1670,7 +1670,8 @@ counts whole). SigNoz's collector names their telemetry's namespace,
 server spans are named by route pattern (`GET /tasks/{id}`), never by
 path.
 
-The CI spawner serves every active project on `agents: coder`, each with
+The CI spawner serves the infra repository and every active project on
+`agents: coder`, each with
 its Actions token (Forgejo keeps the runner API to the repository's owner):
 pull requests, and a factory project's own main workflow too, which never
 touches `sf`'s privileged org runner. A factory project's runs get two more

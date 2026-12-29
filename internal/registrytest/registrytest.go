@@ -67,11 +67,18 @@ func (r *Registry) PutManifest(repository, reference, body string) string {
 // Sign stores what cosign attaches to repository@digest when it signs it
 // with key, as Forgejo serves it: the index under the tag sha256-<hex> of
 // the digest, the signature manifest, and the bundle, whose DSSE envelope
-// signs the in-toto statement of cosign's sign predicate on digest.
+// signs the in-toto statement of cosign's sign predicate on digest, which
+// names repository as its image.
 func (r *Registry) Sign(key *ecdsa.PrivateKey, repository, digest string) {
 	r.t.Helper()
+	r.SignAs(key, repository, digest, repository)
+}
+
+// SignAs is Sign with another image name in the statement.
+func (r *Registry) SignAs(key *ecdsa.PrivateKey, repository, digest, image string) {
+	r.t.Helper()
 	statement := `{"_type":"https://in-toto.io/Statement/v1","subject":[{"digest":{"sha256":"` + strings.TrimPrefix(digest, "sha256:") +
-		`"},"annotations":{}}],"predicateType":"https://sigstore.dev/cosign/sign/v1","predicate":{}}`
+		`"},"annotations":{"image":"` + image + `"}}],"predicateType":"https://sigstore.dev/cosign/sign/v1","predicate":{}}`
 	sum := sha256.Sum256(fmt.Appendf(nil, "DSSEv1 28 application/vnd.in-toto+json %d %s", len(statement), statement))
 	sig, err := ecdsa.SignASN1(rand.Reader, key, sum[:])
 	if err != nil {

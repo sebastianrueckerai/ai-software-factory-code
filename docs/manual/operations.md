@@ -206,11 +206,8 @@ Actions secrets: `STORE_READ` pulls images, `STORE_PUSH` writes the packages
 of `sf` for `project-image.yml`, and `UPSTREAM_COPY` writes the organisation `upstream`. No job holds
 a token of the site admin. The infra repository's
 `scripts/seed-secrets.sh` makes the accounts and the secrets, and its README
-says how to replace one. A network policy of the infra repository
-(`k8s/platform/forgejo/runner-policy.yaml`) limits the runner to the hosts
-these jobs reach. A new host of the lists goes into that policy first, then
-into `upstreamFQDNs` in `internal/upkeep/upstream_pod.go`: main's `check`
-fails while the two lists differ. Every image the factory uses and does not
+says how to replace one. A new host of the lists goes into `upstreamFQDNs` in
+`internal/upkeep/upstream_pod.go`. Every image the factory uses and does not
 build is a line of `upstream-images.txt`, pinned by its linux/amd64
 digest (roadmaps 203 and 242); the `upstream` job runs
 `scripts/upstream-copy`, which copies each line the store lacks to
@@ -259,7 +256,11 @@ list in code and the store through the edge gateway. Each copy posts the
 commit status `factory/upstream` on the head: success when it made every
 line, failure naming each line it could not copy with what the script
 printed, such as `its URL does not serve the pinned sha256 <sum>`, or with
-the host the list lacks. The last copy's status stands, so a copy after a
+the host the list lacks. The same pass copies what `main` itself holds: once
+at factoryd's start, which also fills the empty store of a rebuild, and again
+when a push changes one of these files. A line it cannot copy is a failed status
+`factory/upstream` on `main`'s head, and the copy runs again after 10 minutes.
+The last copy's status stands, so a copy after a
 restart of factoryd clears an earlier failure. A head with nothing to copy
 gets no status. The checks gate and a human read that status as they read
 the CI's. `pr.yml`'s `changes`
@@ -851,6 +852,29 @@ without build machines the job waits, and the spawner raises the same cause as
 above. It also raises that cause when the job has waited 60 minutes for a build
 machine. No new image reaches a base without them.
 
+Two more labels of a main branch get a pod of their own, by the same proof
+(`mainJobs` in `internal/chain/chain_ci.go`). Neither pod reaches an outside
+host, and neither job runs an action:
+
+- **`main-project-image`** is for the job `project-image` of
+  `project-image.yml`, when the run was dispatched on this repository's `main`.
+  The job builds one sandbox image of a project. Its pod gets a build VM and the
+  same two logins as `images`, but its signing token signs with the key
+  `project-images` alone and has 3 uses. It does not reach the build cache.
+- **`main-config-check`** is for the job `config-check` of `config-check.yml`,
+  when a push to `main` of the infra repository started the run. The pod gets no
+  login. It reads the store with the token that Forgejo makes for each job.
+
+Both jobs run the program of the live factoryd. The pod's init container
+`factoryd` has the image that the Deployment `factoryd` names, and copies the
+program to `/var/run/factoryd`, so the job itself needs no right on that image.
+
+The infra repository is no project that agents work on, so no standing token
+registers runners in it. At its start factoryd makes one with the site admin's
+login: a token of `factory-ci` for that repository alone, named
+`ci-infra-runners`. It lives in factoryd's memory, and the next factoryd
+replaces it.
+
 A new test that reads another file of the infra repository lands in two
 releases. The first adds the path to `infraPaths`, and factoryd must run it
 before the second adds the test. A pull request skips such a test, and with
@@ -910,7 +934,8 @@ pins (the infra repository's runbook, section 6).
 
 The runner image (`Dockerfile.runner`) ships forgejo-runner, git, bash,
 node, the Go toolchain, gosec, osv-scanner for the daily scan, unzip
-for the database copy's check of each OSV download,
+for the database copy's check of each OSV download, helm, kubectl and Python
+with PyYAML for the infra repository's `config-check`,
 PostgreSQL 17's server for `scripts/pg-test.sh`, `buildctl` and `crane`,
 and nothing that builds
 images: no rootless BuildKit comes up under gVisor, and a root build pod

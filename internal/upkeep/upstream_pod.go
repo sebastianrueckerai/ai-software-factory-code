@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/url"
 	"path"
 	"slices"
@@ -115,9 +116,7 @@ func upstreamSweepAge() time.Duration {
 // go.dev and cloud.debian.org redirect a download; and the npm registry,
 // which fills the plugin's tarball. The Go modules come from Athens.
 // TestUpstreamPodEgressAdmitsEveryHostTheScriptsDial holds the list to what
-// the scripts dial and the second hops it names, and
-// TestTheRunnersPolicyAdmitsTheHostsOfTheCopy holds the infra repository's
-// policy of main's runner to it.
+// the scripts dial and the second hops it names.
 var upstreamFQDNs = []any{
 	map[string]any{"matchName": "index.docker.io"},
 	map[string]any{"matchName": "auth.docker.io"},
@@ -155,7 +154,7 @@ var (
 	upstreamScripts   = []string{"scripts/upstream-copy", "scripts/upstream-files"}
 )
 
-// upstreamProgram is the pod's program, main CI's upstream job's: the
+// upstreamProgram is the pod's program: the
 // files at their repository paths in a directory of its own, crane's login
 // to the store, then both scripts. Each line a script could not copy is
 // printed again at the end, led by upstreamFinding, where the log's tail
@@ -179,8 +178,9 @@ exit "$status"
 	return b.String()
 }()
 
-// UpstreamPod copies what a pushed head adds to the factory's build inputs
-// into the store, before the head's checks, in a one-shot pod of its own:
+// UpstreamPod copies what a pushed head, main included, adds to the factory's
+// build inputs into the store, before the head's checks, and the files of a
+// project's sandbox image before its build, in a one-shot pod of its own:
 // main's scripts/upstream-copy and scripts/upstream-files over the head's
 // lists, go.mod, go.sum and plugin lockfile, in the CI runner image, which
 // has crane, go and npm. The pod holds a package token of the store, minted
@@ -788,7 +788,7 @@ func unadmittedLines(files map[string][]byte) []string {
 			host = "index.docker.io"
 		}
 		if !admits(upstreamFQDNs, host) {
-			out = append(out, fmt.Sprintf("%s: %s names %s, outside the copy's egress: add the host first to k8s/platform/forgejo/runner-policy.yaml of the infra repository, then to upstreamFQDNs in internal/upkeep/upstream_pod.go", list, ref, host))
+			out = append(out, fmt.Sprintf("%s: %s names %s, outside the copy's egress: add the host to upstreamFQDNs in internal/upkeep/upstream_pod.go", list, ref, host))
 		}
 	}
 	images, _ := pins.ParseImages(string(files[upstreamImagesPath]))
@@ -823,11 +823,11 @@ func admits(fqdns []any, host string) bool {
 // pull request's head the copy cannot make.
 const upstreamStatusContext = "factory/upstream"
 
-// CopyUpstreamHeads copies into the store what the head of each open pull
-// request of the factory's own code repository (Jobs.Code) adds to the build
-// inputs, before its checks read the store. The copy runs main's scripts with a
-// login that writes the store, so no other project's main gets one.
-// Each copy posts the status factory/upstream on the
+// CopyUpstreamHeads copies into the store what main of the factory's own code
+// repository (Jobs.Code) holds (copyMain) and what the head of each of its open
+// pull requests adds to the build inputs, before the checks read the store. The
+// copy runs main's scripts with a login that writes the store, so no other
+// project's main gets one. Each copy of a head posts the status factory/upstream on the
 // head: success when it made every line, failure naming the lines it could
 // not make. The last copy's status stands, so a copy after a restart clears
 // an earlier failure. A head with nothing to copy gets no status, as the
@@ -864,6 +864,9 @@ func (r *Jobs) CopyUpstreamHeads(ctx context.Context) error {
 			delete(r.copiedHeads, head)
 		}
 	}
+	if err := r.copyMain(ctx, r.Code); err != nil {
+		errs = append(errs, fmt.Errorf("main of %s: %w", r.Code, err))
+	}
 	return errors.Join(errs...)
 }
 
@@ -880,6 +883,78 @@ func (r *Jobs) copyPullRequestHead(ctx context.Context, repo kernel.Repo, pr for
 		status = forge.CommitStatus{State: "failure", Context: upstreamStatusContext, Description: strings.Join(findings, "; ")}
 	}
 	return r.Forgejo.CreateCommitStatus(ctx, repo.Owner, repo.Name, pr.HeadSHA, status)
+}
+
+// mainCopy is what the copy of a repository's main came to: head was read last,
+// files were copied, and failed says that the store lacks a line of them since
+// at.
+type mainCopy struct {
+	head   string
+	files  map[string][]byte
+	failed bool
+	at     time.Time
+}
+
+// mainCopyRetry is how long a copy of main that left a line out rests.
+const mainCopyRetry = 10 * time.Minute
+
+// copyMain copies into the store every line of the lists of repo's main, once
+// for each state of main's files and at factoryd's start: a push to main that no
+// pull request brought, and a store that a rebuild left empty. A line it could
+// not copy is a failed status factory/upstream on main's head, and the copy
+// runs again.
+func (r *Jobs) copyMain(ctx context.Context, repo kernel.Repo) error {
+	head, err := r.Forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
+	if err != nil {
+		return err
+	}
+	last := r.copiedMain[repo.String()]
+	retry := last.failed && time.Since(last.at) >= mainCopyRetry
+	if last.head == head && !retry {
+		return nil
+	}
+	files, err := upstreamInputs(ctx, r.Forgejo, repo)
+	if err != nil {
+		return err
+	}
+	if files != nil && (retry || !maps.EqualFunc(files, last.files, bytes.Equal)) {
+		findings, err := r.Upstream.Copy(ctx, files)
+		if err != nil {
+			return err
+		}
+		last = mainCopy{files: files, failed: len(findings) > 0, at: time.Now()}
+		if last.failed {
+			if err := r.Forgejo.CreateCommitStatus(ctx, repo.Owner, repo.Name, head,
+				forge.CommitStatus{State: "failure", Context: upstreamStatusContext, Description: strings.Join(findings, "; ")}); err != nil {
+				return err
+			}
+		}
+	}
+	last.head = head
+	if r.copiedMain == nil {
+		r.copiedMain = map[string]mainCopy{}
+	}
+	r.copiedMain[repo.String()] = last
+	return nil
+}
+
+// upstreamInputs are the files a copy of repo's main reads, upstreamScripts and
+// upstreamHeadFiles; nil when main lacks one of them: such a repository keeps
+// no build inputs of its own, as the infra repository with its copy of the
+// lists.
+func upstreamInputs(ctx context.Context, f *forge.Forgejo, repo kernel.Repo) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	for _, p := range slices.Concat(upstreamScripts, upstreamHeadFiles) {
+		b, err := f.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, p)
+		if errors.Is(err, kernel.ErrNotFound) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("main's %s: %w", p, err)
+		}
+		files[p] = b
+	}
+	return files, nil
 }
 
 // copyUpstreamHead copies into the store what head, read on holder, adds

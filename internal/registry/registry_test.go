@@ -146,6 +146,11 @@ func TestAnImageIsRolledOnlyWithTheFactorysSignatureOverItsDigest(t *testing.T) 
 	if err := reg.Verify(ctx, tok, "sf/made", other, &stranger.PublicKey); !errors.As(err, new(registry.ErrUnsigned)) {
 		t.Fatalf("the same signature against another key = %v, want a refusal", err)
 	}
+	// a signed image under another image's name, as who may push but not sign puts it
+	fake.SignAs(signer, "sf/gate", other, "sf/made")
+	if err := reg.Verify(ctx, tok, "sf/gate", other, &signer.PublicKey); !errors.As(err, new(registry.ErrUnsigned)) {
+		t.Fatalf("a signature for another name = %v, want a refusal", err)
+	}
 	down := &registry.Registry{BaseURL: "http://127.0.0.1:1"}
 	if err := down.Verify(ctx, tok, "sf/img", registryCosignImage, key); err == nil || errors.As(err, new(registry.ErrUnsigned)) {
 		t.Fatalf("an unreachable registry: %v, want an error and no refusal", err)

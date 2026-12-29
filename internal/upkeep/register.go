@@ -75,6 +75,8 @@ type Jobs struct {
 	// copiedHeads are the pull request heads the upstream pass handled
 	// (CopyUpstreamHeads); only that pass reads and writes it.
 	copiedHeads map[string]bool
+	// copiedMain is what the pass copied of each repository's main last
+	copiedMain map[string]mainCopy
 }
 
 // Register registers the part's workflows and activities on w by the names

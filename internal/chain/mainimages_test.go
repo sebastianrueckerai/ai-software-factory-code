@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -49,8 +50,8 @@ func newCIBao(t *testing.T, fj *forgetest.Forgejo) *ciBao {
 			fmt.Fprintf(w, `{"auth":{"client_token":"login-%s","lease_duration":3600}}`, in.Role)
 		case what == "GET /v1/factory/data/forgejo-admin" && token == "login-factoryd":
 			fmt.Fprintf(w, `{"data":{"data":{"username":%q,"password":%q}}}`, fj.AdminUser, fj.AdminPassword)
-		case what == "POST /v1/auth/token/create/main-images" && token == "login-factoryd-images" && !b.seals:
-			made := fmt.Sprintf("sign-%d", len(b.made)+1)
+		case (what == "POST /v1/auth/token/create/main-images" || what == "POST /v1/auth/token/create/project-images") && token == "login-factoryd-images" && !b.seals:
+			made := fmt.Sprintf("sign-%s-%d", path.Base(r.URL.Path), len(b.made)+1)
 			b.made, b.live[made] = append(b.made, made), true
 			fmt.Fprintf(w, `{"auth":{"client_token":%q,"lease_duration":4500}}`, made)
 		case what == "POST /v1/auth/token/revoke-self" && b.live[token]:
@@ -131,7 +132,7 @@ func TestMainsImagesGetAVMAndTheLoginsOfTheirRun(t *testing.T) {
 		if got := string(config.Auths["git.aisoftwarefactory.world"].Auth); len(config.Auths) != 1 || got != ciPackageUser+":"+tokens[0].Secret {
 			t.Errorf("config.json holds %d logins, the store's not the run's token", len(config.Auths))
 		}
-		if len(logins) != 2 || logins["vault-token"] != "sign-1" {
+		if len(logins) != 2 || logins["vault-token"] != "sign-main-images-1" {
 			t.Errorf("the logins have %d files, vault-token %q", len(logins), logins["vault-token"])
 		}
 
@@ -196,7 +197,7 @@ func TestAnotherJobThatNamesTheImagesLabelGetsNoLogin(t *testing.T) {
 	}{
 		"a pull request":             {ciCode, "images", func(run *forgetest.Run) { run.Event, run.TriggerEvent = "pull_request", "pull_request" }},
 		"a push to another branch":   {ciCode, "images", func(run *forgetest.Run) { run.EventPayload = `{"ref":"refs/heads/main2"}` }},
-		"a run by hand on main":      {ciCode, "images", func(run *forgetest.Run) { run.Event, run.TriggerEvent = "workflow_dispatch", "workflow_dispatch" }},
+		"a run by hand on main":      {ciCode, "images", func(run *forgetest.Run) { run.Event, run.TriggerEvent = "", "workflow_dispatch" }},
 		"another workflow of main":   {ciCode, "images", func(run *forgetest.Run) { run.WorkflowID = "other.yml" }},
 		"main's check":               {ciCode, "check", func(*forgetest.Run) {}},
 		"a push to a project's main": {demo, "images", func(*forgetest.Run) {}},
@@ -247,8 +248,8 @@ func TestMainsImagesThatCannotGetTheirPodAreRaised(t *testing.T) {
 		prepare func(r *ciRig)
 		why     string
 	}{
-		"no signing token":  {func(r *ciRig) { r.bao.seals = true }, "the logins of main's images: openbao signing token: "},
-		"no build machines": {func(r *ciRig) { r.noMachines = true }, "main's images build on a build machine, and this base has none (CI_BUILD_MACHINES)"},
+		"no signing token":  {func(r *ciRig) { r.bao.seals = true }, "the logins of the job images: openbao signing token: "},
+		"no build machines": {func(r *ciRig) { r.noMachines = true }, "it builds on a build machine, and this base has none (CI_BUILD_MACHINES)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newCIRig(t)

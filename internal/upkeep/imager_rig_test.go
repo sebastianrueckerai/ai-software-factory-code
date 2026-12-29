@@ -170,7 +170,7 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 		Policy:     r.version,
 		Store:      store,
 		Registry:   &registry.Registry{BaseURL: reg.URL, HTTP: client, User: "puller", Password: "pull-pw"},
-		Key:        &key.PublicKey,
+		Keys:       func(context.Context) ([]*ecdsa.PublicKey, error) { return []*ecdsa.PublicKey{&key.PublicKey}, nil },
 		Base:       imagerBase,
 		Builder:    kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"},
 		BuildToken: "ci-tok",

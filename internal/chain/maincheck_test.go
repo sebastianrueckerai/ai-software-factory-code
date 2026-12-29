@@ -79,7 +79,7 @@ func secretsOf(pod map[string]any) []string {
 func TestMainsCheckGetsTheInfraFilesAndNoLogin(t *testing.T) {
 	r := newCIRig(t)
 	want := map[string]string{"factory/policy.yaml": "p\n", "factory/prompts/a.md": "a\n", "k8s/platform/node-update/update.sh": "u\n",
-		"k8s/platform/part-guard/guard.sh": "g\n", "k8s/platform/forgejo/runner-policy.yaml": "r\n", "scripts/guarded-check": "c\n"}
+		"k8s/platform/part-guard/guard.sh": "g\n", "scripts/guarded-check": "c\n"}
 	files := map[string]string{"README.md": "x\n", "k8s/platform/forgejo/helmrelease.yaml": "f\n", "scripts/seed-secrets.sh": "s\n"}
 	for name, body := range want {
 		files[name] = body
@@ -137,7 +137,7 @@ func TestAnotherJobThatNamesMainsLabelGetsAPullRequestsPod(t *testing.T) {
 		"a pull request":             {ciCode, "check", func(run *forgetest.Run) { run.Event, run.TriggerEvent = "pull_request", "pull_request" }},
 		"a push to another branch":   {ciCode, "check", func(run *forgetest.Run) { run.EventPayload = `{"ref":"refs/heads/main2"}` }},
 		"a push of a tag main":       {ciCode, "check", func(run *forgetest.Run) { run.EventPayload = `{"ref":"refs/tags/main"}` }},
-		"a run by hand on main":      {ciCode, "check", func(run *forgetest.Run) { run.Event, run.TriggerEvent = "workflow_dispatch", "workflow_dispatch" }},
+		"a run by hand on main":      {ciCode, "check", func(run *forgetest.Run) { run.Event, run.TriggerEvent = "", "workflow_dispatch" }},
 		"a scheduled run on main":    {ciCode, "check", func(run *forgetest.Run) { run.TriggerEvent = "schedule" }},
 		"a run with no payload":      {ciCode, "check", func(run *forgetest.Run) { run.EventPayload = "" }},
 		"another workflow of main":   {ciCode, "check", func(run *forgetest.Run) { run.WorkflowID = "other.yml" }},

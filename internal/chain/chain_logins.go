@@ -11,14 +11,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
-// The logins of a run of main's job images: a token of the store that writes
-// the packages of the factory's organisation, and a token of OpenBao that asks
-// for the images' signatures. factoryd makes both for the one pod.
+// The logins of a run that signs images (ciJobKind.signs): a token of the
+// store that writes the packages of the factory's organisation, and a token of
+// OpenBao that asks for the images' signatures. factoryd makes both for the one
+// pod.
 const (
 	// loginsSecret holds config.json, docker's configuration with the store's
 	// login, and vault-token, the signing token; the pod reads both in
@@ -33,13 +35,39 @@ const (
 	// and the time follow.
 	imagesTokenPrefix = "main-images-"
 	imagesTokenSweep  = 10 * time.Minute
+	// registrarUser is an owner of the organisation sf, whom Forgejo's API of a
+	// repository's runners asks for; infraTokenName is its token for the infra
+	// repository alone.
+	registrarUser  = "factory-ci"
+	infraTokenName = "ci-infra-runners"
 )
 
-// giveLogins makes the logins of job jobID, main's images, and writes them
-// into its namespace ns. A failure ends the signing token, and the next sweep
-// takes the store's token once ns is gone.
-func (s *CISpawner) giveLogins(ctx context.Context, ns string, jobID int64) (err error) {
-	sign, err := s.cfg.Signer.SigningToken(ctx)
+// infraRepo is the infra repository, which no agent works on, with a token
+// that registers its runners. factoryd makes the token once and keeps it in its
+// memory alone; the next factoryd's replaces it.
+func (s *CISpawner) infraRepo(ctx context.Context) (factoryd.CIRepo, error) {
+	repo := s.cfg.Infra.Repo
+	if s.infraToken == "" {
+		admin, err := forge.AdminLogin(ctx, s.cfg.OpenBao)
+		if err != nil {
+			return factoryd.CIRepo{}, err
+		}
+		if s.infraToken, err = s.forgejo.AdminMintToken(ctx, admin, registrarUser, infraTokenName, []string{"write:repository"}, []kernel.Repo{repo}); err != nil {
+			return factoryd.CIRepo{}, fmt.Errorf("mint its token: %w", err)
+		}
+	}
+	return factoryd.CIRepo{Repo: repo, Token: s.infraToken}, nil
+}
+
+// signingRoles are OpenBao's token roles by the job of mainJobs that signs:
+// each makes tokens that sign with the one key of that job's images.
+var signingRoles = map[string]string{mainImages: "main-images", projectImage: "project-images"}
+
+// giveLogins makes the logins of job jobID, main's job of mainJobs, and writes
+// them into its namespace ns. A failure ends the signing token, and the next
+// sweep takes the store's token once ns is gone.
+func (s *CISpawner) giveLogins(ctx context.Context, ns string, jobID int64, main string) (err error) {
+	sign, err := s.cfg.Signer.SigningToken(ctx, signingRoles[main])
 	if err != nil {
 		return err
 	}
@@ -78,12 +106,12 @@ func (s *CISpawner) endLogins(ctx context.Context, ns string) {
 		err = s.cfg.Signer.EndToken(ctx, logins["vault-token"])
 	}
 	if err != nil {
-		log.Printf("ci spawner: %s: end the signing token of main's images, which ends by itself: %v", ns, err)
+		log.Printf("ci spawner: %s: end its signing token, which ends by itself: %v", ns, err)
 	}
 	s.tokensDue = time.Time{}
 }
 
-// sweepImageTokens revokes each store token of a run of main's images whose
+// sweepImageTokens revokes each store token of a run that signs images whose
 // namespace is gone or going: after a teardown at once, else every
 // imagesTokenSweep, for what a crash left.
 func (s *CISpawner) sweepImageTokens(ctx context.Context) {
@@ -92,7 +120,7 @@ func (s *CISpawner) sweepImageTokens(ctx context.Context) {
 	}
 	s.tokensDue = s.now().Add(imagesTokenSweep)
 	if err := s.revokeImageTokens(ctx); err != nil {
-		log.Printf("ci spawner: revoke the store's tokens of main's images: %v", err)
+		log.Printf("ci spawner: revoke the store's tokens of the image jobs: %v", err)
 		s.tokensDue = s.now().Add(time.Minute)
 	}
 }

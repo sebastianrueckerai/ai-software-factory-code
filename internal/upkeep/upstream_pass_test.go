@@ -29,6 +29,15 @@ func (b *bumpRig) copyPass() error {
 	return b.runner.CopyUpstreamHeads(b.t.Context())
 }
 
+// mainCopied runs the pass once, which copies what main holds, and forgets that copy.
+func (b *bumpRig) mainCopied() {
+	b.t.Helper()
+	if err := b.copyPass(); err != nil {
+		b.t.Fatal(err)
+	}
+	b.copies = nil
+}
+
 func (b *bumpRig) upstreamStatuses(head string) []forgetest.Status {
 	var out []forgetest.Status
 	for _, s := range b.fj.Repo(bumpRepo).Statuses[head] {
@@ -45,6 +54,7 @@ func (b *bumpRig) upstreamStatuses(head string) []forgetest.Status {
 // new to copy gets no status and runs no pod.
 func TestAHumansPullRequestGetsItsNewBuildInputsCopiedAndAStatus(t *testing.T) {
 	b := newBumpRig(t)
+	b.mainCopied()
 	b.copyLogs = []string{""}
 	head := b.pullOn("adds-input", map[string]string{"upstream-files.txt": bumpGosecLine})
 	if err := b.copyPass(); err != nil {
@@ -59,6 +69,7 @@ func TestAHumansPullRequestGetsItsNewBuildInputsCopiedAndAStatus(t *testing.T) {
 	}
 
 	other := newBumpRig(t)
+	other.mainCopied()
 	other.copyLogs, other.copyExit = []string{bumpCopyFailed}, 1
 	failing := other.pullOn("adds-input", map[string]string{"upstream-files.txt": bumpGosecLine})
 	if err := other.copyPass(); err != nil {
@@ -70,6 +81,7 @@ func TestAHumansPullRequestGetsItsNewBuildInputsCopiedAndAStatus(t *testing.T) {
 	}
 
 	quiet := newBumpRig(t)
+	quiet.mainCopied()
 	same := quiet.pullOn("no-change", map[string]string{"README.md": "x\n"})
 	if err := quiet.copyPass(); err != nil {
 		t.Fatal(err)
@@ -124,4 +136,31 @@ func TestAnUpdatesCopyRunsMainsScripts(t *testing.T) {
 	if len(b.copies) != 1 || b.copies[0]["upstream-copy"] != "main's scripts/upstream-copy\n" || b.copies[0]["upstream-files.txt"] != bumpNodeLine+"\n" {
 		t.Fatalf("copies %v, want one of the new line by main's script", b.copies)
 	}
+}
+
+// Main's own inputs reach the store too: all of them at factoryd's start, which
+// fills a store that a rebuild left empty, and again when a push to main changes
+// one. A line that the copy could not make is a failed status on main's head.
+func TestMainsBuildInputsAreCopiedAtTheStartAndWhenTheyChange(t *testing.T) {
+	b := newBumpRig(t)
+	pass := func(copies int) {
+		t.Helper()
+		if err := b.copyPass(); err != nil || len(b.copies) != copies {
+			t.Fatalf("after the pass: %v, %d copy pods in all, want %d", err, len(b.copies), copies)
+		}
+	}
+	pass(1)
+	if got := b.copies[0]["upstream-files.txt"]; got != "main's upstream-files.txt\n" {
+		t.Fatalf("the pod copies by %q, want main's list", got)
+	}
+	pass(1)
+	b.fj.Commit(bumpRepo, "main", "code alone", map[string]string{"main.go": "package main\n"})
+	pass(1)
+	b.copyLogs, b.copyExit = []string{bumpCopyFailed}, 1
+	head := b.fj.Commit(bumpRepo, "main", "a list", map[string]string{"upstream-files.txt": bumpGosecLine})
+	pass(2)
+	if st := b.upstreamStatuses(head); b.copies[1]["upstream-files.txt"] != bumpGosecLine || len(st) != 1 || st[0].State != "failure" || !strings.Contains(st[0].Description, "upstream-") {
+		t.Fatalf("copied %q, statuses %+v; want the new list and one failure that names the line", b.copies[1]["upstream-files.txt"], st)
+	}
+	pass(2)
 }

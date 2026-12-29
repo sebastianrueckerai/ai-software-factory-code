@@ -18,10 +18,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 )
 
-// The roller accepts an image by every version of OpenBao's key, so an image
+// factoryd accepts an image by every version of OpenBao's key, so an image
 // signed before a new version still rolls. A version that is no key of the
 // signatures' kind is an error, not a version left out.
-func TestTheRollerReadsEveryVersionOfOpenBaosKey(t *testing.T) {
+func TestFactorydReadsEveryVersionOfOpenBaosKey(t *testing.T) {
 	versions := map[string]map[string]string{}
 	var want []*ecdsa.PublicKey
 	for _, v := range []string{"1", "2"} {
@@ -48,7 +48,7 @@ func TestTheRollerReadsEveryVersionOfOpenBaosKey(t *testing.T) {
 	if err := os.WriteFile(jwt, []byte("jwt"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	read := mainKeys(&openbao.Client{BaseURL: srv.URL, AuthRole: "factoryd-images", TokenFile: jwt, HTTP: srv.Client()})
+	read := signingKeys(&openbao.Client{BaseURL: srv.URL, AuthRole: "factoryd-images", TokenFile: jwt, HTTP: srv.Client()}, openbao.FactoryImagesKey)
 	got, err := read(context.Background())
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%d keys, %v; want both versions", len(got), err)

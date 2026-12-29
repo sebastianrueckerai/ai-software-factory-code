@@ -467,22 +467,22 @@ func main() {
 	// the store's images, read with a read:package token that can overwrite
 	// no tag: main CI's for the roller, the projects' for the imager
 	imageRegistry := rollRegistry(forgejo.BaseURL, registryReadToken)
+	// what a pushed head adds to the build inputs, and the files of a project's
+	// image, reach the store before a check or a build reads them, copied by a
+	// pod of their own in the CI runner image: factoryd reaches no upstream
+	upstream := &upkeep.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kubeClient.Namespace(),
+		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
+		StoreHost: registryHost, Scrub: runner.Scrub, Begin: placer.Begin}
 	// the projects' sandbox images: factory-ci's registrar token dispatches
 	// the trusted builder, the bot pins them through the infra repository,
 	// a pod runs one only with the images key's signature, and each pass
 	// wakes the cards parked on an image; the site admin's login deletes
 	// the builds no pin keeps
 	imager := &upkeep.Imager{Forgejo: forgejo, Config: configSource, Policy: policyLoader.Current, Store: upkeepStore,
-		Registry: imageRegistry, Key: signingKey("IMAGES_COSIGN_PUB"), Base: sandboxBase,
+		Registry: imageRegistry, Keys: signingKeys(signer, openbao.ProjectImagesKey, signingKey("IMAGES_COSIGN_PUB")), Copy: upstream.Copy, Base: sandboxBase,
 		Builder: own.Repo(), BuildToken: forgejo.Access(own).Actions, Ladder: ladder.Aliases(), Now: time.Now, Workflows: workflows,
 		Timeline: runner.Timeline(), OpenBao: registrar.OpenBao}
 	runner.VerifyImage = imager.VerifyPin
-	// what a pushed head adds to the build inputs reaches the store before
-	// its checks read it, copied by a pod of its own in the CI runner image:
-	// factoryd reaches no upstream
-	upstream := &upkeep.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kubeClient.Namespace(),
-		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
-		StoreHost: registryHost, Scrub: runner.Scrub, Begin: placer.Begin}
 	jobs.Upstream, jobs.Code, jobs.Config, jobs.DocsToken = upstream, own.Repo(), configSource, docsToken
 	jobs.Health = codehealth.NewStore(store.DB())
 	rollout := &factoryd.RolloutChecks{Alerts: store}
@@ -605,7 +605,7 @@ func main() {
 	log.Printf("roller: reads main CI's images as %s (read:package)", imageRegistry.User)
 	roller := &roll.Roller{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Repo: own.Repo(), Token: forgejo.Access(own).Actions, Budget: policyLoader.Budget, Poll: 15 * time.Second,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Registry:  imageRegistry, SigningKeys: mainKeys(signer), Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
+		Registry:  imageRegistry, SigningKeys: signingKeys(signer, openbao.FactoryImagesKey), Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	redMain := &roll.MainFix{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Policy: policyLoader.Current, Scrub: scrub}
 	runner.RepairMain = redMain.RepairMain
 	begin.Loop(ctx, func(ctx context.Context) { roller.Run(ctx) })
@@ -1270,15 +1270,15 @@ func rollRegistry(baseURL, token string) *registry.Registry {
 	return &registry.Registry{BaseURL: baseURL, User: mustEnv("REGISTRY_READ_USER"), Password: token}
 }
 
-// mainKeys reads the keys by which the roller accepts an image of main's CI:
-// every version of the key in OpenBao.
-func mainKeys(signer *openbao.Client) func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
+// signingKeys reads the keys by which factoryd accepts an image: every version
+// of OpenBao's transit key name, and old.
+func signingKeys(signer *openbao.Client, name string, old ...*ecdsa.PublicKey) func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
 	return func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
-		pems, err := signer.SigningKeys(ctx)
+		pems, err := signer.SigningKeys(ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		var keys []*ecdsa.PublicKey
+		keys := slices.Clone(old)
 		for _, p := range pems {
 			key, err := registry.ParseSigningKey([]byte(p))
 			if err != nil {
