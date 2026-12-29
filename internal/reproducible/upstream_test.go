@@ -220,3 +220,34 @@ func TestUpstreamCopyCopiesWhatTheStoreLacks(t *testing.T) {
 		t.Errorf("upstream-copy on a line without a digest: %v: %s, want a refusal", err, out)
 	}
 }
+
+// Flux installs a chart by its version alone, so a chart that the store holds
+// under a line's name must be the line's bytes. A pull request can fill a
+// version first: the store then holds other bytes, and the line fails.
+func TestUpstreamCopyRefusesAnotherChartUnderTheSameVersion(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "curl"), []byte("#!/bin/sh\nprintf 'the chart'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(line string) (string, error) {
+		list := filepath.Join(dir, "list")
+		if err := os.WriteFile(list, []byte(line+" helm\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(filepath.Join("..", "..", "scripts", "upstream-copy"), list)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "REGISTRY_USER=u", "REGISTRY_PASSWORD=p")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	const (
+		url = "https://charts.example/signoz-0.151.0.tgz@sha256:"
+		// printf 'the chart' | sha256sum
+		held = "34b4feaa1c0b1b0a454fc14939000646a1118cce9d4136e962d80a0743f0ae0e"
+	)
+	if out, err := run(url + held); err != nil || out != "" {
+		t.Errorf("the line whose bytes the store holds: %v, %q, want silence", err, out)
+	}
+	if out, err := run(url + strings.Repeat("a", 64)); err == nil || !strings.Contains(out, "the store holds sha256 "+held+" of signoz-0.151.0.tgz") {
+		t.Errorf("a line of other bytes: %v, %q, want a refusal that names what the store holds", err, out)
+	}
+}
