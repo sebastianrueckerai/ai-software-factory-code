@@ -406,6 +406,8 @@ func (r *gates) CloseHeldPlan(ctx context.Context, id, by, note string, approver
 	}
 	criteria := 0
 	recorded := false
+	// a merge under way ends first, so none lands once the close stands
+	r.mergeMu.Lock()
 	err = r.store.ClosePlanWithWaivers(ctx, id, by, func(ctx context.Context) (PlanClose, error) {
 		p, open, home, err := r.planCloseOpen(ctx, t, by, note, approver)
 		if err != nil {
@@ -427,6 +429,7 @@ func (r *gates) CloseHeldPlan(ctx context.Context, id, by, note string, approver
 		}
 		return pc, nil
 	})
+	r.mergeMu.Unlock()
 	if err != nil {
 		return 0, "", false, err
 	}
@@ -2533,27 +2536,51 @@ func (r *gates) promisesNow(ctx context.Context, t kernel.Task, q kernel.Approva
 	}
 }
 
-// planOver tells whether plan p closed, by whatever way: its card is closed, or
-// its plan_closed row stands.
+// endsClosed tells whether plan p's card is closed, or ends so.
+func endsClosed(p kernel.Task) bool {
+	return p.Status == "closed" || p.Status == "closing" && p.ClosingFinal == "closed"
+}
+
+// planOver tells whether plan p closed, by whatever way: its card is closed or
+// ends so, or its plan_closed row stands.
 func planOver(ctx context.Context, store Store, p kernel.Task) (bool, error) {
-	if p.Status == "closed" {
+	if endsClosed(p) {
 		return true, nil
 	}
 	_, closed, err := store.PlanClosed(ctx, p.ID)
 	return closed, err
 }
 
-// closedPlanWait is why card t neither starts nor merges once its plan closed,
-// "" for a card of an open plan or of none.
-func closedPlanWait(ctx context.Context, store Store, t kernel.Task) (string, error) {
-	if !kernel.IsPlanCard(t) {
-		return "", nil
+// closedPlanOf is the closed plan that card t stops with: its own, or the plan
+// of the card that delegated t. closed is false for every other card. A
+// delegated card outlives a plan that finished, whose card stays done.
+func closedPlanOf(ctx context.Context, store Store, t kernel.Task) (p kernel.Task, closed bool, err error) {
+	own := kernel.IsPlanCard(t)
+	for !kernel.IsPlanCard(t) {
+		if t.Source != kernel.SourceDelegate && t.Source != kernel.SourceSuccessor {
+			return kernel.Task{}, false, nil
+		}
+		var ok bool
+		if t, ok, err = store.Task(ctx, t.Parent); err != nil || !ok {
+			return kernel.Task{}, false, err
+		}
 	}
 	p, ok, err := store.Task(ctx, t.Parent)
 	if err != nil || !ok {
-		return "", err
+		return kernel.Task{}, false, err
 	}
-	if over, err := planOver(ctx, store, p); err != nil || !over {
+	if !own {
+		return p, endsClosed(p), nil
+	}
+	closed, err = planOver(ctx, store, p)
+	return p, closed, err
+}
+
+// closedPlanWait is why card t neither starts nor merges once the plan it stops
+// with closed (closedPlanOf), else "".
+func closedPlanWait(ctx context.Context, store Store, t kernel.Task) (string, error) {
+	p, closed, err := closedPlanOf(ctx, store, t)
+	if err != nil || !closed {
 		return "", err
 	}
 	return QueueWaitsOn + fmt.Sprint(p.IssueNumber) + QueuePlanClosed, nil
@@ -2564,11 +2591,15 @@ func planClosedReason(p kernel.Task) string {
 	return fmt.Sprintf("plan #%d closed, and this card stops with it", p.IssueNumber)
 }
 
-// openOfClosedPlans are the cards of closed plans that still run (Stoppable), by
-// plan: the card that lands its stage first, then the newest, so a card stops
-// before those it waits on.
-func (r *gates) openOfClosedPlans(ctx context.Context) ([]kernel.Task, error) {
-	var out []kernel.Task
+// closedCard is a card that still runs and the closed plan it stops with.
+type closedCard struct{ card, plan kernel.Task }
+
+// openOfClosedPlans are the cards that still run (Stoppable) and stop with a
+// closed plan (closedPlanOf), by plan: the card that lands its stage first, then
+// the newest, so a card stops before those it waits on. A card whose pull request
+// merged before the close is none of them: it ends by its merge.
+func (r *gates) openOfClosedPlans(ctx context.Context) ([]closedCard, error) {
+	var out []closedCard
 	for _, status := range closable {
 		cards, err := r.store.ListTasksByStatus(ctx, status)
 		if err != nil {
@@ -2578,21 +2609,29 @@ func (r *gates) openOfClosedPlans(ctx context.Context) ([]kernel.Task, error) {
 			if !Stoppable(c) {
 				continue
 			}
-			if why, err := closedPlanWait(ctx, r.store, c); err != nil {
+			p, closed, err := closedPlanOf(ctx, r.store, c)
+			if err != nil {
 				return nil, err
-			} else if why != "" {
-				out = append(out, c)
+			}
+			if !closed {
+				continue
+			}
+			merged, err := r.mergedBefore(ctx, c)
+			if err != nil {
+				log.Printf("task %s: whether it merged before its plan closed: %s", c.ID, MaskedErr(err))
+			} else if !merged {
+				out = append(out, closedCard{c, p})
 			}
 		}
 	}
-	slices.SortFunc(out, func(a, b kernel.Task) int {
-		if c := cmp.Compare(a.Parent, b.Parent); c != 0 {
-			return c
+	slices.SortFunc(out, func(a, b closedCard) int {
+		if a.plan.ID != b.plan.ID {
+			return cmp.Compare(a.plan.ID, b.plan.ID)
 		}
-		if a.Integration != b.Integration {
-			return map[bool]int{true: -1, false: 1}[a.Integration]
+		if a.card.Integration != b.card.Integration {
+			return map[bool]int{true: -1, false: 1}[a.card.Integration]
 		}
-		return cmp.Compare(b.IssueNumber, a.IssueNumber)
+		return cmp.Compare(b.card.IssueNumber, a.card.IssueNumber)
 	})
 	return out, nil
 }
@@ -2607,32 +2646,35 @@ func (r *gates) stopClosedPlans(ctx context.Context) {
 	}
 	said := map[string]bool{}
 	for _, c := range open {
-		if !said[c.Parent] {
-			said[c.Parent] = true
-			if err := r.sayStopped(ctx, c.Parent, open); err != nil {
-				log.Printf("plan %s: name the cards its close stops: %s", c.Parent, MaskedErr(err))
+		if kernel.IsPlanCard(c.card) && !said[c.plan.ID] {
+			said[c.plan.ID] = true
+			if err := r.sayStopped(ctx, c.plan, open); err != nil {
+				log.Printf("plan %s: name the cards its close stops: %s", c.plan.ID, MaskedErr(err))
 			}
 		}
-		if err := r.stopClosed(ctx, c); err != nil {
-			log.Printf("task %s: stop it for its plan's close: %s", c.ID, MaskedErr(err))
+		if err := r.stopClosed(ctx, c.card, planClosedReason(c.plan)); err != nil {
+			log.Printf("task %s: stop it for its plan's close: %s", c.card.ID, MaskedErr(err))
 		}
 	}
 }
 
-// sayStopped names on the issue of closed plan id the cards that its close
+// sayStopped names on the issue of closed plan p the cards of p that its close
 // stops: those of open and those it stopped before.
-func (r *gates) sayStopped(ctx context.Context, id string, open []kernel.Task) error {
-	p, repo, err := r.Task(ctx, id)
-	if err != nil || p.IssueNumber == 0 {
+func (r *gates) sayStopped(ctx context.Context, p kernel.Task, open []closedCard) error {
+	if p.IssueNumber == 0 {
+		return nil
+	}
+	repo, err := kernel.SplitRepo(p.Repository)
+	if err != nil {
 		return err
 	}
-	cards, err := PlanWaits(ctx, r.store, id)
+	cards, err := PlanWaits(ctx, r.store, p.ID)
 	if err != nil {
 		return err
 	}
 	var stopped []int64
 	for _, c := range cards {
-		if c.ClosingReason == planClosedReason(p) || slices.ContainsFunc(open, func(o kernel.Task) bool { return o.ID == c.ID }) {
+		if c.ClosingReason == planClosedReason(p) || slices.ContainsFunc(open, func(o closedCard) bool { return o.card.ID == c.ID }) {
 			stopped = append(stopped, c.IssueNumber)
 		}
 	}
@@ -2641,18 +2683,18 @@ func (r *gates) sayStopped(ctx context.Context, id string, open []kernel.Task) e
 		"This plan is closed. These cards stop with it and do not merge: "+IssueRefs(stopped)+".")
 }
 
-// stopClosed stops card c of a closed plan: a live session is asked to stop, as
-// a replan asks it (ReplanChild then ends the card), and a card with none ends
-// closed. A card whose pull request merged before the close ends by its merge.
-func (r *gates) stopClosed(ctx context.Context, c kernel.Task) error {
-	p, repo, err := r.Task(ctx, c.Parent)
-	if err != nil {
-		return err
+// stopClosed stops card c of a closed plan for why: a live session is asked to
+// stop, as a replan asks it (ReplanChild then ends the card), and a card with
+// none ends closed. A delegated card, which no replan ends, stops by the close
+// of its issue.
+func (r *gates) stopClosed(ctx context.Context, c kernel.Task, why string) error {
+	if !kernel.IsPlanCard(c) {
+		repo, err := kernel.SplitRepo(c.Repository)
+		if err != nil {
+			return err
+		}
+		return r.closeTaskIssue(ctx, repo, c, textutil.Capitalize(why)+".")
 	}
-	if merged, err := r.mergedBefore(ctx, repo, c); err != nil || merged {
-		return err
-	}
-	why := planClosedReason(p)
 	switch err := r.EscalateSession(ctx, c.ID, cases.AgentAsk{Kind: cases.AskReplan, Reason: why}); {
 	case errors.Is(err, sessionfacts.ErrNoLiveSession):
 		return r.Finish(ctx, c.ID, "closed", why)
@@ -2665,9 +2707,13 @@ func (r *gates) stopClosed(ctx context.Context, c kernel.Task) error {
 
 // mergedBefore is cardMerged of card c of a closed plan once no merge is under
 // way: every later one reads the plan's close first (merge).
-func (r *gates) mergedBefore(ctx context.Context, repo kernel.Repo, c kernel.Task) (bool, error) {
+func (r *gates) mergedBefore(ctx context.Context, c kernel.Task) (bool, error) {
 	if c.PRNumber == 0 {
 		return false, nil
+	}
+	repo, err := kernel.SplitRepo(c.Repository)
+	if err != nil {
+		return false, err
 	}
 	r.mergeMu.Lock()
 	defer r.mergeMu.Unlock()

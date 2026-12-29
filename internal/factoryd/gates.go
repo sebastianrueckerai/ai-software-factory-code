@@ -2665,19 +2665,25 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	if st.Merged {
 		return r.mergedAlready(ctx, t, pr, commit, approver, st), nil
 	}
+	if why, err := closedPlanWait(ctx, r.store, t); err != nil {
+		return gateresults.MergeResult{}, err
+	} else if why != "" {
+		return r.holdForClose(ctx, t, why)
+	}
 	// a part's move that can change stored data holds every merge, a roll's
 	// too: a deploy would change the cluster while it runs
-	why, err := closedPlanWait(ctx, r.store, t)
-	if err == nil && why == "" {
-		why, err = r.Placer.paused(ctx, t.ID)
-	}
+	why, err := r.Placer.paused(ctx, t.ID)
 	if err == nil && why == "" { // main may have turned red under the card's turn
 		why, err = mainWait(ctx, r.store, t)
 	}
 	if err != nil {
 		return gateresults.MergeResult{}, err
 	} else if why != "" {
-		return r.pauseMerge(ctx, t, why)
+		if t.Gate == gateresults.GateMergeQueue {
+			return gateresults.MergeResult{Paused: why}, nil
+		}
+		r.record(ctx, t.ID, "queue_paused", map[string]any{"project": t.Repository, "why": why})
+		return gateresults.MergeResult{Paused: why}, r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
 	}
 	if err := r.refuseWip(ctx, repo, commit); activityio.IsWipHead(err) {
 		return r.refuseMerge(ctx, t, repo, pr, commit, approver, activityio.ErrMessage(err)), nil
@@ -2801,7 +2807,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 		}
 	}
 	if closed != "" { // the plan closed since the first read
-		return r.pauseMerge(ctx, t, closed)
+		return r.holdForClose(ctx, t, closed)
 	}
 	if errors.Is(err, kube.ErrRefused) {
 		st, serr := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
@@ -2855,14 +2861,10 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	return gateresults.MergeResult{Merged: true}, nil
 }
 
-// pauseMerge holds card t's merge for why, a pause or its plan's close, and
-// puts the card back in the merge queue.
-func (r *gates) pauseMerge(ctx context.Context, t kernel.Task, why string) (gateresults.MergeResult, error) {
-	if t.Gate == gateresults.GateMergeQueue {
-		return gateresults.MergeResult{Paused: why}, nil
-	}
-	r.record(ctx, t.ID, "queue_paused", map[string]any{"project": t.Repository, "why": why})
-	return gateresults.MergeResult{Paused: why}, r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
+// holdForClose holds card t's merge for why, its plan's close, out of the merge
+// queue, until the criteria pass stops the card.
+func (r *gates) holdForClose(ctx context.Context, t kernel.Task, why string) (gateresults.MergeResult, error) {
+	return gateresults.MergeResult{Paused: why}, r.waitOutOfQueue(ctx, t, why, "queue_plan_closed", map[string]any{"project": t.Repository, "why": why})
 }
 
 // mergedAlready credits a pull request found merged to whoever merged it:

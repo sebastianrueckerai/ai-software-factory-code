@@ -480,13 +480,32 @@ func (r *flow) takeOffStage(ctx context.Context, p kernel.Task, cards []kernel.T
 }
 
 // salvageStage puts commit of clone src, the head of a branch of plan's stage,
-// on the plan's salvage branch.
+// on the plan's salvage branch. A head there that holds work commit lacks, an
+// earlier save, moves to a branch of its own beside it (salvageBranch).
 func (r *flow) salvageStage(ctx context.Context, repo kernel.Repo, plan, src, commit string) error {
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
 		return err
 	}
-	_, err := forge.Git(ctx, src, forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), "push", "-q", r.forgejo.BaseURL+"/"+r.forgejo.Fork(repo).String()+".git",
-		"+"+commit+":refs/heads/"+salvageBranch(plan))
+	fork, salvage := r.forgejo.Fork(repo), salvageBranch(plan)
+	login, url := forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), r.forgejo.BaseURL+"/"+fork.String()+".git"
+	refs := []string{"+" + commit + ":refs/heads/" + salvage}
+	kept, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, salvage)
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
+		return err
+	}
+	if err == nil {
+		if _, err := forge.Git(ctx, src, login, "fetch", "-q", url, salvage); err != nil {
+			return err
+		}
+		lacks, err := forge.Git(ctx, src, "", "rev-list", "-n", "1", commit+".."+kept)
+		if err != nil {
+			return err
+		}
+		if lacks != "" {
+			refs = append(refs, kept+":refs/heads/"+salvage+"."+kept[:8])
+		}
+	}
+	_, err = forge.Git(ctx, src, login, append([]string{"push", "-q", "--atomic", url}, refs...)...)
 	return err
 }
 

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -234,6 +235,49 @@ func TestAClosedPlanStopsItsCardsAndDropsItsStagesBranch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Retry files no new card of a closed plan, which would stop at once.
+func TestACardOfAClosedPlanTakesNoRetry(t *testing.T) {
+	w := plancStage(t)
+	failed := w.plancCards()["redirects"]
+	w.setStatus(failed.ID, "failed")
+	w.setStatus(plancTask, "done")
+	if err := w.pg.EndClosed(t.Context(), plancTask, []string{"done"}, "closed in Forgejo by ana"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := w.runner.RetryCard(t.Context(), failed.ID, "ana")
+	want := fmt.Sprintf("Card #%d belongs to plan #1, which is closed, so no card of it starts again: file the work as a new card if it is still needed.", failed.IssueNumber)
+	if no := factoryd.ErrNoRetry(""); !errors.As(err, &no) || string(no) != want {
+		t.Errorf("the retry answers %v, want the refusal %q", err, want)
+	}
+	if got := w.task(failed.ID); got.Status != "failed" {
+		t.Errorf("the card is %s, want it left failed", got.Status)
+	}
+}
+
+// The salvage branch takes the stage's last head. Work that it kept before and that head lacks stays on a
+// branch of its own.
+func TestAStageThatEndsKeepsTheWorkSavedBefore(t *testing.T) {
+	w := plancStage(t)
+	bot := w.f.BotUser + "/linkshort"
+	if err := w.fj.EnsureFork(t.Context(), kernel.Repo{Owner: "linkshort", Name: "linkshort"}); err != nil {
+		t.Fatal(err)
+	}
+	earlier := w.f.Commit(bot, "salvage/"+plancTask, "work of a stage that was made again", map[string]string{"earlier.go": "package earlier\n"})
+	stood := w.f.Branch(repo, plancBranch)
+	w.setStatus(plancTask, "done")
+	if err := w.pg.EndClosed(t.Context(), plancTask, []string{"done"}, "closed in Forgejo by ana"); err != nil {
+		t.Fatal(err)
+	}
+	w.runner.CriteriaPass(t.Context())
+	w.runner.StageBranchPass(t.Context())
+	if got := w.f.Branch(bot, "salvage/"+plancTask); got != stood {
+		t.Errorf("the salvage branch is at %q, want the stage's last head %s", got, stood)
+	}
+	if got := w.f.Branch(bot, "salvage/"+plancTask+"."+earlier[:8]); got != earlier {
+		t.Errorf("the work saved before is at %q, want %s", got, earlier)
 	}
 }
 

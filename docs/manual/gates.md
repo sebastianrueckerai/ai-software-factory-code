@@ -689,20 +689,29 @@ into main.
 
 ## A closed plan
 
-A plan is closed when its card is `closed` or its `plan_closed` row stands (`planOver`), whoever closed
-it: a human on the console or in Forgejo, or the factory. The console's Close writes the row at once,
-also while cards run. In Forgejo, a close of a done plan's issue with open promises closes nothing: the
-issue opens again and the plan asks. A plan that failed is not closed. Its Retry goes on with its cards,
-and its Close ends it.
+A plan is closed when its card is `closed` or about to end so, or when its `plan_closed` row stands
+(`planOver`), whoever closed it: a human on the console or in Forgejo, or the factory. The console's
+Close writes the row at once, also while cards run. In Forgejo, a close of a done plan's issue with open
+promises closes nothing: the issue opens again and the plan asks. A plan that only failed is still open:
+its Retry goes on with its cards. Its Close closes it as any other plan.
 
-- **No card of a closed plan starts.** Its queue reason names the close (`startWait`).
+- **No card of a closed plan starts.** Its queue reason names the close (`startWait`). Retry on a failed
+  card of the plan is refused.
 - **No card of a closed plan merges**, into main or into a stage's branch. `Merge` reads the plan's close
-  first and again right before each merge call, and holds the card in the merge queue (`closedPlanWait`).
+  first and again right before each merge call. A held card leaves the merge queue, so the next card gets
+  the turn. The console's Close waits for a merge call under way, so none lands after it. One limit
+  stays: a merge call that Forgejo already has when a human closes the plan in Forgejo, or whose answer
+  never reached factoryd, can still land.
 - **Its open cards stop** in the next criteria pass, which the console's Close wakes
   (`stopClosedPlans`): the card that lands the stage first, then the newest. A running session stops as
-  for a replan, and so does one that starts at that moment (`heldAtStart`). A card with no session ends `closed` with a reason that names the plan. A card that
-  Forgejo merged before the close ends by its merge. The plan's issue names the cards that stop.
-- **What main holds stays on main.**
+  for a replan, and so does one that starts at that moment (`heldAtStart`). A card with no session ends
+  `closed` with a reason that names the plan. A card that Forgejo merged before the close ends by its
+  merge. The plan's issue names the cards of the plan that stop.
+- **A card that one of its cards delegated** stops with it once the plan card is `closed`: factoryd closes
+  the card's issue. It goes on after a plan that finished, whose card stays `done`.
+- **What main holds stays on main.** The work of a stage that never merged goes to the fork's branch
+  `salvage/<plan>`. Work that the branch kept before and the new head lacks moves to
+  `salvage/<plan>.<commit>`. The sweep deletes both 30 days after the plan closed and its last card ended.
 
 ## The merge queue (merge: {queue: project})
 

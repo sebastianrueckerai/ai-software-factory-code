@@ -152,7 +152,7 @@ func (r *session) EscalateSession(ctx context.Context, taskID string, ask cases.
 func (r *session) heldAtStart(ctx context.Context, t kernel.Task, s sessionSpec) (cases.AgentAsk, bool) {
 	if why, err := closedPlanWait(ctx, r.store, t); err != nil {
 		log.Printf("task %s: session %s: read its plan's close: %s", t.ID, s.id, r.scrub(err.Error()))
-	} else if why != "" {
+	} else if why != "" && kernel.IsPlanCard(t) {
 		return cases.AgentAsk{Kind: cases.AskReplan, Reason: why}, true
 	}
 	if !s.holdStop {

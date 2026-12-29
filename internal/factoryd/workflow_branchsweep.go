@@ -62,15 +62,11 @@ func (r *forgeRun) sweepProjectBranches(ctx context.Context, repository string, 
 
 // branchOutlived tells whether fork branch name has outlived
 // BranchRetention: a card's factory/<id> since the card ended, a plan's
-// salvage/<plan> since the plan closed.
+// salvage branches as salvageOutlived says.
 func (r *forgeRun) branchOutlived(ctx context.Context, name string, now time.Time) (bool, error) {
-	if plan, salvage := strings.CutPrefix(name, "salvage/"); salvage {
-		at, closed, err := r.store.PlanClosed(ctx, plan)
-		if err != nil || closed {
-			return closed && now.Sub(at) >= BranchRetention, err
-		}
-		p, _, err := r.store.Task(ctx, plan)
-		return p.Status == "closed" && p.FinishedAt != nil && now.Sub(*p.FinishedAt) >= BranchRetention, err
+	if rest, salvage := strings.CutPrefix(name, "salvage/"); salvage {
+		plan, _, _ := strings.Cut(rest, ".")
+		return r.salvageOutlived(ctx, plan, now)
 	}
 	id, card := strings.CutPrefix(name, "factory/")
 	if !card {
@@ -81,4 +77,31 @@ func (r *forgeRun) branchOutlived(ctx context.Context, name string, now time.Tim
 		return false, err
 	}
 	return t.FinishedAt != nil && now.Sub(*t.FinishedAt) >= BranchRetention, nil
+}
+
+// salvageOutlived tells whether plan closed and BranchRetention passed since,
+// and since its last card ended: a stage that a closed plan left open ends its
+// cards right after it saved their work.
+func (r *forgeRun) salvageOutlived(ctx context.Context, plan string, now time.Time) (bool, error) {
+	at, closed, err := r.store.PlanClosed(ctx, plan)
+	if err != nil {
+		return false, err
+	}
+	if !closed {
+		p, _, err := r.store.Task(ctx, plan)
+		if err != nil || p.Status != "closed" || p.FinishedAt == nil {
+			return false, err
+		}
+		at = *p.FinishedAt
+	}
+	cards, err := r.store.PlanCards(ctx, plan)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range cards {
+		if c.FinishedAt != nil && c.FinishedAt.After(at) {
+			at = *c.FinishedAt
+		}
+	}
+	return now.Sub(at) >= BranchRetention, nil
 }

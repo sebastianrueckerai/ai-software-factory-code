@@ -379,6 +379,11 @@ func (r *planning) RetryCard(ctx context.Context, taskID, by string) (int64, err
 	if old.Track == policy.TrackPlan {
 		return old.IssueNumber, r.retryPlan(ctx, old, by)
 	}
+	if p, closed, err := closedPlanOf(ctx, r.store, old); err != nil {
+		return 0, err
+	} else if closed {
+		return 0, ErrNoRetry(fmt.Sprintf("Card #%d belongs to plan #%d, which is closed, so no card of it starts again: file the work as a new card if it is still needed.", old.IssueNumber, p.IssueNumber))
+	}
 	// a card cut into a successor handed it its work and its dependents
 	switch succ, cut, err := r.store.Task(ctx, activityio.SuccessorID(old.ID)); {
 	case err != nil:
