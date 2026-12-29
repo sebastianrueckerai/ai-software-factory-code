@@ -789,14 +789,18 @@ repair, so take the last good one back by hand:
 
 1. Read why: `kubectl -n factory logs deploy/factoryd | grep "ci spawner"`,
    and whether a node has room. A job that waits for room needs no repair.
-2. Revert the merge of the last roll on `main`. It changes only `k8s/`, so it
-   starts no CI run, and Flux puts the images before it back.
-3. Cancel the run that waits, on its page in Forgejo, and every run that waits
-   behind it. A green run without the repair would roll the broken spawner
-   out again.
-4. Merge the repair, such as the revert of the commit that broke the spawner.
-   Its run gets its pod from the older factoryd, and the roll after it brings
-   the repaired one.
+2. Push the revert of the last roll's merge straight to `main`, as the user
+   `controller`, whom the push whitelist admits. A pull request does not work
+   here: its own check waits for a pod from the same spawner. The revert
+   changes only `k8s/`, so it starts no CI run, and Flux puts the images
+   before it back.
+3. Then cancel every CI run that still waits, on its page in Forgejo. A green
+   run without the repair would roll the broken spawner out again. The order
+   matters: a cancelled run of `main`'s newest commit counts as red, and
+   factoryd runs it once more. After step 2 the newest commit is the revert.
+4. When the older factoryd runs, merge the repair through a pull request, such
+   as the revert of the commit that broke the spawner. Its run gets its pod,
+   and the roll after it brings the repaired factoryd.
 
 A rebuild whose store came back empty has none of the factory's own images,
 and no CI run can build them: the job `upstream` runs in the runner image, and
