@@ -93,11 +93,11 @@ func storePath(url string) string {
 }
 
 // notBuilt are the packages of upstream-files.txt that no build of this
-// repository downloads: the infra repository's follow reads four, the
+// repository downloads: the workflows that sign images download cosign, the infra repository's follow reads four, the
 // factory image's stack as a project image's entry (FactoryStack) and the
 // infra repository's template golang, the runbook's machine runs four held
 // ones, and the local base's build VMs boot debian-cloud.
-var notBuilt = []string{"cnpg-operator", "barman-cloud-plugin", "local-path-provisioner", "flux2", "golang",
+var notBuilt = []string{"cosign", "cnpg-operator", "barman-cloud-plugin", "local-path-provisioner", "flux2", "golang",
 	"terraform-provider-hcloud", "tofu", "flux", "helm", "debian-cloud"}
 
 // buildFiles is upstream-files.txt's lines that the builds read.
@@ -126,8 +126,8 @@ func TestUpstreamFilesNameEveryDownload(t *testing.T) {
 			want[p] = sha
 		}
 	}
-	if len(want) != 15 {
-		t.Errorf("the builds download %d files, want the fifteen of the three Dockerfiles", len(want))
+	if len(want) != 14 {
+		t.Errorf("the builds download %d files, want the fourteen of the three Dockerfiles", len(want))
 	}
 	if bk := pins.FileOf("buildkit"); want[bk.StorePath()] != bk.SHA256 || bk.SHA256 == "" {
 		t.Errorf("upstream-files.txt: the build VM's buildkit line %q is no download of Dockerfile.runner", bk)

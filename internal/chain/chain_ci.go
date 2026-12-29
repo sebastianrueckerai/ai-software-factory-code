@@ -60,9 +60,6 @@ type CIConfig struct {
 	// ProjectsUser owns the organisation of every project ("" =
 	// factory-projects).
 	ProjectsUser string
-	// TrustedLabel is main CI's runner label: its jobs are only timed in
-	// Queue, never served. "" = ubuntu-latest.
-	TrustedLabel string
 	// Queue times every label's jobs; nil = a queue on the no-op meter.
 	Queue        *factoryd.CIQueue
 	RunnerImage  string // pinned digest, host-mode (Dockerfile.runner)
@@ -103,9 +100,6 @@ func (c *CIConfig) setDefaults() {
 	}
 	if c.BuildLabel == "" {
 		c.BuildLabel = "pr-untrusted-build"
-	}
-	if c.TrustedLabel == "" {
-		c.TrustedLabel = "ubuntu-latest"
 	}
 	if c.ProjectsUser == "" {
 		c.ProjectsUser = "factory-projects"
@@ -407,6 +401,10 @@ func (s *CISpawner) noRoom(ctx context.Context, job int64, label, why string, ma
 // for a moment; within the window it gets no second VM.
 const ciReclaimWindow = 3 * time.Minute
 
+// unservedLabel is the label that the examples of Forgejo and GitHub name. No
+// runner of this Forgejo takes a job that asks for it.
+const unservedLabel = "ubuntu-latest"
+
 const (
 	ciPodName    = factoryd.CIRunnerPod
 	ciSecretName = "ci-runner-registration"
@@ -527,8 +525,11 @@ func (s *CISpawner) poll(ctx context.Context) {
 	slots := s.cfg.MaxConcurrent - s.reconcile(ctx, repos, &starts)
 	defer func() { s.cfg.Queue.SetRoomless(starts.roomless) }()
 	s.serveSmoke(ctx, repos, &slots, &starts, waiting, listed, unread)
-	for _, rj := range s.jobs(ctx, repos, s.cfg.TrustedLabel, unread) {
-		listed[rj.job.ID] = true
+	for _, rj := range s.jobs(ctx, repos, unservedLabel, unread) {
+		if since := s.cfg.Queue.Since(rj.job.ID); rj.job.Status == "waiting" && s.now().Sub(since) >= ciStartWait {
+			starts.add("unserved", "nothing serves their label", since.Add(ciStartWait),
+				fmt.Sprintf("job %d (%s) of %s waits for ever: its workflow says runs-on: %s, and the factory serves %s", rj.job.ID, rj.job.Name, rj.repo.Repo, unservedLabel, s.cfg.Label))
+		}
 	}
 	defer s.raiseStarts(ctx, &starts, waiting, unread)
 	type queued struct {

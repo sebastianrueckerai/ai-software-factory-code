@@ -575,19 +575,6 @@ func LostRunnerLine(job, line string, silent time.Duration, failed time.Time, sa
 	return job + ":\n\n" + gateresults.Fenced(line)
 }
 
-// dockerLost are the words of the docker client and daemon (moby 28:
-// client/errors.go, client/request.go, daemon/errors.go) when the
-// runner's daemon is down, or back without the job's container or exec:
-// its dind restarted under the job. A step that removed its own container
-// through the same daemon reads alike; a re-run tells, at a click's cost.
-var dockerLost = []string{
-	"Cannot connect to the Docker daemon",
-	"error during connect",
-	"is not running",
-	"No such container",
-	"No such exec instance",
-}
-
 // runnerSilence tells a job its runner ended from one Forgejo ended for
 // it. A runner reports a job's end within seconds of the job's last line
 // (49 failed jobs of 2026-10-13 to 15: at most 1.5 s). A runner killed
@@ -605,8 +592,7 @@ const runnerSilence = 5 * time.Minute
 // ("exitcode '1': failure", "RUN exit status 1", a timeout's "context
 // deadline exceeded"), and any such line answers false. A runner that
 // shut down under the job (main's run 1208) names the job's cancelled
-// context, first of the errors its line joins; one whose docker daemon
-// restarted names the daemon lost (dockerLost). A log with no runner line
+// context, first of the errors its line joins. A log with no runner line
 // that Forgejo failed runnerSilence or more after its last line lost its
 // runner outright: silent is that gap, the line the log's last. A log with
 // no line at all lost it before the job's first (the runner writes its
@@ -623,7 +609,7 @@ func runnerLost(log []byte, recorded time.Time) (line string, silent time.Durati
 		}
 		// Forgejo's raw log writes the newlines of a row as \n
 		first, _, _ := strings.Cut(msg, `\n`)
-		if !strings.Contains(first, context.Canceled.Error()) && !slices.ContainsFunc(dockerLost, func(w string) bool { return strings.Contains(first, w) }) {
+		if !strings.Contains(first, context.Canceled.Error()) {
 			return "", 0, false
 		}
 		line = factoryd.StripLogTimestamp(l)
@@ -656,8 +642,7 @@ func RerunWhy(refused, unlisted error, scrub func(string) string) string {
 		return fmt.Sprintf("The factory re-runs such a run once itself, but its re-run failed (%v).", refused)
 	}
 	return "The factory re-ran it once, and the re-run's jobs lost their runner too: mostly the runner or its node is at fault, not the code. " +
-		"A job with the label `ubuntu-latest` ran in the pod forgejo-runner in namespace forgejo: check its restarts, its dind container and its node. " +
-		"Any other job had a pod of its own, which is gone: check the nodes. The job may also have passed its pod's memory limit or its deadline, " +
+		"Each job had a pod of its own, which is gone: check the nodes. The job may also have passed its pod's memory limit or its deadline, " +
 		"which a change of the code can cause: compare with the last green run and read the commits since. Then re-run the run from its page."
 }
 
@@ -671,7 +656,7 @@ func RerunQuestion(index int64, sha, failed string, lost []string, said kernel.M
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("CI run %d on main, at commit %s, failed, but none of its steps did: each failed job lost its runner while it ran "+
-			"(the runner killed or shut down, or its docker daemon restarted). Mostly no change of the code fixes that, so no agent works on this card. %s", index, textutil.ShortSHA(sha), why) +
+			"(the runner killed or shut down). Mostly no change of the code fixes that, so no agent works on this card. %s", index, textutil.ShortSHA(sha), why) +
 			"\n\n" + strings.Join(lost, "\n\n") + "\n\n" +
 			"Re-run each job from its page. The project's merge queue is paused until a push run of main is green: the re-run's green " +
 			"result ends the pause, and the factory closes this issue.",

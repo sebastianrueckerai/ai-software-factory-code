@@ -814,6 +814,13 @@ Forgejo does not answer a read, the job waits, and after 10 minutes the
 spawner raises the cause `CI runner pods do not start: factoryd cannot make
 them`.
 
+A job that asks for `ubuntu-latest`, the label of the examples, waits for ever:
+no runner stands ready, and factoryd makes no pod for that label. After 10
+minutes the same alert comes with the cause `nothing serves their label`. Its
+line names the job, the repository and the label to use, `pr-untrusted`. Cancel
+the run and correct `runs-on`. factoryd looks in every repository whose jobs it
+serves. A job that asks for any other unknown label waits without an alert.
+
 The spawner serves one more label of `ci.yml`, `main-images`. By the same proof,
 the job `images` gets a build VM, as a pull request's image build does, and two
 logins that factoryd makes for this one job (`internal/chain/chain_logins.go`):
@@ -1360,12 +1367,11 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
   failed run's duration is the time to the first red job, not the wall
   time of all its jobs. What finishes while factoryd is down is lost.
 - `factory.ci.job.queue{label,job}`: the CI spawner's 10 s poll of
-  `actions/runners/jobs` for `pr-untrusted`, `pr-untrusted-build`,
-  `main-check`, `main-images` and the trusted runner's `ubuntu-latest`, from the first poll
+  `actions/runners/jobs` for each label that it serves, and for
+  `ubuntu-latest`, which nothing serves, from the first poll
   that sees a job waiting to the first that sees it taken. The list holds waiting and running jobs only,
   with no creation time, so a job a runner takes before a poll sees it
-  waiting (the near-zero queues, mostly on the persistent trusted runner)
-  is not measured: it counts in `factory.ci.job.queue.unmeasured{label,job}`,
+  waiting (the near-zero queues) is not measured: it counts in `factory.ci.job.queue.unmeasured{label,job}`,
   and the histogram's low quantiles read high by that share. A job that
   is taken and finishes between two polls is never listed, so it is not
   counted either. The first poll's time is kept in the store

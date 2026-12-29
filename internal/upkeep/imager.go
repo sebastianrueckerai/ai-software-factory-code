@@ -85,8 +85,7 @@ type Imager struct {
 	Policy func() policy.Version
 	Store  ImageStore
 	// Registry reads the store; Keys are the public halves of the images key,
-	// which signs project images and nothing else: OpenBao's, and the one of
-	// the key pair before it.
+	// which signs project images and nothing else.
 	Registry *registry.Registry
 	Keys     func(ctx context.Context) ([]*ecdsa.PublicKey, error)
 	// Copy copies the outside files of an image into the store before its
