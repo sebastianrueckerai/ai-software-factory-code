@@ -99,7 +99,7 @@ func TestThePassOpensTheProverOnceTheFoundationIsDone(t *testing.T) {
 	if _, ok := prover(); ok || len(wf.starts()) != 0 {
 		t.Fatalf("a prover before the foundation is done; started %v", wf.starts())
 	}
-	if err := r.pg.TransitionTask(ctx, base, []string{"running"}, "done"); err != nil {
+	if err := r.pg.TransitionTask(ctx, base, []string{"running"}, "merged"); err != nil {
 		t.Fatal(err)
 	}
 	r.runner.CriteriaPass(ctx)

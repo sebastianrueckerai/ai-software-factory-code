@@ -9,7 +9,7 @@ measure's: 1 what the factory does outside, 2 stored state, 3 no wake or no end,
 
 | Entry point | Behaviour | Damage | Test |
 |---|---|---|---|
-| CriteriaPass | the prover opens once the foundation card is done, on main's head, with the prover capability, and starts once | 3 | prover_pass_test.go |
+| CriteriaPass | the prover opens once the foundation card is merged, on main's head, with the prover capability, and starts once | 3 | prover_pass_test.go |
 | RunReport | the prover's session gets its guide (the criteria, the hold-outs, the foundation); its filing is stored with no pod beside the session, and the run ends Filed; an escalate beside a stored filing asks, and the answer's run runs the filing with no session; a filing that ran in its session before the move is stored with no run | 2 | prover_session_test.go |
 | RunFiledProofs | the filing runs at main after the session, once: every filed test is stored with its result, failed, passed or not built alike, and the plan owes the prover nothing more; a runner pod the cluster refuses counts no run; with no node room the run creates no pod and loses its room | 1 | filing_test.go |
 | RunFiledProofs | a run's JUnit report is read by the name of the test the filing asked for; a broken, cut-off or oversized report is no report | 1 | filing_test.go |

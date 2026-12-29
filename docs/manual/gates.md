@@ -335,7 +335,7 @@ the card's findings-repeated cases). A plain
    opened yet while it can be), the gate runs no test, writes each owed
    criterion's row unmet and asks to wait: the ask names the prover and
    how many of the plan's proofs it owes, or says it opens once the
-   foundation card is done. That wait is factoryd's own: rung 0 holds its
+   foundation card is merged. That wait is factoryd's own: rung 0 holds its
    case (`wait_on_proofs`, a case of kind `other` at the gate `criteria`
    whose words are the ask the card's last `gate_criteria` record names),
    wakes it each minute and asks no rung above it, and the card stays in
@@ -1372,7 +1372,8 @@ The dependency wait (`internal/taskflow/intake.go`):
 a card of a process with the `dependencies` block waits in the queue,
 holding no work slot, while a card it depends on (`task_deps`, which the
 plan's filing fills) is open: the admission starts it once every one is
-done or one ended closed. Its workflow asks again before its first
+merged or done, or one ended closed. A merged card's work is in main, so no
+card waits for its chain; a red main holds the start (`mainWait`, above). Its workflow asks again before its first
 session. None open: it starts. One ended `failed` or `closed`: the card
 waits for a human (`dependency #3 (links-api) ended failed: close this
 card, or answer to start it anyway`); an answer starts it with that
@@ -1402,8 +1403,8 @@ answer to start it anyway`). An answer that sets or removes a dependency
 (Make it wait for a card, Stop waiting for a card) puts the card back in
 the wait on its edges as the answer left them. Else it enters `waiting-deps`
 in gate `dependencies` (the board reads `waiting on #3, #5`) and waits
-for the signal `dep_ended`, which `task_ended` sends to every card
-waiting on the task, or 10 minutes, then asks again. The heal pass starts
+for the signal `dep_ended`, which the merge and the end of a card send to every card
+waiting on it, or 10 minutes, then asks again. The heal pass starts
 every waiting card's workflow and signals `dep_ended` to each whose wait
 would end. A card a human holds stays in the wait whatever its
 dependencies, none of them asked, until the hold ends; a human's release
@@ -1925,7 +1926,7 @@ revision whose question is open files no cards. The answer joins the
 intent, and the drawer's plan block lists the intent whole.
 
 The criteria sweep opens one prover for an open plan that owes proofs,
-once the foundation card of the stage it cuts is done, or at once for a
+once the foundation card of the stage it cuts is merged, or at once for a
 stage without one: a
 report task of source `prover` and class `prover` at main's head. Its
 session writes one test per proof the plan owes, each in a file of its

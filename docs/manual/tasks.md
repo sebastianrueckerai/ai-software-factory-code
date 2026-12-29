@@ -82,7 +82,7 @@ The work bound (`BoundedWorkflows`) is the one admission step every start
 passes: a queued card starts only while fewer than its project's
 `work_in_progress` cards hold a slot and fewer cards hold a slot, over
 every project, would leave no room on the nodes for its session pod (below), no human's hold keeps it, every
-card it depends on is done (or one ended closed, which its workflow takes
+card it depends on is merged or done (or one ended closed, which its workflow takes
 to a human unless a replan of its plan carries its work on), its project's month budget has headroom, and its project's main is not red
 ([Gates](gates.md)). Otherwise it
 stays queued, holding no slot.

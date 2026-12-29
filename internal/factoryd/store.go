@@ -2281,7 +2281,7 @@ func (s *storeBase) SetCardHold(ctx context.Context, id string, h kernel.CardHol
 		OR status = 'queued' AND resumed_at IS NOT NULL AND track <> 'plan'
 		OR status = 'running' AND track <> 'plan'
 		OR status = 'waiting-deps' AND EXISTS (SELECT 1 FROM task_deps d JOIN tasks x ON x.id = d.depends_on
-			WHERE d.task_id = $1 AND x.status NOT IN ('done', 'failed', 'closed')))`, id, h.At, h.By, h.Reason, h.Release) // #nosec G202 -- boundCards is built from constants
+			WHERE d.task_id = $1 AND x.status NOT IN ('merged', 'done', 'failed', 'closed')))`, id, h.At, h.By, h.Reason, h.Release) // #nosec G202 -- boundCards is built from constants
 	if err != nil {
 		return false, err
 	}

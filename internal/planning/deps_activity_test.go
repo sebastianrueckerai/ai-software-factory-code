@@ -67,10 +67,10 @@ func TestTheHealPassSignalsAWaitingCardWhoseWaitWouldEnd(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 	w.depsLabels()
-	for id, status := range map[string]string{"t-done": "done", "t-failed": "failed", "t-closed": "closed", "t-open": "running"} {
+	for id, status := range map[string]string{"t-done": "done", "t-merged": "merged", "t-failed": "failed", "t-closed": "closed", "t-open": "running"} {
 		w.depsFile(id, status, "")
 	}
-	for id, deps := range map[string][]string{"tw-free": {"t-done"}, "tw-failed": {"t-done", "t-failed"}, "tw-closed": {"t-done", "t-closed", "t-open"},
+	for id, deps := range map[string][]string{"tw-free": {"t-done", "t-merged"}, "tw-failed": {"t-done", "t-failed"}, "tw-closed": {"t-done", "t-closed", "t-open"},
 		"tw-waits": {"t-done", "t-open"}} {
 		w.depsFile(id, "waiting-deps", "")
 		if err := w.pg.AddTaskDeps(ctx, id, deps); err != nil {
@@ -95,5 +95,47 @@ func TestTheHealPassSignalsAWaitingCardWhoseWaitWouldEnd(t *testing.T) {
 		if !slices.Contains(started, id) {
 			t.Fatalf("started = %v, want every waiting card's workflow", started)
 		}
+	}
+}
+
+// A card whose dependency merged starts at once, while main's run on that merge
+// is still pending: the merge itself signals the waiting card and starts the
+// queued one. The dependency stays merged until its chain covers it.
+func TestTheMergeOfADependencyFreesItsDependents(t *testing.T) {
+	w := newWorld(t)
+	w.withCompletion()
+	ctx := context.Background()
+	w.depsFile("t-a", "running", "")
+	w.depsFile("t-b", "queued", "")
+	w.depsFile("t-c", "queued", "")
+	for _, id := range []string{"t-b", "t-c"} {
+		if err := w.pg.AddTaskDeps(ctx, id, []string{"t-a"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d := w.depsAsk("t-b"); len(d.Waiting) != 1 {
+		t.Fatalf("before the merge the card waits on %v, want t-a", d.Waiting)
+	}
+	if err := w.pg.SetTaskPR(ctx, "t-a", 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pg.SetTaskMergeCommit(ctx, "t-a", "abc"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(w.wf.startedIDs())
+	if err := w.activity(stepnames.ActivityFinish, nil, "t-a", "done", "pull request merged"); err != nil {
+		t.Fatal(err)
+	}
+	if a := w.task("t-a"); a.Status != "merged" {
+		t.Fatalf("the dependency is %s, want merged: no green run covers it", a.Status)
+	}
+	if got := w.wf.signalLines(); !slices.Contains(got, "t-b dep_ended ") {
+		t.Fatalf("signals = %q, want dep_ended to the waiting card", got)
+	}
+	if got := w.wf.startedIDs()[before:]; !slices.Contains(got, "t-c") {
+		t.Fatalf("started = %q, want the queued card started", got)
+	}
+	if d := w.depsAsk("t-b"); len(d.Waiting) != 0 || d.Ended != nil || d.Failed != nil {
+		t.Fatalf("after the merge = %+v, want the card free to start", d)
 	}
 }

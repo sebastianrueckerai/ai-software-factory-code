@@ -3085,7 +3085,7 @@ func (c *Console) doEdit(ctx context.Context, a actor, id string, edit brief.Tex
 }
 
 // doSetDependency makes card id, which has not started, wait for card
-// dependsOn of its project until that one is done, or with remove no
+// dependsOn of its project until that one is merged or done, or with remove no
 // longer: on the issues as the bot, then in the store, whose edge the
 // dependency wait reads. A cycle refuses, and so does an edge in a
 // process without the dependencies block, where nothing waits.
@@ -3508,7 +3508,7 @@ func (c *Console) agentOnHeld(ctx context.Context, a actor, t kernel.Task, actio
 		t.IssueNumber, line, action, action))
 }
 
-// reaches: card from waits on card to, through dependencies not done and
+// reaches: card from waits on card to, through dependencies not merged or done and
 // the release cards of holds.
 func (c *Console) reaches(ctx context.Context, from, to string) (bool, error) {
 	seen := map[string]bool{from: true}
@@ -3519,7 +3519,7 @@ func (c *Console) reaches(ctx context.Context, from, to string) (bool, error) {
 		}
 		var waits []string
 		for _, x := range deps {
-			if x.Status != "done" {
+			if x.Status != "merged" && x.Status != "done" {
 				waits = append(waits, x.TaskID)
 			}
 		}

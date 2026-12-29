@@ -3620,6 +3620,9 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 	r.record(ctx, taskID, "final", map[string]any{"state": state, "reason": reason})
 	r.revertEnded(ctx, t, final, merged)
 	if state == "merged" {
+		// its work is in main, so the cards that wait for it start now
+		signalDependents(ctx, r.store, r.cfg.Workflows, taskID)
+		PullQueued(ctx, r.store, r.cfg.Workflows)
 		return nil
 	}
 	// after the final state, never ahead of an end that may not come; a

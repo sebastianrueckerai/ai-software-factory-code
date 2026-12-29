@@ -174,7 +174,8 @@ func TestAMergedCardFilesItsLateFindings(t *testing.T) {
 			if len(filed) != 1 || filed[0].Track != policy.TrackDirect || filed[0].Kind != "agent" || filed[0].Parent != "" {
 				t.Fatalf("filed %+v, want one direct agent card of its own", filed)
 			}
-			if !slices.Equal(g.starts.started, []string{filed[0].ID}) {
+			// the merge pulls the queue too, and these starts admit no card
+			if !slices.Equal(slices.Compact(g.starts.started), []string{filed[0].ID}) {
 				t.Errorf("started %v, want the filed card alone", g.starts.started)
 			}
 			if left != 0 && filed[0].IssueNumber != left {

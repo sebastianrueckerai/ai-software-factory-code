@@ -27,7 +27,7 @@ import (
 // fewer than its project's work_in_progress cards hold a work slot, no
 // human's hold keeps it (CardHold), no pause of a part's move holds it
 // (PartPause), no other update card of its project is
-// ahead of it when it is one (updateWait), every card it depends on is done (or
+// ahead of it when it is one (updateWait), every card it depends on is merged or done (or
 // one ended closed, which its workflow takes to a person), and its
 // project's month budget has headroom; else it stays
 // queued, holding no slot, until a slot frees (a finished or parked card

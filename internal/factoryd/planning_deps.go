@@ -261,7 +261,7 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 }
 
 // signalDependents wakes the waiting cards that depend on taskID, which
-// just turned final. A failed signal is logged: the heal pass and the
+// just merged or turned final. A failed signal is logged: the heal pass and the
 // wait's re-check cover it.
 func signalDependents(ctx context.Context, store Store, wf Workflows, taskID string) {
 	if wf == nil {
