@@ -28,10 +28,10 @@ type QueuePause struct {
 // waits for no slot, so no pause is asked for it.
 var unheldSources = []string{kernel.SourceMainFix, kernel.SourceCanary}
 
-// Holds reports whether the pause holds card t: every card but its own and
-// those of unheldSources.
+// Holds reports whether the pause holds card t: every card that merges into
+// main but its own and those of unheldSources.
 func (p QueuePause) Holds(t kernel.Task) bool {
-	return t.ID != p.FixTask && t.ID != p.RevertTask && !slices.Contains(unheldSources, t.Source)
+	return t.MergesInto() == kernel.MainBranch && t.ID != p.FixTask && t.ID != p.RevertTask && !slices.Contains(unheldSources, t.Source)
 }
 
 // RollWatched is what a roll's watch time found. Why is empty when the

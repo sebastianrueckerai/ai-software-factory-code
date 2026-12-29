@@ -721,8 +721,8 @@ type Store interface {
 	SetTaskSHA(ctx context.Context, id, sha string) error
 	// The merge queue (workflow_queue.go).
 	EnterQueue(ctx context.Context, project, taskID string) (QueueSpot, error)
-	QueueHead(ctx context.Context, project string) (string, bool, error)
-	LeaveQueue(ctx context.Context, taskID string) (project string, left bool, err error)
+	QueueHead(ctx context.Context, project, base string) (string, bool, error)
+	LeaveQueue(ctx context.Context, taskID string) (project, base string, left bool, err error)
 	MergeQueuePlaces(ctx context.Context) (map[string]activityio.QueuePlace, error)
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
 	// RoutineRunOfTask and EndRoutineRun end the run of a routine's card
@@ -2337,7 +2337,7 @@ func offMain(ctx context.Context, tx *sql.Tx, id string) (kernel.CardHold, bool,
 			UNION SELECT line.dep, COALESCE(v.detail->>'replaces', v.detail->>'successor_of') FROM line JOIN events v ON v.task_id = line.id AND v.kind = $2
 				WHERE COALESCE(v.detail->>'replaces', v.detail->>'successor_of') IS NOT NULL)
 		SELECT DISTINCT d.issue_number, d.id, o.id = d.id FROM tasks JOIN line ON true JOIN tasks d ON d.id = line.dep JOIN tasks o ON o.id = line.id
-		WHERE tasks.id = $1 AND `+startedCards+` AND o.reverted_at > COALESCE(tasks.admitted_at, tasks.created_at) AND (o.id = d.id OR d.status NOT IN `+dependencyMet+`)
+		WHERE tasks.id = $1 AND `+startedCards+` AND o.reverted_at > COALESCE(tasks.admitted_at, tasks.created_at) AND (o.id = d.id OR NOT `+dependencyMet("d", "tasks")+`)
 		ORDER BY 1, 2`, id, kernel.EventCardCreated) // #nosec G202 -- the conditions are built from constants
 	if err != nil {
 		return kernel.CardHold{}, false, err

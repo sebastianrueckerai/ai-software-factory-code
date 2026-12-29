@@ -338,7 +338,7 @@ func (f *faults) ChainHead(ctx context.Context, repository string) (int64, error
 	return f.PGStore.ChainHead(ctx, repository)
 }
 
-func (f *faults) MergedCardCommits(ctx context.Context, repository string, shas []string) (map[string]int64, error) {
+func (f *faults) MergedCardCommits(ctx context.Context, repository string, shas []string) (map[string][]int64, error) {
 	if err := f.err("MergedCardCommits"); err != nil {
 		return nil, err
 	}

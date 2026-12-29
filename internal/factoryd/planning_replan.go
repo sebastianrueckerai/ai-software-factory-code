@@ -1077,7 +1077,7 @@ func aliveNote(spared []kernel.Task) string {
 func onMain(cards []kernel.Task) []kernel.Task {
 	var out []kernel.Task
 	for _, k := range cards {
-		if k.MergeCommit != "" && k.RevertedAt == nil {
+		if k.MergeCommit != "" && !k.OffMain() && k.RevertedAt == nil {
 			out = append(out, k)
 		}
 	}

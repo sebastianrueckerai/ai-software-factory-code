@@ -62,7 +62,7 @@ type RollerStore interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	RollTaskPRs(ctx context.Context, repository string) ([]int64, error)
-	MergedCardCommits(ctx context.Context, repository string, shas []string) (map[string]int64, error)
+	MergedCardCommits(ctx context.Context, repository string, shas []string) (map[string][]int64, error)
 	SetAgentSummary(ctx context.Context, id, summary string) error
 	RollRequestSeen(ctx context.Context, sha string) (bool, error)
 	RollRuns(ctx context.Context, repository string) (first, carried int64, err error)
@@ -1073,8 +1073,10 @@ func (r *Roller) carried(ctx context.Context, base, head string) ([]forge.Compar
 	}
 	var numbers []int64
 	for _, sha := range shas {
-		if n, ok := cards[sha]; ok && !slices.Contains(rolls, n) {
-			numbers = append(numbers, n)
+		for _, n := range cards[sha] {
+			if !slices.Contains(rolls, n) {
+				numbers = append(numbers, n)
+			}
 		}
 	}
 	slices.Sort(numbers)

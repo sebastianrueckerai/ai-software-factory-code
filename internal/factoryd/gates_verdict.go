@@ -598,7 +598,7 @@ func integrationCardOf(cards []kernel.Task, p plans.Plan) (kernel.Task, bool) {
 // deliveredNothing says every card of a plan, read through their
 // successors, closed without a merge: the plan put no change on main.
 func deliveredNothing(cards []kernel.Task) bool {
-	return len(cards) > 0 && !slices.ContainsFunc(cards, func(c kernel.Task) bool { return c.Status != "closed" || c.MergeCommit != "" })
+	return len(cards) > 0 && !slices.ContainsFunc(cards, func(c kernel.Task) bool { return c.Status != "closed" || c.MergeCommit != "" && !c.OffMain() })
 }
 
 // closesItself says the close check closes a plan by itself once its
@@ -736,7 +736,7 @@ func newestCriteriaCard(cards []kernel.Task, integration kernel.Task) (kernel.Ta
 // landed tells whether card c's own pull request reached main and was not
 // reverted.
 func landed(c kernel.Task) bool {
-	return c.RevertedAt == nil && (c.Status == "merged" || c.Status == "done" && c.MergeCommit != "")
+	return c.RevertedAt == nil && !c.OffMain() && (c.Status == "merged" || c.Status == "done" && c.MergeCommit != "")
 }
 
 // judgedWhatMerged tells whether the newest head of card c's pull request

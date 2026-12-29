@@ -48,38 +48,39 @@ func (s *chainStore) ChainCovered(ctx context.Context, repository string) (map[s
 }
 
 // MergedCardCommits maps those of shas that are the merge commit of a
-// card of repository to that card's pull request, whatever the card's
+// card of repository to that card's pull request, of a stage's cards to each
+// one's, whatever the card's
 // status: the queue records the commit at the merge, before Finish moves
 // the card to merged.
-func (s *chainStore) MergedCardCommits(ctx context.Context, repository string, shas []string) (map[string]int64, error) {
+func (s *chainStore) MergedCardCommits(ctx context.Context, repository string, shas []string) (map[string][]int64, error) {
 	return s.commitCards(ctx, `SELECT merge_commit, pr_number FROM tasks
 		WHERE repository = $1 AND pr_number > 0 AND merge_commit = ANY($2)`, repository, shas)
 }
 
-// UncarriedMerged lists the merged cards of repository with a pull
+// UncarriedMerged lists the cards of repository merged into main with a pull
 // request and no carry row, the merge commit recorded or not: the cards
 // the late mapping gives a row, and those a silent chain alerts for.
 func (s *chainStore) UncarriedMerged(ctx context.Context, repository string) ([]kernel.Task, error) {
 	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks
-		WHERE repository = $1 AND status = 'merged' AND pr_number > 0
+		WHERE repository = $1 AND status = 'merged' AND base = 'main' AND pr_number > 0
 		AND NOT EXISTS (SELECT 1 FROM chain_runs c WHERE c.repository = tasks.repository AND c.pr_number = tasks.pr_number)
 		ORDER BY id`, repository)
 }
 
-func (s *chainStore) commitCards(ctx context.Context, query string, args ...any) (map[string]int64, error) {
+func (s *chainStore) commitCards(ctx context.Context, query string, args ...any) (map[string][]int64, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	commits := map[string]int64{}
+	commits := map[string][]int64{}
 	for rows.Next() {
 		var sha string
 		var pr int64
 		if err := rows.Scan(&sha, &pr); err != nil {
 			return nil, err
 		}
-		commits[sha] = pr
+		commits[sha] = append(commits[sha], pr)
 	}
 	return commits, rows.Err()
 }
@@ -106,7 +107,7 @@ func (s *chainStore) ChainCarriedIssues(ctx context.Context, repository, sha str
 // whichever commit carried it.
 func (s *chainStore) ChainHeldIssues(ctx context.Context, repository string) ([]int64, error) {
 	return s.issueNumbers(ctx, `SELECT issue_number FROM tasks
-		WHERE repository = $1 AND status = 'merged' AND pr_number > 0 AND issue_number > 0 AND NOT `+chainCovers+`
+		WHERE repository = $1 AND status = 'merged' AND base = 'main' AND pr_number > 0 AND issue_number > 0 AND NOT `+chainCovers+`
 		ORDER BY issue_number`, repository)
 }
 

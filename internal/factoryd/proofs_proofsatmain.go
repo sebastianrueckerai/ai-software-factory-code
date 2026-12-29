@@ -81,7 +81,7 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string, place time.Tim
 	if why, err := mainWait(ctx, r.store, t); err != nil || why != "" {
 		return gateresults.ProofsAtMain{Waits: why}, err
 	}
-	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
+	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, t.BaseBranch())
 	if err != nil {
 		return gateresults.ProofsAtMain{}, err
 	}
@@ -124,9 +124,9 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string, place time.Tim
 	case 0:
 		return gateresults.ProofsAtMain{Head: head, Met: true, Reason: "proofs met at " + at + ": " + strings.Join(ids, ", ")}, nil
 	case 1:
-		return gateresults.ProofsAtMain{Head: head, Findings: []string{"the proof of " + unmet[0] + " is not met at main " + at}}, nil
+		return gateresults.ProofsAtMain{Head: head, Findings: []string{"the proof of " + unmet[0] + " is not met at " + t.BaseBranch() + " " + at}}, nil
 	}
-	return gateresults.ProofsAtMain{Head: head, Findings: []string{"the proofs of " + textutil.AndList(unmet) + " are not met at main " + at}}, nil
+	return gateresults.ProofsAtMain{Head: head, Findings: []string{"the proofs of " + textutil.AndList(unmet) + " are not met at " + t.BaseBranch() + " " + at}}, nil
 }
 
 // workAhead is the head of card t's branch on the fork while main lacks

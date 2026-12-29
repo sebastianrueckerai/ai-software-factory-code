@@ -574,10 +574,10 @@ var boardTaskQuery = `SELECT ` + boardTaskColumns + boardTaskFrom
 // FinishedTasks reads one column more.
 var boardTaskColumns = kernel.TaskColumns + `, esc.at, esc.ask, COALESCE(esc.case_id, 0),
 		        CASE WHEN status = 'waiting-deps' THEN COALESCE((SELECT string_agg('#' || d.issue_number, ', ' ORDER BY d.issue_number)
-		        FROM task_deps td JOIN tasks d ON d.id = td.depends_on WHERE td.task_id = tasks.id AND d.status NOT IN ` + dependencyMet + `), '') ELSE '' END,
+		        FROM task_deps td JOIN tasks d ON d.id = td.depends_on WHERE td.task_id = tasks.id AND NOT ` + dependencyMet("d", "tasks") + `), '') ELSE '' END,
 		        COALESCE((SELECT json_agg(json_build_object('task_id', d.id, 'issue', d.issue_number, 'status', d.status) ORDER BY d.issue_number, d.id)
-		        FROM task_deps td JOIN tasks d ON d.id = td.depends_on WHERE td.task_id = tasks.id AND d.status NOT IN ` + dependencyMet + `), '[]'),
-		        COALESCE((SELECT count(o.task_id) FROM merge_queue me LEFT JOIN merge_queue o ON o.project = me.project
+		        FROM task_deps td JOIN tasks d ON d.id = td.depends_on WHERE td.task_id = tasks.id AND NOT ` + dependencyMet("d", "tasks") + `), '[]'),
+		        COALESCE((SELECT count(o.task_id) FROM merge_queue me LEFT JOIN merge_queue o ON (o.project, o.base) = (me.project, me.base)
 		        AND (o.entered_at, o.task_id) < (me.entered_at, me.task_id) WHERE me.task_id = tasks.id GROUP BY me.task_id), -1),
 		        COALESCE(esc.comment_id, 0),
 		        (SELECT count(*) FROM intake_events ans WHERE ans.task_id = tasks.id AND ans.kind = 'issue_comment'
@@ -734,7 +734,7 @@ func holdView(ctx context.Context, store interface {
 	case rel.Track == policy.TrackPlan:
 		v.Line = fmt.Sprintf("on hold: its release card %s became a plan, which is done once it files its cards, before their work lands, so a human releases the hold or holds the card on the plan's last card: %s",
 			name, h.Reason)
-	case rel.Status == "done" || rel.Status == "merged":
+	case rel.Lands(t.BaseBranch()):
 		v.Released = true
 	case rel.Status == "failed" || rel.Status == "closed":
 		fit := "releases the hold or holds the card on another card"

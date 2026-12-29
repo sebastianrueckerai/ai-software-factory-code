@@ -3214,6 +3214,9 @@ func (r *flow) failsAsMain(ctx context.Context, t kernel.Task, repo kernel.Repo,
 // findings as they are: a pre-existing red must never sink the gate's
 // verdict.
 func (r *flow) annotateMainFailures(ctx context.Context, t kernel.Task, repo kernel.Repo, head forge.CombinedStatus, res *activityio.ChecksResult) {
+	if t.MergesInto() != kernel.MainBranch {
+		return // a stage's branch starts at a green main and has no run of its own
+	}
 	p, _, err := r.store.QueuePause(ctx, t.Repository)
 	mainSHA := p.SHA
 	if err == nil && mainSHA == "" {
@@ -3577,7 +3580,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 			return err
 		}
 	}
-	if final == "done" && !afterMerge && merged && EndsMerged(t, r.cfg.Policy().Tree) {
+	if final == "done" && !afterMerge && merged && (t.OffMain() || EndsMerged(t, r.cfg.Policy().Tree)) {
 		state = "merged"
 	}
 	if err := r.store.DeleteLiveSession(ctx, taskID); err != nil {

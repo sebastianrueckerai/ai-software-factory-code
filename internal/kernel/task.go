@@ -265,6 +265,16 @@ func (t Task) BaseBranch() string { return cmp.Or(t.Base, MainBranch) }
 // MergesInto is the branch card t's pull request merges into.
 func (t Task) MergesInto() string { return t.BaseBranch() }
 
+// OffMain tells that card t works on its stage's branch: its merge brings
+// nothing to main until the stage merges, which makes main its base.
+func (t Task) OffMain() bool { return t.BaseBranch() != MainBranch }
+
+// Lands tells whether card t's work is in branch base: done, or merged into
+// main or into base itself.
+func (t Task) Lands(base string) bool {
+	return t.Status == "done" || t.Status == "merged" && (!t.OffMain() || t.BaseBranch() == base)
+}
+
 // Held reports whether t's hold holds it: one stands and the card has not
 // ended.
 func (t Task) Held() bool {

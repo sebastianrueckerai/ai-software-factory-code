@@ -3150,7 +3150,7 @@ func (c *Console) dependencyCheck(ctx context.Context, a actor, id, dependsOn st
 		return e, wrongState(t, c.capFactsOf(ctx, t), "a card that has not started")
 	case !remove && kernel.Final(d.Status):
 		return e, wrongState(d, c.capFactsOf(ctx, d), "a card that is not final")
-	case !remove && d.Status == "merged":
+	case !remove && d.Status == "merged" && d.Lands(t.BaseBranch()):
 		return e, refuse(http.StatusConflict, fmt.Sprintf("#%[1]d is merged already, so #%[2]d would not wait for it: #%[2]d starts on the main that holds its work. Name a card that has not merged, or let #%[2]d start.",
 			d.IssueNumber, t.IssueNumber))
 	case t.IssueNumber == 0 || d.IssueNumber == 0:
@@ -3446,7 +3446,7 @@ func (c *Console) releaseCard(ctx context.Context, a actor, t kernel.Task, name 
 	case rel.Track == policy.TrackPlan:
 		return rel, refuse(http.StatusConflict, fmt.Sprintf("#%d is a plan, which is done once it files its cards, before their work lands, so it would release the hold too early: name the plan's last card, the one whose merge lands its work.",
 			rel.IssueNumber))
-	case rel.Status == "merged" || rel.Status == "done":
+	case rel.Lands(t.BaseBranch()):
 		return rel, refuse(http.StatusConflict, fmt.Sprintf("#%d is %s already, so it would release the hold at once: hold #%d with no release card, or name a card that has not ended.",
 			rel.IssueNumber, rel.Status, t.IssueNumber))
 	case kernel.Final(rel.Status):

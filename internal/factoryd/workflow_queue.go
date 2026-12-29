@@ -47,11 +47,13 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 	if spot.New {
 		r.record(ctx, t.ID, "queue_entered", map[string]any{"project": t.Repository, "ahead": spot.Ahead})
 	}
-	// a paused queue (main is red, internal/roll's mainfix.go, or a plan's revert,
+	// main's queue paused (main is red, internal/roll's mainfix.go, or a plan's revert,
 	// roll_grouprevert.go) counts as one entry ahead of every task but the
 	// pause's own cards
 	if p, paused, err := r.store.QueuePause(ctx, t.Repository); err != nil {
 		return 0, err
+	} else if paused && t.MergesInto() != kernel.MainBranch {
+		// a stage's queue goes on while main is red
 	} else if paused && !p.Holds(t) {
 		spot.Ahead = 0
 	} else if paused {
@@ -76,9 +78,10 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 // groupWait answers the open group a plan's card t waits for under
 // merge.groups one_at_a_time: the project's earliest open group, while
 // t's own group is not open on main. A card whose own group is open is
-// never held back, so two open groups never wait for each other.
+// never held back, so two open groups never wait for each other, nor is one
+// whose merge opens none, since it goes into its stage's branch.
 func (r *flow) groupWait(ctx context.Context, t kernel.Task) (gateresults.Group, bool, error) {
-	if gateresults.GroupOf(t) == t.ID {
+	if gateresults.GroupOf(t) == t.ID || t.MergesInto() != kernel.MainBranch {
 		return gateresults.Group{}, false, nil
 	}
 	v := r.cfg.Policy()
@@ -167,7 +170,7 @@ func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from s
 		res.To = st.HeadSHA
 	}
 	if res.To != from {
-		if res.Overlap, err = r.syncOverlap(ctx, repo, pr, res.Base, main); err != nil {
+		if res.Overlap, err = r.syncOverlap(ctx, t, repo, pr, res.Base, main); err != nil {
 			return activityio.SyncResult{}, err
 		}
 		r.record(ctx, t.ID, "queue_synced", map[string]any{"from": from, "to": res.To, "main": main, "overlap": res.Overlap})
@@ -181,9 +184,10 @@ const maxOverlapNames = 100
 
 // syncOverlap lists the pull request's files (a rename's old name too)
 // that main changed between base and main. A pull request with more than
-// maxOverlapNames names is not read: every name counts as overlapping, so
+// maxOverlapNames names is not read, nor one that merges into a stage's branch,
+// which no run of its own checks: every name counts as overlapping, so
 // the head's checks run again.
-func (r *flow) syncOverlap(ctx context.Context, repo kernel.Repo, pr int64, base, main string) ([]string, error) {
+func (r *flow) syncOverlap(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, base, main string) ([]string, error) {
 	files, err := r.forgejo.PullRequestFiles(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
 		return nil, err
@@ -196,7 +200,7 @@ func (r *flow) syncOverlap(ctx context.Context, repo kernel.Repo, pr int64, base
 			}
 		}
 	}
-	if len(names) > maxOverlapNames {
+	if len(names) > maxOverlapNames || t.MergesInto() != kernel.MainBranch {
 		return names, nil
 	}
 	overlap := []string{}
@@ -221,12 +225,12 @@ func (r *flow) LeaveQueue(ctx context.Context, taskID, why string) error {
 
 // leaveQueue answers whether the task left: it was in a queue.
 func (r *flow) leaveQueue(ctx context.Context, taskID, why string) (bool, error) {
-	project, left, err := r.store.LeaveQueue(ctx, taskID)
+	project, base, left, err := r.store.LeaveQueue(ctx, taskID)
 	if err != nil || !left {
 		return false, err
 	}
 	r.record(ctx, taskID, "queue_left", map[string]any{"project": project, "why": why})
-	head, ok, err := r.store.QueueHead(ctx, project)
+	head, ok, err := r.store.QueueHead(ctx, project, base)
 	if err != nil || !ok {
 		return true, err
 	}
