@@ -1079,8 +1079,12 @@ func (r *flow) RunSession(ctx context.Context, in activityio.SessionInput) (acti
 	// the branch head, when the branch exists, is where every attempt
 	// continues: the push of an earlier attempt, or of a session that died
 	// after pushing, which a non-force push must build on
-	if s.startRef, err = r.startRef(ctx, &t, repo, in.StartRef); err != nil {
+	var baseNote string
+	if s.startRef, baseNote, err = r.startRef(ctx, &t, repo, in.StartRef); err != nil {
 		return activityio.SessionResult{}, named("start ref", err)
+	}
+	if baseNote != "" {
+		s.findings = append(slices.Clone(s.findings), baseNote)
 	}
 	s.base = t.SHA
 	var dead sessionProgress
@@ -1434,29 +1438,40 @@ func (r *flow) LimitResume(ctx context.Context, taskID, model string) (bool, err
 // the row carries no stamp yet, written once. A retry, or any later session
 // start, reads the existing stamp, the fork point the first stamp recorded,
 // instead of re-reading that head: a base branch that moved during the session
-// must not re-stamp a commit the branch was not cut from.
-func (r *flow) startRef(ctx context.Context, t *kernel.Task, repo kernel.Repo, given string) (string, error) {
+// must not re-stamp a commit the branch was not cut from. note is what t's
+// agent must know of its stage's branch (stageHead).
+func (r *flow) startRef(ctx context.Context, t *kernel.Task, repo kernel.Repo, given string) (start, note string, err error) {
 	fork := r.forgejo.Fork(repo)
 	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(*t))
 	switch {
 	case err == nil:
-		return head, nil
+		return head, "", nil
 	case !errors.Is(err, kernel.ErrNotFound):
-		return "", fmt.Errorf("branch head: %w", err)
+		return "", "", fmt.Errorf("branch head: %w", err)
 	case given != "":
-		return given, nil
+		return given, "", nil
 	case t.SHA != "":
-		return t.SHA, nil
+		return t.SHA, "", nil
 	}
-	base, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, t.BaseBranch())
+	if t.OffMain() {
+		start, note, err = r.stageHead(ctx, *t, repo)
+	} else if start, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch); err != nil {
+		err = fmt.Errorf("main head: %w", err)
+	}
 	if err != nil {
-		return "", fmt.Errorf("%s head: %w", t.BaseBranch(), err)
+		return "", "", err
+	}
+	base := start
+	if t.Integration && t.OffMain() {
+		if base, err = r.integrationStart(ctx, *t, repo, start); err != nil {
+			return "", "", fmt.Errorf("put the stage's work on the branch of its last card: %w", err)
+		}
 	}
 	if err := r.store.SetTaskSHA(ctx, t.ID, base); err != nil {
-		return "", err
+		return "", "", err
 	}
 	t.SHA = base
-	return base, nil
+	return start, note, nil
 }
 
 // reattachStart is a reattached session's start and what its interim
@@ -3580,7 +3595,7 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 			return err
 		}
 	}
-	if final == "done" && !afterMerge && merged && (t.OffMain() || EndsMerged(t, r.cfg.Policy().Tree)) {
+	if final == "done" && !afterMerge && merged && (t.MergesInto() != kernel.MainBranch || EndsMerged(t, r.cfg.Policy().Tree)) {
 		state = "merged"
 	}
 	if err := r.store.DeleteLiveSession(ctx, taskID); err != nil {
@@ -3634,6 +3649,15 @@ func (r *flow) finish(ctx context.Context, taskID, final, reason string, afterMe
 			if err := r.endReverted(ctx, repo, t); err != nil {
 				return fmt.Errorf("end the cards that %s reverted: %w", taskID, err)
 			}
+		}
+	}
+	if t.Integration && merged && !afterMerge {
+		// before t ends: a card that ended is not finished again
+		if t, _, err = r.store.Task(ctx, taskID); err != nil {
+			return err
+		}
+		if err := r.landStage(ctx, t); err != nil {
+			return fmt.Errorf("end the stage that %s merged: %w", taskID, err)
 		}
 	}
 	v := alertVerdict(final, reason)

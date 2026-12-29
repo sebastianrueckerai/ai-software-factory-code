@@ -652,15 +652,20 @@ func proofOutput(o proofOutcome, output string) string {
 
 // runAtMain runs filed, a filing's rows in due order, in one runner pod of
 // prover t's own sandbox after its session, pinned to the node that holds
-// its room (roomFor), as the gate runs a card's proofs (runAt): the pod fetches main's head and checks out t.SHA, the
+// its room (roomFor), as the gate runs a card's proofs (runAt): the pod fetches the head of the plan's
+// work (workBranch) and checks out t.SHA, the
 // commit the session read, and its worker runs within proofsBudget. It
 // answers each row's run in filed's order, or notRun, why no test ran: the
 // sandbox or the runner pod did not start, or the platform ended the pod
 // before it reported every test.
 func (r *proofs) runAtMain(ctx context.Context, t kernel.Task, repo kernel.Repo, due []proofDue, filed []gateresults.PlanProof) (ran []atMain, notRun string, err error) {
-	head, err := r.forgejo.DefaultBranchHeadSHA(ctx, repo.Owner, repo.Name, "")
+	branch, err := workBranch(ctx, r.store, t.Parent)
 	if err != nil {
-		return nil, "", fmt.Errorf("main's head: %w", err)
+		return nil, "", err
+	}
+	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, branch)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s's head: %w", branch, err)
 	}
 	entries := make([]harness.Proof, len(filed))
 	for i, pp := range filed {
@@ -1225,9 +1230,14 @@ func (r *proofs) proverPass(ctx context.Context) {
 			log.Printf("prover pass: plan %s waits for its prover: %s", id, unfit)
 			continue
 		}
-		head, err := r.forgejo.DefaultBranchHeadSHA(ctx, repo.Owner, repo.Name, "")
+		branch, err := workBranch(ctx, r.store, id)
 		if err != nil {
-			log.Printf("prover pass: plan %s: main's head: %v", id, err)
+			log.Printf("prover pass: plan %s: %v", id, err)
+			continue
+		}
+		head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, branch)
+		if err != nil {
+			log.Printf("prover pass: plan %s: %s's head: %v", id, branch, err)
 			continue
 		}
 		if open {

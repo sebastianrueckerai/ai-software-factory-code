@@ -2,6 +2,7 @@ package forgetest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"slices"
@@ -62,6 +63,7 @@ type PushMirror struct {
 	RemoteAddress string `json:"remote_address"`
 	LastUpdate    string `json:"last_update"`
 	LastError     string `json:"last_error"`
+	BranchFilter  string `json:"branch_filter"`
 }
 
 // Label is a repository label.
@@ -640,6 +642,18 @@ func (f *Forgejo) routeRepos() {
 		}
 		writeJSON(w, http.StatusOK, p)
 	})
+	m.HandleFunc("DELETE /api/v1/repos/{owner}/{repo}/branch_protections/{name...}", func(w http.ResponseWriter, r *http.Request) {
+		repo := f.repo(w, r, "admin")
+		if repo == nil {
+			return
+		}
+		if _, ok := repo.Protections[r.PathValue("name")]; !ok {
+			apiError(w, http.StatusNotFound, "branch protection does not exist")
+			return
+		}
+		delete(repo.Protections, r.PathValue("name"))
+		w.WriteHeader(http.StatusNoContent)
+	})
 
 	// Actions secrets, deploy keys, push mirrors
 	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/actions/secrets", func(w http.ResponseWriter, r *http.Request) {
@@ -712,6 +726,20 @@ func (f *Forgejo) routeRepos() {
 		if repo := f.repo(w, r, "admin"); repo != nil {
 			page(f, w, r, repo.Mirrors)
 		}
+	})
+	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/push_mirrors", func(w http.ResponseWriter, r *http.Request) {
+		repo := f.repo(w, r, "admin")
+		if repo == nil {
+			return
+		}
+		var pm PushMirror
+		if decode(r, &pm) != nil {
+			apiError(w, http.StatusUnprocessableEntity, "invalid body")
+			return
+		}
+		pm.RemoteName, pm.LastUpdate = fmt.Sprintf("remote_mirror_%d", f.id()), "1970-01-01T00:00:00Z"
+		repo.Mirrors = append(repo.Mirrors, pm)
+		writeJSON(w, http.StatusOK, pm)
 	})
 	m.HandleFunc("DELETE /api/v1/repos/{owner}/{repo}/push_mirrors/{name}", func(w http.ResponseWriter, r *http.Request) {
 		repo := f.repo(w, r, "admin")

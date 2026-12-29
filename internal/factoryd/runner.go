@@ -234,6 +234,9 @@ type flow struct {
 	// factoryd replica)
 	requestLocks sync.Map
 	gateWait     gateWaitLine
+	// stageMu lets one card's start at a time make its stage's branch or bring
+	// main into it
+	stageMu sync.Mutex
 }
 
 type gates struct {

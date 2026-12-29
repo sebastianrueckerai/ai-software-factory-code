@@ -30,7 +30,10 @@ type Task struct {
 	// Base is the branch the card starts from, where the work of the cards it
 	// depends on lands (BaseBranch); "" reads as main.
 	Base string
-	SHA  string
+	// Integration marks the card that merges its stage's branch, its Base, into
+	// main: the last card of the stage.
+	Integration bool
+	SHA         string
 	// Kind is "agent" (an agent run, the default) or "human" (Stage 7's
 	// person's card: no agent run).
 	Kind string
@@ -263,7 +266,12 @@ type CardHold struct {
 func (t Task) BaseBranch() string { return cmp.Or(t.Base, MainBranch) }
 
 // MergesInto is the branch card t's pull request merges into.
-func (t Task) MergesInto() string { return t.BaseBranch() }
+func (t Task) MergesInto() string {
+	if t.Integration {
+		return MainBranch
+	}
+	return t.BaseBranch()
+}
 
 // OffMain tells that card t works on its stage's branch: its merge brings
 // nothing to main until the stage merges, which makes main its base.

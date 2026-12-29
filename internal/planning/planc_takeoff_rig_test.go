@@ -10,7 +10,8 @@ import (
 )
 
 // plancMerge merges a pull request of the card key that writes text to file
-// on main, and marks the card done at the merge. It answers the merge.
+// on main, where the card works, and marks it done at the merge. It answers the
+// merge.
 func (w *world) plancMerge(key, file, text string) string {
 	w.t.Helper()
 	branch := "merge-" + key
@@ -23,7 +24,7 @@ func (w *world) plancMerge(key, file, text string) string {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.exec(`UPDATE tasks SET status = 'done', plan_revision = 1, merge_commit = $2, finished_at = now() WHERE id = $1`, w.plancCards()[key].ID, pr.MergeCommit)
+	w.exec(`UPDATE tasks SET status = 'done', base = 'main', integration = false, plan_revision = 1, merge_commit = $2, finished_at = now() WHERE id = $1`, w.plancCards()[key].ID, pr.MergeCommit)
 	return pr.MergeCommit
 }
 

@@ -1875,7 +1875,7 @@ func (c *Console) boardCard(ctx context.Context, v *boardView, bt cardfaces.Boar
 		fiveColumn(t))
 	if bt.Status == "merged" {
 		k.Stage = deployStage(bt.ChainState, bt.RollIssue, bt.ChainRun)
-		if t.OffMain() {
+		if t.MergesInto() != kernel.MainBranch {
 			k.Stage = "waits for its stage's merge into main"
 		}
 		k.RollID, k.RollIssue = bt.RollID, bt.RollIssue

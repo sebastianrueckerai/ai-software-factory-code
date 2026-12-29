@@ -1453,7 +1453,7 @@ shows a fifth step, "Imported from GitHub", between the repository and
 
 A factory project's export to GitHub (the projects page's form or the
 chat's `github_export`, an approver's action) has a mode: `mirror`, the
-default, a Forgejo push mirror of every branch and tag, or `pull_requests`.
+default, a Forgejo push mirror of main, or `pull_requests`.
 In `pull_requests` the registrar's poll pushes each card done since the
 export was put, its head as merged (`refs/pull/<n>/head`), to GitHub as
 `factory/<task id>` and opens a pull request of it into the default branch

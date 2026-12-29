@@ -13,12 +13,20 @@ import (
 )
 
 // startWait is why no session of card t starts now: the pause of a part's move,
-// or on the first start of a build card the pause of its merge queue. A card
+// or on the first start of a build card that takes its work from main (takesMain)
+// the pause of its merge queue. A card
 // that worked already and a plan go on. "" when nothing holds it.
 func startWait(ctx context.Context, store Store, placer *Placer, t kernel.Task) (string, error) {
 	why, err := placer.paused(ctx, t.ID)
 	if err != nil || why != "" || t.Usage.Attempts > 0 || t.Track == policy.TrackPlan {
 		return why, err
+	}
+	takes, err := takesMain(ctx, store, t)
+	if err != nil {
+		return "", err
+	}
+	if takes {
+		t.Base = kernel.MainBranch
 	}
 	return mainWait(ctx, store, t)
 }

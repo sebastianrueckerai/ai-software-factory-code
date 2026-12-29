@@ -235,7 +235,7 @@ func newWorldStore(t *testing.T, o worldOpts) *world {
 	cfg.Health = codehealth.NewStore(pg.DB())
 	cfg.Workflows = flows
 	cfg.Timeline = &factoryd.Timeline{Objects: s3, Store: pg, Events: pg}
-	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kc), &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
+	runner, err := factoryd.NewRunner(cfg, pg, kubeFrom(t, kc), &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword, Seeded: map[string]string{policy.SecretMerge: "merge-tok"}},
 		&factoryd.Completion{Store: pg, Forgejo: &forge.Forgejo{BaseURL: fj.URL, BotUser: fj.BotUser, BotPassword: fj.BotPassword},
 			LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: gw.litellm, MasterKey: "mk"}},
 		s3, gw.sup)

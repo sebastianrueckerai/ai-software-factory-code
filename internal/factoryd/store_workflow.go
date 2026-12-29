@@ -31,7 +31,7 @@ func (s *workflowStore) RoomWaiters(ctx context.Context) ([]kernel.Task, error) 
 // EnterQueue puts taskID at the end of project's merge queue for the branch it
 // merges into unless it is in it, and answers its place.
 func (s *workflowStore) EnterQueue(ctx context.Context, project, taskID string) (QueueSpot, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO merge_queue (project, task_id, base) SELECT $1, id, base FROM tasks WHERE id = $2 ON CONFLICT (task_id) DO NOTHING`, project, taskID)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO merge_queue (project, task_id, base) SELECT $1, id, CASE WHEN integration THEN 'main' ELSE base END FROM tasks WHERE id = $2 ON CONFLICT (task_id) DO NOTHING`, project, taskID)
 	if err != nil {
 		return QueueSpot{}, err
 	}

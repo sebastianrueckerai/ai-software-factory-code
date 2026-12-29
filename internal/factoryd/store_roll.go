@@ -60,7 +60,7 @@ func (s *rollStore) QueuePause(ctx context.Context, project string) (cases.Queue
 
 func (s *rollStore) MergedCard(ctx context.Context, repository string, number int64, commit string) (kernel.Task, bool, error) {
 	cards, err := s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1 AND merge_commit <> '' AND status IN ('merged', 'done', 'closed')
-		AND ($2 > 0 AND (issue_number = $2 OR pr_number = $2) OR merge_commit = $3) ORDER BY finished_at DESC NULLS LAST, id LIMIT 1`, repository, number, commit)
+		AND ($2 > 0 AND (issue_number = $2 OR pr_number = $2) OR merge_commit = $3) ORDER BY integration DESC, finished_at DESC NULLS LAST, id LIMIT 1`, repository, number, commit)
 	if err != nil || len(cards) == 0 {
 		return kernel.Task{}, false, err
 	}

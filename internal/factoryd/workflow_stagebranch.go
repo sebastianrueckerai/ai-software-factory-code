@@ -1,0 +1,263 @@
+package factoryd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
+)
+
+// stageBranchName names the branch of the stage that revision of plan files.
+func stageBranchName(plan string, revision int) string {
+	return fmt.Sprintf("stage-%s-r%d", plan, revision)
+}
+
+// workBranch is the branch that holds the newest merged work of plan: its
+// running stage's once that exists, else main.
+func workBranch(ctx context.Context, store stageBranches, plan string) (string, error) {
+	b, ok, err := store.StageBranch(ctx, plan)
+	if err != nil || !ok || b.MainAt == nil {
+		return kernel.MainBranch, err
+	}
+	return b.Branch, nil
+}
+
+// takesMain tells whether the start of card t takes something from main: a card
+// on main does, a stage's card only when its start makes the stage's branch or
+// brings the work of a card it depends on into it (stageHead).
+func takesMain(ctx context.Context, store stageBranches, t kernel.Task) (bool, error) {
+	if !t.OffMain() {
+		return true, nil
+	}
+	b, ok, err := store.StageBranch(ctx, t.Parent)
+	if err != nil || !ok {
+		return false, err
+	}
+	if b.MainAt == nil {
+		return true, nil
+	}
+	return store.LacksMain(ctx, t.ID, *b.MainAt)
+}
+
+// stageHead is the head of card t's base, its stage's branch, at the start of
+// t's work. The first start of the stage makes the branch at main's head. A
+// later one merges main into it when a card that t depends on brought its work
+// to main since. note tells t's agent of a main that conflicts with the branch.
+func (r *flow) stageHead(ctx context.Context, t kernel.Task, repo kernel.Repo) (head, note string, err error) {
+	r.stageMu.Lock()
+	defer r.stageMu.Unlock()
+	b, ok, err := r.store.StageBranch(ctx, t.Parent)
+	if err != nil {
+		return "", "", err
+	}
+	if !ok || b.Branch != t.Base {
+		return "", "", activityio.TerminalError("card %s works on the branch %s, and its plan runs no stage on that branch", t.ID, t.Base)
+	}
+	at := time.Now()
+	switch {
+	case b.MainAt == nil:
+		if err := r.makeStageBranch(ctx, repo, b.Branch); err != nil {
+			return "", "", fmt.Errorf("make the branch %s: %w", b.Branch, err)
+		}
+	default:
+		lacks, err := r.store.LacksMain(ctx, t.ID, *b.MainAt)
+		if err != nil {
+			return "", "", err
+		}
+		if !lacks {
+			head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, b.Branch)
+			return head, "", err
+		}
+		conflict, err := r.mergeMainInto(ctx, repo, b.Branch)
+		if err != nil {
+			return "", "", fmt.Errorf("merge main into the branch %s: %w", b.Branch, err)
+		}
+		if conflict != "" {
+			note = fmt.Sprintf("The cards of this card's stage merge into the branch %[1]s. This card also depends on work that only main holds. "+
+				"The factory could not merge main into %[1]s, since the two conflict in %[2]s. "+
+				"First merge main into your own branch with `git merge origin/main` and resolve each conflict so that the changes of both sides stay. Then do your card.", b.Branch, conflict)
+		}
+	}
+	if note == "" {
+		if err := r.store.SetStageMain(ctx, b.Branch, at); err != nil {
+			return "", "", err
+		}
+	}
+	head, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, b.Branch)
+	return head, note, err
+}
+
+// StageProtection lets factory-merge alone merge into a stage's branch and
+// push to it, which mergeMainInto does.
+func StageProtection() forge.BranchProtection {
+	only := []string{gateresults.MergeUser}
+	return forge.BranchProtection{EnablePush: true, EnablePushWhitelist: true, PushWhitelistUsernames: only,
+		EnableMergeWhitelist: true, MergeWhitelistUsernames: only, ApplyToAdmins: true, BlockOnRejectedReviews: true}
+}
+
+// administers tells whether factoryd may protect a branch of repo: a project it
+// registered, never a seed project.
+func (r *flow) administers(ctx context.Context, repo kernel.Repo) (bool, error) {
+	_, p, ok := r.cfg.Policy().ProjectOf(repo.String())
+	if !ok || p.Objects != policy.ObjectsFactory || r.forgejo.ProjectsToken == "" {
+		return false, nil
+	}
+	_, admin, err := r.forgejo.ProjectRepoAccess(ctx, repo)
+	return admin, err
+}
+
+// makeStageBranch makes branch at main's head and protects it. Forgejo refuses
+// to make a branch that a protection covers, so the protection comes second. A
+// repeated call keeps the branch.
+func (r *flow) makeStageBranch(ctx context.Context, repo kernel.Repo, branch string) error {
+	if err := r.forgejo.CopyBranch(ctx, repo, kernel.MainBranch, branch); err != nil {
+		return err
+	}
+	admin, err := r.administers(ctx, repo)
+	if err != nil || !admin {
+		return err
+	}
+	_, exists, err := r.forgejo.ProjectBranchProtection(ctx, repo, branch)
+	if err != nil {
+		return err
+	}
+	return r.forgejo.SaveProjectBranchProtection(ctx, repo, branch, StageProtection(), exists)
+}
+
+// mergeMainInto merges main's head into branch as factory-merge and pushes it,
+// or answers the files in which the two conflict.
+func (r *flow) mergeMainInto(ctx context.Context, repo kernel.Repo, branch string) (conflict string, err error) {
+	p, _, err := r.store.ProjectByRepository(ctx, repo.String())
+	if err != nil {
+		return "", err
+	}
+	src, cleanup, err := r.cloneBranch(ctx, repo, branch)
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+	login := forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword)
+	if _, err := forge.Git(ctx, src, login, "fetch", "-q", "origin", kernel.MainBranch); err != nil {
+		return "", err
+	}
+	if _, err := forge.Git(ctx, src, "", "-c", "user.name="+gateresults.MergeUser, "-c", "user.email="+gateresults.MergeUser+"@factory",
+		"merge", "-q", "--no-edit", "-m", "Merge main into "+branch, "FETCH_HEAD"); err != nil {
+		files, derr := forge.Git(ctx, src, "", "diff", "--name-only", "--diff-filter=U")
+		if derr != nil || files == "" {
+			return "", errors.Join(err, derr)
+		}
+		return strings.Join(strings.Fields(files), ", "), nil
+	}
+	_, err = forge.Git(ctx, src, forge.BasicLogin(gateresults.MergeUser, r.forgejo.Access(p).Merge), "push", "-q", "origin", "HEAD:refs/heads/"+branch)
+	return "", err
+}
+
+// cloneBranch is a clone of repo's branch in a temporary directory that
+// cleanup removes.
+func (r *flow) cloneBranch(ctx context.Context, repo kernel.Repo, branch string) (src string, cleanup func(), err error) {
+	dir, err := os.MkdirTemp("", "stage-")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup = func() { os.RemoveAll(dir) } // #nosec G104 -- best-effort cleanup of a temporary directory
+	src = filepath.Join(dir, "src")
+	if _, err := forge.Git(ctx, dir, forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), "clone", "-q", "--single-branch", "--branch", branch,
+		r.forgejo.BaseURL+"/"+repo.String()+".git", src); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return src, cleanup, nil
+}
+
+// integrationStart puts integration card t's own branch at head, its stage
+// branch's, and answers the commit of main that head was built on: the card's
+// pull request into main is the stage's merge, so its branch holds the stage's
+// work before its first session, and a session that changes nothing still hands
+// that work in.
+func (r *flow) integrationStart(ctx context.Context, t kernel.Task, repo kernel.Repo, head string) (string, error) {
+	src, cleanup, err := r.cloneBranch(ctx, repo, t.Base)
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+	fork := r.forgejo.Fork(repo)
+	if _, err := forge.Git(ctx, src, forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), "push", "-q", r.forgejo.BaseURL+"/"+fork.String()+".git",
+		head+":refs/heads/"+sessionfacts.TaskBranch(t)); err != nil {
+		return "", err
+	}
+	return r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork.Owner, head)
+}
+
+// landStage ends the stage whose integration card t merged into main: main
+// holds the work of each of its cards, which wait for main's run as t does,
+// or end done with t in a project whose chain runs none.
+func (r *flow) landStage(ctx context.Context, t kernel.Task) error {
+	if t.OffMain() {
+		if err := r.store.LandStage(ctx, t.Base, t.MergeCommit); err != nil {
+			return err
+		}
+	}
+	cards, err := PlanWaits(ctx, r.store, t.Parent)
+	if err != nil {
+		return err
+	}
+	for _, c := range cards {
+		if c.ID == t.ID || c.Status != "merged" || c.OffMain() {
+			continue
+		}
+		if !EndsMerged(c, r.cfg.Policy().Tree) {
+			if err := r.finish(ctx, c.ID, "done", fmt.Sprintf("its stage merged into main with pull request #%d", t.PRNumber), true); err != nil {
+				return err
+			}
+			continue
+		}
+		signalDependents(ctx, r.store, r.cfg.Workflows, c.ID)
+	}
+	return nil
+}
+
+// StageBranchPass deletes, each minute, the branches whose stage ended, their
+// protection first: Forgejo deletes no protected branch.
+func (r *flow) StageBranchPass(ctx context.Context) {
+	ended, err := r.store.EndedStageBranches(ctx)
+	if err != nil {
+		log.Printf("stage branches: %s", MaskedErr(err))
+		return
+	}
+	for _, b := range ended {
+		if err := r.dropStageBranch(ctx, b); err != nil {
+			log.Printf("stage branch %s of %s: %s", b.Branch, b.Repository, MaskedErr(err))
+		}
+	}
+}
+
+func (r *flow) dropStageBranch(ctx context.Context, b StageBranch) error {
+	repo, err := kernel.SplitRepo(b.Repository)
+	if err != nil {
+		return err
+	}
+	admin, err := r.administers(ctx, repo)
+	if err != nil {
+		return err
+	}
+	if admin {
+		if err := r.forgejo.DeleteProjectBranchProtection(ctx, repo, b.Branch); err != nil {
+			return err
+		}
+	}
+	if err := r.forgejo.DeleteBranch(ctx, repo.Owner, repo.Name, b.Branch); err != nil {
+		return err
+	}
+	return r.store.DroppedStageBranch(ctx, b.Branch)
+}

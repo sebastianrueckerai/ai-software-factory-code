@@ -2962,6 +2962,22 @@ func (r *planning) revertTakenOff(ctx context.Context, t kernel.Task, repo kerne
 	return nil
 }
 
+// stageBase is the branch the cards of the stage that p cuts start from:
+// the stage's own, when an integration card is to merge the work of other
+// cards. Main, when the stage has no such pair of cards, or when its
+// integration card's row says that the stage works on main or merged already.
+func (r *planning) stageBase(ctx context.Context, t kernel.Task, p plans.Plan, revision int, rows map[string]kernel.Task) (string, error) {
+	cards := stageCards(p)
+	i := slices.IndexFunc(cards, func(c plans.PlanCard) bool { return c.Role == kernel.RoleIntegration })
+	if i < 0 || len(cards) < 2 {
+		return kernel.MainBranch, nil
+	}
+	if row, filed := rows[cards[i].Key]; filed {
+		return row.BaseBranch(), nil
+	}
+	return r.store.OpenStageBranch(ctx, t.Repository, t.ID, stageBranchName(t.ID, revision))
+}
+
 // fileChildren files p's cards of task t, its process's, the cards of
 // of (plan #n), in topological order as task rows queued on the direct
 // track with no base stamp, so a card's first session starts at main's
@@ -3007,6 +3023,10 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		if k.PlanKey != "" {
 			rows[k.PlanKey] = k
 		}
+	}
+	branch, err := r.stageBase(ctx, t, p, revision, rows)
+	if err != nil {
+		return nil, err
 	}
 	fork := r.forgejo.Fork(repo)
 	cards := map[string]kernel.Task{}
@@ -3071,7 +3091,7 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 			BudgetEUR: policy.CardBudget(v.Document.Budget, project.Budget, policy.TrackDirect, 0), Status: "queued",
 			Track: policy.TrackDirect, RequiredCapabilities: []string{direct.Class}, SHA: base, Process: process,
 			Objective: title + "\n\n" + body, Repository: t.Repository, Kind: "agent", Source: kernel.SourcePlan, Parent: t.ID, PlanKey: c.Key,
-			Rung: c.Rung, Image: cardImage(c.Image), Author: approver, AuthorWriter: writer,
+			Base: branch, Integration: branch != kernel.MainBranch && c.Role == kernel.RoleIntegration, Rung: c.Rung, Image: cardImage(c.Image), Author: approver, AuthorWriter: writer,
 			Why: r.untrusted(t, c.Why), Summary: r.untrusted(t, c.Summary), BriefUnchecked: c.Unchecked}
 		if inherits {
 			row.Usage.RaisedSessions, row.Usage.RaisedTime = from.Usage.RaisedSessions, from.Usage.RaisedTime
@@ -3082,6 +3102,8 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		human := WorkflowOnly(c.Directories)
 		if human {
 			continues, inherits = false, false
+			// a human pushes a workflow file to main
+			row.Base, row.Integration = "", false
 			row.Kind, row.Status, row.Track, row.Process, row.RequiredCapabilities, row.SHA = "human", cases.HumanCardStatus(row.Source), "", "", nil, ""
 			row.Usage, row.CeilingEUR = kernel.TaskUsage{}, 0
 		}

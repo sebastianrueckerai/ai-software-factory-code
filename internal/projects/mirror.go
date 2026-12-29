@@ -26,6 +26,26 @@ type MirrorStore interface {
 	SetGitHubPR(ctx context.Context, id string, number int64, url, state string) error
 }
 
+// onlyMain keeps of project p's push mirrors to its export's remote pms one that
+// pushes main alone, made first where none does: Forgejo cannot change the
+// branches that a mirror pushes.
+func (r *Registrar) onlyMain(ctx context.Context, p kernel.Project, m factoryd.Mirror, pms []forge.PushMirror) error {
+	filtered := func(pm forge.PushMirror) bool { return pm.BranchFilter == kernel.MainBranch }
+	if !slices.ContainsFunc(pms, filtered) {
+		if err := r.Forgejo.AddPushMirror(ctx, p.Repo(), factoryd.GitHubAddress(m.Remote), m.Username, m.Token); err != nil {
+			return err
+		}
+	}
+	for _, pm := range pms {
+		if !filtered(pm) {
+			if err := r.Forgejo.DeletePushMirror(ctx, p.Repo(), pm.RemoteName); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // mirrorStates records the state of every project's export: "synced
 // <ago>" after a clean sync, "failed: <the error's first line>" after a
 // failed one or with no push mirror on Forgejo, the row's own before the
@@ -53,10 +73,17 @@ func (r *Registrar) mirrorStates(ctx context.Context) {
 			continue
 		}
 		state, lastErr, last := "failed: Forgejo holds no push mirror to "+m.Remote, "", time.Time{}
-		if i := slices.IndexFunc(pms, func(pm forge.PushMirror) bool {
-			return strings.EqualFold(pm.RemoteAddress, factoryd.GitHubAddress(m.Remote))
-		}); i >= 0 {
-			lastErr, last, state = strings.ReplaceAll(pms[i].LastError, m.Token, "[token]"), pms[i].LastUpdate, m.State
+		pms = slices.DeleteFunc(pms, func(pm forge.PushMirror) bool {
+			return !strings.EqualFold(pm.RemoteAddress, factoryd.GitHubAddress(m.Remote))
+		})
+		if slices.ContainsFunc(pms, func(pm forge.PushMirror) bool { return pm.BranchFilter != kernel.MainBranch }) {
+			if err := r.onlyMain(ctx, p, m, pms); err != nil {
+				log.Printf("project %s: github export: a push mirror of main alone: %s", p.Name, strings.ReplaceAll(err.Error(), m.Token, "[token]"))
+			}
+			continue // the next poll reads the mirror that stands
+		}
+		if len(pms) > 0 {
+			lastErr, last, state = strings.ReplaceAll(pms[0].LastError, m.Token, "[token]"), pms[0].LastUpdate, m.State
 			first, _, _ := strings.Cut(lastErr, "\n")
 			switch {
 			case lastErr != "":

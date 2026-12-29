@@ -141,7 +141,7 @@ func (p *Poker) Pass(ctx context.Context) error {
 					return err
 				}
 			}
-			if e.Kind == kernel.EventPullRequestMerged && !kernel.Final(t.Status) && (t.OffMain() || factoryd.EndsMerged(t, tree)) {
+			if e.Kind == kernel.EventPullRequestMerged && !kernel.Final(t.Status) && (t.MergesInto() != kernel.MainBranch || factoryd.EndsMerged(t, tree)) {
 				// Finish lands the card in merged after its cleanup: a pass
 				// reading the merge first finds it on its way there
 				t.Status = "merged"
@@ -339,7 +339,7 @@ func PokeOf(e kernel.Event, t, parent kernel.Task) (ChatMessage, bool) {
 		if t.Status != "merged" || bl("covered") {
 			return m, false
 		}
-		if t.OffMain() {
+		if t.MergesInto() != kernel.MainBranch {
 			m.Content = NothingForYou + " " + name + " is merged into the branch of its plan's stage. It reaches main when the stage merges."
 			break
 		}

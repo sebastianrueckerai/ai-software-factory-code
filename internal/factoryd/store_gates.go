@@ -34,7 +34,7 @@ func (s *gatesStore) PlanClosed(ctx context.Context, plan string) (time.Time, bo
 // left the queue.
 func (s *gatesStore) QueuedPlans(ctx context.Context, repository string) ([]int64, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT p.issue_number FROM tasks c JOIN tasks p ON p.id = c.parent_task
-		WHERE c.repository = $1 AND `+kernel.PlanCardRow+` AND c.plan_key IS NOT NULL AND c.status = 'in-review' AND c.base = 'main'
+		WHERE c.repository = $1 AND `+kernel.PlanCardRow+` AND c.plan_key IS NOT NULL AND c.status = 'in-review' AND (c.base = 'main' OR c.integration)
 			AND (c.gate IN ($2, $3) OR EXISTS (SELECT 1 FROM merge_queue q WHERE q.task_id = c.id))
 		ORDER BY 1`, repository, gateresults.GateMergeQueue, gateresults.GateApproval)
 	if err != nil {

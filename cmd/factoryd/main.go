@@ -547,6 +547,10 @@ func main() {
 		runner.RevertPausePass(ctx)
 		return nil
 	})
+	passes.Run(ctx, "stage_branches", time.Minute, 2*time.Minute, func(ctx context.Context) error {
+		runner.StageBranchPass(ctx)
+		return nil
+	})
 	passes.Run(ctx, "impasse", time.Minute, 2*time.Minute, func(ctx context.Context) error {
 		runner.ImpassePass(ctx)
 		runner.ReplanPass(ctx)
