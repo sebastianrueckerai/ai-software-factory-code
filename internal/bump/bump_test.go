@@ -1273,9 +1273,9 @@ func fluxInstall(source, helm string) string {
 		return "---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: " + name + "\nspec:\n  template:\n    spec:\n      containers:\n      - name: manager\n        image: " + image + "\n"
 	}
 	return "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: flux-system\n" +
-		"---\nkind: DaemonSet\nmetadata:\n  name: source-controller\nspec:\n  template:\n    spec:\n      containers:\n      - image: ghcr.io/fluxcd/source-controller:v9.9.9\n" +
 		deployment("source-controller", "ghcr.io/fluxcd/source-controller:"+source) + deployment("helm-controller", "ghcr.io/fluxcd/helm-controller:"+helm) +
-		deployment("source-watcher", "ghcr.io/fluxcd/source-watcher:v2.3.2")
+		deployment("source-watcher", "ghcr.io/fluxcd/source-watcher:v2.3.2") +
+		"---\nkind: DaemonSet\nmetadata:\n  name: source-controller\nspec:\n  template:\n    spec:\n      containers:\n      - image: ghcr.io/fluxcd/source-controller:v9.9.9\n"
 }
 
 // fluxWeb is Flux at v2.9.5 and v2.10.2, whose install.yaml is install, with newer
