@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // sameJSON fails unless got, as JSON, is the JSON want.
@@ -138,6 +140,23 @@ func TestAWaitingJobGetsARunnerInANamespaceOfItsOwn(t *testing.T) {
 				{"matchFields":[{"key":"metadata.name","operator":"In","values":["n1"]}]}]}}}}`)
 		sameJSON(t, "egress", r.object("/apis/cilium.io/v2/namespaces/" + ns(42) + "/ciliumnetworkpolicies/ci-egress")["spec"], codeEgress)
 	})
+}
+
+// go test runs a package per whole CPU the job requests, and at least one.
+func TestTheRunnerRunsAsManyPackagesAsItRequestsCPUs(t *testing.T) {
+	for cpu, want := range map[string]string{"4": "4", "3500m": "3", "2": "2", "1": "2", "500m": "2"} {
+		r := newCIRig(t)
+		r.setRepos(codeCIRepo(0, &policy.CIConfig{Jobs: map[string]policy.CIJob{"check": {CPU: cpu}}}))
+		r.job(1, "check", "pr-untrusted")
+		r.run(func() {
+			r.poll()
+			env := container(r.pod(1))["env"].([]any)
+			i := slices.IndexFunc(env, func(e any) bool { return e.(map[string]any)["name"] == "GOMAXPROCS" })
+			if got := env[i].(map[string]any)["value"]; got != want {
+				t.Errorf("cpu %s: GOMAXPROCS %v, want %s", cpu, got, want)
+			}
+		})
+	}
 }
 
 // A job keeps its one runner across polls and across a restart of

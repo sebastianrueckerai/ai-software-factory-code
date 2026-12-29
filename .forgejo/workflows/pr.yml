@@ -141,13 +141,16 @@ jobs:
             echo "$pkgs"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
+          if [ -z "$pkgs" ]; then echo "none=1" >> "$GITHUB_OUTPUT"; fi
       # No race detector and packages in parallel on a pull request
       # (roadmap 222, item 3): each test package has its own database
       # (internal/schema/schematest). main keeps -race over the whole
       # suite.
       - name: test the affected packages
         if: always()
-        run: scripts/pg-test.sh go test -timeout 30m ${{ steps.select.outputs.pkgs || './...' }}
+        run: |
+          if [ "${{ steps.select.outputs.none }}" = 1 ]; then echo "no package reads the change: no test runs"; exit 0; fi
+          scripts/pg-test.sh go test -timeout 30m ${{ steps.select.outputs.pkgs || './...' }}
       # A migration only adds: the release that rolled last runs on this pull
       # request's schema, beside the new pod during a roll and alone after a
       # revert. The rolled release is FACTORY_COMMIT of k8s/factoryd.yaml at
