@@ -479,7 +479,7 @@ func main() {
 	// wakes the cards parked on an image; the site admin's login deletes
 	// the builds no pin keeps
 	imager := &upkeep.Imager{Forgejo: forgejo, Config: configSource, Policy: policyLoader.Current, Store: upkeepStore,
-		Registry: imageRegistry, Keys: signingKeys(signer, openbao.ProjectImagesKey, signingKey("IMAGES_COSIGN_PUB")), Copy: upstream.Copy, Base: sandboxBase,
+		Registry: imageRegistry, Keys: signingKeys(signer, openbao.ProjectImagesKey, oldImagesKey()...), Copy: upstream.Copy, Base: sandboxBase,
 		Builder: own.Repo(), BuildToken: forgejo.Access(own).Actions, Ladder: ladder.Aliases(), Now: time.Now, Workflows: workflows,
 		Timeline: runner.Timeline(), OpenBao: registrar.OpenBao}
 	runner.VerifyImage = imager.VerifyPin
@@ -1292,15 +1292,20 @@ func signingKeys(signer *openbao.Client, name string, old ...*ecdsa.PublicKey) f
 	}
 }
 
-// signingKey is the cosign public key that env holds. IMAGES_COSIGN_PUB is the
-// images key's (k8s/images-cosign.pub, ConfigMap images-signing), which signs
-// project images only.
-func signingKey(env string) *ecdsa.PublicKey {
-	key, err := registry.ParseSigningKey([]byte(mustEnv(env)))
-	if err != nil {
-		log.Fatalf("%s: %v", env, err)
+// oldImagesKey is the public half of the key pair that signed project images
+// before OpenBao's key did (IMAGES_COSIGN_PUB, from ConfigMap images-signing);
+// none when the variable is unset. Flux applies the manifests that drop it
+// before the image that no longer reads it rolls.
+func oldImagesKey() []*ecdsa.PublicKey {
+	pem := os.Getenv("IMAGES_COSIGN_PUB")
+	if pem == "" {
+		return nil
 	}
-	return key
+	key, err := registry.ParseSigningKey([]byte(pem))
+	if err != nil {
+		log.Fatalf("IMAGES_COSIGN_PUB: %v", err)
+	}
+	return []*ecdsa.PublicKey{key}
 }
 
 func mustEnv(name string) string {
