@@ -37,6 +37,9 @@ type Jobs struct {
 	// ConfigRepo is the configuration repository, where the failure card
 	// of a routine of every project files (failureCard).
 	ConfigRepo kernel.Repo
+	// Code is the factory's own code repository: the store copies the build
+	// inputs of this one alone, by the scripts of its main.
+	Code kernel.Repo
 	// Policy is the configuration in force.
 	Policy    func() policy.Version
 	Workflows factoryd.Workflows
@@ -69,7 +72,7 @@ type Jobs struct {
 	// scan's and the schedule's, go one at a time (updatePass): two would
 	// file one move twice (one factoryd replica)
 	updateLocks sync.Map
-	// copiedHeads are the "repository@head" the upstream pass handled
+	// copiedHeads are the pull request heads the upstream pass handled
 	// (CopyUpstreamHeads); only that pass reads and writes it.
 	copiedHeads map[string]bool
 }

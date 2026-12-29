@@ -544,8 +544,8 @@ func (l lookup) text() string {
 
 // updateLookup runs p's update in the update pod over main's head for the units
 // of moves alone: the list command, then the apply command. Its moves are the
-// listed ones, each to the version its pins name, or to the newest with none. When main holds
-// upstream-images.txt, the factory's store copies what the update adds
+// listed ones, each to the version its pins name, or to the newest with none. For
+// the factory's own code repository, the factory's store copies what the update adds
 // before any pull request starts the checks, and answers for each new
 // pin. A unit moves only when the store holds the copy of each of its new
 // pins: a pin the store lacks is refused, and the update runs again with
@@ -648,15 +648,15 @@ func (r *Jobs) updateList(ctx context.Context, p kernel.Project, head string, se
 
 // storeInputs are main's files at head the copy into the store reads:
 // the lists, the inputs of the Go module and npm tarballs and the copy's
-// scripts. They are nil when main holds no upstream-images.txt: the store
-// copies nothing of such a project.
+// scripts. They are nil for every repository but the factory's own code: the
+// scripts run with a login that writes the store.
 func (r *Jobs) storeInputs(ctx context.Context, repo kernel.Repo, head string) (map[string][]byte, error) {
+	if repo != r.Code {
+		return nil, nil
+	}
 	main := map[string][]byte{}
 	for _, path := range slices.Concat(upstreamHeadFiles, upstreamScripts) {
 		b, err := r.Forgejo.FileAt(ctx, repo.Owner, repo.Name, head, path)
-		if errors.Is(err, kernel.ErrNotFound) && path == upstreamImagesPath {
-			return nil, nil
-		}
 		if err != nil {
 			return nil, fmt.Errorf("main's %s: %w", path, err)
 		}
@@ -675,9 +675,8 @@ const bumpRounds = 2
 // pull request starts the checks, with main's scripts, and returns the
 // lines the copy could not make.
 func (r *Jobs) copyBump(ctx context.Context, main, want map[string][]byte) ([]string, error) {
-	files := map[string][]byte{}
-	for _, path := range slices.Concat(upstreamHeadFiles, upstreamScripts) {
-		files[path] = main[path]
+	files := maps.Clone(main)
+	for _, path := range upstreamHeadFiles {
 		if b, ok := want[path]; ok {
 			files[path] = b
 		}

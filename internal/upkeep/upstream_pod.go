@@ -828,8 +828,10 @@ func admits(fqdns []any, host string) bool {
 const upstreamStatusContext = "factory/upstream"
 
 // CopyUpstreamHeads copies into the store what the head of each open pull
-// request of each project repository adds to the build inputs, before its
-// checks read the store. Each copy posts the status factory/upstream on the
+// request of the factory's own code repository (Jobs.Code) adds to the build
+// inputs, before its checks read the store. The copy runs main's scripts with a
+// login that writes the store, so no other project's main gets one.
+// Each copy posts the status factory/upstream on the
 // head: success when it made every line, failure naming the lines it could
 // not make. The last copy's status stands, so a copy after a restart clears
 // an earlier failure. A head with nothing to copy gets no status, as the
@@ -844,35 +846,26 @@ func (r *Jobs) CopyUpstreamHeads(ctx context.Context) error {
 	if r.copiedHeads == nil {
 		r.copiedHeads = map[string]bool{}
 	}
+	prs, err := r.Forgejo.OpenPullRequests(ctx, r.Code.Owner, r.Code.Name)
+	if err != nil {
+		return err
+	}
 	open := map[string]bool{}
 	var errs []error
-	for name, p := range r.Policy().Tree.Projects {
-		repo, err := kernel.SplitRepo(p.Repository)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("project %s: %w", name, err))
+	for _, pr := range prs {
+		open[pr.HeadSHA] = true
+		if r.copiedHeads[pr.HeadSHA] {
 			continue
 		}
-		prs, err := r.Forgejo.OpenPullRequests(ctx, repo.Owner, repo.Name)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("project %s: %w", name, err))
+		if err := r.copyPullRequestHead(ctx, r.Code, pr); err != nil {
+			errs = append(errs, fmt.Errorf("%s#%d: %w", r.Code, pr.Number, err))
 			continue
 		}
-		for _, pr := range prs {
-			key := p.Repository + "@" + pr.HeadSHA
-			open[key] = true
-			if r.copiedHeads[key] {
-				continue
-			}
-			if err := r.copyPullRequestHead(ctx, repo, pr); err != nil {
-				errs = append(errs, fmt.Errorf("%s#%d: %w", p.Repository, pr.Number, err))
-				continue
-			}
-			r.copiedHeads[key] = true
-		}
+		r.copiedHeads[pr.HeadSHA] = true
 	}
-	for key := range r.copiedHeads {
-		if !open[key] {
-			delete(r.copiedHeads, key)
+	for head := range r.copiedHeads {
+		if !open[head] {
+			delete(r.copiedHeads, head)
 		}
 	}
 	return errors.Join(errs...)
@@ -897,10 +890,8 @@ func (r *Jobs) copyPullRequestHead(ctx context.Context, repo kernel.Repo, pr for
 // to the factory's build inputs over base on repo (main's head when base
 // is ""): every kind of line of both lists and the Go module and npm
 // tarballs. The copy pod runs main's two scripts over the head's files;
-// its findings are the lines it could not copy. A repository whose main
-// lacks the scripts keeps no build inputs of its own, as the infra
-// repository with its copy of the lists, and copies nothing (copied
-// false); so does a head without upstream-images.txt, or one whose files
+// its findings are the lines it could not copy. A main that lacks the
+// scripts copies nothing (copied false); so does a head without upstream-images.txt, or one whose files
 // equal its base's. One that lacks another of the files gets a finding
 // naming it.
 func (r *Jobs) copyUpstreamHead(ctx context.Context, repo, holder kernel.Repo, base, head string) (findings []string, copied bool, err error) {

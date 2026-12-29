@@ -482,7 +482,7 @@ func main() {
 	upstream := &upkeep.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kubeClient.Namespace(),
 		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
 		StoreHost: registryHost, Scrub: runner.Scrub, Begin: placer.Begin}
-	jobs.Upstream, jobs.Config, jobs.DocsToken = upstream, configSource, docsToken
+	jobs.Upstream, jobs.Code, jobs.Config, jobs.DocsToken = upstream, own.Repo(), configSource, docsToken
 	jobs.Health = codehealth.NewStore(store.DB())
 	rollout := &factoryd.RolloutChecks{Alerts: store}
 	runner.Rollout = rollout

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // pullOn opens a pull request on the code repository whose head holds main's files with
@@ -21,15 +23,9 @@ func (b *bumpRig) pullOn(branch string, change map[string]string) string {
 	return head
 }
 
-// copyPass runs the copy pass over the tree's projects, whose other repositories hold no pull request.
+// copyPass runs the copy pass.
 func (b *bumpRig) copyPass() error {
 	b.t.Helper()
-	for _, r := range []string{"demo-app/demo-app", "linkshort/linkshort", "sf/ai-software-factory-infra"} {
-		if b.fj.Repo(r) == nil {
-			b.fj.AddRepo(r, map[string]string{"README.md": "x\n"})
-			b.fj.Grant(r, b.fj.BotUser, "write")
-		}
-	}
 	return b.runner.CopyUpstreamHeads(b.t.Context())
 }
 
@@ -81,21 +77,51 @@ func TestAHumansPullRequestGetsItsNewBuildInputsCopiedAndAStatus(t *testing.T) {
 	if st := quiet.upstreamStatuses(same); len(st) != 0 || len(quiet.copies) != 0 {
 		t.Fatalf("statuses %+v, pods %d; want none for a head with nothing new", st, len(quiet.copies))
 	}
+}
 
-	infra := newBumpRig(t)
-	const infraRepo = "sf/ai-software-factory-infra"
-	registryAt := func(d string) map[string]string {
-		return map[string]string{"upstream-images.txt": "docker.io/library/registry:3@sha256:" + strings.Repeat(d, 64) + "\n"}
-	}
-	infra.fj.AddRepo(infraRepo, registryAt("8"))
-	infra.fj.Grant(infraRepo, infra.fj.BotUser, "write")
-	infra.fj.SetBranch(infraRepo, "lists", infra.fj.Branch(infraRepo, "main"))
-	lists := infra.fj.Commit(infraRepo, "lists", "the lists follow", registryAt("9"))
-	infra.fj.AddPull(infraRepo, infraRepo, "lists", "main", "someone", "the lists follow")
-	if err := infra.copyPass(); err != nil {
+// The copy runs main's scripts with a login that writes the store, so only the
+// factory's own code repository gets one: neither the pull request nor the
+// update of another project whose main holds such scripts starts a copy pod.
+func TestNoScriptOfAnotherProjectRunsWithTheStoresLogin(t *testing.T) {
+	const other = "demo-app/demo-app"
+	b := newBumpRig(t)
+	b.fj.AddRepo(other, bumpMain())
+	b.fj.Grant(other, b.fj.BotUser, "write")
+	b.fj.SetBranch(other, "lists", b.fj.Branch(other, "main"))
+	head := b.fj.Commit(other, "lists", "a new line", map[string]string{"upstream-files.txt": bumpGosecLine})
+	b.fj.AddPull(other, other, "lists", "main", "someone", "a new line")
+	if err := b.copyPass(); err != nil {
 		t.Fatal(err)
 	}
-	if st := infra.fj.Repo(infraRepo).Statuses[lists]; len(st) != 0 || len(infra.copies) != 0 {
-		t.Fatalf("statuses %+v, pods %d; want none for a repository whose main holds no copy script", st, len(infra.copies))
+	if st := b.fj.Repo(other).Statuses[head]; len(st) != 0 || len(b.copies) != 0 {
+		t.Fatalf("statuses %+v, copy pods %d; want none for another project", st, len(b.copies))
+	}
+
+	update := newBumpRig(t)
+	update.runner.Code = kernel.Repo{Owner: "sf", Name: "another-code"}
+	update.bumpAtMove(bumpUpdated{units: []upkeep.Move{bumpNodeMove}}, bumpMoved)
+	if _, err := update.run(); err != nil {
+		t.Fatal(err)
+	}
+	moved, err := update.runner.BumpMove(t.Context(), updateCards(t, update)[0].ID)
+	if err != nil || moved.Commit == "" || len(update.copies) != 0 {
+		t.Fatalf("the move %+v: %v, copy pods %d; want the move and no copy pod", moved, err, len(update.copies))
+	}
+}
+
+// An update that changes a copy script does not change the script that runs:
+// no gate read the new one yet.
+func TestAnUpdatesCopyRunsMainsScripts(t *testing.T) {
+	b := newBumpRig(t)
+	b.bumpAtMove(bumpUpdated{units: []upkeep.Move{bumpNodeMove}}, bumpUpdated{units: []upkeep.Move{bumpNodeMove},
+		files: map[string]string{"upstream-files.txt": bumpNodeLine + "\n", "scripts/upstream-copy": "the update's\n"}})
+	if _, err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.runner.BumpMove(t.Context(), updateCards(t, b)[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.copies) != 1 || b.copies[0]["upstream-copy"] != "main's scripts/upstream-copy\n" || b.copies[0]["upstream-files.txt"] != bumpNodeLine+"\n" {
+		t.Fatalf("copies %v, want one of the new line by main's script", b.copies)
 	}
 }
