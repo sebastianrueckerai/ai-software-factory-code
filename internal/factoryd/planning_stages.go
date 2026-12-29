@@ -315,14 +315,14 @@ func nextStageOf(p plans.Plan) (plans.Stage, bool) {
 
 // nextStage starts stage next of done plan t at revision, whose running
 // stage is done: the stage turn's replan step sends the plan back to its
-// planner, its open issue left as it is. A paused queue of the plan's own
-// waits; a close of the issue that counts (CloseCounts), by a person the
+// planner, its open issue left as it is. A paused merge queue, for a red main or
+// a revert, holds the start until a later check; a close of the issue that counts (CloseCounts), by a person the
 // webhook missed, ends the plan instead (EndDonePlan); any other close
 // does not count, as on the webhook: the issue opens again and the stage
 // starts. A replan of another origin already pending is left as it is;
 // the turn of next already pending is requeued, since its requeue failed.
 func (r *planning) nextStage(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, next plans.Stage) error {
-	if pause, paused, err := r.store.QueuePause(ctx, t.Repository); err != nil || paused && pause.Plan == t.ID {
+	if why, err := mainWait(ctx, r.store, t); err != nil || why != "" {
 		return err
 	}
 	counts, closer, closed, err := r.personClosedIssue(ctx, t, repo)

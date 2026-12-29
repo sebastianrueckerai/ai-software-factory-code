@@ -768,6 +768,21 @@ case and the merge; no checked head outlives its pass. A cheap turn happens only
 
 A merge approval of a pull request the factory opened, of a class that keeps a human (`human`, `migration`, `forbidden`), is the human's to decide: rung 2's one action on it is `rerun_checks` on red checks, once per head, since a re-run decides nothing, while a denial or a close would close the pull request and end its card with no person's word. So a red test that fails by timing runs again on the project agent's word, at autonomous and above (below, its re-run is a proposal the human presses). Whether a red test is the pull request's fault is the project agent's judgment, not code's: no job log names the failing test's file for every test runner a project's `check` may run.
 
+While the pause stands, no work starts on the broken main (`mainWait`, the
+one read of the pause that every place below asks):
+
+- The first session of a build card waits, also of one whose dependencies just
+  ended. Its line reads `waits on main, which is red: card #N is on it`. A card
+  that worked before, a plan, a prover and the pause's own cards go on
+  (`startWait`).
+- A pull request whose every red check fails the same way on the commit that
+  paused the queue gets no verdict and starts no session. After the pause the
+  card merges main in, or runs the checks again when main did not move, and
+  goes on with that head (`ChecksMainRed`). A check that fails in another way goes to the
+  agent at once.
+- The proofs at main run once main is green (`proofs_wait {why}`).
+- A plan starts its next stage once main is green.
+
 The chain poller also reads the contexts that a project's chain requires, such
 as the state of its deploy. A context that is red on a head whose runs are
 green pauses no queue: main's checks passed. It files one repair card per
@@ -1614,7 +1629,7 @@ the stage the plan cuts is the home of the plan's verdict rows
 (`integrationCardOf`), and its gate runs every current criterion of the
 plan, an earlier stage's too. `planCloseCheck` is the one place that
 finds a stage finished: once every criterion is met or waived on that
-card and every card is final, it starts the next stage (`nextStage`:
+card and every card is final, it starts the next stage once main is green (`nextStage`:
 the replan step of origin `stage` that names it, a `stage_started` row,
 and the plan card back to `queued`) or, with no stage ahead, closes the
 plan. It runs in the criteria pass, every minute and at once when a plan's

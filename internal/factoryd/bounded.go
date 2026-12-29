@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -177,7 +178,7 @@ func (w BoundedWorkflows) admit(ctx context.Context, taskID string) (bool, error
 	}
 	admitMu.Lock()
 	defer admitMu.Unlock()
-	why, err = w.Placer.paused(ctx, t.ID)
+	why, err = startWait(ctx, w.Store, w.Placer, t)
 	paused := why != ""
 	if err == nil && !paused {
 		why, err = w.updateWait(ctx, t, at)
@@ -434,10 +435,10 @@ func olderWaiter(ctx context.Context, store Store, tree policy.Tree, t kernel.Ta
 	return "", nil
 }
 
-// unheld is the cards of ts that no hold holds: a held card waits for a
-// human or its release card, so it is ahead of no one.
+// unheld is the cards of ts that no hold and no red main holds: such a card
+// waits for a human, its release card or main, so it is ahead of no one.
 func unheld(ts []kernel.Task) []kernel.Task {
-	return slices.DeleteFunc(slices.Clone(ts), kernel.Task.Held)
+	return slices.DeleteFunc(slices.Clone(ts), func(t kernel.Task) bool { return t.Held() || strings.HasPrefix(t.QueueReason, QueueWaitsMain) })
 }
 
 // wakeResumed tells every card waiting queued to resume in repository that

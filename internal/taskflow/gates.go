@@ -183,13 +183,15 @@ func (t *taskRun) waitChecksArgs(commit string, follow bool) []any {
 }
 
 // waitChecks runs the checks wait on commit until its checks end, and starts it
-// again after each pause of a part's move that held them back.
-func (t *taskRun) waitChecks(commit string, follow bool, checks *activityio.ChecksResult) (verdict, bool, error) {
+// again after each pause of a part's move that held them back and while main is
+// red the same way. onRedMain says that a red main held a red head.
+func (t *taskRun) waitChecks(commit string, follow bool, checks *activityio.ChecksResult) (onRedMain bool, v verdict, decided bool, err error) {
 	for {
 		*checks = activityio.ChecksResult{}
-		v, decided, err := t.gateActivity(true, t.checksOptions(), checks, stepnames.ActivityWaitChecks, t.waitChecksArgs(commit, follow)...)
-		if decided || err != nil || checks.State != activityio.ChecksHeld {
-			return v, decided, err
+		v, decided, err = t.gateActivity(true, t.checksOptions(), checks, stepnames.ActivityWaitChecks, t.waitChecksArgs(commit, follow)...)
+		onRedMain = onRedMain || checks.State == activityio.ChecksMainRed
+		if decided || err != nil || checks.State != activityio.ChecksHeld && checks.State != activityio.ChecksMainRed {
+			return onRedMain && checks.State == activityio.ChecksFailure, v, decided, err
 		}
 	}
 }

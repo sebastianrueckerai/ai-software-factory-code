@@ -9,6 +9,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -16,6 +17,18 @@ import (
 type pauseStore interface {
 	QueuePause(ctx context.Context, project string) (cases.QueuePause, bool, error)
 	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+}
+
+// startWait is why no session of card t starts now: the pause of a part's move,
+// or on the first start of a build card a red main. A card that worked already,
+// a plan and the pause's own cards go on, and a repair card does before the
+// pause names it. "" when nothing holds it.
+func startWait(ctx context.Context, store pauseStore, placer *Placer, t kernel.Task) (string, error) {
+	why, err := placer.paused(ctx, t.ID)
+	if err != nil || why != "" || t.Usage.Attempts > 0 || t.Track == policy.TrackPlan || t.Source == kernel.SourceMainFix {
+		return why, err
+	}
+	return mainWait(ctx, store, t)
 }
 
 // mainWait is why card t waits for the pause of its repository's merge queue,

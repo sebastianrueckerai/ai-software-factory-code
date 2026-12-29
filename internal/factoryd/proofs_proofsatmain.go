@@ -48,7 +48,8 @@ type mainOutcome struct {
 // lacks answer ProofsAtMain{}, as does a branch that cannot be read, with
 // its error. A pod that ended early leaves the criteria it did not reach
 // no report. A sandbox that cannot start is its line and ProofsAtMain{},
-// so the card goes on. With a place in line for a node, place, its runner
+// so the card goes on. A red main answers Waits, since a broken tree proves
+// nothing. With a place in line for a node, place, its runner
 // pod takes room as a gate's does (gateRoom).
 func (r *proofs) ProofsAtMain(ctx context.Context, taskID string, place time.Time) (gateresults.ProofsAtMain, error) {
 	ctx, unclaim := r.gateRoomWaited(ctx, taskID, place)
@@ -76,6 +77,9 @@ func (r *proofs) ProofsAtMain(ctx context.Context, taskID string, place time.Tim
 	}
 	if ahead, err := r.workAhead(ctx, t); ahead != "" || err != nil {
 		return gateresults.ProofsAtMain{}, err
+	}
+	if why, err := mainWait(ctx, r.store, t); err != nil || why != "" {
+		return gateresults.ProofsAtMain{Waits: why}, err
 	}
 	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
 	if err != nil {

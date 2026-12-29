@@ -77,7 +77,7 @@ type Task struct {
 	// kind, the count's at any numbers. "" and nil before any refusal and
 	// once the card is admitted.
 	// QueueFactory says that the card waits for the factory itself, a node's room
-	// or the pause of a part's move, and for no agent, slot or human.
+	// the pause of a part's move or a red main, and for no agent, slot or human.
 	QueueReason  string
 	QueueFactory bool
 	QueueSince   *time.Time

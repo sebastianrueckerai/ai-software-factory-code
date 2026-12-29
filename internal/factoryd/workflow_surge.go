@@ -98,7 +98,7 @@ func (r *flow) admitResume(ctx context.Context, t kernel.Task, since time.Time) 
 	room := readPlaces(ctx, r.Placer)
 	admitMu.Lock()
 	defer admitMu.Unlock()
-	why, err := r.Placer.paused(ctx, t.ID)
+	why, err := startWait(ctx, r.store, r.Placer, t)
 	ahead, factory := 0, true
 	if err == nil && why == "" {
 		why, factory, ahead, err = slotWait(ctx, r.store, r.cfg.Policy().Tree, room, t, true)

@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -118,6 +119,33 @@ func TestAMetStageStartsTheNextAndTheLastClosesThePlan(t *testing.T) {
 	rows, err := g.pg.CriteriaVerdicts(t.Context(), "t-int2")
 	if err != nil || len(rows) != 2 || rows[0].Verdict != "met" || rows[1].Verdict != "met" {
 		t.Fatalf("stage two's integration card holds rows %+v (%v); want c1 and c3 met by its own gate", rows, err)
+	}
+}
+
+// A stage that ended while main is red starts the next one only once main is
+// green, since its cards would start on a broken tree.
+func TestTheNextStageWaitsForAGreenMain(t *testing.T) {
+	g := g4New(t)
+	g.cfg.Workflows = &reopens{}
+	g.build()
+	g.filePlan(g4Staged("one"))
+	g.card("card-foundation", "foundation", "done", g4At(9, 0))
+	g.merged("card-foundation", "h1", g4At(9, 0))
+	g.integ("done", true)
+	g.checks("success")
+	if ok, err := g.pg.PauseQueue(t.Context(), cases.QueuePause{Project: repoFull, RunID: 7, SHA: "bad", Since: time.Now()}); err != nil || !ok {
+		t.Fatalf("pause = %v, %v", ok, err)
+	}
+	g.settle(2)
+	if n := g.count(kernel.EventStageStarted); n != 0 || g.closed() != 0 {
+		t.Fatalf("on a red main: %d stage starts, %d closes; want none", n, g.closed())
+	}
+	if err := g.pg.ClearQueuePause(t.Context(), repoFull); err != nil {
+		t.Fatal(err)
+	}
+	g.settle(1)
+	if n := g.count(kernel.EventStageStarted); n != 1 {
+		t.Fatalf("on the green main: %d stage starts, want one", n)
 	}
 }
 

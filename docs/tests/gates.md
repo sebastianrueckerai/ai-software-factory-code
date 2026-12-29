@@ -74,6 +74,7 @@ a change could merge unjudged.
 | CloseHeldPlan | only an approver closes a held plan; the close waives the open criteria and the sweep ends the plan on its issue | 2 | closesweep_test.go |
 | DecideCriterion | only a person waives or meets a criterion | 4 | decisions_test.go |
 | standing rows | a criterion's standing row ranks the approver over the gate over the judgement over the review | 2 | standingrows_test.go |
+| planCloseCheck | a stage that ended on a red main starts the next stage only once main is green | 4 | closemet_test.go |
 | met on main | the rows judge main only if no card merged or was reverted after them; a writer's close takes no met from a run main no longer holds | 2 | judgedonmain_test.go, closemet_test.go |
 
 ## The supervision of a gate and the track step

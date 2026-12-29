@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
@@ -89,4 +90,57 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 			t.Fatalf("starts %v, queue reason %q; want none and the month cap", w.flows.started, fix.QueueReason)
 		}
 	})
+}
+
+// While main is red no build card starts, whether it is new or its
+// dependencies just ended, and its row says that it waits on main as the
+// factory's own wait. The repair card, a plan and a card that worked before go
+// on. After the pause the new card starts.
+func TestARedMainHoldsTheFirstStartOfABuildCard(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t, 9, nil)
+	card := func(id, status, track, source string, issue int64) {
+		w.task(kernel.Task{ID: id, Kind: "agent", Track: track, Repository: repo, Status: status, Source: source, CreatedAt: time.Now(), IssueNumber: issue})
+	}
+	card("t-new", "queued", "direct", kernel.SourceWebhook, 2)
+	card("t-plan", "queued", "plan", kernel.SourceWebhook, 3)
+	card("t-fix", "queued", "direct", kernel.SourceMainFix, 5)
+	card("t-freed", "waiting-deps", "direct", kernel.SourceWebhook, 6)
+	card("t-back", "waiting-human", "direct", kernel.SourceWebhook, 7)
+	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET attempts = 1 WHERE id = 't-back'`); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := w.pg.PauseQueue(ctx, cases.QueuePause{Project: repo, RunID: 7, SHA: "bad", Since: time.Now(), FixTask: "t-fix"}); err != nil || !ok {
+		t.Fatalf("pause = %v, %v", ok, err)
+	}
+	b := bounded(w.pg, 9, w.flows, nil, nil)
+	for _, id := range []string{"t-new", "t-plan", "t-fix"} {
+		if err := b.Start(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := w.flows.started; !slices.Equal(got, []string{"t-plan", "t-fix"}) {
+		t.Fatalf("starts = %v, want the plan and the repair card", got)
+	}
+	for id, granted := range map[string]bool{"t-freed": false, "t-back": true} {
+		slot, err := w.r.AdmitResume(ctx, id, time.Now())
+		if err != nil || slot.Granted != granted {
+			t.Fatalf("%s: slot %+v, %v; want granted %v", id, slot, err, granted)
+		}
+	}
+	const why = "waits on main, which is red: card #5 is on it"
+	for _, id := range []string{"t-new", "t-freed"} {
+		if c, _, _ := w.pg.Task(ctx, id); c.QueueReason != why || !c.QueueFactory || c.Status != "queued" {
+			t.Fatalf("%s: %s, reason %q, the factory's %v; want queued for %q", id, c.Status, c.QueueReason, c.QueueFactory, why)
+		}
+	}
+	if err := w.pg.ClearQueuePause(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Start(ctx, "t-new"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.flows.started; !slices.Contains(got, "t-new") {
+		t.Fatalf("starts = %v, want the new card after the pause", got)
+	}
 }

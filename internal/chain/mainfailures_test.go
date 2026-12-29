@@ -1,13 +1,20 @@
 package chain_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 const onMain = " (also failing on main: ci / check (push))"
@@ -81,4 +88,79 @@ func TestAHeadFailingOtherwiseOrUnknownIsNotMarked(t *testing.T) {
 			t.Fatalf("%s: result %+v, want the finding unmarked", name, res)
 		}
 	}
+}
+
+// A head that fails only what the commit that paused the queue fails too gets
+// no verdict while main is red, also when a newer run of main reported nothing
+// yet: its card shows why, and the wait ends as main_red, to start again. Once
+// the pause ended the head is judged. A head that fails otherwise is judged at
+// once, and so is the repair card's own.
+func TestAHeadThatFailsLikeARedMainWaitsForIt(t *testing.T) {
+	const why = "waits on main, which is red: card #40 is on it"
+	same := map[string]string{"1/1": failing("TestA"), "1/2": "x.go:3: unused\n"}
+	for name, tc := range map[string]struct {
+		head map[string]string
+		own  bool
+		want gateresults.ChecksState
+	}{
+		"the same failure":      {head: same, want: activityio.ChecksMainRed},
+		"another failure":       {head: map[string]string{"1/1": failing("TestB"), "1/2": "x.go:3: unused\n"}, want: activityio.ChecksFailure},
+		"the repair card's own": {head: same, own: true, want: activityio.ChecksFailure},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := mainRig(t, tc.head, same)
+			r.edit(11, func(j *forgetest.Job) { j.Logs["1"] = testRed })
+			bad := r.fj.Branch(r.repo, "main")
+			r.fj.Commit(r.repo, "main", "newer", map[string]string{"y.go": "package y\n"})
+			ctx := t.Context()
+			if err := r.pg.CreateTask(ctx, kernel.Task{ID: "t-fix", Kind: "agent", Track: "direct", Status: "running", Repository: r.repo, Source: kernel.SourceMainFix, IssueNumber: 40}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.pg.DB().ExecContext(ctx, `UPDATE tasks SET status = 'in-review' WHERE id = $1`, r.task); err != nil {
+				t.Fatal(err)
+			}
+			fix := "t-fix"
+			if tc.own {
+				fix = r.task
+			}
+			if _, err := r.pg.PauseQueue(ctx, cases.QueuePause{Project: r.repo, RunID: 8, SHA: bad, Since: time.Now(), FixTask: fix}); err != nil {
+				t.Fatal(err)
+			}
+			held := tc.want == activityio.ChecksMainRed
+			// an idle connection's goroutine would keep the bubble's clock still
+			r.f.HTTP = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+			r.cfg.ChecksPoll = 20 * time.Second
+			r.build()
+			synctest.Test(t, func(t *testing.T) {
+				time.AfterFunc(30*time.Second, func() {
+					if c, _, err := r.pg.Task(context.Background(), r.task); err != nil || held && c.QueueReason != why {
+						t.Errorf("the waiting card says %q, %v, want %q", c.QueueReason, err, why)
+					}
+				})
+				start := time.Now()
+				res := r.waitStage()
+				if took := time.Since(start); res.State != tc.want || held != (took > 2*time.Minute) {
+					t.Errorf("result %+v after %s, want %s, held %v", res, took, tc.want, held)
+				}
+				time.Sleep(time.Minute)
+			})
+			if err := r.pg.ClearQueuePause(ctx, r.repo); err != nil {
+				t.Fatal(err)
+			}
+			if res := r.waitStage(); res.State != activityio.ChecksFailure {
+				t.Fatalf("after the pause: %+v, want the head judged", res)
+			}
+		})
+	}
+}
+
+// waitStage runs the checks stage's wait on the card's head.
+func (r *gateRig) waitStage() activityio.ChecksResult {
+	r.t.Helper()
+	val, err := r.activity(context.Background(), stepnames.ActivityWaitChecks, r.task, r.head, true)
+	var res activityio.ChecksResult
+	if err != nil || val.Get(&res) != nil {
+		r.t.Fatalf("WaitChecks: %v", err)
+	}
+	return res
 }

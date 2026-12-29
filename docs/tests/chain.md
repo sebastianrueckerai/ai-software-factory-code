@@ -27,6 +27,7 @@ The chain watches main after a merge and runs the checks of every pull request: 
 | WaitChecks | a re-run that ends green between the read of the statuses and the read of its run is read again, and not judged on the old red status | 1 | rerunchecks_test.go |
 | WaitChecks | a Forgejo that is away is read again within the one attempt | 3 | clustermoved_test.go |
 | WaitChecks | a job killed at its first attempt is re-run once and its pass counts; a re-run that ends red gets no second; a job that failed for itself is never re-run; the runner is read at the log's head, never its forgeable tail; Forgejo's error text reaches the findings scrubbed | 1 | killedjobs_test.go |
+| WaitChecks | a head that fails only what the commit that paused the queue fails too waits while main is red, its card saying why, also while a newer run of main has reported nothing; another failure, or the repair card's own, is judged at once | 4 | mainfailures_test.go |
 | WaitChecks | every red job is named, a cancelled or cut job as red, a token in a package name masked; a head failing otherwise than main does is never marked as main's failure | 1 | redtests_test.go, mainfailures_test.go |
 
 ## The runners of CI

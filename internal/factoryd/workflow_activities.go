@@ -2713,6 +2713,9 @@ type rerunNote struct {
 // Checks that the pause of a part's move holds back lose no time: the card
 // shows the pause, and the wait ends as ChecksHeld once the pause ended, or
 // after a quarter of its time, before its gate watch trips.
+// With follow, a head whose every red check fails the same way on the commit
+// that pauses the merge queue waits like that too: its card shows why, and the
+// wait ends as ChecksMainRed.
 func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) (activityio.ChecksResult, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -2734,6 +2737,7 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 	defer func() { show(context.WithoutCancel(ctx), "") }()
 	var reran []rerunNote
 	waited := map[[2]int64]bool{}
+	mainRed := false
 	for {
 		var pr forge.PullRequestRef
 		cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, sha)
@@ -2767,12 +2771,26 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 			}
 		}
 		var pause string
-		if res.State == "" {
+		if res.State == activityio.ChecksFailure && follow {
+			why, err := mainWait(ctx, r.store, t)
+			switch {
+			case err != nil:
+				log.Printf("task %s: the pause of the merge queue: %s", t.ID, r.Scrub.String(err.Error()))
+			case why != "" && (mainRed || r.failsAsMain(ctx, t, repo, cs, res)):
+				mainRed, pause, res.State = true, why, ""
+			case mainRed:
+				return activityio.ChecksResult{State: activityio.ChecksMainRed}, nil
+			}
+		}
+		if res.State == "" && pause == "" {
 			if pause, err = r.Placer.pausedJob(ctx, t.Repository); err != nil {
 				log.Printf("task %s: the pause of a part's move: %s", t.ID, r.Scrub.String(err.Error()))
 			}
 		}
 		if held != "" && res.State == "" && pause == "" || pause != "" && !time.Now().Before(quarter) {
+			if mainRed {
+				return activityio.ChecksResult{State: activityio.ChecksMainRed}, nil
+			}
 			return activityio.ChecksResult{State: activityio.ChecksHeld}, nil
 		}
 		show(ctx, pause)
@@ -3141,7 +3159,15 @@ func checksResult(cs forge.CombinedStatus, baseURL string, excerptOf func(target
 // 19, finding 195).
 const mainFailureSuffix = " (also failing on main: "
 
-// annotateMainFailures reads main's state, the checks of the commit main's
+// failsAsMain says every finding of res, the red head, fails on main the same way.
+func (r *flow) failsAsMain(ctx context.Context, t kernel.Task, repo kernel.Repo, head forge.CombinedStatus, res activityio.ChecksResult) bool {
+	res.Findings, res.Failed = slices.Clone(res.Findings), slices.Clone(res.Failed)
+	r.annotateMainFailures(ctx, t, repo, head, &res)
+	return len(res.Findings) > 0 && !slices.ContainsFunc(res.Findings, func(f string) bool { return !strings.Contains(f, mainFailureSuffix) })
+}
+
+// annotateMainFailures reads main's state, the checks of the commit whose red
+// pauses the merge queue, else of the one main's
 // head was tested as (TestedCommit), when a head run failed and marks
 // each finding whose check fails on main the same way: main fails the same
 // check (the check, not the context name, for main does not run the pull
@@ -3154,9 +3180,13 @@ const mainFailureSuffix = " (also failing on main: "
 // findings as they are: a pre-existing red must never sink the gate's
 // verdict.
 func (r *flow) annotateMainFailures(ctx context.Context, t kernel.Task, repo kernel.Repo, head forge.CombinedStatus, res *activityio.ChecksResult) {
-	mainSHA, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
-	if err == nil {
-		mainSHA, err = r.forgejo.TestedCommit(ctx, repo, mainSHA)
+	p, _, err := r.store.QueuePause(ctx, t.Repository)
+	mainSHA := p.SHA
+	if err == nil && mainSHA == "" {
+		mainSHA, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
+		if err == nil {
+			mainSHA, err = r.forgejo.TestedCommit(ctx, repo, mainSHA)
+		}
 	}
 	if err != nil {
 		log.Printf("checks gate: main head of %s/%s: %v", repo.Owner, repo.Name, err)
