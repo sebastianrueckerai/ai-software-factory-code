@@ -226,13 +226,14 @@ func pullRequestWorkflow(t *testing.T) []byte {
 	return data
 }
 
-// Each workflow's job check, and main's job images, ends itself before its
+// Each workflow's job check, and each job that builds and signs, ends itself before its
 // pod's deadline, an hour by default, so the runner fails it with a log that
 // says so: its timeout-minutes leaves the pod 5 minutes to start, check out
 // and report.
 func TestEachCheckEndsBeforeItsPod(t *testing.T) {
 	for _, tc := range []struct{ file, job, label string }{
 		{"pr.yml", "check", "pr-untrusted"}, {"ci.yml", "check", "main-check"}, {"ci.yml", "images", "main-images"},
+		{"project-image.yml", "project-image", "main-project-image"},
 	} {
 		file, job, label := tc.file, tc.job, tc.label
 		data, err := os.ReadFile("../../.forgejo/workflows/" + file)

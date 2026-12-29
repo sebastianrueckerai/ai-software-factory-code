@@ -106,9 +106,9 @@ store's cleanup deletes each older pack.
   `/tmp/src`, so the step makes a git worktree there and the Go steps run
   in it. Go then compiles only the packages that the change reaches.
 - **The access.** The pod of this repository's job `check` can read the
-  store, and no other project's check reaches it. Three kinds of pod can write
-  it. The trusted runner can write everything in it, and so can any job that
-  runs there. The pod of main's job `images` can too. The pod of main's check can write every tag under
+  store, and no other project's check reaches it. Two pods can write
+  it. The pod of main's job `images` can write everything in it. The pod of
+  main's check can write every tag under
   `cache/go-build`, and so can any code that runs in that pod, such as a test
   or a dependency. So merged code can plant a compiled package that later
   checks take.
@@ -194,22 +194,17 @@ and the packages that import an embedding one, to what the Go files of the
 change reach. The
 revocation test runs only with the `FACTORYD_LIVE_*` variables set
 against the live cluster. CI (`.forgejo/workflows/ci.yml`) runs on push
-to protected `main` only, not for a push under `k8s/` alone: it copies the
-outside images and files into the store (a pull request's copy put them
-there already; after a re-seed this fills the empty store), tests, then
-builds the images and pushes them into the Forgejo registry. The tests, its
-job `check`, and the images, its job `images`, each run in a pod of their
-own, which holds no workflow secret. Every other job runs on the trusted runner, a standing pod
-with a docker daemon that has full rights on its node. Each step there logs
-in with the account of its own use, whose name and password are a pair of
-Actions secrets: `STORE_READ` pulls images, `STORE_PUSH` writes the packages
-of `sf` for `project-image.yml`, and `UPSTREAM_COPY` writes the organisation `upstream`. No job holds
-a token of the site admin. The infra repository's
-`scripts/seed-secrets.sh` makes the accounts and the secrets, and its README
-says how to replace one. A new host of the lists goes into `upstreamFQDNs` in
+to protected `main` only, not for a push under `k8s/` alone: its job `current`
+waits until the store holds the outside images and files that the Dockerfiles
+read, `check` tests, and `images` builds the images and pushes them into the
+Forgejo registry. Every job of every workflow runs in a pod of its own, which
+factoryd makes for that job and deletes after it. No workflow names a secret.
+A job that needs a login gets it from factoryd for its one run: only the two
+jobs that build and sign images do ([below](#the-untrusted-pull-request-runner)).
+A new host of the lists goes into `upstreamFQDNs` in
 `internal/upkeep/upstream_pod.go`. Every image the factory uses and does not
 build is a line of `upstream-images.txt`, pinned by its linux/amd64
-digest (roadmaps 203 and 242); the `upstream` job runs
+digest (roadmaps 203 and 242); factoryd's copy pod runs
 `scripts/upstream-copy`, which copies each line the store lacks to
 `git.aisoftwarefactory.world/upstream/<its name>` with that digest and
 tags it with its upstream tag as well, and every Dockerfile, workflow and
@@ -847,7 +842,9 @@ the login never reaches the VM. Each image's layer cache goes through the pod:
 `crane` copies it from the build cache into a folder, `buildctl` streams it to
 the VM, and the layers that the folder lacks come back. Then the job runs the pinned
 opencode's test as a build step on the sandbox image it pushed. Last, cosign
-signs all six by their digests. A job that fails before that leaves its images
+signs each of the six by its digest, with the image's name in the signed
+statement: the signature does not hold for the same digest under another name.
+A job that fails before that leaves its images
 unsigned, and the roller rolls none of them. It waits for the job's status
 `ci / images (push)`.
 
@@ -865,6 +862,7 @@ host, and neither job runs an action:
 
 - **`main-project-image`** is for the job `project-image` of
   `project-image.yml`, when the run was dispatched on this repository's `main`.
+  factoryd dispatches it once the image's outside files are in the store.
   The job builds one sandbox image of a project. Its pod gets a build VM and the
   same two logins as `images`, but its signing token signs with the key
   `project-images` alone and has 3 uses. It does not reach the build cache.
@@ -927,27 +925,15 @@ repair, so take the last good one back by hand:
 rolls only an image that this job built and OpenBao signed. A fault in the
 workflow, in OpenBao or in the build machines needs no roll: repair it there and
 run the job again. A fault that a new factoryd brought goes away with that roll's
-revert, as above. If neither helps, the way depends on the old signing key, the
-Actions secret `COSIGN_PRIVATE_KEY` of the code repository:
-
-- **The secret still exists.** Push one commit straight to `main`, as the user
-  `controller`. It reverts the merge "The roller takes main's images by
-  OpenBao's key and the one job alone" and the merge "One job builds, pushes and
-  signs main's images", and it puts the image digests and `FACTORY_COMMIT` in
-  `k8s/` back to the last roll before the merge of the roller's change.
-  That factoryd accepts both keys. Then cancel the older CI runs that still wait,
-  as in step 3 above. The five image jobs run on the standing runner again and
-  sign with the old key. They may only read the layer caches, so they warn and
-  build slower.
-- **The secret is gone.** Commit the repair on `main`'s head in a checkout on a
-  workstation and run `scripts/bootstrap-images` there. It builds and pushes
-  every image and writes the pins. Commit `k8s/` and push both commits straight
-  to `main` as `controller`. Flux applies them, and no roll asks for a
-  signature.
+revert, as above. If neither helps, commit the repair on `main`'s head in a
+checkout on a workstation and run `scripts/bootstrap-images` there. It builds
+and pushes every image and writes the pins. Commit `k8s/` and push both commits
+straight to `main` as `controller`. Flux applies them, and no roll asks for a
+signature.
 
 A rebuild whose store came back empty has none of the factory's own images,
-and no CI run can build them: the job `upstream` runs in the runner image, and
-the spawner needs that image and factoryd's. `scripts/bootstrap-images` builds
+and no CI run can build them: the spawner needs the runner image for each pod,
+and factoryd's own. `scripts/bootstrap-images` builds
 and pushes every image that `k8s/` pins, from a workstation, and writes the new
 pins (the infra repository's runbook, section 6).
 

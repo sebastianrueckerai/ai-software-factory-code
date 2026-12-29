@@ -3,7 +3,7 @@
 # pinned by its linux/amd64 digest, or a file's URL, pinned by its sha256
 # and followed by what the store makes of it. scripts/upstream-copy fills
 # the factory's store, org upstream of git.aisoftwarefactory.world, from
-# them, and CI's upstream job runs it on every push to main. Every
+# them, and factoryd runs it for main and for each pull request. Every
 # reference names the copy, git.aisoftwarefactory.world/upstream/<the
 # line>, or for a chart archive the store's Helm repository and for a
 # file a pod needs the image that carries it: this

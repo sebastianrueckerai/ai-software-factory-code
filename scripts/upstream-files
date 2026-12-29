@@ -70,9 +70,8 @@ while read -r package version name url sum _; do
 done <"$list"
 
 # go.sum's module download cache, one tarball in the GOPROXY file
-# layout. In main's job the runner image's GOMODCACHE is warm, so the
-# download only fills what go.sum added since the image was built; the
-# copy pod's starts empty and takes every module from the proxy.
+# layout. The copy pod's GOMODCACHE starts empty and takes every module from
+# the proxy.
 export GOTOOLCHAIN=local GOFLAGS=-mod=mod
 sum=$(sha go.sum)
 if ! held go-modules "$sum" go-modules.tar.gz; then
