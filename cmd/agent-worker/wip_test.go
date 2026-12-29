@@ -261,6 +261,49 @@ func TestTheHandInRefusesWorkThatConflictsWithMain(t *testing.T) {
 	}
 }
 
+// A card whose pull request merges into its stage's branch compares its work
+// with that branch: the clone's origin/HEAD is the branch's head, and the
+// hand-in's refusal names the branch.
+func TestAStageCardsWorkIsComparedWithItsStagesBranch(t *testing.T) {
+	run := func(args ...string) string { return gitRun(t, args...) }
+	seed := t.TempDir()
+	commit := func(text string) string {
+		if err := os.WriteFile(filepath.Join(seed, "a.txt"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		run("-C", seed, "add", "-A")
+		run("-C", seed, "-c", "user.name=Human", "-c", "user.email=h@h", "commit", "-q", "-m", text)
+		return run("-C", seed, "rev-parse", "HEAD")
+	}
+	run("init", "-q", "-b", "main", seed)
+	start := commit("a\n")
+	run("-C", seed, "checkout", "-q", "-b", "stage-t-p-r1")
+	stage := commit("stage\n")
+	run("-C", seed, "checkout", "-q", "main")
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	run("clone", "-q", "--bare", seed, remote)
+	e := workerEnv{taskID: "t1", title: "o", repoSHA: start, branch: "factory/t1", into: "stage-t-p-r1", repoURL: remote}
+	dir := filepath.Join(t.TempDir(), "repo")
+	if err := cloneBase(e, dir); err != nil {
+		t.Fatal(err)
+	}
+	base, head, err := prepareRepo(dir, e)
+	if err != nil || base != start || head != stage {
+		t.Fatalf("prepareRepo = %s, %s, %v; want the start %s and the stage branch's head %s", base, head, err, start, stage)
+	}
+	if out, _ := exec.Command("git", "merge-tree", "-h").CombinedOutput(); !strings.Contains(string(out), "--write-tree") {
+		t.Skip("this git has no merge-tree --write-tree (git 2.38), which the sandbox image's has")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("card\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := "Your work does not merge into stage-t-p-r1: it conflicts with stage-t-p-r1 in a.txt, and the merge queue would send it back. " +
+		"The cards of this card's stage merge into the branch stage-t-p-r1. Merge stage-t-p-r1 into this card's own branch with `git merge origin/stage-t-p-r1` "
+	if got := newWipServe(e, dir, base, head, nolog).handIn(context.Background()); !strings.HasPrefix(got, want) {
+		t.Errorf("hand-in\n %q\nwant it to open with\n %q", got, want)
+	}
+}
+
 // The hand-in's refusal is factoryd's beside the work's own, either alone
 // when the other has none; a factoryd that fails refuses nothing, and the
 // work's refusal stands. The check runs, and may refuse, only when neither

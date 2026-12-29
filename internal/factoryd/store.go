@@ -1042,20 +1042,20 @@ func InsertTask(ctx context.Context, db interface {
 	q := `INSERT INTO tasks (id, priority, required_capabilities, risk_class, budget_eur, spent_eur, status,
 		                    objective, repository, sha, repro_base, kind, issue_number, source, repro_command, created_at, gate, gate_since,
 		                    author, author_writer, parent_task, track, process, plan_key, alert_fingerprint, rung, track_open, pr_number, carry_pr, ships_ruling, ships_clauses, image, finished_at, roadmap_item, raised_sessions, raised_time_s, ceiling_eur,
-		                    why, summary, brief_unchecked, chat_filed, tool_image, plan_revision, moments)
+		                    why, summary, brief_unchecked, chat_filed, tool_image, plan_revision, moments, base)
 	 VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, $13, $14, $15, COALESCE($16, now()),
          CASE WHEN $12 = 'agent' THEN $17 ELSE '' END,
          CASE WHEN $12 = 'agent' THEN COALESCE($16, now()) END, $18, $19, NULLIF($20, ''),
          NULLIF($21, ''), NULLIF($22, ''), NULLIF($23, ''), NULLIF($24, ''), $25, $26, $27, $31, $28, $29::jsonb, $30,
          CASE WHEN $7 IN ('done', 'failed', 'closed', 'merged') THEN COALESCE($16, now()) END, $32, $33, $34, NULLIF($35::numeric, 0),
-         $36, $37, $38, $39, NULLIF($40, ''), $41, $42::jsonb)
+         $36, $37, $38, $39, NULLIF($40, ''), $41, $42::jsonb, $43)
 	 ` + onConflict // #nosec G202 -- onConflict is one of insertTask's constant clauses
 	_, err = db.ExecContext(ctx, q,
 		t.ID, t.Priority, caps, t.RiskClass, t.BudgetEUR, t.SpentEUR, t.Status,
 		t.Objective, t.Repository, t.SHA, t.ReproBase, defaultKind(t.Kind), t.IssueNumber, t.Source, t.ReproCommand, created, gateresults.GateIntake,
 		t.Author, t.AuthorWriter, t.Parent, t.Track, t.Process, t.PlanKey, t.AlertFingerprint, t.Rung, t.TrackOpen, t.PRNumber, t.ShipsRuling, ships, t.Image, t.CarryPR, t.RoadmapItem,
 		t.Usage.RaisedSessions, int64(t.Usage.RaisedTime/time.Second), t.CeilingEUR,
-		t.Why, t.Summary, t.BriefUnchecked, t.ChatFiled, t.ToolImage, t.PlanRevision, MomentsJSON(t.Moments))
+		t.Why, t.Summary, t.BriefUnchecked, t.ChatFiled, t.ToolImage, t.PlanRevision, MomentsJSON(t.Moments), t.BaseBranch())
 	if err != nil || t.RoadmapItem == 0 || refile == 0 {
 		return err
 	}
@@ -1230,7 +1230,7 @@ func scanTask(scan func(dest ...any) error) (kernel.Task, error) {
 		&t.ModelAlias, &t.RevertedAt, &t.Track, &t.Process, &t.PlanKey, &t.PlanName, &t.Why, &t.Summary, &t.BriefUnchecked, &t.ChatFiled, &t.ToolImage, &t.Accent,
 		&t.GitHubPR, &t.GitHubPRURL, &t.GitHubPRState, &t.AlertFingerprint, &t.AdmittedAt, &t.Rung, &t.TrackOpen, &t.PlanRevision, &t.ShipsRuling, &ships, &t.MergeCommit,
 		&t.Image, &t.ImageDigest, &egress, &t.RoadmapItem, &t.QueueReason, &t.QueueFactory, &t.QueueSince, &t.ResumedAt, &t.ClosingFinal, &t.ClosingReason,
-		&holdAt, &hold.By, &hold.Reason, &hold.Release, &moments, &t.AgentRepro.Command, &t.AgentRepro.InTest, &t.AgentRepro.NotReproduced); err != nil {
+		&holdAt, &hold.By, &hold.Reason, &hold.Release, &moments, &t.AgentRepro.Command, &t.AgentRepro.InTest, &t.AgentRepro.NotReproduced, &t.Base); err != nil {
 		return kernel.Task{}, err
 	}
 	if len(moments) > 0 {

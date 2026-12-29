@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -42,11 +43,18 @@ type PushGit interface {
 // failure, which the push could not be made.
 var ErrPushRefused = errors.New("refusing to push")
 
-// MergeMainAction is the way on of a session whose work no longer merges
-// into main: the merge queue's send-back and the hand-in's refusal say it.
-const MergeMainAction = "Merge main into the branch with `git merge origin/main` (the clone's origin/main is main at this session's start), " +
-	"resolve every conflict keeping both main's changes and this task's, run the tests of the packages you touched, and end the session. " +
-	"Leave .forgejo/ as the merge brings it from main."
+// MergeAction is the way on of a session whose work no longer merges into
+// branch into, main or its stage's: the merge queue's send-back and the
+// hand-in's refusal say it.
+func MergeAction(into string) string {
+	what, own := "", "the branch"
+	if into != kernel.MainBranch {
+		what, own = "The cards of this card's stage merge into the branch "+into+". ", "this card's own branch"
+	}
+	return what + fmt.Sprintf("Merge %[1]s into %[2]s with `git merge origin/%[1]s` (the clone's origin/%[1]s is %[1]s at this session's start), "+
+		"resolve every conflict keeping both %[1]s's changes and this task's, run the tests of the packages you touched, and end the session. "+
+		"Leave .forgejo/ as the merge brings it from %[1]s.", into, own)
+}
 
 // PushMessage is subject with the net reverts of the agent's commits since start,
 // mainHead's left out: the one commit that a push makes of them says what they
@@ -118,6 +126,8 @@ func mergedTree(g PushGit, send, base, head, mainHead string) (string, error) {
 // with its read's error: Start, of the session's base, the main commit the
 // start holds; Fork, of the agent's HEAD.
 type MainBases struct {
+	// Into is the branch the work merges into, "" for main.
+	Into              string
 	Start, Fork       string
 	StartErr, ForkErr error
 }
@@ -139,16 +149,17 @@ func ReadMainBases(g PushGit, send, base, mainHead, agent string) MainBases {
 // content plus the agent's own changes since its fork, or a refusal where
 // both change the same files. A HEAD with no history in common with main
 // is refused: nothing tells which of its files are its own changes. The
-// refusals fit the 300 bytes factoryd reads of a refused /wip answer.
+// refusals fit the 400 bytes factoryd reads of a refused /wip answer.
 func SyncOnMain(g PushGit, send string, b MainBases, base, agent, tree string) (string, error) {
+	into := cmp.Or(b.Into, kernel.MainBranch)
 	start, err := b.Start, b.StartErr
 	if err != nil {
 		return tree, nil
 	}
 	fork, err := b.Fork, b.ForkErr
 	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return "", fmt.Errorf("%w: your branch shares no history with main (your HEAD %s has no commit in common with it): run `git reset --soft %s` to put your files on the session's start, check that `git diff --cached %s` shows only your changes, and run the checks",
-			ErrPushRefused, textutil.ShortSHA(agent), textutil.ShortSHA(base), textutil.ShortSHA(base))
+		return "", fmt.Errorf("%w: your branch shares no history with %s (your HEAD %s has no commit in common with it): run `git reset --soft %s` to put your files on the session's start, check that `git diff --cached %s` shows only your changes, and run the checks",
+			ErrPushRefused, into, textutil.ShortSHA(agent), textutil.ShortSHA(base), textutil.ShortSHA(base))
 	}
 	if err != nil || fork == start {
 		return tree, nil
@@ -158,8 +169,8 @@ func SyncOnMain(g PushGit, send string, b MainBases, base, agent, tree string) (
 	}
 	merged, err := mergedTree(g, send, fork, tree, start)
 	if err != nil {
-		return "", fmt.Errorf("%w: your HEAD forks from main at %s, behind main's %s that the start already holds; your files lack main's commits between the two, and your branch and main both change some of the same files: run `git merge origin/main`, resolve any conflicts and run the checks",
-			ErrPushRefused, textutil.ShortSHA(fork), textutil.ShortSHA(start))
+		return "", fmt.Errorf("%[1]w: your HEAD forks from %[4]s at %[2]s, behind %[4]s's %[3]s that the start already holds; your files lack %[4]s's commits between the two, and your branch and %[4]s both change some of the same files: run `git merge origin/%[4]s`, resolve any conflicts and run the checks",
+			ErrPushRefused, textutil.ShortSHA(fork), textutil.ShortSHA(start), into)
 	}
 	return merged, nil
 }

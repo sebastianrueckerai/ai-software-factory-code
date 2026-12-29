@@ -511,6 +511,10 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		{"name": "REPO_TOKEN", "valueFrom": map[string]any{
 			"secretKeyRef": map[string]any{"name": "task-git", "key": "REPO_TOKEN"}}},
 	}
+	if into := t.MergesInto(); into != kernel.MainBranch {
+		env = append(env, map[string]any{"name": "MERGES_INTO", "value": into})
+		cloneEnv = append(cloneEnv, map[string]any{"name": "MERGES_INTO", "value": into})
+	}
 	if s.docs != (kernel.Repo{}) {
 		cloneEnv = append(cloneEnv, map[string]any{"name": "DOCS_URL", "value": r.repoURL(s.docs)})
 		env = append(env, map[string]any{"name": "DOCS_DIR", "value": "/workspace/docs"})

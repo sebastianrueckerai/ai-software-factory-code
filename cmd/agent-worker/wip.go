@@ -186,8 +186,9 @@ func (w *wipServe) handIn(ctx context.Context) string {
 		return ""
 	}
 	_, files, _ := strings.Cut(strings.TrimSpace(out), "\n")
-	return "Your work does not merge into main: it conflicts with main in " + strings.Join(strings.Split(files, "\n"), ", ") +
-		", and the merge queue would send it back. " + worker.MergeMainAction
+	into := w.e.mergesInto()
+	return "Your work does not merge into " + into + ": it conflicts with " + into + " in " + strings.Join(strings.Split(files, "\n"), ", ") +
+		", and the merge queue would send it back. " + worker.MergeAction(into)
 }
 
 // git runs the worker's git in the staging repo own.
@@ -239,6 +240,7 @@ func (w *wipServe) commit(own string, onCommit bool) (string, error) {
 		return "", err
 	}
 	bases := worker.ReadMainBases(pushRulesGit{context.Background(), w.e}, own, w.base, w.mainHead, agent)
+	bases.Into = w.e.into
 	if tree, err = worker.SyncOnMain(pushRulesGit{context.Background(), w.e}, own, bases, w.base, agent, tree); err != nil {
 		return "", err
 	}

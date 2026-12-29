@@ -496,7 +496,7 @@ func (r *gates) changeSince(ctx context.Context, repo kernel.Repo, pr forge.Pull
 	if err != nil {
 		return "", err
 	}
-	was, err := r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, head.Owner, since)
+	was, err := r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, pr.Base, head.Owner, since)
 	if err != nil {
 		return "", err
 	}

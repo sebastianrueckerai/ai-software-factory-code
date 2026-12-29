@@ -473,7 +473,7 @@ func (t *taskRun) awaitApproval(commit string, g gateresults.GateResults, covere
 			// Merge voided the granted approval for the moved head
 			return verdict{moved: true, reason: res.Refusal}
 		case res.Conflict:
-			return conflictVerdict(res.Refusal)
+			return t.conflictVerdict(res.Refusal)
 		case res.RedHead && t.restageable():
 			return verdict{restage: true, reason: res.Refusal}
 		default:
@@ -661,7 +661,7 @@ func (t *taskRun) autoMerge(commit string, g gateresults.GateResults, rv gateres
 	case res.MovedHead && t.autoMovedHead >= versionAutoMovedHead:
 		return verdict{moved: true, reason: res.Refusal}, true, ""
 	case res.Conflict:
-		return conflictVerdict(res.Refusal), true, ""
+		return t.conflictVerdict(res.Refusal), true, ""
 	case res.RedHead && t.restageable():
 		return verdict{restage: true, reason: res.Refusal}, true, ""
 	case res.RedHead:
@@ -746,12 +746,15 @@ func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, appr
 	}
 }
 
-// conflictVerdict sends a pull request that no longer merges into main
-// back to the agent. The worker bases its commit on the main commit the
-// merge brings in, so main's changes, .forgejo/ among them, stay main's.
-func conflictVerdict(refusal string) verdict {
-	return verdict{reason: "the pull request no longer merges into main", conflict: true, findings: []string{
-		"the pull request no longer merges into main: main moved under it (Forgejo: " + refusal + "). " + worker.MergeMainAction}}
+// conflictVerdict sends a pull request that no longer merges into its
+// branch, main or its stage's, back to the agent. The worker bases its commit
+// on the commit of that branch the merge brings in, so the branch's changes,
+// .forgejo/ among them, stay the branch's.
+func (t *taskRun) conflictVerdict(refusal string) verdict {
+	into := cmp.Or(t.pr.Into, kernel.MainBranch)
+	why := "the pull request no longer merges into " + into
+	return verdict{reason: why, conflict: true, findings: []string{
+		why + ": " + into + " moved under it (Forgejo: " + refusal + "). " + worker.MergeAction(into)}}
 }
 
 // mergeOptions: a merge is retried a few times; its last attempt reports

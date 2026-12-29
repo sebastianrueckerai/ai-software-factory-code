@@ -580,10 +580,13 @@ func (s *planningStore) SetTaskIssue(ctx context.Context, id string, issue int64
 	return OneRow(res, err, "task "+id)
 }
 
-// takeOverEdges gives card to, inside tx, every dependency of card from,
-// and points every card that waits on from at to, a hold whose release
-// card from is too.
+// takeOverEdges gives card to, inside tx, card from's base and every
+// dependency of it, and points every card that waits on from at to, a hold
+// whose release card from is too.
 func takeOverEdges(ctx context.Context, tx *sql.Tx, from, to string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET base = f.base FROM tasks f WHERE tasks.id = $2 AND f.id = $1`, from, to); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO task_deps (task_id, depends_on) SELECT $2, depends_on FROM task_deps WHERE task_id = $1`,
 		from, to); err != nil {
 		return err

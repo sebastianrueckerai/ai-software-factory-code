@@ -117,8 +117,9 @@ func (r *flow) waitOutOfQueue(ctx context.Context, t kernel.Task, why, step stri
 	return r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
 }
 
-// SyncWithMain merges main into the head branch of the task's pull
-// request pr as the owner of its head's fork, unless its merge base is main's head. from is the
+// SyncWithMain merges the branch the task's pull request pr merges into,
+// main or its stage's, into its head branch
+// as the owner of its head's fork, unless its merge base is that branch's head. from is the
 // head the task's stages passed: a retry after an update that went
 // through finds the branch up to date and still answers the move. A card that
 // takes nothing from main now (mainWait) keeps its head as it stands, and Waits
@@ -128,9 +129,9 @@ func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from s
 	if err != nil {
 		return activityio.SyncResult{}, err
 	}
-	main, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
+	main, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, t.MergesInto())
 	if err != nil {
-		return activityio.SyncResult{}, fmt.Errorf("main's head: %w", err)
+		return activityio.SyncResult{}, fmt.Errorf("the head of %s: %w", t.MergesInto(), err)
 	}
 	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
@@ -149,7 +150,7 @@ func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from s
 		}
 		f, err := r.forkOwner(fork)
 		if err != nil {
-			return activityio.SyncResult{}, activityio.TerminalError("pull request #%d's head is on %s, %v: main cannot be merged into it. Its author updates the branch from the pull request's page", pr, st.HeadRepo, err)
+			return activityio.SyncResult{}, activityio.TerminalError("pull request #%d's head is on %s, %v: %s cannot be merged into it. Its author updates the branch from the pull request's page", pr, st.HeadRepo, err, t.MergesInto())
 		}
 		err = f.UpdatePullRequest(ctx, repo.Owner, repo.Name, pr)
 		if errors.Is(err, forge.ErrUpdateConflict) {

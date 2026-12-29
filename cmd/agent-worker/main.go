@@ -10,6 +10,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -647,6 +648,9 @@ var pushWaits = func() retry.Waits {
 // a worker can write, with the token factoryd posts at the push.
 type workerEnv struct {
 	taskID, sessionID, repository, repoSHA, branch string
+	// into (MERGES_INTO) is the branch the card's pull request merges into
+	// when that is not main
+	into string
 	// title is the card's title, the first line of its brief, which the
 	// session reads from the gateway; the commit's subject
 	title string
@@ -738,7 +742,7 @@ func loadEnv() (workerEnv, error) {
 	e.repository = str("REPOSITORY")
 	e.repoSHA = str("REPO_SHA")
 	e.startWip = str("START_WIP") == "1"
-	e.branch = str("BRANCH")
+	e.branch, e.into = str("BRANCH"), str("MERGES_INTO")
 	messageHash := str("MESSAGE_TOKEN_SHA256")
 	// opencode inherits this process's environment
 	os.Unsetenv("MESSAGE_TOKEN_SHA256")
@@ -858,7 +862,7 @@ func runClone(log func(string, ...any), ws string) int {
 		branches, err = branchPairs(os.Getenv("BRANCHES"))
 	}
 	if err == nil {
-		e := workerEnv{repoURL: v["REPO_URL"], repoToken: v["REPO_TOKEN"], branch: v["BRANCH"], repoSHA: os.Getenv("REPO_SHA"), pushURL: os.Getenv("PUSH_URL"), pull: os.Getenv("PULL"), taskPR: os.Getenv("TASK_PR"), docsURL: os.Getenv("DOCS_URL"), companions: strings.Fields(os.Getenv("COMPANIONS")), branches: branches}
+		e := workerEnv{repoURL: v["REPO_URL"], repoToken: v["REPO_TOKEN"], branch: v["BRANCH"], repoSHA: os.Getenv("REPO_SHA"), into: os.Getenv("MERGES_INTO"), pushURL: os.Getenv("PUSH_URL"), pull: os.Getenv("PULL"), taskPR: os.Getenv("TASK_PR"), docsURL: os.Getenv("DOCS_URL"), companions: strings.Fields(os.Getenv("COMPANIONS")), branches: branches}
 		repoDir := filepath.Join(ws, "repo")
 		err = cloneBase(e, repoDir)
 		if err == nil {
@@ -1012,6 +1016,9 @@ func resolveDocLinks(log func(string, ...any), brief *harness.TaskBrief, docsDir
 	brief.DocLinks = doclinks.Lines(brief.Objective, tree, docsDir)
 }
 
+// mergesInto is the branch the session's work merges into.
+func (e workerEnv) mergesInto() string { return cmp.Or(e.into, kernel.MainBranch) }
+
 // cloneBase clones the task's repository at its base, with the head of a
 // carried pull request as branch pull/<n>, and, when the session resumes a
 // branch head that only the fork holds, fetches that branch from the fork,
@@ -1021,6 +1028,13 @@ func resolveDocLinks(log func(string, ...any), brief *harness.TaskBrief, docsDir
 func cloneBase(e workerEnv, repoDir string) error {
 	if err := e.gitAuth(e.repoToken, "", "clone", "-q", e.repoURL, repoDir); err != nil {
 		return err
+	}
+	// origin/HEAD is the branch the work merges into, which the push rules and
+	// the repository's own check compare it with
+	if e.into != "" {
+		if _, err := e.git(repoDir, "remote", "set-head", "origin", e.into); err != nil {
+			return err
+		}
 	}
 	if e.pull != "" {
 		if err := e.gitAuth(e.repoToken, repoDir, "fetch", "-q", e.repoURL, "+refs/pull/"+e.pull+"/head:refs/heads/pull/"+e.pull); err != nil {
@@ -1146,7 +1160,8 @@ func (b *capBuffer) ReadFrom(r io.Reader) (int64, error) {
 }
 
 // prepareRepo puts the clone on the task branch at the task SHA and returns
-// that base commit and main's head at the clone (origin/HEAD), recorded
+// that base commit and the head at the clone of the branch the work merges
+// into (origin/HEAD), main or the card's stage's, recorded
 // before the agent can move it. The commit identity goes into the repo
 // config so the agent's own commits carry it too.
 func prepareRepo(repoDir string, e workerEnv) (base, mainHead string, err error) {
@@ -1233,6 +1248,7 @@ func commitAndPush(ctx context.Context, agentRepo string, e workerEnv, base, mai
 		return "", err
 	}
 	bases := worker.ReadMainBases(pushRulesGit{context.Background(), e}, own, base, mainHead, agent)
+	bases.Into = e.into
 	// a session that leaves its start's tree has nothing to push, unless it
 	// merged main's newer commits onto the branch's own: that merge commit
 	// is what lets the pull request merge, also when its tree is the start's

@@ -314,11 +314,11 @@ func OwnMove(ctx context.Context, f *forge.Forgejo, store Store, t kernel.Task, 
 	if move == "" || move == commit {
 		return move != "", nil
 	}
-	want, err := changeSetAt(ctx, f, repo, f.Fork(repo), move)
+	want, err := changeSetAt(ctx, f, repo, f.Fork(repo), t.MergesInto(), move)
 	if err != nil {
 		return false, readable(err)
 	}
-	have, err := changeSetAt(ctx, f, repo, f.Fork(repo), commit)
+	have, err := changeSetAt(ctx, f, repo, f.Fork(repo), t.MergesInto(), commit)
 	return err == nil && have == want, readable(err)
 }
 
@@ -2546,8 +2546,8 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	} else if len(never) > 0 {
 		return r.holdMerge(ctx, t, repo, pr, commit, approver, never), nil
 	}
-	if st.Base != kernel.MainBranch {
-		return r.refuseMerge(ctx, t, repo, pr, commit, approver, fmt.Sprintf("the pull request merges into %q, not %s", st.Base, kernel.MainBranch)), nil
+	if into := t.MergesInto(); st.Base != into {
+		return r.refuseMerge(ctx, t, repo, pr, commit, approver, fmt.Sprintf("the pull request merges into %q, not %s", st.Base, into)), nil
 	}
 	cs, err := r.forgejo.CombinedStatus(ctx, repo.Owner, repo.Name, cmp.Or(checkedHead, commit))
 	if err != nil {
@@ -2818,7 +2818,7 @@ func (r *gates) movedHead(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 }
 
 // ChangeSet is what commit, a head of task taskID's pull request, changes
-// against main: "sha256:" and the hex sha256 of changeSetOf the trees at
+// against the branch it merges into: "sha256:" and the hex sha256 of changeSetOf the trees at
 // their merge base and at commit. Every read names its commit by sha in
 // the repository that holds the head, so no ref Forgejo moves after a push
 // stands in for it. "" when the change set cannot be read in full: a
@@ -2852,11 +2852,11 @@ func (r *gates) changeSet(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	if err != nil {
 		return "", err
 	}
-	return changeSetAt(ctx, f, repo, fork, commit)
+	return changeSetAt(ctx, f, repo, fork, t.MergesInto(), commit)
 }
 
-func changeSetAt(ctx context.Context, f *forge.Forgejo, repo, fork kernel.Repo, commit string) (string, error) {
-	base, err := f.MergeBase(ctx, repo.Owner, repo.Name, fork.Owner, commit)
+func changeSetAt(ctx context.Context, f *forge.Forgejo, repo, fork kernel.Repo, into, commit string) (string, error) {
+	base, err := f.MergeBase(ctx, repo.Owner, repo.Name, into, fork.Owner, commit)
 	if err != nil {
 		return "", err
 	}

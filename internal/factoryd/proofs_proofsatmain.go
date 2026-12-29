@@ -140,7 +140,7 @@ func (r *proofs) workAhead(ctx context.Context, t kernel.Task) (head string, err
 	if head, err = r.branchHead(ctx, t, repo); err != nil || head == "" {
 		return "", err
 	}
-	base, err := r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, r.forgejo.Fork(repo).Owner, head)
+	base, err := r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, t.MergesInto(), r.forgejo.Fork(repo).Owner, head)
 	if err != nil || base == head {
 		return "", err
 	}

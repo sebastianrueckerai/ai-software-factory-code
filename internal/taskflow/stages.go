@@ -329,7 +329,7 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 			return nil, v, stop
 		}
 		if sync.Conflict != "" {
-			return nil, conflictVerdict(sync.Conflict), true
+			return nil, t.conflictVerdict(sync.Conflict), true
 		}
 		if *head = sync.To; sync.To == commit {
 			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, commit).Get(t.ctx, head); err != nil {

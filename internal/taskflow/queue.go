@@ -71,7 +71,7 @@ func (t *taskRun) turn(head string) (sync activityio.SyncResult, v verdict, stop
 		return sync, verdict{final: "failed", reason: "merge main into the pull request: " + activityio.ErrMessage(err)}, true
 	}
 	if sync.Conflict != "" {
-		return sync, conflictVerdict(sync.Conflict), true
+		return sync, t.conflictVerdict(sync.Conflict), true
 	}
 	return sync, verdict{}, false
 }

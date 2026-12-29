@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -26,7 +27,10 @@ type Task struct {
 	// (Moment): a screen shows them in the reader's zone.
 	Moments    Moments
 	Repository string
-	SHA        string
+	// Base is the branch the card starts from, where the work of the cards it
+	// depends on lands (BaseBranch); "" reads as main.
+	Base string
+	SHA  string
 	// Kind is "agent" (an agent run, the default) or "human" (Stage 7's
 	// person's card: no agent run).
 	Kind string
@@ -254,6 +258,12 @@ type CardHold struct {
 	By      string
 	At      time.Time
 }
+
+// BaseBranch is the branch card t starts from.
+func (t Task) BaseBranch() string { return cmp.Or(t.Base, MainBranch) }
+
+// MergesInto is the branch card t's pull request merges into.
+func (t Task) MergesInto() string { return t.BaseBranch() }
 
 // Held reports whether t's hold holds it: one stands and the card has not
 // ended.
