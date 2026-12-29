@@ -146,6 +146,12 @@ func newRegistrar(store *projects.Store, forgejo *forge.Forgejo, kc projects.Pro
 		ProjectsUser: projectsUser(),
 		GitHub: &forge.GitHub{API: "https://api.github.com", Git: "https://github.com",
 			Forgejo: daemonURL("FORGEJO_URL")},
-		OpenBao: &openbao.Client{BaseURL: daemonURL("OPENBAO_URL"), AuthRole: "factoryd",
-			TokenFile: openbao.TokenPath, HTTP: &http.Client{Timeout: 15 * time.Second}}}
+		OpenBao: openBao("factoryd")}
+}
+
+// openBao is the client of OpenBao that logs in as role: factoryd, which
+// reads the Forgejo site admin's login, or factoryd-images, which makes the
+// signing token of a run of main's job images and reads the key's public half.
+func openBao(role string) *openbao.Client {
+	return &openbao.Client{BaseURL: daemonURL("OPENBAO_URL"), AuthRole: role, TokenFile: openbao.TokenPath, HTTP: &http.Client{Timeout: 15 * time.Second}}
 }

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,7 @@ type fakeBao struct {
 	tokens    []string
 	forbidOne bool
 	kvAnswer  string
+	ended     []string
 }
 
 func newFakeBao(t *testing.T) (*fakeBao, *openbao.Client) {
@@ -59,6 +61,20 @@ func newFakeBao(t *testing.T) (*fakeBao, *openbao.Client) {
 				return
 			}
 			io.WriteString(w, f.kvAnswer)
+		case "POST /v1/auth/token/create/main-images":
+			f.tokens = append(f.tokens, r.Header.Get("X-Vault-Token"))
+			io.WriteString(w, `{"auth":{"client_token":"signing-1","lease_duration":4500}}`)
+		case "POST /v1/auth/token/revoke-self":
+			token := r.Header.Get("X-Vault-Token")
+			if slices.Contains(f.ended, token) {
+				w.WriteHeader(http.StatusForbidden)
+				io.WriteString(w, `{"errors":["permission denied"]}`)
+				return
+			}
+			f.ended = append(f.ended, token)
+			w.WriteHeader(http.StatusNoContent)
+		case "GET /v1/transit/keys/factory-images":
+			io.WriteString(w, `{"data":{"latest_version":2,"keys":{"1":{"public_key":"PEM-1"},"2":{"public_key":"PEM-2"}}}}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -129,5 +145,35 @@ func TestOpenBaoReadsKV(t *testing.T) {
 	f.kvAnswer = `{"data":{"data":{"username":"sebastian","password":["s3cret-value"]}}}`
 	if _, err := bao.KV(ctx, "factory/forgejo-admin"); err == nil || strings.Contains(err.Error(), "s3cret-value") {
 		t.Fatalf("err = %v, want an error that does not quote the answer", err)
+	}
+}
+
+// factoryd makes a signing token with its own login. The token ends itself by
+// its own right, and a second end of it, or the end of one that expired, is no
+// error. The roller reads the public half of every version of the key.
+func TestOpenBaoMakesAndEndsASigningToken(t *testing.T) {
+	f, bao := newFakeBao(t)
+	bao.AuthRole = "factoryd-images"
+	ctx := context.Background()
+	token, err := bao.SigningToken(ctx)
+	if err != nil || token != "signing-1" {
+		t.Fatalf("signing token = %q, %v", token, err)
+	}
+	for range 2 {
+		if err := bao.EndToken(ctx, token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys, err := bao.SigningKeys(ctx)
+	slices.Sort(keys)
+	if err != nil || !slices.Equal(keys, []string{"PEM-1", "PEM-2"}) {
+		t.Fatalf("signing keys = %v, %v", keys, err)
+	}
+	if f.logins[0]["role"] != "factoryd-images" || !slices.Equal(f.tokens, []string{"tok-1"}) || !slices.Equal(f.ended, []string{"signing-1"}) {
+		t.Fatalf("logins %v, made with %v, ended %v", f.logins, f.tokens, f.ended)
+	}
+	bao.BaseURL = "http://127.0.0.1:1"
+	if err := bao.EndToken(ctx, token); err == nil {
+		t.Fatal("an OpenBao that does not answer ends no token, want an error")
 	}
 }

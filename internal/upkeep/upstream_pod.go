@@ -670,14 +670,10 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 		return
 	}
 	for i, l := range u.runLogins() {
-		for _, name := range tokens[i] {
-			suffix, ok := strings.CutPrefix(name, l.prefix)
-			if !ok || live[factoryd.UpstreamNamespacePrefix+suffix] {
-				continue
-			}
-			if _, err := u.Forgejo.AdminDeleteTokens(ctx, admin, l.user, name); err != nil {
-				log.Printf("upstream copy: revoke the leftover token %s of %s: %v", name, l.user, err)
-			}
+		if err := chain.RevokeRunTokens(ctx, u.Forgejo, admin, l.user, l.prefix, tokens[i], func(suffix string) bool {
+			return live[factoryd.UpstreamNamespacePrefix+suffix]
+		}); err != nil {
+			log.Printf("upstream copy: revoke a leftover: %v", err)
 		}
 	}
 }

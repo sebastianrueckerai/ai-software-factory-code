@@ -34,4 +34,8 @@ func TestFactorydRefusesOneKeyForFactoryAndProjectImages(t *testing.T) {
 	if _, _, err := signingKeys(); err == nil || err.Error() != "IMAGES_COSIGN_PUB holds the key of COSIGN_PUB: the images key signs project images only, the factory key factory images only" {
 		t.Fatalf("one key twice: %v", err)
 	}
+	t.Setenv("COSIGN_PUB", "")
+	if f, i, err := signingKeys(); err != nil || f != nil || i == nil {
+		t.Fatalf("no key from before OpenBao's: %v %v %v", f, i, err)
+	}
 }
