@@ -40,7 +40,7 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 		return v
 	}
 	// the one ask of a stage's merge names each card of the stage, whatever asks
-	whyHuman := slices.Concat(card, g.Policy.StageRemarks, g.Policy.Stage)
+	whyHuman := slices.Concat(card, g.Policy.Kept, g.Policy.StageRemarks, g.Policy.Stage)
 	autoMoved := false // the auto merge's update or turn moved the head: no human is asked
 	if len(card) == 0 || alerts.MechanicalSource(t.source) && g.Policy.MergeRule == policy.MergeAuto {
 		auto, met, unmet := AutoMerge(g, review, t.source)
@@ -213,6 +213,9 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 	switch {
 	case g.Policy.Unread != "":
 		unmet = append(unmet, g.Policy.Unread)
+		unmet = append(unmet, g.Policy.Kept...)
+	case len(g.Policy.Kept) > 0:
+		unmet = append(unmet, g.Policy.Kept...)
 	case g.Policy.Class == policy.ClassHigh && g.Policy.Outcome == policy.OutcomeRequiresApproval:
 		if g.Policy.MergeRule != policy.MergeAuto || g.Audit == nil || g.Audit.Verdict != gateresults.AuditClear {
 			unmet = append(unmet, "risk class high: the audit must pass for a merge without a human")
@@ -281,8 +284,9 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 }
 
 // stageMerge is what a card that merges into its stage's branch needs beside its
-// checks and its class: tests that hold and a review that ran. Its findings went
-// to the agent before. The stage's merge into main settles the rest: a review
+// checks and its class: tests that hold, a review that ran and, for a path of class
+// high, an audit that passed where the project has one. Their findings went to the
+// agent before. The stage's merge into main settles the rest: a review
 // that was not content, the plan's criteria on the whole stage and the project's
 // merge rule.
 func stageMerge(g gateresults.GateResults, rv gateresults.Review) (met, unmet []string) {
@@ -291,6 +295,9 @@ func stageMerge(g gateresults.GateResults, rv gateresults.Review) (met, unmet []
 	}
 	if g.Reproduction.Ran && g.Reproduction.Exit != 0 {
 		unmet = append(unmet, fmt.Sprintf("the reproduction exited %d at the head", g.Reproduction.Exit))
+	}
+	if g.Policy.High && g.Audit != nil && g.Audit.Skipped == "" && g.Audit.Verdict != gateresults.AuditClear {
+		unmet = append(unmet, "it changes a path of risk class high, and the security audit did not pass")
 	}
 	if rv.Verdict == "" {
 		return met, append(unmet, gateresults.NoVerdictLine+rv.Note)
@@ -577,8 +584,8 @@ func (t *taskRun) regate(commit string, g gateresults.GateResults, approver stri
 
 // askAgain files the merge ask on commit again, the press having decided
 // the last one: lines first, then the last ask's card lines, then why
-// AutoMerge on g leaves the merge to a human, with the last ask's reviews,
-// as approve asks. An approval sent before it is none of it.
+// AutoMerge on g leaves the merge to a human and each card of the stage that it
+// brings to main, with the last ask's reviews, as approve asks. An approval sent before it is none of it.
 func (t *taskRun) askAgain(commit string, g gateresults.GateResults, lines []string) error {
 	var sig activityio.TaskSignal
 	for workflow.GetSignalChannel(t.ctx, stepnames.SignalApproved).ReceiveAsync(&sig) {
@@ -592,7 +599,7 @@ func (t *taskRun) askAgain(commit string, g gateresults.GateResults, lines []str
 	in := t.asked
 	in.Commit, in.CheckedHead, in.Gates, in.WhyHuman = commit, t.checkedHead, g, slices.Clone(card)
 	_, _, unmet := AutoMerge(g, in.Review, t.source)
-	for _, l := range unmet {
+	for _, l := range slices.Concat(unmet, g.Policy.Stage) {
 		in.WhyHuman = activityio.AppendNew(in.WhyHuman, l)
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRequestApproval, t.taskID, in).Get(t.ctx, nil); err != nil {

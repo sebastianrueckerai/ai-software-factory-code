@@ -56,6 +56,12 @@ type PolicyGate struct {
 	// Into is the stage's branch the pull request merges into, "" for main: the
 	// project's merge rule asks no human for that merge.
 	Into string `json:",omitempty"`
+	// Kept are the reasons of the change itself that a human approves its merge,
+	// whatever its class: into a stage's branch the files that steer the sessions
+	// of the stage's later cards, and into main the migrations that remove.
+	Kept []string `json:",omitempty"`
+	// High: the change holds a path of class high, whichever class it has as a whole.
+	High bool `json:",omitempty"`
 	// MigrationsMerge: the change's migrations merge without a schema review.
 	MigrationsMerge bool `json:",omitempty"`
 	// StageRemarks are what the reviews of a stage's cards left open, for the

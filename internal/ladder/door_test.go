@@ -1,10 +1,12 @@
 package ladder_test
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -45,6 +47,16 @@ func TestTheDoorRefusesMoneyBelowItsRungAndAMergeApprovedOrUnreviewed(t *testing
 	approved.ApprovedOn = 41
 	unread := merge
 	unread.UnreadGates = []string{"review"}
+	raw, err := json.Marshal(factoryd.MergeSpec{RiskClass: "migration", Kept: "A migration of it drops a table."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask, err := factoryd.RequestCase(kernel.ApprovalRequest{TaskID: "t-door", Kind: kernel.ApprovalMerge, PRNumber: 9, Spec: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := merge
+	kept.AtCase(ask)
 
 	extend := cases.Resolution{Action: cases.ActExtend, Args: map[string]any{"sessions": 1}}
 	approve := cases.Resolution{Action: cases.ActApproveMerge}
@@ -62,6 +74,7 @@ func TestTheDoorRefusesMoneyBelowItsRungAndAMergeApprovedOrUnreviewed(t *testing
 		{"rung 2 approves a merge not approved before", merge, 2, approve, true},
 		{"rung 2 approves a merge it approved already", approved, 2, approve, false},
 		{"rung 2 approves a merge with a gate unread", unread, 2, approve, false},
+		{"rung 2 approves a merge that the change itself keeps with a human", kept, 2, approve, false},
 	} {
 		got := factoryd.ActRefusal(tc.f, factoryd.ActInput{TaskID: "t-door", Rung: tc.rung, Res: tc.res}, "t-door")
 		if (got == "") != tc.wantFree {

@@ -488,7 +488,7 @@ func (t *taskRun) stageMigration(name string, head *string, g *gateresults.GateR
 		return nil, v, stop
 	}
 	lines := []string{"schema migration, human review required: " + strings.Join(g.Policy.Migrations, ", ")}
-	if removals := slices.DeleteFunc(slices.Clone(g.Policy.Migrations), func(p string) bool { return !schema.IsRemoval(p) }); len(removals) > 0 {
+	if removals := slices.DeleteFunc(slices.Clone(g.Policy.Migrations), func(p string) bool { return !schema.NamedRemoval(p) }); len(removals) > 0 {
 		lines = append(lines, "removal, which a revert does not bring back: "+strings.Join(removals, ", "))
 	}
 	return lines, verdict{}, false

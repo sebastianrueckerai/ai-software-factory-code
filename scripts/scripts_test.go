@@ -1522,3 +1522,40 @@ func TestLintRefusesAMigrationOlderThanTheBases(t *testing.T) {
 		t.Errorf("after the rename: %q, %v; want no finding", out, err)
 	}
 }
+
+// A stage's card that merges main itself brings main's migration, which may be older than one of the stage.
+// Main holds it, so no card renames it. The card's own older one is refused still.
+func TestLintTakesAMigrationAsMainHoldsIt(t *testing.T) {
+	lint, err := os.ReadFile("../.forgejo/lint.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const set = "internal/schema/migrations/factoryd/"
+	dir := t.TempDir()
+	write(t, dir, map[string]string{".forgejo/lint.sh": string(lint), "tool-versions": "SHFMT=v9.9.8\n"})
+	git(t, dir, "init", "-q", "-b", "stage")
+	write(t, dir, map[string]string{set + "20261205120000_stage.sql": "SELECT 1;\n"})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "the stage")
+	git(t, dir, "checkout", "-q", "-b", "card")
+	write(t, dir, map[string]string{set + "20261201120000_mains.sql": "SELECT 1;\n"})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "main merged in")
+	run := func() (string, error) {
+		cmd := exec.Command("bash", ".forgejo/lint.sh", "migrations", "stage")
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run(); err == nil {
+		t.Fatalf("with no main to compare: %q, want the older one refused", out)
+	}
+	git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	if out, err := run(); err != nil || out != "" {
+		t.Errorf("main's migration: %q, %v; want no finding", out, err)
+	}
+	write(t, dir, map[string]string{set + "20261202120000_own.sql": "SELECT 1;\n"})
+	if out, err := run(); err == nil || !strings.HasPrefix(out, set+"20261202120000_own.sql: this migration is older than ") || strings.Contains(out, "mains.sql:") {
+		t.Errorf("the card's own older one: %q, %v; want it alone refused", out, err)
+	}
+}

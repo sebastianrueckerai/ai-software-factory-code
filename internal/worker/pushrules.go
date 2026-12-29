@@ -272,8 +272,9 @@ var migrationName = regexp.MustCompile(`^[0-9]{14}_[a-z0-9_]+\.sql$`)
 // rename into a bad name lists as an add and a non-ASCII path prints raw
 // (RefuseWorkflowDirChange's comment names the same holes). Like it a
 // guard of the trusted pusher, run in the repo it built itself; the
-// refusal reaches the next session as a finding.
-func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, head string) error {
+// refusal reaches the next session as a finding. trunk is as in
+// RefuseWorkflowDirChange: a file that it holds is no agent's.
+func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, trunk, head string) error {
 	var dirs []string
 	for _, glob := range globs {
 		if strings.Contains(glob, "**") {
@@ -287,8 +288,12 @@ func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, head string)
 	if err != nil {
 		return err
 	}
+	ownFile, err := notOf(g, own, trunk, head)
+	if err != nil {
+		return err
+	}
 	for _, p := range strings.Split(out, "\n") {
-		if !strings.EqualFold(path.Ext(p), ".sql") || !slices.ContainsFunc(dirs, func(glob string) bool { return policy.GlobMatch(glob, p) }) {
+		if !ownFile(p) || !strings.EqualFold(path.Ext(p), ".sql") || !slices.ContainsFunc(dirs, func(glob string) bool { return policy.GlobMatch(glob, p) }) {
 			continue
 		}
 		if !migrationName.MatchString(path.Base(p)) {
@@ -296,6 +301,20 @@ func RefuseMisnamedMigrations(g PushGit, globs []string, own, base, head string)
 		}
 	}
 	return nil
+}
+
+// notOf tells of a path whether head holds it other than trunk does, and true of
+// each with no trunk.
+func notOf(g PushGit, own, trunk, head string) (func(p string) bool, error) {
+	if trunk == "" {
+		return func(string) bool { return true }, nil
+	}
+	out, err := g.Git(own, "-c", "core.quotePath=off", "diff", "--name-only", "--no-renames", trunk, head)
+	if err != nil {
+		return nil, err
+	}
+	differ := strings.Split(out, "\n")
+	return func(p string) bool { return slices.Contains(differ, p) }, nil
 }
 
 // RefusePinChange stops a push whose head holds one of pins with any other
@@ -401,9 +420,14 @@ func mergedPin(g PushGit, own, pin, fork, start, tip string) (entry string, clea
 // one beside a change to a file that is no migration and no test is
 // refused. The listing runs with the flags of RefuseMisnamedMigrations.
 // CI runs the same scan over every file (TestEveryMigrationOnlyAdds in
-// internal/schema).
-func RefuseRemovingMigrations(g PushGit, own, base, head string) error {
+// internal/schema). trunk is as in RefuseWorkflowDirChange: a file or a statement
+// that it holds is no agent's.
+func RefuseRemovingMigrations(g PushGit, own, base, trunk, head string) error {
 	out, err := g.Git(own, "-c", "core.quotePath=off", "diff", "--name-status", "--no-renames", base, head)
+	if err != nil {
+		return err
+	}
+	ownFile, err := notOf(g, own, trunk, head)
 	if err != nil {
 		return err
 	}
@@ -411,7 +435,7 @@ func RefuseRemovingMigrations(g PushGit, own, base, head string) error {
 	for _, line := range strings.Split(out, "\n") {
 		status, p, ok := strings.Cut(line, "\t")
 		switch {
-		case !ok:
+		case !ok || !ownFile(p):
 			continue
 		case status == "A" && schema.IsRemoval(p):
 			removal = p
@@ -428,6 +452,12 @@ func RefuseRemovingMigrations(g PushGit, own, base, head string) error {
 				return err
 			}
 			before = schema.Contractions(text)
+		}
+		if trunk != "" {
+			// a file that trunk lacks has none of its statements
+			if text, err := g.Git(own, "show", trunk+":"+p); err == nil {
+				before = append(before, schema.Contractions(text)...)
+			}
 		}
 		text, err := g.Git(own, "show", head+":"+p)
 		if err != nil {

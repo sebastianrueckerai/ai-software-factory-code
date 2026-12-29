@@ -2862,6 +2862,13 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 	if err != nil {
 		return ChildrenResult{}, fmt.Errorf("the timeline of %s: %w", t.ID, err)
 	}
+	// no card of the revision starts on a branch that its replan drops
+	switch open, err := r.dropStage(ctx, t); {
+	case err != nil:
+		return ChildrenResult{}, err
+	case len(open) > 0:
+		return ChildrenResult{}, fmt.Errorf("card %s still works on the branch of the stage that this replan drops: the revision files once it ended", strings.Join(open, ", "))
+	}
 	var findings []string
 	if n, started := openRevision(tl, stepFiling, plans.StepReplan); !started || n != revision {
 		st, err := r.replanState(ctx, t, tl, revision)
@@ -2872,7 +2879,10 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 		if len(findings) == 0 {
 			// the take-off is part of the judgment: one that conflicts goes back
 			// to the planner before anything files
-			conflict, err := r.takeOffStage(ctx, t, takenOff(p, onStage(st.old)))
+			conflict, err := r.takeOffStage(ctx, t, takenOff(p, slices.DeleteFunc(slices.Clone(st.old), func(k kernel.Task) bool {
+				// one marked by a filing that stopped before the card ended comes again
+				return !k.OffMain() || k.MergeCommit == "" || k.RevertedAt != nil && k.Status != "merged"
+			})))
 			if err != nil {
 				return ChildrenResult{}, err
 			}

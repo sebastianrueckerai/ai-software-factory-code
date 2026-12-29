@@ -256,3 +256,51 @@ func TestThePolicyGateTellsTheFactorysOwnMove(t *testing.T) {
 		})
 	}
 }
+
+// Under the merge rule auto a migration merges with no human as long as it only adds. A statement that the
+// release before it cannot run beside keeps the human in every project, whatever the policy that the card
+// pinned names, with the way on. So does a file named a removal, which the policy may class as any migration.
+// The scan reads .sql alone and leaves out what the base holds.
+func TestAMigrationThatRemovesKeepsAHuman(t *testing.T) {
+	const dir = "internal/factoryd/migrations/"
+	const next, old = dir + "20261201120000_x.sql", dir + "0001_old.sql"
+	drops := func(p string) string {
+		return "migration " + p + ": the statement `DROP TABLE links` drops a table, a column, a default or another object, and the release before it still runs on this schema. " +
+			"To merge with no human, the card moves the statement into a file of its own named <UTC yyyymmddhhmmss>_<slug>_removal.sql, which merges after the release that no longer uses what it removes"
+	}
+	for name, tc := range map[string]struct {
+		base, head map[string]string
+		class      string
+		kept       []string
+	}{
+		"it adds":            {nil, map[string]string{next: "CREATE TABLE links (id bigint);\n"}, "migration", nil},
+		"it drops":           {nil, map[string]string{next: "DROP TABLE links;\n"}, "migration", []string{drops(next)}},
+		"beside a high path": {nil, map[string]string{next: "DROP TABLE links;\n", "k8s/a.yaml": "a: b\n"}, "high", []string{drops(next)}},
+		"a removal by name": {nil, map[string]string{dir + "20261201120000_x_removal.sql": "DROP TABLE links;\n"}, "migration",
+			[]string{"migration " + dir + "20261201120000_x_removal.sql is a removal: it takes data away, and the factory takes no backup before it"}},
+		"the base dropped it": {map[string]string{old: "DROP TABLE links;\n"}, map[string]string{old: "-- why\nDROP TABLE links;\n"}, "migration", nil},
+		"no SQL":              {nil, map[string]string{dir + "20261201120000_x.py": "DROP TABLE links;\n"}, "migration", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, func(tr *policy.Tree) {
+				g1Tree(policy.MergeAuto)(tr)
+				tr.Document.Risk.Rules = append(tr.Document.Risk.Rules, policy.RiskRule{Class: "migration", Paths: []string{dir + "**"}})
+			})
+			if tc.base != nil {
+				r.base = r.fj.Commit(repoFull, "main", "the base", tc.base)
+			}
+			g1Pull(r, tc.head)
+			g, err := g1Policy(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			free := tc.kept == nil
+			if g.Class != tc.class || !slices.Equal(g.Kept, tc.kept) || g.MigrationsMerge != free || (g.Outcome == policy.OutcomeAuto) != free {
+				t.Fatalf("class %s, kept %q, migrations merge %t, outcome %s; want %s and %q", g.Class, g.Kept, g.MigrationsMerge, g.Outcome, tc.class, tc.kept)
+			}
+			if c := g1PolicyComment(t, r); strings.Contains(c, "DROP TABLE links") != (!free && !strings.Contains(tc.kept[0], "is a removal")) {
+				t.Errorf("comment = %q", c)
+			}
+		})
+	}
+}

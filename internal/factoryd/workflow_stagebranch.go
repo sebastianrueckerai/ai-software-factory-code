@@ -335,21 +335,25 @@ func (r *flow) integrationStart(ctx context.Context, t kernel.Task, repo kernel.
 	return r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork.Owner, head)
 }
 
-// landStage ends the stage whose integration card t merged into main: main
-// holds the work of each of its cards, which wait for main's run as t does,
-// or end done with t in a project whose chain runs none.
+// landStage lands the cards whose work integration card t's merge brought to
+// main: they wait for main's run as t does, or end done with t in a project whose
+// chain runs none. The stage ends with them when none is left on its branch.
 func (r *flow) landStage(ctx context.Context, t kernel.Task) error {
-	if t.OffMain() {
-		if whole, err := r.mainHoldsStage(ctx, t); err != nil || !whole {
-			return err
-		}
-		if err := r.store.LandStage(ctx, t.Base, t.MergeCommit); err != nil {
-			return err
-		}
-	}
 	cards, err := PlanWaits(ctx, r.store, t.Parent)
 	if err != nil {
 		return err
+	}
+	if t.OffMain() {
+		landed, err := r.landedPart(ctx, t, cards)
+		if err != nil {
+			return err
+		}
+		if err := r.store.LandStage(ctx, t.Base, t.MergeCommit, landed); err != nil {
+			return err
+		}
+		if cards, err = PlanWaits(ctx, r.store, t.Parent); err != nil {
+			return err
+		}
 	}
 	for _, c := range cards {
 		if c.ID == t.ID || c.Status != "merged" || c.OffMain() {
@@ -366,23 +370,48 @@ func (r *flow) landStage(ctx context.Context, t kernel.Task) error {
 	return nil
 }
 
-// mainHoldsStage tells whether main holds the head of integration card t's stage
-// branch. The factory's own merge sees to it (Merge); a human's merge in Forgejo
-// may bring less, and then the stage did not land (planCloseCheck asks).
-func (r *flow) mainHoldsStage(ctx context.Context, t kernel.Task) (bool, error) {
+// landedPart is nil when integration card t's merge brought every card of cards
+// that its stage's branch holds, and else t and those it brought. The factory's own
+// merge brings each (Merge). A human's merge in Forgejo may bring less: the head of
+// t's pull request says what, however it was merged, and planCloseCheck asks about
+// the rest.
+func (r *flow) landedPart(ctx context.Context, t kernel.Task, cards []kernel.Task) ([]string, error) {
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	head, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, t.Base)
+	stage, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, t.Base)
 	if errors.Is(err, kernel.ErrNotFound) {
-		return true, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	took, err := r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, kernel.MainBranch, repo.Owner, head)
-	return took == head, err
+	pr, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
+	if err != nil {
+		return nil, err
+	}
+	if whole, err := r.forgejo.Reaches(ctx, repo.Owner, repo.Name, pr.HeadSHA, stage); err != nil || whole {
+		return nil, err
+	}
+	landed, left := []string{t.ID}, false
+	for _, c := range onStage(cards) {
+		if c.ID == t.ID || c.Base != t.Base {
+			continue
+		}
+		has, err := r.forgejo.Reaches(ctx, repo.Owner, repo.Name, pr.HeadSHA, c.MergeCommit)
+		if err != nil {
+			return nil, err
+		}
+		if has {
+			landed = append(landed, c.ID)
+		}
+		left = left || !has
+	}
+	if !left {
+		return nil, nil
+	}
+	return landed, nil
 }
 
 // onStage are the cards of cards whose merged work the branch of their

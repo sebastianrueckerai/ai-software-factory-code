@@ -568,7 +568,9 @@ func (r *planning) commentImpasse(ctx context.Context, t kernel.Task, answer pla
 // ReplanStopped tells whether the cards plan planID's pending replan stops,
 // and its started cards its newest revision drops (dropped), each card cut
 // into a successor read as that successor, have ended, so its planner may
-// run on what they left and a revision may file on their last pushes.
+// run on what they left and a revision may file on their last pushes. Once they
+// have, a replan that takes the plan's work off main drops the branch of its
+// running stage (dropStage).
 func (r *planning) ReplanStopped(ctx context.Context, planID string) (plans.ReplanWait, error) {
 	p, _, err := r.Task(ctx, planID)
 	if err != nil {
@@ -611,6 +613,13 @@ func (r *planning) ReplanStopped(ctx context.Context, planID string) (plans.Repl
 				w.Open = append(w.Open, k.ID)
 			}
 		}
+	}
+	open, err := r.dropStage(ctx, p)
+	if err != nil {
+		return plans.ReplanWait{}, err
+	}
+	for _, id := range open {
+		w.Open = activityio.AppendNew(w.Open, id)
 	}
 	w.Stopped = len(w.Open) == 0
 	return w, nil
@@ -1200,12 +1209,15 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 	var err error
 	if step.OffMain {
 		// marked before the planner reads the record. The branch goes once no
-		// card works on it
+		// card works on it (dropStage)
 		cards, err := PlanWaits(ctx, r.store, p.ID)
 		if err != nil {
 			return "", err
 		}
 		if err := r.markOffStage(ctx, onStage(cards)); err != nil {
+			return "", err
+		}
+		if err := r.store.DropStageBranch(ctx, p.ID); err != nil {
 			return "", err
 		}
 	}
@@ -1258,7 +1270,7 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 		acted = acted || stopped
 	}
 	if step.OffMain {
-		if err := r.stageOffMain(ctx, p, step); err != nil {
+		if err := r.endStageWait(ctx, p, step); err != nil {
 			return "", err
 		}
 	}
@@ -1276,17 +1288,39 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 	return note, nil
 }
 
-// stageOffMain drops the work that the running stage of plan p merged into its
-// branch, for pending replan step, which takes the plan's work off main. It
-// ends the step's wait when main held none of that work, so no revert's end
-// ends it.
-func (r *planning) stageOffMain(ctx context.Context, p kernel.Task, step plans.ReplanStep) error {
+// dropStage takes the branch of plan p's running stage away, once a replan marked
+// it Dropping and no started card works on it: open are those that still do, and
+// the branch stays for them.
+func (r *planning) dropStage(ctx context.Context, p kernel.Task) (open []string, err error) {
+	b, ok, err := r.store.StageBranch(ctx, p.ID)
+	if err != nil || !ok || !b.Dropping {
+		return nil, err
+	}
+	cards, err := PlanWaits(ctx, r.store, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range cards {
+		if k.Base == b.Branch && k.PlanRevision > 0 && !kernel.Final(k.Status) && k.Status != "merged" {
+			open = append(open, k.ID)
+		}
+	}
+	if len(open) > 0 {
+		return open, nil
+	}
+	if err := r.unmakeStage(ctx, p, cards); err != nil {
+		return nil, fmt.Errorf("drop the branch of the running stage: %w", err)
+	}
+	return nil, nil
+}
+
+// endStageWait ends the wait of pending replan step of plan p, which takes the
+// plan's work off main, when main held none of that work, so no revert's end ends
+// it.
+func (r *planning) endStageWait(ctx context.Context, p kernel.Task, step plans.ReplanStep) error {
 	cards, err := PlanWaits(ctx, r.store, p.ID)
 	if err != nil {
 		return err
-	}
-	if err := r.unmakeStage(ctx, p, cards); err != nil {
-		return fmt.Errorf("drop the branch of the running stage: %w", err)
 	}
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
 	if err != nil {

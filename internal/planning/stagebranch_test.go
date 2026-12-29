@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -156,8 +157,25 @@ func TestAnOffMainReplanDropsTheRunningStagesBranch(t *testing.T) {
 	cards := w.plancCards()
 	w.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, plancTask)
 	w.exec(`UPDATE tasks SET status = 'in-review', plan_revision = 1 WHERE id = $1`, cards["integration"].ID)
+	w.exec(`UPDATE tasks SET status = 'closing', plan_revision = 1 WHERE id = $1`, cards["redirects"].ID)
 	if _, err := w.runner.Replan(t.Context(), plancTask, factoryd.ReplanAsk{By: "ana", Comment: "start again", OffMain: true}); err != nil {
 		t.Fatal(err)
+	}
+	stopped := func() plans.ReplanWait {
+		t.Helper()
+		var wait plans.ReplanWait
+		if err := w.activity(stepnames.ActivityReplanStopped, &wait, plancTask); err != nil {
+			t.Fatal(err)
+		}
+		return wait
+	}
+	// a card that still ends works on the branch, so the branch and the planner wait for it
+	if wait := stopped(); wait.Stopped || !slices.Equal(wait.Open, []string{cards["redirects"].ID}) || w.f.Branch(repo, plancBranch) != stood {
+		t.Fatalf("while a card ends: %+v, the branch at %q; want the planner to wait for it and the branch at %s", wait, w.f.Branch(repo, plancBranch), stood)
+	}
+	w.exec(`UPDATE tasks SET status = 'closed', finished_at = now() WHERE id = $1`, cards["redirects"].ID)
+	if wait := stopped(); !wait.Stopped {
+		t.Fatalf("once no card works: %+v, want the planner to run", wait)
 	}
 	if got := w.f.Branch(repo, plancBranch); got != "" {
 		t.Errorf("the stage's branch is still at %s", got)
@@ -176,7 +194,7 @@ func TestAnOffMainReplanDropsTheRunningStagesBranch(t *testing.T) {
 	if _, paused, err := w.pg.QueuePause(t.Context(), repo); err != nil || paused || w.f.Branch(repo, "main") != main {
 		t.Errorf("main's queue is paused %t, %v, main at %s; want main untouched at %s", paused, err, w.f.Branch(repo, "main"), main)
 	}
-	if b, open, err := w.pg.StageBranch(t.Context(), plancTask); err != nil || !open || b.Branch != plancBranch || b.MainAt != nil {
+	if b, open, err := w.pg.StageBranch(t.Context(), plancTask); err != nil || !open || b.Branch != plancBranch || b.MainAt != nil || b.Dropping {
 		t.Errorf("the stage's branch %+v, open %t, %v; want it open and to be made again", b, open, err)
 	}
 }
@@ -238,6 +256,29 @@ func TestARevisionTakesACardOffItsStagesBranch(t *testing.T) {
 	}
 }
 
+// The filing stopped once the card was marked off the branch and before it ended. The next one ends it: a
+// card that stayed merged would count as work that the stage holds.
+func TestAFilingThatStoppedEndsTheCardItTookOff(t *testing.T) {
+	w := plancStage(t)
+	api := w.plancCards()["links-api"].ID
+	w.plancReplan(1, "the api is wrong", map[string]any{"off_main": true})
+	if res, err := w.plancFileReplan(again("links-api", "links-api")); err != nil || len(res.Findings) > 0 {
+		t.Fatalf("revision 2: %+v, %v", res, err)
+	}
+	w.confirmSpec(plancTask, 2)
+	w.exec(`CREATE FUNCTION no_end() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'down'; END $$`)
+	w.exec(`CREATE TRIGGER no_end BEFORE UPDATE OF status ON tasks FOR EACH ROW WHEN (NEW.status = 'closed') EXECUTE FUNCTION no_end()`)
+	t.Cleanup(func() { w.exec(`DROP FUNCTION IF EXISTS no_end CASCADE`) })
+	if ref, err := w.requestPlan(plancTask, 2); err == nil || w.task(api).Status != "merged" || w.task(api).RevertedAt == nil {
+		t.Fatalf("the filing that cannot end the card: %+v, %v, the card %s; want an error and the card marked alone", ref, err, w.task(api).Status)
+	}
+	w.exec(`DROP FUNCTION no_end CASCADE`)
+	w.plancFileRevision2()
+	if c := w.task(api); c.Status != "closed" {
+		t.Errorf("the card is %s, want closed", c.Status)
+	}
+}
+
 // A card whose revert on the stage's branch conflicts with later work goes back to the planner,
 // which gets the action that fits, and the branch stays as it was.
 func TestATakeOffThatConflictsOnTheStagesBranchGoesBack(t *testing.T) {
@@ -272,7 +313,7 @@ func TestACardOfAMergedStageComesOffMainWithItsStage(t *testing.T) {
 	}
 	merge := w.f.Branch(repo, "main")
 	w.exec(`UPDATE tasks SET status = 'merged', finished_at = now(), plan_revision = 1, pr_number = $2, merge_commit = $3 WHERE id = $1`, cards["integration"].ID, is.Number, merge)
-	if err := w.pg.LandStage(t.Context(), plancBranch, merge); err != nil {
+	if err := w.pg.LandStage(t.Context(), plancBranch, merge, nil); err != nil {
 		t.Fatal(err)
 	}
 	w.exec(`UPDATE tasks SET status = 'done' WHERE status = 'merged'`)
@@ -361,25 +402,65 @@ func TestAStageThatNoCardLandsAsksAHuman(t *testing.T) {
 	}
 }
 
-// A human merged the integration card's pull request in Forgejo from a head that lacks a card of the stage.
-// Main does not hold the stage then, so no card of it lands and its branch stays.
-func TestAMergeThatBringsLessThanTheStageLandsNoCard(t *testing.T) {
-	for landed, bring := range map[bool]string{false: "main", true: plancBranch} {
-		w := plancStage(t)
-		cards := w.plancCards()
-		w.f.SetBranch(repo, "the-stage", w.f.Branch(repo, bring))
-		w.f.Commit(repo, "the-stage", "integration", map[string]string{"last.txt": "last\n"})
-		is := w.f.AddPull(repo, "", "the-stage", "main", w.f.BotUser, "the stage")
-		if err := w.fj.MergePullRequestAsBot(t.Context(), "linkshort", "linkshort", is.Number, w.f.Branch(repo, "the-stage"), forge.Attribution{}, "the stage"); err != nil {
-			t.Fatal(err)
-		}
-		last := cards["integration"].ID
-		w.exec(`UPDATE tasks SET status = 'in-review', merge_commit = $2, pr_number = $3 WHERE id = $1`, last, w.f.Branch(repo, "main"), is.Number)
-		if err := w.activity(stepnames.ActivityFinish, nil, last, "done", "merged"); err != nil {
-			t.Fatal(err)
-		}
-		if _, runs, err := w.pg.StageBranch(t.Context(), plancTask); err != nil || w.task(cards["foundation"].ID).OffMain() == landed || runs == landed {
-			t.Errorf("a merge that brings %s: the foundation is off main %t and the stage runs %t, %v; want the stage landed %t", bring, w.task(cards["foundation"].ID).OffMain(), runs, err, landed)
-		}
+// A human merged the integration card's pull request in Forgejo from a head that lacks work of the stage.
+// The cards it brought are on main, as a repair card reads them, the others stay on the branch, and the plan
+// asks once, naming both.
+func TestAMergeThatBringsLessThanTheStageLandsWhatItBrought(t *testing.T) {
+	for name, landed := range map[string][]string{"nothing": nil, "one card": {"foundation"}, "the stage": {"foundation", "links-api"}} {
+		t.Run(name, func(t *testing.T) {
+			w := plancStage(t)
+			cards := w.plancCards()
+			head := w.f.Branch(repo, "main")
+			if n := len(landed); n > 0 {
+				head = w.task(cards[landed[n-1]].ID).MergeCommit
+			}
+			w.f.SetBranch(repo, "the-stage", head)
+			w.f.Commit(repo, "the-stage", "integration", map[string]string{"last.txt": "last\n"})
+			is := w.f.AddPull(repo, "", "the-stage", "main", w.f.BotUser, "the stage")
+			if err := w.fj.MergePullRequestAsBot(t.Context(), "linkshort", "linkshort", is.Number, w.f.Branch(repo, "the-stage"), forge.Attribution{}, "the stage"); err != nil {
+				t.Fatal(err)
+			}
+			last, merge := cards["integration"].ID, w.f.Branch(repo, "main")
+			w.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, plancTask)
+			w.exec(`UPDATE tasks SET status = 'closed', finished_at = now() WHERE id = $1`, cards["redirects"].ID)
+			w.exec(`UPDATE tasks SET status = 'in-review', merge_commit = $2, pr_number = $3 WHERE id = $1`, last, merge, is.Number)
+			if err := w.activity(stepnames.ActivityFinish, nil, last, "done", "merged"); err != nil {
+				t.Fatal(err)
+			}
+			whole := len(landed) == 2
+			for _, key := range []string{"foundation", "links-api"} {
+				if c := w.task(cards[key].ID); c.OffMain() == slices.Contains(landed, key) || (c.MergeCommit == merge) != slices.Contains(landed, key) {
+					t.Errorf("card %s is on %s by %s, want it on main %t", key, c.BaseBranch(), c.MergeCommit, slices.Contains(landed, key))
+				}
+			}
+			if c := w.task(last); c.OffMain() {
+				t.Error("the integration card, which merged into main, is not on main")
+			}
+			if _, runs, err := w.pg.StageBranch(t.Context(), plancTask); err != nil || runs == whole {
+				t.Errorf("the stage runs %t, %v; want it to end %t", runs, err, whole)
+			}
+			for range 2 {
+				w.runner.CriteriaPass(t.Context())
+			}
+			open, err := w.pg.OpenCasesOf(t.Context(), plancTask)
+			if err != nil {
+				t.Fatal(err)
+			}
+			asks := slices.DeleteFunc(open, func(c cases.Case) bool { return c.Kind != casekinds.CaseDependencyFailed })
+			if whole {
+				if len(asks) != 0 {
+					t.Fatalf("the plan asks %+v, want nothing about the stage", asks)
+				}
+				return
+			}
+			if len(asks) != 1 || asks[0].StateKey != last {
+				t.Fatalf("the plan asks %+v, want once about the stage", asks)
+			}
+			reason, _ := asks[0].Facts["reason"].(string)
+			lacks, brought := "Main lacks the work of #"+strconv.FormatInt(cards["links-api"].IssueNumber, 10)+" (links-api), which the branch "+plancBranch+" alone holds.", "The merge brought the work of #"+strconv.FormatInt(cards["foundation"].IssueNumber, 10)+" (foundation)."
+			if landed == nil && !strings.Contains(reason, "Main lacks the work of #2 (foundation) and #3 (links-api), which the branch") || landed != nil && (!strings.Contains(reason, lacks) || !strings.Contains(reason, brought)) {
+				t.Errorf("the question is %q (%v), want what main lacks and what it holds", reason, asks[0].Facts)
+			}
+		})
 	}
 }

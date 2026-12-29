@@ -448,6 +448,8 @@ var MergeFace = FaceSpec{
 			return w
 		}
 		switch {
+		case f.Kept != "":
+			return f.Kept + " The factory's rules let only a human merge it."
 		case f.KeepsHuman():
 			if words, ok := classWords[f.RiskClass]; ok {
 				return words + ", and the factory's rules let only a human merge it."

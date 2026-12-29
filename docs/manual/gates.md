@@ -34,12 +34,15 @@ activities, each with a timeline step and a comment on the pull request:
    the approval card list them under "schema migration: human review
    required". The stage does not run when the migrations merge with no
    human (`MigrationsMerge`): on a stage's branch, and into main under the
-   merge rule `auto` when none is a removal. The class `migration` ranks
+   merge rule `auto` when each of them only adds. The class `migration` ranks
    just above `normal` wherever the policy lists it, so it hides no class
    of the same change that keeps a human. A migration only adds (see
    policy.md). A removal is a migration whose name ends in `_removal.sql`.
-   Its class `removal` keeps a human at every merge into main, since a
-   removal takes data away. The comment gives the
+   Into main the policy gate itself keeps a human for a removal, and for a
+   statement in another `.sql` migration that the release before it cannot
+   run beside (`removing`, `PolicyGate.Kept`). It does so in every project,
+   whatever the class and the pinned policy version, and the comment names
+   the file, the statement and the way on. The comment gives the
    removals a paragraph of their own, and the approval card a line of
    their own. Both say that a revert does not bring back what a removal
    took away.
@@ -636,10 +639,13 @@ into main.
 - **A card of the stage** starts at the branch's head, merges into the branch and keeps the status
   `merged` until the stage lands. The checks, the policy gate, the review and the audit run as on any
   card, and their findings go the same way, to a human in the end. The project's merge rule asks nobody
-  for this merge. The class asks a human when the policy keeps one on it at every autonomy: the agents'
-  instruction files, the prompts and the files the runner reads. The stage's later cards work with those
-  files at once. A migration and a removal ask nobody here, since no database has them before main does
-  (`noHuman`).
+  for this merge, and neither does its class: the stage's merge into main asks once for all of them
+  (`noHuman`). One kind of file asks at the card, whatever its class: a file that steers a session or
+  checks its work straight from the clone, since the stage's later cards run with it before main has it.
+  These are `AGENTS.md`, `CLAUDE.md` and `CONTEXT.md` in any directory, `opencode.json`,
+  `opencode.jsonc` and `.opencode/` at the root, and `check` (`sessionFiles` in `internal/worker`). A
+  file that one of them names or calls, such as a script that `check` runs, is not in the list. A path of
+  class `high` needs a security audit that passed, in a project that has one.
 - **Its queue.** Each branch has a queue of its own. A red main does not hold it. The cheap turn is
   main's alone: after a sync the checks run again.
 - **What "merged" means.** A dependent starts once the card it waits for is in the branch the
@@ -658,14 +664,18 @@ into main.
   merge.
 - **After it.** `LandStage` gives each card of the stage the base `main` and the stage's one merge
   commit. The pass `stage_branches` deletes the branch, as it does when the plan closes. A merge in
-  Forgejo by hand that brings less than the branch holds lands no card.
+  Forgejo by hand may bring less than the branch holds. The head of its pull request says which cards it
+  brought (`landedPart`): those land, and the others stay on the branch.
 - **A stage that no card lands.** The integration card ended, or a merge by hand brought less, and work
-  waits on the branch. The plan neither closes nor starts its next stage. It asks its human, who replans
-  it or closes it without that work (`strandedStage`).
+  waits on the branch. The plan neither closes nor starts its next stage. It asks its human once, with
+  the cards that main lacks and those it holds. The human replans the plan or closes it without that work
+  (`strandedStage`).
 - **Work that comes off.** A replan that names a card whose work only the stage's branch holds
   reverts that card's merge on the branch (`takeOffStage`), and the card ends closed. When the revert conflicts, the planner
   gets a finding and files a card that removes the work. A replan that takes the whole plan off main
-  deletes the running stage's branch, and the stage's next start makes it again (`unmakeStage`). A
+  marks the running stage's branch (`stage_branches.dropping`). The branch goes once no started card
+  works on it (`dropStage`), the revision files only after that, and the stage's next start makes the
+  branch again. A
   plan that closes before its stage merged ends the stage: its merged cards close, the branch goes,
   and main stays as it was. The plan's salvage branch keeps the work.
 - **A merged stage that comes off main** comes off whole, by the revert of its one merge commit. A

@@ -16,6 +16,8 @@ type StageBranch struct {
 	Branch, Repository, Plan string
 	MainAt                   *time.Time
 	Made                     []string
+	// Dropping: a replan takes the branch away once no card works on it (dropStage).
+	Dropping bool
 }
 
 // stageBranches is the store of the plans' stage branches: a plan has at most
@@ -27,6 +29,8 @@ type stageBranches interface {
 	StageBranch(ctx context.Context, plan string) (StageBranch, bool, error)
 	// SetStageMain records that branch holds main as it was at at.
 	SetStageMain(ctx context.Context, branch string, at time.Time) error
+	// DropStageBranch marks the branch of plan's running stage Dropping when it exists.
+	DropStageBranch(ctx context.Context, plan string) error
 	// AddStageCommits adds commits to branch's Made.
 	AddStageCommits(ctx context.Context, branch string, commits ...string) error
 	// MergedSince are the merge commits by which the cards that card id depends
@@ -34,8 +38,9 @@ type stageBranches interface {
 	MergedSince(ctx context.Context, id string, at time.Time) ([]string, error)
 	// LandStage ends branch, which main holds from merge commit on: each card
 	// of the stage has main as its base, and those whose work the branch held
-	// that commit as the one that brought it.
-	LandStage(ctx context.Context, branch, commit string) error
+	// that commit as the one that brought it. With landed, commit brought the work
+	// of those cards alone, and the stage runs on with the others.
+	LandStage(ctx context.Context, branch, commit string, landed []string) error
 	// LiveStageBranches are the branches of the stages that run.
 	LiveStageBranches(ctx context.Context) ([]StageBranch, error)
 	// EndStageBranch ends branch without a merge into main.
@@ -59,7 +64,7 @@ func (s *storeBase) OpenStageBranch(ctx context.Context, repository, plan, branc
 
 func (s *storeBase) StageBranch(ctx context.Context, plan string) (StageBranch, bool, error) {
 	b, made := StageBranch{Plan: plan}, ""
-	err := s.db.QueryRowContext(ctx, `SELECT branch, repository, main_at, made FROM stage_branches WHERE plan = $1 AND ended_at IS NULL`, plan).Scan(&b.Branch, &b.Repository, &b.MainAt, &made)
+	err := s.db.QueryRowContext(ctx, `SELECT branch, repository, main_at, made, dropping FROM stage_branches WHERE plan = $1 AND ended_at IS NULL`, plan).Scan(&b.Branch, &b.Repository, &b.MainAt, &made, &b.Dropping)
 	b.Made = strings.Fields(made)
 	if errors.Is(err, sql.ErrNoRows) {
 		return StageBranch{}, false, nil
@@ -72,12 +77,17 @@ func (s *storeBase) LiveStageBranches(ctx context.Context) ([]StageBranch, error
 }
 
 func (s *storeBase) UnmakeStageBranch(ctx context.Context, branch string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE stage_branches SET main_at = NULL WHERE branch = $1`, branch)
+	_, err := s.db.ExecContext(ctx, `UPDATE stage_branches SET main_at = NULL, dropping = false WHERE branch = $1`, branch)
 	return err
 }
 
 func (s *storeBase) SetStageMain(ctx context.Context, branch string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE stage_branches SET main_at = $2 WHERE branch = $1`, branch, at)
+	return err
+}
+
+func (s *storeBase) DropStageBranch(ctx context.Context, plan string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE stage_branches SET dropping = true WHERE plan = $1 AND ended_at IS NULL AND main_at IS NOT NULL`, plan)
 	return err
 }
 
@@ -104,17 +114,17 @@ func (s *storeBase) MergedSince(ctx context.Context, id string, at time.Time) ([
 	return out, rows.Err()
 }
 
-func (s *storeBase) LandStage(ctx context.Context, branch, commit string) error {
+func (s *storeBase) LandStage(ctx context.Context, branch, commit string, landed []string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after Commit; on an earlier error the tx is abandoned anyway
 	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET base = 'main', merge_commit = CASE WHEN (status = 'merged' OR merge_commit <> '') AND reverted_at IS NULL THEN $2 ELSE merge_commit END,
-		finished_at = CASE WHEN status = 'merged' THEN now() ELSE finished_at END WHERE base = $1`, branch, commit); err != nil {
+		finished_at = CASE WHEN status = 'merged' THEN now() ELSE finished_at END WHERE base = $1 AND ($3::text[] IS NULL OR id = ANY($3))`, branch, commit, landed); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE stage_branches SET ended_at = now() WHERE branch = $1 AND ended_at IS NULL`, branch); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE stage_branches SET ended_at = now() WHERE branch = $1 AND ended_at IS NULL AND $2::text[] IS NULL`, branch, landed); err != nil {
 		return err
 	}
 	return tx.Commit()

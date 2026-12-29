@@ -606,13 +606,22 @@ a change to a file that is no migration and no test. A removal belongs
 after the release that stopped using what it removes has rolled. Only
 the job `check` holds that: its last step runs the store tests of the
 release that rolled last, and a test of that release that touches what
-the removal takes fails. The class `removal` keeps a human at every merge
-into main, also at full auto, and the approval names each removal: the
-factory takes no backup before a removal, and a revert does not bring back
-what a removal took away. On a stage's branch a removal asks nobody, and
-the stage's merge into main asks for it. The
+the removal takes fails. A removal keeps a human at every merge into main,
+also at full auto, and the approval names each removal: the factory takes
+no backup before a removal, and a revert does not bring back what a removal
+took away. On a stage's branch a removal asks nobody, and the stage's merge
+into main asks for it. The
 migrations from before the rule stay as they are: `beforeTheRule` and
 `policyBeforeTheRule` in `internal/schema/additive_test.go` name them.
+
+In every project the policy gate runs the same scan on each `.sql` file of a
+migration class that a pull request into main adds or changes. A statement
+that the file on main does not hold already keeps a human, also under the
+merge rule `auto`. The reason names the file and the statement, and tells
+the agent to move it into a file named `<time>_removal.sql`. The gate covers
+only what the scan covers: it judges no `UPDATE` and no `DELETE`, it reads
+no migration that is not SQL, and it knows no other tool's marks, so the
+down part of a migration counts as any statement.
 
 Tests in `internal/policy` check the policy schema's blocks that convert
 an older database. Such a block goes in two releases: the first deletes

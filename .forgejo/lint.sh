@@ -8,7 +8,9 @@
 #                                       guarded. squawk reads the migrations
 #                                       added since <base>, gitleaks the commits
 #                                       since it, and migrations refuses an added
-#                                       one that is older than one <base> holds.
+#                                       one that is older than one <base> holds,
+#                                       unless main holds it: a stage's card may
+#                                       merge main into its branch.
 #   .forgejo/lint.sh fix                shfmt and Biome correct what they can.
 # The images hold shellcheck, hadolint, squawk, biome, tsc and kubectl as binaries.
 # shfmt and gitleaks run by go run at the versions of tool-versions. A biome
@@ -82,6 +84,7 @@ case $1 in
     }
     bad=0
     while IFS= read -r f; do
+      if [ "$(git rev-parse -q --verify "refs/remotes/origin/main:$f")" = "$(git hash-object -- "$f")" ]; then continue; fi
       newest=$(git ls-tree --name-only "$base" "$(dirname "$f")/" | grep '\.sql$' | LC_ALL=C sort | tail -n 1) || true
       if [ -n "$newest" ] && [ "$(printf '%s\n' "$f" "$newest" | LC_ALL=C sort | head -n 1)" = "$f" ]; then
         echo "$f: this migration is older than $newest, which the branch it merges into holds. Rename the file so that its time is newer: <UTC yyyymmddhhmmss>_<slug>.sql"

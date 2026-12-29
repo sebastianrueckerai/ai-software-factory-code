@@ -469,10 +469,10 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 	if err := worker.RefuseWorkflowDirChange(g, own, s.startRef, trunk, head); err != nil {
 		return "", wipParts{}, err
 	}
-	if err := worker.RefuseMisnamedMigrations(g, s.policy.Risk.MigrationGlobs(), own, s.startRef, head); err != nil {
+	if err := worker.RefuseMisnamedMigrations(g, s.policy.Risk.MigrationGlobs(), own, s.startRef, trunk, head); err != nil {
 		return "", wipParts{}, err
 	}
-	if err := worker.RefuseRemovingMigrations(g, own, s.startRef, head); err != nil {
+	if err := worker.RefuseRemovingMigrations(g, own, s.startRef, trunk, head); err != nil {
 		return "", wipParts{}, err
 	}
 	if err := worker.RefusePinChange(g, s.pins, own, s.startRef, "", head); err != nil {

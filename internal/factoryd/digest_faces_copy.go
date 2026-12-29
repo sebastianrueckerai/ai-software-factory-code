@@ -430,7 +430,7 @@ func depLine(f cases.Facts) string {
 		return fmt.Sprintf("The plan failed: %s.", strings.TrimSuffix(d.Why, "."))
 	}
 	if f.Kind == casekinds.CaseDependencyFailed && stageStranded(f) {
-		return "The work of the plan's stage waits on its branch, and no card brings it to main."
+		return "Work of the plan's stage waits on its branch, and no card brings it to main."
 	}
 	kind := casekinds.CaseDependencyClosed
 	if f.Kind == casekinds.CaseDependencyFailed {
@@ -546,7 +546,7 @@ func depFailedAsk(f cases.Facts) string {
 		return "This plan failed. Start its last step again, or end the plan?"
 	}
 	if stageStranded(f) {
-		return "A stage of this plan never reached main. Send the plan back to the planner, or close it without that work?"
+		return "Work of this plan's stage is not on main, and no card brings it there. Send the plan back to the planner, or close it without that work?"
 	}
 	if cardfaces.PlanWait(f) {
 		return "A card of this plan failed. Try it again, or end it so the plan goes on?"
@@ -585,7 +585,7 @@ func depWhy(f cases.Facts) string {
 	d := tripDep(kind, f.CaseFacts)
 	switch {
 	case f.Kind == casekinds.CaseDependencyFailed && stageStranded(f):
-		return fmt.Sprintf("#%d was to bring the stage's work from its branch to main, and it ended without that.", f.Dependencies[0].Issue)
+		return fmt.Sprintf("#%d was to bring the stage from its branch to main. It ended, and main lacks some of that work or all of it.", f.Dependencies[0].Issue)
 	case d == nil || d.Issue == 0:
 		return "The card waits for another card that did not finish."
 	case f.Kind == casekinds.CaseDependencyFailed && planFailed(f):

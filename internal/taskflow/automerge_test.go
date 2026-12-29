@@ -85,6 +85,22 @@ func TestAutoMergeAtFullAuto(t *testing.T) {
 		{"class migration", "api", func(g *gateresults.GateResults, _ *gateresults.Review) {
 			g.Policy.Class, g.Policy.Outcome, g.Audit = "migration", policy.OutcomeRequiresApproval, clear
 		}, []string{"risk class migration needs a human's approval"}},
+		{"a migration that removes, in a change of class high", "api", func(g *gateresults.GateResults, rv *gateresults.Review) {
+			g2HighClass(g, rv)
+			g.Policy.Kept, g.Audit = []string{"migration x drops a table"}, clear
+		}, []string{"migration x drops a table"}},
+		{"a stage's card with a file that steers sessions", kernel.SourcePlan, func(g *gateresults.GateResults, _ *gateresults.Review) {
+			g.Policy.Into, g.Policy.Outcome, g.Policy.Kept = "stage-p-r1", policy.OutcomeRequiresApproval, []string{"it changes AGENTS.md"}
+		}, []string{"it changes AGENTS.md"}},
+		{"a stage's card with a path of class high whose audit found something", kernel.SourcePlan, func(g *gateresults.GateResults, _ *gateresults.Review) {
+			g.Policy.Into, g.Policy.Class, g.Policy.High, g.Audit = "stage-p-r1", "removal", true, findings
+		}, []string{"it changes a path of risk class high, and the security audit did not pass"}},
+		{"such a card whose audit passed", kernel.SourcePlan, func(g *gateresults.GateResults, _ *gateresults.Review) {
+			g.Policy.Into, g.Policy.Class, g.Policy.High, g.Audit = "stage-p-r1", "removal", true, clear
+		}, nil},
+		{"such a card of a project with no audit, which the stage's merge asks about", kernel.SourcePlan, func(g *gateresults.GateResults, _ *gateresults.Review) {
+			g.Policy.Into, g.Policy.High, g.Audit = "stage-p-r1", true, &gateresults.AuditResult{Skipped: gateresults.AuditNotSwitchedOn}
+		}, nil},
 		{"reproduction fails at the head", "api", func(g *gateresults.GateResults, _ *gateresults.Review) {
 			g.Reproduction = gateresults.ReproResult{Ran: true, Exit: 1, BaseExit: 1}
 		}, []string{"the reproduction exited 1 at the head"}},

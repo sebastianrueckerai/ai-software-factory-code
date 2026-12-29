@@ -1339,7 +1339,7 @@ func commitAndPush(ctx context.Context, agentRepo string, e workerEnv, base, mai
 	if err := refuseMisnamedMigrations(e, send, guard, head); err != nil {
 		return "", err
 	}
-	if err := worker.RefuseRemovingMigrations(pushRulesGit{context.Background(), e}, send, guard, head); err != nil {
+	if err := worker.RefuseRemovingMigrations(pushRulesGit{context.Background(), e}, send, guard, e.trunk, head); err != nil {
 		return "", err
 	}
 	if err := worker.RefusePinChange(pushRulesGit{context.Background(), e}, e.pinFiles, send, base, tip, head); err != nil {
@@ -1557,7 +1557,7 @@ func (g *workflowDirGuard) observe(ev harness.Event) {
 // (pushrules.go): it judges the added .sql files under the policy's
 // migration directory globs.
 func refuseMisnamedMigrations(e workerEnv, own, base, head string) error {
-	return worker.RefuseMisnamedMigrations(pushRulesGit{context.Background(), e}, e.migrationGlobs, own, base, head)
+	return worker.RefuseMisnamedMigrations(pushRulesGit{context.Background(), e}, e.migrationGlobs, own, base, e.trunk, head)
 }
 
 var botIdentity = []string{

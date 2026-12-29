@@ -24,8 +24,11 @@ func MustOnlyAdd(p string) bool {
 
 // IsRemoval reports whether p is a migration of a set named a removal.
 func IsRemoval(p string) bool {
-	return IsMigration(p) && strings.HasSuffix(p, RemovalSuffix)
+	return IsMigration(p) && NamedRemoval(p)
 }
+
+// NamedRemoval reports whether migration p of any project is named a removal.
+func NamedRemoval(p string) bool { return strings.HasSuffix(p, RemovalSuffix) }
 
 // IsMigration reports whether p is a migration of a set: any file in a
 // set's directory, as Migrate reads each entry there, whatever its name.

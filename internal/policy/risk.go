@@ -94,6 +94,11 @@ func (r Risk) HumanPaths(changed []string) []string {
 	return slices.DeleteFunc(slices.Clone(changed), func(p string) bool { return !slices.Contains(human, r.classOf(p)) })
 }
 
+// Holds tells whether one of the changed paths is of class.
+func (r Risk) Holds(class string, changed []string) bool {
+	return slices.ContainsFunc(changed, func(p string) bool { return r.classOf(p) == class })
+}
+
 // ApproversOf are the approvers class names, nil for a class that names
 // none.
 func (r Risk) ApproversOf(class string) []string {

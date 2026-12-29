@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -138,16 +139,102 @@ func outcomeWords(outcome string) string {
 }
 
 // noHuman tells whether a merge of class c that requires an approval needs no
-// human: into a stage's branch each class but those that keep a human whatever
-// the autonomy (policy.Risk.HumanClasses), since the stage's later cards work with
-// those files at once, and into main a migration under the merge rule auto. A
-// migration changes nothing before main has it, so its class asks at the stage's
-// merge.
-func noHuman(risk policy.Risk, c policy.RiskClass, g gateresults.PolicyGate) bool {
-	if g.Into != "" {
-		return c.Migration || !slices.Contains(risk.HumanClasses(), c.Name)
+// human: into a stage's branch, whose own merge into main asks for every class,
+// and into main a migration under the merge rule auto. A reason of the change
+// itself (PolicyGate.Kept) keeps the human.
+func noHuman(c policy.RiskClass, g gateresults.PolicyGate) bool {
+	if len(g.Kept) > 0 || g.Factory {
+		return false
 	}
-	return c.Migration && !c.Human && g.MergeRule == policy.MergeAuto
+	return g.Into != "" || c.Migration && !c.Human && g.MergeRule == policy.MergeAuto
+}
+
+// steering are the reasons that a change of paths keeps a human at the merge into
+// a stage's branch: a file that a session reads or runs from its clone
+// (worker.SteersSessions) takes effect for the stage's later cards at once.
+func steering(paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if worker.SteersSessions(p) {
+			out = append(out, "it changes "+p+": this file steers the sessions of the stage's later cards, so a human approves it before they start")
+		}
+	}
+	return out
+}
+
+// maxRemovals bounds the statements that removing names.
+const maxRemovals = 10
+
+// removing are the reasons that migrations, which pull request pr changes, keep a
+// human at the merge into main: a removal, and a statement outside one that the
+// release before it cannot run beside (schema.Contractions), judged as the push
+// rule judges the factory's own (worker.RefuseRemovingMigrations). A file that is
+// no .sql is not read.
+func (r *gates) removing(ctx context.Context, repo kernel.Repo, pr int64, migrations []string) ([]string, error) {
+	migrations = slices.DeleteFunc(slices.Clone(migrations), func(p string) bool { return !strings.EqualFold(path.Ext(p), ".sql") })
+	if len(migrations) == 0 {
+		return nil, nil
+	}
+	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
+	if err != nil {
+		return nil, err
+	}
+	at := func(ref, p string) (string, bool, error) {
+		b, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, ref, p)
+		if errors.Is(err, kernel.ErrNotFound) {
+			return "", false, nil
+		}
+		if err != nil {
+			return "", false, fmt.Errorf("read migration %s at %s: %w", p, ref, err)
+		}
+		return string(b), true, nil
+	}
+	var out []string
+	for _, p := range migrations {
+		text, there, err := at(st.HeadSHA, p)
+		if err != nil {
+			return nil, err
+		}
+		if !there {
+			continue // the change deletes it
+		}
+		if schema.NamedRemoval(p) {
+			out = append(out, "migration "+p+" is a removal: it takes data away, and the factory takes no backup before it")
+			continue
+		}
+		found := schema.Contractions(text)
+		if len(found) == 0 {
+			continue
+		}
+		was, _, err := at(st.MergeBase, p)
+		if err != nil {
+			return nil, err
+		}
+		before := schema.Contractions(was)
+		for _, c := range found {
+			if !slices.Contains(before, c) {
+				out = append(out, fmt.Sprintf("migration %s: the statement `%s` %s, and the release before it still runs on this schema. "+
+					"To merge with no human, the card moves the statement into a file of its own named <UTC yyyymmddhhmmss>_<slug>%s, which merges after the release that no longer uses what it removes",
+					p, textutil.Truncate(c.Statement, 200), c.Does, schema.RemovalSuffix))
+			}
+		}
+	}
+	if n := len(out) - maxRemovals; n > 0 {
+		out = append(out[:maxRemovals], fmt.Sprintf("and %d more statements like these", n))
+	}
+	return out, nil
+}
+
+// keptWhy is why a human approves the merge of g's change, whatever its class,
+// for the face of the ask: "" when no reason of the change itself does.
+func keptWhy(g gateresults.PolicyGate) string {
+	switch {
+	case len(g.Kept) == 0:
+		return ""
+	case g.Into != "":
+		return "It changes a file that steers the sessions of the stage's later cards."
+	}
+	return "A migration of it takes something away that the release before it may still use."
 }
 
 // GatePolicy classifies the pull request's changed paths (a rename counts
@@ -160,8 +247,8 @@ func noHuman(risk policy.Risk, c policy.RiskClass, g gateresults.PolicyGate) boo
 // forbidden to agents only: on a card of a pull request factoryd opened
 // it requires a human's approval (Factory). A diff past MaxDiffRead,
 // which no gate reads, requires one too, and Unread says why. noHuman names the
-// classes that need none. The stage's merge into main asks once for the others of
-// its cards, with a line for each card (stageLines).
+// merges that need none, and Kept the reasons that keep one whatever the class. The
+// stage's merge into main asks once for its cards, with a line for each (stageLines).
 func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit string, pin int64) (gateresults.PolicyGate, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -284,10 +371,19 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if into := t.MergesInto(); into != kernel.MainBranch {
 		g.Into = into
 	}
-	if g.Outcome == policy.OutcomeRequiresApproval && g.Unread == "" && noHuman(v.Document.Risk, c.Class, g) {
+	g.High = v.Document.Risk.Holds(policy.ClassHigh, paths)
+	if g.Into != "" {
+		g.Kept = steering(paths)
+	} else if g.Kept, err = r.removing(ctx, repo, pr, c.Migrations); err != nil {
+		return gateresults.PolicyGate{}, err
+	}
+	switch {
+	case len(g.Kept) > 0 && g.Outcome == policy.OutcomeAuto:
+		g.Outcome = policy.OutcomeRequiresApproval
+	case g.Outcome == policy.OutcomeRequiresApproval && g.Unread == "" && noHuman(c.Class, g):
 		g.Outcome = policy.OutcomeAuto
 	}
-	g.MigrationsMerge = len(c.Migrations) > 0 && (g.Into != "" || g.MergeRule == policy.MergeAuto && len(v.Document.Risk.HumanPaths(c.Migrations)) == 0)
+	g.MigrationsMerge = len(c.Migrations) > 0 && (g.Into != "" || g.MergeRule == policy.MergeAuto && len(g.Kept) == 0)
 	if g.Stage, g.StageRemarks, err = r.stageLines(ctx, t, repo, v.Document.Risk); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
@@ -306,7 +402,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	case g.Outcome == policy.OutcomeForbidden:
 		msg += "Agents may not change these paths:\n" + listPaths(g.Paths)
 	case g.Into != "" && g.Outcome == policy.OutcomeAuto:
-		msg += "It merges into " + g.Into + ", the branch of its plan's stage, and this class asks no human there. The stage's merge into main counts it again.\n"
+		msg += "It merges into " + g.Into + ", the branch of its plan's stage, which asks no human for this class. The stage's merge into main counts it again.\n"
 	case g.Into != "":
 		msg += "It merges into " + g.Into + ", the branch of its plan's stage, and a human approves that merge. The stage's merge into main counts this class again.\n"
 	case g.Outcome == policy.OutcomeAuto && g.MergeRule == policy.MergeAuto && g.OwnMove:
@@ -320,6 +416,9 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if g.Unread != "" {
 		msg += "\n\n" + g.Unread
 	}
+	for _, why := range g.Kept {
+		msg += "\n- " + textutil.Capitalize(why) + "."
+	}
 	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, msg); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
@@ -327,6 +426,9 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		"paths": g.Paths, "migrations": g.Migrations, "changed": g.Changed, "lines": g.Lines, "policy_version": v.ID, "merge_rule": g.MergeRule, "cheats": g.Cheats, "images": g.FactoryFiles, "own_move": g.OwnMove}
 	if g.Unread != "" {
 		detail["unread"] = g.Unread
+	}
+	if len(g.Kept) > 0 {
+		detail["kept"] = g.Kept
 	}
 	r.record(ctx, t.ID, "gate_policy", gateresults.GateEnd(t, gateresults.GatePolicy, detail))
 	return g, nil
@@ -559,17 +661,20 @@ func (r *gates) factoryFileFindings(ctx context.Context, repo kernel.Repo, pr in
 
 // GateMigration flags the pull request's schema migrations for the human's
 // review, on the pull request (the approval card lists them too). A
-// removal (schema.IsRemoval) gets its own paragraph.
+// removal (schema.NamedRemoval) gets its own paragraph.
 func (r *gates) GateMigration(ctx context.Context, taskID string, pr int64, migrations []string) error {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
 	msg := "**schema migration: human review required**. This pull request changes:\n" + listPaths(migrations)
-	if removals := slices.DeleteFunc(slices.Clone(migrations), func(p string) bool { return !schema.IsRemoval(p) }); len(removals) > 0 {
+	if removals := slices.DeleteFunc(slices.Clone(migrations), func(p string) bool { return !schema.NamedRemoval(p) }); len(removals) > 0 {
 		msg += "\n**removal**: these migrations may drop, rename, change a type or set NOT NULL:\n" + listPaths(removals) +
-			"\nThe release that rolled last must no longer use what they remove. A check of this pull request runs that release's store tests on this schema. " +
-			"A revert does not bring back what a removal took away.\n"
+			"\nThe release that rolled last must no longer use what they remove. "
+		if slices.ContainsFunc(removals, schema.IsRemoval) {
+			msg += "A check of this pull request runs that release's store tests on this schema. "
+		}
+		msg += "A revert does not bring back what a removal took away.\n"
 	}
 	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, msg); err != nil {
 		return err
@@ -2393,7 +2498,7 @@ func MergeRequest(t kernel.Task, in gateresults.ApprovalInput, failed []gateresu
 		VerdictSummary: cmp.Or(in.Review.Summary, in.Review.Note), Review: in.Review, Reproduction: in.Gates.Reproduction,
 		HeadSHA: in.Commit, CheckedHead: in.CheckedHead, PRURL: in.PR.URL, PolicyVersion: g.PolicyVersion,
 		Recommendation: t.AgentSummary, WhyHuman: whyHuman, EarlierReviews: in.EarlierReviews, Audit: in.Gates.Audit,
-		Factory: in.Factory, RedChecks: in.RedChecks, FailedTests: failed, FailedTestsMore: failedMore,
+		Kept: keptWhy(g), Factory: in.Factory, RedChecks: in.RedChecks, FailedTests: failed, FailedTestsMore: failedMore,
 	}
 	if in.Gates.Criteria != nil {
 		spec.HumanOpen = in.Gates.Criteria.Human

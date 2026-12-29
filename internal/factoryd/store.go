@@ -4490,6 +4490,8 @@ type MergeSpec struct {
 	EarlierReviews []gateresults.Review `json:"earlier_reviews,omitempty"`
 	// Audit is the security audit's verdict, its own section.
 	Audit *gateresults.AuditResult `json:"audit,omitempty"`
+	// Kept is why a human approves this merge whatever its class (keptWhy).
+	Kept string `json:"kept,omitempty"`
 	// Factory marks a pull request factoryd opened, which no agent works
 	// on, in a run that hears its actions (roadmap 264): its approval
 	// offers a merge on green checks, a re-run of them on red, and a
@@ -5526,6 +5528,9 @@ func RequestCase(a kernel.ApprovalRequest) (cases.Case, error) {
 		c.Facts = map[string]any{"approval": a.ID, "pr": a.PRNumber, "head": spec.HeadSHA, "class": spec.RiskClass, "policy_version": spec.PolicyVersion,
 			"factory": spec.Factory, "red_checks": spec.RedChecks, "pr_open": true, "checks": checks,
 			"review_approved": spec.Review.Verdict == "approve" && spec.Review.Note == "", "review_findings": len(spec.Review.Findings)}
+		if spec.Kept != "" {
+			c.Facts["kept"] = spec.Kept
+		}
 		if spec.Review.Note == "" {
 			c.Facts["review_verdict"] = spec.Review.Verdict
 		}

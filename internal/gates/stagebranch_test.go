@@ -401,37 +401,50 @@ func TestTheFactorysOwnCommitsOnAStageAreNotReadAgain(t *testing.T) {
 	}
 }
 
-// What an agent reads and what the factory's runner runs takes effect for the later cards of a stage at
-// once, so a card that changes it asks its human at its own merge. A removal changes nothing before main
-// has it: the stage's merge asks for it. That merge asks for both, with a line for each card.
-func TestAStageCardAsksForWhatTheStagesLaterCardsRunWith(t *testing.T) {
+// A file that steers a session from its clone works on the stage's later cards at once, so a card that
+// changes one asks its human at its own merge, whatever the file's class, and says why. Every other class that
+// keeps a human asks nobody there: the stage's merge into main asks for all of them.
+func TestAStageCardAsksOnlyForWhatSteersTheStagesSessions(t *testing.T) {
 	human := func(tr *policy.Tree) {
 		g1Tree(policy.MergeAuto)(tr)
 		d := &tr.Document.Risk
-		d.Classes = slices.Insert(d.Classes, 1, policy.RiskClass{Name: "runner", Outcome: policy.OutcomeRequiresApproval}, policy.RiskClass{Name: "policy", Outcome: policy.OutcomeRequiresApproval, Human: true},
+		d.Classes = slices.Insert(d.Classes, 1, policy.RiskClass{Name: "prompts", Outcome: policy.OutcomeRequiresApproval, Human: true}, policy.RiskClass{Name: "runner", Outcome: policy.OutcomeRequiresApproval}, policy.RiskClass{Name: "policy", Outcome: policy.OutcomeRequiresApproval, Human: true},
 			policy.RiskClass{Name: "removal", Outcome: policy.OutcomeRequiresApproval, Human: true, Migration: true})
-		d.Rules = slices.Insert(d.Rules, 0, policy.RiskRule{Class: "runner", Paths: []string{"check"}}, policy.RiskRule{Class: "policy", Paths: []string{"**/AGENTS.md"}},
-			policy.RiskRule{Class: "removal", Paths: []string{"**/migrations/**/*_removal.sql"}})
+		d.Rules = slices.Insert(d.Rules, 0, policy.RiskRule{Class: "runner", Paths: []string{"check", "scripts/pg-test.sh"}}, policy.RiskRule{Class: "policy", Paths: []string{"**/AGENTS.md", "factory/**"}},
+			policy.RiskRule{Class: "prompts", Paths: []string{"internal/prompts/**"}}, policy.RiskRule{Class: "removal", Paths: []string{"**/migrations/**/*_removal.sql"}})
 	}
+	const asks, auto = policy.OutcomeRequiresApproval, policy.OutcomeAuto
 	const removal = "internal/factoryd/migrations/20261201120000_x_removal.sql"
-	for file, tc := range map[string]struct{ class, card string }{
-		"AGENTS.md": {"policy", policy.OutcomeRequiresApproval},
-		"check":     {"runner", policy.OutcomeRequiresApproval},
-		removal:     {"removal", policy.OutcomeAuto},
+	for file, tc := range map[string]struct{ class, card, main string }{
+		"AGENTS.md":             {"policy", asks, asks},
+		"check":                 {"runner", asks, asks},
+		"docs/CONTEXT.md":       {"normal", asks, auto},
+		".opencode/plugin/a.ts": {"normal", asks, auto},
+		"factory/policy.yaml":   {"policy", auto, asks},
+		"scripts/pg-test.sh":    {"runner", auto, asks},
+		"internal/prompts/a.md": {"prompts", auto, asks},
+		removal:                 {"removal", auto, asks},
 	} {
-		t.Run(tc.class, func(t *testing.T) {
+		t.Run(file, func(t *testing.T) {
 			r := newRig(t, human)
 			r.fj.SetBranch(repoFull, stageBranch, r.base)
 			r.head = r.fj.Commit(repoFull, "stage-card", "work", map[string]string{file: "x\n"})
-			for into, want := range map[string]string{stageBranch: tc.card, "main": policy.OutcomeRequiresApproval} {
+			for into, want := range map[string]string{stageBranch: tc.card, "main": tc.main} {
 				r.pr = r.fj.AddPull(repoFull, repoFull, "stage-card", into, r.fj.BotUser, "the card").Number
 				r.card(func(k *kernel.Task) { k.Base = into })
 				g, err := g1Policy(r)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if g.Class != tc.class || g.Outcome != want || g.MigrationsMerge != (into == stageBranch && file == removal) {
-					t.Errorf("into %s: class %s, outcome %s, migrations merge %t; want %s and %s", into, g.Class, g.Outcome, g.MigrationsMerge, tc.class, want)
+				var kept []string
+				switch {
+				case into == stageBranch && want == asks:
+					kept = []string{"it changes " + file + ": this file steers the sessions of the stage's later cards, so a human approves it before they start"}
+				case into == "main" && file == removal:
+					kept = []string{"migration " + removal + " is a removal: it takes data away, and the factory takes no backup before it"}
+				}
+				if g.Class != tc.class || g.Outcome != want || !slices.Equal(g.Kept, kept) || g.MigrationsMerge != (into == stageBranch && file == removal) {
+					t.Errorf("into %s: class %s, outcome %s, kept %q, migrations merge %t; want %s, %s and %q", into, g.Class, g.Outcome, g.Kept, g.MigrationsMerge, tc.class, want, kept)
 				}
 			}
 		})

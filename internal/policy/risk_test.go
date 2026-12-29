@@ -83,11 +83,11 @@ func TestRiskClassRefusals(t *testing.T) {
 const infraRisk = `risk:
   classes:
     - {name: forbidden, outcome: forbidden}
+    - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
     - {name: runner, outcome: requires_approval}
     # factoryd's own mechanical pull requests (schema copy, template update,
     # revert, roll) carry code reviewed in the code repository and stay automatic
     - {name: policy, outcome: requires_approval, human: true}
-    - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
     - {name: removal, outcome: requires_approval, migration: true, human: true}
     - {name: migration, outcome: requires_approval, migration: true}
     - {name: architecture, outcome: architect}
@@ -327,6 +327,8 @@ func TestInfraRiskKeepsAHumanOnARemoval(t *testing.T) {
 		{"removal", []string{plain, removal, "k8s/a.yaml"}},
 		{"prompts", []string{removal, "internal/prompts/a.md"}},
 		{"policy", []string{removal, "AGENTS.md"}},
+		// a stage's merge brings the prompts beside what another card changed, and only their approver may approve it
+		{"prompts", []string{"AGENTS.md", "check", "internal/prompts/a.md"}},
 		{"high", []string{plain, "k8s/a.yaml"}},
 		{"migration", []string{plain, "main.go"}},
 	} {
