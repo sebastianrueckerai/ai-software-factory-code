@@ -164,3 +164,35 @@ func (r *gateRig) waitStage() activityio.ChecksResult {
 	}
 	return res
 }
+
+// The red head of a card on hold gets no verdict, though main is green and the
+// head fails alone: main lacks the work it builds on until the hold ends. The
+// card shows the hold, and after its end the head is judged.
+func TestAHeldCardsRedHeadWaitsForTheEndOfItsHold(t *testing.T) {
+	r := mainRig(t, map[string]string{"1/1": failing("TestB")}, map[string]string{"1/1": failing("TestA")})
+	r.edit(11, func(j *forgetest.Job) { j.Logs["1"] = testRed })
+	ctx := t.Context()
+	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE tasks SET status = 'in-review', hold_at = now(), hold_by = 'factoryd', hold_reason = 'its work came off main' WHERE id = $1`, r.task); err != nil {
+		t.Fatal(err)
+	}
+	r.f.HTTP = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	r.cfg.ChecksPoll = 20 * time.Second
+	r.build()
+	synctest.Test(t, func(t *testing.T) {
+		time.AfterFunc(30*time.Second, func() {
+			if c, _, err := r.pg.Task(context.Background(), r.task); err != nil || c.QueueReason != "on hold: its work came off main" {
+				t.Errorf("the held card says %q, %v", c.QueueReason, err)
+			}
+		})
+		if res := r.waitStage(); res.State != activityio.ChecksMainRed {
+			t.Errorf("result %+v, want the wait to start again", res)
+		}
+		time.Sleep(time.Minute)
+	})
+	if ended, err := r.pg.EndCardHold(ctx, r.task, ""); err != nil || !ended {
+		t.Fatalf("end the hold: %v, %v", ended, err)
+	}
+	if res := r.waitStage(); res.State != activityio.ChecksFailure {
+		t.Fatalf("after the hold: %+v, want the head judged", res)
+	}
+}

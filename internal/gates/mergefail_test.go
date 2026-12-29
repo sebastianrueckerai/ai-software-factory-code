@@ -207,3 +207,19 @@ func TestACheckedHeadsGreenMergesNoHeadPushedAfterIt(t *testing.T) {
 		t.Fatalf("result = %+v, merged %v; want a moved-head refusal naming %s", res, g2Merged(r), pushed)
 	}
 }
+
+// A card on hold does not merge: the merge answers the hold and the card goes
+// back to the queue, also when the hold came after its turn.
+func TestAHeldCardDoesNotMerge(t *testing.T) {
+	r := newRig(t, nil)
+	g2Green(r)
+	exec(t, r.pg, `UPDATE tasks SET hold_at = now(), hold_by = 'factoryd', hold_reason = 'its work came off main' WHERE id = $1`, r.task)
+	res, err := g2Merge(t, r, "sebastian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := r.pg.Task(t.Context(), r.task)
+	if res != (gateresults.MergeResult{Paused: "on hold: its work came off main"}) || g2Merged(r) || err != nil || got.Gate != gateresults.GateMergeQueue {
+		t.Fatalf("result %+v, merged %v, gate %q (%v); want the hold's wait in the queue", res, g2Merged(r), got.Gate, err)
+	}
+}

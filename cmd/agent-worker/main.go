@@ -1281,11 +1281,15 @@ func commitAndPush(ctx context.Context, agentRepo string, e workerEnv, base, mai
 	}
 	// one commit of the worker's own: the agent's commits, and the mentions
 	// or closing keywords their messages may carry, stay out
-	head, err := e.runGit(send, botIdentity, append(append([]string{"commit-tree", tree}, parents...), "-m", commitMessage(e))...)
+	message, err := commitMessage(e, send, base, agent, mainHead)
 	if err != nil {
 		return "", err
 	}
-	if head, guard, err = worker.SyncMerge(pushRulesGit{context.Background(), e}, send, head, tree, base, guard, mainHead, botIdentity, commitMessage(e)); err != nil {
+	head, err := e.runGit(send, botIdentity, append(append([]string{"commit-tree", tree}, parents...), "-m", message)...)
+	if err != nil {
+		return "", err
+	}
+	if head, guard, err = worker.SyncMerge(pushRulesGit{context.Background(), e}, send, head, tree, base, guard, mainHead, botIdentity, message); err != nil {
 		return "", err
 	}
 	if err := refuseWorkflowDirChange(e, send, guard, head); err != nil {
@@ -1537,16 +1541,18 @@ func dropScratchReproTests(own string, env []string, e workerEnv) error {
 	return nil
 }
 
-// commitMessage is the worker's commit's message: the task and the
-// card's title, sanitised, and the trailers that attribute the commit,
-// written here from the session's env and never by the agent.
-func commitMessage(e workerEnv) string {
+// commitMessage is the message of the worker's commit of agent's work since base:
+// the task and the card's title, sanitised, and the trailers that attribute the
+// commit, written here from the session's env and never by the agent. Of the
+// agent's own messages it keeps what they revert (worker.PushMessage).
+func commitMessage(e workerEnv, dir, base, agent, mainHead string) (string, error) {
 	subject := e.title
 	if len(subject) > 72 {
 		subject = subject[:72]
 	}
-	return forge.Attribution{Role: "agent", Task: e.taskID, Session: e.sessionID, Human: e.author}.Message(
+	subject, err := worker.PushMessage(pushRulesGit{context.Background(), e}, dir, base, agent, mainHead,
 		fmt.Sprintf("factory task %s: %s", e.taskID, sanitize.Outbound(subject, nil)))
+	return forge.Attribution{Role: "agent", Task: e.taskID, Session: e.sessionID, Human: e.author}.Message(subject), err
 }
 
 type diffStat struct{ Files, Insertions, Deletions int }

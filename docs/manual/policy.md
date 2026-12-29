@@ -1057,8 +1057,9 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   `reason`, 1 to 4000 bytes, checked by `policy.RevertAskRefusal` at the gateway and
   in factoryd): free, through the class's tool list (`revert_card: {}`), and offered to
   the repair card of a red main alone (`policy.CardToolRefusal`). factoryd refuses at
-  the call a number that no merged card has, a card that is off main already, and a
-  revert that conflicts, with the commit to revert by hand. Else it records an
+  the call a number that no merged card has, a card that is off main already or whose
+  merge is not on main's own line, and, with the commit to revert by hand, a revert
+  that conflicts and a second card once the pushed branch reverts one. Else it records an
   `agent_revert` intake event, the session stops (trip `agent_revert`), and
   `LandCardRevert` puts the revert on the card's branch in place of what the branch
   held: the session ends `pushed` with that head. What follows the merge is in

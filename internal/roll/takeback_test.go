@@ -12,6 +12,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -174,10 +176,12 @@ func TestARevertedCardIsFiledAgainAndTheCardsOnItWait(t *testing.T) {
 }
 
 // A card whose plan ended is filed again as a card of its own, whose text names
-// the plan. The reverted card ended done before and stays so, marked reverted.
+// the plan, and the cards that built on it wait for that card. The reverted card
+// ended done before and stays so, marked reverted.
 func TestTheRevertedCardOfAnEndedPlanIsFiledOutsideIt(t *testing.T) {
 	g := newTbRig(t)
 	g.exec(`UPDATE tasks SET status = 'done' WHERE id = 'a'`)
+	g.file(kernel.Task{ID: "works", Source: kernel.SourceWebhook, Status: "running"}, "a")
 	if _, err := g.s.Record(t.Context(), kernel.Event{Repository: grRepo, TaskID: "p", IssueNumber: g.planIssue, Kind: kernel.EventPlanClosed,
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{}}); err != nil {
 		t.Fatal(err)
@@ -190,6 +194,9 @@ func TestTheRevertedCardOfAnEndedPlanIsFiledOutsideIt(t *testing.T) {
 	if again.Source != kernel.SourceRework || again.Parent != "" || again.PlanKey != "" || again.Status != "queued" ||
 		!strings.Contains(again.Objective, "It restores work of plan #"+itoa(g.planIssue)+", which ended before, so this card stands outside the plan.") {
 		t.Fatalf("again = %+v; want a card of its own that names the plan", again)
+	}
+	if c := g.task("works"); !slices.Equal(g.dependencies("works"), []string{again.ID}) || !c.Held() || c.Hold.Release != again.ID {
+		t.Fatalf("works waits on %v, hold %+v; want it on %s and held until that merged", g.dependencies("works"), c.Hold, again.ID)
 	}
 }
 
@@ -251,14 +258,158 @@ func TestARevertNeedsACardThatIsOnMain(t *testing.T) {
 		want   string
 	}{
 		"no merged card": {g.task("fix").IssueNumber, `SELECT 1`, "no card of this project merged as #" + itoa(g.task("fix").IssueNumber) + ". Name the card or the pull request whose merge broke main"},
-		"off main":       {g.task("a").PRNumber, `UPDATE tasks SET reverted_at = now() WHERE id = 'a'`, "is off main already, so something else keeps main red"},
+		"a merge main does not hold": {g.task("a").IssueNumber, `UPDATE tasks SET merge_commit = '` + strings.Repeat("ab", 20) + `' WHERE id = 'a'`,
+			"is not on main's own line (`git log --first-parent`), so the factory cannot take it off alone. Name the card whose merge brought it to main, or revert its commits with `git revert` on your branch"},
+		"off main": {g.task("a").PRNumber, `UPDATE tasks SET reverted_at = now() WHERE id = 'a'`, "is off main already, so something else keeps main red"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			g := newTbRig(t)
 			g.exec(tc.change)
 			_, err := g.r.AdmitCardRevert(t.Context(), "fix", tc.number)
 			if !errors.As(err, new(factoryd.ErrCardRevert)) || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("the ask = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// The factory files the work of an alert's fix not again, so a card that built on
+// it is held with no release card: a human decides, and the hold says what a
+// release does. A release by hand ends it.
+func TestACardOnRevertedWorkThatNoCardDoesAgainIsHeldForAHuman(t *testing.T) {
+	g := newTbRig(t)
+	g.exec(`UPDATE tasks SET source = 'alert', parent_task = NULL, plan_key = NULL WHERE id = 'a'`)
+	g.file(kernel.Task{ID: "works", Source: kernel.SourceWebhook, Status: "in-review"}, "a")
+	a := g.task("a")
+	g.revertByTool(a.IssueNumber)
+	if _, ok, err := g.s.Task(t.Context(), plans.RefileID("a")); err != nil || ok || g.task("a").Status != "closed" {
+		t.Fatalf("filed again %v (%v), a %s; want a closed and nothing filed", ok, err, g.task("a").Status)
+	}
+	c := g.task("works")
+	if !c.Held() || c.Hold.Release != "" || c.Hold.By != kernel.FactoryDecider ||
+		!strings.HasPrefix(c.Hold.Reason, "the work of #"+itoa(a.IssueNumber)+" that it builds on came off main, and no card does it again. A release merges main into its branch without that work") {
+		t.Fatalf("hold %+v, want the factory's with no release card", c.Hold)
+	}
+	if ended, err := g.r.ReleaseCardHold(t.Context(), "works"); err != nil || !ended || g.task("works").Held() {
+		t.Fatalf("release: %v, %v, hold %+v; want it ended", ended, err, g.task("works").Hold)
+	}
+}
+
+// A human's hold on a card that built on the reverted work stays the human's. When
+// it ends, by the human or by its release card, the factory's hold takes its place
+// until the work is back, so main never comes into the branch without it.
+func TestAHumansHoldGivesWayToTheFactorysWhileTheWorkIsOffMain(t *testing.T) {
+	for _, by := range []string{"the human", "its release card"} {
+		t.Run(by, func(t *testing.T) {
+			g := newTbRig(t)
+			ctx := t.Context()
+			g.file(kernel.Task{ID: "first", Source: kernel.SourceWebhook, Status: "running"})
+			g.file(kernel.Task{ID: "works", Source: kernel.SourcePlan, Parent: "p", PlanKey: "works", Status: "in-review"}, "a")
+			g.exec(`UPDATE tasks SET hold_at = now(), hold_by = 'sebastian', hold_reason = 'after the split', hold_release = 'first' WHERE id = 'works'`)
+			g.revertByTool(g.task("a").IssueNumber)
+			again := g.task(plans.RefileID("a"))
+			if c := g.task("works"); c.Hold.By != "sebastian" || c.Hold.Release != "first" {
+				t.Fatalf("hold %+v, want the human's kept", c.Hold)
+			}
+			if by == "the human" {
+				if ended, err := g.r.ReleaseCardHold(ctx, "works"); err != nil || !ended {
+					t.Fatalf("release: %v, %v", ended, err)
+				}
+			} else {
+				g.exec(`UPDATE tasks SET status = 'merged', finished_at = now() WHERE id = 'first'`)
+			}
+			if ahead, err := g.r.EnterQueue(ctx, "works"); err != nil || ahead != 1 {
+				t.Fatalf("the turn of works: %d ahead, %v; want it to wait", ahead, err)
+			}
+			want := "the work it builds on came off main, and #" + itoa(again.IssueNumber) + " does it again. " +
+				"A release by hand merges main into its branch without that work, and git then takes the work out of the branch too"
+			if c := g.task("works"); !c.Held() || c.Hold.By != kernel.FactoryDecider || c.Hold.Release != again.ID || c.Hold.Reason != want {
+				t.Fatalf("hold %+v, want the factory's until %s merged", c.Hold, again.ID)
+			}
+			g.exec(`UPDATE tasks SET status = 'merged', finished_at = now() WHERE id = $1`, again.ID)
+			if ahead, err := g.r.EnterQueue(ctx, "works"); err != nil || ahead != 0 || g.task("works").Held() {
+				t.Fatalf("after the work is back: %d ahead, %v, hold %+v; want its turn", ahead, err, g.task("works").Hold)
+			}
+		})
+	}
+}
+
+// A card held in review holds no work slot, so the card that does the work again
+// gets one: the count and the rule for one card agree. The plan at work holds the
+// other slot.
+func TestACardHeldInReviewHoldsNoWorkSlot(t *testing.T) {
+	g := newTbRig(t)
+	g.file(kernel.Task{ID: "review", Source: kernel.SourcePlan, Parent: "p", PlanKey: "review", Status: "in-review"}, "a")
+	slots := func(want int) {
+		t.Helper()
+		if n, err := g.s.CountAdmitted(t.Context(), grRepo); err != nil || n != want || factoryd.HoldsSlot(g.task("review")) != (want == 2) {
+			t.Fatalf("%d slots held (%v), review holds one: %v; want %d", n, err, factoryd.HoldsSlot(g.task("review")), want)
+		}
+	}
+	slots(2)
+	g.exec(`UPDATE tasks SET hold_at = now(), hold_by = 'factoryd', hold_reason = 'r' WHERE id = 'review'`)
+	slots(1)
+	if _, err := g.s.EndCardHold(t.Context(), "review", ""); err != nil {
+		t.Fatal(err)
+	}
+	slots(2)
+}
+
+// The tool puts a new branch in place of the card's, so once that branch takes a
+// card off main, a second card is refused with the command that adds its revert.
+func TestASecondRevertGoesOnTheBranchByHand(t *testing.T) {
+	g := newTbRig(t)
+	g.card("b", "b.go", "package b\n")
+	a, b := g.task("a"), g.task("b")
+	g.exec(`UPDATE tasks SET sha = $1 WHERE id = 'fix'`, g.f.Branch(grRepo, "main"))
+	merge, err := g.r.AdmitCardRevert(t.Context(), "fix", a.IssueNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := g.r.LandCardRevert(t.Context(), g.task("fix"), merge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = g.r.AdmitCardRevert(t.Context(), "fix", b.IssueNumber)
+	if !errors.As(err, new(factoryd.ErrCardRevert)) || !strings.Contains(err.Error(), "takes the work of card #"+itoa(a.IssueNumber)+" off main already") ||
+		!strings.Contains(err.Error(), "Run `git revert -m 1 "+b.MergeCommit+"` on your branch") {
+		t.Fatalf("the second ask = %v, want a refusal with the command", err)
+	}
+	if got := g.forkBranch("factory/fix"); got != head {
+		t.Fatalf("the branch moved from %s to %s", head, got)
+	}
+}
+
+// The words of the repair's agent reach the card that does the work again.
+func TestTheReasonOfTheRevertReachesTheNewCard(t *testing.T) {
+	g := newTbRig(t)
+	a := g.task("a")
+	if _, err := g.s.InsertIntakeEvent(t.Context(), kernel.IntakeEvent{TaskID: "fix", Kind: factoryd.IntakeAgentRevert, Author: "agent",
+		Body: "Card #" + itoa(a.IssueNumber) + "\n\nWhy: A answers one, and the build wants two"}); err != nil {
+		t.Fatal(err)
+	}
+	g.revertByTool(a.IssueNumber)
+	if again := g.task(plans.RefileID("a")); !strings.Contains(again.Objective, "What it broke, as card #"+itoa(g.task("fix").IssueNumber)+" says: ") ||
+		!strings.Contains(again.Objective, "A answers one, and the build wants two") {
+		t.Fatalf("objective %q lacks the reason", again.Objective)
+	}
+}
+
+// A repair card that closes into a successor hands the repair on: the successor is
+// a repair card too, and the pause names it, so no second card is filed and the
+// pause does not hold it.
+func TestTheSuccessorOfARepairCardIsThePausesRepairCard(t *testing.T) {
+	g := newTbRig(t)
+	ctx := t.Context()
+	if _, err := g.s.PauseQueue(ctx, cases.QueuePause{Project: grRepo, RunID: 7, SHA: "bad", Since: time.Now(), FixTask: "fix"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.r.Successor(ctx, activityio.SuccessorInput{TaskID: "fix"}); err != nil {
+		t.Fatal(err)
+	}
+	next := g.task(activityio.SuccessorID("fix"))
+	p, paused, err := g.s.QueuePause(ctx, grRepo)
+	if err != nil || !paused || p.FixTask != next.ID || p.RunID != 7 || p.SHA != "bad" || next.Source != kernel.SourceMainFix || p.Holds(next) {
+		t.Fatalf("pause %+v (%v, %v), successor %+v; want the pause on the successor, a repair card", p, paused, err, next)
 	}
 }

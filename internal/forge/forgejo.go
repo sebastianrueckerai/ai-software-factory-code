@@ -2533,17 +2533,64 @@ func (f *Forgejo) postContents(ctx context.Context, r kernel.Repo, req map[strin
 }
 
 // ComparedCommit is one commit of a range: its sha, its message's first
-// line, how many parents it has (a merge has two), and the commit that its
-// message says it reverts, "" for none.
+// line, how many parents it has (a merge has two), and the commits that its
+// message says it reverts (RevertedBy).
 type ComparedCommit struct {
 	SHA     string
 	Subject string
 	Parents int
-	Reverts string
+	Reverts []string
 }
 
 // revertedCommit is the line git revert writes into a commit's message.
 var revertedCommit = regexp.MustCompile(`(?m)^This reverts commit ([0-9a-f]{40})`)
+
+// RevertedBy are the commits that message says its commit reverts.
+func RevertedBy(message string) []string {
+	var out []string
+	for _, m := range revertedCommit.FindAllStringSubmatch(message, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// RevertLines is subject with the lines of git revert for each of reverted, for
+// a commit that carries the reverts of others.
+func RevertLines(subject string, reverted []string) string {
+	for i, sha := range reverted {
+		if i == 0 {
+			subject += "\n"
+		}
+		subject += "\nThis reverts commit " + sha + "."
+	}
+	return subject
+}
+
+// NetReverts are the commits outside a range that it leaves reverted, sorted:
+// reverts holds what each commit of the range reverts, and a revert that a
+// standing one of the range reverted again counts for nothing.
+func NetReverts(reverts map[string][]string) []string {
+	by := map[string][]string{}
+	for sha, off := range reverts {
+		for _, x := range off {
+			by[x] = append(by[x], sha)
+		}
+	}
+	undone := map[string]bool{}
+	var isUndone func(sha string) bool
+	isUndone = func(sha string) bool {
+		if v, ok := undone[sha]; ok {
+			return v
+		}
+		undone[sha] = false
+		undone[sha] = slices.ContainsFunc(by[sha], func(c string) bool { return !isUndone(c) })
+		return undone[sha]
+	}
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(by)), func(sha string) bool {
+		_, inside := reverts[sha]
+		return inside || !isUndone(sha)
+	})
+}
 
 // maxRangeCommits bounds the commits CommitsBetween reads: a range longer
 // than this is an error naming it, not a read that grows with the work
@@ -2586,10 +2633,7 @@ func (f *Forgejo) CommitsBetween(ctx context.Context, owner, repo, base, head st
 	}
 	out := make([]ComparedCommit, len(all))
 	for i, c := range all {
-		out[i] = ComparedCommit{SHA: c.SHA, Subject: textutil.FirstLine(c.Commit.Message), Parents: len(c.Parents)}
-		if m := revertedCommit.FindStringSubmatch(c.Commit.Message); m != nil {
-			out[i].Reverts = m[1]
-		}
+		out[i] = ComparedCommit{SHA: c.SHA, Subject: textutil.FirstLine(c.Commit.Message), Parents: len(c.Parents), Reverts: RevertedBy(c.Commit.Message)}
 	}
 	return out, nil
 }

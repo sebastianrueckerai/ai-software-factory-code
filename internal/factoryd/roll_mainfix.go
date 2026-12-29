@@ -24,16 +24,11 @@ func startWait(ctx context.Context, store Store, placer *Placer, t kernel.Task) 
 }
 
 // mainWait is why card t takes nothing from main and brings nothing to it now:
-// its own hold, read afresh, since a repair of main may have set it while the
-// caller waited, else the pause of its repository's merge queue. "" while neither
+// its own hold (freshHoldWait), else the pause of its repository's merge queue. "" while neither
 // holds it (QueuePause.Holds).
 func mainWait(ctx context.Context, store Store, t kernel.Task) (string, error) {
-	if now, ok, err := store.Task(ctx, t.ID); err != nil {
-		return "", err
-	} else if ok {
-		if line, err := cardHoldWait(ctx, store, now); err != nil || line != "" {
-			return line, err
-		}
+	if line, err := freshHoldWait(ctx, store, t.ID); err != nil || line != "" {
+		return line, err
 	}
 	p, paused, err := store.QueuePause(ctx, t.Repository)
 	if err != nil || !paused || !p.Holds(t) {

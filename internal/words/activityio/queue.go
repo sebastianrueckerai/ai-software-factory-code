@@ -14,9 +14,11 @@ type QueuePlace struct {
 // Overlap lists the pull request's files that main's new commits (from
 // Base, the merge base before the sync) changed too: none, and the
 // checks of From hold for To (the cheap turn, roadmap 222, item 4).
+// Waits is why main was not merged in: the card is on hold or main is red.
 type SyncResult struct {
 	From, To, Main string
 	Conflict       string
 	Base           string
 	Overlap        []string
+	Waits          string `json:",omitempty"`
 }

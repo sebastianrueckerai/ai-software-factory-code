@@ -246,3 +246,37 @@ func TestAPauseWhoseCardAHumanClosedGetsANewCard(t *testing.T) {
 		})
 	}
 }
+
+// A human closed the card that asks for a repair card that cannot start, and the
+// repair card still stands queued: 30 minutes after the close the factory asks
+// again, so no pause stands with nobody asked.
+func TestAClosedAskOnARepairCardThatCannotStartIsAskedAgain(t *testing.T) {
+	w := mfNewWorld(t)
+	bad := w.Commit("bad")
+	red := w.Run("failure", bad, mfJob("check", "failure", 2, "boom"))
+	fix := w.Card(kernel.Task{Source: kernel.SourceMainFix, Status: "queued"})
+	if err := w.S.SetQueueReason(t.Context(), fix.ID, "project month cap", false, time.Now().Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	w.PauseOf(red, bad, time.Now().Add(-2*time.Hour), fix.ID, "")
+	w.Polls(1)
+	asks := func() (n int) {
+		t.Helper()
+		if err := w.S.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM tasks WHERE source = $1`, kernel.SourceStillRed).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, step := range []struct {
+		closed string
+		want   int
+	}{{"29 minutes", 1}, {"31 minutes", 2}} {
+		if _, err := w.S.DB().ExecContext(t.Context(), `UPDATE tasks SET status = 'done', finished_at = now() - $2::interval WHERE source = $1`, kernel.SourceStillRed, step.closed); err != nil {
+			t.Fatal(err)
+		}
+		w.Polls(2)
+		if n := asks(); n != step.want {
+			t.Fatalf("%d asks %s after the close, want %d", n, step.closed, step.want)
+		}
+	}
+}

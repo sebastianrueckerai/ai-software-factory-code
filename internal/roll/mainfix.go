@@ -84,7 +84,7 @@ func (m *MainFix) of(p kernel.Project) mainOf {
 // (stillRed). No time bound ends a pause. While the newest commit's runs run
 // or wait, nothing changes: an older run says nothing of main's head. A run
 // that stalled (stalledMain) holds main's CI lane, so it is red as the newest
-// is, unless a card of the pause stands. stands reports whether the platform
+// is. stands reports whether the platform
 // turned a red run red and its re-run still stands: the pause then waits for
 // it with no card.
 func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.ActionRun, head string, stands func(context.Context, forge.ActionRun) bool) error {
@@ -110,10 +110,11 @@ func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.Acti
 	if !paused {
 		pause.Since = time.Now()
 	}
+	if stalled != nil {
+		red = stalled
+	}
 	switch {
-	case stalled != nil && pause.FixTask == "":
-		return r.pause(ctx, *stalled, pause.Since, green, stands)
-	case stalled != nil || red == nil:
+	case red == nil:
 		return nil
 	case pause.FixTask == "":
 		return r.pause(ctx, *red, pause.Since, green, stands)
@@ -156,7 +157,8 @@ func (r mainOf) end(ctx context.Context, pause cases.QueuePause, why string) err
 // no pause outlives its card. The red main card's answer may file a new repair card
 // (RepairMain). A merged repair card counts once main ran at the commit it was
 // tested as (TestedCommit), which runs must hold: a red pushed by hand before
-// it says nothing of the repair. A repair card that cannot start is asked about
+// it says nothing of the repair. A run that stalled at the pause's commit keeps
+// the repair's own from starting, so it counts too. A repair card that cannot start is asked about
 // (askStart), and a card at work files nothing. The pause takes the red main
 // card as its own on run.
 func (r mainOf) stillRed(ctx context.Context, pause cases.QueuePause, run forge.ActionRun, runs []forge.ActionRun, stands func(context.Context, forge.ActionRun) bool) error {
@@ -177,7 +179,7 @@ func (r mainOf) stillRed(ctx context.Context, pause cases.QueuePause, run forge.
 			return err
 		case !merged && !kernel.Final(fix.Status):
 			return r.askStart(ctx, fix, run)
-		case merged && run.CommitSHA == pause.SHA:
+		case merged && run.CommitSHA == pause.SHA && run.Status != "blocked":
 			return nil
 		case merged && commit != "":
 			if commit, err = r.Forgejo.TestedCommit(ctx, r.Repo, commit); err != nil {
@@ -214,13 +216,17 @@ func (r mainOf) stillRed(ctx context.Context, pause cases.QueuePause, run forge.
 
 // askStart files a red main card, once per repair card, on repair card fix
 // that has stood queued for one reason since fixStartGrace, and closes it once
-// fix started. The pause keeps fix, which starts by itself once the reason is
+// fix started. Once a human closed that card and fixStartGrace passed, it files
+// it again. The pause keeps fix, which starts by itself once the reason is
 // gone. The move of a part ends by itself, or asks on its own card, so nobody
 // is asked to end it here.
 func (r mainOf) askStart(ctx context.Context, fix kernel.Task, run forge.ActionRun) error {
 	asked, ok, err := r.startAsk(ctx, fix)
 	if err != nil {
 		return err
+	}
+	if ok && asked.FinishedAt != nil && time.Since(*asked.FinishedAt) >= fixStartGrace {
+		ok = false
 	}
 	waits := fix.Status == "queued" && fix.QueueReason != "" && fix.QueueSince != nil
 	switch {
@@ -691,6 +697,7 @@ func MainFixCard(red forge.ActionRun, failed, runURL string, green *forge.Action
 		"The project's merge queue is paused until a push run of main is green. Find the cause, then take the remedy your reading points to. "+
 		"Fix main forward on this card's branch from main's head, and push. Or, when one merged card broke main and its fix is not small or not clear, call `revert_card` with that card: "+
 		"the factory makes the revert, files the card's work again and holds the cards that built on it. "+
+		"The factory knows from the line `This reverts commit` in your commits what is off main, so take a revert back with `git revert` too. "+
 		"Either way this card merges ahead of the queue, and main's next green run ends the pause. `ci_log` reads the whole log of any job of a run.", red.Index, red.CommitSHA, failed, runURL, since)
 	return b
 }

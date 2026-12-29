@@ -3491,6 +3491,9 @@ func (c *Console) doReleaseHold(ctx context.Context, a actor, id string) (string
 	}
 	log.Printf("console: %s released %s (%s#%d) via %s", a.who(), t.ID, t.Repository, t.IssueNumber, a.via)
 	c.record(ctx, a, t.Repository, t.ID, t.IssueNumber, kernel.EventCardHoldEnded, map[string]any{"reason": t.Hold.Reason})
+	if now, err := c.cardIn(ctx, a, t.ID); err == nil && now.Held() {
+		return fmt.Sprintf("#%d's hold is released, and the factory holds it now: %s.", t.IssueNumber, now.Hold.Reason), nil
+	}
 	if t.Status == "waiting-deps" {
 		return fmt.Sprintf("#%d's hold is released: it waits on its dependencies alone.", t.IssueNumber), nil
 	}

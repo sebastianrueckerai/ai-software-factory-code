@@ -56,8 +56,9 @@ func (r *ladder) holdFact(ctx context.Context, t kernel.Task) (string, error) {
 
 // cardHoldWait is the line of card t's hold, which keeps it from
 // starting; "" when it holds none, or when its release card ended done or
-// merged: that hold ends here, recorded as the release card's. A hold
-// that changed since t was read keeps the card this time.
+// merged: that hold ends here, recorded as the release card's, and the
+// factory's own may take its place (EndCardHold). A hold that changed since t
+// was read keeps the card this time.
 func cardHoldWait(ctx context.Context, store Store, t kernel.Task) (string, error) {
 	if !t.Held() {
 		return "", nil
@@ -74,7 +75,17 @@ func cardHoldWait(ctx context.Context, store Store, t kernel.Task) (string, erro
 		Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"release": v.Release.IssueNumber, "status": v.Release.Status}}); err != nil {
 		log.Printf("task %s: the end of its hold: %s", t.ID, MaskedErr(err))
 	}
-	return "", nil
+	return freshHoldWait(ctx, store, t.ID)
+}
+
+// freshHoldWait is cardHoldWait of card id as it stands now: a repair of main may
+// have held it since its caller read it.
+func freshHoldWait(ctx context.Context, store Store, id string) (string, error) {
+	t, ok, err := store.Task(ctx, id)
+	if err != nil || !ok {
+		return "", err
+	}
+	return cardHoldWait(ctx, store, t)
 }
 
 // HoldResult is a press of "Put on hold": Held, the card took the hold;

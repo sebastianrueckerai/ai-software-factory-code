@@ -273,7 +273,8 @@ func (p *ChainPoller) once() {
 }
 
 // Tick polls every active project's chain once; one repository's failure
-// logs and stops no other's.
+// logs and stops no other's. A project that is not active keeps no pause of a
+// red main.
 func (p *ChainPoller) Tick(ctx context.Context) error {
 	p.once()
 	projects, err := p.Projects.Projects(ctx)
@@ -283,6 +284,7 @@ func (p *ChainPoller) Tick(ctx context.Context) error {
 	seen := map[string]bool{}
 	for _, proj := range projects {
 		if !proj.Active() {
+			p.outcome(proj.Repository, p.EndRedMain(ctx, proj, "the project has no file in the configuration, or its registration has not run"))
 			continue
 		}
 		seen[proj.Repository] = true
@@ -310,17 +312,23 @@ func (p *ChainPoller) tickRepository(ctx context.Context, repository string) err
 
 func (p *ChainPoller) tickProject(ctx context.Context, proj kernel.Project) {
 	p.polledSince(proj.Repository)
-	if err := p.project(ctx, proj); err != nil {
-		// one repository's failure stops no other's poll, and logs
-		// once until it recovers
-		if p.failed[proj.Repository] != err.Error() {
-			log.Printf("chain poller: %s: %v", proj.Repository, err)
-		}
-		p.failed[proj.Repository] = err.Error()
-		return
+	if p.outcome(proj.Repository, p.project(ctx, proj)) {
+		p.polledNow(proj.Repository)
 	}
-	delete(p.failed, proj.Repository)
-	p.polledNow(proj.Repository)
+}
+
+// outcome logs a repository's failure once until it recovers, and answers whether
+// there was none: it stops no other's poll.
+func (p *ChainPoller) outcome(repository string, err error) bool {
+	if err == nil {
+		delete(p.failed, repository)
+		return true
+	}
+	if p.failed[repository] != err.Error() {
+		log.Printf("chain poller: %s: %v", repository, err)
+	}
+	p.failed[repository] = err.Error()
+	return false
 }
 
 // polledSince starts a repository's poll age at its first sight, so a
@@ -505,6 +513,9 @@ func (p *ChainPoller) serves(ctx context.Context, proj kernel.Project) (unserved
 	return "", chain, nil
 }
 
+// errInvisible is the read of a repository that the projects token cannot see.
+var errInvisible = errors.New("the projects token cannot see the repository")
+
 // watching reads whether repository's pushes run a workflow at all: a
 // repository whose workflow list is empty has no chain to record —
 // PR-only CI and mode run cannot produce one — and degrades to none for
@@ -513,8 +524,8 @@ func (p *ChainPoller) serves(ctx context.Context, proj kernel.Project) (unserved
 // never read again, so a failing read cannot unserve it. A repository
 // whose list is empty because the projects token cannot see it at all is
 // no degradation: a configuration fault, which logs every poll and
-// alerts, and whose verdict is never cached — access restored, the
-// chain records.
+// alerts, an error (errInvisible) that says nothing of main, so a pause of its
+// queue stands — access restored, the chain records.
 func (p *ChainPoller) watching(ctx context.Context, repo kernel.Repo) (bool, error) {
 	if p.watched[repo.String()] {
 		return true, nil
@@ -540,7 +551,7 @@ func (p *ChainPoller) watching(ctx context.Context, repo kernel.Repo) (bool, err
 	if !visible {
 		log.Printf("chain poller: %s is invisible to the projects token: the chain cannot record — restore the token's access", repo)
 		p.raiseChainAlert(ctx, repo.String(), alerts.AlertChainStalled, map[string]any{"reason": "the projects token cannot see the repository"})
-		return false, nil
+		return false, errInvisible
 	}
 	if key := repo.String() + " no workflow"; !p.noted[key] {
 		p.noted[key] = true

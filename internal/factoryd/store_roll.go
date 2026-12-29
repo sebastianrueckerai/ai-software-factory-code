@@ -67,11 +67,12 @@ func (s *rollStore) MergedCard(ctx context.Context, repository string, number in
 	return cards[0], true, nil
 }
 
-func (s *rollStore) HoldStarted(ctx context.Context, h kernel.CardHold) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `UPDATE tasks SET hold_at = $2, hold_by = $3, hold_reason = $4, hold_release = $1
-		WHERE id IN (SELECT task_id FROM task_deps WHERE depends_on = $1) AND hold_at IS NULL AND `+boundCards+`
-		AND (status IN ('running', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image') OR status = 'queued' AND (admitted_at IS NOT NULL OR resumed_at IS NOT NULL))
-		RETURNING id`, h.Release, h.At, h.By, h.Reason) // #nosec G202 -- boundCards is built from constants
+func (s *rollStore) HoldStarted(ctx context.Context, on string, h kernel.CardHold) ([]string, error) {
+	started := `id IN (SELECT task_id FROM task_deps WHERE depends_on = $1) AND ` + boundCards + ` AND ` + startedCards
+	rows, err := s.db.QueryContext(ctx, `WITH held AS (UPDATE tasks SET hold_at = $3, hold_by = $4, hold_reason = $5, hold_release = NULLIF($2, '')
+			WHERE `+started+` AND hold_at IS NULL RETURNING id)
+		SELECT id FROM held UNION ALL SELECT id FROM tasks WHERE `+started+` AND hold_at IS NOT NULL AND hold_by <> $4 ORDER BY id`,
+		on, h.Release, h.At, h.By, h.Reason) // #nosec G202 -- the conditions are built from constants
 	if err != nil {
 		return nil, err
 	}

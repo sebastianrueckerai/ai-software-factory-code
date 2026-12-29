@@ -2289,12 +2289,28 @@ func (s *storeBase) SetCardHold(ctx context.Context, id string, h kernel.CardHol
 	return n > 0, err
 }
 
+// startedCards is the SQL condition of the cards of tasks at work: past their
+// start and not at their end.
+const startedCards = `(tasks.status IN ('running', 'in-review', 'waiting-human', 'waiting-poster', 'waiting-image')
+	OR tasks.status = 'queued' AND (tasks.admitted_at IS NOT NULL OR tasks.resumed_at IS NOT NULL))`
+
 // EndCardHold ends card id's hold while it holds the card (Held): any
 // hold for release "", else only one whose release card is release.
-// False: no such hold holds it.
+// False: no such hold holds it. A human's hold on a started card whose
+// dependency came off main meanwhile gives way to the factory's
+// (roll.holdBuiltOn), in the same statement, so nothing of main comes into the
+// card's branch between the two.
 func (s *storeBase) EndCardHold(ctx context.Context, id, release string) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET hold_at = NULL, hold_by = '', hold_reason = '', hold_release = NULL
-		WHERE id = $1 AND hold_at IS NOT NULL AND status <> ALL($3) AND ($2 = '' OR hold_release = $2)`, id, release, cases.FinalStatuses)
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET (hold_at, hold_by, hold_reason, hold_release) = (
+			SELECT max(f.at), COALESCE(max(f.by), ''), COALESCE(max(f.reason), ''), max(f.release) FROM (
+				SELECT now() AS at, $4::text AS by, CASE WHEN d.reverted_at IS NULL THEN format($5::text, d.issue_number) ELSE format($6::text, d.issue_number) END AS reason,
+					CASE WHEN d.reverted_at IS NULL THEN d.id END AS release
+				FROM task_deps e JOIN tasks d ON d.id = e.depends_on
+				WHERE e.task_id = tasks.id AND tasks.hold_by <> $4 AND `+startedCards+`
+					AND (d.reverted_at IS NOT NULL OR d.status <> 'merged' AND d.status <> ALL($3))
+				ORDER BY d.issue_number, d.id LIMIT 1) f)
+		WHERE id = $1 AND hold_at IS NOT NULL AND status <> ALL($3) AND ($2 = '' OR hold_release = $2)`,
+		id, release, cases.FinalStatuses, kernel.FactoryDecider, holdForAgain, holdForNone) // #nosec G202 -- the conditions are built from constants
 	if err != nil {
 		return false, err
 	}
@@ -2341,12 +2357,13 @@ func (s *storeBase) SetQueueReason(ctx context.Context, id, reason string, facto
 }
 
 // CountAdmitted counts repository's bound cards (repository "": every
-// project's) that hold a work slot: closing, in review in any gate but
-// the approval's, or running or queued with an admission stamp while its
+// project's) that hold a work slot: closing, in review with no hold in any gate
+// but the approval's, or running or queued with an admission stamp while its
 // run waits on no case a rung holds (caseWaitSQL); a card back from a
 // wait (resumed_at) holds none until the bound grants it its slot again
 // (HoldsSlot is the same rule for one card, but for the case wait). A card
-// waiting on a dependency or on a human's approval holds none. Unbound
+// waiting on a dependency, on the end of its hold in review or on a human's
+// approval holds none. Unbound
 // cards (a roll, a factory pull request) never count.
 func (s *storeBase) CountAdmitted(ctx context.Context, repository string) (int, error) {
 	var n int
@@ -2358,7 +2375,7 @@ func (s *storeBase) CountAdmitted(ctx context.Context, repository string) (int, 
 // gate as $2.
 var holdsSlotSQL = slotCards + ` AND resumed_at IS NULL
 	AND (status = 'closing'
-		OR (status = 'in-review' AND gate <> $2)
+		OR (status = 'in-review' AND gate <> $2 AND hold_at IS NULL)
 		OR (status = 'running' OR status = 'queued' AND admitted_at IS NOT NULL) AND NOT ` + caseWaitSQL + `)`
 
 // caseWaitSQL is the SQL test that the card's run waits on a live case

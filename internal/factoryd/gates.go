@@ -2638,6 +2638,8 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 					return r.refuseMerge(ctx, t, repo, pr, commit, approver, "merging main into the branch was refused: "+uerr.Error()), nil
 				case uerr != nil:
 					return gateresults.MergeResult{}, uerr
+				case sync.Waits != "":
+					return gateresults.MergeResult{Paused: sync.Waits}, r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
 				case sync.Conflict != "":
 					why = sync.Conflict
 				case sync.To != commit:

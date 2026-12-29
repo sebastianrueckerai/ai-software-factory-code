@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -22,10 +23,11 @@ type revertedCards interface {
 	// MergedCard is the card of repository that merged as commit, or whose issue
 	// or pull request is number: 0 and "" match none.
 	MergedCard(ctx context.Context, repository string, number int64, commit string) (kernel.Task, bool, error)
-	// HoldStarted puts hold h on each card that depends on h's release card, has
-	// started and has no hold, and answers their ids. A card that has not
-	// started waits for its dependency.
-	HoldStarted(ctx context.Context, h kernel.CardHold) ([]string, error)
+	// HoldStarted puts hold h on each card that depends on card on, has started
+	// and has no hold, and answers their ids and those that a human holds, whose
+	// hold gives way to the factory's when it ends (EndCardHold). A card that has
+	// not started waits for its dependency.
+	HoldStarted(ctx context.Context, on string, h kernel.CardHold) ([]string, error)
 }
 
 // ErrCardRevert refuses a revert_card with its reason and what fits.
@@ -50,15 +52,73 @@ func (r *roll) AdmitCardRevert(ctx context.Context, taskID string, number int64)
 	case card.RevertedAt != nil:
 		return "", ErrCardRevert(fmt.Sprintf("the work of card #%d is off main already, so something else keeps main red. Name another card, or fix main on your branch", card.IssueNumber))
 	}
+	if on, err := r.revertOnBranch(ctx, t, repo); err != nil {
+		return "", err
+	} else if on != 0 {
+		return "", ErrCardRevert(fmt.Sprintf("this card's branch takes the work of card #%d off main already, and the tool would put a new branch in its place. Your session goes on. "+
+			"Run `git revert -m 1 %s` on your branch and finish the card. Keep the line `This reverts commit` in the commit's message: by it the factory files the work of card #%d again",
+			on, card.MergeCommit, card.IssueNumber))
+	}
 	conflict, err := GroupRevertBranch(ctx, r.forgejo, repo, []string{card.MergeCommit}, "", false, "")
 	switch {
+	case errors.Is(err, errNoMainMerge):
+		return "", ErrCardRevert(fmt.Sprintf("the merge %s of card #%d is not on main's own line (`git log --first-parent`), so the factory cannot take it off alone. "+
+			"Name the card whose merge brought it to main, or revert its commits with `git revert` on your branch", card.MergeCommit, card.IssueNumber))
 	case err != nil:
-		return "", fmt.Errorf("try the revert of card #%d: %w", card.IssueNumber, err)
+		return "", fmt.Errorf("the factory could not try the revert of card #%d now: %w. Your session goes on: call `revert_card` again in a minute, or fix main on your branch", card.IssueNumber, err)
 	case conflict != "":
 		return "", ErrCardRevert(fmt.Sprintf("the revert of card #%d stops at a conflict in commit %s, so your session goes on. Run `git revert -m 1 %s` on your branch, resolve each conflict so that the later changes stay, and finish the card. "+
 			"Keep the line `This reverts commit` in the commit's message: by it the factory files the work of card #%d again", card.IssueNumber, conflict, conflict, card.IssueNumber))
 	}
 	return card.MergeCommit, nil
+}
+
+// revertOnBranch is the issue of the merged card that a commit of card t's pushed
+// branch reverts, 0 for none.
+func (r *roll) revertOnBranch(ctx context.Context, t kernel.Task, repo kernel.Repo) (int64, error) {
+	fork := r.forgejo.Fork(repo)
+	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(t))
+	if errors.Is(err, kernel.ErrNotFound) || t.SHA == "" {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	off, err := revertsBetween(ctx, r.forgejo, fork, t.SHA, head)
+	if err != nil {
+		return 0, err
+	}
+	for _, sha := range off {
+		if card, ok, err := r.reverted.MergedCard(ctx, t.Repository, 0, sha); err != nil {
+			return 0, err
+		} else if ok && card.RevertedAt == nil {
+			return card.IssueNumber, nil
+		}
+	}
+	return 0, nil
+}
+
+// revertsBetween are the commits that repo's commits after base up to head leave
+// reverted (forge.NetReverts).
+func revertsBetween(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, base, head string) ([]string, error) {
+	commits, err := f.CommitsBetween(ctx, repo.Owner, repo.Name, base, head)
+	if err != nil {
+		return nil, err
+	}
+	reverts := map[string][]string{}
+	for _, c := range commits {
+		reverts[c.SHA] = c.Reverts
+	}
+	return forge.NetReverts(reverts), nil
+}
+
+// RevertsOf are the commits that merge, a merge on repo's main, takes off main.
+func RevertsOf(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, merge string) ([]string, error) {
+	_, main, err := f.CommitCommitter(ctx, repo.Owner, repo.Name, merge)
+	if err != nil {
+		return nil, err
+	}
+	return revertsBetween(ctx, f, repo, main, merge)
 }
 
 // LandCardRevert puts the revert of merge on main's head and on card t's branch,
@@ -86,7 +146,7 @@ func (r *roll) LandCardRevert(ctx context.Context, t kernel.Task, merge string) 
 
 // endReverted ends the cards whose merges merged repair card fix reverted: the ones
 // that its own commits name (git's "This reverts commit"), by the tool or by
-// hand, but for a revert that a later commit of fix reverted again. It runs
+// hand, but for a revert that another commit of fix reverted again. It runs
 // before fix ends merged, and each step is safe to repeat.
 func (r *roll) endReverted(ctx context.Context, repo kernel.Repo, fix kernel.Task) error {
 	if fix.Source != kernel.SourceMainFix {
@@ -96,27 +156,17 @@ func (r *roll) endReverted(ctx context.Context, repo kernel.Repo, fix kernel.Tas
 	if err != nil || !merged || merge == "" {
 		return err
 	}
-	_, main, err := r.forgejo.CommitCommitter(ctx, repo.Owner, repo.Name, merge)
+	off, err := RevertsOf(ctx, r.forgejo, repo, merge)
 	if err != nil {
 		return err
 	}
-	commits, err := r.forgejo.CommitsBetween(ctx, repo.Owner, repo.Name, main, merge)
-	if err != nil {
-		return err
-	}
-	off := map[string]bool{}
-	for _, c := range commits { // newest first
-		if c.Reverts != "" && !off[c.SHA] {
-			off[c.Reverts] = true
-		}
-	}
-	for _, sha := range slices.Sorted(maps.Keys(off)) {
+	for _, sha := range off {
 		card, ok, err := r.reverted.MergedCard(ctx, fix.Repository, 0, sha)
 		if err != nil {
 			return err
 		}
 		if !ok {
-			continue // a commit of fix itself, or one that no card merged
+			continue // a commit that no card merged
 		}
 		if err := r.cardOffMain(ctx, repo, card, fix); err != nil {
 			return fmt.Errorf("end reverted card #%d: %w", card.IssueNumber, err)
@@ -130,22 +180,23 @@ func (r *roll) endReverted(ctx context.Context, repo kernel.Repo, fix kernel.Tas
 // factory's own passes file their cards again.
 var refiledSources = []string{kernel.SourceWebhook, kernel.SourceAPI, kernel.SourceRoutine, kernel.SourceSuccessor, kernel.SourceDelegate, kernel.SourceRework, policy.SourceToolRequest}
 
-// cardOffMain ends card, whose merge fix reverted: its work is filed again, each
-// card that built on it is held until that work is back, and card is marked
-// reverted. A merged card ends closed, and one that ended done stays so.
+// cardOffMain ends card, whose merge fix reverted: its work is filed again where
+// the factory does so (refiledSources), each card that built on it is held until
+// that work is back or a human ends the hold, and card is marked reverted. A
+// merged card ends closed, and one that ended done stays so.
 func (r *roll) cardOffMain(ctx context.Context, repo kernel.Repo, card, fix kernel.Task) error {
+	var again kernel.Task
 	if card.Kind == "agent" && (kernel.IsPlanCard(card) || slices.Contains(refiledSources, card.Source)) {
 		why, err := r.revertReason(ctx, card, fix)
 		if err != nil {
 			return err
 		}
-		again, err := r.revertedAgain(ctx, repo, card, fix, why)
-		if err != nil {
+		if again, err = r.revertedAgain(ctx, repo, card, fix, why); err != nil {
 			return err
 		}
-		if err := r.holdForAgain(ctx, card, again); err != nil {
-			return err
-		}
+	}
+	if err := r.holdBuiltOn(ctx, card, again); err != nil {
+		return err
 	}
 	marked, err := r.store.MarkReverted(ctx, card.ID, time.Now())
 	if err != nil {
@@ -180,14 +231,27 @@ func (r *roll) revertReason(ctx context.Context, card, fix kernel.Task) (string,
 // revertAsked opens the record of a revert_card of card number, before its why.
 func revertAsked(number int64) string { return fmt.Sprintf("Card #%d\n\nWhy: ", number) }
 
-// holdForAgain holds each started card that built on card until again, which
-// does card's work again, merged, and tells its agent. Its next session, its
-// turn and its merge wait, so main never takes card's lines out of its branch
-// before main has them again.
-func (r *roll) holdForAgain(ctx context.Context, card, again kernel.Task) error {
-	hold := kernel.CardHold{Reason: fmt.Sprintf("the work of #%d came off main, and #%d does it again", card.IssueNumber, again.IssueNumber),
-		Release: again.ID, By: kernel.FactoryDecider, At: time.Now()}
-	held, err := r.reverted.HoldStarted(ctx, hold)
+// The reasons of the factory's hold on a card whose work builds on work that came
+// off main, %s the issue of the card that does that work again or, for none, of
+// the reverted card. Go and SQL (EndCardHold) format them.
+const (
+	holdForAgain = "the work it builds on came off main, and #%s does it again. " +
+		"A release by hand merges main into its branch without that work, and git then takes the work out of the branch too"
+	holdForNone = "the work of #%s that it builds on came off main, and no card does it again. " +
+		"A release merges main into its branch without that work, and git then takes the work out of the branch too. Release it when that fits, or close the card"
+)
+
+// holdBuiltOn holds each started card that built on card until again, which does
+// card's work again, merged, or with no such card (again without an id) until a
+// human ends the hold, and tells its agent. Its next session, its turn and its
+// merge wait, so main never takes card's lines out of its branch before main has
+// them again. The work slots that the held cards leave go to the queue.
+func (r *roll) holdBuiltOn(ctx context.Context, card, again kernel.Task) error {
+	hold, on := kernel.CardHold{Reason: fmt.Sprintf(holdForNone, strconv.FormatInt(card.IssueNumber, 10)), By: kernel.FactoryDecider, At: time.Now()}, card.ID
+	if again.ID != "" {
+		hold.Reason, hold.Release, on = fmt.Sprintf(holdForAgain, strconv.FormatInt(again.IssueNumber, 10)), again.ID, again.ID
+	}
+	held, err := r.reverted.HoldStarted(ctx, on, hold)
 	if err != nil {
 		return err
 	}
@@ -196,9 +260,15 @@ func (r *roll) holdForAgain(ctx context.Context, card, again kernel.Task) error 
 		if err != nil {
 			return err
 		}
-		if _, err := r.store.Record(ctx, kernel.Event{Repository: t.Repository, TaskID: id, IssueNumber: t.IssueNumber, Kind: kernel.EventCardHeld,
-			Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: map[string]any{"reason": hold.Reason, "release": again.IssueNumber}}); err != nil {
-			log.Printf("task %s: record its hold: %s", id, MaskedErr(err))
+		if t.Held() && t.Hold.By == kernel.FactoryDecider {
+			detail := map[string]any{"reason": hold.Reason}
+			if again.ID != "" {
+				detail["release"] = again.IssueNumber
+			}
+			if _, err := r.store.Record(ctx, kernel.Event{Repository: t.Repository, TaskID: id, IssueNumber: t.IssueNumber, Kind: kernel.EventCardHeld,
+				Actor: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Detail: detail}); err != nil {
+				log.Printf("task %s: record its hold: %s", id, MaskedErr(err))
+			}
 		}
 		live, later := BuiltOnReverted(card, again)
 		err = r.MessageSession(ctx, id, kernel.FactoryDecider, live)
@@ -209,15 +279,25 @@ func (r *roll) holdForAgain(ctx context.Context, card, again kernel.Task) error 
 			log.Printf("task %s: tell it that the work of #%d came off main: %s", id, card.IssueNumber, r.Scrub.String(err.Error()))
 		}
 	}
+	if len(held) > 0 {
+		PullQueued(ctx, r.store, r.cfg.Workflows)
+	}
 	return nil
 }
 
 // BuiltOnReverted is what the agent of a card that built on card reads once the
-// card came off main and again does its work again: live in a session at work,
-// later at the start of the next one, which begins once the hold ended.
+// card came off main and again, or no card (again without an id), does its work
+// again: live in a session at work, later at the start of the next one, which
+// begins once the hold ended.
 func BuiltOnReverted(card, again kernel.Task) (live, later string) {
 	off := fmt.Sprintf("the repair of main took the merged work of card #%d off main, because it broke main", card.IssueNumber)
-	return fmt.Sprintf("%s. Card #%d does that work again. Go on with your card. Do not merge main into your branch: main lacks those lines now, and the merge would take them out of your branch too. "+
-			"Your card's next session and its merge wait until card #%d merged. Then the new version comes into your branch from main.", textutil.Capitalize(off), again.IssueNumber, again.IssueNumber),
+	const lacks = "main lacks those lines now, and a merge of main would take them out of your branch too. "
+	if again.ID == "" {
+		return textutil.Capitalize(off) + ". No card does that work again. Go on with your card, and keep main out of your branch: " + lacks +
+				"Your card's next session and its merge wait until a human decides.",
+			fmt.Sprintf("While your card waited, %s. No card does that work again. If your change uses that work, check it against main as it is now.", off)
+	}
+	return fmt.Sprintf("%s. Card #%d does that work again. Go on with your card. Keep main out of your branch until card #%d merged: "+lacks+
+			"Your card's next session and its merge wait for that card too, and then the new version comes into your branch from main.", textutil.Capitalize(off), again.IssueNumber, again.IssueNumber),
 		fmt.Sprintf("While your card waited, %s, and card #%d was filed to do that work again. If your change uses that work, check it against main as it is now.", off, again.IssueNumber)
 }

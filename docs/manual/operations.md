@@ -1183,7 +1183,9 @@ parent's.
   otherwise is no revert, a quoted path is keyed by its whole header line,
   a diff over 1 MiB is never judged), or the
   task's alert is filed again (the SigNoz intake's refile) after the task
-  finished and within 14 days. Each mark counts once.
+  finished and within 14 days. Each mark counts once. A card whose own merge
+  reverted work is not marked when that work comes back. The repair card of a red
+  main marks the cards it takes off main at its merge.
   When a pull request undoes the work card of a person, a routine or the
   API on the direct track, the pass also files that card again, once: a new card
   with the same title and text, whose first line names the pull request

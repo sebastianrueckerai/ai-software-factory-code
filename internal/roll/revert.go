@@ -192,6 +192,12 @@ func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []forge.Merged
 		if !reverts(agent, later) {
 			continue
 		}
+		// what undoes a revert brings work back: the revert itself did not fail
+		if undid, err := p.undid(ctx, t); err != nil {
+			return err
+		} else if undid {
+			return nil
+		}
 		if err := p.refile(ctx, t, pr); err != nil {
 			return err
 		}
@@ -204,6 +210,16 @@ func (p *RevertPass) task(ctx context.Context, t kernel.Task, prs []forge.Merged
 		return nil
 	}
 	return nil
+}
+
+// undid reports whether the merge of card t took merged work off main.
+func (p *RevertPass) undid(ctx context.Context, t kernel.Task) (bool, error) {
+	repo, err := kernel.SplitRepo(t.Repository)
+	if err != nil || t.MergeCommit == "" {
+		return false, err
+	}
+	off, err := factoryd.RevertsOf(ctx, p.Forgejo, repo, t.MergeCommit)
+	return len(off) > 0, err
 }
 
 // RefileLine is the first line of the card that does the work of card old

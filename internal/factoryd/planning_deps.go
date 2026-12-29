@@ -494,9 +494,10 @@ func (r *planning) startReplacement(ctx context.Context, repo kernel.Repo, old, 
 
 // revertedAgain files the work of card old again, which the merged repair card
 // fix took off main: a card with old's brief that starts from main's head,
-// without old's branch, whose commits git counts as merged. In an open plan, or
-// outside one, it takes old's place, its key and every card that waits on old.
-// The card of a plan that ended is a card of its own (SourceRework). A second
+// without old's branch, whose commits git counts as merged. Every card that
+// depends on old depends on it. In an open plan, or outside one, it takes old's
+// place and key. The card of a plan that ended is a card of its own
+// (SourceRework). A second
 // call finds the card by its id and finishes its filing.
 func (r *planning) revertedAgain(ctx context.Context, repo kernel.Repo, old, fix kernel.Task, why string) (kernel.Task, error) {
 	t, found, err := r.store.Task(ctx, plans.RefileID(old.ID))
@@ -529,7 +530,7 @@ func (r *planning) revertedAgain(ctx context.Context, repo kernel.Repo, old, fix
 			ToolImage: old.ToolImage, ChatFiled: old.ChatFiled, Why: old.Why, Summary: old.Summary}
 		if ended {
 			t.Source, t.Parent, t.PlanKey = kernel.SourceRework, "", ""
-			err = r.store.CreateTask(ctx, t)
+			err = r.store.CreateSuccessor(ctx, old.ID, t)
 		} else if ok, err = r.store.ReplaceCard(ctx, old.ID, old.Status, t); err == nil && !ok {
 			err = fmt.Errorf("card %s is no longer %s", old.ID, old.Status)
 		}

@@ -720,8 +720,10 @@ nothing reverts by itself: only a green push run of main ends it, one that
 tested its commit. A run whose workflow skipped its tests for main's newer
 head (the project's `test_context` is skipped or missing there) ends no
 pause. A project whose runs the factory stops reading, since its file turns the
-chain off or its chain block is unusable, keeps no pause: it ends, and its card
-closes with the reason (`MainFix.End`). `Merge` reads the pause too, since main can turn red under a card's
+chain off, its chain block is unusable or the project is not active, keeps no
+pause: it ends, and its card closes with the reason (`MainFix.End`). A repository
+that the projects token does not see says nothing of its main, so its pause
+stands and an alert asks for the access. `Merge` reads the pause too, since main can turn red under a card's
 turn: it holds every card, a roll and a card of a process with no queue among
 them (`queue_paused` with `why`), but those that `QueuePause.Holds` names, the
 one list for the start and the merge: the pause's own cards, a repair card that
@@ -745,6 +747,9 @@ pause keeps that repair card, which starts by itself once the reason is gone, an
 the card closes then. A project without agents gets the repair card as a human
 card. When a human closed the pause's card, the factory asks again as soon as a
 later run of main is red, or once main stands red for 30 minutes after the close.
+The same holds for the card on a repair card that cannot start, and for a run that
+stalled and keeps main's later runs from starting. A repair card that closes into a
+successor hands the repair on: the successor is a repair card, and the pause names it.
 So no pause goes on for longer without an open card. The answers of the red main
 card are File a new repair card, I did it and Not now. File a new repair card is Act's own work at rung 2 or by a human:
 the new repair card takes the answer's note as its first line, the
@@ -781,10 +786,14 @@ revert. Its tool `revert_card` ([Policy](policy.md)) names the merged card. The
 factory tries `git revert` of its merge on main's head and, when it applies, stops
 the session and puts the revert on the card's branch as its push, so the gates
 judge it like any work. At a conflict the tool names the commit, and the agent
-reverts it by hand. Once the repair card merges, `endReverted` reads the commits that
-it brought to main. Each one that says `This reverts commit`, by the tool or by
-hand, and that no later one reverted again, names a merge. The card of that merge
-came off main:
+reverts it by hand. So it does with a second card once the pushed branch takes one
+off main, since the tool would put a new branch in its place. A push is one commit
+of the worker's, and its message keeps the lines `This reverts commit` that the
+agent's commits leave standing (`worker.PushMessage`), the interim push's too. A
+later session takes a revert back with `git revert` of that commit. Once the repair
+card merges, `endReverted` reads the commits that it brought to main. Each line that
+no other commit of them reverted again names a merge. The card of that merge came
+off main:
 
 - It ends `closed` with the reason `reverted by #N` and gets the revert's time. A
   card that ended `done` before stays `done` and gets the time.
@@ -797,8 +806,14 @@ came off main:
 - The cards that depend on it depend on the new card. One that has not started
   waits for it. One that started goes on hold with the new card as its release
   card ([Tasks](tasks.md)): its session goes on and gets a message, and its next
-  session, its turn and its merge wait until the new card merged. So main never
-  takes the old lines out of its branch without the new ones.
+  session, its turn, its merge and the verdict on its red checks wait until the new
+  card merged. `SyncWithMain`, which every merge of main into a branch runs, leaves
+  the branch of a held card as it is. So main never takes the old lines out of the
+  branch without the new ones. When no card does the work again, the hold has no
+  release card and a human ends it. The hold's reason says that a release by hand
+  takes the work out of the branch.
+- A card that a human holds keeps that hold, and the factory's takes its place when
+  it ends (`EndCardHold`).
 
 While the pause stands, no work starts on the broken main (`mainWait`, the
 one read of the pause that every place below asks):

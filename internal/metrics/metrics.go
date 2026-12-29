@@ -787,6 +787,10 @@ func metricMeanOverCards(ctx context.Context, db *sql.DB, repo string, w metricW
 const cardWhere = `repository = $1 AND kind <> 'chat' AND source <> '` + kernel.SourceRoll + `'`
 const doneCardWhere = cardWhere + ` AND status = 'done' AND finished_at >= $2 AND finished_at < $3`
 
+// landedCardWhere is doneCardWhere with the cards that a revert closed after their
+// merge, which never read done.
+const landedCardWhere = cardWhere + ` AND (status = 'done' OR status = 'closed' AND reverted_at IS NOT NULL) AND finished_at >= $2 AND finished_at < $3`
+
 func doneCardWeeks(order string) string {
 	return fmt.Sprintf(`SELECT %s, %s FROM tasks WHERE `+doneCardWhere+` GROUP BY 1`, metricBucket("finished_at"), order)
 }
@@ -840,10 +844,10 @@ func metricThroughput(ctx context.Context, db *sql.DB, repo string, w metricWind
 		doneCardWeeks(`count(*)`))
 }
 
-// metricChangeFailure: the window's done cards that were reverted.
+// metricChangeFailure: of the window's cards that landed, those that were reverted.
 func metricChangeFailure(ctx context.Context, db *sql.DB, repo string, w metricWindow) (Figure, error) {
-	const pair = ` FROM tasks WHERE ` + doneCardWhere
-	const weeks = `SELECT %s, count(*) FILTER (WHERE reverted_at IS NOT NULL), count(*) FROM tasks WHERE ` + doneCardWhere + ` GROUP BY 1`
+	const pair = ` FROM tasks WHERE ` + landedCardWhere
+	const weeks = `SELECT %s, count(*) FILTER (WHERE reverted_at IS NOT NULL), count(*) FROM tasks WHERE ` + landedCardWhere + ` GROUP BY 1`
 	return metricRatioFigure(ctx, db, repo, w,
 		`SELECT count(*) FILTER (WHERE reverted_at IS NOT NULL), count(*)`+pair,
 		fmt.Sprintf(weeks, metricBucket("finished_at")))
@@ -856,7 +860,7 @@ func metricRevertedRefiled(ctx context.Context, db *sql.DB, repo string, w metri
 	// revert pass marks it: the same fingerprint, filed on the fix card
 	const refiled = `EXISTS (SELECT 1 FROM alerts a WHERE a.kind = 'alert' AND a.fingerprint = tasks.alert_fingerprint AND a.raised_at = tasks.reverted_at)`
 	const q = `SELECT count(*) FILTER (WHERE NOT ` + refiled + `), count(*) FILTER (WHERE ` + refiled + `)
-		FROM tasks WHERE ` + doneCardWhere + ` AND reverted_at IS NOT NULL`
+		FROM tasks WHERE ` + landedCardWhere + ` AND reverted_at IS NOT NULL`
 	var r RevertedRefiled
 	if err := db.QueryRowContext(ctx, q, repo, w.From, w.To).Scan(&r.Reverted, &r.Refiled); err != nil {
 		return r, err
@@ -866,7 +870,7 @@ func metricRevertedRefiled(ctx context.Context, db *sql.DB, repo string, w metri
 		return r, err
 	}
 	var err error
-	r.Weeks, err = metricWeeks(ctx, db, `SELECT `+metricBucket("reverted_at")+", count(*) FROM tasks WHERE "+doneCardWhere+` AND reverted_at IS NOT NULL AND reverted_at >= $2 AND reverted_at < $3 GROUP BY 1`, repo, w.SparkFrom, w.To)
+	r.Weeks, err = metricWeeks(ctx, db, `SELECT `+metricBucket("reverted_at")+", count(*) FROM tasks WHERE "+landedCardWhere+` AND reverted_at IS NOT NULL AND reverted_at >= $2 AND reverted_at < $3 GROUP BY 1`, repo, w.SparkFrom, w.To)
 	return r, err
 }
 

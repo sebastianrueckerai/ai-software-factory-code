@@ -708,7 +708,7 @@ func HoldsSlot(t kernel.Task) bool {
 	case "running", "closing":
 		return true
 	case "in-review":
-		return t.Gate != gateresults.GateApproval
+		return t.Gate != gateresults.GateApproval && !t.Held()
 	}
 	return t.Status == "queued" && t.AdmittedAt != nil
 }

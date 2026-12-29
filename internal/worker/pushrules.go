@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
@@ -46,6 +47,23 @@ var ErrPushRefused = errors.New("refusing to push")
 const MergeMainAction = "Merge main into the branch with `git merge origin/main` (the clone's origin/main is main at this session's start), " +
 	"resolve every conflict keeping both main's changes and this task's, run the tests of the packages you touched, and end the session. " +
 	"Leave .forgejo/ as the merge brings it from main."
+
+// PushMessage is subject with the net reverts of the agent's commits since start,
+// mainHead's left out: the one commit that a push makes of them says what they
+// take off main (forge.NetReverts), and what they bring back.
+func PushMessage(g PushGit, dir, start, agent, mainHead, subject string) (string, error) {
+	out, err := g.Git(dir, "log", "--format=%H%n%B%x00", "--grep=^This reverts commit ", agent, "^"+start, "^"+mainHead)
+	if err != nil {
+		return "", err
+	}
+	reverts := map[string][]string{}
+	for c := range strings.SplitSeq(out, "\x00") {
+		if sha, message, ok := strings.Cut(strings.TrimSpace(c), "\n"); ok {
+			reverts[sha] = forge.RevertedBy(message)
+		}
+	}
+	return forge.RevertLines(subject, forge.NetReverts(reverts)), nil
+}
 
 // SyncMerge is the shape of one push: a tree that already holds main's
 // content, the sync the session performed without main's ancestry, on a

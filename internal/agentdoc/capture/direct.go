@@ -1165,7 +1165,7 @@ func (agentDocCardStore) MergedCard(context.Context, string, int64, string) (ker
 	return kernel.Task{}, false, nil
 }
 
-func (agentDocCardStore) HoldStarted(context.Context, kernel.CardHold) ([]string, error) {
+func (agentDocCardStore) HoldStarted(context.Context, string, kernel.CardHold) ([]string, error) {
 	return nil, nil
 }
 

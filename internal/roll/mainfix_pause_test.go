@@ -73,6 +73,7 @@ func TestTheRepairCardsBriefNamesTheLastGreenRunAndTheFailedStepsCommand(t *test
 		"The project's merge queue is paused until a push run of main is green. Find the cause, then take the remedy your reading points to. " +
 		"Fix main forward on this card's branch from main's head, and push. Or, when one merged card broke main and its fix is not small or not clear, call `revert_card` with that card: " +
 		"the factory makes the revert, files the card's work again and holds the cards that built on it. " +
+		"The factory knows from the line `This reverts commit` in your commits what is off main, so take a revert back with `git revert` too. " +
 		"Either way this card merges ahead of the queue, and main's next green run ends the pause. `ci_log` reads the whole log of any job of a run.\n\n" +
 		"Job check failed in step \"test\", which runs this command of .forgejo/workflows/ci.yml at commit " + bad[:7] + ":\n\n" +
 		"```\nINFRA_FACTORY_DIR=/tmp/infra go test -race ./...\n```\n\n" +

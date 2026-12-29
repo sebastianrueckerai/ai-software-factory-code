@@ -67,6 +67,9 @@ func (r *roll) salvagePair(ctx context.Context, repo kernel.Repo, plan string) (
 	return salvageBranch(plan) + ":salvage", nil
 }
 
+// errNoMainMerge refuses to revert a commit that is not on main's own line.
+var errNoMainMerge = errors.New("it is not on " + kernel.MainBranch + "'s first-parent history")
+
 // GroupRevertBranch reverts shas on a full clone of main as the bot,
 // newest first by their place in main's first-parent history; it sorts
 // shas in place in that order. A merge commit reverts with -m 1. Before
@@ -102,7 +105,7 @@ var GroupRevertBranch = func(ctx context.Context, f *forge.Forgejo, repo kernel.
 	}
 	for _, sha := range shas {
 		if _, ok := place[sha]; !ok {
-			return "", fmt.Errorf("commit %s is not on %s's first-parent history", sha, kernel.MainBranch)
+			return "", fmt.Errorf("commit %s: %w", sha, errNoMainMerge)
 		}
 	}
 	slices.SortFunc(shas, func(a, b string) int { return cmp.Compare(place[a], place[b]) })

@@ -13,8 +13,9 @@ import (
 
 // syncRig is a card whose pull request's head is on forkOwner's fork of
 // sf/repo, behind main by one commit, and answers the activity's error and
-// the update calls the fake received ("POST path auth").
-func syncRig(t *testing.T, source, forkOwner string) (r *gateRig, update []string, err error) {
+// the update calls the fake received ("POST path auth"). The queries of change run
+// before the activity.
+func syncRig(t *testing.T, source, forkOwner string, change ...string) (r *gateRig, update []string, err error) {
 	t.Helper()
 	r = newGateRig(t, false)
 	r.cfg.ProjectsUser = gateProjectsUser
@@ -40,6 +41,11 @@ func syncRig(t *testing.T, source, forkOwner string) (r *gateRig, update []strin
 	id := "t-syncwithmain"
 	if cerr := r.pg.CreateTask(context.Background(), kernel.Task{ID: id, Kind: "agent", Track: "direct", Status: "running", Repository: repoFull, Objective: "update", BudgetEUR: 5, Source: source, PRNumber: pr.Number}); cerr != nil {
 		t.Fatal(cerr)
+	}
+	for _, query := range change {
+		if _, cerr := r.pg.DB().ExecContext(context.Background(), query); cerr != nil {
+			t.Fatal(cerr)
+		}
 	}
 	_, err = r.activity(context.Background(), stepnames.ActivitySyncWithMain, id, pr.Number, pr.Pull.HeadSHA)
 	return r, r.fj.Calls(http.MethodPost), err
@@ -80,5 +86,27 @@ func TestSyncWithMainRefusesAHeadOnAForeignFork(t *testing.T) {
 	_, calls, err := syncRig(t, kernel.SourceTemplateUpdate, "someone")
 	if updateCall(calls) != "" || err == nil || !strings.Contains(err.Error(), "someone/repo") || !activityio.IsTerminal(err) {
 		t.Fatalf("update call %q, err %v; want no call and a terminal error naming someone/repo", updateCall(calls), err)
+	}
+}
+
+// Main does not come into the branch of a card on hold, nor into any but the
+// repair's while main is red.
+func TestSyncWithMainLeavesTheBranchOfACardThatWaitsOnMain(t *testing.T) {
+	const hold = `UPDATE tasks SET hold_at = now(), hold_by = 'factoryd', hold_reason = 'r' WHERE id = 't-syncwithmain'`
+	const red = `INSERT INTO queue_pauses (project, run_id, sha, since, fix_task) VALUES ('sf/repo', 1, 's', now(), 't-fix')`
+	for name, tc := range map[string]struct {
+		source, change string
+		synced         bool
+	}{
+		"on hold":                {"api", hold, false},
+		"main is red":            {"api", red, false},
+		"the repair of red main": {kernel.SourceMainFix, red, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, calls, err := syncRig(t, tc.source, "factory-agent", tc.change)
+			if err != nil || (updateCall(calls) != "") != tc.synced {
+				t.Fatalf("update call %q, err %v; want one: %v", updateCall(calls), err, tc.synced)
+			}
+		})
 	}
 }

@@ -120,7 +120,9 @@ func (r *flow) waitOutOfQueue(ctx context.Context, t kernel.Task, why, step stri
 // SyncWithMain merges main into the head branch of the task's pull
 // request pr as the owner of its head's fork, unless its merge base is main's head. from is the
 // head the task's stages passed: a retry after an update that went
-// through finds the branch up to date and still answers the move.
+// through finds the branch up to date and still answers the move. A card that
+// takes nothing from main now (mainWait) keeps its head as it stands, and Waits
+// says why: each caller's next wait holds it.
 func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from string) (activityio.SyncResult, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -135,9 +137,12 @@ func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from s
 		return activityio.SyncResult{}, err
 	}
 	res := activityio.SyncResult{From: from, To: st.HeadSHA, Main: main, Base: st.MergeBase}
+	if res.Waits, err = mainWait(ctx, r.store, t); err != nil {
+		return activityio.SyncResult{}, err
+	}
 	// Forgejo recomputes the merge base in the background: a stale one
 	// costs an update that moves nothing
-	if st.MergeBase != main {
+	if st.MergeBase != main && res.Waits == "" {
 		fork, err := kernel.SplitRepo(st.HeadRepo)
 		if err != nil {
 			return activityio.SyncResult{}, activityio.TerminalError("pull request #%d's head repository %q: %v", pr, st.HeadRepo, err)

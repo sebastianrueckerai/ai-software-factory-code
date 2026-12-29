@@ -246,3 +246,29 @@ func TestThePassReadsADiffPastItsBoundOnce(t *testing.T) {
 		t.Fatalf("the diff read %d times and logged %d times over two runs, want once each:\n%s", reads, got, logs.String())
 	}
 }
+
+// The work that a repair card took off main comes back with its new card: that
+// undoes the repair's diff, and the repair did not fail for it.
+func TestWorkThatComesBackDoesNotMarkItsRevertReverted(t *testing.T) {
+	r := newGrPassRig(t, grRepo)
+	grMerge(t, r.f, r.c, grRepo, "works", map[string]string{"w.txt": "w\n"})
+	taken := r.f.Branch(grRepo, "main")
+	r.f.Commit(grRepo, "repair", "Revert works\n\nThis reverts commit "+taken+".", map[string]string{"w.txt": ""})
+	pr := r.f.AddPull(grRepo, "", "repair", "main", r.f.BotUser, "Repair main")
+	if err := r.c.MergePullRequestAsBot(t.Context(), "sf", "repo", pr.Number, r.f.Branch(grRepo, "repair"), forge.Attribution{}, "Repair main"); err != nil {
+		t.Fatal(err)
+	}
+	merge := r.f.Branch(grRepo, "main")
+	r.f.Handle(fmt.Sprintf("GET /api/v1/repos/%s/pulls/%d.diff", grRepo, pr.Number), func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(grChange("w.go", "a", "b")))
+	})
+	r.merge(grRepo, grChange("w.go", "b", "a"))
+	r.cardOf(kernel.Task{ID: "t-repair", Objective: "o", Repository: grRepo, Source: kernel.SourceMainFix}, pr.Number, grDay(30, 0))
+	if err := r.s.SetTaskMergeCommit(t.Context(), "t-repair", merge); err != nil {
+		t.Fatal(err)
+	}
+	r.run()
+	if at := r.revertedAt("t-repair"); at != nil {
+		t.Fatalf("the repair card is marked reverted at %s", at)
+	}
+}

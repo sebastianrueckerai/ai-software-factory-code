@@ -437,6 +437,10 @@ func (r *flow) Successor(ctx context.Context, in activityio.SuccessorInput) (str
 		return "", err
 	}
 	pr := cmp.Or(in.PR, old.PRNumber)
+	source := kernel.SourceSuccessor
+	if old.Source == kernel.SourceMainFix { // main is red still: the pause names the successor below
+		source = old.Source
+	}
 	if !found {
 		p, ok, err := r.store.ProjectByRepository(ctx, old.Repository)
 		if err != nil {
@@ -451,7 +455,7 @@ func (r *flow) Successor(ctx context.Context, in activityio.SuccessorInput) (str
 		}
 		if t, err = plans.FileEntry(p, kernel.Task{ID: activityio.SuccessorID(old.ID), Priority: old.Priority, RiskClass: old.RiskClass,
 			BudgetEUR: old.BudgetEUR, Objective: SuccessorObjective(old, in.Findings, pr, head != "", func(s string) string { return r.untrusted(old, s) }),
-			Repository: old.Repository, Source: kernel.SourceSuccessor, Parent: old.Parent, PlanKey: old.PlanKey, PlanRevision: old.PlanRevision, Rung: old.Rung,
+			Repository: old.Repository, Source: source, Parent: old.Parent, PlanKey: old.PlanKey, PlanRevision: old.PlanRevision, Rung: old.Rung,
 			Image: old.Image, Author: old.Author, AuthorWriter: old.AuthorWriter, CarryPR: pr, ToolImage: old.ToolImage}); err != nil {
 			return "", err
 		}
@@ -468,6 +472,14 @@ func (r *flow) Successor(ctx context.Context, in activityio.SuccessorInput) (str
 			return "", err
 		}
 		if err := r.store.CreateSuccessor(ctx, old.ID, t); err != nil {
+			return "", err
+		}
+	}
+	if pause, paused, err := r.store.QueuePause(ctx, old.Repository); err != nil {
+		return "", err
+	} else if paused && pause.FixTask == old.ID {
+		pause.FixTask = t.ID
+		if _, err := r.store.PauseQueue(ctx, pause); err != nil {
 			return "", err
 		}
 	}
@@ -2723,8 +2735,9 @@ type rerunNote struct {
 // shows the pause, and the wait ends as ChecksHeld once the pause ended, or
 // after a quarter of its time, before its gate watch trips.
 // With follow, a head whose every red check fails the same way on the commit
-// that pauses the merge queue waits like that too: its card shows why, and the
-// wait ends as ChecksMainRed.
+// that pauses the merge queue waits like that too, and so does the red head of a
+// card on hold, whose checks may fail for the work that main lacks: its card shows
+// why, and the wait ends as ChecksMainRed.
 func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) (activityio.ChecksResult, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -2781,11 +2794,15 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 		}
 		var pause string
 		if res.State == activityio.ChecksFailure && follow {
-			why, err := mainWait(ctx, r.store, t)
+			why, err := freshHoldWait(ctx, r.store, t.ID)
+			onHold := why != ""
+			if err == nil && !onHold {
+				why, err = mainWait(ctx, r.store, t)
+			}
 			switch {
 			case err != nil:
 				log.Printf("task %s: the pause of the merge queue: %s", t.ID, r.Scrub.String(err.Error()))
-			case why != "" && (mainRed || r.failsAsMain(ctx, t, repo, cs, res)):
+			case why != "" && (onHold || mainRed || r.failsAsMain(ctx, t, repo, cs, res)):
 				mainRed, pause, res.State = true, why, ""
 			case mainRed:
 				return activityio.ChecksResult{State: activityio.ChecksMainRed}, nil
