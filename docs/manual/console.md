@@ -1332,8 +1332,11 @@ again), in this order: close the cards, remove the file, run the job.
 Its next step ends what the factory still does for the project: it closes the
 chat task, withdraws the live cases and closes every plan without a
 `plan_closed` row, so no pass of the daemon visits the project's deleted
-repository again. Its last step deletes the project's own rows (the project's,
-its mirrors', its images' and its production hold's) and keeps the rest as
+repository again. The heal pass also withdraws every live case of a repository
+that no project names, with the reason `the repository left the registry`. An
+empty list of projects withdraws nothing. The job's last step deletes the
+project's own rows (the project's, its mirrors', its images' and its
+production hold's) and keeps the rest as
 history under the key `<repository>@removed-<time>` (for example
 `demo-app/demo-app@removed-20261210T040326Z`): every row with a `repository`
 or `project` column that names the project, its tasks, events, cases, asks,

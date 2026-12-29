@@ -808,6 +808,7 @@ type Store interface {
 	CaseSteps(ctx context.Context, caseID int64) ([]cases.CaseStep, error)
 	OpenCasesIn(ctx context.Context, repository string) ([]cases.Case, error)
 	ReconcileCases(ctx context.Context, repository string) (CaseHealReport, error)
+	WithdrawUnregisteredCases(ctx context.Context, registered []string) (int, error)
 }
 
 // storeBase is what every part's store holds: the pool, the event bus and
@@ -3736,6 +3737,18 @@ func (s *storeBase) ReconcileCases(ctx context.Context, repository string) (Case
 	}
 	r.Opened, err = s.openMissedMerges(ctx, repository)
 	return r, err
+}
+
+// WithdrawUnregisteredCases withdraws the live cases of every repository
+// outside registered, which no ReconcileCases visits, and counts them. An
+// empty registered withdraws nothing: an empty registry read says nothing
+// about any repository.
+func (s *storeBase) WithdrawUnregisteredCases(ctx context.Context, registered []string) (int, error) {
+	if len(registered) == 0 {
+		return 0, nil
+	}
+	return s.withdrawCases(ctx, false, `SELECT c.id, 'the repository left the registry' FROM cases c
+		WHERE c.status IN `+cases.CaseLiveStatuses+` AND c.repository <> '' AND c.repository <> ALL($1::text[])`, registered)
 }
 
 // endDecidedMergeCases ends repository's live merge cases whose request
