@@ -744,6 +744,13 @@ request's in three points:
 - **The size.** The pod has the size of the race run (`mainCheckSize` and
   `mainCheckLimit`), not one of the project file.
 
+Main's check takes room on a node before every card that waits, since every
+merge waits for it (`CIQueue.First`). Among the CI jobs that wait, the oldest
+still goes first. It ends no running pod. The
+pause of a part's move holds it back as it holds every other job of this
+repository, so main's CI stands still until the move ends, which can take
+hours.
+
 Any other job that names this label gets the pod of a pull request. While
 Forgejo does not answer a read, the job waits, and after 10 minutes the
 spawner raises the cause `CI runner pods do not start: factoryd cannot make
@@ -755,11 +762,11 @@ before the second adds the test. A pull request skips such a test, and with
 both in one commit main turns red: the factoryd that makes the pod does not
 know the path yet.
 
-A rebuild whose store came back empty has neither factoryd's image nor the
-runner image, and no CI run can build them: the job `upstream` runs in the one
-and the spawner needs both. `scripts/bootstrap-images` builds and pushes the
-two from a workstation and pins them in `k8s/` (the infra repository's
-runbook, section 6).
+A rebuild whose store came back empty has none of the factory's own images,
+and no CI run can build them: the job `upstream` runs in the runner image, and
+the spawner needs that image and factoryd's. `scripts/bootstrap-images` builds
+and pushes every image that `k8s/` pins, from a workstation, and writes the new
+pins (the infra repository's runbook, section 6).
 
 The runner image (`Dockerfile.runner`) ships forgejo-runner, git, bash,
 node, the Go toolchain, gosec, osv-scanner for the daily scan, unzip

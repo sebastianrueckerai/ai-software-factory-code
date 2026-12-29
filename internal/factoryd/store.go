@@ -4008,6 +4008,7 @@ type waitingJob struct {
 	label, name string
 	since       time.Time
 	held        time.Time // when a pause last held it back (Held)
+	first       bool      // it stands first in the line for room (First)
 	// room is what the job's runner pod requests while the spawner's last
 	// poll found no room for it, nil else
 	room *kube.PodNeed
@@ -4137,6 +4138,18 @@ func (q *CIQueue) Since(id int64) time.Time {
 	return q.now()
 }
 
+// First puts waiting job id before every card in the line for room, whenever
+// the card began to wait, and answers the time that says so.
+func (q *CIQueue) First(id int64) time.Time {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if w, ok := q.waiting[id]; ok {
+		w.first = true
+		q.waiting[id] = w
+	}
+	return time.Time{}
+}
+
 // SetRoomless takes the needs of the waiting jobs the spawner's poll found
 // no room for, by job id; every other job waits for room no longer.
 func (q *CIQueue) SetRoomless(needs map[int64]kube.PodNeed) {
@@ -4163,15 +4176,21 @@ func (q *CIQueue) Held(id int64) {
 }
 
 // RoomWaits are the waiting jobs the spawner's last poll found no room
-// for, each with its runner pod's need and since when it waits (Since).
+// for, each with its runner pod's need and since when it waits (Since, or
+// First).
 func (q *CIQueue) RoomWaits() []RoomWait {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	var out []RoomWait
 	for _, w := range q.waiting {
-		if w.room != nil {
-			out = append(out, RoomWait{Need: *w.room, Since: w.since})
+		if w.room == nil {
+			continue
 		}
+		wait := RoomWait{Need: *w.room, Since: w.since}
+		if w.first {
+			wait.Since = time.Time{}
+		}
+		out = append(out, wait)
 	}
 	return out
 }

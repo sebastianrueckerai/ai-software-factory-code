@@ -48,10 +48,6 @@ type CIConfig struct {
 	// the Hetzner CI project (chain_buildvm.go), or on a base without
 	// build machines the pod alone.
 	BuildLabel string // "pr-untrusted-build"
-	// MainLabel is what the code repository's CI of main asks for in its
-	// job check: that job of a push to main gets the pod of ciJobKind.main,
-	// any other job the pod of Label.
-	MainLabel string // "main-check"
 	// Infra is the infra repository, whose files main's check reads.
 	Infra *forge.ConfigTree
 	// TrustedLabel is main CI's runner label: its jobs are only timed in
@@ -94,9 +90,6 @@ func (c *CIConfig) setDefaults() {
 	}
 	if c.BuildLabel == "" {
 		c.BuildLabel = "pr-untrusted-build"
-	}
-	if c.MainLabel == "" {
-		c.MainLabel = "main-check"
 	}
 	if c.TrustedLabel == "" {
 		c.TrustedLabel = "ubuntu-latest"
@@ -149,7 +142,7 @@ func CIReposOf(f *forge.Forgejo, projects interface {
 }
 
 // CISpawner polls Forgejo for Actions jobs waiting on cfg.Label,
-// cfg.BuildLabel, cfg.MainLabel or a staging project's smokeLabel and, for each one not yet
+// cfg.BuildLabel, mainLabel or a staging project's smokeLabel and, for each one not yet
 // served, registers an ephemeral runner and spawns a namespace holding one
 // gVisor pod running `forgejo-runner one-job --wait` (plus, for a
 // build-label job, a build VM the pod reaches over mTLS). Each runner is
@@ -363,6 +356,11 @@ const (
 	ciInfraDir    = "/var/run/infra-files"
 )
 
+// mainLabel is what the code repository's CI of main asks for in its job
+// check: that job of a push to main gets the pod of ciJobKind.main, any other
+// job the pod of cfg.Label.
+const mainLabel = "main-check"
+
 // infraPaths are the files of the infra repository that main's check reads:
 // the configuration; the two jobs whose files the risk rules must name; the
 // trusted runner's network policy, whose hosts a test compares with the
@@ -422,7 +420,7 @@ func (s *CISpawner) jobKinds() []ciJobKind {
 	return []ciJobKind{
 		{label: s.cfg.Label},
 		{label: s.cfg.BuildLabel, build: s.builds != nil},
-		{label: s.cfg.MainLabel},
+		{label: mainLabel},
 	}
 }
 
@@ -467,16 +465,18 @@ func (s *CISpawner) poll(ctx context.Context) {
 			log.Printf("ci spawner: job %d (%s) stays queued: %d runners live, the cap", job.ID, kind.label, s.cfg.MaxConcurrent)
 			continue
 		}
-		if s.stale(ctx, rj.repo, job) {
+		run, err := s.forgejo.ActionRunByID(ctx, rj.repo.Token, rj.repo.Repo.Owner, rj.repo.Repo.Name, job.RunID)
+		switch {
+		case err != nil && kind.label == mainLabel:
+			s.failed(job.ID, kind.label, fmt.Errorf("its run %d cannot be read: %w", job.RunID, err))
+			continue
+		case err != nil:
+			log.Printf("ci spawner: job %d: read its run %d: %v", job.ID, job.RunID, err)
+		case s.stale(ctx, rj.repo, job, run):
 			continue
 		}
 		kind.handle, kind.job = job.Handle, job.Name
-		if kind.label == s.cfg.MainLabel {
-			if kind.main, err = s.mainCheck(ctx, rj.repo, job); err != nil {
-				s.failed(job.ID, kind.label, err)
-				continue
-			}
-		}
+		kind.main = kind.label == mainLabel && mainCheck(rj.repo, job, run)
 		if kind.build {
 			if at, ok := s.tornDown[job.ID]; ok && s.now().Sub(at) < ciReclaimWindow {
 				continue
@@ -551,16 +551,11 @@ func (s *CISpawner) unserved(ctx context.Context, job forge.CIJob, label string,
 
 // stale reports whether waiting job, of a pull request's run, checks a
 // head that can no longer merge: its pull request is closed, or its head
-// moved on from the run's commit. Forgejo 17 cancels neither, so such a job
+// moved on from run's commit. Forgejo 17 cancels neither, so such a job
 // gets no runner and its run is cancelled, which takes it out of the
 // queue. A read that fails serves the job.
-func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.CIJob) bool {
+func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.CIJob, run forge.ActionRun) bool {
 	r := repo.Repo
-	run, err := s.forgejo.ActionRunByID(ctx, repo.Token, r.Owner, r.Name, job.RunID)
-	if err != nil {
-		log.Printf("ci spawner: job %d: read its run %d: %v", job.ID, job.RunID, err)
-		return false
-	}
 	n := run.PullNumber()
 	if n == 0 {
 		return false
@@ -587,15 +582,12 @@ func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.C
 	return true
 }
 
-// mainCheck reports whether job is the job check of ci.yml in a run that,
-// as Forgejo records it, a push to main of the code repository started. That
+// mainCheck reports whether job is the job check of ci.yml in run, and a
+// push to main of the code repository started run, as Forgejo records it. That
 // repository is no project's.
-func (s *CISpawner) mainCheck(ctx context.Context, repo factoryd.CIRepo, job forge.CIJob) (bool, error) {
-	if repo.Project != "" || job.Name != "check" {
-		return false, nil
-	}
-	run, err := s.forgejo.ActionRunByID(ctx, repo.Token, repo.Repo.Owner, repo.Repo.Name, job.RunID)
-	return err == nil && run.WorkflowID == "ci.yml" && run.Event == "push" && run.TriggerEvent == "push" && run.PushedRef() == "refs/heads/main", err
+func mainCheck(repo factoryd.CIRepo, job forge.CIJob, run forge.ActionRun) bool {
+	return repo.Project == "" && job.Name == "check" && run.WorkflowID == "ci.yml" &&
+		run.Event == "push" && run.TriggerEvent == "push" && run.PushedRef() == "refs/heads/main"
 }
 
 // failedSpawn is a waiting job whose runner pod factoryd fails to make: since
@@ -622,13 +614,19 @@ func (s *CISpawner) failed(job int64, label string, err error) {
 // promise stands until the placer's read holds the pod, and a spawn that
 // failed or the namespace's teardown releases it. A job no node has room for stays queued in Forgejo,
 // and the log names the shortfall. One that the pause of a part's move holds
-// back stands in no line for a node, so the canary's pods pass it.
+// back stands in no line for a node, so the canary's pods pass it. Main's
+// check stands before every card in that line (CIQueue.First): every merge
+// waits for it.
 func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID int64, kind ciJobKind, starts *runnerStarts) bool {
 	need := factoryd.PodNeedOf(s.runnerPodSpec(kind, repo, nil, false))
-	node, release, why, queued, err := s.cfg.Placer.TakeJob(ctx, repo.Repo.String(), s.namespaceFor(jobID)+"/"+ciPodName, need, s.cfg.Queue.Since(jobID))
+	since := s.cfg.Queue.Since(jobID)
+	if kind.main {
+		since = s.cfg.Queue.First(jobID)
+	}
+	node, release, why, queued, err := s.cfg.Placer.TakeJob(ctx, repo.Repo.String(), s.namespaceFor(jobID)+"/"+ciPodName, need, since)
 	switch {
 	case err != nil:
-		log.Printf("ci spawner: job %d (%s) stays queued: the nodes cannot be read: %v", jobID, kind.label, err)
+		s.failed(jobID, kind.label, fmt.Errorf("the nodes cannot be read: %w", err))
 		return false
 	case release == nil:
 		delete(s.unmade, jobID)

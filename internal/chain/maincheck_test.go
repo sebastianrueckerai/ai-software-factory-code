@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -14,7 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
 // mainRun is the run of ci.yml that a push to main starts.
@@ -170,7 +174,7 @@ func TestAnotherJobThatNamesMainsLabelGetsAPullRequestsPod(t *testing.T) {
 // and the job gets its pod once the reads work.
 func TestMainsCheckThatCannotGetItsPodIsRaised(t *testing.T) {
 	for name, tc := range map[string]struct{ path, why string }{
-		"the run":         {"/api/v1/repos/sf/code/actions/runs/*", "job 1 (main-check) gets no runner pod: "},
+		"the run":         {"/api/v1/repos/sf/code/actions/runs/*", "job 1 (main-check) gets no runner pod: its run "},
 		"the infra files": {"/api/v1/repos/sf/infra/branches/main", "job 1 (main-check) gets no runner pod: the infra repository's files: "},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -179,13 +183,8 @@ func TestMainsCheckThatCannotGetItsPodIsRaised(t *testing.T) {
 			x.hook(r)
 			r.fj.Commit(ciInfra, "main", "files", map[string]string{"factory/policy.yaml": "p\n"})
 			r.mainCheck(ciCode, 1, mainRun, "check")
-			// eleven polls, from minute 0 to minute 10; each reads a run twice,
-			// once to see whether its pull request is stale
-			times := 11
-			if name == "the run" {
-				times = 22
-			}
-			r.fjOut.add("GET", tc.path, 500, `{"message":"down"}`, times)
+			// eleven polls, from minute 0 to minute 10, with one read each
+			r.fjOut.add("GET", tc.path, 500, `{"message":"down"}`, 11)
 			r.run(func() {
 				r.wait(9 * time.Minute)
 				if h := x.last().holds; len(h) != 0 || len(r.namespaces()) != 0 || len(r.registered()) != 0 {
@@ -204,4 +203,56 @@ func TestMainsCheckThatCannotGetItsPodIsRaised(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A job waits while the nodes cannot be read, and that raises its cause after
+// ten minutes too.
+func TestAJobWaitingOnAnUnreadableNodeListIsRaised(t *testing.T) {
+	r := newCIRig(t)
+	var x raises
+	x.hook(r)
+	r.kubeOut.add("GET", "/api/v1/nodes", 500, kubeStatus(500, "InternalError", "down"), -1)
+	r.job(1, "check", "pr-untrusted")
+	r.run(func() {
+		r.wait(9 * time.Minute)
+		if h := x.last().holds; len(h) != 0 {
+			t.Fatalf("after 9 minutes: %+v", h)
+		}
+		r.poll()
+		h := x.last().holds
+		if len(h) != 1 || h[0].Key != "unmade" || len(h[0].Lines) != 1 ||
+			!strings.HasPrefix(h[0].Lines[0], "job 1 (pr-untrusted) gets no runner pod: the nodes cannot be read: ") {
+			t.Fatalf("after 10 minutes: %+v, want the cause unmade that names the nodes", h)
+		}
+	})
+}
+
+// Every merge waits for main's check, so it takes room before a card that
+// began to wait before it. Node n1 has 12Gi with a session pod of 5Gi on it.
+// A card that waits since an hour before needs 8Gi, which n1 holds once the
+// session ends. Main's check needs 5Gi of the 7Gi free, which would leave the
+// card 7Gi, and it gets its pod at once. The session's pod stays.
+func TestMainsCheckTakesRoomBeforeAWaitingCard(t *testing.T) {
+	r := newCIRig(t)
+	r.node("n1", "80Gi", "8", "12Gi", "[]")
+	r.fj.Commit(ciInfra, "main", "files", map[string]string{"factory/policy.yaml": "p\n"})
+	session := "/api/v1/namespaces/factory-agents-t1/pods/worker-s1"
+	r.api.Put(session, `{"metadata":{"namespace":"factory-agents-t1","name":"worker-s1"},"spec":{"nodeName":"n1","containers":[{"resources":{"requests":{"memory":"5Gi"}}}]},"status":{"phase":"Running"}}`)
+	since := time.Date(1999, 12, 31, 23, 0, 0, 0, time.UTC)
+	r.placer = func(p *factoryd.Placer) {
+		p.Need = func(string) kube.PodNeed { return kube.PodNeed{Memory: 8 << 30} }
+		p.Namespace = func(id string) string { return "factory-agents-" + id }
+		p.Cards = func(context.Context) ([]kernel.Task, error) {
+			return []kernel.Task{{ID: "w", Track: "direct", QueueSince: &since}}, nil
+		}
+	}
+	r.mainCheck(ciCode, 1, mainRun, "check")
+	r.run(func() {
+		if got := r.pinned(1); got != "n1" {
+			t.Fatalf("main's check is pinned to %q, want n1", got)
+		}
+		if r.object(session) == nil {
+			t.Fatal("the running session's pod is gone")
+		}
+	})
 }
