@@ -606,9 +606,11 @@ a change to a file that is no migration and no test. A removal belongs
 after the release that stopped using what it removes has rolled. Only
 the job `check` holds that: its last step runs the store tests of the
 release that rolled last, and a test of that release that touches what
-the removal takes fails. `GateMigration` names each removal in a paragraph
-of its own. The factory takes no backup before a removal,
-and a revert does not bring back what a removal took away. The
+the removal takes fails. The class `removal` keeps a human at every merge
+into main, also at full auto, and the approval names each removal: the
+factory takes no backup before a removal, and a revert does not bring back
+what a removal took away. On a stage's branch a removal asks nobody, and
+the stage's merge into main asks for it. The
 migrations from before the rule stay as they are: `beforeTheRule` and
 `policyBeforeTheRule` in `internal/schema/additive_test.go` name them.
 

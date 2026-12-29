@@ -49,9 +49,8 @@ func (s *chainStore) ChainCovered(ctx context.Context, repository string) (map[s
 
 // MergedCardCommits maps those of shas that are the merge commit of a
 // card of repository to that card's pull request, of a stage's cards to each
-// one's, whatever the card's
-// status: the queue records the commit at the merge, before Finish moves
-// the card to merged.
+// one's, whatever the card's status: the queue records the commit at the
+// merge, before Finish moves the card to merged.
 func (s *chainStore) MergedCardCommits(ctx context.Context, repository string, shas []string) (map[string][]int64, error) {
 	return s.commitCards(ctx, `SELECT merge_commit, pr_number FROM tasks
 		WHERE repository = $1 AND pr_number > 0 AND merge_commit = ANY($2)`, repository, shas)

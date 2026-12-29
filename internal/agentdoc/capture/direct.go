@@ -1160,7 +1160,7 @@ func (agentDocCardStore) SetGateWait(context.Context, string, string) error { re
 // SetRevisionWait: no captured step waits on a replan's revision, so no card shows that wait.
 func (agentDocCardStore) SetRevisionWait(context.Context, string, string) error { return nil }
 
-// MergedCard, HoldStarted, StageOf and MoveWaits: no captured step reverts a card.
+// MergedCard, HoldStarted, StageOf, StageWaitsOn and MoveWaits: no captured step reverts a card.
 func (agentDocCardStore) MergedCard(context.Context, string, int64, string) (kernel.Task, bool, error) {
 	return kernel.Task{}, false, nil
 }
@@ -1172,6 +1172,8 @@ func (agentDocCardStore) HoldStarted(context.Context, string, kernel.CardHold) (
 func (agentDocCardStore) StageOf(context.Context, kernel.Task) ([]kernel.Task, error) {
 	return nil, nil
 }
+
+func (agentDocCardStore) StageWaitsOn(context.Context, string) error { return nil }
 
 func (agentDocCardStore) MoveWaits(context.Context, []string, string) error { return nil }
 

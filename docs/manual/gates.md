@@ -32,11 +32,14 @@ activities, each with a timeline step and a comment on the pull request:
    changed lines and the bound.
 2. `GateMigration`, when a migration-class path changed: the comment and
    the approval card list them under "schema migration: human review
-   required". The stage does not run when the policy gate needs no human:
-   the merge rule `auto` merges a migration that passed its gates. A
-   migration's class ranks just above `normal` wherever the policy lists
-   it, so it hides no class of the same change that keeps a human. A migration only adds (see policy.md). A removal is a
-   migration whose name ends in `_removal.sql`. The comment gives the
+   required". The stage does not run when the migrations merge with no
+   human (`MigrationsMerge`): on a stage's branch, and into main under the
+   merge rule `auto` when none is a removal. The class `migration` ranks
+   just above `normal` wherever the policy lists it, so it hides no class
+   of the same change that keeps a human. A migration only adds (see
+   policy.md). A removal is a migration whose name ends in `_removal.sql`.
+   Its class `removal` keeps a human at every merge into main, since a
+   removal takes data away. The comment gives the
    removals a paragraph of their own, and the approval card a line of
    their own. Both say that a revert does not bring back what a removal
    took away.
@@ -520,7 +523,7 @@ the card's findings-repeated cases). A plain
    rung 0 and climbs as a stop's does, rung 1 skipped: on the merge rule
    `auto` rung 2 approves or denies the merge, but approves one head once
    and no class the policy keeps a human on (the prompts, the policy tree,
-   the runner image); on any other rule it
+   the runner image, a removal); on any other rule it
    hands the merge up with `approve_merge` or `deny_merge` as its
    recommendation. Only then does the request reach Needs you, the card's
    drawer and the inbox, whose row offers “Merge it”, or “Run the failed checks again” on
@@ -624,27 +627,43 @@ stage. `tasks.integration` marks the stage's integration card, whose pull reques
 into main.
 
 - **Its start.** factoryd makes the branch from main when the stage's first card starts, never while
-  main is red (`makeStageBranch`), and protects it: only factory-merge pushes to it. A stage whose
-  only card is the integration card gets no branch. The table `stage_branches` holds one row per
-  branch, with the time its content last took main (`main_at`).
+  main is red (`makeStageBranch`). In a project that it registered, it also protects the branch: only
+  factory-merge pushes to it. In a seed project, the factory's own among them, factoryd administers no
+  branch, so the branch has no protection. There the gates of the stage's merge read a branch whole that
+  holds a commit no card merged. A stage whose only card is the integration card gets no branch. The
+  table `stage_branches` holds one row per branch, with the time its content last took main (`main_at`)
+  and the commits that the factory made on it (`made`).
 - **A card of the stage** starts at the branch's head, merges into the branch and keeps the status
-  `merged` until the stage lands. No human approves that merge, whatever its class and the project's
-  merge rule, but the checks, the policy gate, the review and the audit run as on any card.
+  `merged` until the stage lands. The checks, the policy gate, the review and the audit run as on any
+  card, and their findings go the same way, to a human in the end. The project's merge rule asks nobody
+  for this merge. The class asks a human when the policy keeps one on it at every autonomy: the agents'
+  instruction files, the prompts and the files the runner reads. The stage's later cards work with those
+  files at once. A migration and a removal ask nobody here, since no database has them before main does
+  (`noHuman`).
 - **Its queue.** Each branch has a queue of its own. A red main does not hold it. The cheap turn is
   main's alone: after a sync the checks run again.
 - **What "merged" means.** A dependent starts once the card it waits for is in the branch the
   dependent starts from (`dependencyMet`). A card outside the stage waits until the stage is on main.
   A card of the stage that waits for work that reached main later than the branch gets main merged
-  into the branch first; when that merge conflicts, the card starts with a note that says so.
+  into the branch first, at its start or at its turn to merge (`bringMain`). When that merge conflicts,
+  the agent merges main into its own branch. The workflow files that main brings then count as main's.
 - **The merge into main.** The integration card's pull request holds the whole stage. Its class counts
   every path. Its review, its audit and its anti-cheat scan read what no card's gate read: the
   card's own commits and how it resolved the conflicts with main (`gateDiffs`). A branch that holds a
-  commit no card merged is read whole. When a human approves the merge, the request lists each card
-  of the stage with its class, its migrations and its paths.
+  commit that neither a card merged nor the factory made is read whole. The merge takes the branch's
+  newest head: when the pull request lacks it, factoryd merges it in and the gates run again
+  (`takeStage`). When a human approves the merge, the one request lists each card of the stage with its
+  class, its migrations and its paths. A card's review that left a remark, or did not find the change a
+  strict improvement, asks that human too, unless a human or the project agent decided the card's own
+  merge.
 - **After it.** `LandStage` gives each card of the stage the base `main` and the stage's one merge
-  commit. The pass `stage_branches` deletes the branch, as it does when the plan closes.
+  commit. The pass `stage_branches` deletes the branch, as it does when the plan closes. A merge in
+  Forgejo by hand that brings less than the branch holds lands no card.
+- **A stage that no card lands.** The integration card ended, or a merge by hand brought less, and work
+  waits on the branch. The plan neither closes nor starts its next stage. It asks its human, who replans
+  it or closes it without that work (`strandedStage`).
 - **Work that comes off.** A replan that names a card whose work only the stage's branch holds
-  reverts that card's merge on the branch (`takeOffStage`). When the revert conflicts, the planner
+  reverts that card's merge on the branch (`takeOffStage`), and the card ends closed. When the revert conflicts, the planner
   gets a finding and files a card that removes the work. A replan that takes the whole plan off main
   deletes the running stage's branch, and the stage's next start makes it again (`unmakeStage`). A
   plan that closes before its stage merged ends the stage: its merged cards close, the branch goes,
@@ -652,6 +671,9 @@ into main.
 - **A merged stage that comes off main** comes off whole, by the revert of its one merge commit. A
   replan names every card of the stage. A repair card that calls `revert_card` on any card of the
   stage takes the stage off, and one card, in the integration card's place, brings it back.
+- **Work of main that a stage built on** and that a repair card takes off main: the stage's integration
+  card waits for the card that does that work again, so main's revert does not take its lines out of the
+  stage (`StageWaitsOn`).
 
 ## The merge queue (merge: {queue: project})
 

@@ -133,10 +133,19 @@ func (f *Forgejo) CommitAt(full, branch, message string, files map[string]string
 	return sha
 }
 
-// CommitMerge puts a merge of parents on branch: the first parent's tree with files.
+// CommitMerge puts a merge of parents, of any repository, on branch: the first
+// parent's tree with files.
 func (f *Forgejo) CommitMerge(full, branch, message string, files map[string]string, parents ...string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	for _, p := range parents {
+		for from := range f.repos {
+			if f.git.rev(full, p) == "" && f.git.rev(from, p) != "" {
+				_ = f.git.fetch(full, from, p, "refs/forgetest/parent")
+				_ = f.git.deleteRef(full, "refs/forgetest/parent")
+			}
+		}
+	}
 	var changes []change
 	for path, content := range files {
 		changes = append(changes, change{Path: path, Content: []byte(content)})
@@ -155,6 +164,7 @@ func (f *Forgejo) CommitMerge(full, branch, message string, files map[string]str
 	if err != nil {
 		f.fatalf("%v", err)
 	}
+	f.refreshPulls()
 	return sha
 }
 

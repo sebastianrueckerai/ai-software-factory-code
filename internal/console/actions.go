@@ -3149,7 +3149,7 @@ func (c *Console) dependencyCheck(ctx context.Context, a actor, id, dependsOn st
 	case !remove && kernel.Final(d.Status):
 		return e, wrongState(d, c.capFactsOf(ctx, d), "a card that is not final")
 	case !remove && d.Status == "merged" && d.Lands(t.BaseBranch()):
-		return e, refuse(http.StatusConflict, fmt.Sprintf("#%[1]d is merged already, so #%[2]d would not wait for it: #%[2]d starts on the main that holds its work. Name a card that has not merged, or let #%[2]d start.",
+		return e, refuse(http.StatusConflict, fmt.Sprintf("#%[1]d is merged already, so #%[2]d would not wait for it: #%[2]d starts on the branch that holds its work. Name a card that has not merged, or let #%[2]d start.",
 			d.IssueNumber, t.IssueNumber))
 	case t.IssueNumber == 0 || d.IssueNumber == 0:
 		return e, refuse(http.StatusConflict, "The card has no issue yet.")

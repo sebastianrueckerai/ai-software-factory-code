@@ -1,6 +1,7 @@
 -- the branch that the cards of a plan's running stage merge into: main_at is when main last came into it, null while
 -- the branch does not exist yet; ended_at when the stage merged into main or the plan gave it up; deleted_at when the
--- branch was gone from the repository. A plan runs one stage at a time
+-- branch was gone from the repository; made the commits, space-separated, that the factory itself made on it: its merges
+-- of main and its reverts. A plan runs one stage at a time
 CREATE TABLE IF NOT EXISTS stage_branches (
 	branch text PRIMARY KEY,
 	repository text NOT NULL,
@@ -8,6 +9,7 @@ CREATE TABLE IF NOT EXISTS stage_branches (
 	main_at timestamptz,
 	ended_at timestamptz,
 	deleted_at timestamptz,
+	made text NOT NULL DEFAULT '',
 	CONSTRAINT stage_branches_live EXCLUDE USING btree (plan WITH =) WHERE (ended_at IS NULL)
 );
 -- the card that merges its stage's branch into main

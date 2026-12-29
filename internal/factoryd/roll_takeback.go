@@ -31,6 +31,9 @@ type revertedCards interface {
 	// StageOf are the other cards that merge commit of card brought to main: the
 	// cards of the stage whose integration card it is, none for any other card.
 	StageOf(ctx context.Context, card kernel.Task) ([]kernel.Task, error)
+	// StageWaitsOn lets the card that lands a stage wait on card on when a card
+	// that merged into the stage's branch depends on it.
+	StageWaitsOn(ctx context.Context, on string) error
 	// MoveWaits points the cards that wait on a card of from, and are none of
 	// from or to itself, at to.
 	MoveWaits(ctx context.Context, from []string, to string) error
@@ -55,6 +58,8 @@ func (r *roll) AdmitCardRevert(ctx context.Context, taskID string, number int64)
 	case !ok:
 		return "", ErrCardRevert(fmt.Sprintf("no card of this project merged as #%d. Name the card or the pull request whose merge broke main: `git log --first-parent` names both. "+
 			"A commit that no card merged needs no tool: revert it on your branch with `git revert`", number))
+	case card.OffMain() && !card.Integration:
+		return "", ErrCardRevert(fmt.Sprintf("card #%d merged into the branch of its plan's stage alone, so its work is not on main and cannot have broken it. Name a card that merged into main", card.IssueNumber))
 	case card.RevertedAt != nil:
 		return "", ErrCardRevert(fmt.Sprintf("the work of card #%d is off main already, so something else keeps main red. Name another card, or fix main on your branch", card.IssueNumber))
 	}
@@ -313,6 +318,11 @@ func (r *roll) holdBuiltOn(ctx context.Context, card, again kernel.Task, merged 
 	hold, on := kernel.CardHold{Reason: fmt.Sprintf(holdForNone, strconv.FormatInt(card.IssueNumber, 10)), By: kernel.FactoryDecider, At: time.Now()}, card.ID
 	if again.ID != "" {
 		hold.Reason, hold.Release, on = fmt.Sprintf(holdForAgain, strconv.FormatInt(again.IssueNumber, 10)), again.ID, again.ID
+	}
+	// a stage's branch may hold work that built on card's: git would take card's
+	// lines out of it with the next merge of main
+	if err := r.reverted.StageWaitsOn(ctx, on); err != nil {
+		return err
 	}
 	held, err := r.reverted.HoldStarted(ctx, on, hold)
 	if err != nil {

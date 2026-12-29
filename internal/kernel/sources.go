@@ -234,7 +234,7 @@ const GroupOpenings = `SELECT plan, repository, min(merged) AS first_merge FROM 
 		FROM tasks c
 		LEFT JOIN events e ON e.task_id = c.id AND e.kind = 'pull_request_merged'
 		WHERE ` + PlanCardRow + ` AND c.plan_key IS NOT NULL AND (c.merge_commit <> '' OR e.id IS NOT NULL) AND c.reverted_at IS NULL
-			AND c.base = '` + MainBranch + `'
+			AND (c.base = '` + MainBranch + `' OR c.integration)
 		GROUP BY c.parent_task, c.repository, c.id
 	) child GROUP BY plan, repository, brought
 	) merge GROUP BY plan, repository`

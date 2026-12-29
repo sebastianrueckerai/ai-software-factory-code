@@ -39,12 +39,13 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 	if stop {
 		return v
 	}
-	whyHuman := card
+	// the one ask of a stage's merge names each card of the stage, whatever asks
+	whyHuman := slices.Concat(card, g.Policy.StageRemarks, g.Policy.Stage)
 	autoMoved := false // the auto merge's update or turn moved the head: no human is asked
 	if len(card) == 0 || alerts.MechanicalSource(t.source) && g.Policy.MergeRule == policy.MergeAuto {
 		auto, met, unmet := AutoMerge(g, review, t.source)
 		if !auto {
-			whyHuman = slices.Concat(card, unmet)
+			whyHuman = slices.Concat(card, unmet, g.Policy.Stage)
 		} else {
 			var done bool
 			var failed string
@@ -54,7 +55,7 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 			}
 			autoMoved = done
 			if !done {
-				whyHuman = slices.Concat(card, []string{failed})
+				whyHuman = slices.Concat(card, []string{failed}, g.Policy.Stage)
 				if t.humanWaitQueue >= versionHumanWaitQueue {
 					// the head the auto merge's turn made: the request
 					// names the pull request's head
@@ -173,8 +174,8 @@ func (t *taskRun) approve(commit string, g gateresults.GateResults, review gater
 // that holds, which the gate's approval names in factoryd's
 // words alone: no command, note or summary an issue, an agent or a model
 // wrote. A card that merges into its stage's branch (PolicyGate.Into) needs its
-// checks and its review alone (stageMerge). The stage's merge into main that a
-// human approves names each card of the stage (PolicyGate.Stage).
+// checks, its class and its review alone (stageMerge). What the reviews of those
+// cards left open (PolicyGate.StageRemarks) holds the stage's merge into main.
 func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) (ok bool, met, unmet []string) {
 	if g.Policy.Into != "" {
 		met = append(met, "it merges into "+g.Policy.Into+", the branch of its plan's stage")
@@ -232,13 +233,7 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 		m, u := stageMerge(g, rv)
 		return len(unmet)+len(u) == 0, append(met, m...), append(unmet, u...)
 	}
-	if len(g.Policy.Stage) > 0 {
-		defer func() {
-			if !ok {
-				unmet = append(unmet, g.Policy.Stage...)
-			}
-		}()
-	}
+	unmet = append(unmet, g.Policy.StageRemarks...)
 	if g.Policy.OwnMove {
 		return len(unmet) == 0, append(met, "the pull request holds the factory's own move alone"), unmet
 	}
@@ -287,8 +282,9 @@ func AutoMerge(g gateresults.GateResults, rv gateresults.Review, source string) 
 
 // stageMerge is what a card that merges into its stage's branch needs beside its
 // checks and its class: tests that hold and a review that ran. Its findings went
-// to the agent before. The stage's merge into main settles the rest: the class,
-// the plan's criteria on the whole stage and the project's merge rule.
+// to the agent before. The stage's merge into main settles the rest: a review
+// that was not content, the plan's criteria on the whole stage and the project's
+// merge rule.
 func stageMerge(g gateresults.GateResults, rv gateresults.Review) (met, unmet []string) {
 	if g.Criteria != nil && len(g.Criteria.Open) > 0 {
 		unmet = append(unmet, standUnmet(g.Criteria.Open))
@@ -503,7 +499,7 @@ func (t *taskRun) awaitApproval(commit string, g gateresults.GateResults, covere
 			// Merge voided the granted approval for the moved head
 			return verdict{moved: true, reason: res.Refusal}
 		case res.Conflict:
-			return t.conflictVerdict(res.Refusal)
+			return t.conflictVerdict(res.Refusal, res.Branch)
 		case res.RedHead && t.restageable():
 			return verdict{restage: true, reason: res.Refusal}
 		default:
@@ -691,7 +687,7 @@ func (t *taskRun) autoMerge(commit string, g gateresults.GateResults, rv gateres
 	case res.MovedHead && t.autoMovedHead >= versionAutoMovedHead:
 		return verdict{moved: true, reason: res.Refusal}, true, ""
 	case res.Conflict:
-		return t.conflictVerdict(res.Refusal), true, ""
+		return t.conflictVerdict(res.Refusal, res.Branch), true, ""
 	case res.RedHead && t.restageable():
 		return verdict{restage: true, reason: res.Refusal}, true, ""
 	case res.RedHead:
@@ -780,7 +776,12 @@ func (t *taskRun) mergeAtTurn(commit *string, res *gateresults.MergeResult, appr
 // branch, main or its stage's, back to the agent. The worker bases its commit
 // on the commit of that branch the merge brings in, so the branch's changes,
 // .forgejo/ among them, stay the branch's.
-func (t *taskRun) conflictVerdict(refusal string) verdict {
+// branch is the one that conflicts, "" for the one the pull request merges into.
+func (t *taskRun) conflictVerdict(refusal, branch string) verdict {
+	if branch != "" {
+		why := "the branch " + branch + " no longer merges into this card's branch"
+		return verdict{reason: why, conflict: true, findings: []string{why + ": " + refusal + ". " + worker.MergeAction(branch)}}
+	}
 	into := cmp.Or(t.pr.Into, kernel.MainBranch)
 	why := "the pull request no longer merges into " + into
 	return verdict{reason: why, conflict: true, findings: []string{

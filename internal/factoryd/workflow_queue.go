@@ -1,6 +1,7 @@
 package factoryd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -132,18 +133,31 @@ func (r *flow) SyncWithMain(ctx context.Context, taskID string, pr int64, from s
 	if err != nil {
 		return activityio.SyncResult{}, err
 	}
-	main, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, t.MergesInto())
-	if err != nil {
-		return activityio.SyncResult{}, fmt.Errorf("the head of %s: %w", t.MergesInto(), err)
-	}
 	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	if err != nil {
 		return activityio.SyncResult{}, err
 	}
+	conflict, waits := "", ""
+	if t.MergesInto() != kernel.MainBranch {
+		// work that t waited for on hold may have reached main since t started
+		if conflict, waits, err = r.bringMain(ctx, t, repo, st.HeadSHA); err != nil {
+			return activityio.SyncResult{}, err
+		}
+	}
+	main, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, t.MergesInto())
+	if err != nil {
+		return activityio.SyncResult{}, fmt.Errorf("the head of %s: %w", t.MergesInto(), err)
+	}
 	res := activityio.SyncResult{From: from, To: st.HeadSHA, Main: main, Base: st.MergeBase}
+	if conflict != "" {
+		res.Conflict, res.Branch = "main and "+t.Base+" conflict in "+conflict, kernel.MainBranch
+		r.record(ctx, t.ID, cases.StepMergeConflict, map[string]any{"pr": pr, "commit": from, "refusal": res.Conflict})
+		return res, nil
+	}
 	if res.Waits, err = mainWait(ctx, r.store, t); err != nil {
 		return activityio.SyncResult{}, err
 	}
+	res.Waits = cmp.Or(res.Waits, waits)
 	// Forgejo recomputes the merge base in the background: a stale one
 	// costs an update that moves nothing
 	if st.MergeBase != main && res.Waits == "" {

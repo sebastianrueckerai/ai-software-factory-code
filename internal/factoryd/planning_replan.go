@@ -1199,7 +1199,13 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 	acted := p.Status == "done" || p.Status == "failed"
 	var err error
 	if step.OffMain {
-		if err = r.stageOffMain(ctx, p, step); err != nil {
+		// marked before the planner reads the record. The branch goes once no
+		// card works on it
+		cards, err := PlanWaits(ctx, r.store, p.ID)
+		if err != nil {
+			return "", err
+		}
+		if err := r.markOffStage(ctx, onStage(cards)); err != nil {
 			return "", err
 		}
 	}
@@ -1250,6 +1256,11 @@ func (r *planning) completeReplan(ctx context.Context, p kernel.Task, step plans
 			named = append(named, k)
 		}
 		acted = acted || stopped
+	}
+	if step.OffMain {
+		if err := r.stageOffMain(ctx, p, step); err != nil {
+			return "", err
+		}
 	}
 	if len(spared) > 0 {
 		acted = true
@@ -1779,6 +1790,10 @@ func takeOffRefusal(st replanState, old map[string]kernel.Task, x string, takeOf
 		return fmt.Sprintf("the revision takes %s off main, and %s is no card of this plan's record. Name the key of a merged card", x, x)
 	case !st.merged[k.ID]:
 		return fmt.Sprintf("the revision takes %s off main, and %s has not merged: its work is not on main. Leave it out of the cards to take off main", x, x)
+	case st.reverted[k.ID] && k.OffMain() && !k.RevertedAt.Before(st.step.Time):
+		// this replan's own filing took it off its stage's branch, and stopped
+		// before the cards
+		return ""
 	case st.reverted[k.ID]:
 		return fmt.Sprintf("the revision takes %s off main, and %s was taken off main already. Leave it out of the cards to take off main", x, x)
 	case k.Integration:

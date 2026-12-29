@@ -97,11 +97,40 @@ func TestThePushRuleLetsTheRuleProgramChange(t *testing.T) {
 		}, true},
 	} {
 		head := c.change()
-		err := worker.RefuseWorkflowDirChange(g, dir, base, head)
+		err := worker.RefuseWorkflowDirChange(g, dir, base, "", head)
 		if c.refused != errors.Is(err, worker.ErrPushRefused) || !c.refused && err != nil {
 			t.Errorf("%s: %v, want refused %v", name, err, c.refused)
 		}
 		reset()
+	}
+}
+
+// A stage's card may merge main itself, so a workflow directory as main holds it passes. The card's own
+// change of one does not.
+func TestThePushRuleTakesTheWorkflowsOfTheBranchASessionMerged(t *testing.T) {
+	dir := t.TempDir()
+	g := gitRules{dir: dir}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
+		if out, err := g.run(nil, args...); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	const pr = ".forgejo/workflows/pr.yml"
+	base := g.commit(t, "base", map[string]string{pr: "v1\n"})
+	main := g.commit(t, "main moves on", map[string]string{pr: "v2\n"})
+	own := g.commit(t, "the card's own", map[string]string{pr: "v3\n"})
+	for name, c := range map[string]struct {
+		trunk, head string
+		refused     bool
+	}{
+		"as the merged branch holds it": {main, main, false},
+		"the card's own change":         {main, own, true},
+		"no other branch":               {"", main, true},
+	} {
+		err := worker.RefuseWorkflowDirChange(g, dir, base, c.trunk, c.head)
+		if c.refused != errors.Is(err, worker.ErrPushRefused) || !c.refused && err != nil {
+			t.Errorf("%s: %v, want refused %v", name, err, c.refused)
+		}
 	}
 }
 
@@ -129,7 +158,7 @@ func TestAMergeRefusesToChangeTheFactoryRules(t *testing.T) {
 
 	// the workflow directory changes: the push is refused, the work reverts
 	head := g.commit(t, "evil", map[string]string{".forgejo/pr.yml": "on: push\n  - evil\n"})
-	if err := worker.RefuseWorkflowDirChange(g, dir, base, head); err == nil || !errors.Is(err, worker.ErrPushRefused) {
+	if err := worker.RefuseWorkflowDirChange(g, dir, base, "", head); err == nil || !errors.Is(err, worker.ErrPushRefused) {
 		t.Fatalf("a workflow change: %v, want the push refused", err)
 	}
 

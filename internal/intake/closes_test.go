@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
@@ -104,5 +105,30 @@ func TestClosingAnIssueEndsOrSignalsItsCard(t *testing.T) {
 	}
 	if d := eventsDeletes(r); len(d) != 0 {
 		t.Errorf("deletes %q, want the failed cards' branches kept for the sweep", d)
+	}
+}
+
+// The factory's own close of a done plan leaves it done, except while the plan's stage has not landed: the
+// close drops that work, so the plan ends closed and its stage's branch goes.
+func TestTheFactorysCloseOfAPlanWhoseStageNeverLandedEndsIt(t *testing.T) {
+	for want, stage := range map[string]bool{"done": false, "closed": true} {
+		r := newRig(t)
+		n := r.fj.AddIssue(codeRepo, writer, "the plan", "").Number
+		if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "the-plan", Kind: "agent", Track: policy.TrackPlan, Status: "done", Repository: codeRepo, Source: kernel.SourceWebhook, IssueNumber: n}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.pg.AddPlanRevision(t.Context(), "the-plan", []byte(`{"cards":[]}`), "sha-1"); err != nil {
+			t.Fatal(err)
+		}
+		if stage {
+			if _, err := r.pg.OpenStageBranch(t.Context(), codeRepo, "the-plan", "stage-the-plan-r1"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		eventsFactoryClosed(t, r, "the-plan", n, "closed")
+		eventsClose(t, r, n, r.fj.BotUser)
+		if got := eventsTask(t, r, "the-plan"); got.Status != want {
+			t.Errorf("a plan with an open stage %t ends %s, want %s", stage, got.Status, want)
+		}
 	}
 }

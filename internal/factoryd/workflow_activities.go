@@ -1442,36 +1442,64 @@ func (r *flow) LimitResume(ctx context.Context, taskID, model string) (bool, err
 // agent must know of its stage's branch (stageHead).
 func (r *flow) startRef(ctx context.Context, t *kernel.Task, repo kernel.Repo, given string) (start, note string, err error) {
 	fork := r.forgejo.Fork(repo)
-	head, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(*t))
-	switch {
-	case err == nil:
-		return head, "", nil
-	case !errors.Is(err, kernel.ErrNotFound):
+	own, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(*t))
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return "", "", fmt.Errorf("branch head: %w", err)
-	case given != "":
-		return given, "", nil
-	case t.SHA != "":
-		return t.SHA, "", nil
 	}
+	stage := ""
 	if t.OffMain() {
-		start, note, err = r.stageHead(ctx, *t, repo)
-	} else if start, err = r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch); err != nil {
-		err = fmt.Errorf("main head: %w", err)
-	}
-	if err != nil {
-		return "", "", err
-	}
-	base := start
-	if t.LandsStage() {
-		if base, err = r.integrationStart(ctx, *t, repo, start); err != nil {
-			return "", "", fmt.Errorf("put the stage's work on the branch of its last card: %w", err)
+		// the stage's branch exists from here on, whatever t starts from
+		if stage, note, err = r.stageHead(ctx, *t, repo, own); err != nil {
+			return "", "", err
+		}
+		if own != "" {
+			dropped, err := r.builtOnDropped(ctx, *t, repo, own, stage)
+			if err != nil {
+				return "", "", fmt.Errorf("does the branch of %s hold work that came off its stage: %w", t.ID, err)
+			}
+			if dropped {
+				if err := r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, sessionfacts.TaskBranch(*t)); err != nil {
+					return "", "", err
+				}
+				own, given, t.SHA = "", "", ""
+				note = strings.TrimSpace(note + " " + fmt.Sprintf("The branch that this card was to go on from holds work that came off its stage. So this card starts from %s without the work of that branch.", t.Base))
+			}
 		}
 	}
-	if err := r.store.SetTaskSHA(ctx, t.ID, base); err != nil {
-		return "", "", err
+	switch {
+	case own != "" && t.LandsStage() && t.SHA == "":
+		// an earlier start put the stage on the card's branch and stopped there
+		base, err := r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork.Owner, own)
+		if err != nil {
+			return "", "", err
+		}
+		return own, note, r.stampBase(ctx, t, base)
+	case own != "":
+		return own, note, nil
+	case t.LandsStage():
+		base, err := r.integrationStart(ctx, *t, repo, stage)
+		if err != nil {
+			return "", "", fmt.Errorf("put the stage's work on the branch of its last card: %w", err)
+		}
+		return stage, note, r.stampBase(ctx, t, base)
+	case given != "":
+		return given, note, nil
+	case t.SHA != "":
+		return t.SHA, note, nil
+	case t.OffMain():
+		return stage, note, r.stampBase(ctx, t, stage)
 	}
+	main, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, kernel.MainBranch)
+	if err != nil {
+		return "", "", fmt.Errorf("main head: %w", err)
+	}
+	return main, "", r.stampBase(ctx, t, main)
+}
+
+// stampBase stores base as the commit card t's work is measured from.
+func (r *flow) stampBase(ctx context.Context, t *kernel.Task, base string) error {
 	t.SHA = base
-	return start, note, nil
+	return r.store.SetTaskSHA(ctx, t.ID, base)
 }
 
 // reattachStart is a reattached session's start and what its interim
@@ -2170,11 +2198,26 @@ func (r *flow) refuseWorkflowDirChange(ctx context.Context, t kernel.Task, repo 
 	if err != nil {
 		return err
 	}
-	var merged map[string]string
+	var merged, trunk map[string]string
 	mergeBase := base
 	for _, dir := range kernel.WorkflowDirs {
 		if now[dir] == was[dir] || main != nil && now[dir] == main[dir] {
 			continue
+		}
+		if t.MergesInto() != kernel.MainBranch {
+			// a stage's card may merge main itself
+			if trunk == nil {
+				took, err := r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork.Owner, commit)
+				if err != nil {
+					return err
+				}
+				if trunk, err = r.forgejo.WorkflowTreeEntries(ctx, repo.Owner, repo.Name, took); err != nil {
+					return err
+				}
+			}
+			if now[dir] == trunk[dir] {
+				continue
+			}
 		}
 		if merged == nil {
 			if mergeBase, err = r.mergeBase(ctx, repo, fork, commit, base, MainHead); err != nil {

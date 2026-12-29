@@ -1,6 +1,7 @@
 package chain_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
@@ -26,6 +27,28 @@ func TestALaterRunCarriesTheCardsMergedSinceTheRunBeforeIt(t *testing.T) {
 		row{0, c3, run3.ID, run3.Index, "failure"},
 		row{11, c1, run1.ID, run1.Index, "success"},
 		row{12, c3, run3.ID, run3.Index, "failure"})
+}
+
+// One merge brought a whole stage to main, so the run on its commit carries the pull request of each card of
+// the stage.
+func TestTheRunOnAStagesMergeCarriesEveryCardOfTheStage(t *testing.T) {
+	r := newPollRig(t)
+	c1 := r.merge(pollCode, "a.go")
+	r.card("t-one", pollCode, 11, c1)
+	r.card("t-two", pollCode, 12, c1)
+	r.card("t-last", pollCode, 13, c1)
+	prs, err := r.store.MergedCardCommits(t.Context(), pollCode, []string{c1})
+	if slices.Sort(prs[c1]); err != nil || !slices.Equal(prs[c1], []int64{11, 12, 13}) {
+		t.Errorf("the merge maps to the pull requests %v, %v; want 11, 12 and 13", prs[c1], err)
+	}
+	run := r.push(pollCode, c1, "success")
+	r.tick()
+
+	r.wantRows(pollCode,
+		row{0, c1, run.ID, run.Index, "success"},
+		row{11, c1, run.ID, run.Index, "success"},
+		row{12, c1, run.ID, run.Index, "success"},
+		row{13, c1, run.ID, run.Index, "success"})
 }
 
 // Only push runs on main are the chain: a run of another branch and a

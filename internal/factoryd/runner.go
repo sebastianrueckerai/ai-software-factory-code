@@ -433,7 +433,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	}
 	reverted, ok := store.(revertedCards)
 	if !ok {
-		return nil, fmt.Errorf("runner: the store %T finds no reverted card (MergedCard, HoldStarted, StageOf, MoveWaits)", store)
+		return nil, fmt.Errorf("runner: the store %T finds no reverted card (MergedCard, HoldStarted, StageOf, StageWaitsOn, MoveWaits)", store)
 	}
 	runner := assemble(&runnerBase{cfg: cfg, store: store, kube: kube, forgejo: forgejo, completion: completion, supervisor: supervisor,
 		objects: objects, timeline: cfg.Timeline, startPoll: cfg.StartPoll, Scrub: redact.New(),

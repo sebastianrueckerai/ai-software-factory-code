@@ -603,9 +603,25 @@ func deliveredNothing(cards []kernel.Task) bool {
 
 // closesItself says the close check closes a plan by itself once its
 // promises stand settled: when each of its cards, read through their
-// successors, ended or merged.
+// successors, ended or merged into main.
 func closesItself(cards []kernel.Task) bool {
-	return !slices.ContainsFunc(cards, func(c kernel.Task) bool { return !kernel.Final(c.Status) && c.Status != "merged" })
+	return !slices.ContainsFunc(cards, func(c kernel.Task) bool {
+		return !kernel.Final(c.Status) && (c.Status != "merged" || c.OffMain())
+	})
+}
+
+// strandedStage is the integration card of a stage whose work waits on its
+// branch with no card left to bring it to main: that card ended, or a human
+// merged less than the branch holds. False for none.
+func strandedStage(cards []kernel.Task) (kernel.Task, bool) {
+	i := slices.IndexFunc(cards, func(c kernel.Task) bool { return c.LandsStage() && (kernel.Final(c.Status) || c.Status == "merged") })
+	if i < 0 {
+		return kernel.Task{}, false
+	}
+	of := func(c kernel.Task) bool { return c.Base == cards[i].Base }
+	works := slices.ContainsFunc(cards, func(c kernel.Task) bool { return of(c) && !kernel.Final(c.Status) && c.Status != "merged" })
+	waits := slices.ContainsFunc(onStage(cards), of)
+	return cards[i], waits && !works
 }
 
 // planGate is how a plan's criteria gate stands on its integration card.
@@ -1424,6 +1440,12 @@ func (r *gates) planCloseCheck(ctx context.Context, parent string) {
 		r.endUndelivered(ctx, t, repo, p)
 		return
 	}
+	if last, stranded := strandedStage(cards); stranded {
+		if !r.planClosed(ctx, parent) && r.planAtRest(ctx, t) {
+			r.ownFailedCard(ctx, t, last)
+		}
+		return
+	}
 	if len(p.Criteria) == 0 {
 		// a failed card blocks the plan's close; the timeline is read only
 		// once every card is final
@@ -2237,9 +2259,10 @@ func (r *gates) closePlan(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 	r.ownFailedCard(ctx, t, kernel.Task{})
 }
 
-// ownFailedCard gives plan t's wait on its failed card failed an owner: one
+// ownFailedCard gives plan t's wait on its failed card failed, or on the card
+// that was to land a stage (strandedStage), an owner: one
 // dependency_failed case on the plan card, keyed by the card, which climbs
-// the ladder and rests at the human, naming Retry and Close. A case of
+// the ladder and rests at the human, naming what fits. A case of
 // another card, or of none (failed's zero Task), ends: the plan no longer
 // waits on it.
 func (r *gates) ownFailedCard(ctx context.Context, t kernel.Task, failed kernel.Task) {
@@ -2713,9 +2736,12 @@ func RequestRow(a kernel.ApprovalRequest) (map[string]any, error) {
 	return c.Facts, nil
 }
 
-// planCardFailedReason is a plan's question when its card k failed and the
-// plan waits on it.
+// planCardFailedReason is a plan's question when its card k failed, or ended
+// without the stage it was to bring to main, and the plan waits on it.
 func planCardFailedReason(k kernel.Task) string {
-	return fmt.Sprintf(plans.DepFailed+"%s, card %s, ended failed with no replacement, and this plan waits on it. Retry the card or close it.",
-		plans.DepName(plans.Dependency{Issue: k.IssueNumber, Key: k.PlanKey}), k.ID)
+	name := plans.DepName(plans.Dependency{Issue: k.IssueNumber, Key: k.PlanKey})
+	if k.Status != "failed" {
+		return fmt.Sprintf(plans.DepFailed+"%s, card %s, was to bring its stage to main. It ended, and the work of the stage is still on the branch %s alone. Replan the plan, or close it without that work.", name, k.ID, k.Base)
+	}
+	return fmt.Sprintf(plans.DepFailed+"%s, card %s, ended failed with no replacement, and this plan waits on it. Retry the card or close it.", name, k.ID)
 }

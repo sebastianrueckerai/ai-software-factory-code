@@ -515,6 +515,9 @@ func (r *session) workerPodSpec(t kernel.Task, s sessionSpec) map[string]any {
 		env = append(env, map[string]any{"name": "MERGES_INTO", "value": into})
 		cloneEnv = append(cloneEnv, map[string]any{"name": "MERGES_INTO", "value": into})
 	}
+	if also := mergesAlso(t); also != "" {
+		env = append(env, map[string]any{"name": "MERGES_ALSO", "value": also})
+	}
 	if s.docs != (kernel.Repo{}) {
 		cloneEnv = append(cloneEnv, map[string]any{"name": "DOCS_URL", "value": r.repoURL(s.docs)})
 		env = append(env, map[string]any{"name": "DOCS_DIR", "value": "/workspace/docs"})

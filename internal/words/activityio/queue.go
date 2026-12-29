@@ -18,7 +18,9 @@ type QueuePlace struct {
 type SyncResult struct {
 	From, To, Main string
 	Conflict       string
-	Base           string
-	Overlap        []string
-	Waits          string `json:",omitempty"`
+	// Branch is the branch that conflicts, "" for the one the pull request merges into
+	Branch  string `json:",omitempty"`
+	Base    string
+	Overlap []string
+	Waits   string `json:",omitempty"`
 }

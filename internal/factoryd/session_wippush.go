@@ -460,7 +460,13 @@ func (r *session) pushWip(ctx context.Context, t kernel.Task, s sessionSpec, com
 	}
 	// no line bound: the merge gate measures the card's final diff
 	parts := listWipParts(g, own, t.BaseBranch(), s.startRef, head)
-	if err := worker.RefuseWorkflowDirChange(g, own, s.startRef, head); err != nil {
+	trunk := mergesAlso(t)
+	if trunk != "" {
+		if err := fetch(r.repoURL(s.repo), trunk); err != nil {
+			return "", wipParts{}, fmt.Errorf("%s cannot be fetched: %w", trunk, err)
+		}
+	}
+	if err := worker.RefuseWorkflowDirChange(g, own, s.startRef, trunk, head); err != nil {
 		return "", wipParts{}, err
 	}
 	if err := worker.RefuseMisnamedMigrations(g, s.policy.Risk.MigrationGlobs(), own, s.startRef, head); err != nil {

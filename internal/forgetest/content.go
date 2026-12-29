@@ -108,6 +108,8 @@ func (f *Forgejo) routeGit() {
 			apiError(w, http.StatusNotFound, "branch does not exist")
 		case name == repo.DefaultBranch:
 			apiError(w, http.StatusForbidden, "can not delete the default branch")
+		case repo.Protections[name] != nil:
+			apiError(w, http.StatusForbidden, "branch protected")
 		default:
 			if err := f.git.deleteRef(repo.Full(), "refs/heads/"+name); err != nil {
 				apiError(w, http.StatusInternalServerError, err.Error())

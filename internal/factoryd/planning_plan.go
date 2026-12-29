@@ -2870,7 +2870,9 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 		}
 		p, findings = filingFindings(st, p, shape, v.Document.Limits, ProjectPins(r.cfg.Policy(), t.Repository))
 		if len(findings) == 0 {
-			conflict, err := r.takeOffStage(ctx, t, takenOff(p, onStage(st.old)), true)
+			// the take-off is part of the judgment: one that conflicts goes back
+			// to the planner before anything files
+			conflict, err := r.takeOffStage(ctx, t, takenOff(p, onStage(st.old)))
 			if err != nil {
 				return ChildrenResult{}, err
 			}
@@ -2895,11 +2897,6 @@ func (r *planning) fileRevision(ctx context.Context, t kernel.Task, repo kernel.
 	}
 	if _, err := r.timeline.AppendOnceFor(ctx, t.ID, stepFiling, revision, map[string]any{"revision": revision}, plans.StepReplan); err != nil {
 		return ChildrenResult{}, fmt.Errorf("record %s: %w", stepFiling, err)
-	}
-	if conflict, err := r.takeOffStage(ctx, t, takenOff(p, onStage(old)), false); err != nil {
-		return ChildrenResult{}, err
-	} else if conflict.ID != "" {
-		return ChildrenResult{}, fmt.Errorf("the revert of card #%d conflicts with work that merged since revision %d was judged", conflict.IssueNumber, revision)
 	}
 	author := cmp.Or(t.Author, r.forgejo.BotUser)
 	switches, err := r.rulesSwitches(ctx, t, repo, revision, p)
@@ -3053,7 +3050,11 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		return nil, activityio.TerminalError("task %s: process %q has no direct track in configuration version %d", t.ID, process, v.ID)
 	}
 	byRef, rows := map[string]kernel.Task{}, map[string]kernel.Task{}
+	var off []kernel.Task // their work came off the stage's branch, so no card waits for it
 	for _, k := range old {
+		if k.OffMain() && k.RevertedAt != nil {
+			off = append(off, k)
+		}
 		byRef[fromRef(k)] = k
 		if k.PlanKey != "" {
 			rows[k.PlanKey] = k
@@ -3212,6 +3213,16 @@ func (r *planning) fileChildren(ctx context.Context, t kernel.Task, repo kernel.
 		if len(ids) > 0 {
 			if err := r.store.AddTaskDeps(ctx, card.ID, ids); err != nil {
 				return nil, err
+			}
+		}
+		for _, k := range off {
+			if err := r.store.RemoveTaskDeps(ctx, card.ID, []string{k.ID}); err != nil {
+				return nil, err
+			}
+			if card.IssueNumber != 0 {
+				if err := r.forgejo.SetIssueDependency(ctx, repo, card.IssueNumber, k.IssueNumber, true); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if card.IssueNumber == 0 {

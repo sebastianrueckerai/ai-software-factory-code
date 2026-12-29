@@ -332,7 +332,7 @@ func (t *taskRun) stageChecks(name string, head *string, g *gateresults.GateResu
 			return nil, v, stop
 		}
 		if sync.Conflict != "" {
-			return nil, t.conflictVerdict(sync.Conflict), true
+			return nil, t.conflictVerdict(sync.Conflict, sync.Branch), true
 		}
 		if *head = sync.To; sync.To == commit {
 			if err := workflow.ExecuteActivity(t.short, stepnames.ActivityRerunChecks, t.taskID, commit).Get(t.ctx, head); err != nil {
@@ -480,7 +480,7 @@ func (t *taskRun) stageMigration(name string, head *string, g *gateresults.GateR
 	failed := func(what string, err error) (verdict, bool) {
 		return verdict{final: "failed", reason: what + ": " + activityio.ErrMessage(err)}, true
 	}
-	if len(g.Policy.Migrations) == 0 || g.Policy.Outcome == policy.OutcomeAuto {
+	if len(g.Policy.Migrations) == 0 || g.Policy.MigrationsMerge {
 		return nil, verdict{}, false
 	}
 	if err := workflow.ExecuteActivity(t.short, stepnames.ActivityGateMigration, t.taskID, t.pr.Number, g.Policy.Migrations).Get(t.ctx, nil); err != nil {

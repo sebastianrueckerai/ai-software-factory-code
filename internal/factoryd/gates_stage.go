@@ -14,6 +14,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // mergeRule is the merge rule of card t in project p: auto for a card that
@@ -52,7 +54,8 @@ func (r *gates) gateDiffs(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 // beside git's own merge of its stage's branch with the main it took: the
 // card's own commits, and each conflict as the card resolved it, against the
 // conflict's markers. from is the stage's commit in the head. A stage's branch
-// that holds a commit no card merged answers no from: nobody read that commit.
+// that holds a commit that neither a card merged nor the factory made
+// (StageBranch.Made) answers no from: nobody read that commit.
 func (r *gates) stageOwnDiffs(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64) (files []forge.FileDiff, from string, err error) {
 	dir, err := os.MkdirTemp("", "stage-merge-")
 	if err != nil {
@@ -84,8 +87,12 @@ func (r *gates) stageOwnDiffs(ctx context.Context, t kernel.Task, repo kernel.Re
 	if err != nil {
 		return nil, "", err
 	}
+	b, _, err := r.store.StageBranch(ctx, t.Parent)
+	if err != nil {
+		return nil, "", err
+	}
 	for _, sha := range strings.Fields(line) {
-		if !slices.ContainsFunc(cards, func(c kernel.Task) bool { return c.MergeCommit == sha }) {
+		if !slices.Contains(b.Made, sha) && !slices.ContainsFunc(cards, func(c kernel.Task) bool { return c.MergeCommit == sha }) {
 			return nil, "", nil
 		}
 	}
@@ -132,15 +139,16 @@ func (r *gates) stageMerges(ctx context.Context, t kernel.Task) ([]kernel.Task, 
 const maxStagePaths = 10
 
 // stageLines are one line for each card whose work integration card t's merge
-// brings to main: its risk class, its migrations and its paths. None for any
-// other card.
-func (r *gates) stageLines(ctx context.Context, t kernel.Task, repo kernel.Repo, risk policy.Risk) ([]string, error) {
+// brings to main: its risk class, its migrations and its paths. remarks are what
+// the review of a card that merged with no human left open: that merge asked
+// nobody, so this one does. None for any other card.
+func (r *gates) stageLines(ctx context.Context, t kernel.Task, repo kernel.Repo, risk policy.Risk) (lines, remarks []string, err error) {
 	if !t.LandsStage() {
-		return nil, nil
+		return nil, nil, nil
 	}
 	cards, err := r.stageMerges(ctx, t)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	named := func(paths []string) string {
 		if n := len(paths) - maxStagePaths; n > 0 {
@@ -148,14 +156,21 @@ func (r *gates) stageLines(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		}
 		return strings.Join(paths, ", ")
 	}
-	var out []string
 	for _, c := range cards {
 		if c.RevertedAt != nil {
 			continue // its work came off the stage's branch
 		}
+		name := fmt.Sprintf("card #%d, %s", c.IssueNumber, textutil.FirstLine(c.Objective))
+		tl, err := r.timeline.Objects.Get(ctx, "sessions/"+c.ID+"/timeline.jsonl")
+		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
+			return nil, nil, fmt.Errorf("the timeline of card #%d: %w", c.IssueNumber, err)
+		}
+		if remark := reviewRemark(tl); remark != "" {
+			remarks = append(remarks, name+": "+remark)
+		}
 		files, err := r.forgejo.PullRequestFiles(ctx, repo.Owner, repo.Name, c.PRNumber)
 		if err != nil {
-			return nil, fmt.Errorf("the files of card #%d: %w", c.IssueNumber, err)
+			return nil, nil, fmt.Errorf("the files of card #%d: %w", c.IssueNumber, err)
 		}
 		var paths []string
 		for _, f := range files {
@@ -167,11 +182,66 @@ func (r *gates) stageLines(ctx context.Context, t kernel.Task, repo kernel.Repo,
 		}
 		slices.Sort(paths)
 		k := risk.Classify(paths)
-		line := fmt.Sprintf("card #%d, %s: risk class %s", c.IssueNumber, textutil.FirstLine(c.Objective), k.Class.Name)
+		line := name + ": risk class " + k.Class.Name
 		if len(k.Migrations) > 0 {
 			line += "; migrations " + named(k.Migrations)
 		}
-		out = append(out, line+"; changes "+named(paths))
+		lines = append(lines, line+"; changes "+named(paths))
 	}
-	return out, nil
+	return lines, remarks, nil
+}
+
+// reviewRemark is what the last review on timeline tl left open, when its card
+// merged with no human: "" for a review that approved the change as a strict
+// improvement, and for a merge that a human or the project agent decided.
+func reviewRemark(tl []byte) string {
+	if by, _ := alerts.LastStep(tl, "merged")["approver"].(string); by != "" && by != gateresults.AutoApprover {
+		return ""
+	}
+	rv := alerts.LastStep(tl, "model_review")
+	summary, _ := rv["summary"].(string)
+	strict, _ := rv["strict_improvement"].(bool)
+	switch verdict, _ := rv["verdict"].(string); {
+	case verdict == "", verdict == "approve" && strict:
+		return ""
+	case verdict == "approve":
+		return "its review did not find the change a strict improvement with no drawback: " + summary
+	default:
+		return "its review has a remark: " + summary
+	}
+}
+
+// withoutMains are paths, which pull request pr of card t changes at head commit
+// of headRepo, without those that the head holds as main does. A card of a stage
+// may merge main itself, and what main changed is no change of the card.
+func (r *gates) withoutMains(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, headRepo, commit string, paths []string) ([]string, error) {
+	if t.MergesInto() == kernel.MainBranch || headRepo == "" {
+		return paths, nil
+	}
+	owner, _, _ := strings.Cut(headRepo, "/")
+	took, err := r.forgejo.MergeBase(ctx, repo.Owner, repo.Name, kernel.MainBranch, owner, commit)
+	if err != nil {
+		return nil, err
+	}
+	stage, err := r.forgejo.BranchHeadSHA(ctx, repo.Owner, repo.Name, t.Base)
+	if err != nil {
+		return nil, err
+	}
+	if has, err := r.forgejo.Reaches(ctx, repo.Owner, repo.Name, stage, took); err != nil || has {
+		return paths, err
+	}
+	src, cleanup, err := r.cloneBranch(ctx, repo, kernel.MainBranch)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	if _, err := forge.Git(ctx, src, forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), "fetch", "-q", "origin", fmt.Sprintf("refs/pull/%d/head", pr)); err != nil {
+		return nil, err
+	}
+	differ, err := forge.Git(ctx, src, "", "diff", "--name-only", "--no-renames", "-z", took, commit)
+	if err != nil {
+		return nil, err
+	}
+	own := strings.Split(differ, "\x00")
+	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return !slices.Contains(own, p) }), nil
 }

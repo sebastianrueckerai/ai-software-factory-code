@@ -186,8 +186,10 @@ func SyncOnMain(g PushGit, send string, b MainBases, base, agent, tree string) (
 // Computed against own, the repo the pusher itself fetched and staged,
 // never the agent-controlled repo. The refusal carries the action: the
 // rule lets no agent change a workflow directory, so the change is
-// reverted.
-func RefuseWorkflowDirChange(g PushGit, own, base, head string) error {
+// reverted. trunk is the commit of the other branch that the session may merge
+// (MERGES_ALSO), "" for none: a directory as that commit holds it is no agent's
+// change.
+func RefuseWorkflowDirChange(g PushGit, own, base, trunk, head string) error {
 	was, err := workflowTreeEntries(g, own, base)
 	if err != nil {
 		return err
@@ -196,8 +198,14 @@ func RefuseWorkflowDirChange(g PushGit, own, base, head string) error {
 	if err != nil {
 		return err
 	}
+	main := was
+	if trunk != "" {
+		if main, err = workflowTreeEntries(g, own, trunk); err != nil {
+			return err
+		}
+	}
 	for _, dir := range kernel.WorkflowDirs {
-		if was[dir] != now[dir] {
+		if was[dir] != now[dir] && main[dir] != now[dir] {
 			return fmt.Errorf("%w: %s/ differs from the base (%s): revert the workflow directory change; the rule lets no agent change it", ErrPushRefused, dir, base)
 		}
 	}

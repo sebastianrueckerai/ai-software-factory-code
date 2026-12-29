@@ -682,7 +682,7 @@ func TestAMergedCardIsNoDependencyToWaitFor(t *testing.T) {
 	ck, s := r.loggedIn(t)
 	rec := r.do(post("/tasks/t-w/resolve", url.Values{"csrf": {s.csrf}, "case_id": {strconv.FormatInt(k.ID, 10)},
 		"action": {cases.ActSetDependency}, cases.ActSetDependency + ".depends_on": {"#26"}}), ck)
-	want := "#26 is merged already, so #24 would not wait for it: #24 starts on the main that holds its work. Name a card that has not merged, or let #24 start."
+	want := "#26 is merged already, so #24 would not wait for it: #24 starts on the branch that holds its work. Name a card that has not merged, or let #24 start."
 	if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("the press = %d %q, want 409 %q", rec.Code, rec.Body, want)
 	}
@@ -690,6 +690,38 @@ func TestAMergedCardIsNoDependencyToWaitFor(t *testing.T) {
 		t.Fatalf("t-w's edges %+v, want t-dc's untouched", deps)
 	}
 	equal(t, "the issue dependencies", r.issueDeps, []string{"sf/code#24 on #23"})
+}
+
+// A card that merged into its stage's branch holds nothing up for the cards of that stage, so a wait or a
+// hold on it is refused there. For any other card its work is not on main yet, so both are taken.
+func TestACardMergedOnItsStagesBranchIsWaitedForOutsideTheStage(t *testing.T) {
+	const branch = "stage-t-pl-r1"
+	card := func(id, status, base string, n int64) cardfaces.BoardTask {
+		return cardfaces.BoardTask{Task: kernel.Task{ID: id, Kind: "agent", Status: status, Track: policy.TrackDirect, Process: "spec", Repository: "sf/code",
+			IssueNumber: n, Objective: "The card " + id + ".", Source: kernel.SourcePlan, Parent: "t-pl", PlanKey: id, Base: base}}
+	}
+	r, _ := newWritesRig(t)
+	r.cards(t, card("t-there", "merged", branch, 41), card("t-same", "queued", branch, 42), card("t-main", "queued", "", 43))
+	_, s := r.loggedIn(t)
+	a := actor{s: s, repository: "sf/code", via: kernel.ViaConsole}
+	refused := func(err error, why string) bool { return err != nil && strings.Contains(err.Error(), why) }
+
+	const starts, releases = "#41 is merged already, so #42 would not wait for it: #42 starts on the branch that holds its work", "#41 is merged already, so it would release the hold at once"
+	if _, err := r.c.dependencyCheck(t.Context(), a, "t-same", "#41", false); !refused(err, starts) {
+		t.Errorf("a wait inside the stage: %v, want %q", err, starts)
+	}
+	if e, err := r.c.dependencyCheck(t.Context(), a, "t-main", "#41", false); err != nil || e.d.ID != "t-there" {
+		t.Errorf("a wait of a card on main: %+v, %v; want it taken", e, err)
+	}
+	for id, why := range map[string]string{"t-same": releases, "t-main": ""} {
+		k, _, err := r.pg.Task(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.c.holdCheck(t.Context(), a, k, "#41", "after #41"); why == "" && err != nil || why != "" && !refused(err, why) {
+			t.Errorf("a hold of %s until #41: %v, want the refusal %q", id, err, why)
+		}
+	}
 }
 
 // On a failed dependency's ask, too, the card named takes the failed one's

@@ -83,18 +83,20 @@ func TestRiskClassRefusals(t *testing.T) {
 const infraRisk = `risk:
   classes:
     - {name: forbidden, outcome: forbidden}
-    - {name: migration, outcome: requires_approval, migration: true}
     - {name: runner, outcome: requires_approval}
     # factoryd's own mechanical pull requests (schema copy, template update,
     # revert, roll) carry code reviewed in the code repository and stay automatic
     - {name: policy, outcome: requires_approval, human: true}
     - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
+    - {name: removal, outcome: requires_approval, migration: true, human: true}
+    - {name: migration, outcome: requires_approval, migration: true}
     - {name: architecture, outcome: architect}
     - {name: high, outcome: requires_approval}
     - {name: normal, outcome: auto}
   rules:
     - {class: architecture, paths: [".forgejo/layers/**"]}
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
+    - {class: removal, paths: ["**/migrations/**/*_removal.sql"]}
     - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
     - {class: runner, paths: ["check", "scripts/pg-test.sh", "tool-versions", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml", "**/biome.json", "**/biome.jsonc", "**/.shellcheckrc", ".gitleaksignore"]}
     - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
@@ -305,6 +307,49 @@ func TestRiskHumanPaths(t *testing.T) {
 	}
 	if got := r.HumanPaths([]string{"cmd/main.go", "docs/x.md"}); len(got) != 0 {
 		t.Fatalf("HumanPaths of a change no human class holds = %v, want none", got)
+	}
+}
+
+// A removal takes data away with no backup before it, so it keeps a human and stands above every class
+// that merges with none. It hides neither the prompts, whose approver is named, nor what an agent reads.
+func TestInfraRiskKeepsAHumanOnARemoval(t *testing.T) {
+	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
+	d, err := Parse([]byte(base + infraRisk + rest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dir = "internal/schema/migrations/factoryd/"
+	const plain, removal = dir + "20261201120000_x.sql", dir + "20261202120000_x_removal.sql"
+	for _, tc := range []struct {
+		class   string
+		changed []string
+	}{
+		{"removal", []string{plain, removal, "k8s/a.yaml"}},
+		{"prompts", []string{removal, "internal/prompts/a.md"}},
+		{"policy", []string{removal, "AGENTS.md"}},
+		{"high", []string{plain, "k8s/a.yaml"}},
+		{"migration", []string{plain, "main.go"}},
+	} {
+		if c := d.Risk.Classify(tc.changed); c.Class.Name != tc.class {
+			t.Errorf("%v is class %s, want %s", tc.changed, c.Class.Name, tc.class)
+		}
+	}
+	if got := d.Risk.HumanPaths([]string{plain, removal}); !slices.Equal(got, []string{removal}) {
+		t.Errorf("a human keeps %v, want the removal alone", got)
+	}
+}
+
+// A migration class that keeps a human, or that agents may not touch, ranks where it is listed.
+func TestAMigrationClassThatKeepsAHumanStaysWhereItIsListed(t *testing.T) {
+	for want, first := range map[string]policy.RiskClass{
+		"high":  {Name: "first", Outcome: policy.OutcomeRequiresApproval, Migration: true},
+		"first": {Name: "first", Outcome: policy.OutcomeForbidden, Migration: true},
+	} {
+		r := policy.Risk{Default: "normal", Classes: []policy.RiskClass{first, {Name: "high", Outcome: policy.OutcomeRequiresApproval}, {Name: "normal", Outcome: policy.OutcomeAuto}},
+			Rules: []policy.RiskRule{{Paths: []string{"m/**"}, Class: "first"}, {Paths: []string{"k8s/**"}, Class: "high"}}}
+		if c := r.Classify([]string{"m/a.sql", "k8s/a.yaml"}); c.Class.Name != want {
+			t.Errorf("a class of outcome %s beside high gives %s, want %s", first.Outcome, c.Class.Name, want)
+		}
 	}
 }
 

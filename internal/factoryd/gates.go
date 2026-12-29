@@ -137,6 +137,19 @@ func outcomeWords(outcome string) string {
 	return "a human approves its merge"
 }
 
+// noHuman tells whether a merge of class c that requires an approval needs no
+// human: into a stage's branch each class but those that keep a human whatever
+// the autonomy (policy.Risk.HumanClasses), since the stage's later cards work with
+// those files at once, and into main a migration under the merge rule auto. A
+// migration changes nothing before main has it, so its class asks at the stage's
+// merge.
+func noHuman(risk policy.Risk, c policy.RiskClass, g gateresults.PolicyGate) bool {
+	if g.Into != "" {
+		return c.Migration || !slices.Contains(risk.HumanClasses(), c.Name)
+	}
+	return c.Migration && !c.Human && g.MergeRule == policy.MergeAuto
+}
+
 // GatePolicy classifies the pull request's changed paths (a rename counts
 // both names) under the version the task pinned (pin; 0 is the version in
 // force), records the class on the
@@ -146,10 +159,9 @@ func outcomeWords(outcome string) string {
 // not an error: the workflow fails the task with the reason. It is
 // forbidden to agents only: on a card of a pull request factoryd opened
 // it requires a human's approval (Factory). A diff past MaxDiffRead,
-// which no gate reads, requires one too, and Unread says why. A migration needs
-// none under the merge rule auto, and no class but a forbidden one does on a card
-// that merges into its stage's branch: the stage's merge into main asks once, with
-// a line for each card (stageLines).
+// which no gate reads, requires one too, and Unread says why. noHuman names the
+// classes that need none. The stage's merge into main asks once for the others of
+// its cards, with a line for each card (stageLines).
 func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit string, pin int64) (gateresults.PolicyGate, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -167,10 +179,13 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	// the head is checked after the reads, which go by the pull request's
 	// number, so a push before them is a moved head and never classifies
 	// another head as commit; a call with no commit checks no head
+	headRepo := ""
 	if commit != "" {
-		if _, err := r.headIs(ctx, repo, pr, commit); err != nil {
+		st, err := r.headIs(ctx, repo, pr, commit)
+		if err != nil {
 			return gateresults.PolicyGate{}, err
 		}
+		headRepo = st.HeadRepo
 	}
 	// a path either list names counts against its class: a file moved out
 	// of a guarded directory by its old name, a path the diff parser misses
@@ -210,6 +225,9 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	outside := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return strings.HasPrefix(p, "k8s/") })
 	v, err := r.pinnedVersion(ctx, pin)
 	if err != nil {
+		return gateresults.PolicyGate{}, err
+	}
+	if paths, err = r.withoutMains(ctx, t, repo, pr, headRepo, commit, paths); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
 	c := v.Document.Risk.Classify(paths)
@@ -266,10 +284,11 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if into := t.MergesInto(); into != kernel.MainBranch {
 		g.Into = into
 	}
-	if g.Outcome == policy.OutcomeRequiresApproval && g.Unread == "" && (g.Into != "" || c.Class.Migration && g.MergeRule == policy.MergeAuto) {
+	if g.Outcome == policy.OutcomeRequiresApproval && g.Unread == "" && noHuman(v.Document.Risk, c.Class, g) {
 		g.Outcome = policy.OutcomeAuto
 	}
-	if g.Stage, err = r.stageLines(ctx, t, repo, v.Document.Risk); err != nil {
+	g.MigrationsMerge = len(c.Migrations) > 0 && (g.Into != "" || g.MergeRule == policy.MergeAuto && len(v.Document.Risk.HumanPaths(c.Migrations)) == 0)
+	if g.Stage, g.StageRemarks, err = r.stageLines(ctx, t, repo, v.Document.Risk); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
 	if g.OwnMove, err = OwnMove(ctx, r.forgejo, r.store, t, repo, commit); err != nil {
@@ -286,8 +305,10 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		msg += "The factory opened this pull request, not an agent: it merges on the merge rule alone at full auto, else a human approves its change to these paths, which agents may not change:\n" + listPaths(g.Paths)
 	case g.Outcome == policy.OutcomeForbidden:
 		msg += "Agents may not change these paths:\n" + listPaths(g.Paths)
+	case g.Into != "" && g.Outcome == policy.OutcomeAuto:
+		msg += "It merges into " + g.Into + ", the branch of its plan's stage, and this class asks no human there. The stage's merge into main counts it again.\n"
 	case g.Into != "":
-		msg += "It merges into " + g.Into + ", the branch of its plan's stage, with no human once its gates pass. The stage's merge into main counts this class again.\n"
+		msg += "It merges into " + g.Into + ", the branch of its plan's stage, and a human approves that merge. The stage's merge into main counts this class again.\n"
 	case g.Outcome == policy.OutcomeAuto && g.MergeRule == policy.MergeAuto && g.OwnMove:
 		msg += "The project's merge rule is auto, and this pull request holds the factory's own move alone: factory-merge merges it once the checks are green."
 	case g.Outcome == policy.OutcomeAuto && g.MergeRule == policy.MergeAuto:
@@ -2218,6 +2239,9 @@ func (r *gates) ModelReview(ctx context.Context, taskID string, pr gateresults.P
 	}
 	detail := reviewEnd(map[string]any{"pr": pr.Number, "commit": commit, "model": by,
 		"verdict": rv.Verdict, "summary": rv.Summary, "findings": rv.Findings, "note": rv.Note, "round": round})
+	if rv.StrictImprovement != nil {
+		detail["strict_improvement"] = *rv.StrictImprovement
+	}
 	if len(rv.FollowUps) > 0 {
 		detail["follow_ups"] = rv.FollowUps
 	}
@@ -2567,6 +2591,18 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 	} else if why != "" {
 		return r.refuseMerge(ctx, t, repo, pr, commit, approver, why), nil
 	}
+	if t.LandsStage() {
+		// main holds each card of the stage once this merges, so the head holds
+		// the stage's branch as it is now
+		switch head, conflict, err := r.takeStage(ctx, t, repo, commit); {
+		case err != nil:
+			return gateresults.MergeResult{}, err
+		case conflict != "":
+			return r.mergeConflict(ctx, t, repo, pr, commit, approver, t.Base, conflict), nil
+		case head != commit:
+			return r.movedHead(ctx, t, repo, pr, commit, approver, head), nil
+		}
+	}
 	// an integration card whose criteria no review judged holds its merge
 	// on every path: the approval press, the retry timer, the auto approvers
 	if never, err := r.unjudgedCriteria(ctx, t); err != nil {
@@ -2656,7 +2692,7 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 			return r.mergedAlready(ctx, t, pr, commit, approver, st), nil
 		}
 		if serr == nil && st.State == "open" && !st.Mergeable {
-			why := err.Error()
+			why, branch := err.Error(), ""
 			switch {
 			case mergeWaitRefusal(err) && t.Source == kernel.SourceRoll:
 				// a roll merges from a branch behind main, as Forgejo allows:
@@ -2675,14 +2711,14 @@ func (r *gates) merge(ctx context.Context, t kernel.Task, repo kernel.Repo, pr i
 				case sync.Waits != "":
 					return gateresults.MergeResult{Paused: sync.Waits}, r.store.SetGate(ctx, t.ID, gateresults.GateMergeQueue, time.Now())
 				case sync.Conflict != "":
-					why = sync.Conflict
+					why, branch = sync.Conflict, sync.Branch
 				case sync.To != commit:
 					return r.movedHead(ctx, t, repo, pr, commit, approver, sync.To), nil
 				default:
 					why = fmt.Sprintf("Forgejo still reported the pull request as not mergeable after %s, and merging main into the branch moved nothing", forge.MergeWaitBound)
 				}
 			}
-			return r.mergeConflict(ctx, t, repo, pr, commit, approver, why), nil
+			return r.mergeConflict(ctx, t, repo, pr, commit, approver, cmp.Or(branch, t.MergesInto()), why), nil
 		}
 		if serr == nil && st.State == "open" && st.HeadSHA != commit {
 			return r.movedHead(ctx, t, repo, pr, commit, approver, st.HeadSHA), nil
@@ -2976,11 +3012,14 @@ func mergeWaitRefusal(err error) bool {
 // mergeConflict is a merge refused because the pull request no longer
 // merges into main: the workflow sends the task back to the agent,
 // whose new session supersedes the card.
-func (r *gates) mergeConflict(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, why string) gateresults.MergeResult {
+func (r *gates) mergeConflict(ctx context.Context, t kernel.Task, repo kernel.Repo, pr int64, commit, approver, branch, why string) gateresults.MergeResult {
 	res := gateresults.MergeResult{Refusal: textutil.Truncate(r.Scrub.String(why), 500), Conflict: true}
+	if branch != t.MergesInto() {
+		res.Branch = branch
+	}
 	r.comment(ctx, t, repo, pr, fmt.Sprintf(
-		"The merge of %s after %s's approval was refused: the pull request no longer merges into main (%s). The task goes back to the agent to merge main into the branch.",
-		commit, approver, res.Refusal))
+		"The merge of %s after %s's approval was refused: the pull request and the branch %[4]s conflict (%[3]s). The task goes back to the agent to merge %[4]s into its branch.",
+		commit, approver, res.Refusal, branch))
 	r.record(ctx, t.ID, cases.StepMergeConflict, gateresults.GateEnd(t, gateresults.GateMerge, map[string]any{"pr": pr, "commit": commit, "approver": approver, "refusal": res.Refusal}))
 	return res
 }

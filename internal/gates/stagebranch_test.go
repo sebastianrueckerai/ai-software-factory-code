@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -144,6 +145,13 @@ func TestACardMergedIntoItsStagesBranchIsNotOnMain(t *testing.T) {
 	if open, uncarried, stage, outside := state(); open != 1 || uncarried != 1 || stage != 0 || outside != 0 {
 		t.Errorf("on main: %d open groups, %d cards without a run, %d waits of the stage's card, %d of the outside card; want 1, 1, 0, 0", open, uncarried, stage, outside)
 	}
+	// main holds the stage from its last card's merge on, before the other cards are marked
+	exec(t, r.pg, `UPDATE tasks SET base = $1 WHERE id = 'card-foundation'`, stageBranch)
+	exec(t, r.pg, `UPDATE tasks SET integration = true, status = 'merged', finished_at = now() WHERE id = 't-int'`)
+	g3Merge(r, "t-int")
+	if open, _, _, _ := state(); open != 1 {
+		t.Errorf("once the stage's last card merged: %d open groups, want 1", open)
+	}
 }
 
 // The rows of an integration card that merged judge main only when its merge reached main.
@@ -232,7 +240,8 @@ func TestAStagesMergeIsReadWholeWithACommitNoCardMerged(t *testing.T) {
 	}
 }
 
-// A card merges into its stage's branch with no human, whatever the project's merge rule and its class.
+// A class that asks for an audit or a schema review asks no human for the merge into a stage's branch,
+// whatever the project's merge rule.
 func TestACardMergesIntoItsStagesBranchWithNoHuman(t *testing.T) {
 	r := newRig(t, g1Tree(policy.MergeHuman))
 	r.fj.SetBranch(repoFull, stageBranch, r.base)
@@ -255,5 +264,254 @@ func TestACardMergesIntoItsStagesBranchWithNoHuman(t *testing.T) {
 	got, err := run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, gateresults.AutoApprover, "", met)
 	if err != nil || !got.Merged {
 		t.Fatalf("merge = %+v, %v; want merged", got, err)
+	}
+}
+
+// stageMergeRig is the integration card t1 at its merge, green and approved: its branch on the fork
+// holds the stage's branch as it stood when the card started, with head's files.
+func stageMergeRig(t *testing.T, head map[string]string) *rig {
+	t.Helper()
+	r := newRig(t, g1Tree(policy.MergeAuto))
+	exec(t, r.pg, `DELETE FROM tasks`)
+	g3Seed(r, g3CriteriaPlan(), "done")
+	r.fj.SetBranch(repoFull, stageBranch, r.base)
+	r.fj.Commit(repoFull, stageBranch, "card one's merge", map[string]string{"one.txt": "one\n"})
+	if _, err := r.pg.OpenStageBranch(t.Context(), repoFull, g3Plan, stageBranch); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.SetStageMain(t.Context(), stageBranch, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	repo := kernel.Repo{Owner: "sf", Name: "repo"}
+	if err := r.f.EnsureFork(t.Context(), repo); err != nil {
+		t.Fatal(err)
+	}
+	fork := r.f.Fork(repo).String()
+	r.head = r.fj.CommitMerge(fork, "factory/t1", "the stage's work", head, r.fj.Branch(repoFull, stageBranch))
+	r.pr = r.fj.AddPull(repoFull, fork, "factory/t1", "main", r.fj.BotUser, "the stage").Number
+	r.fj.AddStatus(repoFull, r.head, "ci/check", "success")
+	r.card(func(k *kernel.Task) {
+		k.Source, k.Parent, k.PlanKey, k.Base, k.Integration = kernel.SourcePlan, g3Plan, "integration", stageBranch, true
+	})
+	return r
+}
+
+// A stage's merge says that main holds each card of the stage. A card that merged into the branch after
+// the integration card took it goes into that card's branch first, and its gates run again on the new
+// head. Where the two conflict, the agent merges the stage's branch.
+func TestAStageMergesWithEveryCardOfItsBranch(t *testing.T) {
+	merge := func(r *rig) gateresults.MergeResult {
+		res, err := run[gateresults.MergeResult](t, r, stepnames.ActivityMerge, r.task, r.pr, r.head, "sebastian", "", []string(nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	t.Run("late card", func(t *testing.T) {
+		r := stageMergeRig(t, map[string]string{"last.txt": "last\n"})
+		late := r.fj.Commit(repoFull, stageBranch, "the late card's merge", map[string]string{"late.txt": "late\n"})
+		res := merge(r)
+		if _, on := r.fj.File(repoFull, "main", "last.txt"); res.Merged || !res.MovedHead || on {
+			t.Fatalf("merge = %+v, on main %t; want it refused for a head that moved", res, on)
+		}
+		fork := r.fj.BotUser + "/repo"
+		if got := r.fj.Parents(fork, r.fj.Branch(fork, "factory/t1")); !slices.Equal(got, []string{r.head, late}) {
+			t.Errorf("the card's branch has the parents %q, want the gated head %s and the stage's %s", got, r.head, late)
+		}
+	})
+	t.Run("conflict", func(t *testing.T) {
+		r := stageMergeRig(t, map[string]string{"both.txt": "last\n"})
+		r.fj.Commit(repoFull, stageBranch, "the late card's merge", map[string]string{"both.txt": "late\n"})
+		if res := merge(r); res.Merged || !res.Conflict || res.Branch != stageBranch || !strings.Contains(res.Refusal, "both.txt") {
+			t.Fatalf("merge = %+v, want a conflict with the stage's branch in both.txt", res)
+		}
+	})
+}
+
+// A card that waited on hold for work outside its stage meets that work at its turn: the factory merges
+// main into the stage's branch, and the branch into the card's. A card whose own branch holds the work
+// already needs neither, and a main that conflicts with the stage goes to the card's agent.
+func TestAStageCardsTurnBringsTheWorkItWaitedFor(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file     string // what the outside card changes on main
+		own      bool   // the card merged main itself
+		conflict string
+	}{
+		"brought":  {file: "outside.txt"},
+		"held":     {file: "one.txt", own: true},
+		"conflict": {file: "one.txt", conflict: "main and " + stageBranch + " conflict in one.txt"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := stageMergeRig(t, nil)
+			outside := r.fj.Commit(repoFull, "main", "the outside card's merge", map[string]string{tc.file: "outside\n"})
+			g3Task(r, kernel.Task{ID: "t-outside", Status: "queued", Source: "api"})
+			exec(t, r.pg, `UPDATE tasks SET status = 'done', merge_commit = $1, finished_at = now() + interval '1 minute' WHERE id = 't-outside'`, outside)
+			r.card(func(k *kernel.Task) {
+				k.Source, k.Parent, k.PlanKey, k.Base = kernel.SourcePlan, g3Plan, "later", stageBranch
+			})
+			if err := r.pg.AddTaskDeps(t.Context(), r.task, []string{"t-outside"}); err != nil {
+				t.Fatal(err)
+			}
+			fork, stage := r.fj.BotUser+"/repo", r.fj.Branch(repoFull, stageBranch)
+			parents := []string{stage}
+			if tc.own {
+				parents = append(parents, outside)
+			}
+			r.head = r.fj.CommitMerge(fork, "factory/t1", "the card's work", map[string]string{"card.txt": "card\n"}, parents...)
+			r.pr = r.fj.AddPull(repoFull, fork, "factory/t1", stageBranch, r.fj.BotUser, "the card").Number
+			exec(t, r.pg, `UPDATE tasks SET pr_number = $1 WHERE id = 't1'`, r.pr)
+			res, err := run[activityio.SyncResult](t, r, stepnames.ActivitySyncWithMain, r.task, r.pr, r.head)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Conflict != tc.conflict || tc.conflict != "" && res.Branch != "main" {
+				t.Fatalf("sync = %+v, want the conflict %q of main", res, tc.conflict)
+			}
+			_, held := r.fj.File(fork, "factory/t1", "outside.txt")
+			if want := name == "brought"; held != want || (r.fj.Branch(repoFull, stageBranch) != stage) != want {
+				t.Errorf("the card's branch holds the work %t, the stage's branch moved %t; want %t", held, r.fj.Branch(repoFull, stageBranch) != stage, want)
+			}
+		})
+	}
+}
+
+// The factory's own commits on a stage's branch, a merge of main and a revert, bring nothing that no gate
+// read, so the stage's review still reads only what the integration card did.
+func TestTheFactorysOwnCommitsOnAStageAreNotReadAgain(t *testing.T) {
+	r := stageRig(t, nil)
+	made := r.fj.Commit(repoFull, stageBranch, "Merge main", map[string]string{"main.txt": "main\n"})
+	if _, err := r.pg.OpenStageBranch(t.Context(), repoFull, g3Plan, stageBranch); err != nil {
+		t.Fatal(err)
+	}
+	r.head = r.fj.CommitMerge(repoFull, "factory/t1", "main merged in", map[string]string{"both.txt": "main\nstage\n", "own.go": "package own\n"}, made, r.fj.Branch(repoFull, "main"))
+	for _, known := range []bool{false, true} {
+		if known {
+			if err := r.pg.AddStageCommits(t.Context(), stageBranch, made); err != nil {
+				t.Fatal(err)
+			}
+		}
+		n := len(r.gateway.calls)
+		r.gateway.replies = append(r.gateway.replies, reply{args: g1Approve})
+		if _, err := g1Review(r, gateresults.GateResults{}); err != nil {
+			t.Fatal(err)
+		}
+		if whole := strings.Contains(r.gateway.calls[n].user, "main.txt"); whole == known {
+			t.Errorf("commit on record %t: the review reads the whole diff %t\n%s", known, whole, r.gateway.calls[n].user)
+		}
+	}
+}
+
+// What an agent reads and what the factory's runner runs takes effect for the later cards of a stage at
+// once, so a card that changes it asks its human at its own merge. A removal changes nothing before main
+// has it: the stage's merge asks for it. That merge asks for both, with a line for each card.
+func TestAStageCardAsksForWhatTheStagesLaterCardsRunWith(t *testing.T) {
+	human := func(tr *policy.Tree) {
+		g1Tree(policy.MergeAuto)(tr)
+		d := &tr.Document.Risk
+		d.Classes = slices.Insert(d.Classes, 1, policy.RiskClass{Name: "runner", Outcome: policy.OutcomeRequiresApproval}, policy.RiskClass{Name: "policy", Outcome: policy.OutcomeRequiresApproval, Human: true},
+			policy.RiskClass{Name: "removal", Outcome: policy.OutcomeRequiresApproval, Human: true, Migration: true})
+		d.Rules = slices.Insert(d.Rules, 0, policy.RiskRule{Class: "runner", Paths: []string{"check"}}, policy.RiskRule{Class: "policy", Paths: []string{"**/AGENTS.md"}},
+			policy.RiskRule{Class: "removal", Paths: []string{"**/migrations/**/*_removal.sql"}})
+	}
+	const removal = "internal/factoryd/migrations/20261201120000_x_removal.sql"
+	for file, tc := range map[string]struct{ class, card string }{
+		"AGENTS.md": {"policy", policy.OutcomeRequiresApproval},
+		"check":     {"runner", policy.OutcomeRequiresApproval},
+		removal:     {"removal", policy.OutcomeAuto},
+	} {
+		t.Run(tc.class, func(t *testing.T) {
+			r := newRig(t, human)
+			r.fj.SetBranch(repoFull, stageBranch, r.base)
+			r.head = r.fj.Commit(repoFull, "stage-card", "work", map[string]string{file: "x\n"})
+			for into, want := range map[string]string{stageBranch: tc.card, "main": policy.OutcomeRequiresApproval} {
+				r.pr = r.fj.AddPull(repoFull, repoFull, "stage-card", into, r.fj.BotUser, "the card").Number
+				r.card(func(k *kernel.Task) { k.Base = into })
+				g, err := g1Policy(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if g.Class != tc.class || g.Outcome != want || g.MigrationsMerge != (into == stageBranch && file == removal) {
+					t.Errorf("into %s: class %s, outcome %s, migrations merge %t; want %s and %s", into, g.Class, g.Outcome, g.MigrationsMerge, tc.class, want)
+				}
+			}
+		})
+	}
+}
+
+// A stage card's review that was not content held no merge into the stage's branch, so the stage's merge
+// into main asks a human for it, unless a human decided the card's own merge.
+func TestAStagesMergeAsksForWhatItsCardsReviewsLeftOpen(t *testing.T) {
+	for name, tc := range map[string]struct{ review, approver, want string }{
+		"content":    {`"verdict":"approve","strict_improvement":true,"summary":"Good."`, gateresults.AutoApprover, ""},
+		"not strict": {`"verdict":"approve","strict_improvement":false,"summary":"It is slower."`, gateresults.AutoApprover, "its review did not find the change a strict improvement with no drawback: It is slower."},
+		"a remark":   {`"verdict":"concerns","summary":"A name misleads."`, gateresults.AutoApprover, "its review has a remark: A name misleads."},
+		"decided":    {`"verdict":"concerns","summary":"A name misleads."`, "ana", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := stageRig(t, nil)
+			if err := r.objects.Put(t.Context(), "sessions/card-foundation/timeline.jsonl", []byte(`{"step":"model_review",`+tc.review+"}\n"+`{"step":"merged","approver":"`+tc.approver+`"}`+"\n")); err != nil {
+				t.Fatal(err)
+			}
+			g, err := g1Policy(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			if tc.want != "" {
+				want = []string{"card #41, Lay the store out: " + tc.want}
+			}
+			ok, _, unmet := taskflow.AutoMerge(gateresults.GateResults{Policy: g, ChecksPassed: true, Reproduction: gateresults.ReproResult{NotReproduced: "found"}},
+				gateresults.Review{Verdict: "approve", StrictImprovement: new(true)}, kernel.SourcePlan)
+			if !slices.Equal(g.StageRemarks, want) || !slices.Equal(unmet, want) || ok != (len(want) == 0) {
+				t.Errorf("remarks %q, unmet %q; want %q", g.StageRemarks, unmet, want)
+			}
+		})
+	}
+}
+
+// A card of a stage may merge main itself: a workflow file as main holds it is main's change. The card's
+// own change of one stays forbidden.
+func TestAStageCardThatMergedMainChangedNoWorkflowFile(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file string
+		want string
+	}{"as main has it": {"main: 1\n", policy.ClassNormal}, "its own": {"mine: 1\n", "forbidden"}} {
+		t.Run(name, func(t *testing.T) {
+			r := stageMergeRig(t, nil)
+			fork := r.fj.BotUser + "/repo"
+			main := r.fj.Commit(repoFull, "main", "the workflow changes", map[string]string{".forgejo/workflows/ci.yml": "main: 1\n"})
+			r.head = r.fj.CommitMerge(fork, "factory/t1", "main merged in", map[string]string{".forgejo/workflows/ci.yml": tc.file, "card.txt": "card\n"}, r.fj.Branch(repoFull, stageBranch), main)
+			r.pr = r.fj.AddPull(repoFull, fork, "factory/t1", stageBranch, r.fj.BotUser, "the card").Number
+			r.card(func(k *kernel.Task) {
+				k.Source, k.Parent, k.PlanKey, k.Base = kernel.SourcePlan, g3Plan, "later", stageBranch
+			})
+			g, err := g1Policy(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if g.Class != tc.want {
+				t.Errorf("class %s for %q, want %s", g.Class, g.Paths, tc.want)
+			}
+		})
+	}
+}
+
+// A gate that searches the names of a claim reads them on the branch that the pull request merges into: main
+// lacks what the earlier cards of a stage defined.
+func TestTheClaimsOfAStagesCardAreReadOnItsStagesBranch(t *testing.T) {
+	r := newRig(t, nil)
+	stage := r.fj.Commit(repoFull, stageBranch, "an earlier card", map[string]string{"earlier.go": "package a\n"})
+	head := r.fj.Commit(repoFull, "stage-card", "work", map[string]string{"work.go": "package a\n"})
+	for into, want := range map[string]string{stageBranch: stage, "main": r.fj.Branch(repoFull, "main")} {
+		pr := r.fj.AddPull(repoFull, repoFull, "stage-card", into, r.fj.BotUser, "the card").Number
+		dir, refs, cleanup, err := factoryd.CheckoutRefs(t.Context(), r.f, kernel.Repo{Owner: "sf", Name: "repo"}, pr, head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := forge.Git(t.Context(), dir, "", "rev-parse", "HEAD")
+		cleanup()
+		if err != nil || got != want || len(refs) != 2 {
+			t.Errorf("a pull request into %s is read at %s with %d refs, %v; want %s and the head", into, got, len(refs), err, want)
+		}
 	}
 }

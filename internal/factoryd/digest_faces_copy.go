@@ -429,6 +429,9 @@ func depLine(f cases.Facts) string {
 	if d := failedDep(f.CaseFacts); planFailed(f) && d != nil && d.Why != "" {
 		return fmt.Sprintf("The plan failed: %s.", strings.TrimSuffix(d.Why, "."))
 	}
+	if f.Kind == casekinds.CaseDependencyFailed && stageStranded(f) {
+		return "The work of the plan's stage waits on its branch, and no card brings it to main."
+	}
 	kind := casekinds.CaseDependencyClosed
 	if f.Kind == casekinds.CaseDependencyFailed {
 		kind = casekinds.CaseDependencyFailed
@@ -532,9 +535,18 @@ func planFailed(f cases.Facts) bool {
 	return cardfaces.PlanWait(f) && f.Case.StateKey == f.Card.ID
 }
 
+// stageStranded says f is the case of a plan whose stage no card brings to main
+// (strandedStage): the card that was to do it did not fail.
+func stageStranded(f cases.Facts) bool {
+	return cardfaces.PlanWait(f) && !planFailed(f) && len(f.Dependencies) == 1 && f.Dependencies[0].Status != "failed"
+}
+
 func depFailedAsk(f cases.Facts) string {
 	if planFailed(f) {
 		return "This plan failed. Start its last step again, or end the plan?"
+	}
+	if stageStranded(f) {
+		return "A stage of this plan never reached main. Send the plan back to the planner, or close it without that work?"
 	}
 	if cardfaces.PlanWait(f) {
 		return "A card of this plan failed. Try it again, or end it so the plan goes on?"
@@ -556,6 +568,9 @@ func depClosedAsk(f cases.Facts) string {
 }
 
 func depFailedAnswers(f cases.Facts) []string {
+	if stageStranded(f) {
+		return []string{cases.ActReplan, cases.ActClose}
+	}
 	if cardfaces.PlanWait(f) {
 		return []string{cases.ActRetry, cases.ActClose + "/" + cases.VariantPlanWait}
 	}
@@ -569,6 +584,8 @@ func depWhy(f cases.Facts) string {
 	}
 	d := tripDep(kind, f.CaseFacts)
 	switch {
+	case f.Kind == casekinds.CaseDependencyFailed && stageStranded(f):
+		return fmt.Sprintf("#%d was to bring the stage's work from its branch to main, and it ended without that.", f.Dependencies[0].Issue)
 	case d == nil || d.Issue == 0:
 		return "The card waits for another card that did not finish."
 	case f.Kind == casekinds.CaseDependencyFailed && planFailed(f):

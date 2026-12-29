@@ -74,6 +74,15 @@ func (s *rollStore) StageOf(ctx context.Context, card kernel.Task) ([]kernel.Tas
 	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = $1 AND merge_commit = $2 AND id <> $3 ORDER BY id`, card.Repository, card.MergeCommit, card.ID)
 }
 
+func (s *rollStore) StageWaitsOn(ctx context.Context, on string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO task_deps (task_id, depends_on) SELECT i.id, $1 FROM tasks i
+		WHERE i.integration AND i.base <> 'main' AND i.status NOT IN ('done', 'failed', 'closed', 'merged') AND i.id <> $1
+			AND EXISTS (SELECT 1 FROM tasks c JOIN task_deps d ON d.task_id = c.id AND d.depends_on = $1
+				WHERE c.base = i.base AND c.parent_task = i.parent_task AND c.status = 'merged' AND c.reverted_at IS NULL)
+		ON CONFLICT DO NOTHING`, on)
+	return err
+}
+
 func (s *rollStore) MoveWaits(ctx context.Context, from []string, to string) error {
 	_, err := s.db.ExecContext(ctx, `WITH moved AS (DELETE FROM task_deps WHERE depends_on = ANY($1) AND task_id <> $2 AND NOT task_id = ANY($1) RETURNING task_id)
 		INSERT INTO task_deps (task_id, depends_on) SELECT DISTINCT task_id, $2 FROM moved ON CONFLICT DO NOTHING`, from, to)

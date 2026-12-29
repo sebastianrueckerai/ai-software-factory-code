@@ -30,6 +30,8 @@ type MergeResult struct {
 	Failed  string
 	// Conflict: the refusal is a pull request that no longer merges into main
 	Conflict bool
+	// Branch is the branch that conflicts, "" for the one the pull request merges into
+	Branch string `json:",omitempty"`
 	// RedHead: the refusal is a head whose checks are not green; the
 	// approval stays, and only a change request sends the task back
 	RedHead bool

@@ -106,13 +106,13 @@ func (r Risk) ApproversOf(class string) []string {
 }
 
 // classes are Classes by severity, the most severe first: as they are listed,
-// with the migration classes just above class normal, else last. A migration
-// merges without a human under the merge rule auto, so it must not hide a class
-// of the same change that keeps one.
+// with each migration class that keeps no human just above class normal, else
+// last. Such a migration merges without a human under the merge rule auto, so it
+// must not hide a class of the same change that keeps one.
 func (r Risk) classes() []RiskClass {
 	var out, migrations []RiskClass
 	for _, c := range r.Classes {
-		if c.Migration {
+		if c.Migration && !c.Human && c.Outcome == OutcomeRequiresApproval {
 			migrations = append(migrations, c)
 		} else {
 			out = append(out, c)

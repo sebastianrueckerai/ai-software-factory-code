@@ -53,9 +53,14 @@ type PolicyGate struct {
 	// factory made and nothing else, so its checks judge it, and no review
 	// and no approval of the project agent.
 	OwnMove bool `json:",omitempty"`
-	// Into is the stage's branch the pull request merges into, "" for main: no
-	// human approves that merge, whatever the class and the project's merge rule.
+	// Into is the stage's branch the pull request merges into, "" for main: the
+	// project's merge rule asks no human for that merge.
 	Into string `json:",omitempty"`
+	// MigrationsMerge: the change's migrations merge without a schema review.
+	MigrationsMerge bool `json:",omitempty"`
+	// StageRemarks are what the reviews of a stage's cards left open, for the
+	// human who approves the stage's merge into main.
+	StageRemarks []string `json:",omitempty"`
 	// Stage is one line for each card whose work a stage's merge into main
 	// brings: its class, its migrations and its paths, for the human who
 	// approves that merge.

@@ -4,15 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
 // StageBranch is the branch that the cards of a plan's running stage merge
 // into. MainAt is when main last came into it, nil while the branch does not
-// exist yet.
+// exist yet. Made are the commits that the factory itself made on it: its merges
+// of main and its reverts, which bring nothing that no gate read.
 type StageBranch struct {
 	Branch, Repository, Plan string
 	MainAt                   *time.Time
+	Made                     []string
 }
 
 // stageBranches is the store of the plans' stage branches: a plan has at most
@@ -24,9 +27,11 @@ type stageBranches interface {
 	StageBranch(ctx context.Context, plan string) (StageBranch, bool, error)
 	// SetStageMain records that branch holds main as it was at at.
 	SetStageMain(ctx context.Context, branch string, at time.Time) error
-	// LacksMain tells whether a card that card id depends on brought its work
-	// to main after at.
-	LacksMain(ctx context.Context, id string, at time.Time) (bool, error)
+	// AddStageCommits adds commits to branch's Made.
+	AddStageCommits(ctx context.Context, branch string, commits ...string) error
+	// MergedSince are the merge commits by which the cards that card id depends
+	// on brought their work to main after at.
+	MergedSince(ctx context.Context, id string, at time.Time) ([]string, error)
 	// LandStage ends branch, which main holds from merge commit on: each card
 	// of the stage has main as its base, and those whose work the branch held
 	// that commit as the one that brought it.
@@ -53,8 +58,9 @@ func (s *storeBase) OpenStageBranch(ctx context.Context, repository, plan, branc
 }
 
 func (s *storeBase) StageBranch(ctx context.Context, plan string) (StageBranch, bool, error) {
-	b := StageBranch{Plan: plan}
-	err := s.db.QueryRowContext(ctx, `SELECT branch, repository, main_at FROM stage_branches WHERE plan = $1 AND ended_at IS NULL`, plan).Scan(&b.Branch, &b.Repository, &b.MainAt)
+	b, made := StageBranch{Plan: plan}, ""
+	err := s.db.QueryRowContext(ctx, `SELECT branch, repository, main_at, made FROM stage_branches WHERE plan = $1 AND ended_at IS NULL`, plan).Scan(&b.Branch, &b.Repository, &b.MainAt, &made)
+	b.Made = strings.Fields(made)
 	if errors.Is(err, sql.ErrNoRows) {
 		return StageBranch{}, false, nil
 	}
@@ -75,11 +81,27 @@ func (s *storeBase) SetStageMain(ctx context.Context, branch string, at time.Tim
 	return err
 }
 
-func (s *storeBase) LacksMain(ctx context.Context, id string, at time.Time) (bool, error) {
-	var lacks bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM task_deps d JOIN tasks x ON x.id = d.depends_on
-		WHERE d.task_id = $1 AND x.base = 'main' AND x.status IN ('merged', 'done') AND x.finished_at > $2)`, id, at).Scan(&lacks)
-	return lacks, err
+func (s *storeBase) AddStageCommits(ctx context.Context, branch string, commits ...string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE stage_branches SET made = made || ' ' || $2 WHERE branch = $1`, branch, strings.Join(commits, " "))
+	return err
+}
+
+func (s *storeBase) MergedSince(ctx context.Context, id string, at time.Time) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT x.merge_commit FROM task_deps d JOIN tasks x ON x.id = d.depends_on
+		WHERE d.task_id = $1 AND x.base = 'main' AND x.status IN ('merged', 'done') AND x.finished_at > $2 AND x.merge_commit <> '' ORDER BY 1`, id, at)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var sha string
+		if err := rows.Scan(&sha); err != nil {
+			return nil, err
+		}
+		out = append(out, sha)
+	}
+	return out, rows.Err()
 }
 
 func (s *storeBase) LandStage(ctx context.Context, branch, commit string) error {

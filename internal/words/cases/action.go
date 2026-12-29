@@ -1134,10 +1134,10 @@ var endedCardActions = []string{ActClose, ActNote, ActSettle, ActWithdraw, ActRe
 
 // EndedRefusal is why a case of a card in status takes no action: an
 // ended card does no more work, so its case takes endedCardActions alone,
-// and also, the one more action its kind takes (EndedAlso). "" for a live
+// and also, the further actions its kind takes (EndedAlso). "" for a live
 // card, or an action the case takes. Act and every face read it.
-func EndedRefusal(status, also, action string) string {
-	if !kernel.Final(status) || also != "" && action == also || slices.Contains(endedCardActions, action) {
+func EndedRefusal(status string, also []string, action string) string {
+	if !kernel.Final(status) || slices.Contains(also, action) || slices.Contains(endedCardActions, action) {
 		return ""
 	}
 	if _, known := ActionByName(action); !known {
@@ -1146,18 +1146,18 @@ func EndedRefusal(status, also, action string) string {
 	return fmt.Sprintf("ended %s, so its ask allows no `%s`: an ended card does no more work, and a new card carries the work on", status, action)
 }
 
-// EndedAlso is the one more action a case of kind and flag takes on an
-// ended card: a plan's wait on its failed card its retry, and a done
-// plan's flag about the tests of its promises (DonePlanFlags) the plan's
-// replan; "" for every other case.
-func EndedAlso(kind casekinds.CaseKind, planner bool, flag string) string {
+// EndedAlso are the further actions a case of kind and flag takes on an
+// ended card: a plan's wait on its failed card the card's retry, or the plan's
+// replan for a stage that no card lands, and a done plan's flag about the tests
+// of its promises (DonePlanFlags) the plan's replan; none for every other case.
+func EndedAlso(kind casekinds.CaseKind, planner bool, flag string) []string {
 	switch {
 	case kind == casekinds.CaseDependencyFailed && planner:
-		return ActRetry
+		return []string{ActRetry, ActReplan}
 	case kind == casekinds.CaseMonitorFlag && slices.Contains(DonePlanFlags, flag):
-		return ActReplan
+		return []string{ActReplan}
 	}
-	return ""
+	return nil
 }
 
 // keepRoll refuses Keep the change off a roll-revert case, and where the change
