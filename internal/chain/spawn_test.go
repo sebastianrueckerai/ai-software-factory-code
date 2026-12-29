@@ -120,7 +120,7 @@ func TestAWaitingJobGetsARunnerInANamespaceOfItsOwn(t *testing.T) {
 				"command":["/bin/sh","-c","umask 0000; exec \"$0\" \"$@\"","/usr/local/bin/forgejo-runner"],
 				"args":["one-job","--url","http://forgejo-http.forgejo.svc.cluster.local:3000","--uuid","$(RUNNER_UUID)",
 					"--token-url","file:/var/run/secrets/ci/token","--label","pr-untrusted:host","--handle","h-42","--wait"],
-				"env":[{"name":"HOME","value":"/home/runner"},{"name":"GOMAXPROCS","value":"1"},
+				"env":[{"name":"HOME","value":"/home/runner"},{"name":"GOMAXPROCS","value":"2"},
 					{"name":"RUNNER_UUID","valueFrom":{"secretKeyRef":{"name":"ci-runner-registration","key":"uuid"}}},
 					{"name":"GOPATH","value":"/cache/go"},{"name":"GOMODCACHE","value":"/modcache"},{"name":"GOCACHE","value":"/cache/go-build"},
 					{"name":"npm_config_cache","value":"/cache/npm"},
@@ -144,7 +144,7 @@ func TestAWaitingJobGetsARunnerInANamespaceOfItsOwn(t *testing.T) {
 
 // go test runs a package per whole CPU the job requests, and at least one.
 func TestTheRunnerRunsAsManyPackagesAsItRequestsCPUs(t *testing.T) {
-	for cpu, want := range map[string]string{"4": "4", "2500m": "2", "1.5": "1", "500m": "1"} {
+	for cpu, want := range map[string]string{"4": "4", "3500m": "3", "2": "2", "1": "2", "500m": "2"} {
 		r := newCIRig(t)
 		r.setRepos(codeCIRepo(0, &policy.CIConfig{Jobs: map[string]policy.CIJob{"check": {CPU: cpu}}}))
 		r.job(1, "check", "pr-untrusted")

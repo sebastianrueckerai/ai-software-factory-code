@@ -34,9 +34,12 @@ packages. Each step ends with a line of its seconds, and a pass ends with a
 line that names the tested packages. The agent chooses any further test
 itself. The pull request's CI is the gate: `pr.yml` tests every package the
 change reaches through imports, test imports included, and the whole suite
-when a non-Go file changed, except as below for `k8s/`
-(`scripts/affected-packages.sh`), or when the selection is empty. It runs
+when a non-Go file changed, except as below for `k8s/` and `docs/manual/`
+(`scripts/affected-packages.sh`). When no package reads the change, no test
+runs. It runs
 the base's copy of that script, so a pull request cannot pick its own tests.
+The pod runs as many packages at once as its job requests CPUs
+(`ci.jobs` of the project file), two at the least.
 Main's CI runs the whole suite. For a project, a `check` file at the root
 with a mode `changed` is the contract: `changed` must end well inside 840
 seconds, the worker's limit, at which the worker pushes with no verdict and
@@ -133,7 +136,10 @@ that is no Go file. The job `check` of such a pull request takes about
 twice as long as one of a pull request without a migration.
 
 A pull request that changes only `k8s/` tests the packages whose tests
-read `k8s/` (`scripts/affected-packages.sh`). The
+read `k8s/` (`scripts/affected-packages.sh`). A changed page under
+`docs/manual/` adds the packages that open the manual by a path or embed it,
+and the packages that import an embedding one, to what the Go files of the
+change reach. The
 revocation test runs only with the `FACTORYD_LIVE_*` variables set
 against the live cluster. CI (`.forgejo/workflows/ci.yml`) runs on push
 to protected `main` only, not for a push under `k8s/` alone, on the

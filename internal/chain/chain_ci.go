@@ -1439,8 +1439,8 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo factoryd.CIRepo, vm *Buil
 	milli, _ := kube.ParseMilli(size.CPU)
 	env := []any{
 		map[string]any{"name": "HOME", "value": "/home/runner"},
-		// go test takes -p from GOMAXPROCS: a package compiles, vets and runs per requested CPU
-		map[string]any{"name": "GOMAXPROCS", "value": strconv.FormatInt(max(milli/1000, 1), 10)},
+		// go test takes -p from GOMAXPROCS: a package compiles, vets and runs per requested CPU, two at the least
+		map[string]any{"name": "GOMAXPROCS", "value": strconv.FormatInt(max(milli/1000, 2), 10)},
 		map[string]any{"name": "RUNNER_UUID", "valueFrom": map[string]any{
 			"secretKeyRef": map[string]any{"name": ciSecretName, "key": "uuid"}}},
 	}
