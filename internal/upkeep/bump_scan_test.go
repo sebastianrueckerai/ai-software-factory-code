@@ -465,3 +465,29 @@ func TestAFailedSecondScanLeavesTheCardAsItIs(t *testing.T) {
 		ecos = []string{"Go", "npm"}
 	}
 }
+
+// No agent of a project whose models are scripted can answer a scan card, so
+// the scan leaves its main alone and the run's note names it. The fixture's
+// other project has no repository in the fake forge.
+func TestTheScanLeavesOutAProjectWhoseModelsAreScripted(t *testing.T) {
+	b := newBumpRigTree(t, bumpMain(), func(tree *policy.Tree) {
+		bumpScans(tree)
+		p := tree.Projects[bumpProject]
+		p.ModelAliasTarget = policy.AliasTargetScripted
+		tree.Projects[bumpProject] = p
+	})
+	b.pod = func(kind string, _ map[string]string) (string, int32) {
+		t.Errorf("a pod ran: %s", kind)
+		return "", 1
+	}
+	got, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: bumpDue})
+	want := "0 mains scanned against database " + bumpDue.UTC().Format("20060102") +
+		"; Not scanned: ai-software-factory-infra: GET /api/v1/repos/sf/ai-software-factory-infra/branches/main: forgejo: not found" +
+		"; not scanned, as their models are scripted: " + bumpProject
+	if err != nil || got.Note != want {
+		t.Errorf("the run ended %+v, %v; want the note %q", got, err, want)
+	}
+	if cards := bumpCards(t, b); len(cards) != 0 || len(b.wf.routineRuns()) != 0 {
+		t.Errorf("cards %+v, update runs %+v; want none", cards, b.wf.routineRuns())
+	}
+}

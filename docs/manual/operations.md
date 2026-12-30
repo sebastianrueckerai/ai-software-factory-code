@@ -620,7 +620,8 @@ read; a cache outage only warns.
 
 A vulnerability is a known flaw in a version of a package, by its ID in
 OSV's database, such as `GO-2026-1` or `GHSA-…`. policy.yaml's report
-routine of `pass: scan` scans main of every active project once a day
+routine of `pass: scan` scans main of every active project, but one whose
+models are scripted (`model_alias_target`), once a day
 (`scanPass`, `internal/upkeep/scanpass.go`). A pull request's checks
 scan nothing: a commit's verdict does not change with the age of a
 database, and the scan carries the date.
