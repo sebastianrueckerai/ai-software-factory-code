@@ -155,7 +155,7 @@ func TestOpenBaoMakesAndEndsASigningToken(t *testing.T) {
 	f, bao := newFakeBao(t)
 	bao.AuthRole = "factoryd-images"
 	ctx := context.Background()
-	token, err := bao.SigningToken(ctx)
+	token, err := bao.SigningToken(ctx, "main-images")
 	if err != nil || token != "signing-1" {
 		t.Fatalf("signing token = %q, %v", token, err)
 	}
@@ -164,7 +164,7 @@ func TestOpenBaoMakesAndEndsASigningToken(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	keys, err := bao.SigningKeys(ctx)
+	keys, err := bao.SigningKeys(ctx, openbao.FactoryImagesKey)
 	slices.Sort(keys)
 	if err != nil || !slices.Equal(keys, []string{"PEM-1", "PEM-2"}) {
 		t.Fatalf("signing keys = %v, %v", keys, err)

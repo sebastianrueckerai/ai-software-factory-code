@@ -13,7 +13,7 @@ import (
 
 const demo = "demo/demo"
 
-var demoRepo = factoryd.CIRepo{Repo: kernel.Repo{Owner: "demo", Name: "demo"}, Token: "demo-tok", Project: "demo",
+var demoRepo = factoryd.CIRepo{Repo: kernel.Repo{Owner: "demo", Name: "demo"}, Project: "demo",
 	AgentCache: "cache-agent-demo", CacheGiB: 10, Staging: "demo-staging"}
 
 // projectEgress is the egress of a runner of project demo; with staging,
@@ -41,9 +41,8 @@ func projectEgress(staging bool) string {
 func demoRig(t *testing.T, jobs ...forgetest.Job) *ciRig {
 	r := newCIRig(t)
 	r.fj.AddRepo(demo, map[string]string{"README.md": "x\n"})
-	r.fj.AddUser("ci-demo", "pw")
-	r.fj.AddToken("demo-tok", "ci-demo")
-	r.fj.Grant(demo, "ci-demo", "admin")
+	r.fj.AddUser("factory-projects", "pw")
+	r.fj.Grant(demo, "factory-projects", "admin")
 	r.setRepos(demoRepo)
 	for _, j := range jobs {
 		r.jobIn(demo, j)

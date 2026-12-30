@@ -206,11 +206,8 @@ Actions secrets: `STORE_READ` pulls images, `STORE_PUSH` writes the packages
 of `sf` for `project-image.yml`, and `UPSTREAM_COPY` writes the organisation `upstream`. No job holds
 a token of the site admin. The infra repository's
 `scripts/seed-secrets.sh` makes the accounts and the secrets, and its README
-says how to replace one. A network policy of the infra repository
-(`k8s/platform/forgejo/runner-policy.yaml`) limits the runner to the hosts
-these jobs reach. A new host of the lists goes into that policy first, then
-into `upstreamFQDNs` in `internal/upkeep/upstream_pod.go`: main's `check`
-fails while the two lists differ. Every image the factory uses and does not
+says how to replace one. A new host of the lists goes into `upstreamFQDNs` in
+`internal/upkeep/upstream_pod.go`. Every image the factory uses and does not
 build is a line of `upstream-images.txt`, pinned by its linux/amd64
 digest (roadmaps 203 and 242); the `upstream` job runs
 `scripts/upstream-copy`, which copies each line the store lacks to
@@ -243,7 +240,7 @@ images and Cilium's from the store too, by digest or by that tag, and
 egress policy admits the edge gateway (entity `ingress`, 443), where
 buildctl fetches the VM's registry tokens. The store gets a pull
 request's new inputs before its checks: a pass every minute reads the
-open pull requests of each project repository, a card's and a human's
+open pull requests of the factory's own code repository, a card's and a human's
 alike, and for each new head whose lists, `go.mod`, `go.sum` or plugin
 package files differ from its merge base's, factoryd runs a one-shot pod (`internal/upkeep/upstream_pod.go`) that
 runs main's `scripts/upstream-copy` and `scripts/upstream-files`, as main
@@ -259,7 +256,18 @@ list in code and the store through the edge gateway. Each copy posts the
 commit status `factory/upstream` on the head: success when it made every
 line, failure naming each line it could not copy with what the script
 printed, such as `its URL does not serve the pinned sha256 <sum>`, or with
-the host the list lacks. The last copy's status stands, so a copy after a
+the host the list lacks. No other project gets a copy: the scripts run with a
+login that writes the store. The pass `upstream_main` copies what `main` itself
+holds: once at factoryd's start, which also fills the empty store of a rebuild,
+and again when a push changes one of these files. That copy's pod has the priority
+class of main's CI pods, so a platform pod that needs room takes an ordinary CI
+pod's first. Every pod of this kind takes room in the placer and prefers the
+node it took it on; with no room anywhere it starts all the same and waits as
+Pending. A copy that fails is a failed
+status `factory/upstream` on `main`'s head and runs again after 10 minutes. Its
+second failure raises the alert `The store lacks a copy of a build input of
+main`. The next good copy clears both.
+The last copy's status stands, so a copy after a
 restart of factoryd clears an earlier failure. A head with nothing to copy
 gets no status. The checks gate and a human read that status as they read
 the CI's. `pr.yml`'s `changes`
@@ -799,9 +807,9 @@ request's in three points:
 - **The size.** The pod has the size of the race run (`mainCheckSize` and
   `mainCheckLimit`), not one of the project file.
 
-Main's check takes room on a node before every card that waits, since every
-merge waits for it (`CIQueue.First`). Among the CI jobs that wait, the oldest
-still goes first. It ends no running pod. The
+Each job of main's run takes room on a node before every card that waits, since
+every merge waits for it (`CIQueue.First`). Among the CI jobs that wait, main's
+`images` goes first and then the oldest. It ends no running pod. The
 pause of a part's move holds it back as it holds every other job of this
 repository, so main's CI stands still until the move ends, which can take
 hours.
@@ -850,6 +858,41 @@ It takes room before every waiting card, as main's `check` does. On a base
 without build machines the job waits, and the spawner raises the same cause as
 above. It also raises that cause when the job has waited 60 minutes for a build
 machine. No new image reaches a base without them.
+
+Two more labels of a main branch get a pod of their own, by the same proof
+(`mainJobs` in `internal/chain/chain_ci.go`). Neither pod reaches an outside
+host, and neither job runs an action:
+
+- **`main-project-image`** is for the job `project-image` of
+  `project-image.yml`, when the run was dispatched on this repository's `main`.
+  The job builds one sandbox image of a project. Its pod gets a build VM and the
+  same two logins as `images`, but its signing token signs with the key
+  `project-images` alone and has 3 uses. It does not reach the build cache.
+- **`main-config-check`** is for the job `config-check` of `config-check.yml`,
+  when a push to `main` of the infra repository started the run. The pod gets no
+  login. It reads the store with the token that Forgejo makes for each job.
+
+Both jobs run the program of the live factoryd. The pod's init container
+`factoryd` has the image that the Deployment `factoryd` names, and copies the
+program to `/var/run/factoryd`, so the job itself needs no right on that image.
+
+The spawner makes its own tokens with the site admin's login from OpenBao
+(`internal/chain/chain_logins.go`). Forgejo shows a repository's jobs to an
+owner alone, so the tokens belong to `factory-ci` for this and the infra
+repository, and to `factory-projects` for a project's:
+
+- `ci-read <repository>` reads the jobs, runs and runners of one repository. It
+  lives in factoryd's memory. A token that Forgejo refuses is made anew.
+- `ci-write <repository>` registers one runner, deletes one or cancels one run.
+  The spawner makes it for that call and revokes it right after.
+
+The spawner revokes all of them when it stops, and at its start whatever a crash
+left. After a factoryd that was killed, and that an older version follows,
+delete the tokens whose name begins with `ci-` by hand.
+
+While OpenBao is sealed or Forgejo does not answer, the spawner reads no jobs,
+so no pull request gets its checks. After 10 minutes it raises the cause `CI
+runner pods do not start: factoryd cannot read which jobs wait`.
 
 A new test that reads another file of the infra repository lands in two
 releases. The first adds the path to `infraPaths`, and factoryd must run it
@@ -910,7 +953,8 @@ pins (the infra repository's runbook, section 6).
 
 The runner image (`Dockerfile.runner`) ships forgejo-runner, git, bash,
 node, the Go toolchain, gosec, osv-scanner for the daily scan, unzip
-for the database copy's check of each OSV download,
+for the database copy's check of each OSV download, helm, kubectl and Python
+with PyYAML for the infra repository's `config-check`,
 PostgreSQL 17's server for `scripts/pg-test.sh`, `buildctl` and `crane`,
 and nothing that builds
 images: no rootless BuildKit comes up under gVisor, and a root build pod
@@ -1315,7 +1359,8 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
   repository's `actions/tasks` (the registrar token), once per finished
   job, its `updated_at` minus `run_started_at`.
 - `factory.ci.run.duration{event,status}`: the same poll of
-  `actions/runs`, once per finished run, `stopped` minus `created`: from
+  `actions/runs`, `event` the trigger (`push`, `pull_request`, `schedule`,
+  `workflow_dispatch`), once per finished run, `stopped` minus `created`: from
   the push (or pull request event) to the last job's finish, queue time
   included; Forgejo stops a failed run at its first failing job, so a
   failed run's duration is the time to the first red job, not the wall

@@ -217,7 +217,7 @@ func TestARoutinesRunWaitsForThePauseOfAMove(t *testing.T) {
 		}
 	}
 	b.runner.Parts = &upkeep.PartDeps{Pauses: b.store}
-	b.runner.Upstream.Begin = (&factoryd.Placer{Pauses: b.store}).Begin
+	b.runner.Upstream.Begin = (&factoryd.Placer{Pauses: b.store, Kube: b.runner.Upstream.Kube, Repos: func(context.Context) ([]factoryd.CIRepo, error) { return nil, nil }}).Begin
 	day := bumpDue.UTC().Format("20060102")
 	runs, waits, failed := 0, 0, 0
 	b.pod = func(kind string, secret map[string]string) (string, int32) {

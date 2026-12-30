@@ -148,8 +148,9 @@ func bearer(token string) func(*http.Request) {
 // keeps them under the tag sha256-<hex> of the image's digest, an index
 // whose entries of artifactType bundleType are manifests with a sigstore
 // bundle as layer. The bundle is a DSSE envelope over an in-toto statement
-// of predicate cosignSign whose subject is the image's digest; no
-// transparency log entry comes with it.
+// of predicate cosignSign whose subject is the image's digest, with the
+// repository's name in its annotation image (cosign sign -a); no transparency
+// log entry comes with it.
 const (
 	bundleType      = "application/vnd.dev.sigstore.bundle.v0.3+json"
 	inTotoPayload   = "application/vnd.in-toto+json"
@@ -186,8 +187,8 @@ func ParseSigningKey(raw []byte) (*ecdsa.PublicKey, error) {
 }
 
 // Verify reads the signatures of repository@digest with a bearer from
-// Token: nil when one is by a key of keys over digest, an ErrUnsigned when
-// none is, any other error when a read fails. A signature the registry lists
+// Token: nil when one is by a key of keys over digest and names no other
+// repository, an ErrUnsigned when none is, any other error when a read fails. A signature the registry lists
 // but cannot serve, or that does not parse, is no signature by a key.
 func (r *Registry) Verify(ctx context.Context, token, repository, digest string, keys ...*ecdsa.PublicKey) error {
 	hexDigest, ok := strings.CutPrefix(digest, "sha256:")
@@ -236,9 +237,9 @@ func NoSignature(repository, digest string) ErrUnsigned {
 }
 
 // ForeignSignature is the refusal of image repository@digest, whose n
-// signatures are by another key or over another digest.
+// signatures are by another key, over another digest or for another name.
 func ForeignSignature(repository, digest string, n int) ErrUnsigned {
-	return ErrUnsigned(fmt.Sprintf("%s@%s carries no signature by this key over this digest (%d by another key or over another digest)", repository, digest, n))
+	return ErrUnsigned(fmt.Sprintf("%s@%s carries no signature by this key over this digest and name (%d by another key, over another digest or for another name)", repository, digest, n))
 }
 
 // signedBy reports whether the signature manifest of repository carries a
@@ -271,7 +272,7 @@ func (r *Registry) signedBy(ctx context.Context, token, repository, manifest, he
 		if err != nil {
 			return false, err
 		}
-		if bundleSignedBy(bundle, hexDigest, keys) {
+		if bundleSignedBy(bundle, repository, hexDigest, keys) {
 			return true, nil
 		}
 	}
@@ -280,9 +281,11 @@ func (r *Registry) signedBy(ctx context.Context, token, repository, manifest, he
 
 // bundleSignedBy reports whether bundle's DSSE envelope carries a
 // signature by a key of keys over its payload, and the payload is cosign's
-// statement on the image of hexDigest. The signature covers the envelope's
+// statement on the image of hexDigest that names no repository but
+// repository: a signature that names none was made before the name was in it.
+// The signature covers the envelope's
 // pre-authentication encoding of payload type and payload.
-func bundleSignedBy(bundle []byte, hexDigest string, keys []*ecdsa.PublicKey) bool {
+func bundleSignedBy(bundle []byte, repository, hexDigest string, keys []*ecdsa.PublicKey) bool {
 	var b struct {
 		Envelope struct {
 			Payload     []byte `json:"payload"`
@@ -308,14 +311,17 @@ func bundleSignedBy(bundle []byte, hexDigest string, keys []*ecdsa.PublicKey) bo
 		Type          string `json:"_type"`
 		PredicateType string `json:"predicateType"`
 		Subject       []struct {
-			Digest map[string]string `json:"digest"`
+			Digest      map[string]string `json:"digest"`
+			Annotations struct {
+				Image string `json:"image"`
+			} `json:"annotations"`
 		} `json:"subject"`
 	}
 	if json.Unmarshal(e.Payload, &st) != nil || st.Type != inTotoStatement || st.PredicateType != cosignSign {
 		return false
 	}
 	for _, s := range st.Subject {
-		if s.Digest["sha256"] == hexDigest {
+		if s.Digest["sha256"] == hexDigest && (s.Annotations.Image == "" || s.Annotations.Image == repository) {
 			return true
 		}
 	}

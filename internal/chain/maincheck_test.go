@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 // mainRun is the run of ci.yml that a push to main starts.
@@ -79,7 +80,7 @@ func secretsOf(pod map[string]any) []string {
 func TestMainsCheckGetsTheInfraFilesAndNoLogin(t *testing.T) {
 	r := newCIRig(t)
 	want := map[string]string{"factory/policy.yaml": "p\n", "factory/prompts/a.md": "a\n", "k8s/platform/node-update/update.sh": "u\n",
-		"k8s/platform/part-guard/guard.sh": "g\n", "k8s/platform/forgejo/runner-policy.yaml": "r\n", "scripts/guarded-check": "c\n"}
+		"k8s/platform/part-guard/guard.sh": "g\n", "scripts/guarded-check": "c\n"}
 	files := map[string]string{"README.md": "x\n", "k8s/platform/forgejo/helmrelease.yaml": "f\n", "scripts/seed-secrets.sh": "s\n"}
 	for name, body := range want {
 		files[name] = body
@@ -137,7 +138,7 @@ func TestAnotherJobThatNamesMainsLabelGetsAPullRequestsPod(t *testing.T) {
 		"a pull request":             {ciCode, "check", func(run *forgetest.Run) { run.Event, run.TriggerEvent = "pull_request", "pull_request" }},
 		"a push to another branch":   {ciCode, "check", func(run *forgetest.Run) { run.EventPayload = `{"ref":"refs/heads/main2"}` }},
 		"a push of a tag main":       {ciCode, "check", func(run *forgetest.Run) { run.EventPayload = `{"ref":"refs/tags/main"}` }},
-		"a run by hand on main":      {ciCode, "check", func(run *forgetest.Run) { run.Event, run.TriggerEvent = "workflow_dispatch", "workflow_dispatch" }},
+		"a run by hand on main":      {ciCode, "check", func(run *forgetest.Run) { run.Event, run.TriggerEvent = "", "workflow_dispatch" }},
 		"a scheduled run on main":    {ciCode, "check", func(run *forgetest.Run) { run.TriggerEvent = "schedule" }},
 		"a run with no payload":      {ciCode, "check", func(run *forgetest.Run) { run.EventPayload = "" }},
 		"another workflow of main":   {ciCode, "check", func(run *forgetest.Run) { run.WorkflowID = "other.yml" }},
@@ -321,6 +322,55 @@ func TestMainsCheckThatNoNodeCanHoldIsRaisedAfterTenMinutes(t *testing.T) {
 	})
 }
 
+// Main's check waits for each job of its run, so the job current that no node can
+// hold raises main's cause too, behind the cap of live runners as well. The infra
+// repository's check of main and a project's image hold up no merge: theirs is the
+// cause of any job.
+func TestEachJobOfMainsRunRaisesMainsCause(t *testing.T) {
+	small := func(r *ciRig) { r.node("n1", "80Gi", "8", "512Mi", "[]") }
+	for name, tc := range map[string]struct {
+		nodes      func(r *ciRig)
+		full       string
+		run        forgetest.Run
+		job, label string
+		wait       time.Duration
+		want       []string
+	}{
+		"current":             {small, ciCode, mainRun, "current", "pr-untrusted", 10 * time.Minute, []string{"main-room"}},
+		"infra's check":       {small, ciInfra, configRun, "config-check", "main-config-check", 10 * time.Minute, []string{"no-room"}},
+		"current at the cap":  {nil, ciCode, mainRun, "current", "pr-untrusted", time.Hour, []string{"main-queue"}},
+		"infra's at the cap":  {nil, ciInfra, configRun, "config-check", "main-config-check", time.Hour, nil},
+		"a project's image's": {nil, ciCode, imageRun, "project-image", "main-project-image", time.Hour, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCIRig(t)
+			var x raises
+			x.hook(r)
+			if tc.nodes != nil {
+				tc.nodes(r)
+			} else {
+				r.cfg.MaxConcurrent = 1
+				r.job(1, "test", "pr-untrusted")
+			}
+			r.run(func() {
+				if tc.nodes == nil {
+					r.setPod(1, `{"phase":"Running"}`)
+				}
+				r.waits(tc.full, 2, tc.run, tc.job, tc.label)
+				r.poll()
+				r.wait(tc.wait)
+				var got []string
+				for _, h := range x.last().holds {
+					got = append(got, h.Key)
+				}
+				if !slices.Equal(got, tc.want) {
+					t.Fatalf("causes %v, want %v", got, tc.want)
+				}
+			})
+		})
+	}
+}
+
 // The two bounds are two causes, and one stands at a time. The check waits from
 // minute 1 behind a session, which at minute 61 is an hour. Then a platform pod
 // takes the session's place: nothing of the factory's runs, and ten minutes
@@ -387,4 +437,42 @@ func TestMainsCheckTakesRoomBeforeAWaitingCard(t *testing.T) {
 			t.Fatal("the running session's pod is gone")
 		}
 	})
+}
+
+// Main's run begins with the job current, whose pod is an ordinary one. It takes
+// room before a card that waits, as main's check does. The same job of a pull
+// request waits behind the card.
+func TestTheFirstJobOfMainsRunTakesRoomBeforeAWaitingCard(t *testing.T) {
+	for name, tc := range map[string]struct {
+		run  forgetest.Run
+		node string
+	}{
+		"a push to main": {mainRun, "n1"},
+		"a pull request": {forgetest.Run{WorkflowID: "pr.yml", Event: "pull_request", TriggerEvent: "pull_request"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCIRig(t)
+			r.setRepos(codeCIRepo(0, &policy.CIConfig{Jobs: map[string]policy.CIJob{"current": {Memory: "5Gi", CPU: "1"}}}))
+			r.node("n1", "80Gi", "8", "12Gi", "[]")
+			r.api.Put("/api/v1/namespaces/factory-agents-t1/pods/worker-s1", `{"metadata":{"namespace":"factory-agents-t1","name":"worker-s1"},"spec":{"nodeName":"n1","containers":[{"resources":{"requests":{"memory":"5Gi"}}}]},"status":{"phase":"Running"}}`)
+			since := time.Date(1999, 12, 31, 23, 0, 0, 0, time.UTC)
+			r.placer = func(p *factoryd.Placer) {
+				p.Need = func(string) kube.PodNeed { return kube.PodNeed{Memory: 8 << 30} }
+				p.Namespace = func(id string) string { return "factory-agents-" + id }
+				p.Cards = func(context.Context) ([]kernel.Task, error) {
+					return []kernel.Task{{ID: "w", Track: "direct", QueueSince: &since}}, nil
+				}
+			}
+			r.waits(ciCode, 1, tc.run, "current", "pr-untrusted")
+			r.run(func() {
+				got := ""
+				if r.pod(1) != nil {
+					got = r.pinned(1)
+				}
+				if got != tc.node {
+					t.Errorf("the pod's node is %q, want %q", got, tc.node)
+				}
+			})
+		})
+	}
 }

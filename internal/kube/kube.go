@@ -1951,6 +1951,13 @@ func PinnedTo(node string) map[string]any {
 			"matchFields": []any{map[string]any{"key": "metadata.name", "operator": "In", "values": []any{node}}}}}}}}
 }
 
+// Prefers is the affinity that sends a pod to node while node has room for it.
+func Prefers(node string) map[string]any {
+	return map[string]any{"nodeAffinity": map[string]any{
+		"preferredDuringSchedulingIgnoredDuringExecution": []any{map[string]any{"weight": 100, "preference": map[string]any{
+			"matchFields": []any{map[string]any{"key": "metadata.name", "operator": "In", "values": []any{node}}}}}}}}
+}
+
 // eachPod pages through the cluster's pods not yet ended and calls fn with
 // each one's namespace, name, its node (before it has one, the node a
 // required node affinity on the node's name pins it to, else "") and its requests of ephemeral

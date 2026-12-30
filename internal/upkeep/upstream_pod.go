@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/url"
 	"path"
 	"slices"
@@ -115,9 +116,7 @@ func upstreamSweepAge() time.Duration {
 // go.dev and cloud.debian.org redirect a download; and the npm registry,
 // which fills the plugin's tarball. The Go modules come from Athens.
 // TestUpstreamPodEgressAdmitsEveryHostTheScriptsDial holds the list to what
-// the scripts dial and the second hops it names, and
-// TestTheRunnersPolicyAdmitsTheHostsOfTheCopy holds the infra repository's
-// policy of main's runner to it.
+// the scripts dial and the second hops it names.
 var upstreamFQDNs = []any{
 	map[string]any{"matchName": "index.docker.io"},
 	map[string]any{"matchName": "auth.docker.io"},
@@ -155,7 +154,7 @@ var (
 	upstreamScripts   = []string{"scripts/upstream-copy", "scripts/upstream-files"}
 )
 
-// upstreamProgram is the pod's program, main CI's upstream job's: the
+// upstreamProgram is the pod's program: the
 // files at their repository paths in a directory of its own, crane's login
 // to the store, then both scripts. Each line a script could not copy is
 // printed again at the end, led by upstreamFinding, where the log's tail
@@ -179,8 +178,9 @@ exit "$status"
 	return b.String()
 }()
 
-// UpstreamPod copies what a pushed head adds to the factory's build inputs
-// into the store, before the head's checks, in a one-shot pod of its own:
+// UpstreamPod copies what a pushed head, main included, adds to the factory's
+// build inputs into the store, before the head's checks, and the files of a
+// project's sandbox image before its build, in a one-shot pod of its own:
 // main's scripts/upstream-copy and scripts/upstream-files over the head's
 // lists, go.mod, go.sum and plugin lockfile, in the CI runner image, which
 // has crane, go and npm. The pod holds a package token of the store, minted
@@ -211,9 +211,12 @@ type UpstreamPod struct {
 	// DNS answers with the edge gateway.
 	StoreHost string
 	Scrub     *redact.Scrubber
-	// Begin holds a pod's start back while a part moves (Placer.Begin); nil
-	// holds none.
-	Begin func(ctx context.Context, pod string) (release func(), why string, err error)
+	// Begin takes the room of a pod on a node, or holds the pod's start back
+	// while a part moves (Placer.Begin); nil does neither.
+	Begin func(ctx context.Context, pod string, need kube.PodNeed) (node string, release func(), why string, err error)
+	// MainPriority is the priority class of the copy of main's inputs, the
+	// one of main's CI pods (chain.CIConfig.MainPriority); "" for none.
+	MainPriority string
 	// Poll is the wait between reads of the pod's phase, zero is 2 s.
 	Poll time.Duration
 
@@ -235,6 +238,15 @@ func upstreamEnv(storeHost string) []any {
 // pod's egress does not admit. A run that fails returns the pod's exit and
 // its last log lines, scrubbed.
 func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]string, error) {
+	return u.copy(ctx, files, "")
+}
+
+// CopyMain is Copy for the inputs that main holds, which every merge waits for.
+func (u *UpstreamPod) CopyMain(ctx context.Context, files map[string][]byte) ([]string, error) {
+	return u.copy(ctx, files, u.MainPriority)
+}
+
+func (u *UpstreamPod) copy(ctx context.Context, files map[string][]byte, priority string) ([]string, error) {
 	findings := unadmittedLines(files)
 	admin, err := forge.AdminLogin(ctx, u.OpenBao)
 	if err == nil {
@@ -244,7 +256,7 @@ func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]stri
 		return findings, u.scrubbed(err, "")
 	}
 	var got []string
-	job := podRun{pod: upstreamPodName, container: "copy", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: upstreamProgram, files: files,
+	job := podRun{pod: upstreamPodName, container: "copy", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: upstreamProgram, files: files, priority: priority,
 		login: &podLogin{user: UpstreamUser, prefix: upstreamTokenPrefix, scopes: []string{"write:package"}}, egress: upstreamEgressSpec(u.StoreHost), env: upstreamEnv(u.StoreHost),
 		deadline: upstreamDeadline}
 	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
@@ -398,10 +410,12 @@ func (u *UpstreamPod) scrub(s, secret string) string {
 
 // podRun is one run of a pod: its name, image and the variable that pins
 // it, program and the files it reads, the egress its policy admits, its
-// env and its bound, the token it holds, nil for none, and where its home
-// directory is mounted, /home/runner when empty.
+// env and its bound, the token it holds, nil for none, where its home
+// directory is mounted, /home/runner when empty, its priority class, "" for
+// none, and the node whose room it took, "" for none.
 type podRun struct {
 	pod, container, image, imageEnv, program, home string
+	priority, node                                 string
 	files                                          map[string][]byte
 	login                                          *podLogin
 	egress                                         map[string]any
@@ -441,7 +455,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 		tokenName = job.login.prefix + suffix
 	}
 	if u.Begin != nil {
-		release, why, err := u.Begin(ctx, ns+"/"+job.pod)
+		node, release, why, err := u.Begin(ctx, ns+"/"+job.pod, factoryd.PodNeedOf(u.podSpec(job)))
 		if err != nil {
 			return "", fmt.Errorf("the pause of a part's move: %w", err)
 		}
@@ -449,6 +463,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 			return "", errPaused{fmt.Sprintf("the %s pod did not start: it %s", job.container, why)}
 		}
 		defer release()
+		job.node = node
 	}
 	labels := map[string]string{
 		"factory.ai/task":                    id,
@@ -715,7 +730,7 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 	if u.PullSecret != "" {
 		pullSecrets = append(pullSecrets, map[string]any{"name": u.PullSecret})
 	}
-	return map[string]any{
+	pod := map[string]any{
 		"metadata": map[string]any{"labels": map[string]string{"app.kubernetes.io/name": job.pod}},
 		"spec": map[string]any{
 			"restartPolicy":                "Never",
@@ -756,6 +771,14 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 			},
 		},
 	}
+	spec := pod["spec"].(map[string]any)
+	if job.priority != "" {
+		spec["priorityClassName"] = job.priority
+	}
+	if job.node != "" {
+		spec["affinity"] = kube.Prefers(job.node)
+	}
+	return pod
 }
 
 // upstreamEgressSpec admits the copy pod to the upstreams by name on 443,
@@ -788,7 +811,7 @@ func unadmittedLines(files map[string][]byte) []string {
 			host = "index.docker.io"
 		}
 		if !admits(upstreamFQDNs, host) {
-			out = append(out, fmt.Sprintf("%s: %s names %s, outside the copy's egress: add the host first to k8s/platform/forgejo/runner-policy.yaml of the infra repository, then to upstreamFQDNs in internal/upkeep/upstream_pod.go", list, ref, host))
+			out = append(out, fmt.Sprintf("%s: %s names %s, outside the copy's egress: add the host to upstreamFQDNs in internal/upkeep/upstream_pod.go", list, ref, host))
 		}
 	}
 	images, _ := pins.ParseImages(string(files[upstreamImagesPath]))
@@ -880,6 +903,114 @@ func (r *Jobs) copyPullRequestHead(ctx context.Context, repo kernel.Repo, pr for
 		status = forge.CommitStatus{State: "failure", Context: upstreamStatusContext, Description: strings.Join(findings, "; ")}
 	}
 	return r.Forgejo.CreateCommitStatus(ctx, repo.Owner, repo.Name, pr.HeadSHA, status)
+}
+
+// mainCopy is the last copy of main's build inputs: files, tried at main's
+// commit head, ended at. why is what it could not copy, "" for nothing, since
+// when copies have failed one after the other, and red the commit whose status
+// the next good copy sets to success.
+type mainCopy struct {
+	head  string
+	files map[string][]byte
+	at    time.Time
+	why   string
+	since time.Time
+	red   string
+}
+
+// mainCopyRetry is how long a copy of main that failed rests.
+const mainCopyRetry = 10 * time.Minute
+
+// CopyMain copies into the store every line of the lists of main of the
+// factory's own code repository, once for each state of main's files and at
+// factoryd's start: a push to main that no pull request brought, and a store
+// that a rebuild left empty. A copy that fails is a failed status
+// factory/upstream on main's head and runs again after mainCopyRetry. The next
+// good one clears the status, also when another factoryd set it. Copies that keep failing raise an alert
+// (RaiseCopy). It is a pass of its own: a copy that hangs holds no pull
+// request's.
+func (r *Jobs) CopyMain(ctx context.Context) error {
+	if r.Upstream == nil {
+		return nil
+	}
+	head, err := r.Forgejo.BranchHeadSHA(ctx, r.Code.Owner, r.Code.Name, kernel.MainBranch)
+	if err != nil {
+		return err
+	}
+	clock := r.Clock
+	if clock == nil {
+		clock = time.Now
+	}
+	last := r.copiedMain
+	retry := last.why != "" && clock().Sub(last.at) >= mainCopyRetry
+	if last.head == head && !retry {
+		return nil
+	}
+	files, err := upstreamInputs(ctx, r.Forgejo, r.Code)
+	if err != nil {
+		return err
+	}
+	if !retry && maps.EqualFunc(files, last.files, bytes.Equal) {
+		r.copiedMain.head = head
+		return nil
+	}
+	findings, copyErr := r.Upstream.CopyMain(ctx, files)
+	if errors.As(copyErr, new(errPaused)) {
+		return copyErr
+	}
+	now := mainCopy{head: head, files: files, at: clock(), why: strings.Join(findings, "; "), red: last.red}
+	if last.files == nil {
+		// the factoryd before this one may have left a failed status here
+		now.red = head
+	}
+	if copyErr != nil {
+		now.why = copyErr.Error()
+	}
+	var statusErr, raiseErr error
+	switch {
+	case now.why != "":
+		now.since = now.at
+		if last.why != "" {
+			now.since = last.since
+		}
+		if statusErr = r.mainStatus(ctx, head, "failure", now.why); statusErr == nil {
+			now.red = head
+		}
+		if now.at.Sub(now.since) >= mainCopyRetry {
+			raiseErr = r.RaiseCopy(ctx, []chain.RunnerHold{{Key: "main", At: now.since, Lines: []string{now.why},
+				Alert:  "The store lacks a copy of a build input of main",
+				Action: "read the lines, fix the entry in the list or wait for its upstream. factoryd copies again every 10 minutes, and the alert clears with the first good copy."}}, true, now.at)
+		}
+	default:
+		if now.red != "" {
+			statusErr = r.mainStatus(ctx, now.red, "success", "the store holds every line")
+		}
+		raiseErr = r.RaiseCopy(ctx, nil, true, now.at)
+		if err := errors.Join(statusErr, raiseErr); err != nil {
+			return err // the copy stays due, so the next pass clears both
+		}
+		now.red = ""
+	}
+	r.copiedMain = now
+	return errors.Join(copyErr, statusErr, raiseErr)
+}
+
+func (r *Jobs) mainStatus(ctx context.Context, head, state, text string) error {
+	return r.Forgejo.CreateCommitStatus(ctx, r.Code.Owner, r.Code.Name, head, forge.CommitStatus{State: state, Context: upstreamStatusContext, Description: text})
+}
+
+// upstreamInputs are the files a copy of repo's main reads, upstreamScripts and
+// upstreamHeadFiles.
+func upstreamInputs(ctx context.Context, f *forge.Forgejo, repo kernel.Repo) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	for _, p := range slices.Concat(upstreamScripts, upstreamHeadFiles) {
+		b, err := f.FileAt(ctx, repo.Owner, repo.Name, kernel.MainBranch, p)
+		if err != nil {
+			return nil, fmt.Errorf("main's %s: %w", p, err)
+		}
+		files[p] = b
+	}
+	return files, nil
 }
 
 // copyUpstreamHead copies into the store what head, read on holder, adds

@@ -89,8 +89,10 @@ docker.io/signoz/signoz-otel-collector:v0.166.0@sha256:2167d66eeb629ecf469c9f8d2
 # their chart
 docker.io/signoz/zookeeper:3.7.2@sha256:9f9c93aab277486a21d3dd839daa4aa90a5daf131ceaf84dd696b6d035875ddd hold
 docker.io/clickhouse/clickhouse-server:25.12.11.4@sha256:8ecb92fa564142a2bad5fef7b39f89af7265ddbfd782693b15f002ca0f70be14 hold
-docker.io/library/alpine:3.18.12@sha256:fd032399cd767f310a1d1274e81cab9f0fd8a49b3589eba2c3420228cd45b6a7 hold
-https://github.com/SigNoz/signoz/releases/download/histogram-quantile%2Fv0.0.1/histogram-quantile_linux_amd64.tar.gz@sha256:33997073eb6d82b7be4f27f9fc8ec9e28a395e0f20674d5d54bb2fa28a75488d onto docker.io/library/alpine:3.18.12
+# the base of the next line's image. The infra repository pins the digest of
+# that image (k8s/platform/signoz), so another base needs a new pin there
+docker.io/library/alpine:3.18.2@sha256:25fad2a32ad1f6f510e528448ae1ec69a28ef81916a004d3629874104f8a7f70 hold
+https://github.com/SigNoz/signoz/releases/download/histogram-quantile%2Fv0.0.1/histogram-quantile_linux_amd64.tar.gz@sha256:33997073eb6d82b7be4f27f9fc8ec9e28a395e0f20674d5d54bb2fa28a75488d onto docker.io/library/alpine:3.18.2
 docker.io/altinity/clickhouse-operator:0.21.3@sha256:b3b66096c36a43c8a4ac8ed93a51a655720139de41e770639dff6f3478dc6c42 hold
 docker.io/altinity/metrics-exporter:0.21.3@sha256:77f88910dbe26a061cc9a1c75163be5046c1158384eb79eaa64b97587c53c928 hold
 docker.io/otel/opentelemetry-collector-contrib:0.139.0@sha256:87b591b18a0a330b6246f6d4f53d4867d1b238d1b85a69145e0f4eb38f92154c hold

@@ -8,6 +8,7 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/codehealth"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
@@ -52,6 +53,9 @@ type Jobs struct {
 	// Upstream runs the one-shot pods: the copy, the update, the scan and
 	// the agentdoc pass; nil copies nothing.
 	Upstream *UpstreamPod
+	// RaiseCopy raises the alert of main's copy that keeps failing, and with
+	// no hold resolves it (AlertIntake.CopyPass).
+	RaiseCopy func(ctx context.Context, holds []chain.RunnerHold, started bool, now time.Time) error
 	// Health holds the file changes the code-review pass stores; nil
 	// refuses the pass.
 	Health *codehealth.Store
@@ -75,6 +79,11 @@ type Jobs struct {
 	// copiedHeads are the pull request heads the upstream pass handled
 	// (CopyUpstreamHeads); only that pass reads and writes it.
 	copiedHeads map[string]bool
+	// Clock is the time CopyMain reads; nil is time.Now.
+	Clock func() time.Time
+	// copiedMain is the last copy of main; only the pass CopyMain reads and
+	// writes it
+	copiedMain mainCopy
 }
 
 // Register registers the part's workflows and activities on w by the names

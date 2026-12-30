@@ -196,17 +196,25 @@ func (r *Placer) pausedIn(ctx context.Context, ns string) (string, error) {
 	return p.wait(""), err
 }
 
-// Begin is for pod (namespace/name), a pod of the factory's own upkeep, which
-// takes no room (UpstreamNamespacePrefix): why the pause of a part's move holds
-// it back, or the release of its promise, which makes it busy until a read holds
-// it. The move of a part starts no such pod itself.
-func (r *Placer) Begin(ctx context.Context, pod string) (release func(), why string, err error) {
+// Begin is for pod (namespace/name), a pod of the factory's own upkeep
+// (UpstreamNamespacePrefix) that requests need: why the pause of a part's move
+// holds it back, or the node with room for it and the release of its promise,
+// which takes that room and makes the pod busy until a read holds it. The pod
+// waits in no line. Where no node has the room, or the nodes cannot be read, node
+// is "": the pod starts all the same and stays Pending until one has it. The move
+// of a part starts no such pod itself.
+func (r *Placer) Begin(ctx context.Context, pod string, need kube.PodNeed) (node string, release func(), why string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if why, err := r.paused(ctx, ""); err != nil || why != "" {
-		return nil, why, err
+		return "", nil, why, err
 	}
-	return r.releaseOf(pod, r.promise(pod, "", kube.PodNeed{})), "", nil
+	if room, err := r.look(ctx); err == nil {
+		if i := room.fit(need); i >= 0 {
+			node = room.names[i]
+		}
+	}
+	return node, r.releaseOf(pod, r.promise(pod, node, need)), "", nil
 }
 
 // Busy are the namespaces with a pod that a pause holds back (heldBack), on a

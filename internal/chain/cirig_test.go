@@ -34,12 +34,12 @@ import (
 
 const (
 	ciCode      = "sf/code"
-	ciCodeToken = "ci-code-tok"
 	ciInfra     = "sf/infra"
 	ciPrefix    = "factory-agents-ci-"
 	ciRunnerPod = "ci-runner"
 	ciRegSecret = "ci-runner-registration"
 	ciImage     = "reg/runner@sha256:abc"
+	ciFactoryd  = "reg/factory-gateway@sha256:def"
 	ciGitBase   = "http://forgejo-http.forgejo.svc.cluster.local:3000"
 	ciNodeIP    = "198.51.100.1/32"
 	gib         = int64(1) << 30
@@ -106,17 +106,20 @@ func newCIRig(t *testing.T) *ciRig {
 	r.api.Put("/api/v1/namespaces/factory/secrets/forgejo-registry",
 		`{"type":"kubernetes.io/dockerconfigjson","data":{".dockerconfigjson":"`+base64.StdEncoding.EncodeToString([]byte(`{"auths":{}}`))+`"}}`)
 	r.node("n1", "100Gi", "8", "16Gi", "[]")
+	r.api.Put("/apis/apps/v1/namespaces/factory/deployments/factoryd", `{"spec":{"template":{"spec":{"containers":[{"image":"`+ciFactoryd+`"}]}}}}`)
 
 	r.fj = forgetest.New(t)
 	r.fj.AddRepo(ciCode, map[string]string{"README.md": "x\n"})
 	r.fj.AddUser("ci-code", "pw")
-	r.fj.AddToken(ciCodeToken, "ci-code")
-	r.fj.Grant(ciCode, "ci-code", "admin")
+	r.fj.Grant(ciCode, "ci-code", "write")
 	r.fj.AddUser(ciPackageUser, "pw")
 	r.fj.AddRepo(ciInfra, map[string]string{"README.md": "x\n"})
 	r.fj.AddUser("ci-config", "pw")
 	r.fj.AddToken("ci-config-tok", "ci-config")
 	r.fj.Grant(ciInfra, "ci-config", "read")
+	r.fj.AddUser("factory-ci", "pw")
+	r.fj.Grant(ciCode, "factory-ci", "admin")
+	r.fj.Grant(ciInfra, "factory-ci", "admin")
 	r.fjOut = &ciFaults{next: noKeepAlive(http.DefaultTransport)}
 	r.forgejo = &forge.Forgejo{BaseURL: r.fj.URL, HTTP: &http.Client{Transport: r.fjOut}}
 
@@ -125,7 +128,7 @@ func newCIRig(t *testing.T) *ciRig {
 	r.reg = cloudres.NewMemory()
 	r.bao = newCIBao(t, r.fj)
 
-	r.repos = []factoryd.CIRepo{{Repo: kernel.Repo{Owner: "sf", Name: "code"}, Token: ciCodeToken}}
+	r.repos = []factoryd.CIRepo{{Repo: kernel.Repo{Owner: "sf", Name: "code"}}}
 	r.cfg = chain.CIConfig{FactoryNamespace: "factory", RunnerImage: ciImage, PullSecret: "forgejo-registry", GitBaseURL: ciGitBase,
 		Infra:        &forge.ConfigTree{Forgejo: r.forgejo, Token: "ci-config-tok", Repo: kernel.Repo{Owner: "sf", Name: "infra"}, Branch: "main", Dir: "factory"},
 		OpenBao:      r.bao.client("factoryd"),

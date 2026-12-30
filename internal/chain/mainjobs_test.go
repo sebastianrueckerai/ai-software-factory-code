@@ -1,0 +1,161 @@
+package chain_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+)
+
+const (
+	// the init container that hands a job the program of the live factoryd
+	copiesFactoryd = `{"name":"factoryd","image":"` + ciFactoryd + `","command":["cp","/usr/local/bin/factoryd","/var/run/factoryd/"],
+		"volumeMounts":[{"name":"factoryd","mountPath":"/var/run/factoryd"}],
+		"resources":{"requests":{"cpu":"1","memory":"1Gi","ephemeral-storage":"7Gi"},"limits":{"cpu":"4","memory":"5Gi"}},
+		"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"runAsGroup":1000,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}}`
+	toForgejo = `{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"forgejo","k8s:app.kubernetes.io/name":"forgejo"}}],"toPorts":[{"ports":[{"port":"3000","protocol":"TCP"}]}]}`
+	toAthens  = `{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"platform","k8s:app.kubernetes.io/name":"athens"}}],"toPorts":[{"ports":[{"port":"3000","protocol":"TCP"}]}]}`
+	toStore   = `{"toEntities":["ingress"],"toPorts":[{"ports":[{"port":"443","protocol":"TCP"}]}]}`
+)
+
+var (
+	// Forgejo 17 leaves the event of a dispatched run empty
+	imageRun  = forgetest.Run{WorkflowID: "project-image.yml", TriggerEvent: "workflow_dispatch", EventPayload: `{"ref":"refs/heads/main","inputs":{}}`}
+	configRun = forgetest.Run{WorkflowID: "config-check.yml", Event: "push", TriggerEvent: "push", EventPayload: `{"ref":"refs/heads/main"}`}
+)
+
+// waits adds run to repository full with one waiting job, name, that asks for
+// label.
+func (r *ciRig) waits(full string, id int64, run forgetest.Run, name, label string) *forgetest.Job {
+	run.Status = "waiting"
+	return r.fj.AddRun(full, run,
+		forgetest.Job{ID: id, Name: name, Status: "waiting", RunsOn: []string{label}, Handle: fmt.Sprintf("h-%d", id)}).Jobs[0]
+}
+
+func dnsFor(names ...string) string {
+	for i, n := range names {
+		names[i] = `{"matchName":"` + n + `"}`
+	}
+	return `{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}}],
+		"toPorts":[{"ports":[{"port":"53","protocol":"ANY"}],"rules":{"dns":[` + strings.Join(names, ",") + `]}}]}`
+}
+
+func egressTo(rules ...string) string {
+	return `{"endpointSelector":{"matchLabels":{"app.kubernetes.io/name":"ci-runner"}},"egressDeny":[{"toCIDR":["169.254.169.254/32"]}],"egress":[` +
+		strings.Join(rules, ",") + `]}`
+}
+
+// The build of a project's image gets a build VM, the live factoryd's program,
+// a store token of its run and a token that signs with the key of the projects'
+// images, not the factory's own. It reaches no cache and no outside host. A
+// machine that is gone ends it at once, and its logins with it.
+func TestAProjectsImageGetsAVMAndTheLoginsOfItsRun(t *testing.T) {
+	r := newCIRig(t)
+	j := r.waits(ciCode, 1, imageRun, "project-image", "main-project-image")
+	r.run(func() {
+		sameJSON(t, "namespace labels", r.namespace(1)["metadata"].(map[string]any)["labels"],
+			`{"factory.ai/task":"ci-1","factory.ai/ci":"true","factory.ai/ci-main":"true","factory.ai/build-machine":"true","pod-security.kubernetes.io/enforce":"restricted","factory.ai/ci-handle":"h-1"}`)
+		if got := r.secretData(ns(1), "main-images")["vault-token"]; got != "sign-project-images-1" {
+			t.Errorf("the signing token is %q, want one of the role project-images", got)
+		}
+		if got := r.storeTokens(); !slices.Equal(got, []string{"main-images-1-946684800"}) {
+			t.Errorf("store tokens %v, want the run's alone", got)
+		}
+		pod := r.pod(1)
+		if got := secretsOf(pod); !slices.Equal(got, []string{ciRegSecret, "main-images", "buildkit-client"}) {
+			t.Errorf("the pod mounts the secrets %v", got)
+		}
+		if got := pod["metadata"].(map[string]any)["labels"].(map[string]any)["factory.ai/job"]; got != "project-image" {
+			t.Errorf("the pod's label factory.ai/job is %v", got)
+		}
+		inits := initsOf(pod)
+		if len(inits) != 2 || inits[0].(map[string]any)["name"] != "buildkitd-ready" {
+			t.Fatalf("init containers %v, want buildkitd-ready first of two", inits)
+		}
+		sameJSON(t, "the second init container", inits[1], copiesFactoryd)
+		if !slices.Contains(mountsOf(container(pod)), "factoryd /var/run/factoryd ro") {
+			t.Errorf("mounts %v", mountsOf(container(pod)))
+		}
+		ip := r.vmIP()
+		sameJSON(t, "egress", r.egressOf(1), egressTo(toForgejo, toAthens,
+			dnsFor("forgejo-http.forgejo.svc.cluster.local", "athens.platform.svc.cluster.local", "git.aisoftwarefactory.world", "127.0.0.1"),
+			`{"toCIDR":["`+ip+`/32"],"toPorts":[{"ports":[{"port":"1234","protocol":"TCP"}]}]}`, toStore,
+			`{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"platform","k8s:app.kubernetes.io/name":"openbao"}}],"toPorts":[{"ports":[{"port":"8200","protocol":"TCP"}]}]}`))
+
+		r.takes(1, j)
+		r.poll()
+		r.lost()
+		r.poll()
+		if cancels, status := r.runOf(j); cancels != 1 || status != "cancelled" {
+			t.Errorf("without its machine: run cancels %d, job %s; want the run cancelled once", cancels, status)
+		}
+		r.poll()
+		if _, live := r.bao.signing(); live != 0 || len(r.storeTokens()) != 0 {
+			t.Errorf("after the pod: %d signing tokens, store tokens %v; want none", live, r.storeTokens())
+		}
+	})
+}
+
+// The infra repository's check of main gets a pod with the live factoryd's
+// program and no login: the runner's registration is its only secret. It
+// reaches Forgejo and the store and no outside host.
+func TestTheInfraRepositorysCheckGetsAPodWithNoLogin(t *testing.T) {
+	r := newCIRig(t)
+	r.waits(ciInfra, 1, configRun, "config-check", "main-config-check")
+	r.run(func() {
+		pod := r.pod(1)
+		if got := secretsOf(pod); !slices.Equal(got, []string{ciRegSecret}) {
+			t.Errorf("the pod mounts the secrets %v", got)
+		}
+		inits := initsOf(pod)
+		if len(inits) != 1 {
+			t.Fatalf("init containers %v, want one", inits)
+		}
+		sameJSON(t, "the init container", inits[0], copiesFactoryd)
+		sameJSON(t, "egress", r.egressOf(1), egressTo(toForgejo, toAthens,
+			dnsFor("forgejo-http.forgejo.svc.cluster.local", "athens.platform.svc.cluster.local", "git.aisoftwarefactory.world"), toStore))
+		if data := r.secretData(ns(1), ciRegSecret); data["repo"] != ciInfra {
+			t.Errorf("the runner is registered in %q", data["repo"])
+		}
+		if made, _ := r.bao.signing(); made != 0 || len(r.storeTokens()) != 0 || r.creates() != 0 {
+			t.Errorf("signing tokens %d, store tokens %v, servers %d; want none", made, r.storeTokens(), r.creates())
+		}
+	})
+}
+
+// A workflow of any branch, and of the other repository, can name a label of
+// main. Unless the run is the one that the label is for, its job gets no login,
+// no build VM and no factoryd.
+func TestAnotherJobThatNamesALabelOfMainGetsAnOrdinaryPod(t *testing.T) {
+	branch := func(run forgetest.Run) forgetest.Run {
+		run.EventPayload = `{"ref":"refs/heads/main2"}`
+		return run
+	}
+	for name, tc := range map[string]struct {
+		full, job, label string
+		run              forgetest.Run
+	}{
+		"a build dispatched on another branch":  {ciCode, "project-image", "main-project-image", branch(imageRun)},
+		"a push that names the build's label":   {ciCode, "project-image", "main-project-image", mainRun},
+		"another job of the build's workflow":   {ciCode, "build", "main-project-image", imageRun},
+		"the build in the infra repository":     {ciInfra, "project-image", "main-project-image", imageRun},
+		"main's images in the infra repository": {ciInfra, "images", "main-images", mainRun},
+		"a check of another infra branch":       {ciInfra, "config-check", "main-config-check", branch(configRun)},
+		"the infra check in the code":           {ciCode, "config-check", "main-config-check", configRun},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCIRig(t)
+			r.waits(tc.full, 1, tc.run, tc.job, tc.label)
+			r.run(func() {
+				if got := r.namespace(1)["metadata"].(map[string]any)["labels"].(map[string]any)["factory.ai/ci-main"]; got != nil {
+					t.Errorf("the namespace is labelled ci-main=%v", got)
+				}
+				if got := secretsOf(r.pod(1)); !slices.Equal(got, []string{ciRegSecret}) || len(initsOf(r.pod(1))) != 0 || r.creates() != 0 {
+					t.Errorf("secrets %v, init containers %v, servers %d", got, initsOf(r.pod(1)), r.creates())
+				}
+			})
+		})
+	}
+}

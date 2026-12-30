@@ -660,7 +660,8 @@ step's use is read per step and a step moves to `small` once measured.
 
 Three env vars of factoryd name the priority class of its work pods:
 `SESSION_PRIORITY_CLASS` for session pods, `CI_PRIORITY_CLASS` for CI
-runner pods and `CI_MAIN_PRIORITY_CLASS` for the pods of main's own CI jobs,
+runner pods and `CI_MAIN_PRIORITY_CLASS` for the pods of main's own CI jobs
+and of the copy of main's inputs, the first of
 which take the CI class while it is empty. Empty, a pod names none. Kubernetes refuses a pod that names a
 class it does not have, so infra sets each only once it created the class;
 infra's classes put the platform above sessions, sessions above main's jobs
@@ -997,10 +998,12 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   is noticed too. After three builds of a key leave no signed image, one
   alert names the builder, and the key is asked for once a day; a build
   that lands forgets the key's failed dispatches. A dispatch Forgejo
-  refuses for 45 minutes raises one alert too. The builder downloads an
-  `upstream` file only from a host that the infra repository's
-  `k8s/platform/forgejo/runner-policy.yaml` lists. For a file on another
-  host, a human adds the host there first. The builder unpacks every
+  refuses for 45 minutes raises one alert too. Before it asks for a build,
+  factoryd copies the image's `upstream` files into the store, in the pod that
+  also copies the factory's own outside files. A file that the pod cannot copy
+  counts as a failed build, and the alert names it. The pod downloads only from
+  the hosts of `upstreamFQDNs` in `internal/upkeep/upstream_pod.go`. A file on
+  another host needs its host there first. The builder unpacks every
   upstream file as root in a stage of its own, under `/stage`, and the
   image takes `/opt` and `/usr/local` from it by `COPY` after its apt
   step, with nothing run after: a symlink one upstream line plants cannot

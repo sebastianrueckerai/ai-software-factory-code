@@ -1,6 +1,10 @@
 package upkeep_test
 
 import (
+	"context"
+	"errors"
+	"maps"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,6 +50,50 @@ func TestImagerAlertsABuildThatNeverLands(t *testing.T) {
 		if a.Kind != alerts.AlertImage || a.Source != "build" || a.Fingerprint != "build sf/sandbox-demo-app.default:"+imagerKeyDefault ||
 			a.Detail["project"] != "demo-app" || a.Detail["image"] != "default" || a.Detail["key"] != imagerKeyDefault || a.Detail["dispatches"] != float64(3) || a.Detail["reason"] != wantReason {
 			t.Fatalf("alert %+v", a)
+		}
+	})
+}
+
+// An image's outside files are copied into the store before its build is asked
+// for, by the scripts of the builder's main. A file that the copy cannot make
+// asks for no build and counts as one that failed: the alert names the file. A
+// copy that does not run at all is tried again at the next pass.
+func TestImagerCopiesAnImagesFilesBeforeItsBuild(t *testing.T) {
+	tool := "images:\n  default:\n    upstream:\n      - {name: tool, url: \"https://github.com/a/tool\", sha256: " + strings.Repeat("a", 64) + ", to: /usr/local/bin/tool}\n"
+	scripts := map[string]string{"scripts/upstream-copy": "copy\n", "scripts/upstream-files": "files\n", "upstream-images.txt": "main's images\n", "upstream-files.txt": "main's files\n",
+		"go.mod": "mod\n", "go.sum": "sum\n", "opencode-plugin/package.json": "{}\n", "opencode-plugin/package-lock.json": "{}\n"}
+	imagerTest(t, imagerOpts{Images: tool}, func(r *imagerRig) {
+		t := r.T
+		r.Forge.Commit(imagerCode, "main", "the copy's files", scripts)
+		var copied map[string][]byte
+		var findings []string
+		err := errors.New("no pod")
+		r.Imager.Copy = func(_ context.Context, files map[string][]byte) ([]string, error) {
+			copied = maps.Clone(files)
+			return findings, err
+		}
+		r.Pass()
+		if copied == nil || len(r.Dispatches()) != 0 {
+			t.Fatalf("a copy that did not run left %d dispatches, want none", len(r.Dispatches()))
+		}
+		line := "tool " + strings.Repeat("a", 64) + " tool https://github.com/a/tool " + strings.Repeat("a", 64) + "\n"
+		if string(copied["upstream-files.txt"]) != line || len(copied["upstream-images.txt"]) != 0 || string(copied["scripts/upstream-files"]) != "files\n" || len(copied) != 8 {
+			t.Fatalf("the copy reads %q, want the image's one file with main's scripts", copied)
+		}
+		findings, err = []string{"upstream-files: tool: gone"}, nil
+		for n := range 4 {
+			imagerAt(r, time.Duration(n+1)*46*time.Minute)
+			r.Pass()
+		}
+		raised := r.Alerts()
+		if len(raised) != 1 || len(r.Dispatches()) != 0 || !strings.HasSuffix(raised[0].Detail["reason"].(string), "the store lacks a file it reads: upstream-files: tool: gone") {
+			t.Fatalf("alerts %+v, %d dispatches; want one alert that names the file, and no build", raised, len(r.Dispatches()))
+		}
+		findings = nil
+		imagerAt(r, 48*time.Hour)
+		r.Pass()
+		if got := r.Dispatches(); len(got) != 1 || got[0]["image"] != "default" {
+			t.Fatalf("dispatches %v, want the build once its files are in the store", got)
 		}
 	})
 }

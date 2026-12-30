@@ -1034,6 +1034,54 @@ func TestACIJobKeepsItsPlaceInTheLineAcrossARestart(t *testing.T) {
 	}
 }
 
+// A copy of main's inputs starts as main's first job does. Node a has 1000m of CPU,
+// which the job wants whole. The job gets no room while the copy only began, nor
+// while its pod runs, so the scheduler never refuses it. Another node with room
+// takes it. A copy that no node has room for starts without a node.
+func TestACopyTakesRoomBeforeItsPodStands(t *testing.T) {
+	const pod = "factory-agents-upstream-1/upstream-copy"
+	ctx := context.Background()
+	need, job := kube.PodNeed{Storage: 3 * gib, CPU: 250, Memory: gib / 2}, kube.PodNeed{CPU: 1000, Memory: gib}
+	api := kubetest.New(t)
+	putNode(api, "a", "50Gi", "1", "8Gi", "[]")
+	p := placer(t, api)
+	place := func() string {
+		t.Helper()
+		node, release, _, _, err := p.TakeJob(ctx, "sf/code", "factory-agents-ci-7/ci-runner", job, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if release != nil {
+			release()
+		}
+		return node
+	}
+	node, release, why, err := p.Begin(ctx, pod, need)
+	if node != "a" || release == nil || why != "" || err != nil {
+		t.Fatalf("the copy got node %q, %q, %v; want a", node, why, err)
+	}
+	if got := place(); got != "" {
+		t.Errorf("while the copy begins the job goes to %q, want no node", got)
+	}
+	putPod(api, "factory-agents-upstream-1", "upstream-copy", "a", "3Gi", "250m", "512Mi")
+	if got := place(); got != "" {
+		t.Errorf("while the copy runs the job goes to %q, want no node", got)
+	}
+	putNode(api, "b", "50Gi", "1", "4Gi", "[]")
+	if got := place(); got != "b" {
+		t.Errorf("with a second node the job goes to %q, want b", got)
+	}
+	if _, err := p.Kube.(*kube.InClusterKube).Delete(ctx, "/api/v1/namespaces/factory-agents-upstream-1/pods/upstream-copy"); err != nil {
+		t.Fatal(err)
+	}
+	if got := place(); got != "a" {
+		t.Errorf("after the copy the job goes to %q, want a", got)
+	}
+	if node, release, _, err := p.Begin(ctx, "factory-agents-upstream-2/upstream-copy", kube.PodNeed{CPU: 2000}); node != "" || release == nil || err != nil {
+		t.Errorf("a pod no node has room for got node %q, %v; want none and its start", node, err)
+	}
+}
+
 // A plan card whose sessions need 16 GiB, more than the one node holds with no
 // pod on it (12929.95Mi), waits for nothing: it is admitted, its session's
 // pod goes Pending and its card asks a human (pod_never_started). Its pod

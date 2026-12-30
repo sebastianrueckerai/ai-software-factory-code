@@ -213,11 +213,11 @@ func newToken(answer []byte) (string, time.Duration, error) {
 	return out.Auth.ClientToken, time.Duration(out.Auth.LeaseDuration) * time.Second, nil
 }
 
-// SigningToken makes a token that can only ask for signatures with
-// signingKey, read its public half and end itself. OpenBao's token role
-// main-images bounds its uses and its life (infra k8s/platform/openbao).
-func (c *Client) SigningToken(ctx context.Context) (string, error) {
-	b, err := c.authed(ctx, http.MethodPost, "/v1/auth/token/create/main-images", map[string]string{})
+// SigningToken makes a token by OpenBao's token role role, which can only ask
+// for signatures with the one key of that role, read its public half and end
+// itself. The role bounds its uses and its life (infra k8s/platform/openbao).
+func (c *Client) SigningToken(ctx context.Context, role string) (string, error) {
+	b, err := c.authed(ctx, http.MethodPost, "/v1/auth/token/create/"+role, map[string]string{})
 	if err != nil {
 		return "", fmt.Errorf("openbao signing token: %w", err)
 	}
@@ -239,13 +239,17 @@ func (c *Client) EndToken(ctx context.Context, token string) error {
 	return nil
 }
 
-// signingKey is the transit key that signs the images of main's CI.
-const signingKey = "factory-images"
+// The transit keys that sign images: the factory's own, which main's CI
+// builds, and the projects' sandbox images.
+const (
+	FactoryImagesKey = "factory-images"
+	ProjectImagesKey = "project-images"
+)
 
-// SigningKeys are the public halves of signingKey, PEM, one for each version
-// that OpenBao still verifies with.
-func (c *Client) SigningKeys(ctx context.Context) ([]string, error) {
-	b, err := c.authed(ctx, http.MethodGet, "/v1/transit/keys/"+signingKey, nil)
+// SigningKeys are the public halves of transit key name, PEM, one for each
+// version that OpenBao still verifies with.
+func (c *Client) SigningKeys(ctx context.Context, name string) ([]string, error) {
+	b, err := c.authed(ctx, http.MethodGet, "/v1/transit/keys/"+name, nil)
 	if err != nil {
 		return nil, fmt.Errorf("openbao signing key: %w", err)
 	}

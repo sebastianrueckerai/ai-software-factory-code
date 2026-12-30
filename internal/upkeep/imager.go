@@ -83,10 +83,14 @@ type Imager struct {
 	// Policy is the version in force.
 	Policy func() policy.Version
 	Store  ImageStore
-	// Registry reads the store; Key is the public half of the images key,
-	// which signs project images and nothing else.
+	// Registry reads the store; Keys are the public halves of the images key,
+	// which signs project images and nothing else: OpenBao's, and the one of
+	// the key pair before it.
 	Registry *registry.Registry
-	Key      *ecdsa.PublicKey
+	Keys     func(ctx context.Context) ([]*ecdsa.PublicKey, error)
+	// Copy copies the outside files of an image into the store before its
+	// build, which reads them there (UpstreamPod.Copy).
+	Copy func(ctx context.Context, files map[string][]byte) (findings []string, err error)
 	// Base is the sandbox base, ref@sha256:..., every project image builds
 	// on.
 	Base string
@@ -114,6 +118,9 @@ type Imager struct {
 	// dispatchErrs is since when the dispatch of each build, by
 	// "<repository>:<key>", has failed.
 	dispatchErrs map[string]time.Time
+	// uncopied is why the files of a build, by "<repository>:<key>", are not
+	// in the store: the build was not dispatched.
+	uncopied map[string]string
 }
 
 // ImageStore keeps image_builds, image_pins, the imager's alerts, the cards
@@ -598,7 +605,7 @@ func (i *Imager) woken(ctx context.Context, v policy.Version, desired map[string
 		return fmt.Sprintf("#%d merged without declaring image %s", card.IssueNumber, p.Target), factoryd.RefusedUndeclared, true, nil
 	}
 	if n := failed[p.Project][p.Target]; n > 0 {
-		return fmt.Sprintf("#%d merged, but image %s's build failed %d times. The builder's run shows why", card.IssueNumber, p.Target, n), factoryd.RefusedBuildFailed, true, nil
+		return fmt.Sprintf("#%d merged, but image %s's build failed %d times. The factory's alert on the image says why", card.IssueNumber, p.Target, n), factoryd.RefusedBuildFailed, true, nil
 	}
 	if !pinned {
 		return "", "", false, nil
@@ -652,7 +659,7 @@ func (i *Imager) build(ctx context.Context, project, name string, spec policy.Im
 	var unsigned registry.ErrUnsigned
 	switch {
 	case errors.Is(err, kernel.ErrNotFound) || errors.As(err, &unsigned):
-		failed, err := i.dispatch(ctx, project, name, key, file)
+		failed, err := i.dispatch(ctx, project, name, key, spec, file)
 		return policy.ImagePin{}, false, failed, err
 	case err != nil:
 		return policy.ImagePin{}, false, 0, err
@@ -677,34 +684,46 @@ func (i *Imager) build(ctx context.Context, project, name string, spec policy.Im
 	return policy.ImagePin{Digest: m.Digest, Key: key, Tools: manifest.Tools, Egress: manifest.Egress}, true, 0, nil
 }
 
-// dispatch asks the builder for project's image name at key, built from
-// file, unless it was asked within dispatchWait. Once buildTries builds,
+// dispatch asks the builder for project's image name at key, built from spec,
+// its entry in file, unless it was asked within dispatchWait. The outside files
+// that spec names go into the store first; when one does not, the build is not
+// dispatched and counts as failed. Once buildTries builds,
 // the last dispatchWait ago, left no signed image, the key's builds failed:
 // dispatch raises one alert, answers how many failed, and asks once a
 // buildBackoff. A dispatch that fails for dispatchWait raises one alert.
-func (i *Imager) dispatch(ctx context.Context, project, name, key string, file []byte) (int, error) {
+func (i *Imager) dispatch(ctx context.Context, project, name, key string, spec policy.ImageSpec, file []byte) (int, error) {
 	now := i.Now()
 	at, n, err := i.Store.ImageDispatches(ctx, project, name, key)
 	if err != nil {
 		return 0, err
 	}
 	repo, failed, wait := factoryd.ImageRepository(project, name), 0, dispatchWait
+	ref := repo + ":" + key
 	if n >= buildTries {
 		wait = buildBackoff
 		if now.Sub(at) >= dispatchWait {
 			failed = n
+			why := fmt.Sprintf("the builder %s of %s failed, its runs say why", imageWorkflow, i.Builder)
+			if u := i.uncopied[ref]; u != "" {
+				why = "the store lacks a file it reads: " + u
+			}
 			i.alert(ctx, alerts.Alert{Kind: alerts.AlertImage, Source: "build", Fingerprint: "build " + repo + ":" + key, Detail: map[string]any{
 				"project": project, "image": name, "key": key, "dispatches": n,
-				"reason": fmt.Sprintf("%d builds of %s:%s left no image signed by the images key: the builder %s of %s failed, its runs say why",
-					n, repo, key, imageWorkflow, i.Builder)}})
+				"reason": fmt.Sprintf("%d builds of %s left no image signed by the images key: %s", n, ref, why)}})
 		}
 	}
 	if !at.IsZero() && now.Sub(at) < wait {
 		return failed, nil
 	}
-	ref := repo + ":" + key
-	if err := i.Forgejo.DispatchWorkflow(ctx, i.BuildToken, i.Builder, imageWorkflow, "main", map[string]string{
-		"project": project, "image": name, "file": base64.StdEncoding.EncodeToString(file), "base": i.Base, "key": key}); err != nil {
+	uncopied, err := i.copyFiles(ctx, spec)
+	if errors.As(err, new(errPaused)) {
+		return failed, err
+	}
+	if err == nil && uncopied == "" {
+		err = i.Forgejo.DispatchWorkflow(ctx, i.BuildToken, i.Builder, imageWorkflow, "main", map[string]string{
+			"project": project, "image": name, "file": base64.StdEncoding.EncodeToString(file), "base": i.Base, "key": key})
+	}
+	if err != nil {
 		if i.dispatchErrs == nil {
 			i.dispatchErrs = map[string]time.Time{}
 		}
@@ -720,8 +739,34 @@ func (i *Imager) dispatch(ctx context.Context, project, name, key string, file [
 		return failed, err
 	}
 	delete(i.dispatchErrs, ref)
-	log.Printf("imager: dispatched the build of %s", ref)
+	delete(i.uncopied, ref)
+	if uncopied != "" {
+		if i.uncopied == nil {
+			i.uncopied = map[string]string{}
+		}
+		i.uncopied[ref] = uncopied
+		log.Printf("imager: no build of %s: the store lacks a file it reads: %s", ref, uncopied)
+	} else {
+		log.Printf("imager: dispatched the build of %s", ref)
+	}
 	return failed, i.Store.RecordImageDispatch(ctx, project, name, key, now)
+}
+
+// copyFiles copies the outside files that spec names into the store, by the
+// scripts and beside the other inputs of the builder's main, and answers each
+// file that it could not copy, "" for none.
+func (i *Imager) copyFiles(ctx context.Context, spec policy.ImageSpec) (string, error) {
+	_, list, _, err := imagegen.Render(spec, i.Base)
+	if err != nil || len(list) == 0 {
+		return "", err
+	}
+	files, err := upstreamInputs(ctx, i.Forgejo, i.Builder)
+	if err != nil {
+		return "", err
+	}
+	files[upstreamImagesPath], files[upstreamFilesPath] = nil, list
+	findings, err := i.Copy(ctx, files)
+	return strings.Join(findings, "; "), err
 }
 
 // verify is nil when repository@digest carries a signature by the images
@@ -738,7 +783,11 @@ func (i *Imager) verify(ctx context.Context, repository, digest string) error {
 	if err != nil {
 		return err
 	}
-	if err := i.Registry.Verify(ctx, tok, repository, digest, i.Key); err != nil {
+	keys, err := i.Keys(ctx)
+	if err != nil {
+		return err
+	}
+	if err := i.Registry.Verify(ctx, tok, repository, digest, keys...); err != nil {
 		return err
 	}
 	i.mu.Lock()

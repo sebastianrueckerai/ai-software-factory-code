@@ -570,7 +570,8 @@ type ActionRun struct {
 	CommitSHA  string `json:"commit_sha"`
 	PrettyRef  string `json:"prettyref"` // the branch of a push run
 	Event      string `json:"event"`
-	// TriggerEvent is what started the run: a scheduled run reads push
+	// TriggerEvent is what started the run, always set. Event is not it:
+	// Forgejo 17 leaves Event empty for a dispatched run, and a scheduled run reads push
 	// in Event, schedule here
 	TriggerEvent string    `json:"trigger_event"`
 	Status       string    `json:"status"`

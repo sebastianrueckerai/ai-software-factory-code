@@ -346,18 +346,20 @@ func main() {
 	docsToken := secrets["FORGEJO_DOCS_TOKEN"]
 	scrub := redact.New(bootSecrets...)
 	runner.Scrub = scrub
-	placer := &factoryd.Placer{Kube: kubeClient, Repos: chain.CIReposOf(forgejo, store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace,
+	placer := &factoryd.Placer{Kube: kubeClient, Repos: chain.CIReposOf(store), Need: runner.TrackNeed, Namespace: runner.SessionNamespace,
 		Cards: store.RoomWaiters, Jobs: ciQueue.RoomWaits, Pauses: store}
 	runner.Placer = placer
 	workflows.Placer = placer
 	signer := openBao("factoryd-images")
+	mainPriority := os.Getenv("CI_MAIN_PRIORITY_CLASS")
 	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
 		FactoryNamespace: kubeClient.Namespace(),
-		Repos:            chain.CIReposOf(forgejo, store),
+		Repos:            chain.CIReposOf(store),
 		RunnerImage:      mustEnv("CI_RUNNER_IMAGE"),
 		PullSecret:       env("PULL_SECRET", "forgejo-registry"),
 		GitBaseURL:       gitBase,
 		Infra:            configSource,
+		ProjectsUser:     projectsUser(),
 		OpenBao:          openBao("factoryd"),
 		Signer:           signer,
 		RegistryHost:     registryHost,
@@ -370,7 +372,7 @@ func main() {
 		Placer:           placer,
 		Freed:            func(ctx context.Context) { factoryd.PullRoom(ctx, store, workflows, store.RoomWaiters) },
 		PriorityClass:    os.Getenv("CI_PRIORITY_CLASS"),
-		MainPriority:     os.Getenv("CI_MAIN_PRIORITY_CLASS"),
+		MainPriority:     mainPriority,
 	}, forgejo, kubeClient, buildVMs)
 	if err != nil {
 		log.Fatalf("ci spawner: %v", err)
@@ -467,22 +469,22 @@ func main() {
 	// the store's images, read with a read:package token that can overwrite
 	// no tag: main CI's for the roller, the projects' for the imager
 	imageRegistry := rollRegistry(forgejo.BaseURL, registryReadToken)
+	// what a pushed head adds to the build inputs, and the files of a project's
+	// image, reach the store before a check or a build reads them, copied by a
+	// pod of their own in the CI runner image: factoryd reaches no upstream
+	upstream := &upkeep.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kubeClient.Namespace(),
+		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
+		StoreHost: registryHost, Scrub: runner.Scrub, Begin: placer.Begin, MainPriority: mainPriority}
 	// the projects' sandbox images: factory-ci's registrar token dispatches
 	// the trusted builder, the bot pins them through the infra repository,
 	// a pod runs one only with the images key's signature, and each pass
 	// wakes the cards parked on an image; the site admin's login deletes
 	// the builds no pin keeps
 	imager := &upkeep.Imager{Forgejo: forgejo, Config: configSource, Policy: policyLoader.Current, Store: upkeepStore,
-		Registry: imageRegistry, Key: signingKey("IMAGES_COSIGN_PUB"), Base: sandboxBase,
+		Registry: imageRegistry, Keys: signingKeys(signer, openbao.ProjectImagesKey, oldImagesKey()...), Copy: upstream.Copy, Base: sandboxBase,
 		Builder: own.Repo(), BuildToken: forgejo.Access(own).Actions, Ladder: ladder.Aliases(), Now: time.Now, Workflows: workflows,
 		Timeline: runner.Timeline(), OpenBao: registrar.OpenBao}
 	runner.VerifyImage = imager.VerifyPin
-	// what a pushed head adds to the build inputs reaches the store before
-	// its checks read it, copied by a pod of its own in the CI runner image:
-	// factoryd reaches no upstream
-	upstream := &upkeep.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kubeClient.Namespace(),
-		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
-		StoreHost: registryHost, Scrub: runner.Scrub, Begin: placer.Begin}
 	jobs.Upstream, jobs.Code, jobs.Config, jobs.DocsToken = upstream, own.Repo(), configSource, docsToken
 	jobs.Health = codehealth.NewStore(store.DB())
 	rollout := &factoryd.RolloutChecks{Alerts: store}
@@ -563,6 +565,8 @@ func main() {
 	passes.Run(ctx, "case_wake", 5*time.Second, 4*time.Minute, monitor.WakeCases)
 	passes.Run(ctx, "case_retake", time.Minute, 4*time.Minute, monitor.Retake)
 	passes.Run(ctx, "upstream_copy", time.Minute, 30*time.Minute, jobs.CopyUpstreamHeads)
+	jobs.RaiseCopy = alertIntake.CopyPass
+	passes.Run(ctx, "upstream_main", time.Minute, 30*time.Minute, jobs.CopyMain)
 	passes.Run(ctx, "branch_sweep", time.Hour, 10*time.Minute, func(ctx context.Context) error {
 		return runner.SweepBranches(ctx, time.Now())
 	})
@@ -605,7 +609,7 @@ func main() {
 	log.Printf("roller: reads main CI's images as %s (read:package)", imageRegistry.User)
 	roller := &roll.Roller{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Repo: own.Repo(), Token: forgejo.Access(own).Actions, Budget: policyLoader.Budget, Poll: 15 * time.Second,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Registry:  imageRegistry, SigningKeys: mainKeys(signer), Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
+		Registry:  imageRegistry, SigningKeys: signingKeys(signer, openbao.FactoryImagesKey), Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	redMain := &roll.MainFix{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Policy: policyLoader.Current, Scrub: scrub}
 	runner.RepairMain = redMain.RepairMain
 	begin.Loop(ctx, func(ctx context.Context) { roller.Run(ctx) })
@@ -1270,15 +1274,15 @@ func rollRegistry(baseURL, token string) *registry.Registry {
 	return &registry.Registry{BaseURL: baseURL, User: mustEnv("REGISTRY_READ_USER"), Password: token}
 }
 
-// mainKeys reads the keys by which the roller accepts an image of main's CI:
-// every version of the key in OpenBao.
-func mainKeys(signer *openbao.Client) func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
+// signingKeys reads the keys by which factoryd accepts an image: every version
+// of OpenBao's transit key name, and old.
+func signingKeys(signer *openbao.Client, name string, old ...*ecdsa.PublicKey) func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
 	return func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
-		pems, err := signer.SigningKeys(ctx)
+		pems, err := signer.SigningKeys(ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		var keys []*ecdsa.PublicKey
+		keys := slices.Clone(old)
 		for _, p := range pems {
 			key, err := registry.ParseSigningKey([]byte(p))
 			if err != nil {
@@ -1290,15 +1294,20 @@ func mainKeys(signer *openbao.Client) func(ctx context.Context) ([]*ecdsa.Public
 	}
 }
 
-// signingKey is the cosign public key that env holds. IMAGES_COSIGN_PUB is the
-// images key's (k8s/images-cosign.pub, ConfigMap images-signing), which signs
-// project images only.
-func signingKey(env string) *ecdsa.PublicKey {
-	key, err := registry.ParseSigningKey([]byte(mustEnv(env)))
-	if err != nil {
-		log.Fatalf("%s: %v", env, err)
+// oldImagesKey is the public half of the key pair that signed project images
+// before OpenBao's key did (IMAGES_COSIGN_PUB, from ConfigMap images-signing);
+// none when the variable is unset. Flux applies the manifests that drop it
+// before the image that no longer reads it rolls.
+func oldImagesKey() []*ecdsa.PublicKey {
+	pem := os.Getenv("IMAGES_COSIGN_PUB")
+	if pem == "" {
+		return nil
 	}
-	return key
+	key, err := registry.ParseSigningKey([]byte(pem))
+	if err != nil {
+		log.Fatalf("IMAGES_COSIGN_PUB: %v", err)
+	}
+	return []*ecdsa.PublicKey{key}
 }
 
 func mustEnv(name string) string {

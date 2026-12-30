@@ -1,9 +1,14 @@
 package upkeep_test
 
 import (
+	"context"
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -123,5 +128,140 @@ func TestAnUpdatesCopyRunsMainsScripts(t *testing.T) {
 	}
 	if len(b.copies) != 1 || b.copies[0]["upstream-copy"] != "main's scripts/upstream-copy\n" || b.copies[0]["upstream-files.txt"] != bumpNodeLine+"\n" {
 		t.Fatalf("copies %v, want one of the new line by main's script", b.copies)
+	}
+}
+
+// Main's own inputs reach the store too: all of them at factoryd's start, which
+// fills a store that a rebuild left empty, and again when a push to main changes
+// one. A line that the copy could not make is a failed status on main's head. It
+// rests for 10 minutes, raises an alert at its second failure, and the next good
+// copy clears both.
+func TestMainsBuildInputsAreCopiedAtTheStartAndWhenTheyChange(t *testing.T) {
+	b := newBumpRig(t)
+	now := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	b.runner.Clock = func() time.Time { return now }
+	var raised [][]chain.RunnerHold
+	b.runner.RaiseCopy = func(_ context.Context, holds []chain.RunnerHold, _ bool, _ time.Time) error {
+		raised = append(raised, holds)
+		return nil
+	}
+	pass := func(copies int) {
+		t.Helper()
+		if err := b.runner.CopyMain(t.Context()); err != nil || len(b.copies) != copies {
+			t.Fatalf("after the pass: %v, %d copy pods in all, want %d", err, len(b.copies), copies)
+		}
+	}
+	pass(1)
+	if got := b.copies[0]["upstream-files.txt"]; got != "main's upstream-files.txt\n" {
+		t.Fatalf("the pod copies by %q, want main's list", got)
+	}
+	pass(1)
+	b.fj.Commit(bumpRepo, "main", "code alone", map[string]string{"main.go": "package main\n"})
+	pass(1)
+	b.copyLogs, b.copyExit = []string{bumpCopyFailed}, 1
+	head := b.fj.Commit(bumpRepo, "main", "a list", map[string]string{"upstream-files.txt": bumpGosecLine})
+	pass(2)
+	if st := b.upstreamStatuses(head); b.copies[1]["upstream-files.txt"] != bumpGosecLine || len(st) != 1 || st[0].State != "failure" || !strings.Contains(st[0].Description, "upstream-") {
+		t.Fatalf("copied %q, statuses %+v; want the new list and one failure that names the line", b.copies[1]["upstream-files.txt"], st)
+	}
+	now = now.Add(9 * time.Minute)
+	pass(2)
+	if len(raised) != 1 || len(raised[0]) != 0 {
+		t.Fatalf("raised %+v; want the first copy's clear alone", raised)
+	}
+	now = now.Add(time.Minute)
+	pass(3)
+	if len(raised) != 2 || len(raised[1]) != 1 || !strings.Contains(raised[1][0].Lines[0], bumpGosecURL) {
+		t.Fatalf("raised %+v; want an alert that names the line after 10 minutes", raised)
+	}
+	b.copyLogs, b.copyExit = nil, 0
+	now = now.Add(10 * time.Minute)
+	pass(4)
+	st := b.upstreamStatuses(head)
+	if len(raised) != 3 || len(raised[2]) != 0 || st[len(st)-1].State != "success" {
+		t.Fatalf("raised %+v, statuses %+v; want the alert and the status cleared", raised, st)
+	}
+	now = now.Add(time.Hour)
+	pass(4)
+}
+
+// A copy whose pod fails names no line. It rests as well, so it does not start a
+// pod every minute.
+func TestACopyOfMainWhosePodFailsRests(t *testing.T) {
+	b := newBumpRig(t)
+	now := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	b.runner.Clock = func() time.Time { return now }
+	b.runner.RaiseCopy = func(context.Context, []chain.RunnerHold, bool, time.Time) error { return nil }
+	b.copyLogs, b.copyExit = []string{"no room on the disk\n"}, 2
+	if err := b.runner.CopyMain(t.Context()); err == nil || !strings.Contains(err.Error(), "no room on the disk") {
+		t.Fatalf("the first copy: %v, want its reason", err)
+	}
+	if err := b.runner.CopyMain(t.Context()); err != nil || len(b.copies) != 1 {
+		t.Fatalf("a minute later: %v, %d pods; want a rest", err, len(b.copies))
+	}
+	now = now.Add(10 * time.Minute)
+	if err := b.runner.CopyMain(t.Context()); err == nil || len(b.copies) != 2 {
+		t.Fatalf("10 minutes later: %v, %d pods; want the second try", err, len(b.copies))
+	}
+}
+
+// A roll restarts factoryd between a failed copy and the next good one. The new
+// factoryd clears the failed status on main's head all the same.
+func TestAGoodCopyOfMainClearsTheStatusOfTheFactorydBefore(t *testing.T) {
+	b := newBumpRig(t)
+	b.runner.RaiseCopy = func(context.Context, []chain.RunnerHold, bool, time.Time) error { return nil }
+	b.copyLogs, b.copyExit = []string{bumpCopyFailed}, 1
+	if err := b.runner.CopyMain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	head := b.fj.Branch(bumpRepo, "main")
+	if st := b.upstreamStatuses(head); len(st) != 1 || st[0].State != "failure" {
+		t.Fatalf("statuses %+v, want one failure", st)
+	}
+	b.copyLogs, b.copyExit = nil, 0
+	next := &upkeep.Jobs{Forgejo: b.runner.Forgejo, Upstream: b.runner.Upstream, Code: b.runner.Code, RaiseCopy: b.runner.RaiseCopy}
+	if err := next.CopyMain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if st := b.upstreamStatuses(head); st[len(st)-1].State != "success" {
+		t.Errorf("statuses %+v, want the last a success", st)
+	}
+}
+
+// A good copy that could not clear the status or the alert stays due: the next
+// pass, a minute later, clears both.
+func TestAGoodCopyOfMainThatCouldNotClearIsDueAgain(t *testing.T) {
+	for name, tc := range map[string]struct{ statusFails, alertFails int }{
+		"the status": {statusFails: 1},
+		"the alert":  {alertFails: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBumpRig(t)
+			now := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+			b.runner.Clock = func() time.Time { return now }
+			head := b.fj.Branch(bumpRepo, "main")
+			b.fj.FailTimes("POST /api/v1/repos/"+bumpRepo+"/statuses/"+head, tc.statusFails, http.StatusForbidden, "{}")
+			raises := 0
+			b.runner.RaiseCopy = func(context.Context, []chain.RunnerHold, bool, time.Time) error {
+				raises++
+				if raises <= tc.alertFails {
+					return errors.New("the alerts do not answer")
+				}
+				return nil
+			}
+			if err := b.runner.CopyMain(t.Context()); err == nil {
+				t.Fatal("the pass hides that it could not clear")
+			}
+			for range 2 {
+				now = now.Add(time.Minute)
+				if err := b.runner.CopyMain(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			st := b.upstreamStatuses(head)
+			if len(b.copies) != 2 || raises != 2 || len(st) == 0 || st[len(st)-1].State != "success" {
+				t.Errorf("%d copy pods, %d calls of the alert, statuses %+v; want one more copy that clears both, then rest", len(b.copies), raises, st)
+			}
+		})
 	}
 }

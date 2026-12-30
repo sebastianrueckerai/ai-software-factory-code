@@ -212,19 +212,15 @@ func (r *gateRig) headChecks() activityio.ChecksResult {
 	return res
 }
 
-// after plays CI: once Forgejo has had n requests of method and path, fn
-// runs on a goroutine of its own.
+// after plays CI: fn runs once Forgejo has served the n-th request of method
+// and path.
 func (r *gateRig) after(n int, method, path string, fn func()) {
-	go func() {
-		end := time.Now().Add(time.Minute)
-		for r.requests(method, path) < n {
-			if time.Now().After(end) {
-				return
-			}
-			time.Sleep(5 * time.Millisecond)
+	var served atomic.Int64
+	r.fj.After(method+" "+path, func(*http.Request, int) {
+		if served.Add(1) == int64(n) {
+			fn()
 		}
-		fn()
-	}()
+	})
 }
 
 // rerunPath is the path of the rerun of job id.

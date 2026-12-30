@@ -34,7 +34,7 @@ func (r *ciRig) pinned(id int64) string {
 var codeSizes = &policy.CIConfig{Jobs: map[string]policy.CIJob{"test": {Memory: "4500Mi", CPU: "2"}}}
 
 func codeCIRepo(cache int, sizes *policy.CIConfig) factoryd.CIRepo {
-	r := factoryd.CIRepo{Repo: kernel.Repo{Owner: "sf", Name: "code"}, Token: ciCodeToken, CI: sizes}
+	r := factoryd.CIRepo{Repo: kernel.Repo{Owner: "sf", Name: "code"}, CI: sizes}
 	if cache > 0 {
 		r.AgentCache, r.CacheGiB = "cache-agent-code", cache
 	}
@@ -89,6 +89,12 @@ func (x *raises) hook(r *ciRig) {
 			return nil
 		})
 	})
+}
+
+func (x *raises) all() []raised {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return slices.Clone(x.got)
 }
 
 func (x *raises) last() raised {
