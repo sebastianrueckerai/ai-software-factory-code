@@ -20,13 +20,22 @@ import (
 type rollStore struct{ *storeBase }
 
 // PauseQueue writes the project's pause; a pause that stands, a re-run's,
-// takes p's run and card and keeps its since. A plan's pause stands as it
+// takes p's run, card and rerun and keeps its since, and its companions when p
+// names none. A plan's pause stands as it
 // is, and the answer is false: nothing was written.
 func (s *rollStore) PauseQueue(ctx context.Context, p cases.QueuePause) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO queue_pauses (project, run_id, sha, since, fix_task) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (project) DO UPDATE SET run_id = EXCLUDED.run_id, sha = EXCLUDED.sha, fix_task = EXCLUDED.fix_task
+	companions := []byte("{}")
+	if len(p.Companions) > 0 {
+		var err error
+		if companions, err = json.Marshal(p.Companions); err != nil {
+			return false, err
+		}
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO queue_pauses (project, run_id, sha, since, fix_task, companions, rerun) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (project) DO UPDATE SET run_id = EXCLUDED.run_id, sha = EXCLUDED.sha, fix_task = EXCLUDED.fix_task, rerun = EXCLUDED.rerun,
+			companions = CASE WHEN EXCLUDED.companions = '{}' THEN queue_pauses.companions ELSE EXCLUDED.companions END
 		WHERE queue_pauses.plan = ''`,
-		p.Project, p.RunID, p.SHA, p.Since, p.FixTask)
+		p.Project, p.RunID, p.SHA, p.Since, p.FixTask, companions, p.Rerun)
 	if err != nil {
 		return false, err
 	}
@@ -601,12 +610,12 @@ func (s *rollStore) RollRetirees(ctx context.Context, repository string) (roll k
 	return roll, cards, err
 }
 
-const queuePauseColumns = `project, run_id, sha, since, fix_task, revert_task, plan, reverts`
+const queuePauseColumns = `project, run_id, sha, since, fix_task, revert_task, plan, reverts, companions, rerun`
 
 func scanQueuePause(row rowScanner) (cases.QueuePause, error) {
 	var p cases.QueuePause
-	var reverts []byte
-	if err := row.Scan(&p.Project, &p.RunID, &p.SHA, &p.Since, &p.FixTask, &p.RevertTask, &p.Plan, &reverts); err != nil {
+	var reverts, companions []byte
+	if err := row.Scan(&p.Project, &p.RunID, &p.SHA, &p.Since, &p.FixTask, &p.RevertTask, &p.Plan, &reverts, &companions, &p.Rerun); err != nil {
 		return cases.QueuePause{}, err
 	}
 	if err := json.Unmarshal(reverts, &p.Reverts); err != nil {
@@ -614,6 +623,12 @@ func scanQueuePause(row rowScanner) (cases.QueuePause, error) {
 	}
 	if len(p.Reverts) == 0 {
 		p.Reverts = nil
+	}
+	if err := json.Unmarshal(companions, &p.Companions); err != nil {
+		return cases.QueuePause{}, err
+	}
+	if len(p.Companions) == 0 {
+		p.Companions = nil
 	}
 	return p, nil
 }

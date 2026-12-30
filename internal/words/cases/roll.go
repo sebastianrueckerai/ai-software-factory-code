@@ -20,6 +20,11 @@ type QueuePause struct {
 	FixTask, RevertTask string
 	Plan                string
 	Reverts             []string
+	// Companions is, by companion repository, the head of its main that main's
+	// red was last judged with. Rerun is set while main's red run runs again
+	// because one of them moved: no session of a repair card starts then.
+	Companions map[string]string
+	Rerun      bool
 }
 
 // unheldSources are the sources whose cards no pause holds: the repair card of a

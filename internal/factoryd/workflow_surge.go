@@ -47,8 +47,14 @@ func (r *flow) AdmitResume(ctx context.Context, taskID string, since time.Time) 
 	if err != nil {
 		return activityio.ResumeSlot{}, err
 	}
+	held := line != ""
+	if !held {
+		if line, err = mainRunWait(ctx, r.store, t); err != nil {
+			return activityio.ResumeSlot{}, err
+		}
+	}
 	if line != "" {
-		parked, err := r.parkHeld(ctx, t, line, since)
+		parked, err := r.parkHeld(ctx, t, line, !held, since)
 		if err != nil || parked {
 			return activityio.ResumeSlot{}, err
 		}
@@ -75,13 +81,14 @@ func (r *flow) AdmitResume(ctx context.Context, taskID string, since time.Time) 
 	return slot, nil
 }
 
-// parkHeld parks held card t queued under its hold's line; false when the
-// card was in no state to park. A card that held a slot gives it up: the
+// parkHeld parks card t queued under line, its hold's or, factory set, the
+// factory's own wait for main's run (mainRunWait); false when the card was in no
+// state to park. A card that held a slot gives it up: the
 // queue is pulled. A card that moved to queued has its issue mirrored. A
 // re-check of a parked card wakes no one, or each wake would send it back
 // here.
-func (r *flow) parkHeld(ctx context.Context, t kernel.Task, line string, since time.Time) (bool, error) {
-	parked, err := r.store.SetResumeWait(ctx, t.ID, line, false, since)
+func (r *flow) parkHeld(ctx context.Context, t kernel.Task, line string, factory bool, since time.Time) (bool, error) {
+	parked, err := r.store.SetResumeWait(ctx, t.ID, line, factory, since)
 	if err != nil || !parked {
 		return parked, err
 	}

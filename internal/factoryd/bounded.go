@@ -214,10 +214,10 @@ func (w BoundedWorkflows) updateWait(ctx context.Context, t kernel.Task, now tim
 
 // slotRoom reports whether card taskID's project and the nodes have a
 // session slot a resumed card may take, so a wake that could not start
-// the card sends no signal.
+// the card sends no signal. The repair card of a red main needs none.
 func (w BoundedWorkflows) slotRoom(ctx context.Context, taskID string) (bool, error) {
 	t, ok, err := w.Store.Task(ctx, taskID)
-	if err != nil || !ok {
+	if err != nil || !ok || firstForRoom(t) {
 		return true, err
 	}
 	n, err := w.Store.CountAdmitted(ctx, t.Repository)
@@ -426,7 +426,8 @@ func unheld(ts []kernel.Task) []kernel.Task {
 // wakeResumed tells every card waiting queued to resume in repository that
 // a slot may be free; each asks AdmitResume again, which keeps their order.
 // A held card is woken only once its release card ended done or merged, so
-// that its AdmitResume ends the hold: a wake that changes nothing would
+// that its AdmitResume ends the hold, and a repair card that waits for main's
+// run (mainRunWait) once that run ended: a wake that changes nothing would
 // grow its run's history every heal pass.
 func wakeResumed(ctx context.Context, store Store, wf Workflows, repository string) {
 	if wf == nil {
@@ -446,6 +447,9 @@ func wakeResumed(ctx context.Context, store Store, wf Workflows, repository stri
 			if err != nil || !v.Released {
 				continue
 			}
+		}
+		if why, err := mainRunWait(ctx, store, c); err != nil || why != "" {
+			continue
 		}
 		if err := wf.Signal(ctx, c.ID, stepnames.SignalSlotFree, activityio.TaskSignal{}); err != nil {
 			log.Printf("wake %s: signal %s: %v", repository, c.ID, err)

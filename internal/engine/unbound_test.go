@@ -11,6 +11,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
 
 // A red main's fix-forward card and every card the bound leaves out start
@@ -90,6 +91,45 @@ func TestAFixForwardCardStartsPastAFullBound(t *testing.T) {
 			t.Fatalf("starts %v, queue reason %q; want none and the month cap", w.flows.started, fix.QueueReason)
 		}
 	})
+}
+
+// While main's red run runs again, since a companion repository moved, neither a
+// new repair card nor one that a human answered starts a session: a green run
+// ends their work. A red one lets them go on.
+func TestARepairCardWaitsWhileMainsRedRunRunsAgain(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t, 9, nil)
+	for id, status := range map[string]string{"t-new": "queued", "t-answered": "waiting-human"} {
+		w.task(kernel.Task{ID: id, Kind: "agent", Track: "direct", Repository: repo, Status: status, Source: kernel.SourceMainFix, CreatedAt: time.Now(), IssueNumber: int64(len(id))})
+	}
+	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET attempts = 1 WHERE id = 't-answered'`); err != nil {
+		t.Fatal(err)
+	}
+	// one slot, which another card holds: a repair card needs none
+	b := bounded(w.pg, 1, w.flows, nil, nil)
+	w.task(kernel.Task{ID: "t-busy", Kind: "agent", Track: "direct", Repository: repo, Status: "running", Source: kernel.SourceWebhook, CreatedAt: time.Now(), IssueNumber: 1})
+	for _, runs := range []bool{true, false} {
+		if ok, err := w.pg.PauseQueue(ctx, cases.QueuePause{Project: repo, RunID: 7, SHA: "bad", Since: time.Now(), FixTask: "t-answered", Rerun: runs}); err != nil || !ok {
+			t.Fatalf("pause = %v, %v", ok, err)
+		}
+		factoryd.PullQueued(ctx, w.pg, b)
+		if woken := slices.Contains(w.flows.signals, "t-answered "+stepnames.SignalSlotFree); woken == runs {
+			t.Fatalf("main's run again %v: signals %v", runs, w.flows.signals)
+		}
+		slot, err := w.r.AdmitResume(ctx, "t-answered", time.Now())
+		if err != nil || slot.Granted == runs || slices.Contains(w.flows.started, "t-new") == runs {
+			t.Fatalf("main's run again %v: slot %+v, %v, starts %v", runs, slot, err, w.flows.started)
+		}
+		if !runs {
+			continue
+		}
+		for _, id := range []string{"t-new", "t-answered"} {
+			const why = "waits on main: its red run runs again, because a companion repository moved"
+			if c, _, _ := w.pg.Task(ctx, id); c.QueueReason != why || !c.QueueFactory || c.Status != "queued" {
+				t.Fatalf("%s: %s, reason %q, the factory's %v; want queued for %q", id, c.Status, c.QueueReason, c.QueueFactory, why)
+			}
+		}
+	}
 }
 
 // While main is red no build card starts, whether it is new or its

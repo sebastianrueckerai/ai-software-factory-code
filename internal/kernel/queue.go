@@ -20,13 +20,15 @@ const QueueNoIssue = "no issue"
 // is the card's own plan and failed), its plan has a replan pending
 // (QueuePlanReplan) or a record that could not be read (QueuePlanUnread),
 // its project spent its month cap, or it is an update card and the update
-// cards of the last updateDay spent the update routine's budget_eur. An
+// cards of the last updateDay spent the update routine's budget_eur. A repair
+// card of a red main waits with QueueMainRuns while main's red run runs again. An
 // update card behind another one of its project waits on it with
 // QueueWaitsOn too. The plan of a card closed, so the card never starts and
 // the next criteria pass stops it (QueuePlanClosed).
 const (
 	QueueWaitsOn    = "waits on #"
 	QueueWaitsMain  = "waits on main"
+	QueueMainRuns   = QueueWaitsMain + ": its red run runs again, because a companion repository moved"
 	QueuePlanFailed = ", the plan, which failed: the plan's card asks"
 	QueuePlanReplan = ", the plan: its new revision is not filed yet"
 	QueuePlanClosed = ", the plan, which closed: the card stops"

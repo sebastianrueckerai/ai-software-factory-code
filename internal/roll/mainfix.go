@@ -86,7 +86,8 @@ func (m *MainFix) of(p kernel.Project) mainOf {
 // that stalled (stalledMain) holds main's CI lane, so it is red as the newest
 // is. stands reports whether the platform
 // turned a red run red and its re-run still stands: the pause then waits for
-// it with no card.
+// it with no card. A companion repository whose main moved starts the red run
+// again before all else (rerunOnCompanions).
 func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.ActionRun, head string, stands func(context.Context, forge.ActionRun) bool) error {
 	r := m.of(p)
 	green, err := r.greenMain(ctx, runs)
@@ -113,13 +114,68 @@ func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.Acti
 	if stalled != nil {
 		red = stalled
 	}
-	switch {
-	case red == nil:
+	if red == nil {
 		return nil
+	}
+	again, err := r.rerunOnCompanions(ctx, &pause, *red, stands)
+	switch {
+	case err != nil || again:
+		return err
 	case pause.FixTask == "":
-		return r.pause(ctx, *red, pause.Since, green, stands)
+		return r.pause(ctx, *red, pause, green, stands)
 	}
 	return r.stillRed(ctx, pause, *red, runs, stands)
+}
+
+// rerunOnCompanions starts run, main's red one, again when the main of a
+// companion repository moved since main's red was last judged with it: the run
+// can read that repository, so the move can have mended it. Each head counts
+// once, and pause holds the heads. A head read for the first time is no move: a
+// red run is started again once anyway (pause). While the new run runs, the
+// project's repair card starts no session (QueuePause.Rerun), and the next red
+// ends that wait. A re-run that Forgejo does not offer leaves main to its card. A
+// companion that cannot be read says nothing, and a run that stalled or that the
+// platform turned red is not started here.
+func (r mainOf) rerunOnCompanions(ctx context.Context, pause *cases.QueuePause, run forge.ActionRun, stands func(context.Context, forge.ActionRun) bool) (again bool, err error) {
+	judged, heads := maps.Clone(pause.Companions), map[string]string{}
+	var moved []string
+	for _, c := range r.Project.Companions {
+		owner, name, _ := strings.Cut(c.Repository, "/")
+		head, err := r.Forgejo.BranchHeadSHA(ctx, owner, name, kernel.MainBranch)
+		if err != nil {
+			log.Printf("red main: the companion %s of %s cannot be read: %v", c.Repository, r.Project.Repository, err)
+			continue
+		}
+		heads[c.Repository] = head
+		if was := judged[c.Repository]; was == "" {
+			if judged == nil {
+				judged = map[string]string{}
+			}
+			judged[c.Repository] = head
+		} else if was != head {
+			moved = append(moved, fmt.Sprintf("%s to %s", c.Repository, textutil.ShortSHA(head)))
+		}
+	}
+	if len(moved) > 0 && run.Status != "blocked" && !stands(ctx, run) {
+		err := r.Forgejo.RerunActionRun(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID)
+		if err != nil && !errors.Is(err, forge.ErrNoRerun) {
+			return false, err
+		}
+		if again = err == nil; again {
+			log.Printf("red main: main's run %d of %s starts again, since its companions moved: %s", run.ID, r.Project.Repository, strings.Join(moved, ", "))
+		} else {
+			log.Printf("red main: its companions moved (%s), but main's run of %s does not start again: %v", strings.Join(moved, ", "), r.Project.Repository, err)
+		}
+		maps.Copy(judged, heads)
+	}
+	if maps.Equal(judged, pause.Companions) && again == pause.Rerun {
+		return again, nil
+	}
+	pause.Companions, pause.Rerun = judged, again
+	if pause.Project != "" {
+		_, err = r.Store.PauseQueue(ctx, *pause)
+	}
+	return again, err
 }
 
 // End ends the pause of p's red main, if one stands, though no run made main
@@ -219,7 +275,7 @@ func (r mainOf) stillRed(ctx context.Context, pause cases.QueuePause, run forge.
 // fix started. Once a human closed that card and fixStartGrace passed, it files
 // it again. The pause keeps fix, which starts by itself once the reason is
 // gone. The move of a part ends by itself, or asks on its own card, so nobody
-// is asked to end it here.
+// is asked to end it here, and neither is a new run of main (kernel.QueueMainRuns).
 func (r mainOf) askStart(ctx context.Context, fix kernel.Task, run forge.ActionRun) error {
 	asked, ok, err := r.startAsk(ctx, fix)
 	if err != nil {
@@ -232,7 +288,7 @@ func (r mainOf) askStart(ctx context.Context, fix kernel.Task, run forge.ActionR
 	switch {
 	case ok && !waits && slices.Contains(cases.HumanCardWaits, asked.Status):
 		return r.closeAsk(ctx, asked, fmt.Sprintf("The repair card #%d started. Closing this card.", fix.IssueNumber))
-	case ok || !waits || strings.HasPrefix(fix.QueueReason, sessionfacts.PartWaitReason) || time.Since(*fix.QueueSince) < fixStartGrace:
+	case ok || !waits || fix.QueueReason == kernel.QueueMainRuns || strings.HasPrefix(fix.QueueReason, sessionfacts.PartWaitReason) || time.Since(*fix.QueueSince) < fixStartGrace:
 		return nil
 	}
 	t, err := factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, CannotStartQuestion(run.Index, run.CommitSHA, fix, r.runLink(run)), "factoryd",
@@ -351,8 +407,8 @@ func (r mainOf) stalledMain(ctx context.Context, runs []forge.ActionRun) *forge.
 	return oldest
 }
 
-// pause pauses the queue on the red run since since, a standing pause's
-// or now, then re-runs each of its failed jobs once, a job's attempt
+// pause pauses the queue on the red run since standing's since, a standing
+// pause's or now, then re-runs each of its failed jobs once, a job's attempt
 // telling its re-run (2 and up) from its first run. The pause goes first,
 // with no card: a plan's revert that paused the queue since mainState read
 // it keeps the queue, and the red files nothing; a crash before the re-run
@@ -367,9 +423,9 @@ func (r mainOf) stalledMain(ctx context.Context, runs []forge.ActionRun) *forge.
 // A job's re-run re-runs the jobs that need it, so a dependent skipped at
 // attempt 1 first runs at attempt 2: two flakes in one run, the second in
 // such a dependent, file the card without a re-run of the second.
-func (r mainOf) pause(ctx context.Context, run forge.ActionRun, since time.Time, green *forge.ActionRun, stands func(context.Context, forge.ActionRun) bool) error {
+func (r mainOf) pause(ctx context.Context, run forge.ActionRun, standing cases.QueuePause, green *forge.ActionRun, stands func(context.Context, forge.ActionRun) bool) error {
 	p := r.Project
-	if wrote, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: p.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: since}); err != nil || !wrote || stands(ctx, run) {
+	if wrote, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: p.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: standing.Since, Companions: standing.Companions}); err != nil || !wrote || stands(ctx, run) {
 		return err
 	}
 	jobs, unlisted := r.Forgejo.ActionRunJobs(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID)
@@ -412,7 +468,7 @@ func (r mainOf) pause(ctx context.Context, run forge.ActionRun, since time.Time,
 	if err != nil {
 		return err
 	}
-	if _, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: p.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: since, FixTask: t.ID}); err != nil {
+	if _, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: p.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: standing.Since, FixTask: t.ID}); err != nil {
 		return err
 	}
 	log.Printf("red main: main is red at %s (run %d): the merge queue of %s pauses; %s %s", run.CommitSHA, run.ID, p.Repository, card, cases.CardLogName(t))
@@ -932,7 +988,7 @@ func (m *MainFix) RepairMain(ctx context.Context, t kernel.Task, note string) (k
 			return kernel.Task{}, err
 		}
 	}
-	if _, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: pause.Project, RunID: pause.RunID, SHA: pause.SHA, Since: pause.Since, FixTask: card.ID}); err != nil {
+	if _, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: pause.Project, RunID: pause.RunID, SHA: pause.SHA, Since: pause.Since, FixTask: card.ID, Rerun: pause.Rerun}); err != nil {
 		return kernel.Task{}, err
 	}
 	log.Printf("red main: red main card %s filed the repair card %s: the merge queue of %s stays paused", cases.CardLogName(t), cases.CardLogName(card), pause.Project)
