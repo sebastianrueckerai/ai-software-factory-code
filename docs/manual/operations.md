@@ -648,7 +648,7 @@ database, and the scan carries the date.
   reached ones first. A call analysis that fails falls back to one scan
   without it, and the card says so. An ecosystem of main that the
   copy lacks is copied into the day's copy, and that main is scanned again.
-  When this second scan fails, the report names the main as not scanned, and
+  When this second scan fails, the run's note names the main as not scanned, and
   its card stays as it is.
 - **A finding with a fixed version.** factoryd runs the project's
   `list` command of `factory/update.yaml` alone, with no `apply`. A unit
@@ -717,9 +717,12 @@ database, and the scan carries the date.
   start of the day `until`, in UTC, the scan lists the vulnerability again.
   The ended entry stays valid and does nothing: remove it, or accept again
   with new dates.
-- **The report.** The run reports each act, each ecosystem the copy
-  lacks, and each main it could not scan, with why, as one inbox row by
-  the routine's `tell`. A run that did nothing ends `no change`.
+- **The result.** The result of a run stands in the note of the run, in the
+  routine's history. The note says how many mains the run scanned and
+  against which copy of the database. It then names each ecosystem the copy
+  lacks, each main the run could not scan, with why, and each accepted
+  vulnerability. The scan writes no inbox row. A run that did nothing ends
+  `no change`.
 
 
 ## The untrusted pull-request runner

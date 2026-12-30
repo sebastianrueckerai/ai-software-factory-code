@@ -31,8 +31,9 @@ import (
 // Every other finding goes on the project's one human card
 // of the routine (scanCard), whose case goes up the ladder: the project
 // agent, then a human. It returns the run's report, "" when the run did
-// nothing, and a note, which names each vulnerability a project's file
-// accepts: the run's row keeps the note, whether there is a report or not.
+// nothing, and a note. The run's row keeps the note alone, so it names the
+// ecosystems the copy lacks, each main not scanned, with why, and each
+// vulnerability a project's file accepts.
 func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.Time) (report, note string, err error) {
 	if r.Upstream == nil {
 		return "", "", activityio.TerminalError("routine %s: the scan runs in the upstream pod, and this factoryd has none", rt.Name)
@@ -130,15 +131,17 @@ func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.
 			accepted = append(accepted, s.p.Name+": "+a)
 		}
 	}
+	var gaps []string
 	if len(missed) > 0 {
 		slices.Sort(missed)
-		lines = append(lines, "The copy of OSV's database lacks "+strings.Join(missed, ", ")+", so no main is scanned for a vulnerability of it.")
+		gaps = append(gaps, "The copy of OSV's database lacks "+strings.Join(missed, ", ")+", so no main is scanned for a vulnerability of it")
 	}
 	for _, u := range unscanned {
-		lines = append(lines, "Not scanned: "+u)
+		gaps = append(gaps, "Not scanned: "+u)
 	}
+	lines = append(lines, gaps...)
 	note = fmt.Sprintf("%s scanned against database %s", textutil.Plural(len(done), "main", "mains"), db.Version)
-	note = strings.Join(append([]string{note}, accepted...), "; ")
+	note = strings.Join(slices.Concat([]string{note}, gaps, accepted), "; ")
 	if len(lines) == 0 {
 		return "", note, nil
 	}

@@ -405,7 +405,9 @@ func TestAnAcceptedVulnerabilityKeepsNoCardOpenUntilItsDay(t *testing.T) {
 		return res
 	}
 	const words = "GO-2026-4, accepted until 2026-03-12: The code never retries"
-	const note = "1 main scanned against database 20260311; " + bumpProject + ": " + words
+	// the fixture's other project has no repository in the fake forge
+	const unscanned = "; Not scanned: ai-software-factory-infra: GET /api/v1/repos/sf/ai-software-factory-infra/branches/main: forgejo: not found"
+	const note = "1 main scanned against database 20260311" + unscanned + "; " + bumpProject + ": " + words
 	if res := run(bumpDue); res.Note != note {
 		t.Errorf("the run's note %q, want %q", res.Note, note)
 	}
@@ -423,7 +425,7 @@ func TestAnAcceptedVulnerabilityKeepsNoCardOpenUntilItsDay(t *testing.T) {
 	if events, err := b.store.IntakeEvents(t.Context(), cards[0].ID); err != nil || len(events) != 1 || !strings.HasSuffix(events[0].Body, "so this card closes. Not counted, since the project's file accepts them: "+words) {
 		t.Errorf("the card's close %+v %v, want it to name the accepted vulnerability", events, err)
 	}
-	if res := run(bumpDue.Add(24 * time.Hour)); res.Note != "1 main scanned against database 20260312" {
+	if res := run(bumpDue.Add(24 * time.Hour)); res.Note != "1 main scanned against database 20260312"+unscanned {
 		t.Errorf("the run's note on 2026-03-12: %q, want no accepted vulnerability", res.Note)
 	}
 	cards = bumpScanCards(t, b)
