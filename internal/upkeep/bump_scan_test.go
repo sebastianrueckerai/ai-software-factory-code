@@ -369,6 +369,69 @@ func TestAMoveTheUpdateCanMakeCountsBeforeAFailedOne(t *testing.T) {
 	}
 }
 
+// An accepted vulnerability stands on the card and in the run's words apart
+// from the open findings, keeps no card open, and is a finding again from
+// the day its acceptance ends.
+func TestAnAcceptedVulnerabilityKeepsNoCardOpenUntilItsDay(t *testing.T) {
+	b := newBumpRigTree(t, bumpMain(), func(tree *policy.Tree) {
+		bumpScans(tree)
+		p := tree.Projects[bumpProject]
+		p.AcceptedVulnerabilities = []policy.AcceptedVulnerability{{ID: "GO-2026-4", Reason: "The code never retries", Accepted: "2026-03-01", Until: "2026-03-12"}}
+		tree.Projects[bumpProject] = p
+	})
+	pkg := upkeep.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}
+	four := upkeep.Finding{Package: pkg, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-4"}
+	five := upkeep.Finding{Package: pkg, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-5"}
+	due, found := bumpDue, []upkeep.Finding{four, five}
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		if kind == "database pod" {
+			b.fj.AddPackageFile("upstream", "generic", "osv-database", due.Format("20060102"), "Go.zip", "")
+			return "copied Go\n", 0
+		}
+		if secret["held"] == "\n" {
+			return bumpScanLog(t, []string{"Go"}, nil), 0
+		}
+		// osv-scanner leaves out what its configuration ignores
+		open := slices.DeleteFunc(slices.Clone(found), func(f upkeep.Finding) bool { return strings.Contains(secret["accepted"], `id = "`+f.ID+`"`) })
+		return bumpScanLog(t, []string{"Go"}, open), 0
+	}
+	run := func(at time.Time) upkeep.RoutineRunResult {
+		t.Helper()
+		due = at
+		res, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	const words = "GO-2026-4, accepted until 2026-03-12: The code never retries"
+	const note = "1 main scanned against database 20260311; " + bumpProject + ": " + words
+	if res := run(bumpDue); res.Note != note {
+		t.Errorf("the run's note %q, want %q", res.Note, note)
+	}
+	cards := bumpScanCards(t, b)
+	if len(cards) != 1 || !strings.Contains(cards[0].Objective, "about 1 known vulnerability no update moves") ||
+		!strings.Contains(cards[0].Objective, "by package:\n\n- Go golang.org/x/net 0.1.0: GO-2026-5\n\nEach daily scan") ||
+		!strings.Contains(cards[0].Objective, "\n\nNot in the list, since the project's file accepts them:\n\n- "+words+"\n\n") {
+		t.Fatalf("cards %+v, want one that lists GO-2026-5 and names GO-2026-4 as accepted", cards)
+	}
+	found = []upkeep.Finding{four}
+	run(bumpDue.Add(time.Hour))
+	if got, _, err := b.store.Task(t.Context(), cards[0].ID); err != nil || got.Status != "done" {
+		t.Fatalf("the card is %s (%v) with the accepted vulnerability alone left, want done", got.Status, err)
+	}
+	if events, err := b.store.IntakeEvents(t.Context(), cards[0].ID); err != nil || len(events) != 1 || !strings.HasSuffix(events[0].Body, "so this card closes. Not counted, since the project's file accepts them: "+words) {
+		t.Errorf("the card's close %+v %v, want it to name the accepted vulnerability", events, err)
+	}
+	if res := run(bumpDue.Add(24 * time.Hour)); res.Note != "1 main scanned against database 20260312" {
+		t.Errorf("the run's note on 2026-03-12: %q, want no accepted vulnerability", res.Note)
+	}
+	cards = bumpScanCards(t, b)
+	if len(cards) != 2 || !strings.Contains(cards[1].Objective, "- Go golang.org/x/net 0.1.0: GO-2026-4\n") || strings.Contains(cards[1].Objective, "accepted until") {
+		t.Fatalf("cards %+v, want a second card that lists GO-2026-4 as open", cards)
+	}
+}
+
 // A main whose second scan, against the ecosystem copied for it, fails has no
 // result: its open card stays as it is.
 func TestAFailedSecondScanLeavesTheCardAsItIs(t *testing.T) {

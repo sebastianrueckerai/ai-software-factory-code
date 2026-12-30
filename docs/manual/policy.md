@@ -1567,7 +1567,8 @@ fix its cause, then run it again?" While that card waits, a later failed run fil
 policy.yaml scans main of every project for known vulnerabilities with a report
 routine of `pass: scan`. A project file refuses one: the scan is a pass over every
 project. `brief` and `while_open` are refused, since the routine files no card of its
-own. What a run does is in operations.md, "The daily vulnerability scan".
+own. What a run does is in operations.md, "The daily vulnerability scan". A project
+file's `accepted_vulnerabilities` names the ones a human accepted, each until a day.
 
 ```yaml
 routines:

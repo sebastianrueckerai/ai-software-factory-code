@@ -693,9 +693,33 @@ database, and the scan carries the date.
   none is open. Once the carrying card ends, done, closed or failed, with
   the finding still in main, the next scan lists it again. A scan card
   whose findings other cards all carry closes, saying so.
+- **An accepted vulnerability.** A human can accept a vulnerability that
+  cannot harm the project. The entry stands in the project's file in the
+  infra repository:
+
+  ```yaml
+  accepted_vulnerabilities:
+    - id: GHSA-fjhj-hvgg-j937
+      reason: The fault needs the exporter's retry, which is off
+      accepted: 2026-12-30
+      until: 2027-03-30
+  ```
+
+  All four keys are required. `accepted` is the day of the decision, and
+  `until` the day the acceptance ends, at most one year later. An ID covers
+  its aliases and holds for every package of the project. factoryd writes
+  each entry in force into the scan pod's `osv-scanner.toml` as
+  `[[IgnoredVulns]]`, so osv-scanner leaves it out. The scan reads no such
+  file of the scanned repository, so an agent of the project cannot hide a
+  finding. The card names each accepted vulnerability with its day and its
+  reason, apart from the open findings, and so does the note of each run in
+  the routine's history. An accepted one keeps no card open. From the
+  start of the day `until`, in UTC, the scan lists the vulnerability again.
+  The ended entry stays valid and does nothing: remove it, or accept again
+  with new dates.
 - **The report.** The run reports each act, each ecosystem the copy
   lacks, and each main it could not scan, with why, as one inbox row by
-  the routine's `tell`. A run that found nothing ends `no change`.
+  the routine's `tell`. A run that did nothing ends `no change`.
 
 
 ## The untrusted pull-request runner

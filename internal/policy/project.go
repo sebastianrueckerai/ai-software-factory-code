@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // ProjectDefault is what a project file leaves out takes:
@@ -252,6 +253,11 @@ type ProjectConfig struct {
 	Messengers *bool `yaml:"messengers,omitempty" json:"messengers,omitempty"`
 	// The vulnerability scan follows the calls from this project's Go code into its dependencies and says for each finding whether the code reaches the vulnerable function. It needs the factory's Go module proxy.
 	ScanCallAnalysis bool `yaml:"scan_call_analysis,omitempty" json:"scan_call_analysis,omitempty"`
+	// AcceptedVulnerabilities are the known vulnerabilities a human accepted
+	// in this project, each until a date. The vulnerability scan leaves them
+	// off its list of open findings and names them apart from it. Absent:
+	// none.
+	AcceptedVulnerabilities []AcceptedVulnerability `yaml:"accepted_vulnerabilities,omitempty" json:"accepted_vulnerabilities,omitempty"`
 	// An architect agent decides each case of a broken structure rule in this project.
 	Architect *Architect `yaml:"architect,omitempty" json:"architect,omitempty"`
 	// The metrics page's section Code leaves out the numbers this setting names.
@@ -380,6 +386,64 @@ type ProjectConfig struct {
 	// CI sizes the runner pods of the project's CI jobs. Absent: every
 	// job requests DefaultCIJob.
 	CI *CIConfig `yaml:"ci,omitempty" json:"ci,omitempty"`
+}
+
+// AcceptedVulnerability is one known vulnerability a human accepted in a
+// project, with why and for how long.
+type AcceptedVulnerability struct {
+	// ID is the advisory's ID as the scan names it, such as
+	// GHSA-fjhj-hvgg-j937. It covers the advisory's other IDs too.
+	ID string `yaml:"id" json:"id"`
+	// Reason says on one line why the vulnerability cannot harm the project.
+	Reason string `yaml:"reason" json:"reason"`
+	// Accepted is the day a human accepted it, such as 2026-12-30.
+	Accepted string `yaml:"accepted" json:"accepted"`
+	// Until is the day the acceptance ends, at most one year after accepted.
+	// From the start of that day in UTC the scan lists the vulnerability
+	// again.
+	Until string `yaml:"until" json:"until"`
+}
+
+// AcceptedAt are the accepted vulnerabilities whose acceptance has not ended
+// at now.
+func (p ProjectConfig) AcceptedAt(now time.Time) []AcceptedVulnerability {
+	today := now.UTC().Format(time.DateOnly)
+	var out []AcceptedVulnerability
+	for _, a := range p.AcceptedVulnerabilities {
+		if today < a.Until {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// validate judges a by its own two dates, never by whether it ended: a stored
+// configuration is judged again at each start, and an acceptance that ends
+// must not turn a valid one into a refused one.
+func (a AcceptedVulnerability) validate(now time.Time) error {
+	if !advisoryID.MatchString(a.ID) {
+		return fmt.Errorf("id %q: write the advisory's ID as the scan names it, such as GHSA-fjhj-hvgg-j937", a.ID)
+	}
+	if strings.TrimSpace(a.Reason) == "" || strings.ContainsFunc(a.Reason, unicode.IsControl) {
+		return fmt.Errorf("%s: reason %q: say on one line why the vulnerability cannot harm the project", a.ID, a.Reason)
+	}
+	from, err := time.Parse(time.DateOnly, a.Accepted)
+	if err != nil {
+		return fmt.Errorf("%s: accepted %q: write the day of the decision as year-month-day, such as 2026-12-30", a.ID, a.Accepted)
+	}
+	until, err := time.Parse(time.DateOnly, a.Until)
+	if err != nil {
+		return fmt.Errorf("%s: until %q: write the day the acceptance ends as year-month-day, such as 2027-03-30", a.ID, a.Until)
+	}
+	switch last := from.AddDate(1, 0, 0); {
+	case from.After(now.AddDate(0, 0, 1)): // a day of slack for the zones ahead of UTC
+		return fmt.Errorf("%s: accepted %s is in the future: write the day of the decision", a.ID, a.Accepted)
+	case !until.After(from):
+		return fmt.Errorf("%s: until %s is not after accepted %s: write a later day, or remove the entry", a.ID, a.Until, a.Accepted)
+	case until.After(last):
+		return fmt.Errorf("%s: until %s is more than one year after accepted %s: write %s or an earlier day", a.ID, a.Until, a.Accepted, last.Format(time.DateOnly))
+	}
+	return nil
 }
 
 // CIConfig is a project's CI: what the runner pod of each job requests
@@ -758,6 +822,7 @@ const AliasTargetScripted = "scripted"
 var AliasTargets = []string{AliasTargetScripted}
 
 var (
+	advisoryID      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]*$`)
 	projectFileName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,35}[a-z0-9])?$`)
 	repositoryName  = regexp.MustCompile(`^[a-z0-9_.-]+/[a-z0-9_.-]+$`)
 	dnsLabel        = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -851,6 +916,14 @@ func (p ProjectConfig) Validate(name string) error {
 		}
 		if part.Needs != "" && !slices.ContainsFunc(p.Parts[:i], func(o Part) bool { return o.Name == part.Needs && !o.ByHand }) {
 			bad("part %s: needs %q, which is no part above it that the factory moves", part.Name, part.Needs)
+		}
+	}
+	for i, a := range p.AcceptedVulnerabilities {
+		if err := a.validate(time.Now()); err != nil {
+			bad("accepted_vulnerabilities: %v", err)
+		}
+		if slices.ContainsFunc(p.AcceptedVulnerabilities[:i], func(o AcceptedVulnerability) bool { return o.ID == a.ID }) {
+			bad("accepted_vulnerabilities: %s: given twice: keep one entry", a.ID)
 		}
 	}
 	for i, c := range p.Companions {

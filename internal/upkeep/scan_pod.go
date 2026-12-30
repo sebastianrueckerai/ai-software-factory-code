@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
@@ -61,7 +62,8 @@ var ecosystemName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // testdata directory, a test's fixtures, which no build reads. They run
 // offline, with no call analysis (the pod of a project that turns it on has
 // the flag turned, see Scan), and take the Go version of go.mod's
-// toolchain line. The result
+// toolchain line. They leave out the vulnerabilities the file accepted
+// names, and no file of the repository can leave out one. The result
 // is a gzipped tar in base64 between two marker lines: the inventory
 // (inventory.json) and the scan (scan.json), osv-scanner's JSON. The bot's
 // read token reaches git alone.
@@ -74,7 +76,7 @@ git init -q repo
 g -C repo fetch -q --depth 1 --no-tags "$REPO_URL" "$REPO_COMMIT"
 git -C repo checkout -q --detach FETCH_HEAD
 unset auth
-printf 'ScanGoModVersion = true\n' > osv-scanner.toml
+{ echo 'ScanGoModVersion = true'; cat "$in/accepted"; } > osv-scanner.toml
 mkdir -p out db/osv-scalibr
 scan() { osv-scanner scan source -r --offline --no-call-analysis=go --allow-no-lockfiles --x-exclude 'g:**/testdata' --config osv-scanner.toml --format json "$@" repo; }
 scan --all-packages --x-disable-plugins vulnmatch/osvlocal > out/inventory.json
@@ -136,7 +138,7 @@ type Database struct {
 // main's commit, and the base URL of the copy it scans against, which
 // holds the database of each ecosystem db names. With CallAnalysis the scan
 // follows the calls into the dependencies and its pod reaches the module
-// proxy.
+// proxy. The scan finds none of Accepted.
 type ScanRun struct {
 	Repo         kernel.Repo
 	URL          string
@@ -144,14 +146,16 @@ type ScanRun struct {
 	Store        string
 	DB           Database
 	CallAnalysis bool
+	Accepted     []policy.AcceptedVulnerability
 }
 
 // ScanResult is what a scan pod hands back: the ecosystems of main's
-// packages and the vulnerabilities found in them. Note is a line for the
-// scan's card, empty for none.
+// packages, the vulnerabilities found in them and the accepted ones it left
+// out, the run's. Note is a line for the scan's card, empty for none.
 type ScanResult struct {
 	Ecosystems []string
 	Findings   []Finding
+	Accepted   []policy.AcceptedVulnerability
 	Note       string
 }
 
@@ -298,7 +302,7 @@ func (u *UpstreamPod) Scan(ctx context.Context, run ScanRun) (ScanResult, error)
 	}
 	var raw []byte
 	job := podRun{pod: scanPodName, container: "scan", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: scanProgram,
-		files:  map[string][]byte{"held": []byte(strings.Join(run.DB.Ecosystems, "\n") + "\n")},
+		files:  map[string][]byte{"held": []byte(strings.Join(run.DB.Ecosystems, "\n") + "\n"), "accepted": ignoredVulns(run.Accepted)},
 		login:  &podLogin{user: u.Forgejo.BotUser, prefix: scanTokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{run.Repo}},
 		egress: forgeOnlyEgressSpec(scanPodName, git.Hostname()),
 		env: []any{
@@ -336,7 +340,21 @@ func (u *UpstreamPod) Scan(ctx context.Context, run ScanRun) (ScanResult, error)
 	if err != nil {
 		return ScanResult{}, activityio.TerminalError("%v", err)
 	}
+	res.Accepted = run.Accepted
 	return res, nil
+}
+
+// ignoredVulns are accepted as entries of osv-scanner's configuration. An
+// entry covers the aliases of its ID too, and ends at the start of its day.
+func ignoredVulns(accepted []policy.AcceptedVulnerability) []byte {
+	var b strings.Builder
+	for _, a := range accepted {
+		// a JSON string of one line is a TOML string too
+		id, _ := json.Marshal(a.ID)
+		reason, _ := json.Marshal(a.Reason)
+		fmt.Fprintf(&b, "\n[[IgnoredVulns]]\nid = %s\neffectiveUntil = %s\nreason = %s\n", id, a.Until, reason)
+	}
+	return []byte(b.String())
 }
 
 // osvOutput is the part of osv-scanner's JSON the factory reads.

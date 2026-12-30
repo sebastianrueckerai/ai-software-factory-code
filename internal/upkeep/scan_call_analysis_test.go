@@ -56,7 +56,7 @@ func TestScanPodWithCallAnalysisDiffersOnlyInTheFlagTheEnvAndTheProxyEgress(t *t
 	off, offRig := scanOnce(t, scanRunOf())
 	offProg := off.container()["command"].([]any)[2].(string)
 	sum := sha256.Sum256([]byte(offProg))
-	if got, want := hex.EncodeToString(sum[:]), "875aeb7b79a106c130782f2ae6e923697e5090b97e44091143071d43264f56a8"; got != want {
+	if got, want := hex.EncodeToString(sum[:]), "9119c2988bec1ed6f9ebb267351a723fd670bfb648bb385ab9e2cce3f46051f7"; got != want {
 		t.Errorf("program sha256 %s, want %s", got, want)
 	}
 	if !strings.Contains(offProg, noAnalysis) || strings.Contains(offProg, " --call-analysis=go") {
