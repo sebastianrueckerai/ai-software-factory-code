@@ -887,7 +887,8 @@ func ReplanRefusal(t kernel.Task) error {
 // replanPlan sends plan planID back to its planner: the replan step with
 // the cards it stops (replanStops), then completeReplan; it
 // revises the stage that runs, so an ask not factoryd's own is refused
-// while that stage ends (StageEnd). With off
+// while that stage ends (StageEnd), and the project agent's while a
+// question of the planner waits (plans.OpenQuestionRefusal). With off
 // main the step waits for the revert of the plan's merged cards still on
 // main (takeOffMain), and the revert's end completes it.
 func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk) (string, error) {
@@ -898,6 +899,15 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	plan := fmt.Sprintf("Plan #%d", p.IssueNumber)
 	if err := planReplanRefusal(p); err != nil {
 		return "", err
+	}
+	if caseRung(ask.By) == 2 {
+		revision, open, err := PlannerQuestionsOpen(ctx, r.store, p.ID)
+		if err != nil {
+			return "", err
+		}
+		if why := plans.OpenQuestionRefusal(revision, open, r.autonomyOf(p)); why != "" {
+			return "", plans.ErrNoReplan(why)
+		}
 	}
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
 	if err != nil {
@@ -2116,7 +2126,7 @@ type replanRecord struct {
 // recordHead opens the files of a replan record: what each holds, and
 // the branch of the planner's clone that holds a card's work, which
 // replanRecord fetches and the record's lines name by the card alone.
-const recordHead = "One file per card: its review findings, its criteria verdicts, the check-in's notes and the working state of its last session.\n" +
+const recordHead = "One file per card: the findings still open on it, its criteria verdicts, the check-in's newest notes and the working state of its last session. A finding that a later review or gate run settled is not there.\n" +
 	"Your clone holds the work of card #N, where it has any, on the branch card/N."
 
 // replanRecord is plan p's record for the planner session of its pending
@@ -2283,11 +2293,11 @@ func (r *planning) replanRecord(ctx context.Context, p kernel.Task, ptl []byte) 
 }
 
 // oldCardText is old card k's record file under title: its state line,
-// then each section that has lines: the reviews' findings and the stages'
-// from its timeline tl, an integration card's standing verdict
-// (StandingRow) on each criterion of newest, the plan's newest revision,
-// read where the rows stand (verdictHome), the check-in's notes, and the
-// working state of its newest session created before before that left
+// then each section that has lines: what its timeline tl leaves open
+// (OpenOfCard), an integration card's standing verdict (StandingRow) on
+// each criterion of newest, the plan's newest revision, read where the
+// rows stand (verdictHome), the check-in's notes, and the working state
+// of its newest session created before before that left
 // one, at branch head commit, with how that session ended.
 func (r *planning) oldCardText(ctx context.Context, k kernel.Task, tl []byte, title, state, role, commit string, before time.Time, newest plans.Plan) (string, error) {
 	parts := []string{title, state}
@@ -2296,20 +2306,9 @@ func (r *planning) oldCardText(ctx context.Context, k kernel.Task, tl []byte, ti
 			parts = append(parts, "## "+heading+"\n"+strings.Join(lines, "\n"))
 		}
 	}
-	var st activityio.RunState
-	stageMemoryOf(tl, &st)
-	var lines []string
-	for i, rv := range st.Reviews {
-		for _, f := range rv.Findings {
-			lines = append(lines, fmt.Sprintf("- round %d, %s: %s", i+1, rv.Verdict, f))
-		}
-	}
-	section("Review findings", lines)
-	lines = nil
-	for _, h := range st.History {
-		lines = append(lines, "- "+h)
-	}
-	section("Stage findings", lines)
+	reviews, stages, notes := OpenOfCard(tl)
+	section("The newest review's open findings", reviews)
+	section("The stages' open findings", stages)
 	if role == kernel.RoleIntegration {
 		home, err := verdictHome(ctx, r.store, k, newest)
 		if err != nil {
@@ -2319,7 +2318,7 @@ func (r *planning) oldCardText(ctx context.Context, k kernel.Task, tl []byte, ti
 		if err != nil {
 			return "", err
 		}
-		lines = nil
+		var lines []string
 		for _, c := range newest.Criteria {
 			v, ok := StandingRow(rows, c)
 			if !ok {
@@ -2335,23 +2334,14 @@ func (r *planning) oldCardText(ctx context.Context, k kernel.Task, tl []byte, ti
 		}
 		section("Criteria verdicts", lines)
 	}
-	lines = nil
+	section("Check-in notes", notes)
 	ends := map[string]carryFrom{}
 	for line := range strings.SplitSeq(string(tl), "\n") {
-		var s struct{ Step, Reason, Handover, Session, Outcome, Summary string }
-		if json.Unmarshal([]byte(line), &s) != nil {
-			continue
-		}
-		switch {
-		case s.Step == "checkin" && s.Reason != "":
-			lines = append(lines, "- check-in: "+s.Reason)
-		case s.Step == "handover" && s.Handover != "":
-			lines = append(lines, "- handover: "+s.Handover)
-		case s.Step == "session_end":
+		var s struct{ Step, Session, Outcome, Summary string }
+		if json.Unmarshal([]byte(line), &s) == nil && s.Step == "session_end" {
 			ends[s.Session] = carryFrom{Outcome: activityio.SessionOutcome(s.Outcome), Stop: s.Summary}
 		}
 	}
-	section("Check-in notes", lines)
 	sessions, err := r.store.RecentSessions(ctx, k.ID, before, recordSessions)
 	if err != nil {
 		return "", err

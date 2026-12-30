@@ -502,6 +502,9 @@ func withPlanSlot(c cases.Case, r *Request) cases.Case {
 			choices[j] = ch
 		}
 		more["choices"], more["recommended"] = choices, q.Recommended
+		if len(q.OfferLabels) > 0 {
+			more["offer_labels"] = q.OfferLabels
+		}
 	}
 	c.Facts = withFacts(c.Facts, more)
 	return c

@@ -273,6 +273,16 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 	}
 	var f cases.CaseFacts
 	proposing := in.Rung == 2 && c.ID != 0 && res.Action != cases.ActNote && Proposes(r.autonomyOf(t), res.Action)
+	if in.Rung == 2 && !proposing && t.Track == policy.TrackPlan && !planAsk(c) && res.Action != cases.ActNote {
+		// a plan case's own refusals stand below
+		revision, open, err := PlannerQuestionsOpen(ctx, r.store, t.ID)
+		if err != nil {
+			return ActResult{}, err
+		}
+		if why := plans.OpenQuestionRefusal(revision, open, r.autonomyOf(t)); why != "" {
+			return ActResult{}, ErrActRefused(why)
+		}
+	}
 	// the freeze card's own retry ends its freeze: the one choice besides
 	// the deploy that Act carries out itself
 	thaws := choice && res.Action == cases.ActRetry && t.Source == kernel.SourceFreezeCard

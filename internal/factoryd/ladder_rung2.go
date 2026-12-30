@@ -95,12 +95,16 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64, rounds interfac
 		if err != nil {
 			return "", err
 		}
-		text += r.scrub(asked+planOffer(c, f.Autonomy, off, OpenHoldouts(proofs, revision), round)) + "\n"
+		_, waits, err := PlannerQuestionsOpen(ctx, r.store, t.ID)
+		if err != nil {
+			return "", err
+		}
+		text += r.scrub(asked+planOffer(c, f.Autonomy, off, OpenHoldouts(proofs, revision), round, waits)) + "\n"
 		open, err := r.store.OpenCasesOf(ctx, t.ID)
 		if err != nil {
 			return "", err
 		}
-		text += r.scrub(otherQuestions(c, open, f.Autonomy, off))
+		text += r.scrub(otherQuestions(c, open, f.Autonomy, off, waits))
 	}
 	return text, nil
 }
@@ -127,11 +131,12 @@ func (r *ladder) revisionAsk(ctx context.Context, p kernel.Task, n int) (string,
 // the card's live cases, in their order, where the agent answers a plan:
 // each with its question and what its answers do (planOffer), since the
 // revision's questions are one judgment, which one answer call takes. One
-// the agent may not answer is handed up in its own wake.
-func otherQuestions(c cases.Case, open []cases.Case, autonomy string, takesOffMain bool) string {
+// the agent may not answer is handed up in its own wake. waits are the
+// planner's open questions (PlannerQuestionsOpen).
+func otherQuestions(c cases.Case, open []cases.Case, autonomy string, takesOffMain bool, waits []int) string {
 	revision := cardfaces.FactInt(c, "revision")
 	open = slices.DeleteFunc(slices.Clone(open), func(k cases.Case) bool {
-		return k.ID == c.ID || !planAsk(k) || k.Status != cases.CaseOpen || cardfaces.FactInt(k, "revision") != revision
+		return k.ID == c.ID || !planAsk(k) || cardfaces.NoneInside(k) || k.Status != cases.CaseOpen || cardfaces.FactInt(k, "revision") != revision
 	})
 	if len(open) == 0 || plans.PlanAnswerRefusal(2, autonomy, false, false, false, true) != "" {
 		return ""
@@ -142,7 +147,7 @@ func otherQuestions(c cases.Case, open []cases.Case, autonomy string, takesOffMa
 		revision, textutil.Plural(len(open), "more question", "more questions"))
 	for _, k := range open {
 		text += fmt.Sprintf("Question %d: %s\n", cardfaces.FactInt(k, "index"), k.Problem) +
-			strings.ReplaceAll(planOffer(k, autonomy, takesOffMain, nil, cardfaces.PlanRound{}), plans.AgentStep(true), later) + "\n"
+			strings.ReplaceAll(planOffer(k, autonomy, takesOffMain, nil, cardfaces.PlanRound{}, waits), plans.AgentStep(true), later) + "\n"
 	}
 	return text
 }
@@ -245,14 +250,21 @@ type caseAnswers struct{ says, takes, humans []string }
 
 // rungTwoAnswers are the answers that decide case c on facts f for rung 2:
 // a plan question's choices and a confirmation's decisions that
-// PlanAnswerRefusal lets it give, the choices of a case they answer, else
+// PlanAnswerRefusal lets it give, a choice past what was asked the human's
+// (cardfaces.SplitOffers), the choices of a case they answer, else
 // the actions on offer to it but a note, and those the human alone takes.
 func (r *ladder) rungTwoAnswers(ctx context.Context, t kernel.Task, c cases.Case, f cases.CaseFacts) (caseAnswers, error) {
 	var a caseAnswers
+	if planAsk(c) && (c.Kind == casekinds.CasePlanConfirmation || cardfaces.IntentCase(c)) {
+		// no answer to it is rung 2's while the planner's own questions wait
+		if _, open, err := PlannerQuestionsOpen(ctx, r.store, t.ID); err != nil || len(open) > 0 {
+			return a, err
+		}
+	}
 	switch {
 	case c.Kind == casekinds.CasePlanQuestion:
 		if plans.PlanAnswerRefusal(2, f.Autonomy, false, false, cardfaces.OutcomeCase(c), true) == "" {
-			a.takes = cardfaces.FactStrings(c, "choices")
+			a.takes, a.humans = cardfaces.SplitOffers(c)
 			a.says = append(quoted(a.takes), "your own words")
 		}
 	case c.Kind == casekinds.CasePlanConfirmation:
@@ -525,8 +537,9 @@ func (r *ladder) WaitOnProvider(ctx context.Context, cases []int64, detail strin
 // for the human (HoldoutsWait). A question lists what each of its
 // choices does, then once the cost of the planner run that wrote the
 // revision; a confirmation says what a revise does, with that cost, and
-// one the agent may give opens with the facts that make it the agent's.
-func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresults.PlanProof, round cardfaces.PlanRound) string {
+// one the agent may give opens with the facts that make it the agent's. An
+// ask of the factory's own waits for the planner's open questions, waits.
+func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresults.PlanProof, round cardfaces.PlanRound, waits []int) string {
 	revision, _ := sessionfacts.ToInt(c.Facts["revision"])
 	index, _ := sessionfacts.ToInt(c.Facts["index"])
 	at := fmt.Sprintf("revision %d, question %d", revision, index)
@@ -546,12 +559,19 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 		choices, changes := cardfaces.FactStrings(c, "choices"), cardfaces.FactStrings(c, "changes")
 		recommended, _ := c.Facts["recommended"].(string)
 		effects := "What each answer does:\n"
+		planner := cases.FactString(c, "kind") != plans.QuestionIntent
+		if planner && len(choices) > 0 {
+			effects = "What each answer does. Give an offered one by its number: put `choice` in the question's entry of `answers`.\n"
+		}
 		for i, ch := range choices {
 			var change string
 			if i < len(changes) {
 				change = changes[i]
 			}
-			effects += fmt.Sprintf("- %s: %s\n", ch, cardfaces.ChoiceEffect(change, ch == recommended))
+			if planner {
+				ch = fmt.Sprintf("%d. %s", i+1, ch)
+			}
+			effects += fmt.Sprintf("- %s: %s\n", ch, cardfaces.ChoiceEffect(change, cardfaces.OfferWithin(c, i), choices[i] == recommended))
 		}
 		effects += "- your own words: " + cardfaces.BackEffect(" with your words") + "\n"
 		if cost != "" {
@@ -560,6 +580,12 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 		if why := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.OutcomeCase(c), true); why != "" {
 			return settle + effects + why
 		}
+		if !planner && len(waits) > 0 {
+			return settle + effects + plans.AfterQuestions(waits)
+		}
+		if len(cardfaces.FactStrings(c, "offer_labels")) > 0 {
+			return settle + effects + fmt.Sprintf("You may answer this question with the answer tool (%s), with an answer that stays inside what was asked. Any other answer is the human's.", at)
+		}
 		return settle + effects + fmt.Sprintf("You may answer this question with the answer tool (%s).", at)
 	}
 	confirmWhy := plans.PlanAnswerRefusal(2, autonomy, true, takesOffMain, cardfaces.OutcomeCase(c), true)
@@ -567,6 +593,8 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 	yours := fmt.Sprintf("Revision %d's confirmation is yours: the project runs at full auto, and the revision takes nothing off main and keeps no change of the spec's outcome past what was asked.\n"+
 		"To read a card's brief, call `plan` with its `key`. This works for a draft too.\n", revision)
 	switch {
+	case reviseWhy == "" && len(waits) > 0:
+		return settle + plans.AfterQuestions(waits)
 	case confirmWhy == "" && settle != "":
 		return yours + settle + fmt.Sprintf("Once each is kept or dropped, you may confirm this plan with the answer tool (%s, decision confirm), or request changes (decision revise, with your words).", at) + revise
 	case confirmWhy == "":

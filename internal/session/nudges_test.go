@@ -187,9 +187,17 @@ func TestAMessageBetweenSessionsReachesTheNextSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunSession: %v", err)
 	}
-	sent := time.Now()
 	if err := w.runner.KeepMessage(context.Background(), "t1", kernel.ChatUser, "rebase on main first"); err != nil {
 		t.Fatalf("KeepMessage between sessions: %v", err)
+	}
+	// the time the message was kept at, which the brief names
+	lines := strings.Split(strings.TrimSpace(timelineOf(t, w, "t1")), "\n")
+	var kept struct {
+		Text string
+		Time time.Time
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &kept); err != nil || kept.Text != "rebase on main first" || time.Since(kept.Time).Abs() > time.Hour {
+		t.Fatalf("the timeline's last line %s, %v; want the message kept just now", lines[len(lines)-1], err)
 	}
 	if _, err := w.run(activityio.SessionInput{TaskID: "t1", Attempt: 2, Model: "factory/small", Findings: res.Findings, ParentSessionID: res.SessionID},
 		resultLine(true, "done")); err != nil {
@@ -199,7 +207,7 @@ func TestAMessageBetweenSessionsReachesTheNextSession(t *testing.T) {
 	if err := json.Unmarshal([]byte(w.podEnvs[len(w.podEnvs)-1]["FINDINGS"]), &findings); err != nil {
 		t.Fatal(err)
 	}
-	want := append(slices.Clone(res.Findings), "a message the last session never read, sent at "+sent.UTC().Format("15:04")+
+	want := append(slices.Clone(res.Findings), "a message the last session never read, sent at "+kept.Time.UTC().Format("15:04")+
 		" UTC: A message from the project agent: rebase on main first")
 	if !slices.Equal(findings, want) {
 		t.Fatalf("the next brief's findings = %q, want %q", findings, want)

@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -103,6 +104,165 @@ func OverruledFindings(timeline []byte) map[string]bool {
 		}
 	}
 	return out
+}
+
+// OpenOfCard is what the timeline tl of a card leaves open, a line each.
+// reviews are the findings of the newest review with a verdict, which
+// lists again what its head left open, less the ones a human overruled,
+// each with an answer no review ruled on yet; or that none is open.
+// stages are the other stages' newest findings, less those a later gate
+// run settled (gateRow.settles); a session's stand until one pushes. notes are the newest check-in's reason and the newest handover,
+// each with the sessions started since. The planner's own lines, after
+// the card's switch to the plan track, are none of the card's.
+func OpenOfCard(tl []byte) (reviews, stages, notes []string) {
+	var st activityio.RunState
+	stageMemoryOf(tl, &st)
+	order, texts := ReviewFindingsOf(tl)
+	answered := FindingAnswers(tl)
+	for i, rv := range slices.Backward(st.Reviews) {
+		if rv.Verdict == "" {
+			continue
+		}
+		head := fmt.Sprintf("- round %d, %s: ", i+1, rv.Verdict)
+		for _, id := range order {
+			f := texts[id]
+			if slices.ContainsFunc(st.Reviews, func(r gateresults.Review) bool { _, ok := r.Adjudicated[f]; return ok }) {
+				continue
+			}
+			if a := answered[id]; len(a) > 0 {
+				f += fmt.Sprintf(" (answered as %s since, and no review ruled on that: %s)", a[len(a)-1].Answer, a[len(a)-1].Why)
+			}
+			reviews = append(reviews, head+f)
+		}
+		if len(reviews) == 0 {
+			rest := "no finding is open"
+			if rv.Verdict == "concerns" && len(rv.Findings)+len(rv.Dropped) == 0 {
+				rest = rv.Summary
+			}
+			reviews = []string{head + rest}
+		}
+		break
+	}
+	type standing struct {
+		gate  string
+		lines []string
+	}
+	var open []standing
+	settle := func(gate string) {
+		open = slices.DeleteFunc(open, func(s standing) bool { return s.gate == gate })
+	}
+	type note struct {
+		text  string
+		since int
+	}
+	var checkin, handover note
+	for line := range bytes.SplitSeq(tl, []byte("\n")) {
+		var s struct {
+			Step, Stage, Reason, Handover string
+			Round, Attempt                int
+			gateRow
+		}
+		if json.Unmarshal(line, &s) != nil {
+			continue
+		}
+		if s.Step == stepToPlan {
+			break
+		}
+		switch s.Step {
+		case "stage_findings":
+			gate := s.Stage
+			if s.Attempt > 0 {
+				gate = gateresults.GateSession
+			}
+			if gate == policy.StageReview {
+				continue
+			}
+			settle(gate)
+			var lines []string
+			for _, f := range s.Findings {
+				lines = append(lines, "- "+activityio.HistoryLine(s.Stage, s.Round, s.Attempt, fmt.Sprint(f)))
+			}
+			open = append(open, standing{gate, lines})
+		case "checkin":
+			if s.Reason != "" {
+				checkin = note{text: s.Reason}
+			}
+		case "handover":
+			if s.Handover != "" {
+				handover = note{text: s.Handover}
+			}
+		case "session_start":
+			checkin.since++
+			handover.since++
+		default:
+			for _, stage := range s.settles(s.Step) {
+				settle(stage)
+			}
+		}
+	}
+	for _, s := range open {
+		stages = append(stages, s.lines...)
+	}
+	for _, n := range []struct {
+		kind string
+		note
+	}{{"check-in", checkin}, {"handover", handover}} {
+		if n.text == "" {
+			continue
+		}
+		if n.since > 0 {
+			n.kind += ", " + textutil.Plural(n.since, "session", "sessions") + " started since"
+		}
+		notes = append(notes, "- "+n.kind+": "+n.text)
+	}
+	return reviews, stages, notes
+}
+
+// gateRow is what a gate's or a session's timeline line says of its end.
+type gateRow struct {
+	State, Outcome           string
+	Findings, Cheats, Images []any
+	Migrations               []string
+	Exit                     *int
+	NotReproduced            string `json:"not_reproduced"`
+	StartFailed              any    `json:"start_failed"`
+	Skipped, Escalate        any
+}
+
+// settles are the stages whose open findings the line of step ends: those
+// whose gate it says ran and found nothing.
+func (g gateRow) settles(step string) []string {
+	if g.StartFailed != nil || g.Skipped != nil || g.Escalate != nil {
+		return nil
+	}
+	switch step {
+	case "checks":
+		if g.State == string(activityio.ChecksSuccess) {
+			return []string{policy.StageChecks}
+		}
+	case "gate_reproduction":
+		if g.Exit != nil && *g.Exit == 0 || g.Exit == nil && g.NotReproduced != "" {
+			return []string{policy.StageReproduction}
+		}
+	case "gate_policy":
+		var out []string
+		if g.Outcome != policy.OutcomeForbidden && len(g.Cheats)+len(g.Images) == 0 {
+			out = append(out, policy.StagePolicy)
+		}
+		if len(g.Migrations) == 0 {
+			out = append(out, policy.StageMigration)
+		}
+		return out
+	case "gate_criteria":
+		if len(g.Findings) == 0 {
+			return []string{gateresults.GateCriteria}
+		}
+	case "session_end":
+		if g.Outcome == string(activityio.OutcomePushed) {
+			return []string{gateresults.GateSession}
+		}
+	}
+	return nil
 }
 
 // labelledFindings are a session's findings as its brief lists them, each

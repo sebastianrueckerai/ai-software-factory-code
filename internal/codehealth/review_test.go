@@ -88,24 +88,24 @@ func TestReviewIsClearlyWorseAboveFactorTimesTheUsualChange(t *testing.T) {
 		name   string
 		better string
 		at     codehealth.ValueFunc
-		stored map[string]float64
+		stored map[string]codehealth.Verdict
 		worse  bool
 		hasB   bool
 		base   float64
 		usual  float64
 	}{
-		{"lower, change 60 is not above 2 x 30", "lower", line, map[string]float64{"n": 940}, false, true, 940, 30},
-		{"lower, change 61 is", "lower", line, map[string]float64{"n": 939}, true, true, 939, 30},
-		{"higher, fall of 60 is not", "higher", line, map[string]float64{"n": 1060}, false, true, 1060, 30},
-		{"higher, fall of 61 is", "higher", line, map[string]float64{"n": 1061}, true, true, 1061, 30},
-		{"lower, a fall is better", "lower", line, map[string]float64{"n": 1100}, false, true, 1100, 30},
-		{"higher, a rise is better", "higher", line, map[string]float64{"n": 940}, false, true, 940, 30},
+		{"lower, change 60 is not above 2 x 30", "lower", line, map[string]codehealth.Verdict{"n": {Value: 940}}, false, true, 940, 30},
+		{"lower, change 61 is", "lower", line, map[string]codehealth.Verdict{"n": {Value: 939}}, true, true, 939, 30},
+		{"higher, fall of 60 is not", "higher", line, map[string]codehealth.Verdict{"n": {Value: 1060}}, false, true, 1060, 30},
+		{"higher, fall of 61 is", "higher", line, map[string]codehealth.Verdict{"n": {Value: 1061}}, true, true, 1061, 30},
+		{"lower, a fall is better", "lower", line, map[string]codehealth.Verdict{"n": {Value: 1100}}, false, true, 1100, 30},
+		{"higher, a rise is better", "higher", line, map[string]codehealth.Verdict{"n": {Value: 940}}, false, true, 940, 30},
 		{"the 30-day base: 1000 - 970 = 30 is not above 60", "lower", line, nil, false, true, 970, 30},
 		{"the 30-day base, lower: 1100 - 970 = 130", "lower", jumpUp, nil, true, true, 970, 30},
 		{"the 30-day base, higher: 1030 - 900 = 130", "higher", jumpDown, nil, true, true, 1030, 30},
-		{"the stored base beats the 30-day base: 1100 - 1100 = 0", "lower", jumpUp, map[string]float64{"n": 1100}, false, true, 1100, 30},
+		{"the stored base beats the 30-day base: 1100 - 1100 = 0", "lower", jumpUp, map[string]codehealth.Verdict{"n": {Value: 1100}}, false, true, 1100, 30},
 		{"usual 0, change 4", "lower", flat, nil, true, true, 5, 0},
-		{"usual 0, change 0", "lower", flat, map[string]float64{"n": 9}, false, true, 9, 0},
+		{"usual 0, change 0", "lower", flat, map[string]codehealth.Verdict{"n": {Value: 9}}, false, true, 9, 0},
 		{"too little history", "lower", short, nil, false, true, 970, 30},
 		{"no base", "lower", only, nil, false, false, 0, 0},
 	} {
@@ -123,6 +123,74 @@ func TestReviewIsClearlyWorseAboveFactorTimesTheUsualChange(t *testing.T) {
 	}
 	if v := codehealth.Compare([]codehealth.Examined{{Name: "n", Better: "lower", At: short}}, reviewNow, 2, nil)[0]; !v.Short() {
 		t.Errorf("a number with 1 size is not short: %+v", v)
+	}
+}
+
+// Every week before this one holds 6 events on 157 cards, 3.82 per 100, so the
+// usual change is 0 and any rise passes the factor. Now 11 cards merged: 3 events make 27.27 per 100 and are too few, 4 make 36.36 and
+// are too few, 5 make 45.45 and are enough. A number with no count needs none.
+func TestAProjectValueWithFewEventsIsNotClearlyWorse(t *testing.T) {
+	for _, c := range []struct {
+		events int
+		count  func(time.Time) (int, int)
+		worse  bool
+	}{
+		{3, func(time.Time) (int, int) { return 3, 11 }, false},
+		{4, func(time.Time) (int, int) { return 4, 11 }, false},
+		{5, func(time.Time) (int, int) { return 5, 11 }, true},
+		{3, nil, true},
+	} {
+		at := daysAgo(func(d int) (float64, bool) {
+			if d == 0 {
+				return float64(c.events) / 11 * 100, true
+			}
+			return 6.0 / 157 * 100, d <= 400
+		})
+		v := codehealth.Compare([]codehealth.Examined{{Name: "alerts_reverts", Better: "lower", At: at, Count: c.count}}, reviewNow, 2, nil)[0]
+		if v.Worse != c.worse || !v.HasBase || v.Usual != 0 {
+			t.Errorf("%d events, counted %t: %+v, want worse %t", c.events, c.count != nil, v, c.worse)
+		}
+	}
+}
+
+// 40 cards merged now with 5 events, 12.5 per 100, and every week before was at
+// 0, so the usual change is 0. The base counts from 5 merged cards, however few
+// events it has. A stored base of fewer, or one stored with no count, gives way
+// to the value a month before; with none there it stays the base, too thin to
+// judge by.
+func TestABaseOfFewCardsMakesNoNumberClearlyWorse(t *testing.T) {
+	for name, c := range map[string]struct {
+		stored map[string]codehealth.Verdict
+		month  int
+		base   float64
+		worse  bool
+	}{
+		"2 cards a month before":                 {nil, 2, 0, false},
+		"4 cards a month before":                 {nil, 4, 0, false},
+		"5 cards and no event a month before":    {nil, 5, 0, true},
+		"a stored base of 5 cards":               {map[string]codehealth.Verdict{"n": {Value: 10, Cards: 5}}, 2, 10, true},
+		"a stored base of 5 cards, no rise":      {map[string]codehealth.Verdict{"n": {Value: 12.5, Cards: 5}}, 40, 12.5, false},
+		"a stored base of 4, a month of 40":      {map[string]codehealth.Verdict{"n": {Value: 12.5, Cards: 4}}, 40, 0, true},
+		"a stored base of 4, a month of 4":       {map[string]codehealth.Verdict{"n": {Value: 10, Cards: 4}}, 4, 0, false},
+		"a base stored without a count":          {map[string]codehealth.Verdict{"n": {Value: 12.5}}, 40, 0, true},
+		"a thin stored base, no month before it": {map[string]codehealth.Verdict{"n": {Value: 10, Cards: 4}}, -1, 10, false},
+	} {
+		at := daysAgo(func(d int) (float64, bool) {
+			if d == 0 {
+				return 12.5, true
+			}
+			return 0, d <= 400 && (d != 30 || c.month >= 0)
+		})
+		count := func(t time.Time) (int, int) {
+			if t.Equal(reviewNow) {
+				return 5, 40
+			}
+			return 0, c.month
+		}
+		v := codehealth.Compare([]codehealth.Examined{{Name: "n", Better: "lower", At: at, Count: count}}, reviewNow, 2, c.stored)[0]
+		if v.Worse != c.worse || v.Base != c.base || !v.HasBase || v.Usual != 0 || v.Cards != 40 {
+			t.Errorf("%s: %+v, want base %v, worse %t and 40 cards", name, v, c.base, c.worse)
+		}
 	}
 }
 

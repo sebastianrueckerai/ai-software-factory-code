@@ -18,6 +18,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -46,7 +47,8 @@ type Face struct {
 
 // WithEdit is face with edit e over it, when e is the edit of ask: the
 // headline in the ask's place, the summary, the detail and each choice's
-// effect sentence. The story keeps only the texts quoted under their
+// effect sentence, with code's sentence on a checked answer after it. The
+// story keeps only the texts quoted under their
 // writer, the info only the chat agent's analysis, since the edit states
 // what code composed, and Money says what the card spent in how many
 // sessions, when the case's facts hold its spend (spent).
@@ -67,7 +69,7 @@ func WithEdit(face Face, e *cases.CardEdit, ask cases.CaseAsk, spent string) Fac
 	face.Offers = slices.Clone(face.Offers)
 	for i, o := range face.Offers {
 		if effect, ok := e.Effects[o.Value]; ok {
-			face.Offers[i].Effect = effect
+			face.Offers[i].Effect = strings.TrimSpace(effect + " " + o.Within)
 		}
 	}
 	return face
@@ -92,7 +94,7 @@ func StoredFace(detail map[string]any) (AskFace, bool) {
 	face := AskFace{Ask: row.Ask, Why: row.Why, Story: row.Story, Findings: row.Findings, Moments: cases.MomentsOf(detail)}
 	for _, o := range row.Offers {
 		a, _ := cases.AnswerOf(o.Value)
-		a.Label, a.Effect = o.Label, o.Effect
+		a.Label, a.Effect, a.Within = o.Label, o.Effect, o.Within
 		if a.Action == "" {
 			a.Action = o.Value
 		}
@@ -368,6 +370,9 @@ var PlanQuestionFace = FaceSpec{
 		if IntentCase(f.Case) {
 			return "The change goes past what was asked: keep it or undo it."
 		}
+		if NoneInside(f.Case) {
+			return "No offered answer stays inside what was asked, so a human chooses."
+		}
 		return "The planner needs your answer before it can finish the plan."
 	},
 	Story: func(f cases.Facts) Story {
@@ -409,6 +414,39 @@ func IntentCase(c cases.Case) bool {
 // asked that changes the spec's outcome (plans.PlanQuestion.ChangesOutcome).
 func OutcomeCase(c cases.Case) bool {
 	return IntentCase(c) && slices.Contains(FactStrings(c, "change"), plans.OutcomeChanged)
+}
+
+// SplitOffers are the choices of plan question case c that the project agent
+// may answer it with, and those that are a human's alone, since the intent
+// check did not find them inside what was asked. Choices that were not
+// checked are the agent's.
+func SplitOffers(c cases.Case) (agents, humans []string) {
+	labels := FactStrings(c, "offer_labels")
+	for i, choice := range FactStrings(c, "choices") {
+		if i < len(labels) && labels[i] != policy.IntentInside {
+			humans = append(humans, choice)
+		} else {
+			agents = append(agents, choice)
+		}
+	}
+	return agents, humans
+}
+
+// NoneInside tells whether case c is a plan's question whose every choice
+// is a human's alone (SplitOffers): the case goes to a human past the rungs.
+func NoneInside(c cases.Case) bool {
+	agents, humans := SplitOffers(c)
+	return c.Kind == casekinds.CasePlanQuestion && len(agents) == 0 && len(humans) > 0
+}
+
+// OfferWithin is the sentence that says how choice i of plan question case
+// c stands to what was asked, "" for a choice that was not checked.
+func OfferWithin(c cases.Case, i int) string {
+	labels := FactStrings(c, "offer_labels")
+	if i < 0 || i >= len(labels) {
+		return ""
+	}
+	return "This " + plans.OfferWords(labels[i]) + "."
 }
 
 // PlanConfirmWhy is why a plan's confirmation asks: on its row, which the

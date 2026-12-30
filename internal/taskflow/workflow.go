@@ -636,6 +636,11 @@ const (
 	// refutation code read goes to a human once, on the findings-repeated
 	// ask (dispute). A run from before sends it back to the agent.
 	versionFindingDisputes workflow.Version = 1
+	// versionPolicyFindingsStage (change id "policy-findings-stage", read
+	// where the policy gate's cheat findings go back): they are recorded
+	// and counted under the stage policy. A run from before keeps them
+	// under checks.
+	versionPolicyFindingsStage workflow.Version = 1
 	// versionDepAnswerWaits (change id "dependency-answer-waits", read where
 	// a dependency's ask takes an answer that sets or removes a
 	// dependency): the card goes back in its wait on its edges as that

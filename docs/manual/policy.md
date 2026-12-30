@@ -1566,8 +1566,11 @@ fix its cause, then run it again?" While that card waits, a later failed run fil
 
 policy.yaml scans main of every project for known vulnerabilities with a report
 routine of `pass: scan`. A project file refuses one: the scan is a pass over every
-project. `brief` and `while_open` are refused, since the routine files no card of its
-own. What a run does is in operations.md, "The daily vulnerability scan".
+project. A project whose `model_alias_target` is `scripted` is not scanned, since no agent
+of it can answer the scan's card: the run's note names it. `brief` and `while_open` are
+refused, since the routine files no card of its own. What a run does is in operations.md,
+"The daily vulnerability scan". A project file's `accepted_vulnerabilities` names the ones
+a human accepted, each until a day.
 
 ```yaml
 routines:
@@ -1745,7 +1748,11 @@ a number is clearly worse. It uses no model.
    and is never clearly worse.
 4. A number is clearly worse when it moved in the bad direction by more than `factor`
    times its usual monthly change. A usual monthly change of 0 counts: any move in the
-   bad direction is clearly worse.
+   bad direction is clearly worse. A value of the factory's own needs 5 merged cards in
+   those 28 days, and `alerts_reverts` and `failed_checks` need 5 events too: with fewer,
+   one event moves the value too far, and it is not clearly worse. Its base needs 5 merged
+   cards too: a stored base with fewer, or stored without their count, gives way to the
+   value 30 days before the run.
 5. Nothing worse: the report says `comparison: no number is clearly worse (N examined, K
    with too little history)`, or `comparison: no change` when no number was examined, and
    nothing is filed.

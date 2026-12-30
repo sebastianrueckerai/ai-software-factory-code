@@ -367,8 +367,8 @@ func (s *planningStore) PutPlanQuestions(ctx context.Context, id string, revisio
 	if err != nil {
 		return false, err
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO plan_questions (task_id, revision, idx, text, choices, kind, recommended, grounds, changes)
-		SELECT $1, $2, i, q->>'text', q->'choices', 'question', COALESCE(q->>'recommended', ''), COALESCE(q->>'grounds', ''), COALESCE(q->'changes', '[]'::jsonb)
+	res, err := s.db.ExecContext(ctx, `INSERT INTO plan_questions (task_id, revision, idx, text, choices, kind, recommended, grounds, changes, offer_labels)
+		SELECT $1, $2, i, q->>'text', q->'choices', 'question', COALESCE(q->>'recommended', ''), COALESCE(q->>'grounds', ''), COALESCE(q->'changes', '[]'::jsonb), q->'offer_labels'
 		FROM jsonb_array_elements($3::jsonb) WITH ORDINALITY AS a(q, i) ON CONFLICT DO NOTHING`, id, revision, b)
 	if err != nil {
 		return false, err
@@ -450,7 +450,7 @@ func (s *planningStore) PutPlanCatches(ctx context.Context, id string, revision 
 }
 
 func (s *planningStore) PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT text, choices, changes, recommended, grounds, COALESCE(kind, 'question'), intent, change, COALESCE(decision, ''), COALESCE(answer, ''), COALESCE(answered_by, ''), answered_at FROM plan_questions
+	rows, err := s.db.QueryContext(ctx, `SELECT text, choices, changes, offer_labels, recommended, grounds, COALESCE(kind, 'question'), intent, change, COALESCE(decision, ''), COALESCE(answer, ''), COALESCE(answered_by, ''), answered_at FROM plan_questions
 		WHERE task_id = $1 AND revision = $2 ORDER BY idx`, id, revision)
 	if err != nil {
 		return nil, err
@@ -459,9 +459,9 @@ func (s *planningStore) PlanQuestions(ctx context.Context, id string, revision i
 	var out []plans.PlanQuestion
 	for rows.Next() {
 		var q plans.PlanQuestion
-		var choices, changes, change []byte
+		var choices, changes, labels, change []byte
 		var at sql.NullTime
-		if err := rows.Scan(&q.Text, &choices, &changes, &q.Recommended, &q.Grounds, &q.Kind, &q.Intent, &change, &q.Decision, &q.Answer, &q.AnsweredBy, &at); err != nil {
+		if err := rows.Scan(&q.Text, &choices, &changes, &labels, &q.Recommended, &q.Grounds, &q.Kind, &q.Intent, &change, &q.Decision, &q.Answer, &q.AnsweredBy, &at); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(choices, &q.Choices); err != nil {
@@ -469,6 +469,11 @@ func (s *planningStore) PlanQuestions(ctx context.Context, id string, revision i
 		}
 		if err := json.Unmarshal(changes, &q.Changes); err != nil {
 			return nil, err
+		}
+		if labels != nil {
+			if err := json.Unmarshal(labels, &q.OfferLabels); err != nil {
+				return nil, err
+			}
 		}
 		if err := json.Unmarshal(change, &q.Change); err != nil {
 			return nil, err

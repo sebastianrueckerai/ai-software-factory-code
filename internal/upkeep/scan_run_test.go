@@ -2,9 +2,11 @@ package upkeep_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
@@ -77,3 +79,30 @@ func TestScanReadsTheFindingsAndEcosystemsOutOfTheOsvScannerJSON(t *testing.T) {
 
 // A URL that does not parse, and an OpenBao with no admin login, fail
 // before any pod.
+
+// The scan's configuration is factoryd's alone: the line on the Go version,
+// then an entry of osv-scanner for each accepted vulnerability. The result
+// names the accepted ones.
+func TestScanTellsOsvScannerTheAcceptedVulnerabilities(t *testing.T) {
+	run := scanRunOf()
+	run.Accepted = []policy.AcceptedVulnerability{
+		{ID: "GHSA-1", Reason: `The "retry" is off`, Accepted: "2026-12-30", Until: "2027-03-30"},
+		{ID: "GO-2", Reason: `C:\x is not read`, Accepted: "2026-12-30", Until: "2027-01-02"},
+	}
+	r := newScanRigWithRepo(t)
+	r.Run(func(scanPod) (string, int32) { return scanResultLog(t, `{"results":[]}`, `{"results":[]}`), 0 })
+	got, err := r.Pod.Scan(t.Context(), run)
+	if err != nil || !reflect.DeepEqual(got.Accepted, run.Accepted) {
+		t.Fatalf("accepted %+v, %v; want %+v", got.Accepted, err, run.Accepted)
+	}
+	pod := r.Pods()[0]
+	want := "\n[[IgnoredVulns]]\nid = \"GHSA-1\"\neffectiveUntil = 2027-03-30\nreason = \"The \\\"retry\\\" is off\"\n" +
+		"\n[[IgnoredVulns]]\nid = \"GO-2\"\neffectiveUntil = 2027-01-02\nreason = \"C:\\\\x is not read\"\n"
+	if pod.secret["accepted"] != want {
+		t.Errorf("the accepted entries\n%s\nwant\n%s", pod.secret["accepted"], want)
+	}
+	const line = `{ echo 'ScanGoModVersion = true'; cat "$in/accepted"; } > osv-scanner.toml` + "\n"
+	if program := pod.container()["command"].([]any)[2].(string); !strings.Contains(program, line) {
+		t.Errorf("the program %s\nwant it to hold %s", program, line)
+	}
+}

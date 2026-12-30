@@ -973,8 +973,8 @@ func TestACaseWakesDoorToAHumanIsHandUp(t *testing.T) {
 // plan's parameters alone; a decision that names no question decides the
 // revision's confirmation, refused here with what still blocks it and how
 // to settle it; a decision on another question is refused naming the
-// confirmation's number; and once the extra promise is kept the decision
-// confirms.
+// confirmation's number; and once the question is answered and the extra
+// promise kept the decision confirms.
 func TestAPlanConfirmationIsTheDecisionThatNamesNoQuestion(t *testing.T) {
 	r, g, conv, ids := planWakeRig(t, measuredQuestions()[0], plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan."})
 	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE cases SET owner_rung = CASE WHEN id = $2 THEN 2 ELSE 0 END WHERE id IN ($1, $2)`, ids[0], ids[1]); err != nil {
@@ -986,6 +986,7 @@ func TestAPlanConfirmationIsTheDecisionThatNamesNoQuestion(t *testing.T) {
 	}
 	g.replies = [][]string{
 		{call(1, "answer", `{"task_id":"t-p","revision":1,"question":1,"decision":"confirm"}`)},
+		{call(5, "answer", `{"task_id":"t-p","revision":1,"answers":[{"question":1,"choice":1}]}`)},
 		{call(2, "answer", `{"action":"confirm_criteria","args":{"criterion":"","summary":"","task_id":"","title":"","verdict":"met","why":""},"decision":"confirm","revision":1,"task_id":"t-p"}`)},
 		{call(3, "answer", `{"task_id":"t-p","revision":1,"holdout":1,"decision":"keep","text":"It restates the spec's rule on stale writes."}`)},
 		{call(4, "answer", `{"task_id":"t-p","revision":1,"decision":"confirm","text":"Revision 1 states the issue's scope."}`)},
@@ -994,8 +995,8 @@ func TestAPlanConfirmationIsTheDecisionThatNamesNoQuestion(t *testing.T) {
 		t.Fatalf("StartWake: %v", err)
 	}
 	calls := g.calls()
-	if len(calls) != 5 {
-		t.Fatalf("%d model calls, want 5", len(calls))
+	if len(calls) != 6 {
+		t.Fatalf("%d model calls, want 6", len(calls))
 	}
 	var keys []string
 	for _, tool := range calls[0]["tools"].([]any) {
@@ -1016,11 +1017,12 @@ func TestAPlanConfirmationIsTheDecisionThatNamesNoQuestion(t *testing.T) {
 	}
 	equal(t, "the answers", results, []string{
 		"Refused: Question 1 of plan #20 needs an answer, not a decision: the confirmation of revision 1 is question 2.",
+		"Answered question 1: Revision in the JSON body of plan #20. It cannot be undone.",
 		"Refused: Plan #20 is not confirmed: This revision's extra promises wait to be kept or dropped before its confirmation. " +
 			"Keep or drop each with the answer tool (revision 1, holdout its number, decision keep or drop, your reason as text). A kept one: The prover writes its hidden test, which no card's brief carries, and the gate on the stage's last card runs it. A red one opens to that card's builder.\n" +
 			"- holdout 1: Two writes with one revision keep the first\n  inputs: two PUTs of revision 3 at once\n  expected: one 200 and one 409",
 		"Kept extra promise 1 of plan #20. It cannot be undone.",
-		"Confirmed plan #20; it waits for the answers still open. It cannot be undone."})
+		"Confirmed plan #20; its cards file. It cannot be undone."})
 	if k, err := r.pg.CaseByID(t.Context(), ids[1]); err != nil || k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Rung != 2 {
 		t.Fatalf("the confirmation's case %d = %+v, %v; want it resolved by the agent at rung 2", ids[1], k, err)
 	}
@@ -1061,4 +1063,153 @@ func TestHandUpTakesAReasonAtFullAutoAlone(t *testing.T) {
 			t.Errorf("at %s: hand_up takes a reason %v, want %v", level, has, level == policy.AutonomyFullAuto)
 		}
 	}
+}
+
+// The agent gives a plan's question only an answer that stays inside what
+// was asked: an offer by its stored label, its own words by their check now.
+// Each refusal names the answers it may give, or that the question is a
+// human's, and leaves the other answers stored.
+func TestTheAgentAnswersAPlanQuestionOnlyInsideWhatWasAsked(t *testing.T) {
+	qs := append(measuredQuestions(), plans.PlanQuestion{Text: "Where does the version show?", Choices: []string{"In the header", "Nowhere"}, Recommended: "In the header"})
+	qs[0].OfferLabels = []string{policy.IntentInside, policy.IntentWidens, policy.IntentWidens}
+	qs[1].OfferLabels = []string{policy.IntentInside, policy.IntentWidens}
+	qs[2].OfferLabels = []string{policy.IntentWidens, policy.IntentContradicts}
+	qs[3].OfferLabels = []string{policy.IntentInside, policy.IntentWidens}
+	qs[4].OfferLabels = []string{policy.IntentInside, policy.IntentNarrows}
+	r, g, conv, ids := planWakeRig(t, qs...)
+	r.answerLabels = map[string]string{"Drop the entry": policy.IntentNarrows, "In the footer": policy.IntentInside}
+	const answers = `{"task_id":"t-p","revision":1,"answers":[{"question":1,"choice":1},{"question":2,"choice":2},` +
+		`{"question":3,"choice":1},{"question":4,"text":"Drop the entry"},{"question":5,"text":"In the footer"}]}`
+	g.replies = [][]string{{call(1, "answer", answers)}, {say("Answered two.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	equal(t, "the answer", wakeResults(t, r, conv)["answer"],
+		"Answered question 1: Revision in the JSON body, question 5: In the footer of plan #20. "+
+			"Question 2 is not answered: The answer \u201cNo\u201d goes beyond what was asked, so only a human may give it, on the plan's card. "+
+			"You may give an offered answer that stays inside what was asked: `choice` 1, \u201cYes\u201d. If none of them fits, the question is the human's."+wakeStep+" "+
+			"Question 3 is not answered: The answer \u201cEither\u201d goes beyond what was asked, so only a human may give it, on the plan's card. "+
+			"No offered answer stays inside what was asked, so the question waits for a human. Leave it there. "+
+			"Question 4 is not answered: Your answer leaves out something that was asked, so only a human may give it, on the plan's card. "+
+			"You may give an offered answer that stays inside what was asked: `choice` 1, \u201cA gains the node line\u201d. If none of them fits, the question is the human's."+wakeStep+
+			" It cannot be undone.")
+	for i, id := range ids {
+		want := cases.CaseOpen
+		if i == 0 || i == 4 {
+			want = cases.CaseResolved
+		}
+		if k, err := r.pg.CaseByID(t.Context(), id); err != nil || k.Status != want {
+			t.Fatalf("case %d of question %d = %+v, %v; want it %s", id, i+1, k, err, want)
+		}
+	}
+}
+
+// A human gives a plan's question any offer and any words, unchecked. A
+// check that fails stores nothing of the agent's and says to try again.
+func TestAHumanGivesAPlanQuestionAnyAnswer(t *testing.T) {
+	qs := measuredQuestions()[:2]
+	qs[0].OfferLabels = []string{policy.IntentInside, policy.IntentWidens, policy.IntentWidens}
+	qs[1].OfferLabels = []string{policy.IntentWidens, policy.IntentContradicts}
+	r, _, _, _ := planWakeRig(t, qs...)
+	r.answerLabelErr = errors.New("the gateway is gone")
+	_, s := r.loggedIn(t)
+	var events []string
+	trn := r.chatTurnOf(t, s, &events)
+	ctx := trn.r.Context()
+	agent := trn.a
+	agent.decider, agent.level = "agent", policy.AutonomyFullAuto
+	const unchecked = "The answer could not be checked against what was asked, so it was not given. Try again."
+	if _, err := r.c.doAnswerPlanQuestion(ctx, agent, "t-p", 1, 1, "", "A header of our own"); err == nil || err.Error() != unchecked {
+		t.Fatalf("the agent's unchecked words: %v, want %q", err, unchecked)
+	}
+	human := trn.a
+	human.decider = "member"
+	for i, answer := range []string{"If-Match header", "Write it to a scratch board"} {
+		if _, err := r.c.doAnswerPlanQuestion(ctx, human, "t-p", 1, i+1, "", answer); err != nil {
+			t.Fatalf("the human's answer to question %d: %v", i+1, err)
+		}
+	}
+}
+
+// While a question of the planner waits, at a human too, the agent's own
+// words reach the planner through no other tool and end no case: each act is
+// refused with the question and the answer tool. A human's request for
+// changes goes through and ends the question.
+func TestTheAgentsWordsReachNoPlannerPastAnOpenQuestion(t *testing.T) {
+	r, _, conv, ids := planWakeRig(t, measuredQuestions()[0], plans.PlanQuestion{Kind: plans.QuestionConfirmation, Text: "Confirm revision 1 of the plan."})
+	if _, err := r.pg.DB().ExecContext(t.Context(), `UPDATE cases SET status = $1, owner_rung = 3 WHERE task_id = 't-p'`, cases.CaseAtHuman); err != nil {
+		t.Fatal(err)
+	}
+	_, s := r.loggedIn(t)
+	var events []string
+	trn := r.chatTurnOf(t, s, &events)
+	trn.cfg.Confirm = nil
+	trn.a.level, trn.owner, trn.conv = policy.AutonomyFullAuto, "sebastian", conv
+	line, err := r.pg.AddChatMessage(t.Context(), "sf/code", "sebastian", messenger.ChatMessage{Role: "user", Content: "how is the plan?", Conversation: conv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trn.line = line
+	if err := trn.begin(); err != nil {
+		t.Fatal(err)
+	}
+	const open = "Question 1 of the plan's revision 1 is open. Until it has its answer, you may only answer it: call `answer` with `revision` 1 and an answer that stays inside what was asked. " +
+		"If you have none, leave the plan to a human, or hand up the case you hold with `hand_up`."
+	for _, c := range []struct{ name, tool, args, want string }{
+		{"a request for changes", "request_changes", `{"task_id":"t-p","text":"Add a login page."}`, "Refused: " + open},
+		{"a revise in a list", "answer", `{"task_id":"t-p","revision":1,"answers":[{"question":2,"decision":"revise","text":"Add a login page."}]}`, "Refused: Question 2 is not answered: " + open},
+		{"a revise alone", "answer", `{"task_id":"t-p","revision":1,"question":2,"decision":"revise","text":"Add a login page."}`, "Refused: " + open},
+		{"a confirm with words", "answer", `{"task_id":"t-p","revision":1,"question":2,"decision":"confirm","text":"Add a login page."}`, "Refused: " + open},
+		{"a message", "tell_card", `{"task_id":"t-p","text":"Add a login page."}`, "Refused: " + open},
+		{"a comment", "comment", `{"task_id":"t-p","text":"Add a login page."}`, "Refused: " + open},
+		{"a new brief", "edit", `{"task_id":"t-p","body":"Add a login page."}`, "Refused: " + open},
+		{"a replan", "replan", `{"task_id":"t-p","note":"Add a login page."}`, "Refused: " + open},
+		{"a close", "close", `{"task_id":"t-p","note":"Add a login page."}`, "Refused: " + open},
+	} {
+		if !slices.Contains(trn.fetched, c.tool) {
+			fetchIn(t, trn, c.tool)
+			if c.tool == "edit" {
+				// the first call reads how a brief is written
+				trn.call(factoryd.OperatorCall{Name: c.tool, Arguments: c.args})
+			}
+		}
+		if res, _, _ := trn.call(factoryd.OperatorCall{Name: c.tool, Arguments: c.args}); res != c.want && (c.tool != "edit" || !strings.HasPrefix(res, c.want+" The edit is kept.")) {
+			t.Errorf("%s = %q, want %q", c.name, res, c.want)
+		}
+	}
+	for i, id := range ids {
+		if k, err := r.pg.CaseByID(t.Context(), id); err != nil || k.Status != cases.CaseAtHuman {
+			t.Fatalf("case %d of question %d = %+v, %v; want it at the human still", id, i+1, k, err)
+		}
+	}
+	human := trn.a
+	human.decider = "member"
+	if _, err := r.c.doRequestChanges(trn.r.Context(), human, "t-p", "Add a login page."); err != nil {
+		t.Fatalf("the human's request for changes: %v", err)
+	}
+	if k, err := r.pg.CaseByID(t.Context(), ids[0]); err != nil || k.Status != cases.CaseResolved {
+		t.Fatalf("the question's case = %+v, %v; want the human's request to end it", k, err)
+	}
+}
+
+// An offered answer is named by its number alone: a number the question does
+// not offer, and a number beside words, are refused, and words that repeat a
+// choice are the agent's own, checked now.
+func TestAnOfferedAnswerIsNamedByItsNumber(t *testing.T) {
+	qs := measuredQuestions()
+	for i := range qs {
+		qs[i].OfferLabels = slices.Repeat([]string{policy.IntentInside}, len(qs[i].Choices))
+	}
+	r, g, conv, ids := planWakeRig(t, qs...)
+	r.answerLabels = map[string]string{"yes": policy.IntentWidens}
+	const answers = `{"task_id":"t-p","revision":1,"answers":[{"question":1,"choice":2},{"question":2,"text":"yes"},{"question":3,"choice":7},{"question":4,"choice":1,"text":"and a test"}]}`
+	g.replies = [][]string{{call(1, "answer", answers)}, {say("Answered one.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	equal(t, "the answer", wakeResults(t, r, conv)["answer"], "Answered question 1: If-Match header of plan #20. "+
+		"Question 2 is not answered: Your answer goes beyond what was asked, so only a human may give it, on the plan's card. "+
+		"You may give an offered answer that stays inside what was asked: `choice` 1, \u201cYes\u201d; `choice` 2, \u201cNo\u201d. If none of them fits, the question is the human's."+wakeStep+" "+
+		"Question 3 is not answered: Question 3 of plan #20 has 2 choices, and there is no choice 7. "+
+		"Question 4 is not answered: give `choice` for an offered answer or `text` for your own words, never both. It cannot be undone.")
 }

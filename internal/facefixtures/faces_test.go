@@ -382,3 +382,16 @@ func TestAPlanAnswersEffectSaysTheRoundItCostsOrSaves(t *testing.T) {
 		t.Errorf("%d of the 5 answers found", seen)
 	}
 }
+
+// The card editor's sentence of a checked answer keeps code's sentence on
+// how the answer stands to what was asked.
+func TestAnEditedAnswerStillSaysHowItStandsToWhatWasAsked(t *testing.T) {
+	const within = "This goes beyond what was asked."
+	face := cardfaces.WithEdit(cardfaces.Face{Offers: []cases.AskOffer{
+		{Value: "plan:SQLite", Label: "SQLite", Effect: "The store is SQLite. " + within, Within: within}, {Value: "revise", Label: "Ask for changes", Effect: "x"}}},
+		&cases.CardEdit{Headline: "Which store?", Effects: map[string]string{"plan:SQLite": "The board keeps its rows in one file.", "revise": "The planner writes a new plan."}},
+		cases.CaseAsk{}, "")
+	if got := []string{face.Offers[0].Effect, face.Offers[1].Effect}; !slices.Equal(got, []string{"The board keeps its rows in one file. " + within, "The planner writes a new plan."}) {
+		t.Fatalf("effects %q", got)
+	}
+}

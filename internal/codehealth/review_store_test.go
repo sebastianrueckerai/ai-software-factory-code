@@ -15,7 +15,7 @@ func TestLastReviewIsTheNewestOfTheRepository(t *testing.T) {
 		t.Fatalf("no review: %v %v", ok, err)
 	}
 	first := codehealth.Review{At: at(12, 1), TaskID: "t1", Numbers: []codehealth.Verdict{{Name: "a", Value: 1}}}
-	second := codehealth.Review{At: at(12, 8), Numbers: []codehealth.Verdict{{Name: "a", Value: 2, Base: 1, Usual: 0.5, Sizes: 9, HasBase: true, Worse: true, Better: "lower", Unit: "x"}}}
+	second := codehealth.Review{At: at(12, 8), Numbers: []codehealth.Verdict{{Name: "a", Value: 2, Base: 1, Usual: 0.5, Sizes: 9, HasBase: true, Worse: true, Better: "lower", Unit: "x", Cards: 7}}}
 	for _, r := range []codehealth.Review{second, first} {
 		if err := s.AddReview(ctx, "sf/code", r); err != nil {
 			t.Fatal(err)
@@ -62,6 +62,15 @@ func TestExaminedReadsProjectValuesAndMeasuredNumbersAtAPoint(t *testing.T) {
 	want := map[string]float64{"alerts_reverts": 100, "cost": 3, "failed_checks": 0.8, "coverage": 0.5, "long_functions": 7}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("values %v, want %v", got, want)
+	}
+	// 5 cards: 5 alerts and reverts, a cost each, 4 failed checks
+	for i, want := range []int{5, 5, 4} {
+		if events, cards := nums[i].Count(winTo); events != want || cards != 5 {
+			t.Errorf("%s counts %d events on %d cards, want %d on 5", nums[i].Name, events, cards, want)
+		}
+	}
+	if nums[3].Count != nil {
+		t.Error("coverage, a measured number, has a count")
 	}
 	if _, ok := nums[3].At(at(12, 9)); ok {
 		t.Error("coverage has a value before its measurement")

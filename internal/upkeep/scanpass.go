@@ -30,7 +30,11 @@ import (
 // (TriggerScan), unless the update dropped that unit's move to its version.
 // Every other finding goes on the project's one human card
 // of the routine (scanCard), whose case goes up the ladder: the project
-// agent, then a human. It returns the run's report and a note.
+// agent, then a human. A project whose models are scripted is left out: no
+// agent of it can answer that case. It returns the run's report, "" when the
+// run did nothing, and a note. The run's row keeps the note alone, so it
+// names the ecosystems the copy lacks, each main not scanned, with why, and
+// each vulnerability a project's file accepts.
 func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.Time) (report, note string, err error) {
 	if r.Upstream == nil {
 		return "", "", activityio.TerminalError("routine %s: the scan runs in the upstream pod, and this factoryd has none", rt.Name)
@@ -50,12 +54,13 @@ func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.
 		res  ScanResult
 	}
 	var done []scanned
-	var lines, unscanned []string
+	var lines, unscanned, accepted, scripted []string
 	scan := func(p kernel.Project, head string) (ScanResult, error) {
 		repo := p.Repo()
 		run := ScanRun{Repo: repo, URL: r.repoURL(repo), Commit: head, DB: db,
 			Store: strings.TrimSuffix(r.GitBaseURL, "/") + "/api/packages/" + upstreamOrg + "/generic/" + databasePackage + "/" + db.Version}
-		run.CallAnalysis = r.Policy().Tree.Projects[p.Name].ScanCallAnalysis
+		file := r.Policy().Tree.Projects[p.Name]
+		run.CallAnalysis, run.Accepted = file.ScanCallAnalysis, file.AcceptedAt(due)
 		res, err := r.Upstream.Scan(ctx, run)
 		if err == nil || !run.CallAnalysis || ctx.Err() != nil || errors.As(err, new(errPaused)) {
 			return res, err
@@ -69,6 +74,10 @@ func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.
 	}
 	for _, p := range projects {
 		if !p.Active() {
+			continue
+		}
+		if r.Policy().Tree.Projects[p.Name].ModelAliasTarget == policy.AliasTargetScripted {
+			scripted = append(scripted, p.Name)
 			continue
 		}
 		repo := p.Repo()
@@ -101,17 +110,20 @@ func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.
 			return "", "", err
 		}
 		missed = append(missed, more...)
-		for i, s := range done {
-			if !slices.ContainsFunc(s.res.Ecosystems, func(e string) bool { return slices.Contains(lacks, e) }) {
-				continue
-			}
-			if done[i].res, err = scan(s.p, s.head); err != nil {
-				if ctx.Err() != nil || errors.As(err, new(errPaused)) {
-					return "", "", cmp.Or(ctx.Err(), err)
+		first := done
+		done = nil
+		for _, s := range first {
+			if slices.ContainsFunc(s.res.Ecosystems, func(e string) bool { return slices.Contains(lacks, e) }) {
+				if s.res, err = scan(s.p, s.head); err != nil {
+					if ctx.Err() != nil || errors.As(err, new(errPaused)) {
+						return "", "", cmp.Or(ctx.Err(), err)
+					}
+					// no result: its card stays as it is
+					unscanned = append(unscanned, fmt.Sprintf("%s: %v", s.p.Name, err))
+					continue
 				}
-				unscanned = append(unscanned, fmt.Sprintf("%s: %v", s.p.Name, err))
-				done[i].res = ScanResult{}
 			}
+			done = append(done, s)
 		}
 	}
 	for _, s := range done {
@@ -120,15 +132,24 @@ func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.
 			return "", "", err
 		}
 		lines = append(lines, got...)
+		for _, a := range acceptedWords(s.res.Accepted) {
+			accepted = append(accepted, s.p.Name+": "+a)
+		}
 	}
+	var gaps []string
 	if len(missed) > 0 {
 		slices.Sort(missed)
-		lines = append(lines, "The copy of OSV's database lacks "+strings.Join(missed, ", ")+", so no main is scanned for a vulnerability of it.")
+		gaps = append(gaps, "The copy of OSV's database lacks "+strings.Join(missed, ", ")+", so no main is scanned for a vulnerability of it")
 	}
 	for _, u := range unscanned {
-		lines = append(lines, "Not scanned: "+u)
+		gaps = append(gaps, "Not scanned: "+u)
 	}
+	lines = append(lines, gaps...)
 	note = fmt.Sprintf("%s scanned against database %s", textutil.Plural(len(done), "main", "mains"), db.Version)
+	note = strings.Join(slices.Concat([]string{note}, gaps, accepted), "; ")
+	if len(scripted) > 0 {
+		note += "; not scanned, as their models are scripted: " + strings.Join(scripted, ", ")
+	}
 	if len(lines) == 0 {
 		return "", note, nil
 	}
@@ -226,7 +247,7 @@ func (r *Jobs) actOnFindings(ctx context.Context, rt policy.Routine, n int, due 
 	if !noUnit {
 		why = ""
 	}
-	line, err := r.scanCard(ctx, rt, n, p, head, left, strings.TrimSpace(why+" "+strings.Join(failed, " ")), res.Note)
+	line, err := r.scanCard(ctx, rt, n, p, head, left, strings.TrimSpace(why+" "+strings.Join(failed, " ")), res)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +290,9 @@ func (r *Jobs) scanUnits(ctx context.Context, p kernel.Project, head string, fin
 		return update, nil, "", err
 	}
 	units := map[ScanPackage]Move{}
-	for _, u := range slices.Concat(res.Units, res.Kept) {
+	// a move the update can make counts before one of the same package that
+	// it cannot
+	for _, u := range slices.Concat(res.Kept, res.Units) {
 		for _, pkg := range res.Packages[u.Group] {
 			units[pkg] = u
 		}
@@ -293,7 +316,8 @@ const scanMarker = " no update moves"
 
 // scanCard keeps p's scan card on left, the findings of p's main at head
 // no update moves, less those another card that has not ended carries
-// (carried); why is why no update moves a fixable one. The first finding
+// (carried); why is why no update moves a fixable one, and res the scan's
+// note and the vulnerabilities it left out as accepted. The first finding
 // no card carries files the card, which waits for the project agent
 // first; a later scan writes the card's face, and its issue's body, again
 // with the current list; a list left empty closes the card. A finding
@@ -302,7 +326,7 @@ const scanMarker = " no update moves"
 // card whose text names it. Once that card ends with the finding still in
 // main, the next scan files it again. It returns the report's line, "" for
 // a card that stays as it was.
-func (r *Jobs) scanCard(ctx context.Context, rt policy.Routine, n int, p kernel.Project, head string, left []Finding, why, note string) (string, error) {
+func (r *Jobs) scanCard(ctx context.Context, rt policy.Routine, n int, p kernel.Project, head string, left []Finding, why string, res ScanResult) (string, error) {
 	card, open, err := r.Store.StandingQuestion(ctx, p.Repository, scanMarker)
 	if err != nil {
 		return "", err
@@ -326,6 +350,9 @@ func (r *Jobs) scanCard(ctx context.Context, rt policy.Routine, n int, p kernel.
 		if found > 0 {
 			msg = fmt.Sprintf("The daily scan of main %s finds each known vulnerability that no update moves on another open card, so this card closes.", textutil.ShortSHA(head))
 		}
+		if len(res.Accepted) > 0 {
+			msg += " Not counted, since the project's file accepts them: " + strings.Join(acceptedWords(res.Accepted), "; ")
+		}
 		if err := r.Timeline.WithdrawAsk(ctx, card, msg, nil); err != nil {
 			return "", err
 		}
@@ -337,9 +364,9 @@ func (r *Jobs) scanCard(ctx context.Context, rt policy.Routine, n int, p kernel.
 		}
 		return fmt.Sprintf("%s: no known vulnerability is left that no update moves and no open card carries. Closed card %s.", p.Name, cases.ShownName(card)), nil
 	}
-	q := scanQuestion(rt, n, p, head, left, why, note)
+	q := scanQuestion(rt, n, p, head, left, why, res)
 	if open {
-		changed, err := r.refaceScanCard(ctx, p.Repo(), card, q, left, note)
+		changed, err := r.refaceScanCard(ctx, p.Repo(), card, q, left, res)
 		if err != nil || !changed {
 			return "", err
 		}
@@ -356,16 +383,19 @@ func (r *Jobs) scanCard(ctx context.Context, rt policy.Routine, n int, p kernel.
 
 // scanQuestion is the ask of p's scan card on left, the findings of p's
 // main at head no update moves (scanList); why is why no update moves a
-// fixable one.
-func scanQuestion(rt policy.Routine, n int, p kernel.Project, head string, left []Finding, why, note string) cases.HumanQuestion {
+// fixable one, and res the scan's note and the vulnerabilities it left out
+// as accepted.
+func scanQuestion(rt policy.Routine, n int, p kernel.Project, head string, left []Finding, why string, res ScanResult) cases.HumanQuestion {
 	info := fmt.Sprintf("The daily scan of main %s finds%s", textutil.ShortSHA(head), scanList(left))
-	if note != "" {
-		info = note + "\n\n" + info
+	if res.Note != "" {
+		info = res.Note + "\n\n" + info
 	}
 	if slices.ContainsFunc(left, func(f Finding) bool { return len(f.Fixed) > 0 }) {
 		info += why + "\n\n"
 	}
-	info += "Each daily scan writes this list again, and the card closes once it is empty.\n\n" + RoutineProvenanceLine(rt.Name, n)
+	info += "Each daily scan writes this list again, and the card closes once it is empty. " +
+		"When a human decides that a vulnerability cannot harm the project, an entry under accepted_vulnerabilities in " + policy.ProjectFile(p.Name) +
+		" of the factory's configuration takes it off the list until a date.\n\n" + acceptedList(res.Accepted) + RoutineProvenanceLine(rt.Name, n)
 	count := textutil.Plural(len(left), "known vulnerability", "known vulnerabilities")
 	return cases.HumanQuestion{
 		Ask:      fmt.Sprintf("Decide what %s does about %s%s", p.Name, count, scanMarker),
@@ -439,6 +469,27 @@ func scanList(left []Finding) string {
 	return b.String() + "\n"
 }
 
+// acceptedOpens opens the scan card's list of accepted vulnerabilities.
+const acceptedOpens = "Not in the list, since the project's file accepts them:\n\n"
+
+// acceptedList is the scan card's list of accepted, "" for none.
+func acceptedList(accepted []policy.AcceptedVulnerability) string {
+	if len(accepted) == 0 {
+		return ""
+	}
+	return acceptedOpens + "- " + strings.Join(acceptedWords(accepted), "\n- ") + "\n\n"
+}
+
+// acceptedWords name each of accepted: its ID, the day its acceptance ends
+// and its reason.
+func acceptedWords(accepted []policy.AcceptedVulnerability) []string {
+	var out []string
+	for _, a := range accepted {
+		out = append(out, fmt.Sprintf("%s, accepted until %s: %s", a.ID, a.Until, a.Reason))
+	}
+	return out
+}
+
 // analysisFailed opens the line of a card whose scan fell back from call
 // analysis.
 const analysisFailed = "Call analysis failed for this project: "
@@ -466,13 +517,15 @@ func lastReason(err error) string {
 }
 
 // refaceScanCard writes q on open scan card t, unless the card lists left
-// already: the title and body of its issue on repo when it has one, first,
-// so a failed write leaves the card to write again, then its title and
+// and what res accepts already, with res's note: the title and body of its
+// issue on repo when it has one, first, so a failed write leaves the card to write again, then its title and
 // text, its live ask with its case and face (AlertOnCard), in one write.
 // It reports whether it wrote; a card whose ask ended since its read keeps
 // its face.
-func (r *Jobs) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.Task, q cases.HumanQuestion, left []Finding, note string) (bool, error) {
-	if strings.Contains(t.Objective, scanList(left)) && strings.Contains(t.Objective, note) && strings.Contains(t.Objective, analysisFailed) == (note != "") {
+func (r *Jobs) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.Task, q cases.HumanQuestion, left []Finding, res ScanResult) (bool, error) {
+	if strings.Contains(t.Objective, scanList(left)) &&
+		strings.Contains(t.Objective, res.Note) && strings.Contains(t.Objective, analysisFailed) == (res.Note != "") &&
+		strings.Contains(t.Objective, acceptedList(res.Accepted)) && strings.Contains(t.Objective, acceptedOpens) == (len(res.Accepted) > 0) {
 		return false, nil
 	}
 	b := factoryd.HumanCardText(q, "", false)

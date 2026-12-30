@@ -1101,7 +1101,7 @@ func revisionChanges(n int, prev, next plans.Plan) string {
 }
 
 // QuestionLine is question n of a plan as its comment and the project
-// agent list it.
+// agent list it, each choice with its number and a checked one with how it stands to what was asked.
 func QuestionLine(n int, q plans.PlanQuestion) string {
 	if q.Kind == plans.QuestionConfirmation {
 		return fmt.Sprintf("%d. %s (decide: confirm or revise)", n, q.Text)
@@ -1109,7 +1109,14 @@ func QuestionLine(n int, q plans.PlanQuestion) string {
 	if len(q.Choices) == 0 {
 		return fmt.Sprintf("%d. %s", n, q.Text)
 	}
-	return fmt.Sprintf("%d. %s (choices: %s)", n, q.Text, strings.Join(q.Choices, " / "))
+	choices := make([]string, len(q.Choices))
+	for i, c := range q.Choices {
+		choices[i] = fmt.Sprintf("%d. %s", i+1, c)
+		if label, checked := q.OfferLabel(i + 1); checked {
+			choices[i] += ", which " + plans.OfferWords(label)
+		}
+	}
+	return fmt.Sprintf("%d. %s (choices: %s)", n, q.Text, strings.Join(choices, " / "))
 }
 
 // criterionNames is what criterion c names, the fields its kind uses
@@ -2267,7 +2274,7 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	if err != nil {
 		return plans.PlanRef{}, err
 	}
-	if err := r.AskQuestions(ctx, t, rev.Revision, p.Questions); err != nil {
+	if err := r.AskQuestions(ctx, t, rev.Revision, p); err != nil {
 		return plans.PlanRef{}, err
 	}
 	if err := r.AskConfirmation(ctx, t, rev.Revision, p, checked); err != nil {
@@ -2343,14 +2350,19 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 	return ref, nil
 }
 
-// askQuestions stores revision's questions of plan task t, sanitised as
+// AskQuestions stores the questions of revision, plan p of plan task t, each
+// choice with its label against what was asked (labelOffers), sanitised as
 // the plan's comment is (a clicked choice is posted as the human's
 // comment), records one question_asked row each when it stored them, and
 // writes them to the recording rule's ledger as the planner's catches: a
 // self-attack question's catch carries the attack's kind (piece 5).
-func (r *planning) AskQuestions(ctx context.Context, t kernel.Task, revision int, qs []plans.PlanQuestion) error {
+func (r *planning) AskQuestions(ctx context.Context, t kernel.Task, revision int, p plans.Plan) error {
+	qs := p.Questions
 	if len(qs) == 0 {
 		return nil
+	}
+	if stored, err := r.store.PlanQuestions(ctx, t.ID, revision); err != nil || len(stored) > 0 {
+		return err
 	}
 	clean := func(text string) string { return r.asked(t, text) }
 	asked := make([]plans.PlanQuestion, len(qs))
@@ -2363,6 +2375,9 @@ func (r *planning) AskQuestions(ctx context.Context, t kernel.Task, revision int
 		for _, line := range q.Changes {
 			asked[i].Changes = append(asked[i].Changes, clean(line))
 		}
+	}
+	if err := r.labelOffers(ctx, t, p, asked); err != nil {
+		return err
 	}
 	if inserted, err := r.store.PutPlanQuestions(ctx, t.ID, revision, asked); err != nil || !inserted {
 		return err
@@ -2435,6 +2450,9 @@ func PlanQuestionRow(q plans.PlanQuestion, revision, index int) map[string]any {
 	row := map[string]any{"question": q.Text, "choices": q.Choices, "recommended": q.Recommended, "grounds": q.Grounds, "revision": revision, "index": index}
 	if len(q.Changes) > 0 {
 		row["changes"] = q.Changes
+	}
+	if len(q.OfferLabels) > 0 {
+		row["offer_labels"] = q.OfferLabels
 	}
 	offers := make([]cases.QuestionChoice, len(q.Choices))
 	for j, c := range q.Choices {
@@ -2700,8 +2718,8 @@ func RulesOffConfirmation(s plans.Spec) string {
 }
 
 // postPlan puts revision's comment on the plan's issue, with the cards'
-// issues once filed and what changed against the revision before
-// (putComment).
+// issues once filed, how each offered answer stands to what was asked and
+// what changed against the revision before (putComment).
 func (r *planning) postPlan(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, p plans.Plan, issues map[string]int64) (int64, error) {
 	var prev *plans.Plan
 	if revision > 1 {
@@ -2714,6 +2732,18 @@ func (r *planning) postPlan(ctx context.Context, t kernel.Task, repo kernel.Repo
 			if err := json.Unmarshal(rev.Plan, prev); err != nil {
 				return 0, fmt.Errorf("plan %s revision %d: %w", t.ID, revision-1, err)
 			}
+		}
+	}
+	if len(p.Questions) > 0 {
+		// the labels of the offered answers stand with the stored questions,
+		// which hold the revision's own first
+		stored, err := r.store.PlanQuestions(ctx, t.ID, revision)
+		if err != nil {
+			return 0, err
+		}
+		p.Questions = slices.Clone(p.Questions)
+		for i := range min(len(p.Questions), len(stored)) {
+			p.Questions[i].OfferLabels = stored[i].OfferLabels
 		}
 	}
 	text := PlanComment(revision, p, prev, issues)

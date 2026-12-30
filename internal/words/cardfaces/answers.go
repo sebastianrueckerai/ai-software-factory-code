@@ -17,7 +17,7 @@ import (
 func OffersOfAnswers(answers []cases.Answer) []cases.AskOffer {
 	out := []cases.AskOffer{}
 	for _, a := range answers {
-		out = append(out, cases.AskOffer{Value: a.Key(), Label: a.Label, Effect: a.Effect})
+		out = append(out, cases.AskOffer{Value: a.Key(), Label: a.Label, Effect: a.Effect, Within: a.Within})
 	}
 	return out
 }

@@ -1,6 +1,7 @@
 package workflow_test
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -40,6 +42,31 @@ func TestAFailedUpdateCardClosesItsIssue(t *testing.T) {
 			is := g.fj.Issue("sf/app", 1)
 			if status := cardStatus(t, g); status != "failed" || is.State != state || len(is.Comments) != 1 {
 				t.Errorf("card %s, issue %s with %d comments; want failed, %s and the reason once", status, is.State, len(is.Comments), state)
+			}
+		})
+	}
+}
+
+// A human closed the roll's pull request, or the roll gave up and closes it
+// itself: either end cancels the checks that still run on it.
+func TestTheEndOfARollCancelsItsPullRequestsChecks(t *testing.T) {
+	for final, state := range map[string]string{"closed": "closed", "failed": "open"} {
+		t.Run(final, func(t *testing.T) {
+			g := newCardWorld(t, func(task *kernel.Task) { task.Source = kernel.SourceRoll })
+			g.fj.AddUser("factory-projects", "pw")
+			g.fj.AddToken("projects-tok", "factory-projects")
+			g.fj.Grant("sf/app", "factory-projects", "write")
+			g.f.ProjectsToken = "projects-tok"
+			head := g.fj.Commit("sf/app", "roll", "roll", map[string]string{"a.go": "package a\n"})
+			pr := g.fj.AddPull("sf/app", "sf/app", "roll", "main", "factory-agent", "the roll")
+			pr.State = state
+			if _, err := g.pg.DB().ExecContext(t.Context(), `UPDATE tasks SET pr_number = $2 WHERE id = $1`, cardID, pr.Number); err != nil {
+				t.Fatal(err)
+			}
+			run := g.fj.AddRun("sf/app", forgetest.Run{Event: "pull_request", CommitSHA: head, EventPayload: fmt.Sprintf(`{"number":%d}`, pr.Number), Status: "running"})
+			g.runAct(stepnames.ActivityFinish, cardID, final, "the roll ended")
+			if pr.State != "closed" || run.Status != "cancelled" || run.Cancels != 1 {
+				t.Errorf("pull request %s, run %s after %d cancels; want closed and cancelled by one", pr.State, run.Status, run.Cancels)
 			}
 		})
 	}

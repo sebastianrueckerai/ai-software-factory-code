@@ -628,3 +628,163 @@ func TestAnIdenticalRefileOfAChangePastWhatWasAskedWaitsForTheHuman(t *testing.T
 		t.Fatalf("revision 3's questions %+v, want its confirmation carrying the narrowing, open for a human", qs)
 	}
 }
+
+// offerCase is the live case of t-plan's question index.
+func offerCase(t *testing.T, w *world, index int) cases.Case {
+	t.Helper()
+	live, err := w.pg.OpenCasesOf(context.Background(), "t-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(live, func(c cases.Case) bool {
+		return c.Kind == casekinds.CasePlanQuestion && cardfaces.FactInt(c, "index") == index
+	})
+	if i < 0 {
+		t.Fatalf("cases %+v, want question %d's", live, index)
+	}
+	return live[i]
+}
+
+// offerEffects are the effect lines of the choices of case c's face.
+func offerEffects(w *world, c cases.Case) []string {
+	var out []string
+	for _, a := range factoryd.FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Card: w.task("t-plan")}).Answers {
+		if a.Variant == cases.VariantPlan {
+			out = append(out, a.Effect)
+		}
+	}
+	return out
+}
+
+// Each offer of a plan's question is checked against the human's words
+// before the question asks, once: its label is stored with the question,
+// its case opens with the labels, and the human's face says each.
+func TestEachOfferIsCheckedBeforeItsQuestionAsks(t *testing.T) {
+	w := newWorld(t)
+	w.intent.offers = map[string]string{"5 minutes": policy.IntentWidens, "1 hour": policy.IntentContradicts}
+	p := testPlan()
+	p.Questions = questQuestions()
+	questRequest(w, p)
+	qs := intentQuestions(t, w, 1)
+	if len(qs) != 3 || !slices.Equal(qs[0].OfferLabels, []string{"inside", "widens", "contradicts"}) ||
+		!slices.Equal(qs[1].OfferLabels, []string{"inside", "inside"}) || qs[2].OfferLabels != nil {
+		t.Fatalf("questions %+v, want a label for each offer and none on the confirmation", qs)
+	}
+	c := offerCase(t, w, 1)
+	if got := cardfaces.FactStrings(c, "offer_labels"); !slices.Equal(got, []string{"inside", "widens", "contradicts"}) {
+		t.Fatalf("the case holds the labels %q", got)
+	}
+	if got := offerEffects(w, c); !slices.Equal(got, []string{
+		"A probe a minute. This stays inside what was asked. The plan stays as filed.",
+		"A probe every five minutes. This goes beyond what was asked. The plan goes back to the planner.",
+		"A probe an hour. This goes against what was asked. The plan goes back to the planner."}) {
+		t.Fatalf("the face's effects %q", got)
+	}
+	inputs, _, _ := w.intent.seen()
+	if len(inputs) != 6 {
+		t.Fatalf("%d label calls, want the revision's and one for each of the 5 offers", len(inputs))
+	}
+	first := []factoryd.IntentChange{
+		{What: "the plan follows this answer to the planner's question \u201cHow often does the checker probe a site?\u201d", After: "60 seconds\nA probe a minute."}}
+	if !slices.ContainsFunc(inputs[1:], func(in factoryd.IntentInput) bool {
+		return slices.Equal(in.Intent, []string{intentRequest.Text}) && reflect.DeepEqual(in.Change, first)
+	}) {
+		t.Fatalf("the offers' checks read %+v, want %+v among them", inputs[1:], first)
+	}
+	if most := w.intent.most.Load(); most < 2 || most > 4 {
+		t.Fatalf("%d checks ran at once, want 2 to 4", most)
+	}
+	w.mustRequest("t-plan", 1)
+	if labels, _ := w.intent.calls(); labels != 6 {
+		t.Fatalf("%d label calls after a second request, want no offer checked again", labels)
+	}
+}
+
+// A check of an offer that gives no label leaves the offer to a human, as
+// a revision's check that gives none leaves the change.
+func TestAnOfferWhoseCheckGaveNoLabelIsTheHumans(t *testing.T) {
+	w := newWorld(t)
+	w.intent.offers = map[string]string{"5 minutes": ""}
+	p := testPlan()
+	p.Questions = questQuestions()[:1]
+	questRequest(w, p)
+	if qs := intentQuestions(t, w, 1); !slices.Equal(qs[0].OfferLabels, []string{"inside", "", "inside"}) {
+		t.Fatalf("labels %q, want none for the offer whose check failed", qs[0].OfferLabels)
+	}
+	c := offerCase(t, w, 1)
+	if agents, humans := cardfaces.SplitOffers(c); !slices.Equal(agents, []string{"60 seconds", "1 hour"}) || !slices.Equal(humans, []string{"5 minutes"}) {
+		t.Fatalf("the agent may give %q and a human alone %q", agents, humans)
+	}
+	if got := offerEffects(w, c); len(got) != 3 || got[1] != "A probe every five minutes. This could not be checked against what was asked. The plan goes back to the planner." {
+		t.Fatalf("the face's effects %q", got)
+	}
+}
+
+// The agent's own words are checked as an offer is; a plan no human wrote
+// holds nothing to check them against.
+func TestTheAgentsOwnAnswerIsChecked(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	questRequest(w, testPlan())
+	w.intent.set(policy.IntentWidens, 0.95, "")
+	q := plans.PlanQuestion{Text: "Does the board need a login?", Choices: []string{"Yes", "No"}, Changes: []string{"Adds a login page", "The board stays open."},
+		OfferLabels: []string{policy.IntentWidens, policy.IntentInside}}
+	if label, judged, err := w.runner.AnswerLabel(ctx, "t-plan", 1, q, 0, "yes"); err != nil || !judged || label != policy.IntentWidens {
+		t.Fatalf("the label %q, judged %v, %v; want widens", label, judged, err)
+	}
+	inputs, _, _ := w.intent.seen()
+	if got, want := inputs[len(inputs)-1].Change, []factoryd.IntentChange{{What: "the plan follows this answer, in the project agent's own words, to the planner's question \u201cDoes the board need a login?\u201d, " +
+		"which offered: 1. \u201cYes\u201d (Adds a login page. This goes beyond what was asked.); 2. \u201cNo\u201d (The board stays open. This stays inside what was asked.)", After: "yes"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the check of the agent's words read %+v, want %+v", got, want)
+	}
+	w.exec(`DELETE FROM plan_intent WHERE task_id = 't-plan'`)
+	w.exec(`UPDATE tasks SET author = '', source = $1 WHERE id = 't-plan'`, kernel.SourceAlert)
+	if label, judged, err := w.runner.AnswerLabel(ctx, "t-plan", 1, q, 0, "yes"); err != nil || judged || label != "" {
+		t.Fatalf("the label %q, judged %v, %v; want none on a plan with no human's words", label, judged, err)
+	}
+}
+
+// While the models that check an offer are away, the question still reaches
+// its card with the labels the other checks gave: the unchecked offer is a
+// human's.
+func TestAQuestionAsksWhileAnOffersCheckIsAway(t *testing.T) {
+	w := newWorld(t)
+	w.intent.offers = map[string]string{"5 minutes": "away"}
+	questTask(w)
+	w.exec(`UPDATE tasks SET required_capabilities = '["coder"]' WHERE id = 't-plan'`)
+	p := testPlan()
+	p.Questions = questQuestions()
+	if res, err := questFile(w, p); err != nil || res.Revision != 1 {
+		t.Fatalf("filing: %+v (%v)", res, err)
+	}
+	w.mustRequest("t-plan", 1)
+	if qs := intentQuestions(t, w, 1); len(qs) != 3 || !slices.Equal(qs[0].OfferLabels, []string{"inside", "", "inside"}) || !slices.Equal(qs[1].OfferLabels, []string{"inside", "inside"}) {
+		t.Fatalf("questions %+v, want every label but that of the offer whose check failed", qs)
+	}
+	if got := w.task("t-plan").Status; got != "waiting-human" {
+		t.Fatalf("the plan is %s, want it waiting for its answers", got)
+	}
+}
+
+// The project agent sends no plan back to its planner while a question of
+// the planner waits; a human does.
+func TestTheAgentReplansNoPlanWhoseQuestionWaits(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	p := testPlan()
+	p.Questions = questQuestions()[:1]
+	questRequest(w, p)
+	w.atAutonomy(policy.AutonomyFullAuto)
+	_, err := w.runner.Replan(ctx, "t-plan", factoryd.ReplanAsk{By: kernel.ChatUser, Comment: "Add a login page."})
+	const want = "Question 1 of the plan's revision 1 is open. Until it has its answer, you may only answer it: call `answer` with `revision` 1 and an answer that stays inside what was asked. " +
+		"If you have none, leave the plan to a human, or hand up the case you hold with `hand_up`."
+	if err == nil || err.Error() != want {
+		t.Fatalf("the agent's replan = %v, want %q", err, want)
+	}
+	if offerCase(t, w, 1).Status != cases.CaseOpen {
+		t.Fatal("the question's case ended")
+	}
+	if _, err := w.runner.Replan(ctx, "t-plan", factoryd.ReplanAsk{By: "alice", Comment: "Add a login page."}); err != nil && strings.HasPrefix(err.Error(), "Question 1") {
+		t.Fatalf("the human's replan = %v, want it past the question", err)
+	}
+}

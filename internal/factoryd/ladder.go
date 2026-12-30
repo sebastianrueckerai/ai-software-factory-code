@@ -886,10 +886,11 @@ func rungTwoFlag(c cases.Case) bool {
 
 // rungTwoTakes reports whether rung 2 takes case c: at every autonomy
 // level, where below autonomous its answer is a proposal the human
-// confirms (Proposes), every kind the kind table gives rung 2 a part in. A
+// confirms (Proposes), every kind the kind table gives rung 2 a part in, but
+// a plan's question none of whose choices stays inside what was asked. A
 // case only a human decides is taken for its analysis alone.
 func rungTwoTakes(c cases.Case) bool {
-	return cases.KindRow(c.Kind).Rung2 != cases.Rung2Nothing
+	return cases.KindRow(c.Kind).Rung2 != cases.Rung2Nothing && !cardfaces.NoneInside(c)
 }
 
 // startRung2 hands case c to rung 2 as a step in progress due after the
@@ -1699,7 +1700,9 @@ func (r *ladder) waitsAtHuman(ctx context.Context, t kernel.Task, c cases.Case, 
 // kind is in's (TripCase). The problem is the register's ask. The facts are
 // f with the reason and in's extra facts, the money the card's for a stop
 // on its own budget, with what the next opening needs at the floor. The
-// case follows the card's newest ended one.
+// case follows the card's newest ended one. A plan's wait (cases.PlanWaitCase)
+// has no run that tries a failed trip again, so its case opens with a wake,
+// which the rung or the human that takes the case replaces.
 func (r *ladder) tripCase(ctx context.Context, t kernel.Task, f cases.CaseFacts, in cases.TripInput) (cases.Case, []cases.Case, error) {
 	ofCard, err := r.store.CasesOf(ctx, t.ID)
 	if err != nil {
@@ -1713,6 +1716,10 @@ func (r *ladder) tripCase(ctx context.Context, t kernel.Task, f cases.CaseFacts,
 		if e.Status != cases.CaseOpen && e.Status != cases.CaseAtHuman {
 			c.Follows = max(c.Follows, e.ID)
 		}
+	}
+	if cases.PlanWaitCase(c, t) {
+		until := time.Now().Add(askRecheck)
+		c.NextWakeAt = &until
 	}
 	return c, ofCard, nil
 }
@@ -2260,7 +2267,7 @@ func AskRow(c cases.Case, t kernel.Task, reason, question string, comment int64,
 	case planAsk(c):
 		// the planner's row again, which the plan's answer settles by its
 		// revision and index
-		for _, k := range []string{"revision", "index", "kind", "recommended", "grounds"} {
+		for _, k := range []string{"revision", "index", "kind", "recommended", "grounds", "offer_labels"} {
 			if v, ok := c.Facts[k]; ok {
 				asked[k] = v
 			}

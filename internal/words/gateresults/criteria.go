@@ -35,7 +35,8 @@ type GateProof struct {
 	Kind    string `json:"kind"`
 	Suite   string `json:"suite,omitempty"`
 	Name    string `json:"name,omitempty"`
-	Outcome string `json:"outcome"` // a proof* constant; "" for a run with no outcome
+	Outcome string `json:"outcome"`           // a proof* constant; "" for a run with no outcome
+	NotRun  bool   `json:"not_run,omitempty"` // no run of the test started: its file is not at the head, or the pod did not reach it
 	Met     bool   `json:"met"`
 	Line    string `json:"line"`
 	Message string `json:"message,omitempty"` // at most maxProofMessage

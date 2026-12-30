@@ -9,6 +9,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
@@ -208,9 +209,9 @@ func TestAPlanQuestionsStatementSaysWhatEachAnswerCosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "What each answer does:\n" +
-		"- Postgres: The store is Postgres. The plan stays as filed.\n" +
-		"- SQLite: The store is SQLite. The plan goes back to the planner.\n" +
+	const want = "What each answer does. Give an offered one by its number: put `choice` in the question's entry of `answers`.\n" +
+		"- 1. Postgres: The store is Postgres. The plan stays as filed.\n" +
+		"- 2. SQLite: The store is SQLite. The plan goes back to the planner.\n" +
 		"- your own words: The plan goes back to the planner with your words.\n" +
 		"The planner run that wrote revision 1 took 2 sessions, 1 hour and 1.54 EUR.\n" +
 		"You may answer this question with the answer tool (revision 1, question 1).\n"
@@ -314,7 +315,7 @@ func TestAPlanQuestionsWakeListsEveryOpenQuestionOfItsRevision(t *testing.T) {
 	const want = "You may answer this question with the answer tool (revision 2, question 1).\n" +
 		"Revision 2 asks 3 more questions, one judgment with this one: answer every question you decide in one answer call, each in answers.\n" +
 		"Question 2: Does the smoke test write a board?\n" +
-		"What each answer does:\n- Yes: The plan stays as filed.\n- No: The plan goes back to the planner.\n- your own words: The plan goes back to the planner with your words.\n" +
+		"What each answer does. Give an offered one by its number: put `choice` in the question's entry of `answers`.\n- 1. Yes: The plan stays as filed.\n- 2. No: The plan goes back to the planner.\n- your own words: The plan goes back to the planner with your words.\n" +
 		"You may answer this question with the answer tool (revision 2, question 2).\n" +
 		"Question 3: The change narrows what was asked. Keep the change?\n" +
 		"What each answer does:\n- Keep the change: The plan stays as filed.\n- Undo the change: The plan goes back to the planner.\n- your own words: The plan goes back to the planner with your words.\n" +
@@ -378,5 +379,155 @@ func TestAConfirmationNamesTheRequestItsRevisionAnswers(t *testing.T) {
 				t.Fatalf("the statement %q names a request, want none for a first revision", got)
 			}
 		})
+	}
+}
+
+// storeQuestion asks t-plan's question at revision 1 with labels on its two
+// offers, at full auto, and answers its case.
+func (w *world) storeQuestion(labels ...string) cases.Case {
+	w.t.Helper()
+	atLevel(w, policy.AutonomyFullAuto)
+	issue := w.issueFor("t-plan")
+	w.card("t-plan", "waiting-human", func(k *kernel.Task) { k.Track, k.IssueNumber = policy.TrackPlan, issue })
+	w.planRevisions("t-plan", 1)
+	q := plans.PlanQuestion{Text: "Which store?", Choices: []string{"Postgres", "SQLite"}, Recommended: "Postgres",
+		Grounds: "The factory runs one.", Changes: []string{"The store is Postgres.", "The store is SQLite."}, OfferLabels: labels}
+	if _, err := w.pg.PutPlanQuestions(w.t.Context(), "t-plan", 1, []plans.PlanQuestion{q}); err != nil {
+		w.t.Fatal(err)
+	}
+	w.ask("t-plan", factoryd.PlanQuestionRow(q, 1, 1))
+	open := w.openCases("t-plan")
+	if len(open) != 1 {
+		w.t.Fatalf("open cases %+v, want the question's", open)
+	}
+	return open[0]
+}
+
+// A plan question with no offer inside what was asked passes rung 2 and
+// reaches a human at once, with why; one offer inside keeps it at rung 2.
+func TestAPlanQuestionWithNoOfferInsideGoesToAHumanAtOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		labels []string
+		rung   int
+	}{
+		{"none inside", []string{policy.IntentWidens, ""}, 3},
+		{"one inside", []string{policy.IntentWidens, policy.IntentInside}, 2},
+		{"not checked", nil, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			c := w.storeQuestion(tc.labels...)
+			card, _, err := w.pg.Task(t.Context(), "t-plan")
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := w.r.Climb(t.Context(), card, c, cases.CaseFacts{}, 0, "")
+			if err != nil || out.Rung != tc.rung {
+				t.Fatalf("the climb = %+v, %v; want rung %d", out, err, tc.rung)
+			}
+			if tc.rung == 2 {
+				return
+			}
+			if got := w.caseByID(c.ID); got.Status != cases.CaseAtHuman {
+				t.Fatalf("the case is %s, want it at the human", got.Status)
+			}
+			for _, s := range w.steps(c.ID) {
+				if s.Rung == 2 {
+					t.Fatalf("step %+v, want none of rung 2", s)
+				}
+			}
+			var why any
+			for _, e := range w.eventRows(kernel.EventQuestionAsked) {
+				if e["ask"] != nil {
+					why = e["why"]
+				}
+			}
+			if want := "No offered answer stays inside what was asked, so a human chooses."; why != want {
+				t.Fatalf("the face's why %v, want %q", why, want)
+			}
+		})
+	}
+}
+
+// Rung 2's statement says of each offer how it stands to what was asked and
+// which answers are the agent's. Its hand-up may recommend an offer that is
+// the human's alone, and not one it may give itself.
+func TestRungTwoGivesOnlyAnOfferInsideWhatWasAsked(t *testing.T) {
+	w := newWorld(t)
+	c := w.storeQuestion(policy.IntentWidens, policy.IntentInside)
+	got, err := w.r.RungTwoStatement(t.Context(), c.ID, w.pg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "What each answer does. Give an offered one by its number: put `choice` in the question's entry of `answers`.\n" +
+		"- 1. Postgres: The store is Postgres. This goes beyond what was asked. The plan stays as filed.\n" +
+		"- 2. SQLite: The store is SQLite. This stays inside what was asked. The plan goes back to the planner.\n" +
+		"- your own words: The plan goes back to the planner with your words.\n" +
+		"You may answer this question with the answer tool (revision 1, question 1), with an answer that stays inside what was asked. Any other answer is the human's.\n"
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
+	}
+	if _, err := w.pg.AppendCaseStep(t.Context(), cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress}); err != nil {
+		t.Fatal(err)
+	}
+	const yours = "`SQLite` is yours to take at full auto: end the case with `answer` and that action"
+	if _, err := w.r.HandUpRung2(t.Context(), "t-plan", c.ID, "Either works.", factoryd.RungTwoRecommendation{Action: "SQLite"}, nil); err == nil || err.Error() != yours {
+		t.Fatalf("the hand-up of an offer inside = %v, want %q", err, yours)
+	}
+	if _, err := w.r.HandUpRung2(t.Context(), "t-plan", c.ID, "Postgres fits better.", factoryd.RungTwoRecommendation{Action: "Postgres"}, nil); err != nil {
+		t.Fatalf("the hand-up of an offer beyond what was asked: %v", err)
+	}
+	if got := w.caseByID(c.ID); got.Status != cases.CaseAtHuman {
+		t.Fatalf("the case is %s, want it at the human", got.Status)
+	}
+}
+
+// While a question of the planner waits, the confirmation of its revision is
+// not rung 2's: the statement says when it is, rung 2's hand-up of a confirm
+// passes, and an answer on another case of the plan that would close it is
+// refused with the question.
+func TestRungTwoDecidesNothingElseOnAPlanWhoseQuestionWaits(t *testing.T) {
+	w := newWorld(t)
+	asked := w.storeQuestion(policy.IntentWidens, policy.IntentWidens)
+	confirm := plans.PlanQuestion{Text: "Confirmation of revision 1", Kind: plans.QuestionConfirmation, Intent: policy.IntentInside}
+	if _, _, err := w.pg.AppendPlanQuestion(t.Context(), "t-plan", 1, confirm); err != nil {
+		t.Fatal(err)
+	}
+	w.ask("t-plan", factoryd.ConfirmationRow(confirm, 1, 2))
+	flag, _, err := w.pg.OpenCase(t.Context(), cases.Case{TaskID: "t-plan", Repository: demoRepo, Kind: casekinds.CaseMonitorFlag, StateKey: "wait_over_bound|1",
+		Problem: "The plan waits long.", Facts: map[string]any{"flag": "wait_over_bound"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var confirmation cases.Case
+	for _, c := range w.openCases("t-plan") {
+		if c.Kind == casekinds.CasePlanConfirmation {
+			confirmation = c
+		}
+	}
+	got, err := w.r.RungTwoStatement(t.Context(), confirmation.ID, w.pg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "You may decide this only once question 1 of the revision has its answer. One `answer` call may hold all of it. If that question waits for a human, this decision does too. " +
+		"Hand the case up with your analysis and the option you recommend (`hand_up`).\n"
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
+	}
+	const open = "Question 1 of the plan's revision 1 is open. Until it has its answer, you may only answer it: call `answer` with `revision` 1 and an answer that stays inside what was asked. " +
+		"If you have none, leave the plan to a human, or hand up the case you hold with `hand_up`."
+	if _, err := w.r.Act(t.Context(), factoryd.ActInput{TaskID: "t-plan", CaseID: flag.ID, By: kernel.ChatUser, Via: kernel.ViaChat, Rung: 2,
+		Res: cases.Resolution{Action: cases.ActClose, Note: "Build the login page instead."}}); err == nil || err.Error() != open {
+		t.Fatalf("rung 2's close of the plan = %v, want %q", err, open)
+	}
+	if _, err := w.pg.AppendCaseStep(t.Context(), cases.CaseStep{CaseID: confirmation.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.r.HandUpRung2(t.Context(), "t-plan", confirmation.ID, "The plan fits.", factoryd.RungTwoRecommendation{Action: plans.DecisionConfirm}, nil); err != nil {
+		t.Fatalf("the hand-up of the confirmation: %v", err)
+	}
+	if got := w.caseByID(asked.ID); got.Status != cases.CaseOpen {
+		t.Fatalf("the question's case is %s, want it open", got.Status)
 	}
 }

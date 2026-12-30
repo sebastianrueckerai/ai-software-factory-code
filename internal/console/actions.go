@@ -1014,6 +1014,9 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm, outcomeAsked(qs, idx)); err != nil {
 		return "", err
 	}
+	if err := c.offerGuard(ctx, a, t, revision, qs, idx, 0, nil, decision, answer); err != nil {
+		return "", err
+	}
 	poster, err := c.posterOf(ctx, a, t.Repository)
 	if err != nil {
 		return "", err
@@ -1111,6 +1114,76 @@ func (c *Console) planAnswerGuard(ctx context.Context, a actor, t kernel.Task, r
 		}
 	}
 	if why := plans.PlanAnswerRefusal(a.rung(), a.level, confirming, off, outcome, a.caseWake()); why != "" {
+		return refuse(http.StatusConflict, why)
+	}
+	return nil
+}
+
+// planReads are the console's reads of a plan's open questions.
+type planReads struct{ c *Console }
+
+func (r planReads) PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error) {
+	return r.c.cfg.Tasks.PlanRevision(ctx, id, n)
+}
+
+func (r planReads) PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error) {
+	return r.c.cfg.Tasks.PlanQuestions(ctx, id, revision)
+}
+
+func (r planReads) OpenCasesOf(ctx context.Context, id string) ([]cases.Case, error) {
+	return r.c.cfg.OpenCasesOf(ctx, id)
+}
+
+// planMoveGuard refuses the agent every act on plan t but an answer while a
+// question of its planner waits (plans.OpenQuestionRefusal); answered are
+// the questions the same call answers. A human acts freely.
+func (c *Console) planMoveGuard(ctx context.Context, a actor, t kernel.Task, answered []factoryd.PlanAnswer) error {
+	if a.rung() == 3 {
+		return nil
+	}
+	revision, open, err := factoryd.PlannerQuestionsOpen(ctx, planReads{c}, t.ID)
+	if err != nil {
+		log.Printf("console: the open questions of plan %s: %v", t.ID, err)
+		return refuse(http.StatusServiceUnavailable, "The plan's open questions could not be read, so nothing was done. Try again.")
+	}
+	open = slices.DeleteFunc(open, func(n int) bool {
+		return slices.ContainsFunc(answered, func(ans factoryd.PlanAnswer) bool { return ans.Idx == n })
+	})
+	if why := plans.OpenQuestionRefusal(revision, open, a.level); why != "" {
+		return refuse(http.StatusConflict, why)
+	}
+	return nil
+}
+
+// offerGuard refuses the agent an answer to a question of the planner, idx of
+// qs, that does not stay inside what was asked (plans.OfferRefusal): by the
+// label the choice of number choice was stored with, and for its own words,
+// choice 0, by the intent check of them now. An answer to the factory's own
+// question waits for the planner's (planMoveGuard), but those the same call
+// answers. A human gives any answer.
+func (c *Console) offerGuard(ctx context.Context, a actor, t kernel.Task, revision int, qs []plans.PlanQuestion, idx, choice int, answered []factoryd.PlanAnswer, decision, answer string) error {
+	if a.rung() == 3 || idx < 1 || idx > len(qs) || qs[idx-1].Answered() {
+		return nil
+	}
+	q := qs[idx-1]
+	if !q.OfPlanner() {
+		return c.planMoveGuard(ctx, a, t, answered)
+	}
+	if decision != "" {
+		return nil // no question of the planner takes one: the store refuses it
+	}
+	label, checked := q.OfferLabel(choice)
+	if !checked {
+		var err error
+		if label, checked, err = c.cfg.AnswerLabel(ctx, t.ID, revision, q, choice, answer); err != nil {
+			log.Printf("console: the check of an answer to question %d of revision %d of plan %s: %v", idx, revision, t.ID, err)
+			return refuse(http.StatusServiceUnavailable, "The answer could not be checked against what was asked, so it was not given. Try again.")
+		}
+		if !checked {
+			return nil
+		}
+	}
+	if why := plans.OfferRefusal(q, choice, label, a.caseWake()); why != "" {
 		return refuse(http.StatusConflict, why)
 	}
 	return nil
@@ -1221,15 +1294,35 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 	batch := make([]factoryd.PlanAnswer, 0, len(answers))
 	var refused []string
 	seen := map[int]bool{}
+	// the factory's own questions wait for the planner's, which the call may
+	// answer: they are weighed last
+	factorys := func(ans PlanAnswerInput) int {
+		if ans.Question >= 1 && ans.Question <= len(qs) && !qs[ans.Question-1].OfPlanner() {
+			return 1
+		}
+		return 0
+	}
+	answers = slices.SortedStableFunc(slices.Values(answers), func(x, y PlanAnswerInput) int { return cmp.Compare(factorys(x), factorys(y)) })
 	for _, ans := range answers {
 		text := strings.Join(strings.Fields(ans.Text), " ")
 		decision := ans.Decision
+		if ans.Choice != 0 {
+			if text != "" {
+				refused = append(refused, notAnswered(ans.Question, "give `choice` for an offered answer or `text` for your own words, never both"))
+				continue
+			}
+			var err error
+			if text, err = choiceOf(t, revision, qs, ans.Question, ans.Choice); err != nil {
+				refused = append(refused, notAnswered(ans.Question, err.Error()))
+				continue
+			}
+		}
 		if text != "" && ans.Question != confirmationOf(qs) {
 			// a question's entry that holds its answer is answered by it:
 			// a decision beside it decides nothing
 			decision = ""
 		}
-		if why := c.planAnswerFault(ctx, a, t, revision, qs, seen, ans.Question, decision, text); why != "" {
+		if why := c.planAnswerFault(ctx, a, t, revision, qs, seen, batch, ans, decision, text); why != "" {
 			refused = append(refused, notAnswered(ans.Question, why))
 			continue
 		}
@@ -1285,12 +1378,13 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 	return strings.Join(append([]string{fmt.Sprintf("Answered %s of plan #%d.", strings.Join(batchLines(batch), ", "), t.IssueNumber)}, refused...), " "), nil
 }
 
-// planAnswerFault is why the answer to question idx of qs, plan t's
-// revision revision, with decision and text, is refused for itself, ""
-// when it may be stored: a question the revision lacks or the call names
-// twice (seen), a decision or a text out of shape, or the plan's guard on
-// that question for a (planAnswerGuard).
-func (c *Console) planAnswerFault(ctx context.Context, a actor, t kernel.Task, revision int, qs []plans.PlanQuestion, seen map[int]bool, idx int, decision, text string) string {
+// planAnswerFault is why answer ans to a question of qs, plan t's revision
+// revision, with decision and text, is refused for itself beside batch, the
+// answers of the call that passed, "" when it may be stored: a question the revision lacks or the call names
+// twice (seen), a decision or a text out of shape, the plan's guard on that
+// question for a (planAnswerGuard), or the answer's label (offerGuard).
+func (c *Console) planAnswerFault(ctx context.Context, a actor, t kernel.Task, revision int, qs []plans.PlanQuestion, seen map[int]bool, batch []factoryd.PlanAnswer, ans PlanAnswerInput, decision, text string) string {
+	idx := ans.Question
 	twice := seen[idx]
 	seen[idx] = true
 	switch {
@@ -1306,6 +1400,9 @@ func (c *Console) planAnswerFault(ctx context.Context, a actor, t kernel.Task, r
 		return planAnswerLength(text)
 	}
 	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm, outcomeAsked(qs, idx)); err != nil {
+		return err.Error()
+	}
+	if err := c.offerGuard(ctx, a, t, revision, qs, idx, ans.Choice, batch, decision, text); err != nil {
 		return err.Error()
 	}
 	return ""

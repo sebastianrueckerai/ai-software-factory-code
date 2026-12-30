@@ -85,7 +85,9 @@ type Kept struct {
 // its version and took a new digest moved to the version, "@" and the first
 // 12 hex digits of the first line's new digest, so each digest is a version
 // of its own.
-// Modules are a family's module paths.
+// Modules are the paths of the modules whose version in go.mod a family's
+// move replaces, the indirect ones too. A family that stays names its own
+// modules.
 type Move struct {
 	Group   string   `json:"group"`
 	From    string   `json:"from"`

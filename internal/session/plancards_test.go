@@ -139,6 +139,16 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 	if err := w.runner.Timeline().Append(ctx, "t-plan", "replan", map[string]any{"origin": kernel.ReplanPerson, "by": "visitor", "comment": "Add a page.", "revision": 1}); err != nil {
 		t.Fatal(err)
 	}
+	// a card of revision 1 that ended: its last review settled its finding
+	if err := w.pg.CreateTask(ctx, kernel.Task{ID: "t-old", Track: policy.TrackDirect, Parent: "t-plan", PlanKey: "links-old", PlanRevision: 1, Source: kernel.SourcePlan, Kind: "agent", Status: "closed",
+		Objective: "Old links", Repository: repo, SHA: "abc123", IssueNumber: 6}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.s3.Put(ctx, "sessions/t-old/timeline.jsonl", []byte(`{"step":"model_review","verdict":"concerns","findings":["the port is fixed"]}`+"\n"+
+		`{"step":"model_review","verdict":"approve"}`+"\n"+`{"step":"stage_findings","stage":"criteria","round":2,"findings":["c1 failed"]}`+"\n"+
+		`{"step":"checkin","reason":"c1 is next"}`+"\n")); err != nil {
+		t.Fatal(err)
+	}
 	// an earlier run of the replan started the draft, and its session put the page's row
 	if err := w.runner.StartPlanDraft(ctx, "t-plan"); err != nil {
 		t.Fatal(err)
@@ -182,6 +192,11 @@ func TestTheReplanSessionsBriefCarriesTheDraftsIndex(t *testing.T) {
 		if strings.Contains(brief, not) {
 			t.Fatalf("the brief holds %q:\n%s", not, brief)
 		}
+	}
+	const record = "\n\n## The newest review's open findings\n- round 2, approve: no finding is open\n\n" +
+		"## The stages' open findings\n- criteria, round 2: c1 failed\n\n## Check-in notes\n- check-in: c1 is next\n"
+	if files := briefPush(t, w).Files; len(files) != 1 || files[0].Name != "card-6.md" || !strings.HasSuffix(files[0].Text, record) {
+		t.Fatalf("the record's files are %+v, want card-6.md ending in %q", files, record)
 	}
 }
 

@@ -358,6 +358,29 @@ func TestALibraryFamilyMovesTogether(t *testing.T) {
 	}
 }
 
+// A family's move names every module whose version it takes out of go.mod:
+// its own, the indirect one that go mod tidy moves with them, and the one
+// that tidy drops. A module that keeps its version is not named, of the
+// family or not.
+func TestAFamilysMoveNamesTheIndirectModulesItMoves(t *testing.T) {
+	const trace = "go.opentelemetry.io/otel/exporters/otlp/otlptrace"
+	mod := func(http, indirect string) string {
+		return "module m\n\ngo 1.26.0\n\nrequire (\n\t" + trace + "/otlptracehttp " + http + "\n\tgo.opentelemetry.io/proto/otlp v1.11.0\n)\n\nrequire (\n" + indirect + "\tgolang.org/x/sys v0.51.0 // indirect\n)\n"
+	}
+	w, _ := newWeb(map[string]answer{
+		proxyList + trace + "/otlptracehttp/@v/list":         {body: "v1.47.0\nv1.48.0\n"},
+		proxyList + "go.opentelemetry.io/proto/otlp/@v/list": {body: "v1.11.0\n"},
+	})
+	after := mod("v1.48.0", "\tgithub.com/cenkalti/backoff/v7 v7.0.3 // indirect\n\t"+trace+" v1.48.0 // indirect\n")
+	w.Tidy = func(context.Context, string) (string, string, error) { return after, "", nil }
+	files := map[string]string{"go.mod": mod("v1.47.0", "\tgithub.com/cenkalti/backoff/v5 v5.0.3 // indirect\n\t"+trace+" v1.47.0 // indirect\n")}
+	_, report := Bump(context.Background(), w, files, nil, nil, Known{})
+	want := []Move{{"go.opentelemetry.io", "v1.47.0", "v1.48.0", []string{trace + "/otlptracehttp", "github.com/cenkalti/backoff/v5", trace}}}
+	if !reflect.DeepEqual(report.Groups, want) {
+		t.Errorf("groups %v, want %v", report.Groups, want)
+	}
+}
+
 // A family whose go mod tidy fails stays as it was and is named with the
 // tidy's error, and the next family's tidy starts from go.mod without it.
 func TestAFamilyWhoseTidyFailsStays(t *testing.T) {

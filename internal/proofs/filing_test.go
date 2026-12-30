@@ -344,6 +344,31 @@ func TestOneRunAtMainStoresEveryFiledTestWithItsResult(t *testing.T) {
 	if budget, err := strconv.Atoi(env["PROOFS_BUDGET"]); env["MODE"] != "proofs" || err != nil || budget != 2100 {
 		t.Errorf("the runner pod's MODE %q and PROOFS_BUDGET %q, want proofs and the gate's 2100 seconds", env["MODE"], env["PROOFS_BUDGET"])
 	}
+	// the fetch makes the tree a git checkout, as the prover's clone was
+	// and holds its repository where the tests cannot write
+	spec, _ := json.Marshal(r.cluster.podSpec(r.cluster.created()[0]))
+	for part, n := range map[string]int{`{"name":"MERGES_INTO","value":"main"}`: 1, `{"name":"GIT_STORE","value":"/git"}`: 2,
+		`{"mountPath":"/git","name":"git","readOnly":false}`: 1, `{"mountPath":"/git","name":"git","readOnly":true}`: 1} {
+		if got := strings.Count(string(spec), part); got != n {
+			t.Errorf("the runner pod's spec holds %s %d times, want %d: %s", part, got, n, spec)
+		}
+	}
+	var pod struct {
+		Containers []struct {
+			VolumeMounts []struct {
+				MountPath string
+				ReadOnly  bool
+			}
+		}
+	}
+	if err := json.Unmarshal(spec, &pod); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range pod.Containers[0].VolumeMounts {
+		if m.MountPath == "/git" && !m.ReadOnly {
+			t.Error("the container that runs the tests may write /git")
+		}
+	}
 	rows := r.filedRows()
 	for _, tc := range []struct{ id, result string }{
 		{"size_bound", "failed"}, {"door", "passed"}, {"reads_calm", "no artifact"}, {"pages_ok", "passed"}, {"key_log", "missing"}} {

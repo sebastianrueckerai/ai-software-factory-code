@@ -248,6 +248,167 @@ func TestReproHasNoGitMetadata(t *testing.T) {
 	}
 }
 
+// A plan's proofs run in a git checkout, at the head and at main before the
+// card alike: the calls their authors make in a clone work, a hold-out's file
+// is untracked, and the repository names no remote and holds no token.
+func TestProofsRunInAGitCheckout(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	run := func(args ...string) string { return gitRun(t, args...) }
+	root, seed := t.TempDir(), t.TempDir()
+	remote := filepath.Join(root, "repo.git")
+	run("init", "-q", "-b", "main", seed)
+	commit := func(name, content, message string) string {
+		if err := os.WriteFile(filepath.Join(seed, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		run("-C", seed, "add", "-A")
+		run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", message)
+		return run("-C", seed, "rev-parse", "HEAD")
+	}
+	const check = `set -e
+git status --porcelain
+echo "files $(git ls-files | xargs)"
+echo "log $(git log --format=%s | xargs)"
+echo "changed $(git diff --name-only origin/main...HEAD | xargs)"
+echo "since main $(git diff --name-only main...HEAD | xargs)"
+echo "into $(git rev-parse --abbrev-ref origin/HEAD)"
+echo "remotes $(git remote | xargs)"
+echo "refs $(git for-each-ref --format='%(refname)' | xargs)"
+`
+	commit("check", check, "first")
+	base := commit("a.txt", "a\n", "second")
+	run("-C", seed, "checkout", "-q", "-b", "card")
+	head := commit("README.md", "readme\n", "card")
+	run("-C", seed, "checkout", "-q", "main")
+	run("-C", seed, "branch", "stage")
+	tip := commit("b.txt", "b\n", "third")
+	run("init", "-q", "--bare", "-b", "main", remote)
+	run("-C", seed, "push", "-q", remote, "main", "stage", "card:refs/pull/9/head")
+
+	// Basic auth for x-access-token:r3ad-tok, base64 derived by hand
+	srv, refused := gitServer(t, root, "Basic eC1hY2Nlc3MtdG9rZW46cjNhZC10b2s=")
+	const refs = "refs refs/heads/main refs/remotes/origin/HEAD refs/remotes/origin/main refs/remotes/origin/stage\n"
+	for _, tc := range []struct{ name, ref, sha, at, into, want string }{
+		{"the head", "refs/pull/9/head", head, "", "main", "?? holdout_test.go\nfiles README.md a.txt check\nlog card second first\nchanged README.md\nsince main README.md\ninto origin/main\nremotes\n" + refs},
+		{"main before the card", tip, tip, base, "main", "?? holdout_test.go\nfiles a.txt check\nlog second first\nchanged\nsince main\ninto origin/main\nremotes\n" + refs},
+		{"a stage's card", "refs/pull/9/head", head, "", "stage", "?? holdout_test.go\nfiles README.md a.txt check\nlog card second first\nchanged README.md\nsince main README.md\ninto origin/stage\nremotes\n" + refs},
+		{"a stage's branch that is gone", "refs/pull/9/head", head, "", "gone", "?? holdout_test.go\nfiles README.md a.txt check\nlog card second first\nchanged README.md\nsince main README.md\ninto origin/main\nremotes\n" + refs},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for k, v := range map[string]string{"REPO_URL": srv.URL + "/repo.git", "REPO_TOKEN": "r3ad-tok", "PR_REF": tc.ref, "REPO_SHA": tc.sha,
+				"CHECKOUT_SHA": tc.at, "MERGES_INTO": tc.into, "GIT_STORE": t.TempDir()} {
+				t.Setenv(k, v)
+			}
+			ws, store := t.TempDir(), os.Getenv("GIT_STORE")
+			if code := runReproFetch(nolog, ws); code != 0 {
+				t.Fatalf("fetch exit %d", code)
+			}
+			if err := fetched(ws); err != nil {
+				t.Fatal(err)
+			}
+			got := proofRuns(t, ws, harness.Proof{ID: "h1", Suite: ".", Name: "TestH", File: &harness.ProofFile{Path: "holdout_test.go", Content: "package m\n"}})
+			// xargs prints an empty line for no words, so a label may end in a space
+			if out := strings.ReplaceAll(got[0].Output, " \n", "\n"); got[0].Exit != 0 || out != tc.want {
+				t.Fatalf("exit %d, output:\n%s\nwant:\n%s", got[0].Exit, out, tc.want)
+			}
+			files := 0
+			read := func(p string, d os.DirEntry, err error) error {
+				if err != nil || d.IsDir() {
+					return err
+				}
+				b, err := os.ReadFile(p)
+				files++
+				for _, secret := range []string{"r3ad-tok", "cjNhZC10b2s", "extraHeader", "x-access-token", srv.URL, "refs/pull"} {
+					if bytes.Contains(b, []byte(secret)) {
+						t.Errorf("%s holds %q", p, secret)
+					}
+				}
+				return err
+			}
+			for _, dir := range []string{filepath.Join(ws, "repo", ".git"), store} {
+				before := files
+				if err := filepath.WalkDir(dir, read); err != nil || files == before {
+					t.Fatalf("%d files of %s read, %v", files-before, dir, err)
+				}
+			}
+			if left, _ := filepath.Glob(filepath.Join(ws, "*")); len(left) != 2 {
+				t.Errorf("the workspace holds %q, want repo and proofs alone", left)
+			}
+		})
+	}
+	if n := refused.Load(); n != 0 {
+		t.Fatalf("%d requests without the read token", n)
+	}
+}
+
+// Each entry starts on the repository as fetched: what an earlier entry's
+// code did to the refs, HEAD, the config, the index and the files of .git is
+// gone, also when it closed a directory to its own user.
+func TestAProofsEntrySeesNoGitStateOfTheOneBefore(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	run := func(args ...string) string { return gitRun(t, args...) }
+	seed, remote := t.TempDir(), filepath.Join(t.TempDir(), "remote.git")
+	run("init", "-q", "-b", "main", seed)
+	commit := func(name, content string) string {
+		if err := os.WriteFile(filepath.Join(seed, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		run("-C", seed, "add", "-A")
+		run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "-m", name)
+		return run("-C", seed, "rev-parse", "HEAD")
+	}
+	const check = `set -e
+if [ "$2" = ./spoil ]; then
+	git update-ref refs/remotes/origin/main HEAD
+	git update-ref refs/heads/extra HEAD
+	git checkout -q --detach HEAD~1
+	git config diff.external true
+	mkdir -p .git/hooks .git/info .git/shut/in
+	echo 'exit 1' >.git/hooks/pre-commit
+	echo '* binary' >.git/info/attributes
+	echo /nowhere >>.git/objects/info/alternates
+	git rm -q --cached a.txt
+	chmod 0 .git/shut
+	exit 0
+fi
+echo "head $(git rev-parse HEAD)"
+echo "changed $(git diff --name-only origin/main...HEAD | xargs)"
+echo "refs $(git for-each-ref --format='%(refname)' | xargs)"
+echo "files $(git ls-files | xargs)"
+echo "external $(git config diff.external || echo none)"
+for f in hooks/pre-commit info/attributes shut; do [ ! -e ".git/$f" ] || echo "left $f"; done
+wc -l <.git/objects/info/alternates | xargs echo alternates
+`
+	commit("a.txt", "a\n")
+	base := commit("check", check)
+	head := commit("b.txt", "b\n")
+	run("clone", "-q", "--bare", seed, remote)
+	run("-C", remote, "update-ref", "refs/pull/9/head", head)
+	run("-C", remote, "update-ref", "refs/heads/main", base)
+	reproEnvs(t, remote, head, "true")
+	proofsEnvs(t)
+	t.Setenv("MERGES_INTO", "main")
+	t.Setenv("GIT_STORE", t.TempDir())
+	ws := t.TempDir()
+	if code := runReproFetch(nolog, ws); code != 0 || fetched(ws) != nil {
+		t.Fatalf("fetch exit %d, %v", code, fetched(ws))
+	}
+	var got emitted
+	proofs(ws, []harness.Proof{{ID: "c0", Suite: "./read"}, {ID: "c1", Suite: "./spoil"}, {ID: "c2", Suite: "./read"}}, time.Now(), got.emit)
+	runs := got.runs(t)
+	want := "head " + head + "\nchanged b.txt\nrefs refs/heads/main refs/remotes/origin/HEAD refs/remotes/origin/main\nfiles a.txt b.txt check\nexternal none\nalternates 1\n"
+	if len(runs) != 3 || runs[1].Exit != 0 {
+		t.Fatalf("runs = %+v, want three and the second to spoil the repository", runs)
+	}
+	for _, i := range []int{0, 2} {
+		if runs[i].Exit != 0 || runs[i].Output != want {
+			t.Errorf("entry %d: exit %d, output:\n%s\nwant:\n%s", i, runs[i].Exit, runs[i].Output, want)
+		}
+	}
+}
+
 // proofsCheck is the check script of the proofs tests: it prints its
 // arguments, the paths it got, whether it sees the bearer's hash and
 // whether the message port at PROOFS_TEST_PORT answers, then writes a
@@ -313,7 +474,7 @@ func (e emitted) runs(t *testing.T) []harness.ProofRun {
 func proofRuns(t *testing.T, ws string, proofs ...harness.Proof) []harness.ProofRun {
 	t.Helper()
 	var got emitted
-	runProofList(proofsEnv{proofs: proofs, timeout: time.Minute, budget: 10 * time.Minute}, ws, time.Now(), got.emit)
+	runProofList(proofsEnv{proofs: proofs, store: os.Getenv("GIT_STORE"), timeout: time.Minute, budget: 10 * time.Minute}, ws, time.Now(), got.emit)
 	if len(got) != len(proofs) {
 		t.Fatalf("%d envelopes for %d proofs", len(got), len(proofs))
 	}

@@ -322,3 +322,172 @@ func TestAFindingAnOpenCardCarriesFilesNoSecondCard(t *testing.T) {
 		t.Fatalf("the scan after the agent card failed: cards %+v, want the open scan card listing GO-2026-4 and GO-2026-5", again)
 	}
 }
+
+// bumpScans adds the daily scan to the rig's tree.
+func bumpScans(tree *policy.Tree) {
+	tree.Document.Routines = append(tree.Document.Routines, policy.Routine{Name: "vulnerability-scan", Title: "Scan main of every project",
+		Files: policy.FilesReport, Pass: policy.PassScan, Schedule: []policy.Trigger{{Cron: "30 4 * * *"}}})
+}
+
+// bumpScanCards are the project's scan cards.
+func bumpScanCards(t *testing.T, b *bumpRig) []kernel.Task {
+	t.Helper()
+	return slices.DeleteFunc(bumpCards(t, b), func(c kernel.Task) bool { return c.Source != kernel.SourceRoutine || c.Kind != "human" })
+}
+
+// A package that one unit moves and that another unit's failed move names too
+// is the first unit's to move: the scan starts the update and files no card.
+func TestAMoveTheUpdateCanMakeCountsBeforeAFailedOne(t *testing.T) {
+	pkg := upkeep.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}
+	moves := upkeep.Move{Group: "google.golang.org/grpc", From: "v1.84.0", To: "v1.85.0"}
+	kept := upkeep.Move{Group: "golang.org/x/net", From: "v0.63.0", To: "v0.65.0", Why: "go mod tidy: exit status 1"}
+	list := bumpUpdated{units: []upkeep.Move{moves, kept}, packages: map[string][]upkeep.ScanPackage{moves.Group: {pkg}, kept.Group: {pkg}}}
+	b := newBumpRigTree(t, bumpMain(), bumpScans, list)
+	day := bumpDue.UTC().Format("20060102")
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		switch kind {
+		case "database pod":
+			b.fj.AddPackageFile("upstream", "generic", "osv-database", day, "Go.zip", "")
+			return "copied Go\n", 0
+		case "update pod":
+			return bumpUpdateLog(t, list), 0
+		}
+		if secret["held"] == "\n" {
+			return bumpScanLog(t, []string{"Go"}, nil), 0
+		}
+		return bumpScanLog(t, []string{"Go"}, []upkeep.Finding{{Package: pkg, Version: "v0.63.0", Path: "go.mod", ID: "GO-2026-2", Fixed: []string{"0.64.0"}}}), 0
+	}
+	if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: bumpDue}); err != nil {
+		t.Fatal(err)
+	}
+	runs := b.wf.routineRuns()
+	if len(runs) != 1 || !slices.Equal(runs[0].Units, []string{moves.Group}) || !slices.Equal(runs[0].Needs[moves.Group], []string{"golang.org/x/net 0.64.0"}) {
+		t.Errorf("started %+v, want one update run for %s", runs, moves.Group)
+	}
+	if cards := bumpScanCards(t, b); len(cards) != 0 {
+		t.Errorf("cards %+v, want none", cards)
+	}
+}
+
+// An accepted vulnerability stands on the card and in the run's words apart
+// from the open findings, keeps no card open, and is a finding again from
+// the day its acceptance ends.
+func TestAnAcceptedVulnerabilityKeepsNoCardOpenUntilItsDay(t *testing.T) {
+	b := newBumpRigTree(t, bumpMain(), func(tree *policy.Tree) {
+		bumpScans(tree)
+		p := tree.Projects[bumpProject]
+		p.AcceptedVulnerabilities = []policy.AcceptedVulnerability{{ID: "GO-2026-4", Reason: "The code never retries", Accepted: "2026-03-01", Until: "2026-03-12"}}
+		tree.Projects[bumpProject] = p
+	})
+	pkg := upkeep.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}
+	four := upkeep.Finding{Package: pkg, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-4"}
+	five := upkeep.Finding{Package: pkg, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-5"}
+	due, found := bumpDue, []upkeep.Finding{four, five}
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		if kind == "database pod" {
+			b.fj.AddPackageFile("upstream", "generic", "osv-database", due.Format("20060102"), "Go.zip", "")
+			return "copied Go\n", 0
+		}
+		if secret["held"] == "\n" {
+			return bumpScanLog(t, []string{"Go"}, nil), 0
+		}
+		// osv-scanner leaves out what its configuration ignores
+		open := slices.DeleteFunc(slices.Clone(found), func(f upkeep.Finding) bool { return strings.Contains(secret["accepted"], `id = "`+f.ID+`"`) })
+		return bumpScanLog(t, []string{"Go"}, open), 0
+	}
+	run := func(at time.Time) upkeep.RoutineRunResult {
+		t.Helper()
+		due = at
+		res, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	const words = "GO-2026-4, accepted until 2026-03-12: The code never retries"
+	// the fixture's other project has no repository in the fake forge
+	const unscanned = "; Not scanned: ai-software-factory-infra: GET /api/v1/repos/sf/ai-software-factory-infra/branches/main: forgejo: not found"
+	const note = "1 main scanned against database 20260311" + unscanned + "; " + bumpProject + ": " + words
+	if res := run(bumpDue); res.Note != note {
+		t.Errorf("the run's note %q, want %q", res.Note, note)
+	}
+	cards := bumpScanCards(t, b)
+	if len(cards) != 1 || !strings.Contains(cards[0].Objective, "about 1 known vulnerability no update moves") ||
+		!strings.Contains(cards[0].Objective, "by package:\n\n- Go golang.org/x/net 0.1.0: GO-2026-5\n\nEach daily scan") ||
+		!strings.Contains(cards[0].Objective, "\n\nNot in the list, since the project's file accepts them:\n\n- "+words+"\n\n") {
+		t.Fatalf("cards %+v, want one that lists GO-2026-5 and names GO-2026-4 as accepted", cards)
+	}
+	found = []upkeep.Finding{four}
+	run(bumpDue.Add(time.Hour))
+	if got, _, err := b.store.Task(t.Context(), cards[0].ID); err != nil || got.Status != "done" {
+		t.Fatalf("the card is %s (%v) with the accepted vulnerability alone left, want done", got.Status, err)
+	}
+	if events, err := b.store.IntakeEvents(t.Context(), cards[0].ID); err != nil || len(events) != 1 || !strings.HasSuffix(events[0].Body, "so this card closes. Not counted, since the project's file accepts them: "+words) {
+		t.Errorf("the card's close %+v %v, want it to name the accepted vulnerability", events, err)
+	}
+	if res := run(bumpDue.Add(24 * time.Hour)); res.Note != "1 main scanned against database 20260312"+unscanned {
+		t.Errorf("the run's note on 2026-03-12: %q, want no accepted vulnerability", res.Note)
+	}
+	cards = bumpScanCards(t, b)
+	if len(cards) != 2 || !strings.Contains(cards[1].Objective, "- Go golang.org/x/net 0.1.0: GO-2026-4\n") || strings.Contains(cards[1].Objective, "accepted until") {
+		t.Fatalf("cards %+v, want a second card that lists GO-2026-4 as open", cards)
+	}
+}
+
+// A main whose second scan, against the ecosystem copied for it, fails has no
+// result: its open card stays as it is.
+func TestAFailedSecondScanLeavesTheCardAsItIs(t *testing.T) {
+	b := newBumpRigTree(t, bumpMain(), bumpScans)
+	day := bumpDue.UTC().Format("20060102")
+	ecos := []string{"Go"}
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		if kind == "database pod" {
+			eco := ecos[len(ecos)-1]
+			b.fj.AddPackageFile("upstream", "generic", "osv-database", day, eco+".zip", "")
+			return "copied " + eco + "\n", 0
+		}
+		if strings.Contains(secret["held"], "npm") {
+			return "osv-scanner exited 2\n", 2
+		}
+		if secret["held"] == "\n" {
+			return bumpScanLog(t, ecos, nil), 0
+		}
+		return bumpScanLog(t, ecos, []upkeep.Finding{{Package: upkeep.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-4"}}), 0
+	}
+	for i := range 2 {
+		if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: bumpDue.Add(time.Duration(i) * time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		cards := bumpScanCards(t, b)
+		if len(cards) != 1 || cards[0].Status != "waiting-agent" || !strings.Contains(cards[0].Objective, "GO-2026-4") {
+			t.Fatalf("after scan %d: cards %+v, want the one open card on GO-2026-4", i+1, cards)
+		}
+		ecos = []string{"Go", "npm"}
+	}
+}
+
+// No agent of a project whose models are scripted can answer a scan card, so
+// the scan leaves its main alone and the run's note names it. The fixture's
+// other project has no repository in the fake forge.
+func TestTheScanLeavesOutAProjectWhoseModelsAreScripted(t *testing.T) {
+	b := newBumpRigTree(t, bumpMain(), func(tree *policy.Tree) {
+		bumpScans(tree)
+		p := tree.Projects[bumpProject]
+		p.ModelAliasTarget = policy.AliasTargetScripted
+		tree.Projects[bumpProject] = p
+	})
+	b.pod = func(kind string, _ map[string]string) (string, int32) {
+		t.Errorf("a pod ran: %s", kind)
+		return "", 1
+	}
+	got, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: bumpDue})
+	want := "0 mains scanned against database " + bumpDue.UTC().Format("20060102") +
+		"; Not scanned: ai-software-factory-infra: GET /api/v1/repos/sf/ai-software-factory-infra/branches/main: forgejo: not found" +
+		"; not scanned, as their models are scripted: " + bumpProject
+	if err != nil || got.Note != want {
+		t.Errorf("the run ended %+v, %v; want the note %q", got, err, want)
+	}
+	if cards := bumpCards(t, b); len(cards) != 0 || len(b.wf.routineRuns()) != 0 {
+		t.Errorf("cards %+v, update runs %+v; want none", cards, b.wf.routineRuns())
+	}
+}

@@ -398,6 +398,65 @@ func TestScanCallAnalysisSettingDefaultsOffAndHasASchemaDescription(t *testing.T
 	}
 }
 
+// A project's accepted vulnerabilities each have an ID, a reason, the day a
+// human accepted it and the day that ends, at most a year later. An entry
+// whose day passed stays valid, since a stored configuration is judged again
+// at each start. A refusal says what to write.
+func TestAcceptedVulnerabilitiesParseAndRefuseEachFault(t *testing.T) {
+	parse := func(entries string) (policy.ProjectConfig, error) {
+		files := fixtureTree(t)
+		files["projects/demo-app.yaml"] = append(files["projects/demo-app.yaml"], "accepted_vulnerabilities:\n"+entries...)
+		tree, err := policy.ParseTree(files)
+		return tree.Projects["demo-app"], err
+	}
+	entry := func(id, reason, accepted, until string) string {
+		return "  - {id: " + id + ", reason: " + reason + ", accepted: " + accepted + ", until: " + until + "}\n"
+	}
+	p, err := parse(entry("GHSA-1", "The retry is off", "2024-02-29", "2025-03-01") + entry("GO-2", "Never called", "2026-01-05", "2026-01-06"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := policy.AcceptedVulnerability{ID: "GHSA-1", Reason: "The retry is off", Accepted: "2024-02-29", Until: "2025-03-01"}
+	two := policy.AcceptedVulnerability{ID: "GO-2", Reason: "Never called", Accepted: "2026-01-05", Until: "2026-01-06"}
+	for at, want := range map[string][]policy.AcceptedVulnerability{
+		"2025-02-28T23:59:59Z": {one, two},
+		"2025-03-01T00:00:00Z": {two},
+		"2026-01-06T00:30:00Z": nil,
+		// 23:30 of the day before in UTC
+		"2026-01-06T00:30:00+01:00": {two},
+	} {
+		now, err := time.Parse(time.RFC3339, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.AcceptedAt(now); !slices.Equal(got, want) {
+			t.Errorf("accepted at %s: %+v, want %+v", at, got, want)
+		}
+	}
+	good := entry("GHSA-1", "The retry is off", "2026-01-05", "2027-01-05")
+	if _, err := parse(good); err != nil {
+		t.Errorf("a whole year: %v", err)
+	}
+	for _, tc := range [][2]string{
+		{"  - {reason: x, accepted: 2026-01-05, until: 2026-02-05}\n", `id "": write the advisory's ID as the scan names it`},
+		{"  - {id: GHSA-1, accepted: 2026-01-05, until: 2026-02-05}\n", `GHSA-1: reason "": say on one line why`},
+		{"  - {id: GHSA-1, reason: x, until: 2026-02-05}\n", `GHSA-1: accepted "": write the day of the decision`},
+		{"  - {id: GHSA-1, reason: x, accepted: 2026-01-05}\n", `GHSA-1: until "": write the day the acceptance ends`},
+		{entry("GHSA 1", "x", "2026-01-05", "2026-02-05"), `id "GHSA 1": write`},
+		{entry("GHSA-1", `"a\nb"`, "2026-01-05", "2026-02-05"), `GHSA-1: reason "a\nb": say on one line why`},
+		{entry("GHSA-1", "x", "2026-01-05", "soon"), `GHSA-1: until "soon": write the day the acceptance ends`},
+		{entry("GHSA-1", "x", "2026-01-05", "2026-01-05"), "GHSA-1: until 2026-01-05 is not after accepted 2026-01-05: write a later day, or remove the entry"},
+		{entry("GHSA-1", "x", "2026-01-05", "2027-01-06"), "GHSA-1: until 2027-01-06 is more than one year after accepted 2026-01-05: write 2027-01-05 or an earlier day"},
+		{entry("GHSA-1", "x", "9998-01-05", "9998-02-05"), "GHSA-1: accepted 9998-01-05 is in the future: write the day of the decision"},
+		{good + good, "GHSA-1: given twice: keep one entry"},
+		{"  - {id: GHSA-1, reason: x, accepted: 2026-01-05, until: 2026-02-05, by: me}\n", "field by not found"},
+	} {
+		if _, err := parse(tc[0]); err == nil || !strings.Contains(err.Error(), tc[1]) {
+			t.Errorf("%q: error %v, want one naming %q", tc[0], err, tc[1])
+		}
+	}
+}
+
 // The architect setting is absent by default; its attempts default to 1 and may be 0; a refusal names the fault.
 func TestArchitectSettingParsesAndRefusesEachFault(t *testing.T) {
 	parse := func(extra string) (policy.ProjectConfig, error) {

@@ -417,9 +417,12 @@ red:
   The lookup lists each module's versions at the Go module proxy and moves
   it to the newest release of its major; a family moves whole, or stays
   and is named with its failed lookup. A family is one unit, named by its
-  key (`go.opentelemetry.io`, `github.com/jackc/pgx`), and its list line
-  names its modules as packages, so it moves on its own card like any unit
-  and the daily scan starts it for a vulnerability in one of them. A newer
+  key (`go.opentelemetry.io`, `github.com/jackc/pgx`), and moves on its own
+  card like any unit. Its list line names as packages every module whose
+  version in go.mod the move replaces, the indirect ones too, such as
+  `go.opentelemetry.io/otel/exporters/otlp/otlptrace`. The daily scan starts
+  the unit for a vulnerability in one of them. A family that could not move
+  names its own modules. A newer
   major, a newer first number of the same path or the module path of a
   newer major (`github.com/jackc/pgx/v6`, gopkg.in's `.v4`), stands among
   the newer lines and is never taken: it changes the imports, which is
@@ -617,7 +620,8 @@ read; a cache outage only warns.
 
 A vulnerability is a known flaw in a version of a package, by its ID in
 OSV's database, such as `GO-2026-1` or `GHSA-…`. policy.yaml's report
-routine of `pass: scan` scans main of every active project once a day
+routine of `pass: scan` scans main of every active project, but one whose
+models are scripted (`model_alias_target`), once a day
 (`scanPass`, `internal/upkeep/scanpass.go`). A pull request's checks
 scan nothing: a commit's verdict does not change with the age of a
 database, and the scan carries the date.
@@ -645,8 +649,11 @@ database, and the scan carries the date.
   reached ones first. A call analysis that fails falls back to one scan
   without it, and the card says so. An ecosystem of main that the
   copy lacks is copied into the day's copy, and that main is scanned again.
+  When this second scan fails, the run's note names the main as not scanned, and
+  its card stays as it is.
 - **A finding with a fixed version.** factoryd runs the project's
-  `list` command of `factory/update.yaml` alone, with no `apply`. When a
+  `list` command of `factory/update.yaml` alone, with no `apply`. A unit
+  that can move counts before one that the list names with `failed`. When a
   listed unit names the finding's package in its `packages`, the scan
   starts a run of the project's routine of `pass: update` for those units
   at once (trigger `scan`). The finder gives the cards of these units
@@ -687,9 +694,36 @@ database, and the scan carries the date.
   none is open. Once the carrying card ends, done, closed or failed, with
   the finding still in main, the next scan lists it again. A scan card
   whose findings other cards all carry closes, saying so.
-- **The report.** The run reports each act, each ecosystem the copy
-  lacks, and each main it could not scan, with why, as one inbox row by
-  the routine's `tell`. A run that found nothing ends `no change`.
+- **An accepted vulnerability.** A human can accept a vulnerability that
+  cannot harm the project. The entry stands in the project's file in the
+  infra repository:
+
+  ```yaml
+  accepted_vulnerabilities:
+    - id: GHSA-fjhj-hvgg-j937
+      reason: The fault needs the exporter's retry, which is off
+      accepted: 2026-12-30
+      until: 2027-03-30
+  ```
+
+  All four keys are required. `accepted` is the day of the decision, and
+  `until` the day the acceptance ends, at most one year later. An ID covers
+  its aliases and holds for every package of the project. factoryd writes
+  each entry in force into the scan pod's `osv-scanner.toml` as
+  `[[IgnoredVulns]]`, so osv-scanner leaves it out. The scan reads no such
+  file of the scanned repository, so an agent of the project cannot hide a
+  finding. The card names each accepted vulnerability with its day and its
+  reason, apart from the open findings, and so does the note of each run in
+  the routine's history. An accepted one keeps no card open. From the
+  start of the day `until`, in UTC, the scan lists the vulnerability again.
+  The ended entry stays valid and does nothing: remove it, or accept again
+  with new dates.
+- **The result.** The result of a run stands in the note of the run, in the
+  routine's history. The note says how many mains the run scanned and
+  against which copy of the database. It then names each ecosystem the copy
+  lacks, each main the run could not scan, with why, and each accepted
+  vulnerability. The scan writes no inbox row. A run that did nothing ends
+  `no change`.
 
 
 ## The untrusted pull-request runner

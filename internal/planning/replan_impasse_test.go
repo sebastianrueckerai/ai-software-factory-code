@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/monitor"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -216,9 +218,9 @@ func TestAPlansFailedLeafIsACaseAtTheHumanUntilRetryOrClose(t *testing.T) {
 	}
 }
 
-// A plan without criteria whose one card failed and none merged is read by
-// the sweep all the same: its failed card is a case at the human.
-func TestAFailedCardOfAPlanWithoutCriteriaOrMergeIsACase(t *testing.T) {
+// failedCardPlan is done plan p without criteria, whose one card c failed.
+func failedCardPlan(t *testing.T) *replanFx {
+	t.Helper()
 	ctx := context.Background()
 	x := replanBase(t)
 	w := x.world
@@ -234,6 +236,15 @@ func TestAFailedCardOfAPlanWithoutCriteriaOrMergeIsACase(t *testing.T) {
 	}
 	x.putTimeline("p", "")
 	x.putTimeline("c", "")
+	return x
+}
+
+// A plan without criteria whose one card failed and none merged is read by
+// the sweep all the same: its failed card is a case at the human.
+func TestAFailedCardOfAPlanWithoutCriteriaOrMergeIsACase(t *testing.T) {
+	ctx := context.Background()
+	x := failedCardPlan(t)
+	w := x.world
 	x.runner.CriteriaPass(ctx)
 	open, err := w.pg.OpenCasesOf(ctx, "p")
 	if err != nil {
@@ -242,5 +253,42 @@ func TestAFailedCardOfAPlanWithoutCriteriaOrMergeIsACase(t *testing.T) {
 	if len(open) != 1 || open[0].Kind != casekinds.CaseDependencyFailed || open[0].StateKey != "c" ||
 		open[0].Problem != "A card of this plan failed. Try it again, or end it so the plan goes on?" {
 		t.Fatalf("the plan's cases %+v, want the failed card's ask at the human", open)
+	}
+}
+
+// The store fails after the plan's case on its failed card opened and before
+// a rung has it. The close check finds the case asked and leaves it, so the
+// case keeps a wake, and the case-wake pass brings it to its judge.
+func TestAPlansCaseWhoseTripFailedAfterItOpenedReachesItsJudge(t *testing.T) {
+	ctx := t.Context()
+	x := failedCardPlan(t)
+	w := x.world
+	x.exec(`CREATE FUNCTION no_step() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'down'; END $$`)
+	x.exec(`CREATE TRIGGER no_step BEFORE INSERT ON case_steps FOR EACH ROW EXECUTE FUNCTION no_step()`)
+	t.Cleanup(func() { x.exec(`DROP FUNCTION IF EXISTS no_step CASCADE`) })
+	x.runner.CriteriaPass(ctx)
+	x.exec(`DROP FUNCTION no_step CASCADE`)
+	x.runner.CriteriaPass(ctx)
+	theCase := func() (cases.Case, int) {
+		t.Helper()
+		open, err := w.pg.OpenCasesOf(ctx, "p")
+		if err != nil || len(open) != 1 {
+			t.Fatalf("the plan's cases %+v, %v; want one", open, err)
+		}
+		steps, err := w.pg.CaseSteps(ctx, open[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return open[0], len(steps)
+	}
+	if c, steps := theCase(); c.Status != cases.CaseOpen || c.OwnerRung != 0 || steps != 0 {
+		t.Fatalf("the case is %s at rung %d with %d steps, want it open with no rung at work", c.Status, c.OwnerRung, steps)
+	}
+	m := &monitor.Monitor{Store: w.pg, Runner: x.runner, Now: func() time.Time { return time.Now().Add(2 * time.Minute) }}
+	if err := m.WakeCases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if c, steps := theCase(); c.Status != cases.CaseAtHuman && c.OwnerRung == 0 || steps == 0 {
+		t.Fatalf("the case is %s at rung %d with %d steps, want a rung or the human to have it", c.Status, c.OwnerRung, steps)
 	}
 }

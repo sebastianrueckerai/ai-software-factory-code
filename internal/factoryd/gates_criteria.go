@@ -362,6 +362,7 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 				rep.findings = append(rep.findings, finding)
 			}
 		case res.absent:
+			g.NotRun = true
 			g.Line = fmt.Sprintf("%s: its open proof is not at %s in %s", c.label(), c.stored.Path, textutil.ShortSHA(head))
 			rep.findings = append(rep.findings, g.Line+": commit the test below there.\n"+c.name+" in "+c.suite+":\n"+gateresults.Fenced(c.stored.Code))
 		default:
@@ -370,6 +371,7 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 			}
 			o := res.outcome
 			g.Outcome, g.Met, g.Line = o.Outcome, o.Outcome == gateresults.ProofPassed, criterionLine(c, res)
+			g.NotRun = !res.ran
 			g.Message, g.Changed, g.Contents = textutil.Truncate(o.Message, maxProofMessage), res.changed != "", res.changed
 			blind := c.state() == proofBlind
 			output := proofOutput(o, res.output)

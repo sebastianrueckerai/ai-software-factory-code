@@ -235,6 +235,130 @@ func TestAJobWaitingOnAnUnreadableNodeListIsRaised(t *testing.T) {
 	})
 }
 
+// Main's check behind the factory's own work is in a queue that moves by
+// itself, so a human hears of it after an hour, with the action that fits a
+// queue: behind a session (n1 has 8Gi, the session holds 4Gi and the check
+// needs 5Gi), behind a running runner (job 1 holds 4500Mi) and behind the cap
+// of live runners. A pull request's job beside it stays quiet, and the pod it
+// gets ends the cause. Its first poll is minute 1, so it has waited 59 minutes
+// at minute 60 and an hour at minute 61.
+func TestMainsCheckBehindRunningWorkIsRaisedAfterAnHour(t *testing.T) {
+	const session = "/api/v1/namespaces/factory-agents-t1/pods/worker-s1"
+	var first *forgetest.Job
+	runner := func(r *ciRig) { first = r.job(1, "test", "pr-untrusted") }
+	ends := func(r *ciRig) { r.setJob(first, "success", 1); r.setPod(1, `{"phase":"Succeeded"}`) }
+	for name, tc := range map[string]struct {
+		before, free func(r *ciRig)
+		why          string
+	}{
+		"a session": {
+			func(r *ciRig) { r.putPod(session, "n1", `"containers":[`+memory("4Gi")+`]`) },
+			func(r *ciRig) { r.api.Delete(session) },
+			"no node has 5Gi of memory free",
+		},
+		"a runner": {runner, ends, "no node has 5Gi of memory free"},
+		"the cap":  {func(r *ciRig) { r.cfg.MaxConcurrent = 1; runner(r) }, ends, "1 runners live, the cap"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCIRig(t)
+			var x raises
+			x.hook(r)
+			r.node("n1", "80Gi", "8", "8Gi", "[]")
+			r.setRepos(codeCIRepo(0, codeSizes))
+			r.fj.Commit(ciInfra, "main", "files", map[string]string{"factory/policy.yaml": "p\n"})
+			tc.before(r)
+			r.run(func() {
+				if name != "a session" {
+					r.setPod(1, `{"phase":"Running"}`)
+				}
+				r.mainCheck(ciCode, 2, mainRun, "check")
+				r.job(3, "test", "pr-untrusted")
+				r.poll()
+				r.wait(59 * time.Minute)
+				if h := x.last().holds; len(h) != 0 {
+					t.Fatalf("after 59 minutes: %+v", h)
+				}
+				r.poll()
+				h := x.last().holds
+				if len(h) != 1 || h[0].Key != "main-queue" || h[0].Words != "main's check or images have waited an hour behind running work" ||
+					!strings.HasPrefix(h[0].Action, "give the nodes more room, or let fewer sessions run at once") ||
+					!h[0].At.Equal(time.Date(2000, 1, 1, 1, 1, 0, 0, time.UTC)) || len(h[0].Lines) != 1 ||
+					!strings.HasPrefix(h[0].Lines[0], "job 2 (main-check) gets no runner pod: "+tc.why+"; it has waited 1h") {
+					t.Fatalf("after an hour: %+v, want main's check alone, which waits as %s", h, tc.why)
+				}
+				tc.free(r)
+				r.wait(2 * time.Minute)
+				if r.pod(2) == nil || len(x.last().holds) != 0 {
+					t.Fatalf("with room: pod %t, holds %+v", r.pod(2) != nil, x.last().holds)
+				}
+			})
+		})
+	}
+}
+
+// Main's check that waits behind nothing is raised after ten minutes. A node of
+// 4Gi could not hold its 5Gi even empty, so the session and the runner that run
+// there are no queue for it.
+func TestMainsCheckThatNoNodeCanHoldIsRaisedAfterTenMinutes(t *testing.T) {
+	r := newCIRig(t)
+	var x raises
+	x.hook(r)
+	r.node("n1", "80Gi", "8", "4Gi", "[]")
+	r.putPod("/api/v1/namespaces/factory-agents-t1/pods/worker-s1", "n1", `"containers":[`+memory("1Gi")+`]`)
+	r.job(1, "test", "pr-untrusted")
+	r.run(func() {
+		r.setPod(1, `{"phase":"Running"}`)
+		r.mainCheck(ciCode, 2, mainRun, "check")
+		r.poll()
+		r.wait(9 * time.Minute)
+		if h := x.last().holds; len(h) != 0 {
+			t.Fatalf("after 9 minutes: %+v", h)
+		}
+		r.poll()
+		if h := x.last().holds; len(h) != 1 || h[0].Key != "main-room" || h[0].Words != "main's check or images wait for room" || h[0].Action != "" {
+			t.Fatalf("after 10 minutes: %+v, want the cause main-room with the alert's own action", h)
+		}
+	})
+}
+
+// The two bounds are two causes, and one stands at a time. The check waits from
+// minute 1 behind a session, which at minute 61 is an hour. Then a platform pod
+// takes the session's place: nothing of the factory's runs, and ten minutes
+// after minute 61, the last poll that saw the queue, the other cause stands in
+// its stead.
+func TestMainsCheckWhoseQueueEndsWithoutRoomChangesItsCause(t *testing.T) {
+	const session = "/api/v1/namespaces/factory-agents-t1/pods/worker-s1"
+	r := newCIRig(t)
+	var x raises
+	x.hook(r)
+	r.node("n1", "80Gi", "8", "8Gi", "[]")
+	r.putPod(session, "n1", `"containers":[`+memory("4Gi")+`]`)
+	keys := func() (out []string) {
+		for _, h := range x.last().holds {
+			out = append(out, h.Key)
+		}
+		return out
+	}
+	r.run(func() {
+		r.mainCheck(ciCode, 2, mainRun, "check")
+		r.poll()
+		r.wait(60 * time.Minute)
+		if got := keys(); !slices.Equal(got, []string{"main-queue"}) {
+			t.Fatalf("after an hour behind the session: %v", got)
+		}
+		r.api.Delete(session)
+		r.putPod("/api/v1/namespaces/other/pods/db", "n1", `"containers":[`+memory("4Gi")+`]`)
+		r.wait(9 * time.Minute)
+		if got := keys(); !slices.Equal(got, []string{"main-queue"}) {
+			t.Fatalf("9 minutes after the queue ended: %v", got)
+		}
+		r.poll()
+		if got := keys(); !slices.Equal(got, []string{"main-room"}) {
+			t.Fatalf("10 minutes after the queue ended: %v", got)
+		}
+	})
+}
+
 // Every merge waits for main's check, so it takes room before a card that
 // began to wait before it. Node n1 has 12Gi with a session pod of 5Gi on it.
 // A card that waits since an hour before needs 8Gi, which n1 holds once the
