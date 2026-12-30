@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
 const (
@@ -131,13 +132,18 @@ func TestTheInfraRepositorysCheckGetsAPodWithNoLogin(t *testing.T) {
 // store and no mark of main.
 func TestAPullRequestOfTheInfraRepositoryGetsFactorydsProgramAlone(t *testing.T) {
 	r := newCIRig(t)
-	r.waits(ciInfra, 1, forgetest.Run{WorkflowID: "pr.yml", Event: "pull_request", TriggerEvent: "pull_request"}, "config-check", "pr-untrusted")
+	r.cfg.InfraCI = func() *policy.CIConfig {
+		return &policy.CIConfig{Jobs: map[string]policy.CIJob{"checks": {Memory: "2Gi", CPU: "2"}}}
+	}
+	r.waits(ciInfra, 1, forgetest.Run{WorkflowID: "pr.yml", Event: "pull_request", TriggerEvent: "pull_request"}, "checks", "pr-untrusted")
 	r.run(func() {
 		pod := r.pod(1)
 		if got, inits := secretsOf(pod), initsOf(pod); !slices.Equal(got, []string{ciRegSecret}) || len(inits) != 1 {
 			t.Fatalf("secrets %v, init containers %v; want the registration alone and one", got, inits)
 		}
-		sameJSON(t, "the init container", initsOf(pod)[0], copiesFactoryd)
+		sameJSON(t, "the init container", initsOf(pod)[0], strings.Replace(copiesFactoryd, `"cpu":"1","memory":"1Gi"`, `"cpu":"2","memory":"2Gi"`, 1))
+		sameJSON(t, "the resources, as the project file sizes them", spec(pod)["containers"].([]any)[0].(map[string]any)["resources"],
+			`{"requests":{"cpu":"2","memory":"2Gi","ephemeral-storage":"7Gi"},"limits":{"cpu":"4","memory":"5Gi"}}`)
 		sameJSON(t, "egress", r.egressOf(1), egressTo(toForgejo, toAthens,
 			`{"toFQDNs":[{"matchName":"data.forgejo.org"},{"matchName":"registry.npmjs.org"}],"toPorts":[{"ports":[{"port":"443","protocol":"TCP"}]}]}`,
 			dnsFor("data.forgejo.org", "registry.npmjs.org", "forgejo-http.forgejo.svc.cluster.local", "athens.platform.svc.cluster.local")))

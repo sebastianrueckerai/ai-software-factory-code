@@ -57,6 +57,9 @@ type CIConfig struct {
 	// Infra is the infra repository, whose files main's check reads and whose
 	// own check of main the spawner serves.
 	Infra *forge.ConfigTree
+	// InfraCI sizes the runner pods of the infra repository's jobs, from its
+	// project file; nil or nil's answer is the default size.
+	InfraCI func() *policy.CIConfig
 	// ProjectsUser owns the organisation of every project ("" =
 	// factory-projects).
 	ProjectsUser string
@@ -521,7 +524,11 @@ func (s *CISpawner) poll(ctx context.Context) {
 		return
 	}
 	unread, waiting, listed := map[string]error{}, map[int64]bool{}, map[int64]bool{}
-	repos = s.withReaders(ctx, append(slices.Clone(repos), factoryd.CIRepo{Repo: s.cfg.Infra.Repo}), unread)
+	infra := factoryd.CIRepo{Repo: s.cfg.Infra.Repo}
+	if s.cfg.InfraCI != nil {
+		infra.CI = s.cfg.InfraCI()
+	}
+	repos = s.withReaders(ctx, append(slices.Clone(repos), infra), unread)
 	var starts runnerStarts
 	slots := s.cfg.MaxConcurrent - s.reconcile(ctx, repos, &starts)
 	defer func() { s.cfg.Queue.SetRoomless(starts.roomless) }()
