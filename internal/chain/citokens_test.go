@@ -92,13 +92,14 @@ func TestASealedOpenBaoAtTheStartIsRaised(t *testing.T) {
 	r.job(1, "check", "pr-untrusted")
 	r.run(func() {
 		r.wait(9 * time.Minute)
-		if len(x.got) != 0 {
-			t.Fatalf("after 9 minutes: %+v", x.got)
+		if got := x.all(); len(got) != 0 {
+			t.Fatalf("after 9 minutes: %+v", got)
 		}
 		r.poll()
-		if len(x.got) != 1 || x.got[0].started || len(x.got[0].holds) != 1 || x.got[0].holds[0].Key != "unread" ||
-			len(x.got[0].holds[0].Lines) != 2 || !strings.HasPrefix(x.got[0].holds[0].Lines[0], "the jobs of sf/code: the Forgejo admin's login: ") {
-			t.Fatalf("after 10 minutes: %+v, want one cause that names both repositories", x.got)
+		got := x.all()
+		if len(got) != 1 || got[0].started || len(got[0].holds) != 1 || got[0].holds[0].Key != "unread" ||
+			len(got[0].holds[0].Lines) != 2 || !strings.HasPrefix(got[0].holds[0].Lines[0], "the jobs of sf/code: the Forgejo admin's login: ") {
+			t.Fatalf("after 10 minutes: %+v, want one cause that names both repositories", got)
 		}
 		r.bao.mu.Lock()
 		r.bao.down = false

@@ -91,6 +91,12 @@ func (x *raises) hook(r *ciRig) {
 	})
 }
 
+func (x *raises) all() []raised {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return slices.Clone(x.got)
+}
+
 func (x *raises) last() raised {
 	x.mu.Lock()
 	defer x.mu.Unlock()
