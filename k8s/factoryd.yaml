@@ -805,7 +805,7 @@ spec:
           valueFrom: {secretKeyRef: {name: forgejo-chat, key: token}}
         # factory-projects: owns every project organisation
         # and keeps its repository's hooks, collaborators, protection,
-        # deploy key, Actions secrets and runners; write:repository only
+        # deploy branch and runners; write:repository only
         - name: FORGEJO_PROJECTS_TOKEN
           valueFrom: {secretKeyRef: {name: forgejo-projects, key: token}}
         # factory-config: read collaborator on the infra repository only,

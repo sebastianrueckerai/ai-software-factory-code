@@ -66,18 +66,6 @@ func ReadRunLogin(ctx context.Context, k SecretData, project, token string) (Run
 	return l, l.Project == project && subtle.ConstantTimeCompare([]byte(token), []byte(data["factory-token"])) == 1, nil
 }
 
-// MayAsk reports whether r comes from a run of project p's main: its bearer is
-// the token of a live run, or the FACTORY_READ_TOKEN of a project whose
-// workflow still reads that Actions secret.
-func MayAsk(r *http.Request, k SecretData, p kernel.Project) (bool, error) {
-	token := BearerOf(r)
-	if p.ReadTokenMatches(token) {
-		return true, nil
-	}
-	_, ok, err := ReadRunLogin(r.Context(), k, p.Name, token)
-	return ok, err
-}
-
 // BearerOf is the token that r presents.
 func BearerOf(r *http.Request) string {
 	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")

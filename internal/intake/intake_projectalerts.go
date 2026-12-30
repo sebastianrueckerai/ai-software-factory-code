@@ -80,7 +80,7 @@ var (
 )
 
 // ProjectAlertsHandler serves GET /projects/{name}/alerts?namespace=&digest=:
-// the bearer is one that factoryd.MayAsk admits (401 otherwise, an unknown
+// the bearer is the token of a live run of its main (401 otherwise, an unknown
 // project too), the namespace one of the project's (403 otherwise). The
 // alerts that fire are read from their alerts rows, the one record of
 // SigNoz's alerts and factoryd's alike: each fingerprint's newest row while
@@ -106,7 +106,7 @@ func ProjectAlertsHandler(projects factoryd.ProjectReader, logins factoryd.Secre
 		p, ok, err := projects.Project(r.Context(), name)
 		status := http.StatusInternalServerError
 		if err == nil && ok {
-			ok, err = factoryd.MayAsk(r, logins, p)
+			_, ok, err = factoryd.ReadRunLogin(r.Context(), logins, name, factoryd.BearerOf(r))
 			status = http.StatusBadGateway
 		}
 		if err != nil {

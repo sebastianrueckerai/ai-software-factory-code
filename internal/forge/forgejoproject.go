@@ -292,23 +292,6 @@ func (f *Forgejo) ActionSecretNames(ctx context.Context, repo kernel.Repo) ([]st
 	return names, nil
 }
 
-// PutActionSecret creates or replaces repo's Actions secret name.
-func (f *Forgejo) PutActionSecret(ctx context.Context, repo kernel.Repo, name, value string) error {
-	_, err := f.projectsCall(ctx, http.MethodPut, "/api/v1/repos/"+repo.String()+"/actions/secrets/"+url.PathEscape(name),
-		MustJSON(map[string]string{"data": value}), anySuccess)
-	return err
-}
-
-// DeleteActionSecret deletes repo's Actions secret name; one already gone is
-// no error.
-func (f *Forgejo) DeleteActionSecret(ctx context.Context, repo kernel.Repo, name string) error {
-	_, err := f.projectsCall(ctx, http.MethodDelete, "/api/v1/repos/"+repo.String()+"/actions/secrets/"+url.PathEscape(name), nil, http.StatusNoContent)
-	if errors.Is(err, kernel.ErrNotFound) {
-		return nil
-	}
-	return err
-}
-
 // IsCollaborator reports whether user is a direct collaborator on repo.
 func (f *Forgejo) IsCollaborator(ctx context.Context, repo kernel.Repo, user string) (bool, error) {
 	_, err := f.projectsCall(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/collaborators/"+url.PathEscape(user), nil, http.StatusNoContent)

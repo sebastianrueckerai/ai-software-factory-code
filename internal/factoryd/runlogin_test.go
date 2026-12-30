@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -60,10 +58,5 @@ func TestARunLoginIsReadFromItsNamespaceAlone(t *testing.T) {
 	}
 	if _, ok, err := factoryd.ReadRunLogin(t.Context(), runSecrets{gone: errors.New("down")}, "demo", token); ok || err == nil {
 		t.Errorf("an API server that is down: %v, %v; want the error", ok, err)
-	}
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	if ok, err := factoryd.MayAsk(req, live, kernel.Project{Name: "demo"}); !ok || err != nil {
-		t.Errorf("MayAsk with the run's token: %v, %v", ok, err)
 	}
 }

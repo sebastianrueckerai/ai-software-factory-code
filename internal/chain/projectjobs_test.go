@@ -21,24 +21,23 @@ const demo = "demo/demo"
 var demoRepo = factoryd.CIRepo{Repo: kernel.Repo{Owner: "demo", Name: "demo"}, Project: "demo",
 	AgentCache: "cache-agent-demo", CacheGiB: 10, Staging: "demo-staging"}
 
-// projectEgress is the egress of a runner of project demo; with staging,
-// it also resolves and reaches demo-staging's Services.
-func projectEgress(staging bool) string {
-	dns, rules := "", ""
-	if staging {
-		dns = `,{"matchPattern":"*.demo-staging.svc.cluster.local"}`
-		rules = `,{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"demo-staging"}}],"toPorts":[{"ports":[{"port":"80","protocol":"TCP"},{"port":"443","protocol":"TCP"},{"port":"8080","protocol":"TCP"}]}]}`
-	}
-	return `{"endpointSelector":{"matchLabels":{"app.kubernetes.io/name":"ci-runner"}},"egressDeny":[{"toCIDR":["169.254.169.254/32"]}],"egress":[
-	{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"forgejo","k8s:app.kubernetes.io/name":"forgejo"}}],"toPorts":[{"ports":[{"port":"3000","protocol":"TCP"}]}]},
-	{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"platform","k8s:app.kubernetes.io/name":"athens"}}],"toPorts":[{"ports":[{"port":"3000","protocol":"TCP"}]}]},
-	{"toFQDNs":[{"matchName":"data.forgejo.org"},{"matchName":"registry.npmjs.org"}],"toPorts":[{"ports":[{"port":"443","protocol":"TCP"}]}]},
-	{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}}],"toPorts":[{"ports":[{"port":"53","protocol":"ANY"}],"rules":{"dns":[
-	 {"matchName":"data.forgejo.org"},{"matchName":"registry.npmjs.org"},{"matchName":"forgejo-http.forgejo.svc.cluster.local"},{"matchName":"athens.platform.svc.cluster.local"},
-	 {"matchName":"factoryd.factory.svc.cluster.local"},{"matchName":"forgejo-ssh.forgejo.svc.cluster.local"}` + dns + `]}}]},
-	{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"forgejo","k8s:app.kubernetes.io/name":"forgejo"}}],"toPorts":[{"ports":[{"port":"2222","protocol":"TCP"}]}]},
-	{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"factory","k8s:app":"factoryd"}}],"toPorts":[{"ports":[{"port":"8080","protocol":"TCP"}]}]}` + rules + `]}`
-}
+// The egress of a runner of project demo: checks, or any job of a run that no
+// push to main started, reaches Forgejo, the module proxy, npm and the action
+// host; the smoke job also demo-staging's Services; a job that rolls reaches
+// factoryd and no outside host.
+var (
+	toOutside     = `{"toFQDNs":[{"matchName":"data.forgejo.org"},{"matchName":"registry.npmjs.org"}],"toPorts":[{"ports":[{"port":"443","protocol":"TCP"}]}]}`
+	projectEgress = egressTo(toForgejo, toAthens, toOutside,
+		dnsFor("data.forgejo.org", "registry.npmjs.org", "forgejo-http.forgejo.svc.cluster.local", "athens.platform.svc.cluster.local"))
+	smokeEgress = egressTo(toForgejo, toAthens, toOutside,
+		`{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}}],"toPorts":[{"ports":[{"port":"53","protocol":"ANY"}],"rules":{"dns":[
+		 {"matchName":"data.forgejo.org"},{"matchName":"registry.npmjs.org"},{"matchName":"forgejo-http.forgejo.svc.cluster.local"},{"matchName":"athens.platform.svc.cluster.local"},
+		 {"matchPattern":"*.demo-staging.svc.cluster.local"}]}}]}`,
+		`{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"demo-staging"}}],"toPorts":[{"ports":[{"port":"80","protocol":"TCP"},{"port":"443","protocol":"TCP"},{"port":"8080","protocol":"TCP"}]}]}`)
+	rollEgress = egressTo(toForgejo, toAthens,
+		dnsFor("forgejo-http.forgejo.svc.cluster.local", "athens.platform.svc.cluster.local", "factoryd.factory.svc.cluster.local"),
+		`{"toEndpoints":[{"matchLabels":{"k8s:io.kubernetes.pod.namespace":"factory","k8s:app":"factoryd"}}],"toPorts":[{"ports":[{"port":"8080","protocol":"TCP"}]}]}`)
+)
 
 // demoRig serves project demo alone, whose staging is demo-staging, with
 // its runs: 7 a push to main, 8 a pull request, 9 a push to another
@@ -86,7 +85,6 @@ func TestAProjectsMainJobsGetTheLoginsOfTheirRun(t *testing.T) {
 	for i, name := range []string{"staging", "smoke", "promote", "revert", "checks"} {
 		r.waits(demo, int64(i+2), run, name, "pr-untrusted")
 	}
-	r.waits(demo, 7, run, "smoke", "demo-smoke")
 	r.run(func() {
 		// 946684800 is 2000-01-01T00:00:00Z, the first poll
 		if got := r.tokenNames("ci-demo"); !slices.Equal(got, []string{"main-images-1-946684800"}) {
@@ -113,15 +111,16 @@ func TestAProjectsMainJobsGetTheLoginsOfTheirRun(t *testing.T) {
 			if len(got) != 4 || !strings.HasPrefix(got["factory-token"], fmt.Sprintf("%d.", id)) || got["project"] != "demo" || got["job"] != job || got["commit"] != "c0ffee0123456789" {
 				t.Errorf("job %s's logins %v", job, got)
 			}
-			sameJSON(t, "egress of "+job, r.egressOf(id), projectEgress(false))
+			sameJSON(t, "egress of "+job, r.egressOf(id), rollEgress)
 		}
-		for _, id := range []int64{3, 7} {
+		{
+			id := int64(3)
 			if got := r.secretData(ns(id), "run-logins"); len(got) != 2 || got["staging-secrets"] != "KEY='of demo'\n" || got["staging-masks"] != "::add-mask::of demo\n" {
 				t.Errorf("smoke job %d's logins %v", id, got)
 			}
 			pod := r.pod(id)
 			sameJSON(t, "smoke pod labels", pod["metadata"].(map[string]any)["labels"], `{"app.kubernetes.io/name":"ci-runner","factory.ai/ci-role":"smoke","factory.ai/job":"smoke"}`)
-			sameJSON(t, "smoke egress", r.egressOf(id), projectEgress(true))
+			sameJSON(t, "smoke egress", r.egressOf(id), smokeEgress)
 			var vols []string
 			for _, v := range spec(pod)["volumes"].([]any) {
 				vols = append(vols, v.(map[string]any)["name"].(string))
@@ -130,7 +129,7 @@ func TestAProjectsMainJobsGetTheLoginsOfTheirRun(t *testing.T) {
 				t.Errorf("smoke volumes %v, want the logins and no cache", vols)
 			}
 		}
-		for id := int64(1); id <= 7; id++ {
+		for id := int64(1); id <= 6; id++ {
 			want := id != 6
 			c := container(r.pod(id))
 			if got := slices.Contains(mountsOf(c), "run-logins /var/run/secrets/run-logins ro") && envOf(c)["RUN_LOGINS"] == "/var/run/secrets/run-logins"; got != want {
@@ -188,7 +187,7 @@ func TestAnotherJobOfAProjectGetsNoLogin(t *testing.T) {
 			run := mainRun
 			change(&run)
 			for i, job := range []string{"image", "staging", "smoke", "promote", "revert"} {
-				r.waits(demo, int64(i+1), run, job, map[bool]string{true: "demo-smoke", false: "pr-untrusted"}[job == "smoke"])
+				r.waits(demo, int64(i+1), run, job, "pr-untrusted")
 			}
 			r.run(func() {
 				for id := int64(1); id <= 5; id++ {
@@ -198,7 +197,7 @@ func TestAnotherJobOfAProjectGetsNoLogin(t *testing.T) {
 					if got := r.pod(id)["metadata"].(map[string]any)["labels"].(map[string]any)["factory.ai/ci-role"]; got != nil {
 						t.Errorf("job %d's pod has the role %v, which staging admits", id, got)
 					}
-					sameJSON(t, "egress", r.egressOf(id), projectEgress(false))
+					sameJSON(t, "egress", r.egressOf(id), projectEgress)
 				}
 				if got := r.tokenNames("ci-demo"); len(got) != 0 {
 					t.Errorf("store tokens %v, want none", got)
@@ -258,13 +257,13 @@ func TestAStoreTokenThatReachesNoPodEndsAtTheNextPoll(t *testing.T) {
 	})
 }
 
-// A job of a staging project's own label gets a runner bound to its attempt,
+// A job of a staging project gets a runner bound to its attempt,
 // registered in the project's repository. A re-run gets a new one, a job that
 // was cancelled loses its own, and a job without an attempt gets none, logged
 // once.
 func TestASmokeRunnerIsBoundToItsAttempt(t *testing.T) {
 	smoke := func(id int64, handle string) forgetest.Job {
-		return forgetest.Job{ID: id, Name: "smoke", Status: "waiting", RunsOn: []string{"demo-smoke"}, Handle: handle}
+		return forgetest.Job{ID: id, Name: "smoke", Status: "waiting", RunsOn: []string{"pr-untrusted"}, Handle: handle}
 	}
 	r := demoRig(t)
 	add := func(j forgetest.Job) *forgetest.Job {
@@ -280,7 +279,7 @@ func TestASmokeRunnerIsBoundToItsAttempt(t *testing.T) {
 		if got := r.runners(demo); len(got) != 2 {
 			t.Fatalf("runners in demo/demo %v", got)
 		}
-		sameJSON(t, "smoke runner args", container(r.pod(13))["args"], `["one-job","--url","`+ciGitBase+`","--uuid","$(RUNNER_UUID)","--token-url","file:/var/run/secrets/ci/token","--label","demo-smoke:host","--handle","h-13","--wait"]`)
+		sameJSON(t, "smoke runner args", container(r.pod(13))["args"], `["one-job","--url","`+ciGitBase+`","--uuid","$(RUNNER_UUID)","--token-url","file:/var/run/secrets/ci/token","--label","pr-untrusted:host","--handle","h-13","--wait"]`)
 		r.setJob(j13, "cancelled", 0)
 		r.fj.Edit(func() { j15.Handle = "h-15b" })
 		r.poll()
@@ -292,7 +291,7 @@ func TestASmokeRunnerIsBoundToItsAttempt(t *testing.T) {
 			t.Errorf("job 15's runner %s, want it bound to h-15b", args)
 		}
 		for _, line := range []string{
-			"ci spawner: job 14 (demo-smoke) names no handle to bind a runner to: not served",
+			"ci spawner: job 14 (pr-untrusted) names no handle to bind a runner to: not served",
 			"ci spawner: " + ns(13) + ": its job is neither waiting nor running: torn down",
 			"ci spawner: " + ns(15) + ": bound to attempt h-15, its job now waits as h-15b: torn down",
 		} {

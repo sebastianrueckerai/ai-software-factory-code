@@ -1,23 +1,11 @@
 package factoryd
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
-
-// NewReadToken is a fresh FACTORY_READ_TOKEN and the hash the row keeps.
-func NewReadToken() (token, hash string) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		panic(err) // crypto/rand never fails on Linux
-	}
-	token = hex.EncodeToString(b)
-	return token, kernel.HashToken(token)
-}
 
 // ListenerYAML is what the infra commit for the project's hostnames adds
 // to the edge gateway: one HTTPS listener per hostname

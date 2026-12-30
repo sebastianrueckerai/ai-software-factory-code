@@ -1,11 +1,28 @@
-# main: the checks of pr.yml; with a Dockerfile, build and push the image by
-# digest and roll staging; with deploy/prod/kustomization.yaml, wait 15
-# minutes, ask the factory whether an alert fires in staging, and on none
-# roll prod. Every roll is a commit by factory-ci on the deploy branch
-# (.forgejo/roll.sh, pushed with the deploy key); Flux tracks deploy. On a
-# repository without a Dockerfile every job after the checks skips, so the
-# seed commit's run is green. Registration seeded this file from the
-# template ts-go; agents cannot change .forgejo/.
+# main: bash check as in pr.yml. A project whose project file registers
+# deploy/staging also builds and pushes the image by digest, rolls staging,
+# waits until staging runs it and runs deploy/smoke.sh against it from the job
+# smoke, the one job staging admits; one that registers
+# deploy/prod as well first asks the factory whether production is held (a
+# plan open on main): held, skip prod and end green, and the factory runs
+# this again once the hold ends; not held, wait 15 minutes, ask whether an
+# alert fires in staging, and on none roll prod, and watch prod 10 minutes
+# for a new alert. A roll that does not hold (staging does not run the
+# image, the smoke test fails, an alert fires in staging after the 15
+# minutes or in prod after its roll) is reverted: the revert job adds a
+# revert commit on deploy, so Flux runs the earlier image again, and the run
+# ends red. Every roll is a commit of factoryd on the deploy branch, which
+# .forgejo/roll.sh asks for; Flux tracks deploy.
+# No workflow names a secret. factoryd makes each job's pod. It gives the jobs
+# image, staging, smoke, promote and revert of a push to main the logins of
+# that one job, as files in RUN_LOGINS, which end with the pod. A job by
+# another name, in another file or on another branch gets none. These five run
+# no action, whose code comes from outside: each fetches the commit itself,
+# with the job's own token, which goes with that one request.
+# What a job with a login reads comes from outside the checkout or through env:
+# a card can commit a file or a symlink of any name, and Forgejo pastes a job's
+# output into a script before bash reads it.
+# Registration seeded this file from the template ts-go and renders it again
+# when the project file changes; agents cannot change .forgejo/.
 name: ci
 on:
   push:
@@ -16,54 +33,46 @@ env:
   # the public host
   REGISTRY: forgejo-http.forgejo.svc.cluster.local:3000
   FACTORY_URL: http://factoryd.factory.svc.cluster.local:8080
-  GIT_SSH_HOST: forgejo-ssh.forgejo.svc.cluster.local
-  GIT_SSH_PORT: "22"
-  GIT_SSH_REPO: [[.Repository]]
+  DEPLOY_URL: http://factoryd.factory.svc.cluster.local:8080/projects/[[.Name]]/deploy
+  REPOSITORY: [[.Repository]]
+  # The runner pod points these at /cache, the project's CI cache that PR
+  # runs of untrusted code write too; main builds, tests and deploys cold so
+  # nothing a PR planted there (a build or test result, a binary on PATH)
+  # reaches it. pr.yml keeps the warm cache.
+  GOCACHE: /tmp/go-build
+  GOPATH: /tmp/go
+  npm_config_cache: /tmp/npm
+  PATH: /usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 jobs:
   checks:
     if: github.event.head_commit.author.name != 'factory-ci' || github.event.head_commit.author.email != 'factory-ci@aisoftwarefactory.world'
     runs-on: pr-untrusted
-    outputs:
-      image: ${{ steps.deploy.outputs.image }}
-      prod: ${{ steps.deploy.outputs.prod }}
     steps:
       - uses: actions/checkout@v4
-      - name: web
-        run: |
-          set -euo pipefail
-          if [ ! -f web/package.json ]; then echo "no web/package.json: nothing to build"; exit 0; fi
-          cd web
-          npm ci --ignore-scripts
-          npm run lint
-          npm test
-          npm run build
-      - name: go
-        run: |
-          set -euo pipefail
-          if [ ! -f go.mod ]; then echo "no go.mod: no Go to check"; exit 0; fi
-          go vet ./...
-          test -z "$(gofmt -l $(git ls-files '*.go') </dev/null)"
-          gosec ./...
-          go test -race ./...
-      - name: what main deploys
-        id: deploy
-        run: |
-          set -euo pipefail
-          if [ -f Dockerfile ]; then echo "image=true" >> "$GITHUB_OUTPUT"; else echo "no Dockerfile: no image"; fi
-          if [ -f deploy/prod/kustomization.yaml ]; then echo "prod=true" >> "$GITHUB_OUTPUT"; else echo "no deploy/prod/kustomization.yaml: staging only"; fi
+      - name: bash check
+        run: bash check
+[[- if index .Namespaces "deploy/staging"]]
   image:
-    # Forgejo hands a job to a runner before its `if` is evaluated, so the
-    # label carries the same test: without a Dockerfile no build VM is made.
     needs: checks
-    if: needs.checks.outputs.image == 'true'
-    runs-on: ${{ needs.checks.outputs.image == 'true' && 'pr-untrusted-build' || 'pr-untrusted' }}
+    runs-on: pr-untrusted-build
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - name: the run's commit
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
+          git init -q .
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+            git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
       - name: wait for the build VM's buildkitd
         run: |
           set -u
+          if [ -z "${BUILDKIT_HOST:-}" ]; then
+            echo "No image built: this base has no build machines, and this project's image builds nowhere else."
+            exit 1
+          fi
           echo "buildkitd at $BUILDKIT_HOST, mTLS, server name $BUILDKIT_TLS_SERVERNAME"
           deadline=$(( $(date +%s) + 180 ))
           until buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" debug workers; do
@@ -72,26 +81,29 @@ jobs:
           done
       - name: build on the VM, push from here
         id: push
-        env:
-          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
         run: |
           set -euo pipefail
           work=$(mktemp -d -p /workspace)
-          buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
+          # the store's copies, read with the job's token as in pr.yml
+          mkdir "$work/pull"
+          printf '{"auths":{"git.aisoftwarefactory.world":{"auth":"%s"}}}' "$(printf 'job:%s' "$FORGEJO_TOKEN" | base64 -w0)" \
+            > "$work/pull/config.json"
+          DOCKER_CONFIG=$work/pull buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
             build --progress=plain --frontend dockerfile.v0 --local context=. --local dockerfile=. \
             --output "type=oci,dest=$work/layout,tar=false"
-          # Forgejo's token challenge names the public host, which the
-          # runner cannot reach: fetch the token in-cluster and hand crane
-          # the bearer directly.
-          token=$(curl -fsS -u "$REGISTRY_USER:$REGISTRY_PASSWORD" \
-            "http://$REGISTRY/v2/token?service=container_registry&scope=repository:$GIT_SSH_REPO:pull,push" \
+          # Forgejo's token challenge names the public host, not the
+          # in-cluster address the push goes to: fetch the token in-cluster
+          # and hand crane the bearer directly. The login of this run writes
+          # the packages of this project's organisation alone.
+          auth=$(sed -nE 's/.*"auth":"([^"]+)".*/\1/p' "$RUN_LOGINS/config.json")
+          token=$(curl -fsS -H "Authorization: Basic $auth" \
+            "http://$REGISTRY/v2/token?service=container_registry&scope=repository:$REPOSITORY:pull,push" \
             | sed -nE 's/.*"token": *"([^"]+)".*/\1/p')
-          if [ -z "$token" ]; then echo "no registry token for $REGISTRY_USER"; exit 1; fi
+          if [ -z "$token" ]; then echo "the store gave no token to the login of this run"; exit 1; fi
           export DOCKER_CONFIG=$work/docker
           mkdir -p "$DOCKER_CONFIG"
           printf '{"auths":{"%s":{"registrytoken":"%s"}}}' "$REGISTRY" "$token" > "$DOCKER_CONFIG/config.json"
-          ref=$(crane push --insecure "$work/layout" "$REGISTRY/$GIT_SSH_REPO:${GITHUB_SHA::7}")
+          ref=$(crane push --insecure "$work/layout" "$REGISTRY/$REPOSITORY:${GITHUB_SHA::7}")
           rm -r "$DOCKER_CONFIG"
           digest=${ref##*@}
           if ! echo "$digest" | grep -qxE 'sha256:[0-9a-f]{64}'; then echo "crane named no digest: $ref"; exit 1; fi
@@ -99,48 +111,217 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
   staging:
     needs: image
-    if: needs.image.outputs.digest != ''
     runs-on: pr-untrusted
+    outputs:
+      superseded: ${{ steps.roll.outputs.superseded }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - name: the run's commit
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
+          git init -q .
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+            git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
       - name: roll staging
+        id: roll
         env:
-          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
-          FACTORY_SSH_HOST_KEY: ${{ secrets.FACTORY_SSH_HOST_KEY }}
-        run: bash .forgejo/roll.sh staging "${{ needs.image.outputs.digest }}"
-  promote:
-    needs: [checks, image, staging]
-    if: needs.checks.outputs.prod == 'true'
-    runs-on: pr-untrusted
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: wait 15 minutes on staging
-        run: sleep 900
-      - name: ask the factory whether an alert fires in [[index .Namespaces "deploy/staging"]]
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: bash .forgejo/roll.sh staging "$DIGEST"
+      - name: wait until [[index .Namespaces "deploy/staging"]] runs the image
+        # the factory answers an entry of source factoryd while no pod of the
+        # namespace's Deployments runs the digest (rollout_not_ready)
+        if: steps.roll.outputs.superseded != 'true'
         env:
-          FACTORY_READ_TOKEN: ${{ secrets.FACTORY_READ_TOKEN }}
+          DIGEST: ${{ needs.image.outputs.digest }}
         run: |
           set -uo pipefail
-          url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/staging"]]"
-          code=$(curl -sS -m 30 -o alerts.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url")
-          if [ $? -ne 0 ]; then echo "the factory did not answer at $url"; exit 1; fi
-          if [ "$code" != 200 ]; then
-            echo "the factory answered $code at $url; without a 200 there is no promotion"
-            head -c 2000 alerts.json; echo; exit 1
-          fi
-          body=$(tr -d ' \n\r\t' < alerts.json)
-          case "$body" in
-            ""|"[]"|"null") echo "no alert fires in staging" ;;
-            *) echo "alerts fire in staging, prod stays:"; cat alerts.json; echo; exit 1 ;;
-          esac
-      - name: roll prod
+          token=$(cat "$RUN_LOGINS/factory-token")
+          url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/staging"]]&digest=$DIGEST&commit=${GITHUB_SHA}"
+          alerts=$(mktemp -d)/alerts.json
+          deadline=$(( $(date +%s) + 600 ))
+          while :; do
+            rm -f "$alerts"
+            code=$(curl -sS -m 30 -o "$alerts" -w '%{http_code}' -H "Authorization: Bearer $token" "$url") || code=""
+            if [ "$code" = 200 ]; then
+              if waiting=$(node -e 'for (const a of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")) || []) if (a.source === "factoryd") console.log(a.summary)' "$alerts" 2>&1); then
+                if [ -z "$waiting" ]; then echo "staging runs $DIGEST"; exit 0; fi
+              else
+                waiting="the factory's answer is not JSON: $waiting"
+              fi
+            else
+              waiting="the factory answered ${code:-nothing} at $url: $(head -c 500 "$alerts" 2>/dev/null)"
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then echo "staging does not run $DIGEST after 10 minutes:"; echo "$waiting"; exit 1; fi
+            sleep 10
+          done
+  smoke:
+    # a superseded run did not wait for its digest; the newer run smoke-tests.
+    # Forgejo reads an if without a status function as always(), not success()
+    needs: [staging]
+    if: success() && needs.staging.outputs.superseded != 'true'
+    # staging admits this job's pod, and no other job's
+    runs-on: pr-untrusted
+    steps:
+      - name: the run's commit
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
+          git init -q .
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+            git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - name: smoke test [[index .Namespaces "deploy/staging"]] (deploy/smoke.sh)
         env:
-          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
-          FACTORY_SSH_HOST_KEY: ${{ secrets.FACTORY_SSH_HOST_KEY }}
+          STAGING_URL: http://[[.Name]].[[index .Namespaces "deploy/staging"]].svc.cluster.local:8080
+        run: |
+          set -euo pipefail
+          # commands that mask each value in this log from here on
+          cat "$RUN_LOGINS/staging-masks"
+          deadline=$(( $(date +%s) + 120 ))
+          until curl -sS -m 5 -o /dev/null "$STAGING_URL/healthz" 2>/dev/null; do
+            if [ "$(date +%s)" -ge "$deadline" ]; then echo "staging did not open to this runner within 2 minutes"; exit 1; fi
+            sleep 5
+          done
+          STAGING_SECRETS=$(cat "$RUN_LOGINS/staging-secrets") bash deploy/smoke.sh "$STAGING_URL"
+[[- if index .Namespaces "deploy/prod"]]
+  promote:
+    needs: [image, staging, smoke]
+    runs-on: pr-untrusted
+    timeout-minutes: 45
+    outputs:
+      staging_alerted: ${{ steps.staging_alerts.outputs.alerted }}
+      prod_alerted: ${{ steps.prod_alerts.outputs.alerted }}
+    steps:
+      - name: the run's commit
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
+          git init -q .
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+            git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - name: ask the factory whether production is held
+        id: release
+        run: |
+          set -uo pipefail
+          token=$(cat "$RUN_LOGINS/factory-token")
+          url="$FACTORY_URL/projects/[[.Name]]/release?commit=${GITHUB_SHA}"
+          answers=$(mktemp -d)
+          echo "ANSWERS=$answers" >> "$GITHUB_ENV"
+          release=$answers/release.json
+          code=$(curl -sS -m 30 -o "$release" -w '%{http_code}' -H "Authorization: Bearer $token" "$url") || code=""
+          if [ "$code" != 200 ]; then
+            echo "the factory answered ${code:-nothing} at $url; without a 200 there is no promotion"
+            head -c 2000 "$release"; echo; exit 1
+          fi
+          if ! held=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(r.held === true ? "true" : r.held === false ? "false" : "")' "$release"); then
+            echo "the factory's answer is not JSON:"; head -c 2000 "$release"; echo; exit 1
+          fi
+          case "$held" in
+            true) echo "production is held: $(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).reason)' "$release"). prod stays; the factory runs this again once the hold ends" ;;
+            false) echo "production is not held" ;;
+            *) echo "the factory's answer names no held:"; head -c 2000 "$release"; echo; exit 1 ;;
+          esac
+          echo "held=$held" >> "$GITHUB_OUTPUT"
+      - name: wait 15 minutes on staging
+        if: steps.release.outputs.held == 'false'
+        run: sleep 900
+      - name: ask the factory whether an alert fires in [[index .Namespaces "deploy/staging"]]
+        id: staging_alerts
+        if: steps.release.outputs.held == 'false'
+        run: |
+          set -uo pipefail
+          token=$(cat "$RUN_LOGINS/factory-token")
+          url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/staging"]]"
+          code=$(curl -sS -m 30 -o "$ANSWERS/alerts.json" -w '%{http_code}' -H "Authorization: Bearer $token" "$url") || code=""
+          if [ "$code" != 200 ]; then
+            echo "the factory answered ${code:-nothing} at $url; without a 200 there is no promotion"
+            head -c 2000 "$ANSWERS/alerts.json"; echo; exit 1
+          fi
+          body=$(tr -d ' \n\r\t' < "$ANSWERS/alerts.json")
+          case "$body" in
+            "[]") echo "no alert fires in staging" ;;
+            "["*) echo "alerts fire in staging, prod stays:"; cat "$ANSWERS/alerts.json"; echo; echo "alerted=true" >> "$GITHUB_OUTPUT"; exit 1 ;;
+            *) echo "the factory's answer is no JSON list; without one there is no promotion"; exit 1 ;;
+          esac
+      - name: note the alerts of [[index .Namespaces "deploy/prod"]] before the roll
+        if: steps.release.outputs.held == 'false'
+        run: |
+          set -uo pipefail
+          token=$(cat "$RUN_LOGINS/factory-token")
+          url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/prod"]]"
+          code=$(curl -sS -m 30 -o "$ANSWERS/prod-before.json" -w '%{http_code}' -H "Authorization: Bearer $token" "$url") || code=""
+          if [ "$code" != 200 ]; then echo "the factory answered ${code:-nothing} at $url; without a 200 there is no baseline for the watch"; head -c 2000 "$ANSWERS/prod-before.json"; echo; exit 1; fi
+          if ! node -e 'if (!Array.isArray(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")))) process.exit(1)' "$ANSWERS/prod-before.json"; then
+            echo "the factory's answer is no JSON list; without one there is no baseline for the watch"; exit 1
+          fi
+      - name: roll prod
+        # factoryd asks for the hold again as it rolls: a plan may have opened
+        # on main in the 15 minutes
+        id: prod
+        if: steps.release.outputs.held == 'false'
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
           ROLL_NOTE: 15 minutes on staging without an alert
-        run: bash .forgejo/roll.sh prod "${{ needs.image.outputs.digest }}"
+        run: bash .forgejo/roll.sh prod "$DIGEST"
+      - name: watch [[index .Namespaces "deploy/prod"]] 10 minutes for a new alert
+        id: prod_alerts
+        if: steps.release.outputs.held == 'false' && steps.prod.outputs.held != 'true'
+        run: |
+          set -uo pipefail
+          token=$(cat "$RUN_LOGINS/factory-token")
+          url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/prod"]]"
+          seen=
+          deadline=$(( $(date +%s) + 600 ))
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            sleep 30
+            code=$(curl -sS -m 30 -o "$ANSWERS/prod-now.json" -w '%{http_code}' -H "Authorization: Bearer $token" "$url") || code=""
+            if [ "$code" != 200 ]; then echo "the factory answered ${code:-nothing} at $url; the watch reads again"; continue; fi
+            if ! new=$(node -e 'const f = (p) => JSON.parse(require("fs").readFileSync(process.env.ANSWERS + "/" + p, "utf8")); const before = new Set(f("prod-before.json").map((a) => a.name)); for (const a of f("prod-now.json")) if (!before.has(a.name)) console.log(a.name + ": " + a.summary)'); then
+              echo "the factory's answer is no JSON list; the watch reads again"; continue
+            fi
+            seen=1
+            if [ -n "$new" ]; then
+              echo "an alert fires in prod that did not before its roll:"; echo "$new"
+              echo "alerted=true" >> "$GITHUB_OUTPUT"; exit 1
+            fi
+          done
+          if [ -z "$seen" ]; then echo "the factory answered no read of the watch: nobody knows whether an alert fires in prod"; exit 1; fi
+          echo "no new alert fired in prod in 10 minutes"
+[[- end]]
+  revert:
+    # a roll that does not hold is taken back on deploy, so Flux runs the
+    # earlier image again; the run stays red for the failure it names
+    needs: [image, staging, smoke[[if index .Namespaces "deploy/prod"]], promote[[end]]]
+    if: >-
+      always() && needs.image.outputs.digest != '' && (
+      needs.staging.result == 'failure' || needs.smoke.result == 'failure'[[if index .Namespaces "deploy/prod"]] ||
+      needs.promote.outputs.staging_alerted == 'true' || needs.promote.outputs.prod_alerted == 'true'[[end]])
+    runs-on: pr-untrusted
+    steps:
+      - name: the run's commit
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
+          git init -q .
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+            git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+[[- if index .Namespaces "deploy/prod"]]
+      - name: revert prod
+        if: needs.promote.outputs.prod_alerted == 'true'
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+          ROLL_NOTE: a new alert fired in prod in the 10 minutes after its roll
+        run: bash .forgejo/roll.sh revert prod "$DIGEST"
+[[- end]]
+      - name: revert staging
+        if: needs.staging.result == 'failure' || needs.smoke.result == 'failure'[[if index .Namespaces "deploy/prod"]] || needs.promote.outputs.staging_alerted == 'true'[[end]]
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+          ROLL_NOTE: ${{ needs.smoke.result == 'failure' && 'the smoke test failed' || needs.staging.result == 'failure' && 'staging did not run the image' || 'an alert fired in staging after the 15 minutes' }}
+        run: bash .forgejo/roll.sh revert staging "$DIGEST"
+      - name: the run stays red
+        run: echo "the roll did not hold; the revert step above says what was returned"; exit 1
+[[- end]]

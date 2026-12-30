@@ -701,43 +701,6 @@ func (f *Forgejo) routeRepos() {
 			page(f, w, r, out)
 		}
 	})
-	m.HandleFunc("PUT /api/v1/repos/{owner}/{repo}/actions/secrets/{name}", func(w http.ResponseWriter, r *http.Request) {
-		repo := f.repo(w, r, "admin")
-		if repo == nil {
-			return
-		}
-		var opt struct {
-			Data string `json:"data"`
-		}
-		if decode(r, &opt) != nil {
-			apiError(w, http.StatusUnprocessableEntity, "invalid body")
-			return
-		}
-		name := r.PathValue("name")
-		if up := strings.ToUpper(name); strings.HasPrefix(up, "FORGEJO_") || strings.HasPrefix(up, "GITEA_") || strings.HasPrefix(up, "GITHUB_") {
-			apiError(w, http.StatusBadRequest, "invalid secret name")
-			return
-		}
-		_, existed := repo.Secrets[name]
-		repo.Secrets[name] = opt.Data
-		if existed {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		w.WriteHeader(http.StatusCreated)
-	})
-	m.HandleFunc("DELETE /api/v1/repos/{owner}/{repo}/actions/secrets/{name}", func(w http.ResponseWriter, r *http.Request) {
-		repo := f.repo(w, r, "admin")
-		if repo == nil {
-			return
-		}
-		if _, ok := repo.Secrets[r.PathValue("name")]; !ok {
-			apiError(w, http.StatusNotFound, "secret does not exist")
-			return
-		}
-		delete(repo.Secrets, r.PathValue("name"))
-		w.WriteHeader(http.StatusNoContent)
-	})
 	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/keys", func(w http.ResponseWriter, r *http.Request) {
 		if repo := f.repo(w, r, "admin"); repo != nil {
 			page(f, w, r, repo.Keys)
