@@ -113,6 +113,20 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 			}
 			return []carddigest.DigestFlag{{Name: "opened_proof_red_twice", Detail: "a: no test has_a was found in ./...; b: no test links_b was found in ./..."}}
 		}},
+		{"a carried test not found on two heads, with what its newest run ended with", nil, func(g *digestWorld) []carddigest.DigestFlag {
+			for i, said := range []string{"DONE 0 tests", "faq can never run here; rename it"} {
+				g.line(10+i, "gate_criteria", map[string]any{"commit": fmt.Sprint("aaaaaaa", i), "proofs": []map[string]any{
+					{"id": "c", "kind": "test", "suite": "./x", "name": "faq", "outcome": "missing", "not_found": true, "met": false, "message": said}}})
+			}
+			return []carddigest.DigestFlag{{Name: "opened_proof_red_twice", Detail: "c: no test faq was found in ./x, and its run ended with: faq can never run here, rename it"}}
+		}},
+		{"a carried test not found on two heads whose name a replan changed since", nil, func(g *digestWorld) []carddigest.DigestFlag {
+			for i, name := range []string{"faq", "faq", "TestFaq"} {
+				g.line(10+i, "gate_criteria", map[string]any{"commit": fmt.Sprint("aaaaaaa", i), "proofs": []map[string]any{
+					{"id": "c", "kind": "test", "suite": "./x", "name": name, "outcome": "missing", "not_found": true, "met": false}}})
+			}
+			return nil
+		}},
 		{"a carried test not found on two runs of one head, one that failed on two heads, one not found on two heads and then there", nil, func(g *digestWorld) []carddigest.DigestFlag {
 			carried := func(id, outcome string, notFound bool) map[string]any {
 				return map[string]any{"id": id, "kind": "test", "suite": "./x", "name": "Test" + id, "outcome": outcome, "not_found": notFound, "met": outcome == "passed"}
@@ -122,9 +136,8 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 				proofs []map[string]any
 			}{
 				{"aaaaaaa1", []map[string]any{carried("same", "missing", true), carried("red", "failed", false), carried("late", "missing", true)}},
-				{"aaaaaaa1", []map[string]any{carried("same", "missing", true)}},
 				{"bbbbbbb2", []map[string]any{carried("same", "missing", false), carried("red", "failed", false), carried("late", "missing", true)}},
-				{"ccccccc3", []map[string]any{carried("late", "passed", false)}},
+				{"aaaaaaa1", []map[string]any{carried("same", "missing", true), carried("red", "failed", false), carried("late", "passed", false)}},
 			} {
 				g.line(10+i, "gate_criteria", map[string]any{"commit": line.commit, "proofs": line.proofs})
 			}

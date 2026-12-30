@@ -136,6 +136,9 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 		add("checkin_refused", refusedAt)
 	}
 	redAt := map[string]map[string]bool{}
+	notFound := func(p gateresults.GateProof) string {
+		return fmt.Sprintf("%s: no test %s was found in %s", p.ID, p.Name, p.Suite)
+	}
 	mark := func(what, commit string) {
 		if redAt[what] == nil {
 			redAt[what] = map[string]bool{}
@@ -147,25 +150,34 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 			continue
 		}
 		for _, p := range s.Gate {
-			// a carried test that ran is there now, and its failure is the builder's to fix
-			missing := fmt.Sprintf("%s: no test %s was found in %s", p.ID, p.Name, p.Suite)
 			switch {
 			case p.State == proofOpen && !p.Met && !p.NotRun:
 				mark(p.ID, s.Commit)
-			case p.State != "":
-			case p.NotFound:
-				mark(missing, s.Commit)
-			case slices.Contains([]string{gateresults.ProofPassed, gateresults.ProofFailed, gateresults.ProofSkipped}, p.Outcome):
-				delete(redAt, missing)
+			case p.State == "" && p.NotFound:
+				mark(notFound(p), s.Commit)
 			}
+		}
+	}
+	// what the newest run still does not find, with what that run said: a
+	// test found since, or one a replan renamed, raises nothing. A said ";"
+	// would read as the next entry (cardfaces.RedTwice)
+	said := map[string]string{}
+	for _, p := range d.NewestGate() {
+		if p.State == "" && p.NotFound {
+			said[notFound(p)] = strings.ReplaceAll(scrub.String(p.Message), ";", ",")
 		}
 	}
 	// one flag for them all: its case keys on the head
 	var twice []string
 	for what, heads := range redAt {
-		if len(heads) > 1 {
-			twice = append(twice, what)
+		line, now := said[what]
+		if len(heads) < 2 || !now && strings.Contains(what, ": ") {
+			continue
 		}
+		if line != "" {
+			what += ", and its run ended with: " + line
+		}
+		twice = append(twice, what)
 	}
 	if len(twice) > 0 {
 		slices.Sort(twice)

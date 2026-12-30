@@ -106,13 +106,13 @@ func TestACardIsHeldOnTheTestOfACriterionItCarriesLast(t *testing.T) {
 	t.Run("a check that says why the name can never run shows it to the builder", func(t *testing.T) {
 		r := boardsRig(t, "routes", "images", "running", "")
 		r.cluster.script(podRuns(proofLog(harness.ProofRun{ID: "boards_crud_routes", Started: true, Exit: 1,
-			Output: "TestBoardsCRUD can never run here", Report: proofGzip(t, "<testsuites></testsuites>\n")})))
+			Output: "the check starts\nTestBoardsCRUD can never run here\n", Report: proofGzip(t, "<testsuites></testsuites>\n")})))
 		res, err := r.gate()
-		if want := boardsCRUDMissing + "\nIts output:\n" + gateresults.Fenced("TestBoardsCRUD can never run here"); err != nil || !reflect.DeepEqual(res.Findings, []string{want}) {
+		if want := boardsCRUDMissing + "\nIts output:\n" + gateresults.Fenced("the check starts\nTestBoardsCRUD can never run here\n"); err != nil || !reflect.DeepEqual(res.Findings, []string{want}) {
 			t.Fatalf("result = %+v, %v; want the one finding\n%s", res, err, want)
 		}
-		if p := r.g5proofsOf(); len(p) != 1 || p[0]["not_found"] != true {
-			t.Fatalf("the line's proofs = %v, want boards_crud_routes not found", p)
+		if p := r.g5proofsOf(); len(p) != 1 || p[0]["not_found"] != true || p[0]["message"] != "TestBoardsCRUD can never run here" {
+			t.Fatalf("the line's proofs = %v, want boards_crud_routes not found, with the last line of its run", p)
 		}
 	})
 	t.Run("a suite that does not build is the builder's to fix and no missing name", func(t *testing.T) {

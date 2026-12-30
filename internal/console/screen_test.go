@@ -416,7 +416,7 @@ func TestACardWhoseGateWaitsForProofsSaysWhatItWaitsFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	until := time.Now().Add(time.Minute)
-	if err := r.pg.SetCaseFact(ctx, c.ID, cases.FactWaitsFor, "waits for 4 of the plan's 12 hold-out tests"); err != nil {
+	if err := r.pg.SetCaseFact(ctx, c.ID, cases.FactWaitsFor, "waits for 4 of the 12 tests the prover writes"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.pg.SetCaseWake(ctx, c.ID, 0, nil, &until); err != nil {
@@ -429,7 +429,7 @@ func TestACardWhoseGateWaitsForProofsSaysWhatItWaitsFor(t *testing.T) {
 	if got := columnItems(t, body, "Needs you"); slices.Contains(got, "t-integ") {
 		t.Errorf("Needs you holds %v, want no t-integ", got)
 	}
-	if !strings.Contains(col(t, body, "In progress"), "waits for 4 of the plan&#39;s 12 hold-out tests") {
+	if !strings.Contains(col(t, body, "In progress"), "waits for 4 of the 12 tests the prover writes") {
 		t.Errorf("the card's face lacks its wait: %s", col(t, body, "In progress"))
 	}
 }

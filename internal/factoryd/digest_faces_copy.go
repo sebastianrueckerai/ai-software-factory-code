@@ -303,6 +303,9 @@ func init() {
 		casekinds.CaseOther: work(cardfaces.FaceSpec{Ask: unasked("This card waits for a human, but none of its questions is open. How should it go on?",
 			func(f cases.Facts) string {
 				if w := heldWait(f); w != "" {
+					if past, ok := strings.CutPrefix(w, "waits "); ok && f.Case.Status != cases.CaseOpen {
+						return "This card waited " + past + "."
+					}
 					return "This card " + w + "."
 				}
 				return "The card stopped on a problem it cannot fix by itself. How should it go on?"
@@ -472,7 +475,8 @@ func platformLine(f cases.Facts) string {
 }
 
 // heldWait is what the case waits for while rung 0 holds it
-// (cases.FactWaitsFor), "" for a case that is no such wait.
+// (cases.FactWaitsFor), or waited for once it ended there, "" for a case
+// that is no such wait.
 func heldWait(f cases.Facts) string {
 	if f.Case.OwnerRung != 0 {
 		return ""
@@ -1080,7 +1084,7 @@ func flagStory(f cases.Facts) cardfaces.Story {
 }
 
 // redTwiceStory is flagStory with the tests that were not found, by
-// promise, name and suite.
+// promise, name and suite, and what their run said.
 func redTwiceStory(f cases.Facts) cardfaces.Story {
 	s := flagStory(f)
 	if _, missing := cardfaces.RedTwice(f); len(missing) > 0 {
@@ -1117,7 +1121,7 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 		"opened_proof_changed": {Fact: cases.Fixed("A test of the plan changed after the plan was confirmed."),
 			Why: "A plan's test should not change once the plan is confirmed.", Fitting: cases.ActReplan, Question: replanQuestion},
 		"opened_proof_red_twice": {Fact: cardfaces.RedTwiceFact,
-			Why: "A test that fails twice may test the wrong thing, and one that is not found twice may have a name its suite can never run.", Fitting: cases.ActReplan, Question: replanQuestion, Story: redTwiceStory},
+			Why: "A test that fails twice may test the wrong thing, and one not found twice was not written or has a name its suite's runner can never find.", Fitting: cases.ActReplan, Question: replanQuestion, Story: redTwiceStory},
 		"proofs_missing": {Fact: cases.Fixed("The plan's promises have no tests yet."), Why: "A plan's promises need tests before its cards finish.",
 			Fitting: cases.ActReplan, Question: replanQuestion},
 		"proof_cannot_pass": {Fact: cardfaces.JudgedFact,

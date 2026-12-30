@@ -39,7 +39,7 @@ type GateProof struct {
 	NotRun  bool   `json:"not_run,omitempty"` // no run of the test started: its file is not at the head, or the pod did not reach it
 	Met     bool   `json:"met"`
 	Line    string `json:"line"`
-	Message string `json:"message,omitempty"` // at most maxProofMessage
+	Message string `json:"message,omitempty"` // at most maxProofMessage; of a NotFound one the last line the run said
 	State   string `json:"state,omitempty"`   // proofBlind or proofOpen
 	Path    string `json:"path,omitempty"`    // a proof's file
 	Holdout bool   `json:"holdout,omitempty"` // an opened hold-out, by its own id
@@ -48,8 +48,8 @@ type GateProof struct {
 	// plan's test's and its file's at the head, each the first 12 hex of
 	// its sha256: "test..head"
 	Contents string `json:"contents,omitempty"`
-	// NotFound: the suite's runner ran, no test of the name was in it and
-	// nothing in it failed, as a suite that does not build does
+	// NotFound: the suite's runner ran to its end and held no test of the
+	// name; a run that failed, as on a suite that does not build, is none
 	NotFound bool `json:"not_found,omitempty"`
 	// Artifact is a judgement or human proof's artifact, by name, when
 	// its run wrote it as text

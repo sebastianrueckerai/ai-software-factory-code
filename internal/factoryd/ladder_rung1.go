@@ -104,6 +104,12 @@ func (r *ladder) statementOf(c cases.Case, f cases.CaseFacts, digest string, ste
 	var b strings.Builder
 	line := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
 	line("%s", r.Scrub.String(c.Problem))
+	if f.Flag == "opened_proof_red_twice" {
+		_, missing := cardfaces.RedTwice(cases.Facts{Case: c})
+		for _, m := range missing {
+			line("On two versions: %s", r.Scrub.String(m))
+		}
+	}
 	if f.MergeConflict != "" {
 		line("The pull request does not merge into main: %s. Neither reverify nor route_approval clears it: %s, or the card closes as superseded.",
 			cut(f.MergeConflict), cases.ConflictFit(f))

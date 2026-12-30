@@ -620,7 +620,7 @@ type FlagFace struct {
 
 // RedTwice are the parts of the detail of the flag opened_proof_red_twice:
 // the ids of the tests that failed, and the tests that were not found, each
-// "<id>: no test <name> was found in <suite>".
+// "<id>: no test <name> was found in <suite>" and what its run ended with.
 func RedTwice(f cases.Facts) (failed, missing []string) {
 	for part := range strings.SplitSeq(cases.FactString(f.Case, "detail"), "; ") {
 		if strings.Contains(part, ": ") {

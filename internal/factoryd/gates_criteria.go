@@ -61,12 +61,18 @@ import (
 // maxProofMessage caps a proof's message on the timeline.
 const maxProofMessage = 4 << 10
 
+// proverTests names owed of the wanted tests a plan's prover writes: the
+// extra promises' and those of its criteria no card's builder tests.
+func proverTests(owed, wanted int) string {
+	return fmt.Sprintf("%d of the %s the prover writes", owed, textutil.Plural(wanted, "test", "tests"))
+}
+
 // proofsNotStored is the gate's ask while the plan's prover may still
 // store the owed of the plan's wanted proofs: prover is the open one, ""
 // none opened yet.
 func proofsNotStored(prover string, owed, wanted int) string {
 	const again = " Answer once it has stored them or ended."
-	of := fmt.Sprintf("%d of the plan's %s", owed, textutil.Plural(wanted, "proof", "proofs"))
+	of := proverTests(owed, wanted)
 	if prover == "" {
 		return "The plan's prover has not started, and the plan owes " + of + ".\nIt starts once the plan's foundation card, if the plan names one, is done." + again
 	}
@@ -296,9 +302,18 @@ type gateReport struct {
 type proofOutcome struct{ Outcome, Message string }
 
 // notFound says the suite's runner ran and held no test of the name: a
-// message is what failed in the suite in its place, as its build.
+// message is what failed in its place, as the suite's build or the run.
 func (o proofOutcome) notFound() bool {
 	return o.Outcome == gateresults.ProofMissing && o.Message == ""
+}
+
+// entryMessage is outcome o's message for its timeline entry: of a test
+// not found, the last line its run said, which may tell why.
+func entryMessage(o proofOutcome, output string) string {
+	if o.notFound() {
+		return shortenEvidence(strings.Join(LastLines(output, 1), ""))
+	}
+	return textutil.Truncate(o.Message, maxProofMessage)
 }
 
 // criteriaReport judges the runs of plan p at head by their results:
@@ -379,7 +394,7 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 			o := res.outcome
 			g.Outcome, g.Met, g.Line = o.Outcome, o.Outcome == gateresults.ProofPassed, criterionLine(c, res)
 			g.NotRun, g.NotFound = !res.ran, o.notFound()
-			g.Message, g.Changed, g.Contents = textutil.Truncate(o.Message, maxProofMessage), res.changed != "", res.changed
+			g.Message, g.Changed, g.Contents = entryMessage(o, res.output), res.changed != "", res.changed
 			blind := c.state() == proofBlind
 			output := proofOutput(o, res.output)
 			red := c.model && res.ran && o.Outcome != gateresults.ProofPassed
@@ -994,7 +1009,7 @@ func (r *gates) carriedGate(ctx context.Context, t kernel.Task, repo kernel.Repo
 		run, o := ran[c.id], outcomes[c.id]
 		g := gateresults.GateProof{ID: c.id, Kind: c.kind, Suite: c.suite, Name: c.name, Outcome: o.Outcome, NotRun: !run.Started, NotFound: o.notFound(),
 			Met: o.Outcome == gateresults.ProofPassed, Line: criterionLine(c, gateResult{outcome: o, suite: run.Suite, declared: run.Declared}),
-			Message: textutil.Truncate(o.Message, maxProofMessage)}
+			Message: entryMessage(o, run.Output)}
 		proofs = append(proofs, g)
 		if !g.Met {
 			findings = append(findings, carriedFinding(p, c, g.Line, o, run.Output))
@@ -1181,7 +1196,7 @@ func (r *gates) owedPending(ctx context.Context, t kernel.Task, rows []gateresul
 		return "", "", nil
 	}
 	if ended, err := r.planEnded(ctx, t.Parent); err != nil || ended != "" {
-		return "", ended + ", so no prover stores its proofs", err
+		return "", ended + ", so no prover writes its tests", err
 	}
 	wanted := len(proofsDue(p, rows))
 	prover, ok, err := r.store.ReportOf(ctx, t.Parent, kernel.SourceProver)
@@ -1250,11 +1265,11 @@ func (r *gates) waitOnProofs(ctx context.Context, c cases.Case) (bool, error) {
 		return false, err
 	}
 	owed := len(proofsOwed(p, rows))
-	of := fmt.Sprintf("%d of the plan's %s", owed, textutil.Plural(len(proofsDue(p, rows)), "hold-out test", "hold-out tests"))
+	of := proverTests(owed, len(proofsDue(p, rows)))
 	if ask != "" {
 		waits := "waits for " + of
 		if owed == 0 || none != "" {
-			waits = "waits for the review model's judgment of the plan's hold-out tests"
+			waits = "waits for the review model's judgment of the tests the prover wrote"
 		}
 		if err := r.store.SetCaseFact(ctx, c.ID, cases.FactWaitsFor, waits); err != nil {
 			return false, err
@@ -1262,7 +1277,7 @@ func (r *gates) waitOnProofs(ctx context.Context, c cases.Case) (bool, error) {
 		until := time.Now().Add(askRecheck)
 		return true, r.store.SetCaseWake(ctx, c.ID, 0, c.WakeOn, &until)
 	}
-	note := "the plan's hold-out tests are stored, so the gate runs again"
+	note := "the tests the prover writes are stored, so the gate runs again"
 	if owed > 0 {
 		note = of + " will not be stored, so the gate runs again without them: " + none
 	}

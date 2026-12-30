@@ -1073,7 +1073,10 @@ func proofResult(run harness.ProofRun, ok bool, runErr, name string) proofOutcom
 		return proofOutcome{gateresults.ProofNoReport, why}
 	}
 	o := readReport(run.Report, name)
-	if o.Outcome != gateresults.ProofPassed && strings.Contains(o.Message, "[build failed]") {
+	if o.notFound() && run.TimedOut {
+		o.Message = "the run ran out of time"
+	}
+	if o.Outcome != gateresults.ProofPassed && (strings.Contains(o.Message, "[build failed]") || strings.HasPrefix(o.Message, runFailed)) {
 		if errs := buildErrors(run.Output); len(errs) > 0 {
 			o.Message += "\n" + strings.Join(errs, "\n")
 		}
@@ -3418,12 +3421,18 @@ func (c testCase) failed() *note {
 	return c.Error
 }
 
-// readJUnit reads a JUnit XML report for the one test the run asked for by name.
+// runFailed starts the message of a report whose run itself failed.
+const runFailed = "the run itself failed"
+
+// readJUnit reads a JUnit XML report for the one test the run asked for by
+// name. With no case of the name, what kept the test from running is the
+// message: another case's failure, or the errors the report counts beside
+// its cases; a test skipped with its parent is skipped.
 func readJUnit(report []byte, name string) proofOutcome {
 	if len(bytes.TrimSpace(report)) == 0 {
 		return proofOutcome{gateresults.ProofNoReport, "check test wrote an empty report"}
 	}
-	cases, err := testCases(report)
+	cases, errs, err := testCases(report)
 	if err != nil {
 		return proofOutcome{gateresults.ProofNoReport, "the report does not parse: " + err.Error()}
 	}
@@ -3438,6 +3447,14 @@ func readJUnit(report []byte, name string) proofOutcome {
 			if f := c.failed(); f != nil {
 				return proofOutcome{gateresults.ProofMissing, f.evidence()}
 			}
+		}
+		for _, c := range cases {
+			if c.Skipped != nil && strings.HasPrefix(name, c.Name+"/") {
+				return proofOutcome{gateresults.ProofSkipped, c.Skipped.evidence()}
+			}
+		}
+		if errs > 0 {
+			return proofOutcome{gateresults.ProofMissing, runFailed + ": its report counts " + textutil.Plural(errs, "error", "errors")}
 		}
 		return proofOutcome{gateresults.ProofMissing, ""}
 	}
@@ -3454,28 +3471,36 @@ func readJUnit(report []byte, name string) proofOutcome {
 	return proofOutcome{gateresults.ProofSkipped, named[0].Skipped.evidence()}
 }
 
-// testCases reads the report's test cases up to its root element's end.
-func testCases(report []byte) ([]testCase, error) {
+// testCases reads the report's test cases up to its root element's end, and
+// the most errors and failures an element around them counts.
+func testCases(report []byte) (cases []testCase, errs int, err error) {
 	dec := xml.NewDecoder(bytes.NewReader(report))
-	var cases []testCase
 	depth := 0
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
-			return nil, errors.New("no root element")
+			return nil, 0, errors.New("no root element")
 		}
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
 			if t.Name.Local != "testcase" {
 				depth++
+				n := 0
+				for _, a := range t.Attr {
+					if a.Name.Local == "errors" || a.Name.Local == "failures" {
+						v, _ := strconv.Atoi(a.Value)
+						n += v
+					}
+				}
+				errs = max(errs, n)
 				continue
 			}
 			var c testCase
 			if err := dec.DecodeElement(&c, &t); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 			cases = append(cases, c)
 		case xml.EndElement:
@@ -3484,7 +3509,7 @@ func testCases(report []byte) ([]testCase, error) {
 			continue
 		}
 		if depth == 0 {
-			return cases, nil
+			return cases, errs, nil
 		}
 	}
 }
