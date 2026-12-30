@@ -13,7 +13,8 @@
 #   <https URL>@sha256:<the file's sha256> helm
 #     a chart archive of an HTTP chart repository, uploaded to the store's
 #     Helm repository, /api/packages/upstream/helm, which keeps a version
-#     as it was first uploaded.
+#     as it was first uploaded: a copy of other bytes fails the line, which
+#     Flux would install by its version alone.
 #   <https URL>@sha256:<the file's sha256> onto <name>:<tag>
 #     a file a pod needs, made the one added layer of an image on the
 #     store's copy of that line, upstream/files/<the file's name>:<12 hex>:
@@ -76,7 +77,8 @@ while read -r ref kind base _; do
   case "$kind" in
     helm)
       login=${REGISTRY_USER:?the Helm repository takes REGISTRY_USER and REGISTRY_PASSWORD}:${REGISTRY_PASSWORD:?}
-      if curl -fsS -o /dev/null -u "$login" "$helm/$name"; then
+      if kept=$(curl -fsS -u "$login" "$helm/$name" | sha256sum); then
+        [ "${kept%% *}" = "$hex" ] || fail "$ref: the store holds sha256 ${kept%% *} of $name"
         continue
       fi
       if fetch "$ref" && curl -fsS -o /dev/null -u "$login" -X POST --upload-file "$file" "$helm/api/charts"; then

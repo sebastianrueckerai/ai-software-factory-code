@@ -180,7 +180,7 @@ func newBumpRigTree(t *testing.T, files map[string]string, tweak func(*policy.Tr
 	}
 	objs := objectstest.New(t)
 	mem := &objects.S3{Endpoint: objs.URL, Region: objs.Region, Bucket: objs.Bucket, AccessKey: objs.AccessKey, SecretKey: objs.SecretKey}
-	b.runner = &upkeep.Jobs{Store: b.store, Routines: b.store, Seen: oldVersions{upkeep.SeenVersions{DB: b.store.DB()}}, Forgejo: fg, Timeline: &factoryd.Timeline{Objects: mem, Store: b.store, Events: b.store},
+	b.runner = &upkeep.Jobs{Store: b.store, Routines: b.store, Seen: oldVersions{upkeep.SeenVersions{DB: b.store.DB()}}, Forgejo: fg, Timeline: &factoryd.Timeline{Objects: mem, Store: b.store, Events: b.store}, Code: kernel.Repo{Owner: "sf", Name: bumpProject},
 		Policy: version, Workflows: b.wf, GitBaseURL: factorydtest.Config(version).GitBaseURL,
 		TaskImage: func(context.Context, kernel.Task) (string, *imagegen.Manifest, error) {
 			return bumpWorkerImage, nil, nil
