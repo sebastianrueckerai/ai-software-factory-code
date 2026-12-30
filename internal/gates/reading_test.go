@@ -46,6 +46,13 @@ func TestTheGateReadsEachRunByItsReportAndOnlyAPassMeetsItsCriterion(t *testing.
 		{"t_fail", "p", "TestFail", &harness.ProofRun{Started: true, Exit: 1, Report: proofGzip(t, proofJunit(`<testcase name="TestFail"><failure message="Failed">=== RUN   TestFail&#xA;    p_test.go:9: want 3, got 2&#xA;--- FAIL: TestFail (0.00s)</failure></testcase>`))},
 			"criterion t_fail: TestFail in ./p failed: Failed === RUN TestFail p_test.go:9: want 3, got 2 --- FAIL: TestFail (0.00s)", false},
 		{"t_missing", "p", "TestMissing", &harness.ProofRun{Started: true, Exit: 1, Report: pass}, "criterion t_missing: no test TestMissing in ./p", false},
+		{"t_gomod", "p", "TestGoMod", &harness.ProofRun{Started: true, Exit: 1, Report: proofGzip(t, `<testsuites tests="0" failures="0" errors="2" time="0.004857"></testsuites>`),
+			Output: "=== Errors\ngo: errors parsing go.mod:\ngo.mod:3: unknown directive: bogus\n\nDONE 0 tests, 2 errors in 0.003s\n"},
+			"criterion t_gomod: no test TestGoMod in ./p: the run itself failed: its report counts 2 errors go: errors parsing go.mod: go.mod:3: unknown directive: bogus", false},
+		{"t_late", "p", "TestLate", &harness.ProofRun{Started: true, TimedOut: true, Exit: -1, Report: proofGzip(t, `<testsuites tests="0" failures="0" errors="0"></testsuites>`)},
+			"criterion t_late: no test TestLate in ./p: the run ran out of time", false},
+		{"t_sub", "p", "TestStore/keeps_order", &harness.ProofRun{Started: true, Report: proofGzip(t, proofJunit(`<testcase name="TestStore"><skipped message="store_test.go:3: no database"></skipped></testcase>`))},
+			"criterion t_sub: TestStore/keeps_order in ./p skipped: store_test.go:3: no database", false},
 		{"t_skip", "p", "TestSkip", &harness.ProofRun{Started: true, Report: proofGzip(t, proofJunit(`<testcase name="TestSkip"><skipped message="p_test.go:31: FACTORYD_TEST_DATABASE_URL not set"></skipped></testcase>`))},
 			"criterion t_skip: TestSkip in ./p skipped: p_test.go:31: FACTORYD_TEST_DATABASE_URL not set", false},
 		{"t_noreport", "p", "TestNoReport", &harness.ProofRun{Started: true, Exit: 1}, "criterion t_noreport: TestNoReport in ./p: check test wrote no report (exit 1)", false},
@@ -104,7 +111,17 @@ func TestTheGateReadsEachRunByItsReportAndOnlyAPassMeetsItsCriterion(t *testing.
 		if rd.met {
 			verdict, met = "met", met+1
 		} else {
-			wantFindings = append(wantFindings, line)
+			finding := line
+			if rd.id == "t_missing" {
+				finding += ". The runner of this suite found no test of that name. " +
+					"Write a test with exactly the name TestMissing where the runner of ./p finds it, to the criterion's inputs and expected numbers, and make it pass. " +
+					"If that runner can never find such a name there, the criterion is at fault and not your work: say so with `escalate`, and the card's judge can send the plan back to the planner.\n" +
+					"The criterion: claim of t_missing. Inputs: inputs of t_missing. Expected: expected of t_missing."
+			}
+			if got := proofs[i]["not_found"] == true; got != (rd.id == "t_missing") {
+				t.Errorf("proof %s not_found = %v", rd.id, got)
+			}
+			wantFindings = append(wantFindings, finding)
 		}
 		if i2 < 0 {
 			t.Errorf("row %s is missing", rd.id)

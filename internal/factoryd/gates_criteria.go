@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -60,12 +61,18 @@ import (
 // maxProofMessage caps a proof's message on the timeline.
 const maxProofMessage = 4 << 10
 
+// proverTests names owed of the wanted tests a plan's prover writes: the
+// extra promises' and those of its criteria no card's builder tests.
+func proverTests(owed, wanted int) string {
+	return fmt.Sprintf("%d of the %s the prover writes", owed, textutil.Plural(wanted, "test", "tests"))
+}
+
 // proofsNotStored is the gate's ask while the plan's prover may still
 // store the owed of the plan's wanted proofs: prover is the open one, ""
 // none opened yet.
 func proofsNotStored(prover string, owed, wanted int) string {
 	const again = " Answer once it has stored them or ended."
-	of := fmt.Sprintf("%d of the plan's %s", owed, textutil.Plural(wanted, "proof", "proofs"))
+	of := proverTests(owed, wanted)
 	if prover == "" {
 		return "The plan's prover has not started, and the plan owes " + of + ".\nIt starts once the plan's foundation card, if the plan names one, is done." + again
 	}
@@ -294,6 +301,21 @@ type gateReport struct {
 // proofOutcome is what one proof's run showed: an outcome and its evidence.
 type proofOutcome struct{ Outcome, Message string }
 
+// notFound says the suite's runner ran and held no test of the name: a
+// message is what failed in its place, as the suite's build or the run.
+func (o proofOutcome) notFound() bool {
+	return o.Outcome == gateresults.ProofMissing && o.Message == ""
+}
+
+// entryMessage is outcome o's message for its timeline entry: of a test
+// not found, the last line its run said, which may tell why.
+func entryMessage(o proofOutcome, output string) string {
+	if o.notFound() {
+		return shortenEvidence(strings.Join(LastLines(output, 1), ""))
+	}
+	return textutil.Truncate(o.Message, maxProofMessage)
+}
+
 // criteriaReport judges the runs of plan p at head by their results:
 // findings for the builder, lines for the comment, entries for the
 // timeline, the proofs it opens. A run without a result reported nothing:
@@ -371,8 +393,8 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 			}
 			o := res.outcome
 			g.Outcome, g.Met, g.Line = o.Outcome, o.Outcome == gateresults.ProofPassed, criterionLine(c, res)
-			g.NotRun = !res.ran
-			g.Message, g.Changed, g.Contents = textutil.Truncate(o.Message, maxProofMessage), res.changed != "", res.changed
+			g.NotRun, g.NotFound = !res.ran, o.notFound()
+			g.Message, g.Changed, g.Contents = entryMessage(o, res.output), res.changed != "", res.changed
 			blind := c.state() == proofBlind
 			output := proofOutput(o, res.output)
 			red := c.model && res.ran && o.Outcome != gateresults.ProofPassed
@@ -409,6 +431,8 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 			case g.Met:
 			case blind && res.ran:
 				open(o.Outcome, output)
+			case g.NotFound && c.stored == nil:
+				rep.findings = append(rep.findings, carriedFinding(p, c, g.Line, o, res.output))
 			default:
 				rep.findings = append(rep.findings, g.Line)
 			}
@@ -427,6 +451,25 @@ func criteriaReport(p plans.Plan, head string, runs []criterionRun, results map[
 		rep.proofs = append(rep.proofs, g)
 	}
 	return rep
+}
+
+// carriedFinding is the builder's finding for carried criterion run c of p
+// that did not pass, on its line: what to do, the claim, and the run's
+// output. A test the runner did not find may be one it never can, which no
+// session repairs.
+func carriedFinding(p plans.Plan, c criterionRun, line string, o proofOutcome, output string) string {
+	fix := fmt.Sprintf("This card carries the criterion: write its test %s in %s to the criterion's inputs and expected numbers and make it pass, "+
+		"or raise the question on the card when the criterion cannot hold.", c.name, c.suite)
+	if o.notFound() {
+		fix = fmt.Sprintf("The runner of this suite found no test of that name. Write a test with exactly the name %s where the runner of %s finds it, "+
+			"to the criterion's inputs and expected numbers, and make it pass. If that runner can never find such a name there, the criterion is at fault and not your work: "+
+			"say so with `%s`, and the card's judge can send the plan back to the planner.", c.name, c.suite, policy.ToolEscalate)
+	}
+	finding := line + ". " + fix + "\n" + claimText(p, c)
+	if out := proofOutput(o, output); out != "" {
+		finding += "\nIts output:\n" + gateresults.Fenced(out)
+	}
+	return finding
 }
 
 // claimText is run c's claim with its inputs and expected numbers: its
@@ -959,24 +1002,20 @@ func (r *gates) carriedGate(ctx context.Context, t kernel.Task, repo kernel.Repo
 	if err != nil {
 		return r.criteriaStartFailed(ctx, t, pr, commit, err)
 	}
-	var lines, findings, carried []string
+	var findings, carried []string
+	proofs := make([]gateresults.GateProof, 0, len(runs))
 	for _, c := range runs {
 		carried = append(carried, c.id)
-		run := ran[c.id]
-		res := gateResult{outcome: outcomes[c.id], suite: run.Suite, declared: run.Declared}
-		line := criterionLine(c, res)
-		lines = append(lines, line)
-		if res.outcome.Outcome == gateresults.ProofPassed {
-			continue
+		run, o := ran[c.id], outcomes[c.id]
+		g := gateresults.GateProof{ID: c.id, Kind: c.kind, Suite: c.suite, Name: c.name, Outcome: o.Outcome, NotRun: !run.Started, NotFound: o.notFound(),
+			Met: o.Outcome == gateresults.ProofPassed, Line: criterionLine(c, gateResult{outcome: o, suite: run.Suite, declared: run.Declared}),
+			Message: entryMessage(o, run.Output)}
+		proofs = append(proofs, g)
+		if !g.Met {
+			findings = append(findings, carriedFinding(p, c, g.Line, o, run.Output))
 		}
-		finding := fmt.Sprintf("%s. This card carries the criterion: write its test %s in %s to the criterion's inputs and expected numbers and make it pass, "+
-			"or raise the question on the card when the criterion cannot hold.\n%s", line, c.name, c.suite, claimText(p, c))
-		if out := proofOutput(res.outcome, run.Output); out != "" {
-			finding += "\nIts output:\n" + gateresults.Fenced(out)
-		}
-		findings = append(findings, finding)
 	}
-	r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "carried": lines, "findings": findings}))
+	r.record(ctx, t.ID, "gate_criteria", gateresults.GateEnd(t, gateresults.GateCriteria, map[string]any{"pr": pr, "commit": commit, "proofs": proofs, "findings": findings}))
 	return gateresults.CriteriaResult{Findings: findings, Carried: carried}, nil
 }
 
@@ -1157,7 +1196,7 @@ func (r *gates) owedPending(ctx context.Context, t kernel.Task, rows []gateresul
 		return "", "", nil
 	}
 	if ended, err := r.planEnded(ctx, t.Parent); err != nil || ended != "" {
-		return "", ended + ", so no prover stores its proofs", err
+		return "", ended + ", so no prover writes its tests", err
 	}
 	wanted := len(proofsDue(p, rows))
 	prover, ok, err := r.store.ReportOf(ctx, t.Parent, kernel.SourceProver)
@@ -1221,20 +1260,29 @@ func (r *gates) waitOnProofs(ctx context.Context, c cases.Case) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	ask, _, err := r.proofsPending(ctx, t, rows, p)
+	ask, none, err := r.proofsPending(ctx, t, rows, p)
 	if err != nil {
 		return false, err
 	}
+	owed := len(proofsOwed(p, rows))
+	of := proverTests(owed, len(proofsDue(p, rows)))
 	if ask != "" {
-		waits := fmt.Sprintf("waits for the prover's %d of the plan's %s", len(proofsOwed(p, rows)), textutil.Plural(len(proofsDue(p, rows)), "proof", "proofs"))
+		waits := "waits for " + of
+		if owed == 0 || none != "" {
+			waits = "waits for the review model's judgment of the tests the prover wrote"
+		}
 		if err := r.store.SetCaseFact(ctx, c.ID, cases.FactWaitsFor, waits); err != nil {
 			return false, err
 		}
 		until := time.Now().Add(askRecheck)
 		return true, r.store.SetCaseWake(ctx, c.ID, 0, c.WakeOn, &until)
 	}
+	note := "the tests the prover writes are stored, so the gate runs again"
+	if owed > 0 {
+		note = of + " will not be stored, so the gate runs again without them: " + none
+	}
 	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Rung: 0,
-		Res: cases.Resolution{Action: cases.ActReverify, Note: "the plan's prover can store no more of its proofs, so the gate runs again"}})
+		Res: cases.Resolution{Action: cases.ActReverify, Note: note}})
 	return true, err
 }
 

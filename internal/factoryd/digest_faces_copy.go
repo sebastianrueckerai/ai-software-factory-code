@@ -301,8 +301,21 @@ func init() {
 		casekinds.CaseRollHeld:         cardfaces.HumanFace,
 		casekinds.CaseConfigRefused:    cardfaces.HumanFace,
 		casekinds.CaseOther: work(cardfaces.FaceSpec{Ask: unasked("This card waits for a human, but none of its questions is open. How should it go on?",
-			cases.Fixed("The card stopped on a problem it cannot fix by itself. How should it go on?")),
-			Why:   unasked("The factory found the card waiting with nothing asked.", cardfaces.StopWhy("The card stopped for a reason the factory has no rule for.")),
+			func(f cases.Facts) string {
+				if w := heldWait(f); w != "" {
+					if past, ok := strings.CutPrefix(w, "waits "); ok && f.Case.Status != cases.CaseOpen {
+						return "This card waited " + past + "."
+					}
+					return "This card " + w + "."
+				}
+				return "The card stopped on a problem it cannot fix by itself. How should it go on?"
+			}),
+			Why: unasked("The factory found the card waiting with nothing asked.", func(f cases.Facts) string {
+				if heldWait(f) != "" {
+					return "The card's gate runs these tests, and it runs again by itself once they are ready."
+				}
+				return cardfaces.StopWhy("The card stopped for a reason the factory has no rule for.")(f)
+			}),
 			Story: otherStory,
 			Answers: func(f cases.Facts) []string {
 				return slices.Concat([]string{cases.ActResume}, holding(f, cases.ActExtend), []string{cases.ActReplan, cases.ActClose, cases.ActNote})
@@ -401,13 +414,18 @@ func stopSentence(f cases.Facts) string {
 // stopSentences are the stop sentences of the kinds whose stop is not the
 // progress of the work.
 var stopSentences = map[casekinds.CaseKind]func(cases.Facts) string{
-	casekinds.CaseAgentTimeCap:     cardfaces.TimeCapLine,
-	casekinds.CaseDayCap:           cardfaces.CapLine("The factory's spending reached its limit%s for the day."),
-	casekinds.CaseMonthCap:         cardfaces.CapLine("The factory's spending reached its limit%s for the month."),
-	casekinds.CaseProjectCap:       cardfaces.CapLine("This project's spending reached its limit%s for the month."),
-	casekinds.CaseCheckinHuman:     cases.Fixed("The check of the last session handed the card to a human."),
-	casekinds.CasePolicyClass:      cases.Fixed("The check of the last session found a change only a human may approve."),
-	casekinds.CaseOther:            unasked("The factory found no question of the card to ask again.", cases.Fixed("Its last session stopped on a problem that no rule of the factory covers.")),
+	casekinds.CaseAgentTimeCap: cardfaces.TimeCapLine,
+	casekinds.CaseDayCap:       cardfaces.CapLine("The factory's spending reached its limit%s for the day."),
+	casekinds.CaseMonthCap:     cardfaces.CapLine("The factory's spending reached its limit%s for the month."),
+	casekinds.CaseProjectCap:   cardfaces.CapLine("This project's spending reached its limit%s for the month."),
+	casekinds.CaseCheckinHuman: cases.Fixed("The check of the last session handed the card to a human."),
+	casekinds.CasePolicyClass:  cases.Fixed("The check of the last session found a change only a human may approve."),
+	casekinds.CaseOther: unasked("The factory found no question of the card to ask again.", func(f cases.Facts) string {
+		if heldWait(f) != "" {
+			return ""
+		}
+		return "Its last session stopped on a problem that no rule of the factory covers."
+	}),
 	casekinds.CaseCheckinShare:     cardfaces.ShareLine,
 	casekinds.CaseCheckinFailed:    cardfaces.CheckFailedLine,
 	casekinds.CaseGateStop:         cardfaces.GateLine,
@@ -454,6 +472,16 @@ func platformLine(f cases.Facts) string {
 		return fmt.Sprintf("The platform ended %s in a row.", textutil.Plural(n, "session", "sessions"))
 	}
 	return fmt.Sprintf("The platform ended %s in a row; in the last one, %s.", textutil.Plural(n, "session", "sessions"), f.Death.Short())
+}
+
+// heldWait is what the case waits for while rung 0 holds it
+// (cases.FactWaitsFor), or waited for once it ended there, "" for a case
+// that is no such wait.
+func heldWait(f cases.Facts) string {
+	if f.Case.OwnerRung != 0 {
+		return ""
+	}
+	return cases.FactString(f.Case, cases.FactWaitsFor)
 }
 
 // unasked is words on a case whose stop is the factory's own sentence that
@@ -1055,6 +1083,16 @@ func flagStory(f cases.Facts) cardfaces.Story {
 	return s
 }
 
+// redTwiceStory is flagStory with the tests that were not found, by
+// promise, name and suite, and what their run said.
+func redTwiceStory(f cases.Facts) cardfaces.Story {
+	s := flagStory(f)
+	if _, missing := cardfaces.RedTwice(f); len(missing) > 0 {
+		s.Happened = textutil.WordCut("On two versions: "+strings.Join(missing, "; "), cardfaces.StoryMax)
+	}
+	return s
+}
+
 // disputed says the findings-repeated ask asks about findings the review
 // kept against a refutation (cases.FactDisputed).
 func disputed(f cases.Facts) bool { return f.Case.Facts[cases.FactDisputed] != nil }
@@ -1082,8 +1120,8 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 			Fitting: cases.ActClose + "/" + cases.VariantIssue, Question: "Close the issue?", Settle: cases.ActSettle + "/" + cases.VariantOpen, Story: cardfaces.EndedStory},
 		"opened_proof_changed": {Fact: cases.Fixed("A test of the plan changed after the plan was confirmed."),
 			Why: "A plan's test should not change once the plan is confirmed.", Fitting: cases.ActReplan, Question: replanQuestion},
-		"opened_proof_red_twice": {Fact: cases.Fixed("A test of the plan failed on two versions of this card's work."),
-			Why: "A test that fails twice may test the wrong thing.", Fitting: cases.ActReplan, Question: replanQuestion},
+		"opened_proof_red_twice": {Fact: cardfaces.RedTwiceFact,
+			Why: "A test that fails twice may test the wrong thing, and one not found twice was not written or has a name its suite's runner can never find.", Fitting: cases.ActReplan, Question: replanQuestion, Story: redTwiceStory},
 		"proofs_missing": {Fact: cases.Fixed("The plan's promises have no tests yet."), Why: "A plan's promises need tests before its cards finish.",
 			Fitting: cases.ActReplan, Question: replanQuestion},
 		"proof_cannot_pass": {Fact: cardfaces.JudgedFact,

@@ -342,12 +342,12 @@ the card's findings-repeated cases). A plain
    and not ended, ended where the prover pass opens it again, or not
    opened yet while it can be), the gate runs no test, writes each owed
    criterion's row unmet and asks to wait: the ask names the prover and
-   how many of the plan's proofs it owes, or says it opens once the
+   how many of the tests it writes it owes, or says it opens once the
    foundation card is merged. That wait is factoryd's own: rung 0 holds its
    case (`wait_on_proofs`, a case of kind `other` at the gate `criteria`
    whose words are the ask the card's last `gate_criteria` record names),
    wakes it each minute and asks no rung above it, and the card stays in
-   review, its line "waits for the prover's 4 of the plan's 12 proofs".
+   review, its line and its case "waits for 4 of the 12 tests the prover writes".
    Once the plan owes nothing its prover may store, the wake answers the
    case with `reverify`, the card's run takes its head through the gates
    again, and the gate runs. The wait ends with the prover: its own stop
@@ -2123,7 +2123,18 @@ more cards carries a criterion only when no other card of its stage cites
 it, for a test only the assembled feature passes. A card's citation of a
 replaced criterion is history: a merged card wrote no test of the
 replacement, so the hand-in refuses a criterion that no card carries and
-says which card may carry it. A suite in a `proofs` directory at any
+says which card may carry it. A carried test that its suite's runner did
+not find is `not_found` on the `gate_criteria` line: the runner ran to its
+end and no test had the name. Its `message` is the last line the run said.
+Its finding tells the builder to write a test with exactly that name, or
+to say with `escalate` that the runner can never find it. On a second
+version of the card's work, while the newest run still does not find it,
+the monitor's flag `opened_proof_red_twice` names the criterion, the test,
+the suite and that last line, so the judge sees whether the test was not
+written or its name can never run, and offers the replan. A carried test
+that ran and failed, one skipped with its parent, and a run that itself
+failed (a suite that does not build, a module that cannot be fetched)
+raise no flag. A suite in a `proofs` directory at any
 depth, `proofs/` or `web/src/proofs/` alike, is a finding on the
 criterion, so no card lists a directory the hold-outs' tests land in.
 The prover's session

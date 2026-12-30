@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // expectedBudget is the budget card t holds when nothing moved it but its
@@ -135,24 +136,52 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 		add("checkin_refused", refusedAt)
 	}
 	redAt := map[string]map[string]bool{}
+	notFound := func(p gateresults.GateProof) string {
+		return fmt.Sprintf("%s: no test %s was found in %s", p.ID, p.Name, p.Suite)
+	}
+	mark := func(what, commit string) {
+		if redAt[what] == nil {
+			redAt[what] = map[string]bool{}
+		}
+		redAt[what][commit] = true
+	}
 	for _, s := range steps {
 		if s.Kind != "proofs" {
 			continue
 		}
 		for _, p := range s.Gate {
-			if p.State != proofOpen || p.Met || p.NotRun {
-				continue
+			switch {
+			case p.State == proofOpen && !p.Met && !p.NotRun:
+				mark(p.ID, s.Commit)
+			case p.State == "" && p.NotFound:
+				mark(notFound(p), s.Commit)
 			}
-			if redAt[p.ID] == nil {
-				redAt[p.ID] = map[string]bool{}
-			}
-			redAt[p.ID][s.Commit] = true
 		}
 	}
-	for id, heads := range redAt {
-		if len(heads) > 1 {
-			add("opened_proof_red_twice", id)
+	// what the newest run still does not find, with what that run said: a
+	// test found since, or one a replan renamed, raises nothing. A said ";"
+	// would read as the next entry (cardfaces.RedTwice)
+	said := map[string]string{}
+	for _, p := range d.NewestGate() {
+		if p.State == "" && p.NotFound {
+			said[notFound(p)] = strings.ReplaceAll(scrub.String(p.Message), ";", ",")
 		}
+	}
+	// one flag for them all: its case keys on the head
+	var twice []string
+	for what, heads := range redAt {
+		line, now := said[what]
+		if len(heads) < 2 || !now && strings.Contains(what, ": ") {
+			continue
+		}
+		if line != "" {
+			what += ", and its run ended with: " + line
+		}
+		twice = append(twice, what)
+	}
+	if len(twice) > 0 {
+		slices.Sort(twice)
+		add("opened_proof_red_twice", strings.Join(twice, "; "))
 	}
 	for _, p := range d.NewestGate() {
 		if p.Changed {

@@ -126,7 +126,7 @@ func TestTheGateWaitsOnAProverThatMayStillStoreItsProofs(t *testing.T) {
 	r := newGateRigIn(t, true, gateRigCriteria(testCriterion("size_bound")))
 	const again = " Answer once it has stored them or ended."
 	res, err := r.gate()
-	if want := "The plan's prover has not started, and the plan owes 1 of the plan's 1 proof.\nIt starts once the plan's foundation card, if the plan names one, is done." + again; err != nil || res.Escalate != want {
+	if want := "The plan's prover has not started, and the plan owes 1 of the 1 test the prover writes.\nIt starts once the plan's foundation card, if the plan names one, is done." + again; err != nil || res.Escalate != want {
 		t.Fatalf("ask = %q, %v; want %q", res.Escalate, err, want)
 	}
 	if err := r.pg.CreateTask(context.Background(), kernel.Task{ID: "t-prover", Kind: "agent", Track: policy.TrackDirect, Status: "queued", Repository: repoFull,
@@ -134,7 +134,7 @@ func TestTheGateWaitsOnAProverThatMayStillStoreItsProofs(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err = r.gate()
-	if want := "The plan's prover t-prover owes 1 of the plan's 1 proof.\nIt is queued, running or waiting for an answer on its own card." + again; err != nil || res.Escalate != want {
+	if want := "The plan's prover t-prover owes 1 of the 1 test the prover writes.\nIt is queued, running or waiting for an answer on its own card." + again; err != nil || res.Escalate != want {
 		t.Fatalf("ask = %q, %v; want %q", res.Escalate, err, want)
 	}
 	want := []gateresults.CriterionVerdict{{Criterion: "size_bound", Verdict: "unmet", Evidence: "criterion size_bound: no stored proof", Kind: plans.CriterionTest,
