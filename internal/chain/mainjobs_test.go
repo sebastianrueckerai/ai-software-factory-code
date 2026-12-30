@@ -161,14 +161,16 @@ func TestAnotherJobThatNamesALabelOfMainGetsAnOrdinaryPod(t *testing.T) {
 	}
 }
 
-// A job that asks for ubuntu-latest, the label of the examples, waits for ever:
-// after ten minutes the alert names the job, its repository and the label to
-// use. It clears once the run is cancelled.
+// A job whose label nothing serves waits for ever, a typing error as well as
+// ubuntu-latest, the label of the examples: after ten minutes the alert names the
+// job, its repository and the label to use. It clears once the run is cancelled.
 func TestAJobThatNamesALabelNothingServesIsRaised(t *testing.T) {
 	r := newCIRig(t)
 	var x raises
 	x.hook(r)
 	j := r.job(7, "build", "ubuntu-latest")
+	typed := r.job(8, "image", "pr-untrusted-biuld")
+	r.job(9, "check", "pr-untrusted")
 	r.run(func() {
 		r.wait(9 * time.Minute)
 		if h := x.last().holds; len(h) != 0 {
@@ -176,14 +178,16 @@ func TestAJobThatNamesALabelNothingServesIsRaised(t *testing.T) {
 		}
 		r.poll()
 		h := x.last().holds
-		if len(h) != 1 || h[0].Key != "unserved" || h[0].Words != "nothing serves their label" || len(h[0].Lines) != 1 ||
-			h[0].Lines[0] != "job 7 (build) of sf/code waits for ever: its workflow says runs-on: ubuntu-latest, and the factory serves pr-untrusted" {
-			t.Errorf("after 10 minutes: %+v, want the job by its label", h)
+		if len(h) != 1 || h[0].Key != "unserved" || h[0].Words != "nothing serves their label" || len(h[0].Lines) != 2 ||
+			!strings.HasPrefix(h[0].Lines[0], "job 8 (image) of sf/code waits for ever: its workflow says runs-on: pr-untrusted-biuld, ") ||
+			h[0].Lines[1] != "job 7 (build) of sf/code waits for ever: its workflow says runs-on: ubuntu-latest, and the factory serves pr-untrusted" {
+			t.Errorf("after 10 minutes: %+v, want the two jobs by their labels", h)
 		}
-		if len(r.namespaces()) != 0 {
-			t.Errorf("namespaces %v, want none", r.namespaces())
+		if got := r.namespaces(); !slices.Equal(got, []string{ns(9)}) {
+			t.Errorf("namespaces %v, want the served job's alone", got)
 		}
 		r.setJob(j, "cancelled", 0)
+		r.setJob(typed, "cancelled", 0)
 		r.poll()
 		if h := x.last().holds; len(h) != 0 {
 			t.Errorf("after the cancel: %+v, want no cause", h)

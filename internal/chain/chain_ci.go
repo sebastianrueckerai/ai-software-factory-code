@@ -401,9 +401,9 @@ func (s *CISpawner) noRoom(ctx context.Context, job int64, label, why string, ma
 // for a moment; within the window it gets no second VM.
 const ciReclaimWindow = 3 * time.Minute
 
-// unservedLabel is the label that the examples of Forgejo and GitHub name. No
-// runner of this Forgejo takes a job that asks for it.
-const unservedLabel = "ubuntu-latest"
+// unservedQueue is where the queue meter counts the jobs whose label nothing
+// serves (raiseUnserved).
+const unservedQueue = "unserved"
 
 const (
 	ciPodName    = factoryd.CIRunnerPod
@@ -525,12 +525,7 @@ func (s *CISpawner) poll(ctx context.Context) {
 	slots := s.cfg.MaxConcurrent - s.reconcile(ctx, repos, &starts)
 	defer func() { s.cfg.Queue.SetRoomless(starts.roomless) }()
 	s.serveSmoke(ctx, repos, &slots, &starts, waiting, listed, unread)
-	for _, rj := range s.jobs(ctx, repos, unservedLabel, unread) {
-		if since := s.cfg.Queue.Since(rj.job.ID); rj.job.Status == "waiting" && s.now().Sub(since) >= ciStartWait {
-			starts.add("unserved", "nothing serves their label", since.Add(ciStartWait),
-				fmt.Sprintf("job %d (%s) of %s waits for ever: its workflow says runs-on: %s, and the factory serves %s", rj.job.ID, rj.job.Name, rj.repo.Repo, unservedLabel, s.cfg.Label))
-		}
-	}
+	s.raiseUnserved(ctx, repos, &starts, unread)
 	defer s.raiseStarts(ctx, &starts, waiting, unread)
 	type queued struct {
 		kind ciJobKind
@@ -622,6 +617,49 @@ func (s *CISpawner) poll(ctx context.Context) {
 		}
 		s.sweepUnlisted(ctx, repos, listed)
 	}
+}
+
+// raiseUnserved adds to starts each job that has waited ciStartWait for a label
+// that the spawner does not serve in its repository: a typing error, or
+// ubuntu-latest, which the examples of Forgejo and GitHub name. The pods are the
+// only runners, and each declares one label.
+func (s *CISpawner) raiseUnserved(ctx context.Context, repos []factoryd.CIRepo, starts *runnerStarts, unread map[string]error) {
+	type lost struct {
+		repo kernel.Repo
+		job  forge.CIJob
+	}
+	var all []lost
+	var jobs []forge.CIJob
+	complete := true
+	for _, r := range repos {
+		listed, err := s.forgejo.RunJobs(ctx, r.Repo, r.Token, "")
+		if err != nil {
+			log.Printf("ci spawner: every job of %s: %v", r.Repo, err)
+			s.unreadable(r.Repo, err, unread)
+			complete = false
+			continue
+		}
+		for _, j := range listed {
+			if j.Status == "waiting" && (len(j.RunsOn) != 1 || !s.serves(r, j.RunsOn[0])) {
+				all, jobs = append(all, lost{r.Repo, j}), append(jobs, j)
+			}
+		}
+	}
+	if complete {
+		s.cfg.Queue.Observe(ctx, unservedQueue, jobs)
+	}
+	for _, l := range all {
+		if since := s.cfg.Queue.Since(l.job.ID); s.now().Sub(since) >= ciStartWait {
+			starts.add("unserved", "nothing serves their label", since.Add(ciStartWait),
+				fmt.Sprintf("job %d (%s) of %s waits for ever: its workflow says runs-on: %s, and the factory serves %s", l.job.ID, l.job.Name, l.repo, strings.Join(l.job.RunsOn, ", "), s.cfg.Label))
+		}
+	}
+}
+
+// serves reports whether a job of repo that asks for label gets a pod.
+func (s *CISpawner) serves(repo factoryd.CIRepo, label string) bool {
+	return repo.Staging != "" && label == smokeLabel(repo.Project) ||
+		slices.ContainsFunc(s.jobKinds(), func(k ciJobKind) bool { return k.label == label })
 }
 
 // sweepUnlisted tears down each live CI namespace whose job no list of

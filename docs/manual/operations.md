@@ -814,12 +814,13 @@ Forgejo does not answer a read, the job waits, and after 10 minutes the
 spawner raises the cause `CI runner pods do not start: factoryd cannot make
 them`.
 
-A job that asks for `ubuntu-latest`, the label of the examples, waits for ever:
-no runner stands ready, and factoryd makes no pod for that label. After 10
+A job that asks for a label that the spawner does not serve waits for ever: a
+typing error, or `ubuntu-latest`, the label of the examples. No runner stands
+ready, and factoryd makes no pod for such a label. After 10
 minutes the same alert comes with the cause `nothing serves their label`. Its
 line names the job, the repository and the label to use, `pr-untrusted`. Cancel
 the run and correct `runs-on`. factoryd looks in every repository whose jobs it
-serves. A job that asks for any other unknown label waits without an alert.
+serves.
 
 The spawner serves one more label of `ci.yml`, `main-images`. By the same proof,
 the job `images` gets a build VM, as a pull request's image build does, and two
@@ -1367,8 +1368,8 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
   failed run's duration is the time to the first red job, not the wall
   time of all its jobs. What finishes while factoryd is down is lost.
 - `factory.ci.job.queue{label,job}`: the CI spawner's 10 s poll of
-  `actions/runners/jobs` for each label that it serves, and for
-  `ubuntu-latest`, which nothing serves, from the first poll
+  `actions/runners/jobs` for each label that it serves, and under
+  the label `unserved` for the jobs that nothing serves, from the first poll
   that sees a job waiting to the first that sees it taken. The list holds waiting and running jobs only,
   with no creation time, so a job a runner takes before a poll sees it
   waiting (the near-zero queues) is not measured: it counts in `factory.ci.job.queue.unmeasured{label,job}`,

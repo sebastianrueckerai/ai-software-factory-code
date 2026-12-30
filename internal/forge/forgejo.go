@@ -490,14 +490,17 @@ type CIJob struct {
 	Handle string   `json:"handle"`
 }
 
-// RunJobs lists owner/repo's Actions jobs carrying label, in every state
+// RunJobs lists owner/repo's Actions jobs carrying label, "" for every label, in every state
 // the endpoint returns: it has no status filter. Only a job Forgejo marked
 // "waiting" may get a runner; running or already-done jobs matching the
 // label must not. The spawner names one namespace per job id (its
 // idempotency key), but the runner it starts registers by label only and
 // the server, not the caller, assigns it whichever waiting job it serves.
 func (f *Forgejo) RunJobs(ctx context.Context, repo kernel.Repo, token string, label string) ([]CIJob, error) {
-	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners/jobs?labels=%s", repo, url.QueryEscape(label))
+	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners/jobs", repo)
+	if label != "" {
+		path += "?labels=" + url.QueryEscape(label)
+	}
 	body, err := f.TokenCall(token)(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
 		return nil, err
