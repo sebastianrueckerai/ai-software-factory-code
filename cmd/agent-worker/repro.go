@@ -46,8 +46,9 @@ type fetchEnv struct {
 	// over the tree of at
 	overlay string
 	// into is the branch the work merges into, set for a plan's proofs
-	// alone: the tree is then a git checkout (keepGit)
-	into string
+	// alone: the tree is then a git checkout (keepGit), its repository in
+	// store until a run copies it in (restoreGit)
+	into, store string
 }
 
 type reproEnv struct {
@@ -57,9 +58,11 @@ type reproEnv struct {
 }
 
 // proofsEnv is the proofs mode's: the list factoryd posts (awaitProofs),
-// each entry's timeout, and the budget all the entries share.
+// each entry's timeout, the budget all the entries share, and the store of
+// the tree's repository (keepGit).
 type proofsEnv struct {
 	proofs          []harness.Proof
+	store           string
 	timeout, budget time.Duration
 }
 
@@ -78,7 +81,7 @@ func loadFetchEnv() (fetchEnv, error) {
 	if err != nil {
 		return fetchEnv{}, err
 	}
-	return fetchEnv{repoURL: v["REPO_URL"], repoToken: v["REPO_TOKEN"], ref: v["PR_REF"], sha: v["REPO_SHA"], at: os.Getenv("CHECKOUT_SHA"), overlay: os.Getenv("OVERLAY_PKG"), into: os.Getenv("MERGES_INTO")}, nil
+	return fetchEnv{repoURL: v["REPO_URL"], repoToken: v["REPO_TOKEN"], ref: v["PR_REF"], sha: v["REPO_SHA"], at: os.Getenv("CHECKOUT_SHA"), overlay: os.Getenv("OVERLAY_PKG"), into: os.Getenv("MERGES_INTO"), store: os.Getenv("GIT_STORE")}, nil
 }
 
 func reproTimeout() (time.Duration, error) {
@@ -113,7 +116,7 @@ func loadReproEnv() (reproEnv, error) {
 // loadProofsEnv reads the timeout and the budget; the list is not in the
 // environment.
 func loadProofsEnv() (proofsEnv, error) {
-	var e proofsEnv
+	e := proofsEnv{store: os.Getenv("GIT_STORE")}
 	var err error
 	if e.timeout, err = reproTimeout(); err != nil {
 		return proofsEnv{}, err
@@ -353,7 +356,11 @@ func probeRepro(ctx context.Context, probe func(workerEnv) egressProbe) error {
 func fetchHead(e fetchEnv, dir string) error {
 	w := workerEnv{repoToken: e.repoToken} // git's failures are scrubbed of it
 	scratch := dir + ".fetch"
-	defer os.RemoveAll(scratch) // #nosec G104 -- a leftover scratch repository holds no token and is outside dir
+	if e.into != "" {
+		scratch = filepath.Join(e.store, "repo")
+	} else {
+		defer os.RemoveAll(scratch) // #nosec G104 -- a leftover scratch repository holds no token and is outside dir
+	}
 	if _, err := w.git("", "init", "-q", "--bare", scratch); err != nil {
 		return fmt.Errorf("init: %w", err)
 	}
@@ -382,18 +389,19 @@ func fetchHead(e fetchEnv, dir string) error {
 		}
 	}
 	if e.into != "" {
-		return keepGit(w, e, scratch, commit, dir)
+		return keepGit(w, e, scratch, commit)
 	}
 	return os.RemoveAll(scratch)
 }
 
 // keepGit makes scratch, whose index holds the tree of commit, the
-// repository of that tree in dir, with the refs of a session's clone
+// repository each entry of a proofs run gets a copy of (restoreGit), with the refs of a session's clone
 // (cloneBase): HEAD detached at commit, the repository's branches as
 // origin/<branch>, main as a local branch, and origin/HEAD at e.into, or
 // at main once e.into is gone. It keeps no remote, and FETCH_HEAD, which
-// names what was fetched and from where, goes.
-func keepGit(w workerEnv, e fetchEnv, scratch, commit, dir string) error {
+// names what was fetched and from where, goes. The objects move beside
+// scratch and are its alternate, so a copy holds none of them.
+func keepGit(w workerEnv, e fetchEnv, scratch, commit string) error {
 	const origin = "refs/remotes/origin/"
 	if err := w.gitAuth(e.repoToken, scratch, "fetch", "-q", e.repoURL, "+refs/heads/*:"+origin+"*"); err != nil {
 		return fmt.Errorf("fetch the branches: %w", err)
@@ -415,7 +423,35 @@ func keepGit(w workerEnv, e fetchEnv, scratch, commit, dir string) error {
 	if err := os.Remove(filepath.Join(scratch, "FETCH_HEAD")); err != nil {
 		return err
 	}
-	return os.Rename(scratch, filepath.Join(dir, ".git"))
+	own, objects := filepath.Join(scratch, "objects"), filepath.Join(e.store, "objects")
+	if err := os.Rename(own, objects); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(own, "info"), 0o750); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(own, "info", "alternates"), []byte(objects+"\n"), 0o600)
+}
+
+// restoreGit makes repo's .git a new copy of the repository in store
+// (keepGit), whatever a test left there: the tests run as the worker's
+// user, and store is a volume that is read-only to both.
+func restoreGit(store, repo string) error {
+	git := filepath.Join(repo, ".git")
+	// a directory a test closed to itself would keep RemoveAll out
+	err := filepath.WalkDir(git, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			return os.Chmod(p, 0o700) // #nosec G302 -- a directory, which its owner must enter to empty it
+		}
+		return err
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.RemoveAll(git); err != nil {
+		return err
+	}
+	return os.CopyFS(git, os.DirFS(filepath.Join(store, "repo")))
 }
 
 // overlayTests makes pkg's *_test.go files and its testdata directory in
@@ -622,8 +658,8 @@ func proofs(ws string, list []harness.Proof, began time.Time, emit func(harness.
 	return harness.WorkerEnvelope{Type: "proofs", Proofs: &harness.Proofs{}}
 }
 
-// runProofList runs e's entries in ws/repo in order, within the budget
-// from began, emitting one "proof" envelope per entry as it ends. An
+// runProofList runs e's entries in ws/repo in order, each on a repository
+// no earlier one touched (restoreGit), within the budget from began, emitting one "proof" envelope per entry as it ends. An
 // entry the budget cut short at the deadline timed out and had no try: it
 // is not started, as the entries after it, which time out too.
 func runProofList(e proofsEnv, ws string, began time.Time, emit func(harness.WorkerEnvelope)) {
@@ -636,7 +672,16 @@ func runProofList(e proofsEnv, ws string, began time.Time, emit func(harness.Wor
 			if shortened {
 				timeout, late = left, fmt.Sprintf("the run's %s ran out", e.budget)
 			}
-			run = runProof(p, filepath.Join(ws, "repo"), filepath.Join(ws, "proofs", strconv.Itoa(i)), timeout, late)
+			repo := filepath.Join(ws, "repo")
+			var err error
+			if e.store != "" {
+				err = restoreGit(e.store, repo)
+			}
+			if err != nil {
+				run = harness.ProofRun{ID: p.ID, Exit: -1, Output: "proofs mode: put back the repository: " + err.Error()}
+			} else {
+				run = runProof(p, repo, filepath.Join(ws, "proofs", strconv.Itoa(i)), timeout, late)
+			}
 			if shortened && run.TimedOut {
 				run.Started = false
 			}
