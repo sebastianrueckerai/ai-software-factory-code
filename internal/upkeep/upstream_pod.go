@@ -884,8 +884,8 @@ func (r *Jobs) copyPullRequestHead(ctx context.Context, repo kernel.Repo, pr for
 
 // mainCopy is the last copy of main's build inputs: files, tried at main's
 // commit head, ended at. why is what it could not copy, "" for nothing, since
-// when copies have failed one after the other, and red the commit that carries
-// the failed status.
+// when copies have failed one after the other, and red the commit whose status
+// the next good copy sets to success.
 type mainCopy struct {
 	head  string
 	files map[string][]byte
@@ -903,7 +903,7 @@ const mainCopyRetry = 10 * time.Minute
 // factoryd's start: a push to main that no pull request brought, and a store
 // that a rebuild left empty. A copy that fails is a failed status
 // factory/upstream on main's head and runs again after mainCopyRetry. The next
-// good one clears the status. Copies that keep failing raise an alert
+// good one clears the status, also when another factoryd set it. Copies that keep failing raise an alert
 // (RaiseCopy). It is a pass of its own: a copy that hangs holds no pull
 // request's.
 func (r *Jobs) CopyMain(ctx context.Context) error {
@@ -919,7 +919,7 @@ func (r *Jobs) CopyMain(ctx context.Context) error {
 		clock = time.Now
 	}
 	last := r.copiedMain
-	retry := (last.why != "" || last.red != "") && clock().Sub(last.at) >= mainCopyRetry
+	retry := last.why != "" && clock().Sub(last.at) >= mainCopyRetry
 	if last.head == head && !retry {
 		return nil
 	}
@@ -936,6 +936,10 @@ func (r *Jobs) CopyMain(ctx context.Context) error {
 		return copyErr
 	}
 	now := mainCopy{head: head, files: files, at: clock(), why: strings.Join(findings, "; "), red: last.red}
+	if last.files == nil {
+		// the factoryd before this one may have left a failed status here
+		now.red = head
+	}
 	if copyErr != nil {
 		now.why = copyErr.Error()
 	}
@@ -956,11 +960,13 @@ func (r *Jobs) CopyMain(ctx context.Context) error {
 		}
 	default:
 		if now.red != "" {
-			if statusErr = r.mainStatus(ctx, now.red, "success", "the store holds every line"); statusErr == nil {
-				now.red = ""
-			}
+			statusErr = r.mainStatus(ctx, now.red, "success", "the store holds every line")
 		}
 		raiseErr = r.RaiseCopy(ctx, nil, true, now.at)
+		if err := errors.Join(statusErr, raiseErr); err != nil {
+			return err // the copy stays due, so the next pass clears both
+		}
+		now.red = ""
 	}
 	r.copiedMain = now
 	return errors.Join(copyErr, statusErr, raiseErr)
