@@ -834,6 +834,10 @@ repair, so take the last good one back by hand:
    here: its own check waits for a pod from the same spawner. The revert
    changes only `k8s/`, so it starts no CI run, and Flux puts the images
    before it back.
+   The factoryd that it puts back must have the file
+   `internal/chain/chain_logins.go` (`git cat-file -e
+   <FACTORY_COMMIT>:internal/chain/chain_logins.go`). An older one does not start
+   without the public half of a signing key that `k8s/` no longer holds.
 3. Then cancel every CI run that still waits, on its page in Forgejo. A green
    run without the repair would roll the broken spawner out again. The order
    matters: a cancelled run of `main`'s newest commit counts as red, and
@@ -841,6 +845,28 @@ repair, so take the last good one back by hand:
 4. When the older factoryd runs, merge the repair through a pull request, such
    as the revert of the commit that broke the spawner. Its run gets its pod,
    and the roll after it brings the repaired factoryd.
+
+**When main's job `images` fails and no roll can bring its repair.** factoryd
+rolls only an image that this job built and OpenBao signed. A fault in the
+workflow, in OpenBao or in the build machines needs no roll: repair it there and
+run the job again. A fault that a new factoryd brought goes away with that roll's
+revert, as above. If neither helps, the way depends on the old signing key, the
+Actions secret `COSIGN_PRIVATE_KEY` of the code repository:
+
+- **The secret still exists.** Push one commit straight to `main`, as the user
+  `controller`. It reverts the merge "The roller takes main's images by
+  OpenBao's key and the one job alone" and the merge "One job builds, pushes and
+  signs main's images", and it puts the image digests and `FACTORY_COMMIT` in
+  `k8s/` back to the last roll before the merge of the roller's change.
+  That factoryd accepts both keys. Then cancel the older CI runs that still wait,
+  as in step 3 above. The five image jobs run on the standing runner again and
+  sign with the old key. They may only read the layer caches, so they warn and
+  build slower.
+- **The secret is gone.** Commit the repair on `main`'s head in a checkout on a
+  workstation and run `scripts/bootstrap-images` there. It builds and pushes
+  every image and writes the pins. Commit `k8s/` and push both commits straight
+  to `main` as `controller`. Flux applies them, and no roll asks for a
+  signature.
 
 A rebuild whose store came back empty has none of the factory's own images,
 and no CI run can build them: the job `upstream` runs in the runner image, and

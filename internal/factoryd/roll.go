@@ -28,7 +28,7 @@ func (t RollTarget) DeploymentNamespace(factoryNamespace string) string {
 	return cmp.Or(t.Namespace, factoryNamespace)
 }
 
-// RollTargets are the images main CI's image jobs push: factory-gateway
+// RollTargets are the images main CI's job images pushes: factory-gateway
 // (both control-plane binaries), opencode-worker with sandbox-base, its
 // stage without the harness, ci-runner, fake-provider, the load test's
 // model, and gate, the read gate's programs, in factoryd's env and in the

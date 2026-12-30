@@ -4056,7 +4056,7 @@ func (s *storeBase) JobWaitSince(ctx context.Context, job int64, label string, a
 }
 
 func (s *storeBase) KeepJobWaits(ctx context.Context, label string, waiting []int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM ci_job_waits WHERE label = $1 AND job_id <> ALL($2::bigint[])`, label, waiting)
+	_, err := s.db.ExecContext(ctx, `DELETE FROM ci_job_waits WHERE label = $1 AND job_id <> ALL(COALESCE($2::bigint[], '{}'))`, label, waiting)
 	return err
 }
 
@@ -4078,6 +4078,7 @@ func (q *CIQueue) Observe(ctx context.Context, label string, jobs []forge.CIJob)
 		w, tracked := q.waiting[j.ID]
 		if j.Status == "waiting" {
 			waiting = append(waiting, j.ID)
+			delete(q.taken, j.ID)
 			if !tracked {
 				q.waiting[j.ID] = waitingJob{label: label, name: j.Name, since: q.waitSince(ctx, j.ID, label, now)}
 			}

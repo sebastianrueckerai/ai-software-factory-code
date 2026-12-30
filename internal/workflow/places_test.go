@@ -1010,6 +1010,28 @@ func TestACIJobKeepsItsPlaceInTheLineAcrossARestart(t *testing.T) {
 	if got := again.Since(8); !got.Equal(restarted.Since(8)) {
 		t.Fatalf("job 8, listed throughout, waits since %v, want %v", got, restarted.Since(8))
 	}
+	// no job waits any more: the times go, so a re-run of job 8 starts anew
+	old := again.Since(8)
+	again.Observe(ctx, "pr-untrusted", nil)
+	time.Sleep(time.Millisecond)
+	rerun := factoryd.NewCIQueue(telemetry.Noop(), s)
+	rerun.Observe(ctx, "pr-untrusted", both[1:])
+	if got := rerun.Since(8); !got.After(old) {
+		t.Fatalf("job 8, listed again after no job waited, waits since %v, want after %v", got, old)
+	}
+	// a re-run under the same job id that no poll saw leave the list: its
+	// second take ends its wait as the first did
+	taken := []forge.CIJob{{ID: 8, Name: "lint", Status: "running"}}
+	rerun.Observe(ctx, "pr-untrusted", taken)
+	rerun.Observe(ctx, "pr-untrusted", both[1:])
+	second := rerun.Since(8)
+	rerun.Observe(ctx, "pr-untrusted", taken)
+	time.Sleep(time.Millisecond)
+	third := factoryd.NewCIQueue(telemetry.Noop(), s)
+	third.Observe(ctx, "pr-untrusted", both[1:])
+	if got := third.Since(8); !got.After(second) {
+		t.Fatalf("job 8, waiting a third time, waits since %v, want after %v", got, second)
+	}
 }
 
 // A plan card whose sessions need 16 GiB, more than the one node holds with no

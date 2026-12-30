@@ -86,7 +86,11 @@ func TestMainsCheckGetsTheInfraFilesAndNoLogin(t *testing.T) {
 	}
 	head := r.fj.Commit(ciInfra, "main", "files", files)
 	r.mainCheck(ciCode, 1, mainRun, "check")
+	r.cfg.PriorityClass, r.cfg.MainPriority = "factory-ci", "factory-ci-main"
 	r.run(func() {
+		if got := spec(r.pod(1))["priorityClassName"]; got != "factory-ci-main" {
+			t.Errorf("the pod of main's check has the priority class %v", got)
+		}
 		sameJSON(t, "namespace labels", r.namespace(1)["metadata"].(map[string]any)["labels"],
 			`{"factory.ai/task":"ci-1","factory.ai/ci":"true","factory.ai/ci-main":"true","pod-security.kubernetes.io/enforce":"restricted","factory.ai/ci-handle":"h-1"}`)
 		data := r.secretData(ns(1), "infra-files")
@@ -147,7 +151,11 @@ func TestAnotherJobThatNamesMainsLabelGetsAPullRequestsPod(t *testing.T) {
 			tc.change(&run)
 			r.mainCheck(tc.full, 1, run, tc.job)
 			r.jobIn(tc.full, forgetest.Job{ID: 2, Name: tc.job, Status: "waiting", RunsOn: []string{"pr-untrusted"}, Handle: "h-2"})
+			r.cfg.PriorityClass, r.cfg.MainPriority = "factory-ci", "factory-ci-main"
 			r.run(func() {
+				if got := spec(r.pod(1))["priorityClassName"]; got != "factory-ci" {
+					t.Errorf("the pod has the priority class %v", got)
+				}
 				same := func(what string, got, want any) {
 					t.Helper()
 					b, err := json.Marshal(want)

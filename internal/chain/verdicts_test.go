@@ -67,7 +67,7 @@ func TestARequiredContextDecidesBesideTheRuns(t *testing.T) {
 	}
 }
 
-// The three image jobs are the run: with the roll still pending the head
+// The run is green: with the roll still pending the head
 // stays pending and ends no card it carries, and a day's bound calls
 // no stall before it passes.
 func TestAGreenRunWithAPendingRequiredStatusStaysPendingWithinItsBound(t *testing.T) {

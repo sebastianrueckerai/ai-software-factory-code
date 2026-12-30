@@ -108,7 +108,12 @@ func TestMainsImagesGetAVMAndTheLoginsOfTheirRun(t *testing.T) {
 	r := newCIRig(t)
 	r.setRepos(codeCIRepo(0, &policy.CIConfig{Jobs: map[string]policy.CIJob{"images": {Memory: "1536Mi", CPU: "1"}}}))
 	j := r.mainImages(ciCode, 1, mainRun, "images")
+	// with no class of its own a pod of main takes the CI class
+	r.cfg.PriorityClass = "factory-ci"
 	r.run(func() {
+		if got := spec(r.pod(1))["priorityClassName"]; got != "factory-ci" {
+			t.Errorf("the pod of main's images has the priority class %v", got)
+		}
 		sameJSON(t, "namespace labels", r.namespace(1)["metadata"].(map[string]any)["labels"],
 			`{"factory.ai/task":"ci-1","factory.ai/ci":"true","factory.ai/ci-main":"true","factory.ai/build-machine":"true","pod-security.kubernetes.io/enforce":"restricted","factory.ai/ci-handle":"h-1"}`)
 		tokens := r.fj.Tokens(ciPackageUser)

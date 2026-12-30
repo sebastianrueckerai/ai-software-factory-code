@@ -370,6 +370,7 @@ func main() {
 		Placer:           placer,
 		Freed:            func(ctx context.Context) { factoryd.PullRoom(ctx, store, workflows, store.RoomWaiters) },
 		PriorityClass:    os.Getenv("CI_PRIORITY_CLASS"),
+		MainPriority:     os.Getenv("CI_MAIN_PRIORITY_CLASS"),
 	}, forgejo, kubeClient, buildVMs)
 	if err != nil {
 		log.Fatalf("ci spawner: %v", err)
@@ -466,17 +467,13 @@ func main() {
 	// the store's images, read with a read:package token that can overwrite
 	// no tag: main CI's for the roller, the projects' for the imager
 	imageRegistry := rollRegistry(forgejo.BaseURL, registryReadToken)
-	factoryKey, imagesKey, err := signingKeys()
-	if err != nil {
-		log.Fatal(err)
-	}
 	// the projects' sandbox images: factory-ci's registrar token dispatches
 	// the trusted builder, the bot pins them through the infra repository,
 	// a pod runs one only with the images key's signature, and each pass
 	// wakes the cards parked on an image; the site admin's login deletes
 	// the builds no pin keeps
 	imager := &upkeep.Imager{Forgejo: forgejo, Config: configSource, Policy: policyLoader.Current, Store: upkeepStore,
-		Registry: imageRegistry, Key: imagesKey, Base: sandboxBase,
+		Registry: imageRegistry, Key: signingKey("IMAGES_COSIGN_PUB"), Base: sandboxBase,
 		Builder: own.Repo(), BuildToken: forgejo.Access(own).Actions, Ladder: ladder.Aliases(), Now: time.Now, Workflows: workflows,
 		Timeline: runner.Timeline(), OpenBao: registrar.OpenBao}
 	runner.VerifyImage = imager.VerifyPin
@@ -608,7 +605,7 @@ func main() {
 	log.Printf("roller: reads main CI's images as %s (read:package)", imageRegistry.User)
 	roller := &roll.Roller{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Repo: own.Repo(), Token: forgejo.Access(own).Actions, Budget: policyLoader.Budget, Poll: 15 * time.Second,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Registry:  imageRegistry, SigningKeys: mainKeys(signer, factoryKey), Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
+		Registry:  imageRegistry, SigningKeys: mainKeys(signer), Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	redMain := &roll.MainFix{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Policy: policyLoader.Current, Scrub: scrub}
 	runner.RepairMain = redMain.RepairMain
 	begin.Loop(ctx, func(ctx context.Context) { roller.Run(ctx) })
@@ -1273,17 +1270,14 @@ func rollRegistry(baseURL, token string) *registry.Registry {
 }
 
 // mainKeys reads the keys by which the roller accepts an image of main's CI:
-// OpenBao's, and beside them old, main CI's key from before it, nil for none.
-func mainKeys(signer *openbao.Client, old *ecdsa.PublicKey) func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
+// every version of the key in OpenBao.
+func mainKeys(signer *openbao.Client) func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
 	return func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
 		pems, err := signer.SigningKeys(ctx)
 		if err != nil {
 			return nil, err
 		}
 		var keys []*ecdsa.PublicKey
-		if old != nil {
-			keys = append(keys, old)
-		}
 		for _, p := range pems {
 			key, err := registry.ParseSigningKey([]byte(p))
 			if err != nil {
@@ -1295,23 +1289,9 @@ func mainKeys(signer *openbao.Client, old *ecdsa.PublicKey) func(ctx context.Con
 	}
 }
 
-// signingKeys are the cosign public keys: COSIGN_PUB, main CI's
-// (k8s/cosign.pub, ConfigMap image-signing), nil when it is not set, and
-// IMAGES_COSIGN_PUB, the images key's
-// (k8s/images-cosign.pub, ConfigMap images-signing), which signs project
-// images only. factoryd does not boot without the images key, nor with one
-// key in both: neither may verify the other's images.
-func signingKeys() (factory, images *ecdsa.PublicKey, err error) {
-	images = signingKey("IMAGES_COSIGN_PUB")
-	if os.Getenv("COSIGN_PUB") != "" {
-		factory = signingKey("COSIGN_PUB")
-	}
-	if factory != nil && factory.Equal(images) {
-		return nil, nil, errors.New("IMAGES_COSIGN_PUB holds the key of COSIGN_PUB: the images key signs project images only, the factory key factory images only")
-	}
-	return factory, images, nil
-}
-
+// signingKey is the cosign public key that env holds. IMAGES_COSIGN_PUB is the
+// images key's (k8s/images-cosign.pub, ConfigMap images-signing), which signs
+// project images only.
 func signingKey(env string) *ecdsa.PublicKey {
 	key, err := registry.ParseSigningKey([]byte(mustEnv(env)))
 	if err != nil {

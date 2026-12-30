@@ -84,6 +84,9 @@ type CIConfig struct {
 	Freed func(ctx context.Context)
 	// PriorityClass is the runner pods' priority class; "" for none.
 	PriorityClass string
+	// MainPriority is the one of the pods of main's jobs; "" for
+	// PriorityClass.
+	MainPriority string
 }
 
 func (c *CIConfig) setDefaults() {
@@ -1756,8 +1759,12 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo factoryd.CIRepo, vm *Buil
 		"initContainers": initContainers,
 		"volumes":        volumes,
 	}
-	if s.cfg.PriorityClass != "" {
-		spec["priorityClassName"] = s.cfg.PriorityClass
+	priority := s.cfg.PriorityClass
+	if kind.main != "" {
+		priority = cmp.Or(s.cfg.MainPriority, priority)
+	}
+	if priority != "" {
+		spec["priorityClassName"] = priority
 	}
 	if kind.node != "" {
 		spec["affinity"] = kube.PinnedTo(kind.node)
