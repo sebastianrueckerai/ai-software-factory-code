@@ -351,6 +351,7 @@ func main() {
 	runner.Placer = placer
 	workflows.Placer = placer
 	signer := openBao("factoryd-images")
+	mainPriority := os.Getenv("CI_MAIN_PRIORITY_CLASS")
 	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
 		FactoryNamespace: kubeClient.Namespace(),
 		Repos:            chain.CIReposOf(store),
@@ -371,7 +372,7 @@ func main() {
 		Placer:           placer,
 		Freed:            func(ctx context.Context) { factoryd.PullRoom(ctx, store, workflows, store.RoomWaiters) },
 		PriorityClass:    os.Getenv("CI_PRIORITY_CLASS"),
-		MainPriority:     os.Getenv("CI_MAIN_PRIORITY_CLASS"),
+		MainPriority:     mainPriority,
 	}, forgejo, kubeClient, buildVMs)
 	if err != nil {
 		log.Fatalf("ci spawner: %v", err)
@@ -473,7 +474,7 @@ func main() {
 	// pod of their own in the CI runner image: factoryd reaches no upstream
 	upstream := &upkeep.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kubeClient.Namespace(),
 		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
-		StoreHost: registryHost, Scrub: runner.Scrub, Begin: placer.Begin}
+		StoreHost: registryHost, Scrub: runner.Scrub, Begin: placer.Begin, MainPriority: mainPriority}
 	// the projects' sandbox images: factory-ci's registrar token dispatches
 	// the trusted builder, the bot pins them through the infra repository,
 	// a pod runs one only with the images key's signature, and each pass

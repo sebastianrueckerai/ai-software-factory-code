@@ -211,9 +211,12 @@ type UpstreamPod struct {
 	// DNS answers with the edge gateway.
 	StoreHost string
 	Scrub     *redact.Scrubber
-	// Begin holds a pod's start back while a part moves (Placer.Begin); nil
-	// holds none.
-	Begin func(ctx context.Context, pod string) (release func(), why string, err error)
+	// Begin takes the room of a pod on a node, or holds the pod's start back
+	// while a part moves (Placer.Begin); nil does neither.
+	Begin func(ctx context.Context, pod string, need kube.PodNeed) (node string, release func(), why string, err error)
+	// MainPriority is the priority class of the copy of main's inputs, the
+	// one of main's CI pods (chain.CIConfig.MainPriority); "" for none.
+	MainPriority string
 	// Poll is the wait between reads of the pod's phase, zero is 2 s.
 	Poll time.Duration
 
@@ -235,6 +238,15 @@ func upstreamEnv(storeHost string) []any {
 // pod's egress does not admit. A run that fails returns the pod's exit and
 // its last log lines, scrubbed.
 func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]string, error) {
+	return u.copy(ctx, files, "")
+}
+
+// CopyMain is Copy for the inputs that main holds, which every merge waits for.
+func (u *UpstreamPod) CopyMain(ctx context.Context, files map[string][]byte) ([]string, error) {
+	return u.copy(ctx, files, u.MainPriority)
+}
+
+func (u *UpstreamPod) copy(ctx context.Context, files map[string][]byte, priority string) ([]string, error) {
 	findings := unadmittedLines(files)
 	admin, err := forge.AdminLogin(ctx, u.OpenBao)
 	if err == nil {
@@ -244,7 +256,7 @@ func (u *UpstreamPod) Copy(ctx context.Context, files map[string][]byte) ([]stri
 		return findings, u.scrubbed(err, "")
 	}
 	var got []string
-	job := podRun{pod: upstreamPodName, container: "copy", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: upstreamProgram, files: files,
+	job := podRun{pod: upstreamPodName, container: "copy", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: upstreamProgram, files: files, priority: priority,
 		login: &podLogin{user: UpstreamUser, prefix: upstreamTokenPrefix, scopes: []string{"write:package"}}, egress: upstreamEgressSpec(u.StoreHost), env: upstreamEnv(u.StoreHost),
 		deadline: upstreamDeadline}
 	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
@@ -398,10 +410,12 @@ func (u *UpstreamPod) scrub(s, secret string) string {
 
 // podRun is one run of a pod: its name, image and the variable that pins
 // it, program and the files it reads, the egress its policy admits, its
-// env and its bound, the token it holds, nil for none, and where its home
-// directory is mounted, /home/runner when empty.
+// env and its bound, the token it holds, nil for none, where its home
+// directory is mounted, /home/runner when empty, its priority class, "" for
+// none, and the node whose room it took, "" for none.
 type podRun struct {
 	pod, container, image, imageEnv, program, home string
+	priority, node                                 string
 	files                                          map[string][]byte
 	login                                          *podLogin
 	egress                                         map[string]any
@@ -441,7 +455,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 		tokenName = job.login.prefix + suffix
 	}
 	if u.Begin != nil {
-		release, why, err := u.Begin(ctx, ns+"/"+job.pod)
+		node, release, why, err := u.Begin(ctx, ns+"/"+job.pod, factoryd.PodNeedOf(u.podSpec(job)))
 		if err != nil {
 			return "", fmt.Errorf("the pause of a part's move: %w", err)
 		}
@@ -449,6 +463,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 			return "", errPaused{fmt.Sprintf("the %s pod did not start: it %s", job.container, why)}
 		}
 		defer release()
+		job.node = node
 	}
 	labels := map[string]string{
 		"factory.ai/task":                    id,
@@ -715,7 +730,7 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 	if u.PullSecret != "" {
 		pullSecrets = append(pullSecrets, map[string]any{"name": u.PullSecret})
 	}
-	return map[string]any{
+	pod := map[string]any{
 		"metadata": map[string]any{"labels": map[string]string{"app.kubernetes.io/name": job.pod}},
 		"spec": map[string]any{
 			"restartPolicy":                "Never",
@@ -756,6 +771,14 @@ func (u *UpstreamPod) podSpec(job podRun) map[string]any {
 			},
 		},
 	}
+	spec := pod["spec"].(map[string]any)
+	if job.priority != "" {
+		spec["priorityClassName"] = job.priority
+	}
+	if job.node != "" {
+		spec["affinity"] = kube.Prefers(job.node)
+	}
+	return pod
 }
 
 // upstreamEgressSpec admits the copy pod to the upstreams by name on 443,
@@ -931,7 +954,7 @@ func (r *Jobs) CopyMain(ctx context.Context) error {
 		r.copiedMain.head = head
 		return nil
 	}
-	findings, copyErr := r.Upstream.Copy(ctx, files)
+	findings, copyErr := r.Upstream.CopyMain(ctx, files)
 	if errors.As(copyErr, new(errPaused)) {
 		return copyErr
 	}

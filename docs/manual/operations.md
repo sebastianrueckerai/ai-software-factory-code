@@ -259,7 +259,11 @@ printed, such as `its URL does not serve the pinned sha256 <sum>`, or with
 the host the list lacks. No other project gets a copy: the scripts run with a
 login that writes the store. The pass `upstream_main` copies what `main` itself
 holds: once at factoryd's start, which also fills the empty store of a rebuild,
-and again when a push changes one of these files. A copy that fails is a failed
+and again when a push changes one of these files. That copy's pod has the priority
+class of main's CI pods, so a platform pod that needs room takes an ordinary CI
+pod's first. Every pod of this kind takes room in the placer and prefers the
+node it took it on; with no room anywhere it starts all the same and waits as
+Pending. A copy that fails is a failed
 status `factory/upstream` on `main`'s head and runs again after 10 minutes. Its
 second failure raises the alert `The store lacks a copy of a build input of
 main`. The next good copy clears both.
@@ -1355,7 +1359,8 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
   repository's `actions/tasks` (the registrar token), once per finished
   job, its `updated_at` minus `run_started_at`.
 - `factory.ci.run.duration{event,status}`: the same poll of
-  `actions/runs`, once per finished run, `stopped` minus `created`: from
+  `actions/runs`, `event` the trigger (`push`, `pull_request`, `schedule`,
+  `workflow_dispatch`), once per finished run, `stopped` minus `created`: from
   the push (or pull request event) to the last job's finish, queue time
   included; Forgejo stops a failed run at its first failing job, so a
   failed run's duration is the time to the first red job, not the wall

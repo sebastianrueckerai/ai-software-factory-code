@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kubetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
@@ -198,8 +199,8 @@ func TestAnUpstreamPodStartsOnlyWhileNoPartMoves(t *testing.T) {
 	why := "waits for the update of forgejo, card #40: no session, check or merge starts until it ends"
 	r.answer(upstreamClean)
 	var left []string // each start that the pause let go
-	r.pod.Begin = func(_ context.Context, pod string) (func(), string, error) {
-		return func() { left = append(left, pod) }, why, nil
+	r.pod.Begin = func(_ context.Context, pod string, _ kube.PodNeed) (string, func(), string, error) {
+		return "", func() { left = append(left, pod) }, why, nil
 	}
 	if _, err := r.pod.Copy(t.Context(), upstreamCopyFiles()); err == nil || err.Error() != "the copy pod did not start: it "+why {
 		t.Fatalf("a held run got %v, want why its pod did not start", err)
@@ -210,5 +211,46 @@ func TestAnUpstreamPodStartsOnlyWhileNoPartMoves(t *testing.T) {
 	why = ""
 	if _, err := r.pod.Copy(t.Context(), upstreamCopyFiles()); err != nil || len(left) != 1 || !strings.HasSuffix(left[0], "/upstream-copy") {
 		t.Fatalf("a run after the pause got %v and released %q, want its pod", err, left)
+	}
+}
+
+// A copy takes room on a node for what its pod requests and goes there. The copy
+// of main's inputs ranks with main's CI pods, so a pod of the platform
+// that needs room takes an ordinary CI pod's first. A pull request's copy names no class.
+func TestACopyGoesWhereItTookRoomAndMainsRanksWithMainsPods(t *testing.T) {
+	for name, tc := range map[string]struct {
+		copy  func(u *upkeep.UpstreamPod) error
+		class any
+	}{
+		"main":           {func(u *upkeep.UpstreamPod) error { _, err := u.CopyMain(t.Context(), upstreamCopyFiles()); return err }, "factory-ci-main"},
+		"a pull request": {func(u *upkeep.UpstreamPod) error { _, err := u.Copy(t.Context(), upstreamCopyFiles()); return err }, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newUpstreamRig(t)
+			var spec map[string]any
+			r.answer(func(p upstreamPod) (string, int32) {
+				spec = p.Spec["spec"].(map[string]any)
+				return "", 0
+			})
+			r.pod.MainPriority = "factory-ci-main"
+			var took kube.PodNeed
+			r.pod.Begin = func(_ context.Context, _ string, need kube.PodNeed) (string, func(), string, error) {
+				took = need
+				return "sf-2", func() {}, "", nil
+			}
+			if err := tc.copy(r.pod); err != nil {
+				t.Fatal(err)
+			}
+			if want := (kube.PodNeed{Storage: 3 << 30, CPU: 250, Memory: 512 << 20}); took != want {
+				t.Errorf("it took room for %+v, want %+v", took, want)
+			}
+			if spec["priorityClassName"] != tc.class {
+				t.Errorf("priority class %v, want %v", spec["priorityClassName"], tc.class)
+			}
+			want := `{"nodeAffinity":{"preferredDuringSchedulingIgnoredDuringExecution":[{"preference":{"matchFields":[{"key":"metadata.name","operator":"In","values":["sf-2"]}]},"weight":100}]}}`
+			if got := upstreamJSON(spec["affinity"]); got != want {
+				t.Errorf("affinity %s, want %s", got, want)
+			}
+		})
 	}
 }

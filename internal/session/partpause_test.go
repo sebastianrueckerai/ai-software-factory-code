@@ -114,13 +114,13 @@ func TestAPartsPauseStartsNoSession(t *testing.T) {
 		}
 	}
 	const upkeep = "factory-agents-upstream-1/upstream-copy"
-	if release, why, err := w.runner.Placer.Begin(ctx, upkeep); err != nil || release != nil || why != pausedFor {
+	if _, release, why, err := w.runner.Placer.Begin(ctx, upkeep, kube.PodNeed{}); err != nil || release != nil || why != pausedFor {
 		t.Errorf("the factory's own pod may start %v, %q, %v; want it held for %q", release != nil, why, err, pausedFor)
 	}
 	if _, err := w.pg.DB().ExecContext(ctx, `UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = 't-part'`); err != nil {
 		t.Fatal(err)
 	}
-	if release, why, err := w.runner.Placer.Begin(ctx, upkeep); err != nil || release == nil {
+	if _, release, why, err := w.runner.Placer.Begin(ctx, upkeep, kube.PodNeed{}); err != nil || release == nil {
 		t.Errorf("the factory's own pod is still held: %q, %v", why, err)
 	}
 	if slot, err := w.runner.AdmitResume(ctx, "t-back", time.Now()); err != nil || !slot.Granted {
@@ -208,7 +208,7 @@ func TestBusyCountsPromisedAndPendingPods(t *testing.T) {
 	if b := busy(); !slices.Equal(b, []string{"factory-agents-ci-7", "factory-agents-ci-8", "factory-agents-t2", "factory-agents-t3"}) {
 		t.Fatalf("busy %v, want the session, the gate's pod and both CI jobs", b)
 	}
-	begun, _, err := w.runner.Placer.Begin(ctx, "factory-agents-upstream-1/vulnerability-scan")
+	_, begun, _, err := w.runner.Placer.Begin(ctx, "factory-agents-upstream-1/vulnerability-scan", kube.PodNeed{})
 	if err != nil || begun == nil {
 		t.Fatal(err)
 	}
