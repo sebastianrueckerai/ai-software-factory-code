@@ -110,9 +110,8 @@ func OverruledFindings(timeline []byte) map[string]bool {
 // reviews are the findings of the newest review with a verdict, which
 // lists again what its head left open, less the ones a human overruled,
 // each with an answer no review ruled on yet; or that none is open.
-// stages are the other stages' newest findings, less those of a gate that
-// ran again since and found nothing; a session's stand until the next one
-// ends. notes are the newest check-in's reason and the newest handover,
+// stages are the other stages' newest findings, less those a later gate
+// run settled (gateRow.settles); a session's stand until one pushes. notes are the newest check-in's reason and the newest handover,
 // each with the sessions started since. The planner's own lines, after
 // the card's switch to the plan track, are none of the card's.
 func OpenOfCard(tl []byte) (reviews, stages, notes []string) {
@@ -161,9 +160,7 @@ func OpenOfCard(tl []byte) (reviews, stages, notes []string) {
 		var s struct {
 			Step, Stage, Reason, Handover string
 			Round, Attempt                int
-			Findings                      []any
-			StartFailed                   any `json:"start_failed"`
-			Skipped, Escalate             any
+			gateRow
 		}
 		if json.Unmarshal(line, &s) != nil {
 			continue
@@ -198,8 +195,8 @@ func OpenOfCard(tl []byte) (reviews, stages, notes []string) {
 			checkin.since++
 			handover.since++
 		default:
-			if s.StartFailed == nil && s.Skipped == nil && s.Escalate == nil && len(s.Findings) == 0 {
-				settle(StepGates[s.Step])
+			for _, stage := range s.settles(s.Step) {
+				settle(stage)
 			}
 		}
 	}
@@ -219,6 +216,53 @@ func OpenOfCard(tl []byte) (reviews, stages, notes []string) {
 		notes = append(notes, "- "+n.kind+": "+n.text)
 	}
 	return reviews, stages, notes
+}
+
+// gateRow is what a gate's or a session's timeline line says of its end.
+type gateRow struct {
+	State, Outcome           string
+	Findings, Cheats, Images []any
+	Migrations               []string
+	Exit                     *int
+	NotReproduced            string `json:"not_reproduced"`
+	StartFailed              any    `json:"start_failed"`
+	Skipped, Escalate        any
+}
+
+// settles are the stages whose open findings the line of step ends: those
+// whose gate it says ran and found nothing.
+func (g gateRow) settles(step string) []string {
+	if g.StartFailed != nil || g.Skipped != nil || g.Escalate != nil {
+		return nil
+	}
+	switch step {
+	case "checks":
+		if g.State == string(activityio.ChecksSuccess) {
+			return []string{policy.StageChecks}
+		}
+	case "gate_reproduction":
+		if g.Exit != nil && *g.Exit == 0 || g.Exit == nil && g.NotReproduced != "" {
+			return []string{policy.StageReproduction}
+		}
+	case "gate_policy":
+		var out []string
+		if g.Outcome != policy.OutcomeForbidden && len(g.Cheats)+len(g.Images) == 0 {
+			out = append(out, policy.StagePolicy)
+		}
+		if len(g.Migrations) == 0 {
+			out = append(out, policy.StageMigration)
+		}
+		return out
+	case "gate_criteria":
+		if len(g.Findings) == 0 {
+			return []string{gateresults.GateCriteria}
+		}
+	case "session_end":
+		if g.Outcome == string(activityio.OutcomePushed) {
+			return []string{gateresults.GateSession}
+		}
+	}
+	return nil
 }
 
 // labelledFindings are a session's findings as its brief lists them, each

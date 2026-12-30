@@ -54,11 +54,37 @@ func TestAnOldCardsRecordNamesWhatIsStillOpen(t *testing.T) {
 			`{"step":"gate_criteria","start_failed":"no node"}`,
 			`{"step":"gate_criteria","skipped":"no plan filed"}`,
 		}, stages: []string{"- criteria, round 3: c2 failed"}},
+		{name: "checks that proved nothing settle nothing", tl: []string{
+			`{"step":"stage_findings","stage":"checks","round":1,"to":"agent","findings":["TestA fails"]}`,
+			`{"step":"checks","state":"timeout","findings":null}`,
+			`{"step":"checks","state":"moved","findings":null}`,
+			`{"step":"checks","state":"no_run","findings":null}`,
+		}, stages: []string{"- checks, round 1: TestA fails"}},
+		{name: "a red reproduction and a policy gate that still finds a cheat settle nothing", tl: []string{
+			`{"step":"stage_findings","stage":"reproduction","round":1,"to":"agent","findings":["exit 1"]}`,
+			`{"step":"stage_findings","stage":"policy","round":1,"to":"agent","findings":["a test is skipped"]}`,
+			`{"step":"checks","state":"success","findings":null}`,
+			`{"step":"gate_reproduction","exit":1,"not_reproduced":""}`,
+			`{"step":"gate_reproduction","skipped":"no file_repro filing"}`,
+			`{"step":"gate_policy","outcome":"auto","cheats":["a test is skipped"],"images":null}`,
+		}, stages: []string{"- reproduction, round 1: exit 1", "- policy, round 1: a test is skipped"}},
+		{name: "a green reproduction and a clean policy gate settle theirs", tl: []string{
+			`{"step":"stage_findings","stage":"reproduction","round":1,"to":"agent","findings":["exit 1"]}`,
+			`{"step":"stage_findings","stage":"policy","round":1,"to":"agent","findings":["a test is skipped"]}`,
+			`{"step":"gate_reproduction","exit":0,"not_reproduced":""}`,
+			`{"step":"gate_policy","outcome":"human","cheats":null,"images":null}`,
+		}},
+		{name: "a session that never started settles nothing, one that pushed does", tl: []string{
+			`{"step":"stage_findings","stage":"session","round":0,"attempt":1,"to":"agent","findings":["no push"]}`,
+			`{"step":"session_end","session":"s2","outcome":"pushed"}`,
+			`{"step":"stage_findings","stage":"session","round":1,"attempt":3,"to":"agent","findings":["it stopped"]}`,
+			`{"step":"session_end","session":"s4","outcome":"not_started"}`,
+		}, stages: []string{"- session, attempt 3: it stopped"}},
 		{name: "the criteria gate passed at last", tl: []string{
 			`{"step":"stage_findings","stage":"criteria","round":1,"to":"agent","findings":["c1 failed"]}`,
 			`{"step":"gate_criteria","findings":[]}`,
 		}},
-		{name: "a session's findings stand until the next one ends", tl: []string{
+		{name: "a session's findings replace the last one's", tl: []string{
 			`{"step":"session_end","session":"s1","outcome":"no_push"}`,
 			`{"step":"stage_findings","stage":"supervisor:repetition","round":0,"attempt":1,"to":"agent","findings":["it repeats"]}`,
 			`{"step":"session_end","session":"s2","outcome":"no_push"}`,

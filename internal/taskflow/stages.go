@@ -731,7 +731,8 @@ func (t *taskRun) onFindings(s policy.Stage, g gateresults.GateResults, findings
 // files' and the card's line-bound refusal where the checks stage's
 // on_findings sends its own: the policy stage's rule is fail by a floor
 // and would fail the task for a skipped test — and the over-bound head
-// still has its exits, the agent's merge or a human's extend.
+// still has its exits, the agent's merge or a human's extend. They are
+// the policy stage's on the record: green checks do not settle them.
 func (t *taskRun) cheatFindings(g gateresults.GateResults, capped, card *[]string) (verdict, bool) {
 	findings := slices.Concat(g.Policy.Cheats, g.Policy.FactoryFiles)
 	if t.trackOnce < versionTrackOnce && g.Policy.OverBound != "" {
@@ -741,7 +742,11 @@ func (t *taskRun) cheatFindings(g gateresults.GateResults, capped, card *[]strin
 		return verdict{}, false
 	}
 	i := slices.IndexFunc(t.cfg.Stages, func(s policy.Stage) bool { return s.Name == policy.StageChecks })
-	return t.onFindings(t.cfg.Stages[i], g, findings, capped, card)
+	s := t.cfg.Stages[i]
+	if workflow.GetVersion(t.ctx, "policy-findings-stage", workflow.DefaultVersion, versionPolicyFindingsStage) >= versionPolicyFindingsStage {
+		s.Name = policy.StagePolicy
+	}
+	return t.onFindings(s, g, findings, capped, card)
 }
 
 // recordFindings keeps findings meant for the agent on the timeline, sent
