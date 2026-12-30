@@ -131,7 +131,7 @@ func (r *ladder) revisionAsk(ctx context.Context, p kernel.Task, n int) (string,
 func otherQuestions(c cases.Case, open []cases.Case, autonomy string, takesOffMain bool) string {
 	revision := cardfaces.FactInt(c, "revision")
 	open = slices.DeleteFunc(slices.Clone(open), func(k cases.Case) bool {
-		return k.ID == c.ID || !planAsk(k) || k.Status != cases.CaseOpen || cardfaces.FactInt(k, "revision") != revision
+		return k.ID == c.ID || !planAsk(k) || cardfaces.NoneInside(k) || k.Status != cases.CaseOpen || cardfaces.FactInt(k, "revision") != revision
 	})
 	if len(open) == 0 || plans.PlanAnswerRefusal(2, autonomy, false, false, false, true) != "" {
 		return ""
@@ -245,14 +245,15 @@ type caseAnswers struct{ says, takes, humans []string }
 
 // rungTwoAnswers are the answers that decide case c on facts f for rung 2:
 // a plan question's choices and a confirmation's decisions that
-// PlanAnswerRefusal lets it give, the choices of a case they answer, else
+// PlanAnswerRefusal lets it give, a choice past what was asked the human's
+// (cardfaces.SplitOffers), the choices of a case they answer, else
 // the actions on offer to it but a note, and those the human alone takes.
 func (r *ladder) rungTwoAnswers(ctx context.Context, t kernel.Task, c cases.Case, f cases.CaseFacts) (caseAnswers, error) {
 	var a caseAnswers
 	switch {
 	case c.Kind == casekinds.CasePlanQuestion:
 		if plans.PlanAnswerRefusal(2, f.Autonomy, false, false, cardfaces.OutcomeCase(c), true) == "" {
-			a.takes = cardfaces.FactStrings(c, "choices")
+			a.takes, a.humans = cardfaces.SplitOffers(c)
 			a.says = append(quoted(a.takes), "your own words")
 		}
 	case c.Kind == casekinds.CasePlanConfirmation:
@@ -551,7 +552,7 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 			if i < len(changes) {
 				change = changes[i]
 			}
-			effects += fmt.Sprintf("- %s: %s\n", ch, cardfaces.ChoiceEffect(change, ch == recommended))
+			effects += fmt.Sprintf("- %s: %s\n", ch, cardfaces.ChoiceEffect(change, cardfaces.OfferWithin(c, i), ch == recommended))
 		}
 		effects += "- your own words: " + cardfaces.BackEffect(" with your words") + "\n"
 		if cost != "" {
@@ -559,6 +560,9 @@ func planOffer(c cases.Case, autonomy string, takesOffMain bool, open []gateresu
 		}
 		if why := plans.PlanAnswerRefusal(2, autonomy, false, false, cardfaces.OutcomeCase(c), true); why != "" {
 			return settle + effects + why
+		}
+		if len(cardfaces.FactStrings(c, "offer_labels")) > 0 {
+			return settle + effects + fmt.Sprintf("You may answer this question with the answer tool (%s), with an answer that stays inside what was asked. Any other answer is the human's.", at)
 		}
 		return settle + effects + fmt.Sprintf("You may answer this question with the answer tool (%s).", at)
 	}

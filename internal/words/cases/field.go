@@ -60,6 +60,9 @@ type Answer struct {
 	Label, Effect   string
 	Fields          []Field
 	Value           string
+	// Within is the sentence of Effect that says how a plan question's
+	// choice stands to what was asked, "" for any other answer.
+	Within string
 }
 
 // OwnWords says answer a sends the human's own words.
@@ -333,11 +336,13 @@ func ArgsOf(a Answer, get func(name string) string) (map[string]any, float64, er
 }
 
 // AskOffer is one answer an ask row stores under offers: the answer's key,
-// its label and its effect line. A human card's choices carry no effect.
+// its label and its effect line, with the sentence of it an edit keeps
+// (Answer.Within). A human card's choices carry no effect.
 type AskOffer struct {
 	Value  string `json:"value"`
 	Label  string `json:"label"`
 	Effect string `json:"effect"`
+	Within string `json:"within,omitempty"`
 }
 
 // MomentsOf are the moments a row stores under its key "moments", none for

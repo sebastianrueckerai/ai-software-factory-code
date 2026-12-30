@@ -725,6 +725,10 @@ type rig struct {
 	actErr  error
 	actErrs map[int]error
 	actDid  func(factoryd.ActInput) []cases.CaseAction
+	// answerLabels are AnswerLabel's labels by answer, one it lacks not
+	// judged; answerLabelErr is its failure
+	answerLabels   map[string]string
+	answerLabelErr error
 	// actProposes makes Act answer a proposal: nothing ran
 	actProposes bool
 	// drawn is PoolDrawn's answer, drawnErr its failure
@@ -954,6 +958,10 @@ func newRig(t *testing.T) *rig {
 		},
 		AnswerPlanQuestions: func(ctx context.Context, taskID string, revision int, answers []factoryd.PlanAnswer, by string) error {
 			return factoryd.AnswerPlanQuestions(ctx, r.pg, rigWorkflows{fg: fg}, taskID, revision, answers, by)
+		},
+		AnswerLabel: func(_ context.Context, _ string, _ int, _, answer string) (string, bool, error) {
+			label, judged := r.answerLabels[answer]
+			return label, judged, r.answerLabelErr
 		},
 		DecideHoldout: func(ctx context.Context, taskID string, revision, idx int, verb, reason string, human bool) error {
 			if err := factoryd.DecideHoldout(ctx, r.pg, taskID, revision, idx, verb, reason, human); err != nil {

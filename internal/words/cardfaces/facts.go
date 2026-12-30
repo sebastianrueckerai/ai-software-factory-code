@@ -1128,13 +1128,17 @@ func AnotherRound(r PlanRound, with string) string {
 }
 
 // ChoiceEffect is the effect of choice on a plan's question: the
-// planner's line of what it changes, then AsFiledEffect for the choice the
-// revision was planned on, BackEffect for any other. The cost of the run
+// planner's line of what it changes, then how it stands to what was asked
+// (OfferWithin), then AsFiledEffect for the choice the revision was planned
+// on, BackEffect for any other. The cost of the run
 // stands once beside the choices.
-func ChoiceEffect(change string, recommended bool) string {
+func ChoiceEffect(change, within string, recommended bool) string {
 	end := BackEffect("")
 	if recommended {
 		end = AsFiledEffect
+	}
+	if within != "" {
+		end = within + " " + end
 	}
 	if change = strings.TrimSpace(change); change == "" {
 		return end

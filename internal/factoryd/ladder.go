@@ -886,10 +886,11 @@ func rungTwoFlag(c cases.Case) bool {
 
 // rungTwoTakes reports whether rung 2 takes case c: at every autonomy
 // level, where below autonomous its answer is a proposal the human
-// confirms (Proposes), every kind the kind table gives rung 2 a part in. A
+// confirms (Proposes), every kind the kind table gives rung 2 a part in, but
+// a plan's question none of whose choices stays inside what was asked. A
 // case only a human decides is taken for its analysis alone.
 func rungTwoTakes(c cases.Case) bool {
-	return cases.KindRow(c.Kind).Rung2 != cases.Rung2Nothing
+	return cases.KindRow(c.Kind).Rung2 != cases.Rung2Nothing && !cardfaces.NoneInside(c)
 }
 
 // startRung2 hands case c to rung 2 as a step in progress due after the
@@ -2260,7 +2261,7 @@ func AskRow(c cases.Case, t kernel.Task, reason, question string, comment int64,
 	case planAsk(c):
 		// the planner's row again, which the plan's answer settles by its
 		// revision and index
-		for _, k := range []string{"revision", "index", "kind", "recommended", "grounds"} {
+		for _, k := range []string{"revision", "index", "kind", "recommended", "grounds", "offer_labels"} {
 			if v, ok := c.Facts[k]; ok {
 				asked[k] = v
 			}

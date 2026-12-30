@@ -1,6 +1,8 @@
 package plans
 
 import (
+	"strings"
+
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
@@ -53,6 +55,53 @@ func PlanAnswerRefusal(rung int, autonomy string, confirming, takesOffMain, outc
 		return "This revision takes merged work off main, or its reverts could not be read, so its confirmation is the human's, made with Confirm the plan on the plan's card." + AgentStep(caseWake)
 	}
 	return ""
+}
+
+// offerWords say each label of the intent check as a reader reads it of an
+// answer.
+var offerWords = map[string]string{
+	policy.IntentInside:      "stays inside what was asked",
+	policy.IntentNarrows:     "leaves out something that was asked",
+	policy.IntentWidens:      "goes beyond what was asked",
+	policy.IntentContradicts: "goes against what was asked",
+}
+
+// OfferWords say label of an answer to a plan's question, "" the label of
+// a check that gave none.
+func OfferWords(label string) string {
+	if words, ok := offerWords[label]; ok {
+		return words
+	}
+	return "could not be checked against what was asked"
+}
+
+// OfferRefusal is the rule for the agent's answer to the planner's question
+// q, by the intent check's label of that answer: only one that stays inside
+// what was asked is the agent's to give. It names the choices of q that
+// are, or that q waits for a human when none is, "" for an answer the agent
+// may give.
+func OfferRefusal(q PlanQuestion, answer, label string, caseWake bool) string {
+	if label == policy.IntentInside {
+		return ""
+	}
+	why := "Your answer " + OfferWords(label) + ", so only a human may give it."
+	if _, offered := q.OfferLabel(answer); offered {
+		why = "The answer \u201c" + answer + "\u201d " + OfferWords(label) + ", so only a human may give it."
+	}
+	if len(q.OfferLabels) == 0 {
+		return why + AgentStep(caseWake)
+	}
+	var inside []string
+	for _, c := range q.Choices {
+		if l, _ := q.OfferLabel(c); l == policy.IntentInside {
+			inside = append(inside, "\u201c"+c+"\u201d")
+		}
+	}
+	if len(inside) == 0 {
+		return why + " No offered answer stays inside what was asked, so the question waits for a human on the plan's card. Leave it there."
+	}
+	return why + " You may give an offered answer that stays inside what was asked: " + strings.Join(inside, ", ") +
+		". If none of them fits, the question is the human's." + AgentStep(caseWake)
 }
 
 // HoldoutRefusal is PlanAnswerRefusal's rule for keeping or dropping one

@@ -120,6 +120,9 @@ type intentDoor struct {
 	label, chat         string
 	p                   float64
 	labelCalls, chatted int
+	// offers are the labels of the plan's offered answers that differ from
+	// label, by the answer
+	offers map[string]string
 	// inputs are the label calls' states and choices their labels with
 	// what each means, means the descriptions of the review model's label
 	// field, each call's in order
@@ -168,17 +171,24 @@ func (d *intentDoor) serve(rw http.ResponseWriter, req *http.Request, stream boo
 	switch {
 	case req.URL.Path == "/v1/tools/label":
 		d.labelCalls++
+		label := d.label
 		var in gateway.LabelIn
 		var state factoryd.IntentInput
 		if json.NewDecoder(req.Body).Decode(&in) == nil && json.Unmarshal(in.Input, &state) == nil {
 			d.inputs = append(d.inputs, state)
+			if len(state.Change) == 1 {
+				answer, _, _ := strings.Cut(state.Change[0].After, "\n")
+				if l, ok := d.offers[answer]; ok {
+					label = l
+				}
+			}
 			var labels []string
 			for _, c := range in.Choices {
 				labels = append(labels, c.Name+": "+c.Means)
 			}
 			d.choices = append(d.choices, strings.Join(labels, "; "))
 		}
-		_ = json.NewEncoder(rw).Encode(map[string]any{"choice": d.label, "p": d.p})
+		_ = json.NewEncoder(rw).Encode(map[string]any{"choice": label, "p": d.p})
 	case req.Header.Get("X-Factory-Purpose") == policy.PurposeIntentCheck:
 		d.chatted++
 		var body struct {

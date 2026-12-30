@@ -1062,3 +1062,69 @@ func TestHandUpTakesAReasonAtFullAutoAlone(t *testing.T) {
 		}
 	}
 }
+
+// The agent gives a plan's question only an answer that stays inside what
+// was asked: an offer by its stored label, its own words by their check now.
+// Each refusal names the answers it may give, or that the question is a
+// human's, and leaves the other answers stored.
+func TestTheAgentAnswersAPlanQuestionOnlyInsideWhatWasAsked(t *testing.T) {
+	qs := append(measuredQuestions(), plans.PlanQuestion{Text: "Where does the version show?", Choices: []string{"In the header", "Nowhere"}, Recommended: "In the header"})
+	qs[0].OfferLabels = []string{policy.IntentInside, policy.IntentWidens, policy.IntentWidens}
+	qs[1].OfferLabels = []string{policy.IntentInside, policy.IntentWidens}
+	qs[2].OfferLabels = []string{policy.IntentWidens, policy.IntentContradicts}
+	qs[3].OfferLabels = []string{policy.IntentInside, policy.IntentWidens}
+	qs[4].OfferLabels = []string{policy.IntentInside, policy.IntentNarrows}
+	r, g, conv, ids := planWakeRig(t, qs...)
+	r.answerLabels = map[string]string{"Drop the entry": policy.IntentNarrows, "In the footer": policy.IntentInside}
+	const answers = `{"task_id":"t-p","revision":1,"answers":[{"question":1,"text":"Revision in the JSON body"},{"question":2,"text":"No"},` +
+		`{"question":3,"text":"Either"},{"question":4,"text":"Drop the entry"},{"question":5,"text":"In the footer"}]}`
+	g.replies = [][]string{{call(1, "answer", answers)}, {say("Answered two.")}}
+	if err := r.c.StartWake(t.Context(), "ai-software-factory-code", "sebastian", conv, kernel.EventCaseClimbed, "Wake: 1 case waits for the factory agent: #20.", []string{"t-p"}, ids[0]); err != nil {
+		t.Fatalf("StartWake: %v", err)
+	}
+	equal(t, "the answer", wakeResults(t, r, conv)["answer"],
+		"Answered question 1: Revision in the JSON body, question 5: In the footer of plan #20. "+
+			"Question 2 is not answered: The answer \u201cNo\u201d goes beyond what was asked, so only a human may give it. "+
+			"You may give an offered answer that stays inside what was asked: \u201cYes\u201d. If none of them fits, the question is the human's."+wakeStep+" "+
+			"Question 3 is not answered: The answer \u201cEither\u201d goes beyond what was asked, so only a human may give it. "+
+			"No offered answer stays inside what was asked, so the question waits for a human on the plan's card. Leave it there. "+
+			"Question 4 is not answered: Your answer leaves out something that was asked, so only a human may give it. "+
+			"You may give an offered answer that stays inside what was asked: \u201cA gains the node line\u201d. If none of them fits, the question is the human's."+wakeStep+
+			" It cannot be undone.")
+	for i, id := range ids {
+		want := cases.CaseOpen
+		if i == 0 || i == 4 {
+			want = cases.CaseResolved
+		}
+		if k, err := r.pg.CaseByID(t.Context(), id); err != nil || k.Status != want {
+			t.Fatalf("case %d of question %d = %+v, %v; want it %s", id, i+1, k, err, want)
+		}
+	}
+}
+
+// A human gives a plan's question any offer and any words, unchecked. A
+// check that fails stores nothing of the agent's and says to try again.
+func TestAHumanGivesAPlanQuestionAnyAnswer(t *testing.T) {
+	qs := measuredQuestions()[:2]
+	qs[0].OfferLabels = []string{policy.IntentInside, policy.IntentWidens, policy.IntentWidens}
+	qs[1].OfferLabels = []string{policy.IntentWidens, policy.IntentContradicts}
+	r, _, _, _ := planWakeRig(t, qs...)
+	r.answerLabelErr = errors.New("the gateway is gone")
+	_, s := r.loggedIn(t)
+	var events []string
+	trn := r.chatTurnOf(t, s, &events)
+	ctx := trn.r.Context()
+	agent := trn.a
+	agent.decider, agent.level = "agent", policy.AutonomyFullAuto
+	const unchecked = "The answer could not be checked against what was asked, so it was not given. Try again."
+	if _, err := r.c.doAnswerPlanQuestion(ctx, agent, "t-p", 1, 1, "", "A header of our own"); err == nil || err.Error() != unchecked {
+		t.Fatalf("the agent's unchecked words: %v, want %q", err, unchecked)
+	}
+	human := trn.a
+	human.decider = "member"
+	for i, answer := range []string{"If-Match header", "Write it to a scratch board"} {
+		if _, err := r.c.doAnswerPlanQuestion(ctx, human, "t-p", 1, i+1, "", answer); err != nil {
+			t.Fatalf("the human's answer to question %d: %v", i+1, err)
+		}
+	}
+}

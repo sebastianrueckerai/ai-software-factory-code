@@ -437,6 +437,63 @@ func (r *planning) gatherIntent(ctx context.Context, t kernel.Task) ([]plans.Int
 	return r.store.PlanIntent(ctx, t.ID)
 }
 
+// answerChange is the change the intent check judges of an answer to the
+// planner's question: the plan follows the answer, whose line of what it
+// changes is change, "" for none.
+func answerChange(question, answer, change string) []IntentChange {
+	return []IntentChange{{What: "the plan follows this answer to the planner's question \u201c" + question + "\u201d", After: strings.TrimSpace(answer + "\n" + change)}}
+}
+
+// labelOffers gives each choice of qs, questions of plan t's revision p, the
+// intent check's label of a plan that follows it, "" where the check gave
+// none: such a choice is a human's, as a change is. A plan whose intent holds
+// no words has nothing to compare, and its choices get no label.
+func (r *planning) labelOffers(ctx context.Context, t kernel.Task, p plans.Plan, qs []plans.PlanQuestion) error {
+	intent, err := r.gatherIntent(ctx, t)
+	if err != nil || len(intent) == 0 {
+		return err
+	}
+	for i, q := range qs {
+		labels := make([]string, len(q.Choices))
+		for j, choice := range q.Choices {
+			var change string
+			if j < len(q.Changes) {
+				change = q.Changes[j]
+			}
+			c, err := r.IntentLabel(ctx, t, intentInput(intent, p, answerChange(q.Text, choice, change)))
+			if err != nil {
+				return err
+			}
+			labels[j] = c.Label
+		}
+		qs[i].OfferLabels = labels
+	}
+	return nil
+}
+
+// AnswerLabel is the intent check's label of answer, the project agent's own
+// words, to question of plan taskID's revision, "" when the check gave none.
+// judged is false for a plan whose intent holds no words to compare with.
+func (r *planning) AnswerLabel(ctx context.Context, taskID string, revision int, question, answer string) (label string, judged bool, err error) {
+	t, _, err := r.Task(ctx, taskID)
+	if err != nil {
+		return "", false, err
+	}
+	intent, err := r.gatherIntent(ctx, t)
+	if err != nil || len(intent) == 0 {
+		return "", false, err
+	}
+	p, _, err := r.planAt(ctx, taskID, revision)
+	if err != nil {
+		return "", false, err
+	}
+	if p == nil {
+		return "", false, fmt.Errorf("plan %s has no revision %d", taskID, revision)
+	}
+	c, err := r.IntentLabel(ctx, t, intentInput(intent, *p, answerChange(question, answer, "")))
+	return c.Label, err == nil, err
+}
+
 // intentQuestion is the intent question of plan t on check c: whether the
 // plan keeps a change the check did not find inside what was asked. Undo
 // is offered where a revision stands before the change to go back to.

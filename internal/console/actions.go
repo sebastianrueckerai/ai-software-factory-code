@@ -1014,6 +1014,9 @@ func (c *Console) doAnswerPlanQuestion(ctx context.Context, a actor, id string, 
 	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm, outcomeAsked(qs, idx)); err != nil {
 		return "", err
 	}
+	if err := c.offerGuard(ctx, a, t, revision, qs, idx, decision, answer); err != nil {
+		return "", err
+	}
 	poster, err := c.posterOf(ctx, a, t.Repository)
 	if err != nil {
 		return "", err
@@ -1111,6 +1114,35 @@ func (c *Console) planAnswerGuard(ctx context.Context, a actor, t kernel.Task, r
 		}
 	}
 	if why := plans.PlanAnswerRefusal(a.rung(), a.level, confirming, off, outcome, a.caseWake()); why != "" {
+		return refuse(http.StatusConflict, why)
+	}
+	return nil
+}
+
+// offerGuard refuses the agent an answer to a question of the planner, idx of
+// qs, that does not stay inside what was asked (plans.OfferRefusal): by the
+// label its choice was stored with, and for any other answer by the intent
+// check of it now. A human gives any answer.
+func (c *Console) offerGuard(ctx context.Context, a actor, t kernel.Task, revision int, qs []plans.PlanQuestion, idx int, decision, answer string) error {
+	if a.rung() == 3 || decision != "" || idx < 1 || idx > len(qs) {
+		return nil
+	}
+	q := qs[idx-1]
+	if q.Answered() || q.Kind == plans.QuestionConfirmation || q.Kind == plans.QuestionIntent {
+		return nil
+	}
+	label, checked := q.OfferLabel(answer)
+	if !checked {
+		var err error
+		if label, checked, err = c.cfg.AnswerLabel(ctx, t.ID, revision, q.Text, answer); err != nil {
+			log.Printf("console: the check of an answer to question %d of revision %d of plan %s: %v", idx, revision, t.ID, err)
+			return refuse(http.StatusServiceUnavailable, "The answer could not be checked against what was asked, so it was not given. Try again.")
+		}
+		if !checked {
+			return nil
+		}
+	}
+	if why := plans.OfferRefusal(q, answer, label, a.caseWake()); why != "" {
 		return refuse(http.StatusConflict, why)
 	}
 	return nil
@@ -1288,8 +1320,8 @@ func (c *Console) doAnswerPlanQuestions(ctx context.Context, a actor, id string,
 // planAnswerFault is why the answer to question idx of qs, plan t's
 // revision revision, with decision and text, is refused for itself, ""
 // when it may be stored: a question the revision lacks or the call names
-// twice (seen), a decision or a text out of shape, or the plan's guard on
-// that question for a (planAnswerGuard).
+// twice (seen), a decision or a text out of shape, the plan's guard on that
+// question for a (planAnswerGuard), or the answer's label (offerGuard).
 func (c *Console) planAnswerFault(ctx context.Context, a actor, t kernel.Task, revision int, qs []plans.PlanQuestion, seen map[int]bool, idx int, decision, text string) string {
 	twice := seen[idx]
 	seen[idx] = true
@@ -1306,6 +1338,9 @@ func (c *Console) planAnswerFault(ctx context.Context, a actor, t kernel.Task, r
 		return planAnswerLength(text)
 	}
 	if err := c.planAnswerGuard(ctx, a, t, revision, decision == plans.DecisionConfirm, outcomeAsked(qs, idx)); err != nil {
+		return err.Error()
+	}
+	if err := c.offerGuard(ctx, a, t, revision, qs, idx, decision, text); err != nil {
 		return err.Error()
 	}
 	return ""

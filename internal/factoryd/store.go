@@ -5056,10 +5056,10 @@ func toHuman(ctx context.Context, q rowQuerier, id int64) error {
 }
 
 // doorRefusal is why case c may not reach the human, nil when it may: a
-// step lets it through (climbed), or the kind table names its kind an
-// exception.
+// step lets it through (climbed), the kind table names its kind an
+// exception, or it is a plan's question no rung may answer.
 func doorRefusal(c cases.Case, climbed bool) error {
-	if climbed || cases.KindRow(c.Kind).Exception != "" {
+	if climbed || cases.KindRow(c.Kind).Exception != "" || cardfaces.NoneInside(c) {
 		return nil
 	}
 	return fmt.Errorf("case %d (%s) has no rung 1 or rung 2 step and no exception: the case climbs first", c.ID, c.Kind)

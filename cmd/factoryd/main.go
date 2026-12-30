@@ -758,6 +758,7 @@ func main() {
 		AnswerPlanQuestions: func(ctx context.Context, taskID string, revision int, answers []factoryd.PlanAnswer, by string) error {
 			return factoryd.AnswerPlanQuestions(ctx, store, workflows, taskID, revision, answers, by)
 		},
+		AnswerLabel: runner.AnswerLabel,
 		DecideHoldout: func(ctx context.Context, taskID string, round, idx int, verb, reason string, human bool) error {
 			return factoryd.DecideHoldout(ctx, store, taskID, round, idx, verb, reason, human)
 		},

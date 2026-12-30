@@ -2080,6 +2080,17 @@ or the structure rules is the agent's at full auto. A
 revision whose question is open files no cards. The answer joins the
 intent, and the drawer's plan block lists the intent whole.
 
+The same step judges each offered answer to a planner's question before
+the question asks: would a plan that follows it stay inside what was
+asked? The label is stored with the question (`offer_labels`), and the
+card's face, the project agent's wake and the plan's comment say it beside the
+answer. The project agent gives only an answer that stays inside: an
+offered one by its label, its own words by a check at the call. Its tool
+refuses any other and names the answers it may give. A question with no
+offered answer inside passes rung 2 and goes to a human at once. An
+answer whose check gave no label is a human's too. A human gives any
+answer. A plan whose intent holds no words has its answers unchecked.
+
 The criteria sweep opens one prover for an open plan that owes proofs,
 once the foundation card of the stage it cuts is merged, or at once for a
 stage without one: a

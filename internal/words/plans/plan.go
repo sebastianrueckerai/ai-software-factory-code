@@ -197,6 +197,11 @@ type PlanQuestion struct {
 	// the choice changes in the plan: the choice's effect line on its face.
 	// A question stored before the line was asked holds none.
 	Changes []string `json:"changes,omitempty"`
+	// OfferLabels are the intent check's labels of the choices, in their
+	// order: whether a plan that follows the choice stays inside what was
+	// asked, "" for a check that gave none. A question whose choices were
+	// not checked holds none.
+	OfferLabels []string `json:"offer_labels,omitempty"`
 	// Kind marks the confirmation question (kind confirmation), whose
 	// answer fixes the spec and the criteria, and the intent question (kind
 	// intent), which asks a human whether a change past what was asked
@@ -254,6 +259,17 @@ const OutcomeChanged = "the outcome changed"
 // spec's outcome (OutcomeChanged).
 func (q PlanQuestion) ChangesOutcome() bool {
 	return q.AsksIntent() && slices.Contains(q.Change, OutcomeChanged)
+}
+
+// OfferLabel is the label of the choice of q that answer names, false when
+// answer is no choice of q or its choices were not checked.
+func (q PlanQuestion) OfferLabel(answer string) (string, bool) {
+	folded := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	i := slices.IndexFunc(q.Choices, func(c string) bool { return folded(c) == folded(answer) })
+	if i < 0 || i >= len(q.OfferLabels) {
+		return "", false
+	}
+	return q.OfferLabels[i], true
 }
 
 // Reply is q's answer on one line, as the issue comment, the card and the

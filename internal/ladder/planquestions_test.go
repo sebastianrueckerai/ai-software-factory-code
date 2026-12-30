@@ -380,3 +380,100 @@ func TestAConfirmationNamesTheRequestItsRevisionAnswers(t *testing.T) {
 		})
 	}
 }
+
+// storeQuestion asks t-plan's question at revision 1 with labels on its two
+// offers, at full auto, and answers its case.
+func (w *world) storeQuestion(labels ...string) cases.Case {
+	w.t.Helper()
+	atLevel(w, policy.AutonomyFullAuto)
+	issue := w.issueFor("t-plan")
+	w.card("t-plan", "waiting-human", func(k *kernel.Task) { k.Track, k.IssueNumber = policy.TrackPlan, issue })
+	w.planRevisions("t-plan", 1)
+	w.ask("t-plan", factoryd.PlanQuestionRow(plans.PlanQuestion{Text: "Which store?", Choices: []string{"Postgres", "SQLite"}, Recommended: "Postgres",
+		Grounds: "The factory runs one.", Changes: []string{"The store is Postgres.", "The store is SQLite."}, OfferLabels: labels}, 1, 1))
+	open := w.openCases("t-plan")
+	if len(open) != 1 {
+		w.t.Fatalf("open cases %+v, want the question's", open)
+	}
+	return open[0]
+}
+
+// A plan question with no offer inside what was asked passes rung 2 and
+// reaches a human at once, with why; one offer inside keeps it at rung 2.
+func TestAPlanQuestionWithNoOfferInsideGoesToAHumanAtOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		labels []string
+		rung   int
+	}{
+		{"none inside", []string{policy.IntentWidens, ""}, 3},
+		{"one inside", []string{policy.IntentWidens, policy.IntentInside}, 2},
+		{"not checked", nil, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			c := w.storeQuestion(tc.labels...)
+			card, _, err := w.pg.Task(t.Context(), "t-plan")
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := w.r.Climb(t.Context(), card, c, cases.CaseFacts{}, 0, "")
+			if err != nil || out.Rung != tc.rung {
+				t.Fatalf("the climb = %+v, %v; want rung %d", out, err, tc.rung)
+			}
+			if tc.rung == 2 {
+				return
+			}
+			if got := w.caseByID(c.ID); got.Status != cases.CaseAtHuman {
+				t.Fatalf("the case is %s, want it at the human", got.Status)
+			}
+			for _, s := range w.steps(c.ID) {
+				if s.Rung == 2 {
+					t.Fatalf("step %+v, want none of rung 2", s)
+				}
+			}
+			var why any
+			for _, e := range w.eventRows(kernel.EventQuestionAsked) {
+				if e["ask"] != nil {
+					why = e["why"]
+				}
+			}
+			if want := "No offered answer stays inside what was asked, so a human chooses."; why != want {
+				t.Fatalf("the face's why %v, want %q", why, want)
+			}
+		})
+	}
+}
+
+// Rung 2's statement says of each offer how it stands to what was asked and
+// which answers are the agent's. Its hand-up may recommend an offer that is
+// the human's alone, and not one it may give itself.
+func TestRungTwoGivesOnlyAnOfferInsideWhatWasAsked(t *testing.T) {
+	w := newWorld(t)
+	c := w.storeQuestion(policy.IntentWidens, policy.IntentInside)
+	got, err := w.r.RungTwoStatement(t.Context(), c.ID, w.pg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "What each answer does:\n" +
+		"- Postgres: The store is Postgres. This goes beyond what was asked. The plan stays as filed.\n" +
+		"- SQLite: The store is SQLite. This stays inside what was asked. The plan goes back to the planner.\n" +
+		"- your own words: The plan goes back to the planner with your words.\n" +
+		"You may answer this question with the answer tool (revision 1, question 1), with an answer that stays inside what was asked. Any other answer is the human's.\n"
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("the statement ends\n%s\nwant it to end\n%s", got[max(0, len(got)-len(want)-200):], want)
+	}
+	if _, err := w.pg.AppendCaseStep(t.Context(), cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress}); err != nil {
+		t.Fatal(err)
+	}
+	const yours = "`SQLite` is yours to take at full auto: end the case with `answer` and that action"
+	if _, err := w.r.HandUpRung2(t.Context(), "t-plan", c.ID, "Either works.", factoryd.RungTwoRecommendation{Action: "SQLite"}, nil); err == nil || err.Error() != yours {
+		t.Fatalf("the hand-up of an offer inside = %v, want %q", err, yours)
+	}
+	if _, err := w.r.HandUpRung2(t.Context(), "t-plan", c.ID, "Postgres fits better.", factoryd.RungTwoRecommendation{Action: "Postgres"}, nil); err != nil {
+		t.Fatalf("the hand-up of an offer beyond what was asked: %v", err)
+	}
+	if got := w.caseByID(c.ID); got.Status != cases.CaseAtHuman {
+		t.Fatalf("the case is %s, want it at the human", got.Status)
+	}
+}

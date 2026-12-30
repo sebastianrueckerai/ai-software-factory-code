@@ -177,13 +177,15 @@ func AnswerFor(key string, f cases.Facts) (cases.Answer, bool) {
 	}
 	if a.Action == cases.AnswerPlanChoice && a.Variant == cases.VariantPlan {
 		// the planner's line of what the choice changes, where the question
-		// has one, and the round it costs or saves
+		// has one, how it stands to what was asked, and the round it costs or saves
 		choices, changes := cardfaces.FactStrings(f.Case, "choices"), cardfaces.FactStrings(f.Case, "changes")
 		var change string
-		if i := slices.Index(choices, a.Label); i >= 0 && i < len(changes) {
+		i := slices.Index(choices, a.Label)
+		if i >= 0 && i < len(changes) {
 			change = textutil.WordCut(changes[i], cardfaces.ChangeShown)
 		}
-		a.Effect = cardfaces.ChoiceEffect(change, a.Label == cases.FactString(f.Case, "recommended"))
+		a.Within = cardfaces.OfferWithin(f.Case, i)
+		a.Effect = cardfaces.ChoiceEffect(change, a.Within, a.Label == cases.FactString(f.Case, "recommended"))
 	}
 	if fill, ok := effectFills[a.Key()]; ok {
 		if e := fill(f); e != "" {
