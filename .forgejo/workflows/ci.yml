@@ -54,7 +54,7 @@ jobs:
     # internal/chain/chain_ci.go), on the runner image that k8s/factoryd.yaml
     # pins, as for a pull request.
     needs: current
-    if: needs.current.outputs.head == 'true'
+    if: success() && needs.current.outputs.head == 'true'
     runs-on: main-check
     # under the pod's 60-minute deadline, as in pr.yml
     timeout-minutes: 55
