@@ -220,6 +220,28 @@ func TestAStuckRunOnALaterPageKeepsTheStaticLogins(t *testing.T) {
 	}
 }
 
+// Each pass names the Actions secrets that a human set, on one line and without
+// a value.
+func TestEachReconcileNamesAHumansActionsSecrets(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.register(t)
+	repo := r.forge.Repo(registerRepo)
+	r.forge.Edit(func() { repo.Secrets["MINE"], repo.Secrets["OTHER"] = "value-one", "value-two" })
+	for range 2 {
+		r.log.Reset()
+		if err := r.reconcile(t); err != nil {
+			t.Fatal(err)
+		}
+		const want = "actions secrets MINE, OTHER, which the factory does not set and a workflow on any branch can read: no change"
+		if n := strings.Count(r.log.String(), " which the factory does not set"); n != 1 || !slices.Contains(r.lines(), want) {
+			t.Errorf("%d such lines, want one %q:\n%s", n, want, r.log)
+		}
+		if strings.Contains(r.log.String(), "value-") {
+			t.Errorf("a value was logged:\n%s", r.log)
+		}
+	}
+}
+
 // The smoke test's masks cover a value with a quote, a percent sign or line
 // breaks, whose short lines stay readable.
 func TestStagingSecretsMaskEachValue(t *testing.T) {

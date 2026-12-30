@@ -614,6 +614,9 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 	if run.fail("actions secrets", err) {
 		return nil, false
 	}
+	if own := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(staticLogins, n) }); len(own) > 0 {
+		run.line("actions secrets "+strings.Join(own, ", ")+", which the factory does not set and a workflow on any branch can read", kube.Unchanged)
+	}
 	main, err := f.ProjectBranchExists(ctx, repo, "main")
 	if err == nil && main {
 		run.static, err = run.namesStaticLogins(ctx)
