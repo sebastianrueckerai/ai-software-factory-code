@@ -38,6 +38,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 const accProjectName = "ai-software-factory-" + "code"
@@ -256,7 +257,9 @@ func cardReads(cfg *console.Config, tasks console.Tasks) {
 	if cfg.AnswerPlanQuestions == nil {
 		cfg.AnswerPlanQuestions = func(context.Context, string, int, []factoryd.PlanAnswer, string) error { return nil }
 	}
-	cfg.AnswerLabel = func(context.Context, string, int, string, string) (string, bool, error) { return "", false, nil }
+	cfg.AnswerLabel = func(context.Context, string, int, plans.PlanQuestion, int, string) (string, bool, error) {
+		return "", false, nil
+	}
 	cfg.DecideHoldout = func(context.Context, string, int, int, string, string, bool) error { return nil }
 	cfg.GrantCriteria = func(context.Context, string, string, int64) (int, error) { return 0, nil }
 	cfg.DecideCriterion = func(context.Context, string, string, string, string, string) error { return nil }

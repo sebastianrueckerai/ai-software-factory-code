@@ -5,10 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/answers"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
@@ -17,6 +20,8 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
@@ -437,44 +442,80 @@ func (r *planning) gatherIntent(ctx context.Context, t kernel.Task) ([]plans.Int
 	return r.store.PlanIntent(ctx, t.ID)
 }
 
+// offerChecks bounds the checks of offered answers that run at once.
+const offerChecks = 4
+
 // answerChange is the change the intent check judges of an answer to the
-// planner's question: the plan follows the answer, whose line of what it
-// changes is change, "" for none.
-func answerChange(question, answer, change string) []IntentChange {
-	return []IntentChange{{What: "the plan follows this answer to the planner's question \u201c" + question + "\u201d", After: strings.TrimSpace(answer + "\n" + change)}}
+// planner's question q: the plan follows choice number choice of q with its
+// line of what it changes, or for 0 the project agent's own words, answer,
+// beside every offered answer with its line and its label, so a word that
+// points at an offer is read with what the offer changes.
+func answerChange(q plans.PlanQuestion, choice int, answer string) []IntentChange {
+	line := func(i int) string {
+		if i < len(q.Changes) {
+			return strings.TrimSpace(q.Changes[i])
+		}
+		return ""
+	}
+	if choice > 0 {
+		return []IntentChange{{What: "the plan follows this answer to the planner's question \u201c" + q.Text + "\u201d",
+			After: strings.TrimSpace(answer + "\n" + line(choice-1))}}
+	}
+	what := "the plan follows this answer, in the project agent's own words, to the planner's question \u201c" + q.Text + "\u201d"
+	var offers []string
+	for i, c := range q.Choices {
+		says := cases.EndSentence(line(i))
+		if label, checked := q.OfferLabel(i + 1); checked {
+			says = strings.TrimSpace(says + " This " + plans.OfferWords(label) + ".")
+		}
+		offer := fmt.Sprintf("%d. \u201c%s\u201d", i+1, c)
+		if says != "" {
+			offer += " (" + says + ")"
+		}
+		offers = append(offers, offer)
+	}
+	if len(offers) > 0 {
+		what += ", which offered: " + strings.Join(offers, "; ")
+	}
+	return []IntentChange{{What: what, After: answer}}
 }
 
 // labelOffers gives each choice of qs, questions of plan t's revision p, the
 // intent check's label of a plan that follows it, "" where the check gave
-// none: such a choice is a human's, as a change is. A plan whose intent holds
-// no words has nothing to compare, and its choices get no label.
+// none or failed: such a choice is a human's, as a change is, and the
+// question reaches its card whatever the models do. A plan whose intent
+// holds no words has nothing to compare, and its choices get no label.
 func (r *planning) labelOffers(ctx context.Context, t kernel.Task, p plans.Plan, qs []plans.PlanQuestion) error {
 	intent, err := r.gatherIntent(ctx, t)
 	if err != nil || len(intent) == 0 {
 		return err
 	}
+	var g errgroup.Group
+	g.SetLimit(offerChecks)
 	for i, q := range qs {
 		labels := make([]string, len(q.Choices))
-		for j, choice := range q.Choices {
-			var change string
-			if j < len(q.Changes) {
-				change = q.Changes[j]
-			}
-			c, err := r.IntentLabel(ctx, t, intentInput(intent, p, answerChange(q.Text, choice, change)))
-			if err != nil {
-				return err
-			}
-			labels[j] = c.Label
-		}
 		qs[i].OfferLabels = labels
+		for j, choice := range q.Choices {
+			g.Go(func() error {
+				c, err := r.IntentLabel(ctx, t, intentInput(intent, p, answerChange(q, j+1, choice)))
+				if err != nil {
+					log.Printf("plan %s: the check of choice %d of question %d, which stays a human's: %v", t.ID, j+1, i+1, err)
+				}
+				labels[j] = c.Label
+				return nil
+			})
+		}
 	}
-	return nil
+	_ = g.Wait()
+	// a request that ends asks again, with its checks
+	return ctx.Err()
 }
 
-// AnswerLabel is the intent check's label of answer, the project agent's own
-// words, to question of plan taskID's revision, "" when the check gave none.
-// judged is false for a plan whose intent holds no words to compare with.
-func (r *planning) AnswerLabel(ctx context.Context, taskID string, revision int, question, answer string) (label string, judged bool, err error) {
+// AnswerLabel is the intent check's label of the project agent's answer to
+// question q of plan taskID's revision, q's choice number choice or for 0
+// its own words, "" when the check gave none. judged is false for a plan
+// whose intent holds no words to compare with.
+func (r *planning) AnswerLabel(ctx context.Context, taskID string, revision int, q plans.PlanQuestion, choice int, answer string) (label string, judged bool, err error) {
 	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return "", false, err
@@ -490,8 +531,42 @@ func (r *planning) AnswerLabel(ctx context.Context, taskID string, revision int,
 	if p == nil {
 		return "", false, fmt.Errorf("plan %s has no revision %d", taskID, revision)
 	}
-	c, err := r.IntentLabel(ctx, t, intentInput(intent, *p, answerChange(question, answer, "")))
+	c, err := r.IntentLabel(ctx, t, intentInput(intent, *p, answerChange(q, choice, answer)))
 	return c.Label, err == nil, err
+}
+
+// OpenPlanReads are the reads of a plan's open questions.
+type OpenPlanReads interface {
+	PlanRevision(ctx context.Context, id string, n int) (plans.PlanRevision, bool, error)
+	PlanQuestions(ctx context.Context, id string, revision int) ([]plans.PlanQuestion, error)
+	OpenCasesOf(ctx context.Context, taskID string) ([]cases.Case, error)
+}
+
+// PlannerQuestionsOpen are the numbers of the planner's questions of plan
+// id's newest revision that wait for an answer, and the revision: those with
+// no answer whose case is live. A request for changes ends their cases, and
+// the questions wait no more.
+func PlannerQuestionsOpen(ctx context.Context, reads OpenPlanReads, id string) (revision int, open []int, err error) {
+	rev, ok, err := reads.PlanRevision(ctx, id, 0)
+	if err != nil || !ok {
+		return 0, nil, err
+	}
+	qs, err := reads.PlanQuestions(ctx, id, rev.Revision)
+	if err != nil {
+		return 0, nil, err
+	}
+	live, err := reads.OpenCasesOf(ctx, id)
+	if err != nil {
+		return 0, nil, err
+	}
+	for i, q := range qs {
+		if q.OfPlanner() && !q.Answered() && slices.ContainsFunc(live, func(c cases.Case) bool {
+			return c.Kind == casekinds.CasePlanQuestion && cardfaces.FactInt(c, "revision") == rev.Revision && cardfaces.FactInt(c, "index") == i+1
+		}) {
+			open = append(open, i+1)
+		}
+	}
+	return rev.Revision, open, nil
 }
 
 // intentQuestion is the intent question of plan t on check c: whether the

@@ -214,10 +214,12 @@ type toolInput struct {
 }
 
 // PlanAnswerInput is one answer of the answer tool's answers list: the
-// question's number on the plan card, its text, and the decision when the
+// question's number on the plan card, the number of the offered answer it
+// takes or the agent's own words as its text, and the decision when the
 // question is the plan's confirmation.
 type PlanAnswerInput struct {
 	Question int    `json:"question"`
+	Choice   int    `json:"choice,omitempty"`
 	Text     string `json:"text"`
 	Decision string `json:"decision,omitempty"`
 }
@@ -856,6 +858,9 @@ func (t *turn) describe(tool chatTool, in *toolInput) (string, error) {
 			lines := make([]string, 0, len(in.Answers))
 			for _, ans := range in.Answers {
 				w := strings.Join(strings.Fields(ans.Text), " ")
+				if ans.Choice != 0 {
+					w = strings.TrimSpace(fmt.Sprintf("choice %d %s", ans.Choice, w))
+				}
 				if ans.Decision != "" {
 					w = ans.Decision + ": " + w
 				}
@@ -2296,7 +2301,8 @@ func init() {
 			"answers": map[string]any{"type": "array", "description": "every open question's answer at once",
 				"items": map[string]any{"type": "object", "properties": map[string]any{
 					"question": map[string]any{"type": "integer", "description": "question number", "minimum": 1},
-					"text":     map[string]any{"type": "string", "description": "its answer"},
+					"choice":   map[string]any{"type": "integer", "description": "offered answer's number"},
+					"text":     map[string]any{"type": "string", "description": "your words"},
 					"decision": map[string]any{"type": "string", "enum": []string{plans.DecisionConfirm, factoryd.DecisionRevise},
 						"description": "its decision when this one is the plan's confirmation"}},
 					"required": []string{"question"}}}},

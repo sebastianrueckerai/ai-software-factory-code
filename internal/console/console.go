@@ -281,11 +281,11 @@ type Config struct {
 	// AnswerPlanQuestions signals a plan task's workflow with every answer
 	// of one turn at once (factoryd.AnswerPlanQuestions).
 	AnswerPlanQuestions func(ctx context.Context, taskID string, revision int, answers []factoryd.PlanAnswer, by string) error
-	// AnswerLabel is the intent check's label of the project agent's own
-	// words as the answer to a question of a plan's revision, judged false
-	// for a plan with no human's words to compare with (factoryd's Runner).
+	// AnswerLabel is the intent check's label of the project agent's answer
+	// to question q of a plan's revision, by its choice's number or for 0 by
+	// its own words, judged false for a plan with no human's words to compare with (factoryd's Runner).
 	// New refuses a Config without it.
-	AnswerLabel func(ctx context.Context, taskID string, revision int, question, answer string) (label string, judged bool, err error)
+	AnswerLabel func(ctx context.Context, taskID string, revision int, q plans.PlanQuestion, choice int, answer string) (label string, judged bool, err error)
 	// DecideHoldout stores a writer's okay or drop of one proposed
 	// hold-out of a plan's newest revision, or a human's drop of a kept
 	// one, with its reason (factoryd.DecideHoldout).

@@ -2084,12 +2084,23 @@ The same step judges each offered answer to a planner's question before
 the question asks: would a plan that follows it stay inside what was
 asked? The label is stored with the question (`offer_labels`), and the
 card's face, the project agent's wake and the plan's comment say it beside the
-answer. The project agent gives only an answer that stays inside: an
-offered one by its label, its own words by a check at the call. Its tool
-refuses any other and names the answers it may give. A question with no
-offered answer inside passes rung 2 and goes to a human at once. An
-answer whose check gave no label is a human's too. A human gives any
-answer. A plan whose intent holds no words has its answers unchecked.
+answer. The checks run up to 4 at once, and an answer whose check failed
+or gave no label is a human's, so the question reaches its card while the
+models are away. The project agent gives only an answer that stays inside.
+It names an offered one by its number (`choice`), whose stored label
+decides. Any `text` is its own words, which the step judges at the call
+beside every offered answer with its change line and label. Its tool
+refuses any other answer and names the answers it may give. A question
+with no offered answer inside passes rung 2 and goes to a human at once. A
+human gives any answer. A plan whose intent holds no words has its answers
+unchecked.
+
+While a question of the planner on the newest revision waits, the project
+agent's only act on the plan is an answer to it
+(`plans.OpenQuestionRefusal`). A request for changes, a confirm, a
+message, an edit, a replan, also from a card of the plan, and a close are
+refused with the open question and the answer tool. One `answer` call may
+answer the questions and decide the confirmation. A human acts freely.
 
 The criteria sweep opens one prover for an open plan that owes proofs,
 once the foundation card of the stage it cuts is merged, or at once for a

@@ -261,15 +261,19 @@ func (q PlanQuestion) ChangesOutcome() bool {
 	return q.AsksIntent() && slices.Contains(q.Change, OutcomeChanged)
 }
 
-// OfferLabel is the label of the choice of q that answer names, false when
-// answer is no choice of q or its choices were not checked.
-func (q PlanQuestion) OfferLabel(answer string) (string, bool) {
-	folded := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	i := slices.IndexFunc(q.Choices, func(c string) bool { return folded(c) == folded(answer) })
-	if i < 0 || i >= len(q.OfferLabels) {
+// OfferLabel is the label of q's choice number choice (from 1), false for a
+// number that is none and for choices that were not checked.
+func (q PlanQuestion) OfferLabel(choice int) (string, bool) {
+	if choice < 1 || choice > len(q.OfferLabels) {
 		return "", false
 	}
-	return q.OfferLabels[i], true
+	return q.OfferLabels[choice-1], true
+}
+
+// OfPlanner is whether the planner asks q: neither the confirmation nor the
+// intent question, which the factory asks.
+func (q PlanQuestion) OfPlanner() bool {
+	return q.Kind != QuestionConfirmation && q.Kind != QuestionIntent
 }
 
 // Reply is q's answer on one line, as the issue comment, the card and the

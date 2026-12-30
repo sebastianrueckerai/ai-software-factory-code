@@ -887,7 +887,8 @@ func ReplanRefusal(t kernel.Task) error {
 // replanPlan sends plan planID back to its planner: the replan step with
 // the cards it stops (replanStops), then completeReplan; it
 // revises the stage that runs, so an ask not factoryd's own is refused
-// while that stage ends (StageEnd). With off
+// while that stage ends (StageEnd), and the project agent's while a
+// question of the planner waits (plans.OpenQuestionRefusal). With off
 // main the step waits for the revert of the plan's merged cards still on
 // main (takeOffMain), and the revert's end completes it.
 func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk) (string, error) {
@@ -898,6 +899,15 @@ func (r *planning) replanPlan(ctx context.Context, planID string, ask ReplanAsk)
 	plan := fmt.Sprintf("Plan #%d", p.IssueNumber)
 	if err := planReplanRefusal(p); err != nil {
 		return "", err
+	}
+	if caseRung(ask.By) == 2 {
+		revision, open, err := PlannerQuestionsOpen(ctx, r.store, p.ID)
+		if err != nil {
+			return "", err
+		}
+		if why := plans.OpenQuestionRefusal(revision, open, r.autonomyOf(p)); why != "" {
+			return "", plans.ErrNoReplan(why)
+		}
 	}
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+p.ID+"/timeline.jsonl")
 	if err != nil {

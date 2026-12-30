@@ -27,7 +27,30 @@ func (t *turn) checkWrite(tool chatTool, in *toolInput, offer bool) error {
 	}
 	t.offering = offer
 	defer func() { t.offering = false }()
+	if !offer {
+		if err := t.planHeld(tool.name, *in); err != nil {
+			return err
+		}
+	}
 	return tool.check(t, in)
+}
+
+// planOwnTools are the writes the agent has on a plan whose planner's
+// question waits: the answer, whose own guard judges it, and what brings the
+// plan to a human.
+var planOwnTools = []string{"answer", handUpTool, "attach_analysis", "escalate"}
+
+// planHeld refuses the agent write tool name on a plan while a question of
+// its planner waits (planMoveGuard).
+func (t *turn) planHeld(name string, in toolInput) error {
+	if t.a.rung() == 3 || in.TaskID == "" || slices.Contains(planOwnTools, name) {
+		return nil
+	}
+	k, err := t.card(in)
+	if err != nil || k.Track != policy.TrackPlan || kernel.IsPlanCard(k) {
+		return err
+	}
+	return t.c.planMoveGuard(t.r.Context(), t.a, k, nil)
 }
 
 // runWrite runs tool with in after its check (checkWrite): every run of

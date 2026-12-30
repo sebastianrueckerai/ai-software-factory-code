@@ -38,6 +38,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -959,7 +960,7 @@ func newRig(t *testing.T) *rig {
 		AnswerPlanQuestions: func(ctx context.Context, taskID string, revision int, answers []factoryd.PlanAnswer, by string) error {
 			return factoryd.AnswerPlanQuestions(ctx, r.pg, rigWorkflows{fg: fg}, taskID, revision, answers, by)
 		},
-		AnswerLabel: func(_ context.Context, _ string, _ int, _, answer string) (string, bool, error) {
+		AnswerLabel: func(_ context.Context, _ string, _ int, _ plans.PlanQuestion, _ int, answer string) (string, bool, error) {
 			label, judged := r.answerLabels[answer]
 			return label, judged, r.answerLabelErr
 		},

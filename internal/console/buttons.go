@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // planAnswer posts a writer's answer to a question of the plan
@@ -40,6 +43,12 @@ func (c *Console) planChoiceOf(ctx context.Context, a actor, id string, revision
 	if err != nil {
 		return "", err
 	}
+	return choiceOf(t, revision, qs, idx, pick)
+}
+
+// choiceOf is choice pick (from 1) of question idx of qs, plan t's revision
+// revision: the one way an offered answer is named, by its number.
+func choiceOf(t kernel.Task, revision int, qs []plans.PlanQuestion, idx, pick int) (string, error) {
 	if idx < 1 || idx > len(qs) {
 		return "", refuse(http.StatusConflict, fmt.Sprintf("Plan #%d revision %d has no question %d.", t.IssueNumber, revision, idx))
 	}

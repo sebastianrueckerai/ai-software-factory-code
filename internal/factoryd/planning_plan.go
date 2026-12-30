@@ -1101,7 +1101,7 @@ func revisionChanges(n int, prev, next plans.Plan) string {
 }
 
 // QuestionLine is question n of a plan as its comment and the project
-// agent list it, each checked choice with how it stands to what was asked.
+// agent list it, each choice with its number and a checked one with how it stands to what was asked.
 func QuestionLine(n int, q plans.PlanQuestion) string {
 	if q.Kind == plans.QuestionConfirmation {
 		return fmt.Sprintf("%d. %s (decide: confirm or revise)", n, q.Text)
@@ -1109,9 +1109,12 @@ func QuestionLine(n int, q plans.PlanQuestion) string {
 	if len(q.Choices) == 0 {
 		return fmt.Sprintf("%d. %s", n, q.Text)
 	}
-	choices := slices.Clone(q.Choices)
-	for i, label := range q.OfferLabels {
-		choices[i] += ", which " + plans.OfferWords(label)
+	choices := make([]string, len(q.Choices))
+	for i, c := range q.Choices {
+		choices[i] = fmt.Sprintf("%d. %s", i+1, c)
+		if label, checked := q.OfferLabel(i + 1); checked {
+			choices[i] += ", which " + plans.OfferWords(label)
+		}
 	}
 	return fmt.Sprintf("%d. %s (choices: %s)", n, q.Text, strings.Join(choices, " / "))
 }
