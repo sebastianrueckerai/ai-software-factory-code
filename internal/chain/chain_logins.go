@@ -72,10 +72,15 @@ func loginOf(repo factoryd.CIRepo, job forge.CIJob, run forge.ActionRun) string 
 // giveProjectLogins writes the logins of job kind.login of repo's project into
 // its namespace ns. The store's token goes with the sweep once ns is gone; the
 // other two hold nothing outside ns.
-func (s *CISpawner) giveProjectLogins(ctx context.Context, ns string, jobID int64, repo factoryd.CIRepo, kind ciJobKind) error {
+func (s *CISpawner) giveProjectLogins(ctx context.Context, ns string, jobID int64, repo factoryd.CIRepo, kind ciJobKind) (err error) {
 	var data map[string]string
 	switch kind.login {
 	case projectAppImage:
+		defer func() {
+			if err != nil {
+				s.tokensDue = time.Time{}
+			}
+		}()
 		config, err := s.storeLogin(ctx, kernel.Project{Name: repo.Project}.CIUser(), jobID)
 		if err != nil {
 			return err

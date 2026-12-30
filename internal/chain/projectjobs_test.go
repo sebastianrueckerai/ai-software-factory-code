@@ -239,6 +239,25 @@ func TestAProjectsJobWaitsForItsLogins(t *testing.T) {
 	})
 }
 
+// A store token whose Secret cannot be written is of no use to anyone. The next
+// poll revokes it, not the sweep ten minutes later.
+func TestAStoreTokenThatReachesNoPodEndsAtTheNextPoll(t *testing.T) {
+	r := demoRig(t)
+	r.run(func() {
+		r.kubeOut.add("POST", "/api/v1/namespaces/"+ns(1)+"/secrets", 500, `{"message":"down"}`, 1)
+		r.waits(demo, 1, mainRun, "image", "pr-untrusted-build")
+		r.poll()
+		lost := r.tokenNames("ci-demo")
+		if len(lost) != 1 || r.secretData(ns(1), "run-logins") != nil {
+			t.Fatalf("tokens %v, want the one whose Secret was refused", lost)
+		}
+		r.poll()
+		if slices.Contains(r.tokenNames("ci-demo"), lost[0]) {
+			t.Errorf("tokens %v: %s outlived its poll", r.tokenNames("ci-demo"), lost[0])
+		}
+	})
+}
+
 // A job of a staging project's own label gets a runner bound to its attempt,
 // registered in the project's repository. A re-run gets a new one, a job that
 // was cancelled loses its own, and a job without an attempt gets none, logged
