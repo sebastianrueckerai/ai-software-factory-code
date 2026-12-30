@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -155,6 +156,29 @@ func TestTokenStaysOutOfEnvAndGitConfig(t *testing.T) {
 	}
 }
 
+// gitServer serves the repositories under root over HTTP to requests whose
+// Authorization is auth, and counts the ones it refused.
+func gitServer(t *testing.T, root, auth string) (srv *httptest.Server, refused *atomic.Int32) {
+	t.Helper()
+	backend := filepath.Join(gitRun(t, "--exec-path"), "git-http-backend")
+	if _, err := os.Stat(backend); err != nil {
+		t.Fatalf("git-http-backend: %v", err)
+	}
+	refused = new(atomic.Int32)
+	git := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != auth {
+			refused.Add(1)
+			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
+			http.Error(w, "no token", http.StatusUnauthorized)
+			return
+		}
+		git.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, refused
+}
+
 // The clone init container alone holds the read token. It clones the repository,
 // fetches the resumed branch and the carried pull request head, and leaves no
 // token in the config. A failed clone exits 0 with a scrubbed failure text.
@@ -162,10 +186,6 @@ func TestCloneModeClones(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	run := func(args ...string) string { return gitRun(t, args...) }
-	backend := filepath.Join(run("--exec-path"), "git-http-backend")
-	if _, err := os.Stat(backend); err != nil {
-		t.Fatalf("git-http-backend: %v", err)
-	}
 	root, seed := t.TempDir(), t.TempDir()
 	remote, fork := filepath.Join(root, "repo.git"), filepath.Join(root, "fork.git")
 	run("init", "-q", "-b", "main", seed)
@@ -178,19 +198,8 @@ func TestCloneModeClones(t *testing.T) {
 	run("-C", seed, "push", "-q", fork, "factory/t1")
 	wip := run("-C", seed, "rev-parse", "HEAD")
 
-	var refused int
-	git := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Basic auth for x-access-token:r3ad-tok, base64 derived by hand
-		if r.Header.Get("Authorization") != "Basic eC1hY2Nlc3MtdG9rZW46cjNhZC10b2s=" {
-			refused++
-			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
-			http.Error(w, "no token", http.StatusUnauthorized)
-			return
-		}
-		git.ServeHTTP(w, r)
-	}))
-	defer srv.Close()
+	// Basic auth for x-access-token:r3ad-tok, base64 derived by hand
+	srv, refused := gitServer(t, root, "Basic eC1hY2Nlc3MtdG9rZW46cjNhZC10b2s=")
 
 	for _, tc := range []struct{ name, sha string }{{"at the base", head}, {"resumed from the fork", wip}} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -237,8 +246,8 @@ func TestCloneModeClones(t *testing.T) {
 	if got := run("-C", filepath.Join(ws, "repo"), "rev-parse", "pull/7"); got != wip {
 		t.Fatalf("pull/7 = %s, want the pull request's head %s", got, wip)
 	}
-	if refused != 0 {
-		t.Fatalf("%d requests without the read token", refused)
+	if n := refused.Load(); n != 0 {
+		t.Fatalf("%d requests without the read token", n)
 	}
 	t.Setenv("PULL", "")
 

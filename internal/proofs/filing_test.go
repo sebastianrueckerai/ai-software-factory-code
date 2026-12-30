@@ -344,6 +344,10 @@ func TestOneRunAtMainStoresEveryFiledTestWithItsResult(t *testing.T) {
 	if budget, err := strconv.Atoi(env["PROOFS_BUDGET"]); env["MODE"] != "proofs" || err != nil || budget != 2100 {
 		t.Errorf("the runner pod's MODE %q and PROOFS_BUDGET %q, want proofs and the gate's 2100 seconds", env["MODE"], env["PROOFS_BUDGET"])
 	}
+	// the fetch makes the tree a git checkout, as the prover's clone was
+	if spec, _ := json.Marshal(r.cluster.podSpec(r.cluster.created()[0])); !strings.Contains(string(spec), `{"name":"MERGES_INTO","value":"main"}`) {
+		t.Errorf("the runner pod's spec lacks MERGES_INTO main: %s", spec)
+	}
 	rows := r.filedRows()
 	for _, tc := range []struct{ id, result string }{
 		{"size_bound", "failed"}, {"door", "passed"}, {"reads_calm", "no artifact"}, {"pages_ok", "passed"}, {"key_log", "missing"}} {

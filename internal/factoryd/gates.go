@@ -1467,24 +1467,33 @@ func (r *gates) argvPodSpec(t kernel.Task, repo kernel.Repo, ref, commit, at str
 		{"name": "REPRO_ARGV", "value": string(list)},
 	})
 	if overlay != "" {
-		for _, c := range pod["spec"].(map[string]any)["initContainers"].([]any) {
-			if fetch := c.(map[string]any); fetch["name"] == "fetch" {
-				fetch["env"] = append(fetch["env"].([]map[string]any), map[string]any{"name": "OVERLAY_PKG", "value": overlay})
-			}
-		}
+		setFetchEnv(pod, "OVERLAY_PKG", overlay)
 	}
 	return pod
+}
+
+// setFetchEnv adds a variable to the fetch container of runner pod pod.
+func setFetchEnv(pod map[string]any, name, value string) {
+	for _, c := range pod["spec"].(map[string]any)["initContainers"].([]any) {
+		if fetch := c.(map[string]any); fetch["name"] == "fetch" {
+			fetch["env"] = append(fetch["env"].([]map[string]any), map[string]any{"name": name, "value": value})
+		}
+	}
 }
 
 // proofsPodSpec is the runner pod in proofs mode, each entry bounded by
 // the reproduction timeout, all by budget. Its list comes over the
 // message port under bearer, of which the worker holds the hash alone.
+// MERGES_INTO makes the fetched tree a git checkout, as the clones the
+// proofs' authors work in are.
 func (r *gates) proofsPodSpec(t kernel.Task, repo kernel.Repo, ref, commit, at, bearer string, budget time.Duration) map[string]any {
-	return r.runnerPodSpec(t, repo, ref, commit, at, []map[string]any{
+	pod := r.runnerPodSpec(t, repo, ref, commit, at, []map[string]any{
 		{"name": "MODE", "value": "proofs"},
 		{"name": "PROOFS_BUDGET", "value": strconv.Itoa(int(budget.Seconds()))},
 		{"name": "MESSAGE_TOKEN_SHA256", "value": messageTokenHash(bearer)},
 	})
+	setFetchEnv(pod, "MERGES_INTO", t.MergesInto())
+	return pod
 }
 
 // runnerPodSpec is the worker pod of a run with no agent, mode's env

@@ -28,6 +28,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/inroot"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/procgroup"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -44,6 +45,9 @@ type fetchEnv struct {
 	// overlay is a package directory whose test files of sha are written
 	// over the tree of at
 	overlay string
+	// into is the branch the work merges into, set for a plan's proofs
+	// alone: the tree is then a git checkout (keepGit)
+	into string
 }
 
 type reproEnv struct {
@@ -74,7 +78,7 @@ func loadFetchEnv() (fetchEnv, error) {
 	if err != nil {
 		return fetchEnv{}, err
 	}
-	return fetchEnv{repoURL: v["REPO_URL"], repoToken: v["REPO_TOKEN"], ref: v["PR_REF"], sha: v["REPO_SHA"], at: os.Getenv("CHECKOUT_SHA"), overlay: os.Getenv("OVERLAY_PKG")}, nil
+	return fetchEnv{repoURL: v["REPO_URL"], repoToken: v["REPO_TOKEN"], ref: v["PR_REF"], sha: v["REPO_SHA"], at: os.Getenv("CHECKOUT_SHA"), overlay: os.Getenv("OVERLAY_PKG"), into: os.Getenv("MERGES_INTO")}, nil
 }
 
 func reproTimeout() (time.Duration, error) {
@@ -342,9 +346,10 @@ func probeRepro(ctx context.Context, probe func(workerEnv) egressProbe) error {
 // fetchHead fetches e.ref into a scratch repository, checks its head is
 // e.sha, and writes the tree of e.sha, or of e.at when given (a commit of
 // the head's history: the task's base), into dir, then removes the
-// scratch repository: the command sees the commit's files and no git
+// scratch repository: a reproduction sees the commit's files and no git
 // metadata, so only a change in the files can make it fail at the base
-// and pass at the head.
+// and pass at the head. A plan's proofs (e.into) keep it: their authors
+// write them in a clone.
 func fetchHead(e fetchEnv, dir string) error {
 	w := workerEnv{repoToken: e.repoToken} // git's failures are scrubbed of it
 	scratch := dir + ".fetch"
@@ -376,7 +381,41 @@ func fetchHead(e fetchEnv, dir string) error {
 			return err
 		}
 	}
+	if e.into != "" {
+		return keepGit(w, e, scratch, commit, dir)
+	}
 	return os.RemoveAll(scratch)
+}
+
+// keepGit makes scratch, whose index holds the tree of commit, the
+// repository of that tree in dir, with the refs of a session's clone
+// (cloneBase): HEAD detached at commit, the repository's branches as
+// origin/<branch>, main as a local branch, and origin/HEAD at e.into, or
+// at main once e.into is gone. It keeps no remote, and FETCH_HEAD, which
+// names what was fetched and from where, goes.
+func keepGit(w workerEnv, e fetchEnv, scratch, commit, dir string) error {
+	const origin = "refs/remotes/origin/"
+	if err := w.gitAuth(e.repoToken, scratch, "fetch", "-q", e.repoURL, "+refs/heads/*:"+origin+"*"); err != nil {
+		return fmt.Errorf("fetch the branches: %w", err)
+	}
+	into := e.into
+	if _, err := w.git(scratch, "rev-parse", "-q", "--verify", origin+into); err != nil {
+		into = kernel.MainBranch
+	}
+	for _, args := range [][]string{
+		{"update-ref", "--no-deref", "HEAD", commit},
+		{"update-ref", "refs/heads/" + kernel.MainBranch, origin + kernel.MainBranch},
+		{"symbolic-ref", origin + "HEAD", origin + into},
+		{"config", "core.bare", "false"},
+	} {
+		if _, err := w.git(scratch, args...); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(filepath.Join(scratch, "FETCH_HEAD")); err != nil {
+		return err
+	}
+	return os.Rename(scratch, filepath.Join(dir, ".git"))
 }
 
 // overlayTests makes pkg's *_test.go files and its testdata directory in
