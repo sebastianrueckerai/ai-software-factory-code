@@ -368,3 +368,35 @@ func TestAMoveTheUpdateCanMakeCountsBeforeAFailedOne(t *testing.T) {
 		t.Errorf("cards %+v, want none", cards)
 	}
 }
+
+// A main whose second scan, against the ecosystem copied for it, fails has no
+// result: its open card stays as it is.
+func TestAFailedSecondScanLeavesTheCardAsItIs(t *testing.T) {
+	b := newBumpRigTree(t, bumpMain(), bumpScans)
+	day := bumpDue.UTC().Format("20060102")
+	ecos := []string{"Go"}
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		if kind == "database pod" {
+			eco := ecos[len(ecos)-1]
+			b.fj.AddPackageFile("upstream", "generic", "osv-database", day, eco+".zip", "")
+			return "copied " + eco + "\n", 0
+		}
+		if strings.Contains(secret["held"], "npm") {
+			return "osv-scanner exited 2\n", 2
+		}
+		if secret["held"] == "\n" {
+			return bumpScanLog(t, ecos, nil), 0
+		}
+		return bumpScanLog(t, ecos, []upkeep.Finding{{Package: upkeep.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}, Version: "0.1.0", Path: "go.mod", ID: "GO-2026-4"}}), 0
+	}
+	for i := range 2 {
+		if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: bumpDue.Add(time.Duration(i) * time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		cards := bumpScanCards(t, b)
+		if len(cards) != 1 || cards[0].Status != "waiting-agent" || !strings.Contains(cards[0].Objective, "GO-2026-4") {
+			t.Fatalf("after scan %d: cards %+v, want the one open card on GO-2026-4", i+1, cards)
+		}
+		ecos = []string{"Go", "npm"}
+	}
+}

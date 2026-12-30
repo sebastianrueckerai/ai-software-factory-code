@@ -101,17 +101,20 @@ func (r *Jobs) scanPass(ctx context.Context, rt policy.Routine, n int, due time.
 			return "", "", err
 		}
 		missed = append(missed, more...)
-		for i, s := range done {
-			if !slices.ContainsFunc(s.res.Ecosystems, func(e string) bool { return slices.Contains(lacks, e) }) {
-				continue
-			}
-			if done[i].res, err = scan(s.p, s.head); err != nil {
-				if ctx.Err() != nil || errors.As(err, new(errPaused)) {
-					return "", "", cmp.Or(ctx.Err(), err)
+		first := done
+		done = nil
+		for _, s := range first {
+			if slices.ContainsFunc(s.res.Ecosystems, func(e string) bool { return slices.Contains(lacks, e) }) {
+				if s.res, err = scan(s.p, s.head); err != nil {
+					if ctx.Err() != nil || errors.As(err, new(errPaused)) {
+						return "", "", cmp.Or(ctx.Err(), err)
+					}
+					// no result: its card stays as it is
+					unscanned = append(unscanned, fmt.Sprintf("%s: %v", s.p.Name, err))
+					continue
 				}
-				unscanned = append(unscanned, fmt.Sprintf("%s: %v", s.p.Name, err))
-				done[i].res = ScanResult{}
 			}
+			done = append(done, s)
 		}
 	}
 	for _, s := range done {

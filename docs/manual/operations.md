@@ -648,6 +648,8 @@ database, and the scan carries the date.
   reached ones first. A call analysis that fails falls back to one scan
   without it, and the card says so. An ecosystem of main that the
   copy lacks is copied into the day's copy, and that main is scanned again.
+  When this second scan fails, the report names the main as not scanned, and
+  its card stays as it is.
 - **A finding with a fixed version.** factoryd runs the project's
   `list` command of `factory/update.yaml` alone, with no `apply`. A unit
   that can move counts before one that the list names with `failed`. When a
