@@ -19,6 +19,9 @@ const (
 	historyWeeks = 52
 	// minSizes is the fewest monthly changes that make a history.
 	minSizes = 3
+	// minCount is the least count of events, and of cards, behind a project
+	// value that can be clearly worse.
+	minCount = 5
 	// DefaultFactor is the factor of a review that sets none.
 	DefaultFactor = 2.0
 )
@@ -27,9 +30,12 @@ const (
 type ValueFunc func(t time.Time) (float64, bool)
 
 // Examined is a number the comparison looks at: lower or higher is better.
+// Count is how many events and cards stand behind its value at a point in
+// time, the smaller of the two; nil for a number that is measured whole.
 type Examined struct {
 	Name, Unit, Better string
 	At                 ValueFunc
+	Count              func(t time.Time) int
 }
 
 // Verdict is the comparison's finding for one number. HasBase is false for
@@ -87,7 +93,8 @@ func UsualChange(at ValueFunc, now time.Time) (usual float64, sizes int) {
 // value stored with the last review when stored holds the name, else its
 // value a month before now. A number is clearly worse when it moved in the
 // bad direction by more than factor times its usual monthly change, which
-// needs at least three monthly changes of history.
+// needs at least three monthly changes of history and, for a number with a
+// Count, a count of minCount at now.
 func Compare(nums []Examined, now time.Time, factor float64, stored map[string]float64) []Verdict {
 	var out []Verdict
 	for _, e := range nums {
@@ -109,7 +116,7 @@ func Compare(nums []Examined, now time.Time, factor float64, stored map[string]f
 			if e.Better == "higher" {
 				change = -change
 			}
-			d.Worse = d.Sizes >= minSizes && change > 0 && change > factor*d.Usual
+			d.Worse = d.Sizes >= minSizes && change > 0 && change > factor*d.Usual && (e.Count == nil || e.Count(now) >= minCount)
 		}
 		out = append(out, d)
 	}

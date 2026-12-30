@@ -126,6 +126,33 @@ func TestReviewIsClearlyWorseAboveFactorTimesTheUsualChange(t *testing.T) {
 	}
 }
 
+// Every week before this one holds 6 events on 157 cards, 3.82 per 100, so the
+// usual change is 0 and any rise passes the factor. Now 11 cards merged: 3 events make 27.27 per 100 and are too few, 4 make 36.36 and
+// are too few, 5 make 45.45 and are enough. A number with no count needs none.
+func TestAProjectValueWithFewEventsIsNotClearlyWorse(t *testing.T) {
+	for _, c := range []struct {
+		events int
+		count  func(time.Time) int
+		worse  bool
+	}{
+		{3, func(time.Time) int { return 3 }, false},
+		{4, func(time.Time) int { return 4 }, false},
+		{5, func(time.Time) int { return 5 }, true},
+		{3, nil, true},
+	} {
+		at := daysAgo(func(d int) (float64, bool) {
+			if d == 0 {
+				return float64(c.events) / 11 * 100, true
+			}
+			return 6.0 / 157 * 100, d <= 400
+		})
+		v := codehealth.Compare([]codehealth.Examined{{Name: "alerts_reverts", Better: "lower", At: at, Count: c.count}}, reviewNow, 2, nil)[0]
+		if v.Worse != c.worse || !v.HasBase || v.Usual != 0 {
+			t.Errorf("%d events, counted %t: %+v, want worse %t", c.events, c.count != nil, v, c.worse)
+		}
+	}
+}
+
 // Level by weeks back w: 100, plus 100 while w <= 40, plus 100 while w <= 10
 // (200 from week 40 on, 300 from week 10 on). Every weekly point k has its
 // month-back base at week k + 4. Sizes |V(a) - V(a+4)| are 0 but at the

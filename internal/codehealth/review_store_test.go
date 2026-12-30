@@ -63,6 +63,10 @@ func TestExaminedReadsProjectValuesAndMeasuredNumbersAtAPoint(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("values %v, want %v", got, want)
 	}
+	// the smaller of the events and the 5 cards: 5 alerts and reverts, 4 failed checks
+	if a, c, f := nums[0].Count(winTo), nums[1].Count(winTo), nums[2].Count(winTo); a != 5 || c != 5 || f != 4 || nums[3].Count != nil {
+		t.Errorf("counts %d, %d, %d, coverage counted %t; want 5, 5, 4 and none", a, c, f, nums[3].Count != nil)
+	}
 	if _, ok := nums[3].At(at(12, 9)); ok {
 		t.Error("coverage has a value before its measurement")
 	}

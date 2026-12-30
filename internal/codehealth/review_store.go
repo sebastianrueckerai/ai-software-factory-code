@@ -65,25 +65,33 @@ type history struct {
 	ctx     context.Context
 	repo    string
 	project []string
-	cache   map[int64]map[string]float64
+	cache   map[int64]point
 	err     error
 }
 
-func (h *history) at(t time.Time) map[string]float64 {
-	if m, ok := h.cache[t.Unix()]; ok {
-		return m
+// point is the values at a point in time and, for the project values, the
+// count behind each (Examined.Count).
+type point struct {
+	values map[string]float64
+	counts map[string]int
+}
+
+func (h *history) at(t time.Time) point {
+	if p, ok := h.cache[t.Unix()]; ok {
+		return p
 	}
-	m := map[string]float64{}
-	h.cache[t.Unix()] = m
+	p := point{map[string]float64{}, map[string]int{}}
+	h.cache[t.Unix()] = p
+	m := p.values
 	if h.err != nil {
-		return m
+		return p
 	}
 	if h.err = h.s.lastAt(h.ctx, h.repo, t, func(metric string, v float64) { m[metric] = v }); h.err != nil || len(h.project) == 0 {
-		return m
+		return p
 	}
 	tot, err := h.s.Totals(h.ctx, h.repo, t.Add(-StatsWindow), t)
 	if h.err = err; err != nil {
-		return m
+		return p
 	}
 	if tot.Cards > 0 {
 		m[AlertsRevertsName] = float64(tot.Defects) / float64(tot.Cards) * 100
@@ -92,7 +100,10 @@ func (h *history) at(t time.Time) map[string]float64 {
 	if tot.HasCost {
 		m[CostName] = tot.MedianCost
 	}
-	return m
+	p.counts[AlertsRevertsName] = min(tot.Defects, tot.Cards)
+	p.counts[FailedChecksName] = min(tot.Failed, tot.Cards)
+	p.counts[CostName] = tot.Cards
+	return p
 }
 
 // Examined are the numbers the comparison looks at: the three project
@@ -104,14 +115,14 @@ func (s *Store) Examined(ctx context.Context, repository string, starts []string
 	if err != nil {
 		return nil, nil, err
 	}
-	h := &history{s: s, ctx: ctx, repo: repository, cache: map[int64]map[string]float64{}}
+	h := &history{s: s, ctx: ctx, repo: repository, cache: map[int64]point{}}
 	var out []Examined
 	add := func(name, unit, better string) bool {
 		if len(starts) > 0 && !slices.Contains(starts, name) {
 			return false
 		}
 		out = append(out, Examined{Name: name, Unit: unit, Better: better, At: func(t time.Time) (float64, bool) {
-			v, ok := h.at(t)[name]
+			v, ok := h.at(t).values[name]
 			return v, ok
 		}})
 		return true
@@ -119,6 +130,7 @@ func (s *Store) Examined(ctx context.Context, repository string, starts []string
 	for _, p := range [][2]string{{AlertsRevertsName, "per 100 cards"}, {CostName, "EUR"}, {FailedChecksName, "per card"}} {
 		if add(p[0], p[1], "lower") {
 			h.project = append(h.project, p[0])
+			out[len(out)-1].Count = func(t time.Time) int { return h.at(t).counts[p[0]] }
 		}
 	}
 	for _, n := range newest {
