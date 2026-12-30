@@ -162,7 +162,7 @@ func (c *CIRuns) pollRuns(ctx context.Context) error {
 	}
 	for _, r := range fresh(&c.runs, runs, runID, forge.ActionRun.Finished) {
 		c.Metrics.CIRunDuration.Record(ctx, r.Stopped.Sub(r.Created).Seconds(), metric.WithAttributes(
-			attribute.String("event", r.Event), attribute.String("status", r.Status)))
+			attribute.String("event", r.TriggerEvent), attribute.String("status", r.Status)))
 		if c.Runs != nil && r.CommitSHA != "" {
 			if err := c.Runs.RecordCIRun(context.WithoutCancel(ctx), c.Owner+"/"+c.Repo, r.CommitSHA, r.Created, r.Stopped.Sub(r.Created).Milliseconds()); err != nil {
 				log.Printf("ci metrics: record run %d: %v", r.ID, err)
