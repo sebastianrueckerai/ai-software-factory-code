@@ -23,8 +23,8 @@ import (
 const roomPoll = 10 * time.Second
 
 // roomQueue orders the sessions of one factoryd that wait for a node to
-// have room for their pod: a session of a resumed card first, then the
-// oldest wait. A session takes room (Placer.Take), promised to it until a
+// have room for their pod: the repair card of a red main first
+// (firstForRoom), then a session of a resumed card, then the oldest wait. A session takes room (Placer.Take), promised to it until a
 // read holds its pod, ahead of those before it in line only where it
 // takes none of the room they wait for. The need of a card holding a
 // slot with no session yet is not reserved: that card waits here the same
@@ -88,6 +88,7 @@ func (q *roomQueue) claim(id string) (string, func()) {
 }
 
 type roomWaiter struct {
+	first   bool // firstForRoom
 	resumed bool
 	since   time.Time
 	pod     string
@@ -108,12 +109,12 @@ func (q *roomQueue) markResumed(id string) {
 	q.resumed[id] = true
 }
 
-// enter puts card id's pod in line, waiting for room since since.
-func (q *roomQueue) enter(id, pod string, need kube.PodNeed, since time.Time) *roomWaiter {
+// enter puts card t's pod in line, waiting for room since since.
+func (q *roomQueue) enter(t kernel.Task, pod string, need kube.PodNeed, since time.Time) *roomWaiter {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	w := &roomWaiter{resumed: q.resumed[id], since: since, pod: pod, need: need}
-	delete(q.resumed, id)
+	w := &roomWaiter{first: firstForRoom(t), resumed: q.resumed[t.ID], since: since, pod: pod, need: need}
+	delete(q.resumed, t.ID)
 	q.waiters = append(q.waiters, w)
 	q.sortLocked()
 	return w
@@ -123,6 +124,10 @@ func (q *roomQueue) enter(id, pod string, need kube.PodNeed, since time.Time) *r
 func (q *roomQueue) sortLocked() {
 	slices.SortStableFunc(q.waiters, func(a, b *roomWaiter) int {
 		switch {
+		case a.first != b.first && a.first:
+			return -1
+		case a.first != b.first:
+			return 1
 		case a.resumed != b.resumed && a.resumed:
 			return -1
 		case a.resumed != b.resumed:
@@ -154,7 +159,11 @@ func (q *roomQueue) try(ctx context.Context, w *roomWaiter, room *Placer) (node 
 			ahead = append(ahead, o.need)
 		}
 	}
-	node, release, why, queued, err := room.Take(ctx, w.pod, w.need, w.since, ahead...)
+	since := w.since
+	if w.first {
+		since = time.Time{}
+	}
+	node, release, why, queued, err := room.Take(ctx, w.pod, w.need, since, ahead...)
 	w.paused = queued == Paused
 	if err != nil {
 		return "", nil, sessionfacts.NodesUnread
@@ -199,7 +208,7 @@ func (r *session) waitRoom(ctx context.Context, t kernel.Task, pod string, need 
 	case t.Status == "queued" && t.ResumedAt != nil:
 		since, start = *t.ResumedAt, *t.ResumedAt
 	}
-	w := r.rooms.enter(t.ID, pod, need, start)
+	w := r.rooms.enter(t, pod, need, start)
 	defer r.rooms.leave(w)
 	shown := ""
 	if !park {
@@ -413,7 +422,7 @@ func (r *session) heldRoom(ctx context.Context, t kernel.Task, pod string, need 
 	if node, release := r.rooms.claim(t.ID); release != nil {
 		return node, release, nil
 	}
-	w := r.rooms.enter(t.ID, pod, need, since)
+	w := r.rooms.enter(t, pod, need, since)
 	defer r.rooms.leave(w)
 	node, release, why := r.rooms.try(ctx, w, r.Placer)
 	if release == nil {

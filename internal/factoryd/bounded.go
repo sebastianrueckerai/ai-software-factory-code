@@ -320,9 +320,10 @@ type queueLine struct {
 // open reports whether waiting card w, ahead of card t, may take a work
 // slot under its project's work_in_progress: a card of t's own project
 // always may, for t's count is its own, and a card of a project whose
-// slots are all held takes none, so it is ahead of no one.
+// slots are all held takes none, so it is ahead of no one. The repair card of
+// a red main takes no slot and always may.
 func (l queueLine) open(ctx context.Context, store Store, tree policy.Tree, w, t kernel.Task) (bool, error) {
-	if w.Repository == t.Repository {
+	if w.Repository == t.Repository || firstForRoom(w) {
 		return true, nil
 	}
 	n, ok := l.held[w.Repository]

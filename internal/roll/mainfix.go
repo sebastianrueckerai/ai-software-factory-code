@@ -655,8 +655,10 @@ func RerunWhy(refused, unlisted error, scrub func(string) string) string {
 	case refused != nil:
 		return fmt.Sprintf("The factory re-runs such a run once itself, but its re-run failed (%v).", refused)
 	}
-	return "The factory re-ran it once, and the re-run's jobs lost their runner too: the runner or its node is at fault, not the code. " +
-		"Check the forgejo-runner pod in namespace forgejo (its restarts, its dind container, its node), then re-run the run from its page."
+	return "The factory re-ran it once, and the re-run's jobs lost their runner too: mostly the runner or its node is at fault, not the code. " +
+		"A job with the label `ubuntu-latest` ran in the pod forgejo-runner in namespace forgejo: check its restarts, its dind container and its node. " +
+		"Any other job had a pod of its own, which is gone: check the nodes. The job may also have passed its pod's memory limit or its deadline, " +
+		"which a change of the code can cause: compare with the last green run and read the commits since. Then re-run the run from its page."
 }
 
 // RerunQuestion is the card of a red main whose push run index of commit
@@ -669,7 +671,7 @@ func RerunQuestion(index int64, sha, failed string, lost []string, said kernel.M
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("CI run %d on main, at commit %s, failed, but none of its steps did: each failed job lost its runner while it ran "+
-			"(the runner killed or shut down, or its docker daemon restarted). No change to the code fixes that, so no agent works on this card. %s", index, textutil.ShortSHA(sha), why) +
+			"(the runner killed or shut down, or its docker daemon restarted). Mostly no change of the code fixes that, so no agent works on this card. %s", index, textutil.ShortSHA(sha), why) +
 			"\n\n" + strings.Join(lost, "\n\n") + "\n\n" +
 			"Re-run each job from its page. The project's merge queue is paused until a push run of main is green: the re-run's green " +
 			"result ends the pause, and the factory closes this issue.",

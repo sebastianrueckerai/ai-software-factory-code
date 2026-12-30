@@ -85,18 +85,20 @@ the runner writes the end into the log.
 The Go build cache is the folder where Go keeps each compiled package. Go
 names an entry by a hash of all that went into it: the source files, the
 compiler, the flags, the path of the folder and the packages it imports.
-It uses an entry only when this hash matches. Main compiles every package
-and every test after its checks passed, and writes the folder as one
-archive, the pack, to the build cache store (infra
-`k8s/platform/build-cache`) under the name `cache/go-build:main`. There is
-no other name, so the store's cleanup deletes each older pack.
+It uses an entry only when this hash matches. After its checks passed,
+main writes such a folder as one archive, a pack, to the build cache store
+(infra `k8s/platform/build-cache`). There are two packs, and
+`.forgejo/go-cache.sh` reads and writes both: `cache/go-build:main` for the
+checks of pull requests and `cache/go-build:race` for main's next check,
+which compiles with the race detector. There is no other name, so the
+store's cleanup deletes each older pack.
 
-- **Main's side.** The last step of `ci.yml`'s job `check` compiles into
-  the docker volume `ci-go-pack`, which no other step uses. It runs no
-  test and stores no test result (`-run '^$'`, `-count=1`). Before it
-  packs, it deletes every entry that this commit does not use, so neither
-  the volume nor the pack grows. A failure prints a warning, and main
-  stays green.
+- **Main's side.** Main's job `check` starts with the pack `race`, and its
+  last two steps write both. For `main` it unpacks the pack before, runs
+  `go vet`, and compiles every package and every test in a folder of its
+  own. It runs no test there and stores no test result (`-run '^$'`,
+  `-count=1`). A pack leaves out every entry that this commit does not use,
+  so it does not grow. A failure prints a warning, and main stays green.
 - **The pull request's side.** The first step after the checkout reads the
   pack, compares it with the checksum in the store's manifest and unpacks
   it, within 60 seconds. When that fails, the step prints a warning, and
@@ -104,16 +106,34 @@ no other name, so the store's cleanup deletes each older pack.
   `/tmp/src`, so the step makes a git worktree there and the Go steps run
   in it. Go then compiles only the packages that the change reaches.
 - **The access.** The pod of this repository's job `check` can read the
-  store and cannot write it. No other project's check reaches it.
-- **When every check compiles from zero.** Compare the two workflows: the
-  image, `GOFLAGS`, the module folder `/modcache` and the path `/tmp/src`
-  must be the same. After an update of Go, that lasts until factoryd runs
-  the checks in the new runner image.
+  store, and no other project's check reaches it. Two kinds of pod can write
+  it. The trusted runner can write everything in it, and so can any job that
+  runs there. The pod of main's check can write every tag under
+  `cache/go-build`, and so can any code that runs in that pod, such as a test
+  or a dependency. So merged code can plant a compiled package that later
+  checks take.
+- **When every check compiles from zero.** Compare the two workflows:
+  `GOFLAGS`, the module folder `/modcache` and the path `/tmp/src`
+  must be the same. After a new runner image with another Go, the first
+  check of main compiles from zero.
 
-Main's `ci.yml` runs the same checks in its own job `check`. The checks
-gate compares a red `check` of a pull request with main's red `check`.
-It says the failure is on main too only when main's job failed the same
-way: each test that fails on the pull request fails on main, and each
+Main's `ci.yml` runs the same checks in its own job `check`, with the race
+detector and over every package. It runs merged code, so its pod holds no
+workflow secret and no login of the factory's own. factoryd makes that pod
+for this one job, as for a pull request (see
+[main's check](#the-untrusted-pull-request-runner)). The pod holds the token
+that Forgejo makes for each job, in its environment, and that token ends with
+the job. For a push to `main` it can write this repository, except where a
+branch protection refuses it. The checkout does not store it. Both checks run in
+the runner image that `CI_RUNNER_IMAGE` in `k8s/factoryd.yaml` pins, not in
+one built from their commit. So a commit that changes `Dockerfile.runner` is
+checked in the image before it. The job `image-runner` builds the new image
+after that check, and the first check in it is the one after a card moved
+the pin.
+
+The checks gate compares a red `check` of a pull request with main's red
+`check`. It says the failure is on main too only when main's job failed the
+same way: each test that fails on the pull request fails on main, and each
 failed step that names no test failed on main under its own name. When
 main fails another way, or its job cannot be read, the finding stays the
 pull request's own.
@@ -174,16 +194,17 @@ and the packages that import an embedding one, to what the Go files of the
 change reach. The
 revocation test runs only with the `FACTORYD_LIVE_*` variables set
 against the live cluster. CI (`.forgejo/workflows/ci.yml`) runs on push
-to protected `main` only, not for a push under `k8s/` alone, on the
-privileged dind runner: it copies the
+to protected `main` only, not for a push under `k8s/` alone: it copies the
 outside images and files into the store (a pull request's copy put them
 there already; after a re-seed this fills the empty store), tests, then
 builds the factory image, the sandbox image and the CI runner image
-into the Forgejo registry. Each step logs in with the account of its own
-use, whose name and password are a pair of Actions secrets: `STORE_READ`
-pulls images, `STORE_PUSH` writes the packages of `sf`, `UPSTREAM_COPY`
-writes the organisation `upstream`, and `INFRA_READ` reads the infra
-repository. No job holds a token of the site admin. The infra repository's
+into the Forgejo registry. The tests, its job `check`, run in a pod of their
+own, which holds no workflow secret. Every other job runs on the trusted runner, a standing pod
+with a docker daemon that has full rights on its node. Each step there logs
+in with the account of its own use, whose name and password are a pair of
+Actions secrets: `STORE_READ` pulls images, `STORE_PUSH` writes the packages
+of `sf`, and `UPSTREAM_COPY` writes the organisation `upstream`. No job holds
+a token of the site admin. The infra repository's
 `scripts/seed-secrets.sh` makes the accounts and the secrets, and its README
 says how to replace one. A network policy of the infra repository
 (`k8s/platform/forgejo/runner-policy.yaml`) limits the runner to the hosts
@@ -728,8 +749,8 @@ the spawner reads its pull request: when it is closed, or its head moved on from
 run's commit (a push or force-push), the job gets no runner and its run is cancelled,
 which takes it out of Forgejo's queue. Forgejo 17 cancels neither by itself.
 
-The spawner also serves the label `main-check`, for `ci.yml`'s job `check`
-of this repository. Before it makes the pod, it reads the
+The spawner also serves the label `main-check`, which `ci.yml`'s job
+`check` of this repository names. Before it makes the pod, it reads the
 job's run from Forgejo. When the job is `check` of `ci.yml` and a push to
 `main` of this repository started the run, the pod differs from a pull
 request's in three points:
@@ -761,6 +782,25 @@ releases. The first adds the path to `infraPaths`, and factoryd must run it
 before the second adds the test. A pull request skips such a test, and with
 both in one commit main turns red: the factoryd that makes the pod does not
 know the path yet.
+
+**When main's `check` waits and no pod comes.** Main's CI needs a factoryd
+whose spawner works. A factoryd with a broken spawner cannot build its own
+repair, so take the last good one back by hand:
+
+1. Read why: `kubectl -n factory logs deploy/factoryd | grep "ci spawner"`,
+   and whether a node has room. A job that waits for room needs no repair.
+2. Push the revert of the last roll's merge straight to `main`, as the user
+   `controller`, whom the push whitelist admits. A pull request does not work
+   here: its own check waits for a pod from the same spawner. The revert
+   changes only `k8s/`, so it starts no CI run, and Flux puts the images
+   before it back.
+3. Then cancel every CI run that still waits, on its page in Forgejo. A green
+   run without the repair would roll the broken spawner out again. The order
+   matters: a cancelled run of `main`'s newest commit counts as red, and
+   factoryd runs it once more. After step 2 the newest commit is the revert.
+4. When the older factoryd runs, merge the repair through a pull request, such
+   as the revert of the commit that broke the spawner. Its run gets its pod,
+   and the roll after it brings the repaired factoryd.
 
 A rebuild whose store came back empty has none of the factory's own images,
 and no CI run can build them: the job `upstream` runs in the runner image, and

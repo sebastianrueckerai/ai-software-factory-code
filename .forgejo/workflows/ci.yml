@@ -11,17 +11,6 @@ env:
   # it; plain HTTP inside the cluster. A cache outage never fails main: the
   # import only warns, the export ignores errors.
   CACHE: build-cache.forgejo.svc.cluster.local:5000/cache
-  # The infra repository whose factory/ tree the check job reads at main's
-  # head: TestShippedTreePasses, TestInfraRiskIsTheCopy and
-  # TestShippedClassToolsAreTheCopy compare it against this repository's
-  # copies, and skip without INFRA_FACTORY_DIR. The head, not a pinned
-  # commit: the live factoryd reads the head too, so a pin would add an
-  # order that code and infra cannot both meet. A change that needs both
-  # lands in infra first: the old factoryd refuses that head and keeps its
-  # version, and this job reads the new head. The store's own host serves the
-  # repository: a build names no other
-  # (TestEveryBuildFetchResolvesToTheStoreOrAMirror).
-  INFRA_REMOTE: https://git.aisoftwarefactory.world/sf/ai-software-factory-infra.git
   # main's image builder (roadmap 242) is the moby/buildkit line of
   # upstream-images.txt at the store, the buildkitd release the pull
   # request build VM runs: each image job reads it from the list as it
@@ -90,104 +79,143 @@ jobs:
           tar -c upstream-images.txt upstream-files.txt go.mod go.sum opencode-plugin scripts/upstream-copy scripts/upstream-files | docker run -i --rm -e REGISTRY_USER -e REGISTRY_PASSWORD --entrypoint bash "$runner" \
             -c 'set -euo pipefail; cd "$(mktemp -d)"; tar -x; printf %s "$REGISTRY_PASSWORD" | crane auth login git.aisoftwarefactory.world -u "$REGISTRY_USER" --password-stdin; scripts/upstream-copy; scripts/upstream-files'
   check:
-    # The warm Go caches of a main job live in docker named volumes on this
-    # runner's own dind, which only ubuntu-latest jobs reach — untrusted PR
-    # jobs run on the factory's gVisor pods and never touch this runner, so
-    # nothing an untrusted run wrote reaches a main job, kept without
-    # main running cold. The test environment is the CI runner
-    # image itself — the same image the PR jobs test in, Go and PG 17
-    # preinstalled — built from this commit's Dockerfile.runner on the layer
-    # cache main's image job writes (main writes that cache).
+    # Merged code runs here, so the job names no workflow secret and holds no
+    # login of the factory's own. It has only the token that Forgejo makes for
+    # each job and ends with it, and the checkout leaves none in .git.
+    # factoryd makes a gVisor pod for it (ciJobKind.main in
+    # internal/chain/chain_ci.go), on the runner image that k8s/factoryd.yaml
+    # pins, as for a pull request.
     needs: upstream
-    runs-on: ubuntu-latest
+    runs-on: main-check
+    # under the pod's 60-minute deadline, as in pr.yml
+    timeout-minutes: 55
+    env:
+      GOFLAGS: -gcflags=all=-dwarf=false
+      # four packages at once, on fewer CPUs when the node is busy: eight
+      # took 9.9 GiB
+      GOMAXPROCS: 4
+      INFRA_FACTORY_DIR: /tmp/src/.infra/factory
+    # Each step after the caches runs even when a step before it failed, so
+    # one run reports every fault. A program's step has the name it has in
+    # pr.yml, by which the checks gate compares a pull request's red step with
+    # main's. The two test steps have names of their own: the gate compares
+    # their failed tests.
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: build the CI runner image on the layer cache
-        # roadmap 232: the runner image's epoch, the one its image job
-        # builds with, so the layers after its ARG come from the cache
+          persist-credentials: false
+      # the path that a compiled package holds, as in pr.yml
+      - name: the Go build cache that main packed
         run: |
-          EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^runner //p' image-inputs.txt))
-          docker build -f Dockerfile.runner -t ci-runner:test --build-arg SOURCE_DATE_EPOCH=$EPOCH --cache-from type=registry,ref=$CACHE/ci-runner:main,registry.insecure=true .
-      - name: the infra repository's factory tree at its main's head
-        # in a hidden directory beside the code, so it travels in the tar
-        # stream below and neither go test ./... nor the test that reads the
-        # repository's top-level trees sees it: both skip a name that starts
-        # with a dot. Its own .git goes: the tests read files, not history.
-        # The repository is private, so the fetch carries a login that reads
-        # it and nothing else, in a header, which no log holds. The tests'
-        # container gets the tree, never the login.
-        env:
-          INFRA_READ_USER: ${{ secrets.INFRA_READ_USER }}
-          INFRA_READ_PASSWORD: ${{ secrets.INFRA_READ_PASSWORD }}
+          git worktree add -q --detach /tmp/src
+          .forgejo/go-cache.sh get race
+      # What the infra repository's main held when factoryd made this pod:
+      # factoryd reads it, so the pod needs no right on that private
+      # repository. The tests that read INFRA_FACTORY_DIR compare it with this
+      # repository's copies, and skip without it. The head, not a pinned
+      # commit: the live factoryd reads the head too. A change that needs both
+      # repositories lands in infra first.
+      # The folder is in the module, with a dot before its name: go test keeps
+      # a result of the race pack only while each file of the module that the
+      # test read has its old size and date, and it checks no file outside.
+      # ./... and the tests of the top-level folders skip such a name. tar -m
+      # dates the files now.
+      - name: the infra repository's files, from factoryd
+        if: always()
         run: |
           set -euo pipefail
-          rm -rf .infra
-          git init -q .infra
-          auth="Authorization: Basic $(printf '%s:%s' "$INFRA_READ_USER" "$INFRA_READ_PASSWORD" | base64 -w0)"
-          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$auth" \
-            git -C .infra fetch -q "$INFRA_REMOTE" main
-          git -C .infra checkout -q FETCH_HEAD
-          echo "the infra repository's factory tree at $(git -C .infra rev-parse FETCH_HEAD)"
-          rm -rf .infra/.git
-          test -f .infra/factory/policy.yaml
+          mkdir /tmp/src/.infra
+          base64 -d /var/run/infra-files/files | tar -xzm -C /tmp/src/.infra
+          echo "the infra repository's files at $(cat /var/run/infra-files/commit)"
+          test -f "$INFRA_FACTORY_DIR/policy.yaml"
+      # .forgejo/lint.sh guarded, on every pull request, is the one check of
+      # k8s/. A pull request's pod cannot read the infra repository, so this
+      # step holds the names there to that repository's list.
       - name: the guarded namespaces of the infra repository stand in the lint of k8s/
-        # .forgejo/lint.sh guarded, on every pull request, is the one check of
-        # k8s/. A pull request's pod cannot read the infra repository, so this
-        # step holds the names there to that repository's list.
+        if: always()
         run: |
           set -euo pipefail
-          names=$(sed -n '/^GUARDED = {/,/^}/s/^ *"\([^"]*\)": .*/\1/p' .infra/scripts/guarded-check)
+          names=$(sed -n '/^GUARDED = {/,/^}/s/^ *"\([^"]*\)": .*/\1/p' /tmp/src/.infra/scripts/guarded-check)
           [ -n "$names" ]
           for n in $names; do
             grep -qF -- "$n" .forgejo/lint.sh || { echo "guarded-check guards the namespace $n, and .forgejo/lint.sh guarded does not name it: add it there"; exit 1; }
           done
-      - name: test and vet with the warm caches
-        # the checkout travels as a tar stream: the job container's filesystem
-        # holds it, and the dind daemon can bind-mount only its own paths.
-        # The container's memory is bounded under the runner pod's (8.9 GiB
-        # on sf-1) and go runs four packages at once: unbounded on eight, the
-        # suite took 9.9 GiB, and once it sat at the pod's limit for an hour
-        # and stalled the node (2026-12-11). Bounded this way the suite, vet
-        # and gosec ran with a working set under 7 GiB. A job past its limit
-        # now dies at once.
+      - name: test every package with the race detector
+        if: always()
+        # gVisor: the slowest package took 20 minutes with an empty cache
+        run: cd /tmp/src && scripts/pg-test.sh go test -race -timeout 45m ./...
+      - name: gofmt names the files it would change
+        if: always()
         run: |
-          set -euo pipefail
-          tar -c . | docker run -i --rm --user 0:0 \
-            --memory=7g -e GOMAXPROCS=4 \
-            -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
-            -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
-            -e INFRA_FACTORY_DIR=/tmp/src/.infra/factory \
-            --entrypoint /bin/bash ci-runner:test \
-            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && scripts/pg-test.sh go test -race -timeout 30m ./... && go vet ./... && ( f="$(gofmt -l .)"; if [ -n "$f" ]; then printf "not gofmt-formatted:\n%s\n" "$f"; exit 1; fi ) && .forgejo/gosec.sh gosec && .forgejo/staticcheck.sh && .forgejo/staticcheck.sh .forgejo/layers && ( f="$(go run "golang.org/x/tools/cmd/deadcode@$(sed -n "s|^.*golang.org/x/tools \(v[^ ]*\).*$|\1|p" go.mod)" -test ./...)"; if [ -n "$f" ]; then printf "%s\n" "$f"; exit 1; fi ) && ( cd .forgejo/layers && go vet . && go test -count=1 . && go run . ../.. ${{ github.event.before }} ) && for p in shellcheck shfmt hadolint squawk gitleaks biome tsc guarded; do .forgejo/lint.sh $p ${{ github.event.before }} || exit 1; done'
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then printf 'not gofmt-formatted:\n%s\n' "$files"; exit 1; fi
+      - name: go vet
+        if: always()
+        run: cd /tmp/src && go vet ./...
+      - name: gosec
+        if: always()
+        run: cd /tmp/src && .forgejo/gosec.sh gosec
+      - name: staticcheck
+        if: always()
+        run: cd /tmp/src && .forgejo/staticcheck.sh
+      - name: staticcheck of the layers module
+        if: always()
+        run: .forgejo/staticcheck.sh .forgejo/layers
+      - name: deadcode
+        if: always()
+        run: |
+          cd /tmp/src
+          found=$(go run "golang.org/x/tools/cmd/deadcode@$(sed -n 's|^.*golang.org/x/tools \(v[^ ]*\).*$|\1|p' go.mod)" -test ./...)
+          if [ -n "$found" ]; then echo "$found"; exit 1; fi
+      - name: layers
+        if: always()
+        run: cd .forgejo/layers && go vet . && go test -count=1 . && go run . ../.. ${{ github.event.before }}
+      - name: shellcheck
+        if: always()
+        run: .forgejo/lint.sh shellcheck
+      - name: shfmt
+        if: always()
+        run: .forgejo/lint.sh shfmt
+      - name: hadolint
+        if: always()
+        run: .forgejo/lint.sh hadolint
+      - name: squawk
+        if: always()
+        run: .forgejo/lint.sh squawk ${{ github.event.before }}
+      - name: gitleaks
+        if: always()
+        run: .forgejo/lint.sh gitleaks ${{ github.event.before }}
+      - name: biome
+        if: always()
+        run: .forgejo/lint.sh biome
+      - name: tsc
+        if: always()
+        run: .forgejo/lint.sh tsc
+      - name: guarded
+        if: always()
+        run: .forgejo/lint.sh guarded
+      # From here on only a green check goes on: both packs hold what this
+      # commit uses and nothing older.
+      - name: pack the race build cache for main's next check
+        run: .forgejo/go-cache.sh put race
+      # pr.yml's job check starts with this pack. Go takes an entry only
+      # when the hash of its inputs matches, so all that the hash holds is
+      # pr.yml's here: GOFLAGS, no race detector, the runner image, /modcache
+      # and the path /tmp/src of the checkout. No test runs, and -count=1
+      # stores no test result. A failure only warns: the pull requests then
+      # use the pack before this one.
       - name: pack the Go build cache for the checks of pull requests
-        # pr.yml's job check starts with this pack. Go takes an entry only
-        # when the hash of its inputs matches, so all that the hash holds is
-        # pr.yml's here: GOFLAGS, no race detector, the runner image,
-        # /modcache and the path /tmp/src of the checkout. No test runs, and
-        # -count=1 stores no test result.
-        # The pack holds what this commit uses and nothing older: every entry
-        # is dated two hours back, Go dates the ones it uses anew, and the
-        # rest goes. A failure only warns: the pull requests then use the
-        # pack before this one. On the pod's network, as the image jobs'
-        # builders, to reach the build cache.
+        env:
+          GOCACHE: /cache/go-pack
         run: |
-          tar -c . | docker run -i --rm --user 0:0 --network host \
-            --memory=5g -e GOMEMLIMIT=3000MiB -e GOMAXPROCS=4 \
-            -v ci-go-pack:/cache/go-build -v ci-go-mod:/modcache \
-            -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
-            -e CACHE --entrypoint /bin/bash ci-runner:test \
-            -euo pipefail -c '
-              mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src
-              find "$GOCACHE" -mindepth 2 -maxdepth 2 -exec touch -d "2 hours ago" {} +
-              go vet ./...
-              go test -count=1 -run "^$" ./... >/tmp/compile.log || { cat /tmp/compile.log; exit 1; }
-              find "$GOCACHE" -mindepth 2 -maxdepth 2 -mmin +60 -exec rm -r {} +
-              tar -I "gzip -1" -cf /tmp/pack.tgz -C "$GOCACHE" .
-              echo "the pack holds $(stat -c %s /tmp/pack.tgz) bytes, compiled and packed in $SECONDS s"
-              timeout 300 crane append --insecure -f /tmp/pack.tgz -t "$CACHE/go-build:main"' ||
+          .forgejo/go-cache.sh get main
+          cd /tmp/src
+          if timeout -k 5 600 bash -ec 'go vet ./...; go test -count=1 -run "^$" ./... >/tmp/compile.log || { cat /tmp/compile.log; exit 1; }'; then
+            .forgejo/go-cache.sh put main
+          else
             echo "::warning::no new Go build cache for the pull requests"
+          fi
   image:
     needs: check
     runs-on: ubuntu-latest

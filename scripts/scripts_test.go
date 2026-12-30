@@ -231,9 +231,10 @@ func TestPullRequestJobSelectsByTheBasesScript(t *testing.T) {
 	}
 }
 
-// A pull request starts one pod that checks it. pr.yml's job check runs its steps in order and each
-// runs when an earlier one failed, so one run names every fault. No job or step carries continue-on-error.
-func TestOnePodChecksAPullRequest(t *testing.T) {
+// One pod checks a pull request, and one checks main. The job check runs its steps in order and each
+// runs when an earlier one failed, so one run names every fault; main's two packs alone wait for a green
+// check. No job or step carries continue-on-error. Main's red check is found by the job's name.
+func TestOnePodRunsEachCheck(t *testing.T) {
 	type job struct {
 		RunsOn          string `yaml:"runs-on"`
 		ContinueOnError any    `yaml:"continue-on-error"`
@@ -267,21 +268,27 @@ func TestOnePodChecksAPullRequest(t *testing.T) {
 		}
 		return wf.Jobs
 	}
-	pr := read("pr.yml")
-	check := pr["check"]
-	if check.RunsOn != "pr-untrusted" {
-		t.Errorf("check runs on %q, want pr-untrusted", check.RunsOn)
-	}
-	if len(check.Steps) < 3 {
-		t.Fatalf("check has %d steps", len(check.Steps))
-	}
-	for i, st := range check.Steps[2:] {
-		if st.If != "always()" {
-			t.Errorf("step %d (%q) runs if %q, want always()", i+2, st.Name, st.If)
+	for f, want := range map[string]struct {
+		runsOn string
+		packs  int
+	}{"pr.yml": {"pr-untrusted", 0}, "ci.yml": {"main-check", 2}} {
+		check := read(f)["check"]
+		if check.RunsOn != want.runsOn {
+			t.Errorf("%s: check runs on %q, want %s", f, check.RunsOn, want.runsOn)
 		}
-	}
-	if _, ok := read("ci.yml")["check"]; !ok {
-		t.Error("ci.yml has no job check: a head's red check names main's red check by its job name")
+		if len(check.Steps) < 20 {
+			t.Fatalf("%s: check has %d steps", f, len(check.Steps))
+		}
+		checks := len(check.Steps) - want.packs
+		for i, st := range check.Steps[2:] {
+			always := "always()"
+			if i+2 >= checks {
+				always = ""
+			}
+			if st.If != always {
+				t.Errorf("%s: step %d (%q) runs if %q, want %q", f, i+2, st.Name, st.If, always)
+			}
+		}
 	}
 }
 
@@ -311,11 +318,11 @@ func step(t *testing.T, workflow, name string) string {
 }
 
 // Go takes an entry of main's pack only at the same hash, which holds the compiler's flags, the race
-// detector, the module cache's folder and the checkout's path. So main packs under the pull request's.
-func TestMainPacksWhatThePullRequestsCheckCompiles(t *testing.T) {
-	pack := step(t, "ci.yml", "pack the Go build cache")
-	for _, want := range []string{" -e GOFLAGS=-gcflags=all=-dwarf=false ", " -e GOMODCACHE=/modcache ", "cd /tmp/src\n", "go vet ./...\n",
-		"go test -count=1 -run \"^$\" ./... ", "-v ci-go-pack:/cache/go-build ", `-t "$CACHE/go-build:main"`} {
+// detector, the module cache's folder and the checkout's path. The two checks run on one image, so main
+// packs under the pull request's flags and path, and each check compiles at the path of its pack.
+func TestMainPacksWhatTheChecksCompile(t *testing.T) {
+	pack := step(t, "ci.yml", "for the checks of pull requests")
+	for _, want := range []string{".forgejo/go-cache.sh get main\n", "cd /tmp/src\n", "go vet ./...; ", `go test -count=1 -run "^$" ./... `, ".forgejo/go-cache.sh put main\n"} {
 		if !strings.Contains(pack, want) {
 			t.Errorf("the pack step lacks %q", want)
 		}
@@ -323,71 +330,133 @@ func TestMainPacksWhatThePullRequestsCheckCompiles(t *testing.T) {
 	if strings.Contains(pack, "-race") {
 		t.Error("the pack step compiles with the race detector")
 	}
-	raw, err := os.ReadFile("../.forgejo/workflows/pr.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), "\n  GOFLAGS: -gcflags=all=-dwarf=false\n") {
-		t.Error("pr.yml compiles under other GOFLAGS than main's pack")
-	}
-	for _, name := range []string{"go vet", "gosec", "staticcheck", "deadcode", "test the affected packages"} {
-		if run := step(t, "pr.yml", name); !strings.Contains(run, "cd /tmp/src") {
-			t.Errorf("the step %q does not run at the pack's path: %s", name, run)
+	for f, steps := range map[string][]string{"pr.yml": {"test the affected packages"}, "ci.yml": {"race detector"}} {
+		raw, err := os.ReadFile("../.forgejo/workflows/" + f)
+		if err != nil {
+			t.Fatal(err)
 		}
+		if !regexp.MustCompile(`\n +GOFLAGS: -gcflags=all=-dwarf=false\n`).Match(raw) {
+			t.Errorf("%s compiles under other GOFLAGS than the packs", f)
+		}
+		for _, name := range append(steps, "go vet", "gosec", "staticcheck", "deadcode") {
+			if run := step(t, f, name); !strings.Contains(run, "cd /tmp/src") {
+				t.Errorf("%s: the step %q does not run at the packs' path: %s", f, name, run)
+			}
+		}
+	}
+	if run := step(t, "ci.yml", "race detector"); !strings.Contains(run, "scripts/pg-test.sh go test -race -timeout 45m ./...") {
+		t.Errorf("main does not test every package with the race detector: %s", run)
+	}
+	if run := step(t, "ci.yml", "the infra repository's files"); !strings.Contains(run, "tar -xzm -C /tmp/src/.infra") {
+		t.Errorf("the infra repository's files are not in the module and dated now, so a cached result of a test that reads them would stand: %s", run)
+	}
+	if run := step(t, "ci.yml", "pack the race build cache"); run != ".forgejo/go-cache.sh put race" {
+		t.Errorf("main packs its race cache with %q", run)
 	}
 }
 
-// The check pod unpacks main's pack into its build cache. When the store does not answer, or the bytes
-// are not the ones the manifest names, the step passes with one warning and unpacks nothing.
-func TestTheCheckUnpacksMainsPackOrGoesOnCold(t *testing.T) {
+// goCache runs script in a clone of the module that holds go-cache.sh, with crane replaced by a stub that
+// logs its calls, serves the pack in entry/ and keeps the file it appends as sent.tgz. It answers dir,
+// whose cache/ is GOCACHE, and the output.
+func goCache(t *testing.T, script string, manifestExit, blobExit, appendExit int, files map[string]string) (dir, out string) {
+	t.Helper()
+	dir = t.TempDir()
 	layer := "sha256:" + strings.Repeat("b", 64)
 	manifest := `{"config":{"digest":"sha256:` + strings.Repeat("a", 64) + `"},"layers":[{"digest":"` + layer + `"}]}`
-	for name, tc := range map[string]struct {
-		manifestExit, blobExit int
-		cache, out             string
-	}{
-		"the store answers":          {0, 0, "compiled", "Go build cache: " + layer + ", unpacked after "},
-		"no store":                   {1, 0, "", "::warning::no Go build cache from main"},
-		"a blob of another checksum": {0, 1, "", "::warning::no Go build cache from main"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			write(t, dir, map[string]string{"entry/a": "compiled", "tmp/f": "", "bin/crane": fmt.Sprintf(`#!/bin/sh
+	write(t, dir, files)
+	write(t, dir, map[string]string{"tmp/f": "", "bin/crane": fmt.Sprintf(`#!/bin/sh
 echo "$*" >>%[1]s/calls
 case $1 in
   manifest) echo '%[2]s'; exit %[3]d ;;
   blob) tar -cz -C %[1]s/entry .; exit %[4]d ;;
+  append) cp "$4" %[1]s/sent.tgz; exit %[5]d ;;
 esac
-`, dir, manifest, tc.manifestExit, tc.blobExit)})
-			if err := os.Chmod(filepath.Join(dir, "bin/crane"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.Command("bash", "-e", "-c", strings.ReplaceAll(step(t, "pr.yml", "the Go build cache"), "/tmp/", dir+"/tmp/"))
-			cmd.Dir, _ = repo(t)
-			cmd.Env = append(os.Environ(), "PATH="+dir+"/bin:"+os.Getenv("PATH"), "GOCACHE="+dir+"/cache")
-			out, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("the step failed: %v\n%s", err, out)
-			}
-			if !strings.HasPrefix(string(out), tc.out) || strings.Count(string(out), "\n") != 1 {
-				t.Errorf("the step says %q, want one line that begins %q", out, tc.out)
-			}
-			if got, _ := os.ReadFile(filepath.Join(dir, "cache/a")); string(got) != tc.cache {
-				t.Errorf("the cache holds %q, want %q", got, tc.cache)
-			}
-			if got, _ := os.ReadFile(filepath.Join(dir, "tmp/src/go.mod")); string(got) != module["go.mod"] {
-				t.Errorf("/tmp/src/go.mod holds %q, want the checkout's %q", got, module["go.mod"])
-			}
-			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
-			repo := "build-cache.forgejo.svc.cluster.local:5000/cache/go-build"
-			want := "manifest --insecure " + repo + ":main\n"
-			if tc.manifestExit == 0 {
-				want += "blob --insecure " + repo + "@" + layer + "\n"
-			}
-			if string(calls) != want {
-				t.Errorf("crane ran\n%swant\n%s", calls, want)
-			}
-		})
+`, dir, manifest, manifestExit, blobExit, appendExit)})
+	if err := os.Chmod(filepath.Join(dir, "bin/crane"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile("../.forgejo/go-cache.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", "-e", "-c", strings.ReplaceAll(script, "/tmp/", dir+"/tmp/"))
+	cmd.Dir, _ = repo(t)
+	write(t, cmd.Dir, map[string]string{".forgejo/go-cache.sh": string(body)})
+	if err := os.Chmod(filepath.Join(cmd.Dir, ".forgejo/go-cache.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Env = append(os.Environ(), "PATH="+dir+"/bin:"+os.Getenv("PATH"), "GOCACHE="+dir+"/cache")
+	b, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("the step failed: %v\n%s", err, b)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "cache.tgz")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the pack's file stays: %v", err)
+	}
+	return dir, string(b)
+}
+
+const goPacks = "build-cache.forgejo.svc.cluster.local:5000/cache/go-build"
+
+// Each check unpacks its pack into its build cache. When the store does not answer, or the bytes
+// are not the ones the manifest names, the step passes with one warning and unpacks nothing.
+func TestTheChecksUnpackMainsPackOrGoOnCold(t *testing.T) {
+	layer := "sha256:" + strings.Repeat("b", 64)
+	for f, pack := range map[string]string{"pr.yml": "main", "ci.yml": "race"} {
+		for name, tc := range map[string]struct {
+			manifestExit, blobExit int
+			cache, out             string
+		}{
+			"the store answers":          {0, 0, "compiled", "Go build cache " + pack + ": " + layer + ", unpacked after "},
+			"no store":                   {1, 0, "", "::warning::no Go build cache " + pack + " from main"},
+			"a blob of another checksum": {0, 1, "", "::warning::no Go build cache " + pack + " from main"},
+		} {
+			t.Run(f+", "+name, func(t *testing.T) {
+				dir, out := goCache(t, step(t, f, "the Go build cache that main packed"), tc.manifestExit, tc.blobExit, 0, map[string]string{"entry/a": "compiled"})
+				if !strings.HasPrefix(out, tc.out) || strings.Count(out, "\n") != 1 {
+					t.Errorf("the step says %q, want one line that begins %q", out, tc.out)
+				}
+				if got, _ := os.ReadFile(filepath.Join(dir, "cache/a")); string(got) != tc.cache {
+					t.Errorf("the cache holds %q, want %q", got, tc.cache)
+				}
+				if got, _ := os.ReadFile(filepath.Join(dir, "tmp/src/go.mod")); string(got) != module["go.mod"] {
+					t.Errorf("/tmp/src/go.mod holds %q, want the checkout's %q", got, module["go.mod"])
+				}
+				calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
+				want := "manifest --insecure " + goPacks + ":" + pack + "\n"
+				if tc.manifestExit == 0 {
+					want += "blob --insecure " + goPacks + "@" + layer + "\n"
+				}
+				if string(calls) != want {
+					t.Errorf("crane ran\n%swant\n%s", calls, want)
+				}
+			})
+		}
+	}
+}
+
+// A pack holds what the run used and wrote: Go dates an entry that it uses anew, and one that it left
+// alone keeps the date of the unpacking, two hours back. A store that refuses the pack fails nothing.
+func TestAPackHoldsWhatTheRunUsed(t *testing.T) {
+	script := ".forgejo/go-cache.sh get race; touch \"$GOCACHE/00/used\"; echo x >\"$GOCACHE/00/new\"; .forgejo/go-cache.sh put race"
+	dir, out := goCache(t, script, 0, 0, 0, map[string]string{"entry/00/used": "u", "entry/00/unused": "n"})
+	list, err := exec.Command("tar", "-tzf", filepath.Join(dir, "sent.tgz")).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Fields(string(list))
+	slices.Sort(got)
+	if want := []string{"./", "./00/", "./00/new", "./00/used"}; !slices.Equal(got, want) {
+		t.Errorf("the pack holds %v, want %v", got, want)
+	}
+	if calls, _ := os.ReadFile(filepath.Join(dir, "calls")); !strings.HasSuffix(string(calls), "\nappend --insecure -f "+dir+"/cache.tgz -t "+goPacks+":race\n") {
+		t.Errorf("crane ran\n%s", calls)
+	}
+	if !strings.Contains(out, "\nGo build cache race: ") {
+		t.Errorf("the step says %q", out)
+	}
+	if _, out := goCache(t, script, 0, 0, 1, map[string]string{"entry/00/used": "u"}); !strings.HasSuffix(out, "\n::warning::no new Go build cache race\n") {
+		t.Errorf("with a refusing store the step says %q", out)
 	}
 }
 
@@ -986,44 +1055,34 @@ func TestEveryGosecRunGoesThroughTheScript(t *testing.T) {
 	}
 }
 
-// Each job of main's CI that runs go is bounded in
+// Each job that runs go on the trusted runner is bounded in
 // memory under the runner pod's limit, so a job past its bound dies at once
 // where an unbounded one sat at the pod's limit and stalled the node
-// (2026-12-11): a test container by --memory, the race runs with go at four
-// packages at once, and each image's builder by its driver's memory, so two
-// image jobs at once fit the pod.
+// (2026-12-11): a test container by --memory, and each image's builder by its
+// driver's memory, so two image jobs at once fit the pod.
 func TestMainJobsAreBoundedInMemory(t *testing.T) {
-	read := func(f string) string {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(raw)
+	raw, err := os.ReadFile("../.forgejo/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
 	}
-	dockerRun := regexp.MustCompile(`docker run (?:.*\\\n)*.*`)
-	for _, f := range []string{"../.forgejo/workflows/ci.yml"} {
-		raceRuns := 0
-		for _, run := range dockerRun.FindAllString(read(f), -1) {
-			if !strings.Contains(run, "go test") {
-				continue
-			}
-			bounds := []string{" --memory=5g ", " -e GOMEMLIMIT=3000MiB "}
-			if strings.Contains(run, "go test -race") {
-				bounds = []string{" --memory=7g ", " -e GOMAXPROCS=4 "}
-				raceRuns++
-			}
-			for _, b := range bounds {
-				if !strings.Contains(run, b) {
-					t.Errorf("%s runs go test without %q: %s", f, strings.TrimSpace(b), run)
-				}
+	ci := string(raw)
+	runs := 0
+	for _, run := range regexp.MustCompile(`docker run (?:.*\\\n)*.*`).FindAllString(ci, -1) {
+		if !strings.Contains(run, "go test") {
+			continue
+		}
+		runs++
+		for _, b := range []string{" --memory=5g ", " -e GOMEMLIMIT=3000MiB "} {
+			if !strings.Contains(run, b) {
+				t.Errorf("ci.yml runs go test without %q: %s", strings.TrimSpace(b), run)
 			}
 		}
-		if raceRuns != 1 {
-			t.Errorf("%s has %d docker runs of the race suite, want 1", f, raceRuns)
-		}
+	}
+	if runs != 1 {
+		t.Errorf("ci.yml has %d docker runs of go test, want 1, the baked plugins'", runs)
 	}
 	builders := 0
-	for _, line := range strings.Split(read("../.forgejo/workflows/ci.yml"), "\n") {
+	for _, line := range strings.Split(ci, "\n") {
 		if !strings.Contains(line, "docker buildx create") || !strings.Contains(line, "--driver docker-container") {
 			continue
 		}
@@ -1144,13 +1203,13 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 
 // Each step of the workflows names the secrets of its own use alone: the
 // pull a login that reads, the copy one that writes the organisation
-// upstream, the image jobs one that writes sf, and the fetch of the infra
-// repository one that reads it. A step names them as secrets.NAME in its env
+// upstream, and the image jobs one that writes sf. The checks, which run the
+// repository's code, name none, and main's leaves the job's own token out of
+// its commands and its checkout. A step names them as secrets.NAME in its env
 // or its command: any other mention, such as secrets['NAME'],
 // toJSON(secrets) or secrets: inherit, could hand a job every secret.
 func TestEachWorkflowStepNamesTheSecretsOfItsUse(t *testing.T) {
 	want := []string{
-		"ci.yml check, the infra repository's factory tree at its main's head: INFRA_READ_PASSWORD INFRA_READ_USER",
 		"ci.yml image, registry login: STORE_PUSH_PASSWORD STORE_PUSH_USER",
 		"ci.yml image, sign the gateway image: COSIGN_PASSWORD COSIGN_PRIVATE_KEY",
 		"ci.yml image-fake-provider, registry login: STORE_PUSH_PASSWORD STORE_PUSH_USER",
@@ -1228,13 +1287,34 @@ func TestEachWorkflowStepNamesTheSecretsOfItsUse(t *testing.T) {
 			t.Errorf("%s mentions secrets %d times, %d of them as secrets.NAME in the env or the command of a step", f, n, inSteps)
 		}
 	}
+	raw, err := os.ReadFile("../.forgejo/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ci struct {
+		Jobs map[string]yaml.Node `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &ci); err != nil {
+		t.Fatal(err)
+	}
+	node := ci.Jobs["check"]
+	check, err := yaml.Marshal(&node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := regexp.MustCompile(`(?i)\bsecrets\b|\b(github|forge|forgejo|gitea)\.token\b|\b(GITHUB|FORGEJO|GITEA)_TOKEN\b`).FindString(string(check)); m != "" {
+		t.Errorf("main's check names %s", m)
+	}
+	if n, off := strings.Count(string(check), "uses: actions/checkout@"), strings.Count(string(check), "persist-credentials: false"); n != 1 || off != 1 {
+		t.Errorf("main's check has %d checkouts, %d of them with persist-credentials: false; want one with it", n, off)
+	}
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Errorf("the steps name:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
-// main's CI runs in the queue ci-main, so the runner pod never holds two
+// main's CI runs in the queue ci-main, so the nodes never hold two
 // race-detector runs of the whole suite at once.
 func TestMainRunsInOneQueue(t *testing.T) {
 	b, err := os.ReadFile("../.forgejo/workflows/ci.yml")
