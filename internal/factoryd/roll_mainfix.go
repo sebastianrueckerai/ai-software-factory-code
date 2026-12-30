@@ -39,6 +39,12 @@ func startWait(ctx context.Context, store Store, placer *Placer, t kernel.Task) 
 	return mainWait(ctx, store, t)
 }
 
+// pauseCard names the card on a red main's pause: the store's roll part answers
+// it.
+type pauseCard interface {
+	SetPauseFix(ctx context.Context, project, taskID string) error
+}
+
 // mainRunWait is why no session of repair card t of a red main starts now: main's
 // red run runs again (QueuePause.Rerun), and green ends the card's work. "" for
 // every other card.

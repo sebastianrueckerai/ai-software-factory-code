@@ -21,10 +21,11 @@ type QueuePause struct {
 	Plan                string
 	Reverts             []string
 	// Companions is, by companion repository, the head of its main that main's
-	// red was last judged with. Rerun is set while main's red run runs again
-	// because one of them moved: no session of a repair card starts then.
-	Companions map[string]string
-	Rerun      bool
+	// red was last judged with. Rerun is set while main's red runs run again
+	// because one of them moved: no session of a repair card starts then. Reran
+	// says that they did once in this pause: a later move holds no card.
+	Companions   map[string]string
+	Rerun, Reran bool
 }
 
 // unheldSources are the sources whose cards no pause holds: the repair card of a

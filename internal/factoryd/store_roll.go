@@ -20,27 +20,51 @@ import (
 type rollStore struct{ *storeBase }
 
 // PauseQueue writes the project's pause; a pause that stands, a re-run's,
-// takes p's run, card and rerun and keeps its since, and its companions when p
-// names none. A plan's pause stands as it
+// takes p's run and card and keeps its since and what it knows of the
+// companions (SetPauseCompanions). A plan's pause stands as it
 // is, and the answer is false: nothing was written.
 func (s *rollStore) PauseQueue(ctx context.Context, p cases.QueuePause) (bool, error) {
-	companions := []byte("{}")
-	if len(p.Companions) > 0 {
-		var err error
-		if companions, err = json.Marshal(p.Companions); err != nil {
-			return false, err
-		}
+	companions, err := companionsJSON(p.Companions)
+	if err != nil {
+		return false, err
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO queue_pauses (project, run_id, sha, since, fix_task, companions, rerun) VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (project) DO UPDATE SET run_id = EXCLUDED.run_id, sha = EXCLUDED.sha, fix_task = EXCLUDED.fix_task, rerun = EXCLUDED.rerun,
-			companions = CASE WHEN EXCLUDED.companions = '{}' THEN queue_pauses.companions ELSE EXCLUDED.companions END
+	res, err := s.db.ExecContext(ctx, `INSERT INTO queue_pauses (project, run_id, sha, since, fix_task, companions) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (project) DO UPDATE SET run_id = EXCLUDED.run_id, sha = EXCLUDED.sha, fix_task = EXCLUDED.fix_task
 		WHERE queue_pauses.plan = ''`,
-		p.Project, p.RunID, p.SHA, p.Since, p.FixTask, companions, p.Rerun)
+		p.Project, p.RunID, p.SHA, p.Since, p.FixTask, companions)
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
 	return n == 1, err
+}
+
+// companionsJSON is the column companions for heads, {} for none.
+func companionsJSON(heads map[string]string) ([]byte, error) {
+	if heads == nil {
+		return []byte("{}"), nil
+	}
+	return json.Marshal(heads)
+}
+
+// SetPauseCompanions writes on the pause of project's red main what the poll
+// knows of the companions, and nothing else: a card may take the pause at the
+// same time.
+func (s *rollStore) SetPauseCompanions(ctx context.Context, project string, heads map[string]string, rerun, reran bool) error {
+	companions, err := companionsJSON(heads)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE queue_pauses SET companions = $2, rerun = $3, reran = $4 WHERE project = $1 AND plan = ''`, project, companions, rerun, reran)
+	return err
+}
+
+// SetPauseFix names card taskID on the pause of project's red main and changes
+// nothing else: the poll may write what it knows of the companions at the same
+// time.
+func (s *rollStore) SetPauseFix(ctx context.Context, project, taskID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE queue_pauses SET fix_task = $2 WHERE project = $1 AND plan = ''`, project, taskID)
+	return err
 }
 
 // PauseQueueForRevert pauses the project's queue for a plan's group revert.
@@ -610,12 +634,12 @@ func (s *rollStore) RollRetirees(ctx context.Context, repository string) (roll k
 	return roll, cards, err
 }
 
-const queuePauseColumns = `project, run_id, sha, since, fix_task, revert_task, plan, reverts, companions, rerun`
+const queuePauseColumns = `project, run_id, sha, since, fix_task, revert_task, plan, reverts, companions, rerun, reran`
 
 func scanQueuePause(row rowScanner) (cases.QueuePause, error) {
 	var p cases.QueuePause
 	var reverts, companions []byte
-	if err := row.Scan(&p.Project, &p.RunID, &p.SHA, &p.Since, &p.FixTask, &p.RevertTask, &p.Plan, &reverts, &companions, &p.Rerun); err != nil {
+	if err := row.Scan(&p.Project, &p.RunID, &p.SHA, &p.Since, &p.FixTask, &p.RevertTask, &p.Plan, &reverts, &companions, &p.Rerun, &p.Reran); err != nil {
 		return cases.QueuePause{}, err
 	}
 	if err := json.Unmarshal(reverts, &p.Reverts); err != nil {

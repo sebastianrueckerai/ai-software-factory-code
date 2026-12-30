@@ -87,6 +87,8 @@ type RollerStore interface {
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
 	PauseQueue(ctx context.Context, p cases.QueuePause) (bool, error)
 	QueuePause(ctx context.Context, project string) (cases.QueuePause, bool, error)
+	SetPauseCompanions(ctx context.Context, project string, heads map[string]string, rerun, reran bool) error
+	SetPauseFix(ctx context.Context, project, taskID string) error
 	SetQueuePauseRevert(ctx context.Context, project, taskID string) error
 	ClearQueuePause(ctx context.Context, project string) error
 	// the hold while a plan is open on main (markHeld, setFlux)

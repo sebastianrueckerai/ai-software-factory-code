@@ -108,9 +108,12 @@ func TestARepairCardWaitsWhileMainsRedRunRunsAgain(t *testing.T) {
 	// one slot, which another card holds: a repair card needs none
 	b := bounded(w.pg, 1, w.flows, nil, nil)
 	w.task(kernel.Task{ID: "t-busy", Kind: "agent", Track: "direct", Repository: repo, Status: "running", Source: kernel.SourceWebhook, CreatedAt: time.Now(), IssueNumber: 1})
+	if ok, err := w.pg.PauseQueue(ctx, cases.QueuePause{Project: repo, RunID: 7, SHA: "bad", Since: time.Now(), FixTask: "t-answered"}); err != nil || !ok {
+		t.Fatalf("pause = %v, %v", ok, err)
+	}
 	for _, runs := range []bool{true, false} {
-		if ok, err := w.pg.PauseQueue(ctx, cases.QueuePause{Project: repo, RunID: 7, SHA: "bad", Since: time.Now(), FixTask: "t-answered", Rerun: runs}); err != nil || !ok {
-			t.Fatalf("pause = %v, %v", ok, err)
+		if err := w.pg.SetPauseCompanions(ctx, repo, nil, runs, true); err != nil {
+			t.Fatal(err)
 		}
 		factoryd.PullQueued(ctx, w.pg, b)
 		if woken := slices.Contains(w.flows.signals, "t-answered "+stepnames.SignalSlotFree); woken == runs {
