@@ -297,7 +297,7 @@ func boardEntries(all []facefixtures.Fixture) []galleryEntry {
 		}},
 		{galleryBoard, "queued at the month cap", plain(kernel.Task{ID: facefixtures.TaskID(2405), Kind: "agent", Status: "queued", Track: policy.TrackDirect,
 			Repository: facefixtures.Repository, IssueNumber: 2405, Source: kernel.SourceWebhook, Author: "alice", CreatedAt: now.Add(-3 * time.Hour),
-			QueueReason: factoryd.QueueMonthCap, QueueSince: new(now.Add(-2 * time.Hour)),
+			QueueReason: kernel.QueueMonthCap, QueueSince: new(now.Add(-2 * time.Hour)),
 			Objective: "Show the month's spend per project\n\nA line per project on the costs page.",
 			Why:       "The costs page shows the factory's total, so a project's share stays hidden."})},
 		{galleryBoard, "behind another card in the merge queue", func(r *rig) string {

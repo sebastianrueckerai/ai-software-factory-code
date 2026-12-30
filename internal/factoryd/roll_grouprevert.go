@@ -50,24 +50,17 @@ const revertRefileAfter = 10 * time.Minute
 // leaves its pause to the end's own hook (revertEnded in finish).
 const revertHookOwns = time.Minute
 
-// salvageBranch is the fork's branch that keeps main as it stood before
-// plan's first group revert, the plan's work then on it. A later revert
-// keeps it: the work it takes off stays in main's history. It also keeps a
-// stage's branch that goes with no merge into main (salvageStage), and what it
-// kept before then stands beside it as salvage/<plan>.<commit>.
-func salvageBranch(plan string) string { return "salvage/" + plan }
-
 // salvagePair is the clone's branch pair of plan's salvage branch on
 // repo's fork, salvage/<plan>:salvage, when the fork holds it, else "".
 func (r *roll) salvagePair(ctx context.Context, repo kernel.Repo, plan string) (string, error) {
 	fork := r.forgejo.Fork(repo)
-	switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, salvageBranch(plan)); {
+	switch _, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, kernel.SalvageBranch(plan)); {
 	case errors.Is(err, kernel.ErrNotFound):
 		return "", nil
 	case err != nil:
 		return "", err
 	}
-	return salvageBranch(plan) + ":salvage", nil
+	return kernel.SalvageBranch(plan) + ":salvage", nil
 }
 
 // errNoMainMerge refuses to revert a commit that is not on main's own line.
@@ -358,7 +351,7 @@ func (r *roll) fileGroupRevert(ctx context.Context, p kernel.Task, repo kernel.R
 	if !ok {
 		return 0, 0, fmt.Errorf("no project has the repository %s", p.Repository)
 	}
-	fork, salvage, branch := r.forgejo.Fork(repo), salvageBranch(p.ID), "factory/"+id
+	fork, salvage, branch := r.forgejo.Fork(repo), kernel.SalvageBranch(p.ID), "factory/"+id
 	_, err = r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, salvage)
 	salvageExists := err == nil
 	if err != nil && !errors.Is(err, kernel.ErrNotFound) {

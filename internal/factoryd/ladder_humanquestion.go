@@ -149,12 +149,9 @@ func WaitOnChain(cards []int64) string {
 	return IssueRefs(cards) + " wait for a green chain."
 }
 
-// The lines of a red main's human card: the merge queue waits on it, and a
-// green push run ends the wait.
-const (
-	QueuePaused    = "The merge queue stays paused until a push run of main is green."
-	MainRunChecked = "Closes the card. The factory reads main's next push run, and a green one ends the queue's pause."
-)
+// MainRunChecked is the line of a red main's human card that a human closes
+// by hand.
+const MainRunChecked = "Closes the card. The factory reads main's next push run, and a green one ends the queue's pause."
 
 // HumanDoneChoices are the answers of a card whose work a human does where
 // no agent may: "I did it" and "Not now".

@@ -2583,7 +2583,7 @@ func closedPlanWait(ctx context.Context, store Store, t kernel.Task) (string, er
 	if err != nil || !closed {
 		return "", err
 	}
-	return QueueWaitsOn + fmt.Sprint(p.IssueNumber) + QueuePlanClosed, nil
+	return kernel.QueueWaitsOn + fmt.Sprint(p.IssueNumber) + kernel.QueuePlanClosed, nil
 }
 
 // planClosedReason closes a card that its plan's close stops.

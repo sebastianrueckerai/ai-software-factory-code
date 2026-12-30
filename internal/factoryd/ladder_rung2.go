@@ -492,9 +492,6 @@ func (r *ladder) scrubValue(v any) any {
 	return v
 }
 
-// providerWaitMark opens what a step says that waits on the model provider.
-const providerWaitMark = "waits on the model provider: "
-
 // WaitOnProvider puts each of cases whose rung 2 turn the model provider
 // refused or did not answer with detail on the provider's wait
 // (WaitCaseStep): the step rung 2 holds stays in progress with no due, so
@@ -507,7 +504,7 @@ func (r *ladder) WaitOnProvider(ctx context.Context, cases []int64, detail strin
 		steps, err := r.store.CaseSteps(ctx, id)
 		if err == nil {
 			if step, ok := InProgress(steps, 2); ok {
-				err = r.store.WaitCaseStep(ctx, step.ID, textutil.Truncate(r.scrub(providerWaitMark+detail), 1200))
+				err = r.store.WaitCaseStep(ctx, step.ID, textutil.Truncate(r.scrub(kernel.ProviderWaitMark+detail), 1200))
 				if errors.Is(err, kernel.ErrNotFound) {
 					err = nil
 				}

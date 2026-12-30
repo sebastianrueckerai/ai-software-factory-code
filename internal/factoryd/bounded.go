@@ -90,27 +90,6 @@ type timelineReader interface {
 	Get(ctx context.Context, key string) ([]byte, error)
 }
 
-// The refusals admit records on a queued card beside the work bound's
-// (admissionWait): it has no issue yet, it waits on an open dependency
-// (QueueWaitsOn and the dependency's number, then QueuePlanFailed when it
-// is the card's own plan and failed), its plan has a replan pending
-// (QueuePlanReplan) or a record that could not be read (QueuePlanUnread),
-// its project spent its month cap, or it is an update card and the update
-// cards of the last updateDay spent the update routine's budget_eur. An
-// update card behind another one of its project waits on it with
-// QueueWaitsOn too. The plan of a card closed, so the card never starts and
-// the next criteria pass stops it (QueuePlanClosed).
-const (
-	QueueWaitsOn    = "waits on #"
-	QueueWaitsMain  = "waits on main"
-	QueuePlanFailed = ", the plan, which failed: the plan's card asks"
-	QueuePlanReplan = ", the plan: its new revision is not filed yet"
-	QueuePlanClosed = ", the plan, which closed: the card stops"
-	QueuePlanUnread = ", the plan: the factory could not read its record and tries again each minute"
-	QueueMonthCap   = "project month cap"
-	QueueUpdateCap  = "update budget"
-)
-
 // updateDay is the rolling window an update routine's budget_eur bounds.
 const updateDay = 24 * time.Hour
 
@@ -225,10 +204,10 @@ func (w BoundedWorkflows) updateWait(ctx context.Context, t kernel.Task, now tim
 		return "", err
 	}
 	if ahead != 0 {
-		return QueueWaitsOn + strconv.FormatInt(ahead, 10), nil
+		return kernel.QueueWaitsOn + strconv.FormatInt(ahead, 10), nil
 	}
 	if rt, ok := w.Policy().UpdateRoutine(t.Repository); ok && rt.BudgetEUR > 0 && spent >= rt.BudgetEUR {
-		return QueueUpdateCap, nil
+		return kernel.QueueUpdateCap, nil
 	}
 	return "", nil
 }
@@ -441,7 +420,7 @@ func olderWaiter(ctx context.Context, store Store, tree policy.Tree, t kernel.Ta
 // unheld is the cards of ts that no hold and no red main holds: such a card
 // waits for a human, its release card or main, so it is ahead of no one.
 func unheld(ts []kernel.Task) []kernel.Task {
-	return slices.DeleteFunc(slices.Clone(ts), func(t kernel.Task) bool { return t.Held() || strings.HasPrefix(t.QueueReason, QueueWaitsMain) })
+	return slices.DeleteFunc(slices.Clone(ts), func(t kernel.Task) bool { return t.Held() || strings.HasPrefix(t.QueueReason, kernel.QueueWaitsMain) })
 }
 
 // wakeResumed tells every card waiting queued to resume in repository that
@@ -499,9 +478,9 @@ func admissionWait(ctx context.Context, store Store, timelines timelineReader, t
 	if len(deps) > 0 && ended(deps) == nil {
 		// a failed plan holds its cards until its own case is answered
 		if i := slices.IndexFunc(deps, func(d plans.Dependency) bool { return d.TaskID == t.Parent && d.Status == "failed" }); i >= 0 {
-			return QueueWaitsOn + strconv.FormatInt(deps[i].Issue, 10) + QueuePlanFailed, nil
+			return kernel.QueueWaitsOn + strconv.FormatInt(deps[i].Issue, 10) + kernel.QueuePlanFailed, nil
 		}
-		return QueueWaitsOn + strconv.FormatInt(deps[0].Issue, 10), nil
+		return kernel.QueueWaitsOn + strconv.FormatInt(deps[0].Issue, 10), nil
 	}
 	if why, err := replanWait(ctx, store, timelines, t); err != nil || why != "" {
 		return why, err
@@ -512,7 +491,7 @@ func admissionWait(ctx context.Context, store Store, timelines timelineReader, t
 			return "", err
 		}
 		if spent.EUR >= cap {
-			return QueueMonthCap, nil
+			return kernel.QueueMonthCap, nil
 		}
 	}
 	return "", nil
@@ -541,15 +520,15 @@ func replanWait(ctx context.Context, store Store, timelines timelineReader, t ke
 		if err == nil {
 			_, pending, err = pendingIn(tl, p.ID)
 		}
-		on := QueueWaitsOn + strconv.FormatInt(p.IssueNumber, 10)
+		on := kernel.QueueWaitsOn + strconv.FormatInt(p.IssueNumber, 10)
 		switch {
 		case err != nil:
 			log.Printf("task %s: the timeline of its plan %s: %s", t.ID, p.ID, MaskedErr(err))
-			why = on + QueuePlanUnread
+			why = on + kernel.QueuePlanUnread
 		case pending && p.Status == "failed":
-			why = on + QueuePlanFailed
+			why = on + kernel.QueuePlanFailed
 		case pending:
-			why = on + QueuePlanReplan
+			why = on + kernel.QueuePlanReplan
 		}
 	}
 	if holds != nil {

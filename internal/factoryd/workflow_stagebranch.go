@@ -21,7 +21,7 @@ import (
 
 // stageBranchName names the branch of the stage that revision of plan files.
 func stageBranchName(plan string, revision int) string {
-	return fmt.Sprintf("stage-%s-r%d", plan, revision)
+	return fmt.Sprintf(kernel.StageBranchFormat, plan, revision)
 }
 
 // workBranch is the branch that holds the newest merged work of plan: its
@@ -481,12 +481,12 @@ func (r *flow) takeOffStage(ctx context.Context, p kernel.Task, cards []kernel.T
 
 // salvageStage puts commit of clone src, the head of a branch of plan's stage,
 // on the plan's salvage branch. A head there that holds work commit lacks, an
-// earlier save, moves to a branch of its own beside it (salvageBranch).
+// earlier save, moves to a branch of its own beside it (SalvageBranch).
 func (r *flow) salvageStage(ctx context.Context, repo kernel.Repo, plan, src, commit string) error {
 	if err := r.forgejo.EnsureFork(ctx, repo); err != nil {
 		return err
 	}
-	fork, salvage := r.forgejo.Fork(repo), salvageBranch(plan)
+	fork, salvage := r.forgejo.Fork(repo), kernel.SalvageBranch(plan)
 	login, url := forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), r.forgejo.BaseURL+"/"+fork.String()+".git"
 	refs := []string{"+" + commit + ":refs/heads/" + salvage}
 	kept, err := r.forgejo.BranchHeadSHA(ctx, fork.Owner, fork.Name, salvage)
@@ -647,7 +647,7 @@ func (r *flow) endClosedStage(ctx context.Context, b StageBranch) error {
 			slices.Sort(issues)
 			if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, p.IssueNumber, fmt.Sprintf(
 				"This plan closed before its stage merged into main. Main does not take the work of these cards: %s. The branch %s of %s keeps it.",
-				IssueRefs(issues), salvageBranch(b.Plan), r.forgejo.Fork(repo))); err != nil {
+				IssueRefs(issues), kernel.SalvageBranch(b.Plan), r.forgejo.Fork(repo))); err != nil {
 				return err
 			}
 		}

@@ -207,7 +207,7 @@ func ProviderOutageQuestion(waiting []WaitingStep, since, now time.Time) cases.H
 	words := ""
 	var cards []string
 	for _, w := range waiting {
-		if rest, ok := strings.CutPrefix(w.Found, providerWaitMark); ok && strings.TrimSpace(rest) != "" {
+		if rest, ok := strings.CutPrefix(w.Found, kernel.ProviderWaitMark); ok && strings.TrimSpace(rest) != "" {
 			words = rest
 		}
 		if w.Issue != 0 && !slices.Contains(cards, "#"+strconv.FormatInt(w.Issue, 10)) {
