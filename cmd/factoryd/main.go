@@ -362,20 +362,24 @@ func main() {
 		PullSecret:       env("PULL_SECRET", "forgejo-registry"),
 		GitBaseURL:       gitBase,
 		Infra:            configSource,
-		ProjectsUser:     projectsUser(),
-		OpenBao:          openBao("factoryd"),
-		Signer:           signer,
-		RegistryHost:     registryHost,
-		MaxConcurrent:    envInt("CI_MAX_CONCURRENT", 8),
-		JobTimeout:       ciJobTimeout,
-		Queue:            ciQueue,
-		Cluster:          store,
-		Kernel:           signoz,
-		Scrub:            scrub,
-		Placer:           placer,
-		Freed:            func(ctx context.Context) { factoryd.PullRoom(ctx, store, workflows, store.RoomWaiters) },
-		PriorityClass:    os.Getenv("CI_PRIORITY_CLASS"),
-		MainPriority:     mainPriority,
+		InfraCI: func() *policy.CIConfig {
+			_, p, _ := policyLoader.Current().ProjectOf(configRepo.String())
+			return p.CI
+		},
+		ProjectsUser:  projectsUser(),
+		OpenBao:       openBao("factoryd"),
+		Signer:        signer,
+		RegistryHost:  registryHost,
+		MaxConcurrent: envInt("CI_MAX_CONCURRENT", 8),
+		JobTimeout:    ciJobTimeout,
+		Queue:         ciQueue,
+		Cluster:       store,
+		Kernel:        signoz,
+		Scrub:         scrub,
+		Placer:        placer,
+		Freed:         func(ctx context.Context) { factoryd.PullRoom(ctx, store, workflows, store.RoomWaiters) },
+		PriorityClass: os.Getenv("CI_PRIORITY_CLASS"),
+		MainPriority:  mainPriority,
 	}, forgejo, kubeClient, buildVMs)
 	if err != nil {
 		log.Fatalf("ci spawner: %v", err)

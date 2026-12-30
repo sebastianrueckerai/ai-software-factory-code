@@ -794,7 +794,17 @@ queue of its project, whichever project it is: one path repairs every red main
 of its newest commit failed or was cancelled on main's head, and green when every run
 of a commit ended green. The factory re-runs each failed job of the run once (Forgejo
 17's job rerun API; a job's `attempt` above 1 marks its re-run), so a
-flake ends the pause with no card. A re-run red too, one Forgejo refuses
+flake ends the pause with no card. A project's main can also be red for a fault
+in a companion repository (`companions` in its file). When the main of one moved
+since main's red was last judged with it, the factory starts every red run of the commit
+again by itself (`startAgain`), once per companion head, whichever card stands. The
+first such start of a pause comes before the repair card, and holds its sessions while
+the runs run: its line reads
+`waits on main: its red run runs again, because a companion repository moved`.
+A session at work goes on. A later start holds nothing, since a companion can move many
+times an hour. Green ends the pause and its card, and red lets the card go on. When
+Forgejo refuses a start, that head is spent. When Forgejo fails, the next poll asks
+again, and the repair goes on meanwhile. A re-run red too, one Forgejo refuses
 or one that ends cancelled, and a job list Forgejo does not answer, file
 the repair card, a `coder` card that merges ahead of the queue. Its
 brief names the red run and its commit, main's last green push run and
@@ -923,7 +933,9 @@ off main:
   `offMain`). A human's release of the factory's own hold ends it.
 
 While the pause stands, no work starts on the broken main (`mainWait`, the
-one read of the pause that every place below asks):
+one read of the pause that every place below asks). The repair card is no such work:
+it waits only while main's red runs run again for the first move of a companion
+(`startWait`).
 
 - The first session of a build card waits, also of one whose dependencies just
   ended. Its line reads `waits on main, which is red: card #N is on it`, or

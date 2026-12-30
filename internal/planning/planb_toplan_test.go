@@ -17,7 +17,7 @@ import (
 
 // planbDirect files a running direct card by ana and a run of its workflow
 // whose coding sessions end without a push after took each, counted in coded.
-func (w *world) planbDirect(store factoryd.Store, took time.Duration, coded *atomic.Int32) (*planbRun, kernel.Task) {
+func (w *world) planbDirect(store factoryd.RunnerStore, took time.Duration, coded *atomic.Int32) (*planbRun, kernel.Task) {
 	w.t.Helper()
 	card := w.planbCard(kernel.Task{ID: "t-card", Status: "running", Track: "direct", Author: "ana", Objective: "Too big\n\nDo it all."})
 	w.planbEarlier(card.ID)

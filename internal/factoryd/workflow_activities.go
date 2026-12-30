@@ -479,8 +479,7 @@ func (r *flow) Successor(ctx context.Context, in activityio.SuccessorInput) (str
 	if pause, paused, err := r.store.QueuePause(ctx, old.Repository); err != nil {
 		return "", err
 	} else if paused && pause.FixTask == old.ID {
-		pause.FixTask = t.ID
-		if _, err := r.store.PauseQueue(ctx, pause); err != nil {
+		if err := r.pauses.SetPauseFix(ctx, old.Repository, t.ID); err != nil {
 			return "", err
 		}
 	}

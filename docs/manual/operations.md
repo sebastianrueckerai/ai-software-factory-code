@@ -886,7 +886,11 @@ host, and neither job runs an action:
   when a push to `main` of the infra repository started the run. The pod gets no
   login. It reads the store with the token that Forgejo makes for each job.
 
-Both jobs run the program of the live factoryd. The pod's init container
+Both jobs run the program of the live factoryd, and so does every other job of the
+infra repository: the check of its pull requests (`pr.yml`) runs in an ordinary pod
+of the untrusted runner, with no login, and loads the configuration as the live
+factoryd does. The `ci` block of the infra repository's project file sizes these pods.
+The pod's init container
 `factoryd` has the image that the Deployment `factoryd` names, and copies the
 program to `/var/run/factoryd`, so the job itself needs no right on that image.
 

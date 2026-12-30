@@ -42,7 +42,7 @@ type planbRun struct {
 func (w *world) planbRunOf(id string) *planbRun { return w.planbRunOver(id, w.pg) }
 
 // planbRunOver is planbRunOf with the runner's store replaced by store.
-func (w *world) planbRunOver(id string, store factoryd.Store) *planbRun {
+func (w *world) planbRunOver(id string, store factoryd.RunnerStore) *planbRun {
 	w.t.Helper()
 	var suite testsuite.WorkflowTestSuite
 	r := &planbRun{w: w, env: suite.NewTestWorkflowEnvironment(), id: id, at: map[string][]time.Duration{}}
@@ -62,7 +62,7 @@ func (w *world) planbRunOver(id string, store factoryd.Store) *planbRun {
 // planbCompletion rebuilds the world's runner with the completion path a
 // finishing card needs: its Forgejo tokens revoked, its keys blocked at a
 // LiteLLM that has none.
-func (w *world) planbCompletion(store factoryd.Store) {
+func (w *world) planbCompletion(store factoryd.RunnerStore) {
 	w.t.Helper()
 	r, err := factoryd.NewRunner(w.cfg, store, w.kubeC, w.fj,
 		&factoryd.Completion{Store: w.pg, Forgejo: w.fj, LiteLLM: litellmKeys(w.t)}, w.objects, &factoryd.SupervisorModel{})

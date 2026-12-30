@@ -57,6 +57,9 @@ type CIConfig struct {
 	// Infra is the infra repository, whose files main's check reads and whose
 	// own check of main the spawner serves.
 	Infra *forge.ConfigTree
+	// InfraCI sizes the runner pods of the infra repository's jobs, from its
+	// project file; nil or nil's answer is the default size.
+	InfraCI func() *policy.CIConfig
 	// ProjectsUser owns the organisation of every project ("" =
 	// factory-projects).
 	ProjectsUser string
@@ -485,8 +488,9 @@ type ciJobKind struct {
 	// other job. The pod of mainCheck may write the Go build cache, reads
 	// infra, the infra repository's files, and has a size of its own. The pod
 	// of mainImages may write the image caches. It and the one of projectImage
-	// hold the logins of giveLogins. projectImage and configCheck run the
-	// program of factoryd, the image that the live factoryd runs.
+	// hold the logins of giveLogins. projectImage and each job of the infra
+	// repository, a pull request's too, run the program of factoryd, the image
+	// that the live factoryd runs.
 	main     string
 	infra    map[string]string
 	factoryd string
@@ -520,7 +524,11 @@ func (s *CISpawner) poll(ctx context.Context) {
 		return
 	}
 	unread, waiting, listed := map[string]error{}, map[int64]bool{}, map[int64]bool{}
-	repos = s.withReaders(ctx, append(slices.Clone(repos), factoryd.CIRepo{Repo: s.cfg.Infra.Repo}), unread)
+	infra := factoryd.CIRepo{Repo: s.cfg.Infra.Repo}
+	if s.cfg.InfraCI != nil {
+		infra.CI = s.cfg.InfraCI()
+	}
+	repos = s.withReaders(ctx, append(slices.Clone(repos), infra), unread)
 	var starts runnerStarts
 	slots := s.cfg.MaxConcurrent - s.reconcile(ctx, repos, &starts)
 	defer func() { s.cfg.Queue.SetRoomless(starts.roomless) }()
@@ -1044,7 +1052,7 @@ func (s *CISpawner) spawn(ctx context.Context, repo factoryd.CIRepo, jobID int64
 			return fmt.Errorf("the infra repository's files: %w", err)
 		}
 	}
-	if kind.main == projectImage || kind.main == configCheck {
+	if kind.main == projectImage || repo.Repo == s.cfg.Infra.Repo {
 		d, err := s.kube.Deployment(ctx, s.cfg.FactoryNamespace, "factoryd")
 		if err != nil {
 			return fmt.Errorf("factoryd's image: %w", err)

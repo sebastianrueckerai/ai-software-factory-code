@@ -13,7 +13,8 @@ import (
 )
 
 // startWait is why no session of card t starts now: the close of its plan
-// (closedPlanWait), the pause of a part's move,
+// (closedPlanWait), the pause of a part's move, the new run of main that a repair
+// card waits for (mainRunWait),
 // or on the first start of a build card that takes its work from main (takesMain)
 // the pause of its merge queue. A card
 // that worked already and a plan go on. "" when nothing holds it.
@@ -21,6 +22,9 @@ func startWait(ctx context.Context, store Store, placer *Placer, t kernel.Task) 
 	why, err := closedPlanWait(ctx, store, t)
 	if err == nil && why == "" {
 		why, err = placer.paused(ctx, t.ID)
+	}
+	if err == nil && why == "" {
+		why, err = mainRunWait(ctx, store, t)
 	}
 	if err != nil || why != "" || t.Usage.Attempts > 0 || t.Track == policy.TrackPlan {
 		return why, err
@@ -33,6 +37,26 @@ func startWait(ctx context.Context, store Store, placer *Placer, t kernel.Task) 
 		t.Base = kernel.MainBranch
 	}
 	return mainWait(ctx, store, t)
+}
+
+// pauseCards names the card on a red main's pause: the store's roll part answers
+// it.
+type pauseCards interface {
+	SetPauseFix(ctx context.Context, project, taskID string) error
+}
+
+// mainRunWait is why no session of repair card t of a red main starts now: main's
+// red run runs again (QueuePause.Rerun), and green ends the card's work. "" for
+// every other card.
+func mainRunWait(ctx context.Context, store Store, t kernel.Task) (string, error) {
+	if t.Source != kernel.SourceMainFix {
+		return "", nil
+	}
+	p, _, err := store.QueuePause(ctx, t.Repository)
+	if err != nil || !p.Rerun {
+		return "", err
+	}
+	return kernel.QueueMainRuns, nil
 }
 
 // mainWait is why card t takes nothing from main and brings nothing to it now:

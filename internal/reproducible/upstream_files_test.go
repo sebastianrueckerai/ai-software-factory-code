@@ -96,9 +96,10 @@ func storePath(url string) string {
 // repository downloads: the workflows that sign images download cosign, the infra repository's follow reads four, the
 // factory image's stack as a project image's entry (FactoryStack) and the
 // infra repository's template golang, the runbook's machine runs four held
-// ones, and the local base's build VMs boot debian-cloud.
+// ones, the check of an infra pull request ruff, and the local base's build VMs
+// boot debian-cloud.
 var notBuilt = []string{"cosign", "cnpg-operator", "barman-cloud-plugin", "local-path-provisioner", "flux2", "golang",
-	"terraform-provider-hcloud", "tofu", "flux", "helm", "debian-cloud"}
+	"terraform-provider-hcloud", "tofu", "ruff", "flux", "helm", "debian-cloud"}
 
 // buildFiles is upstream-files.txt's lines that the builds read.
 func buildFiles() []pins.File {

@@ -85,6 +85,9 @@ terraform-provider-hcloud v1.69.0 terraform-provider-hcloud_1.69.0_linux_amd64.z
 # no file of the infra repository names it (versions.tf asks >= 1.9): this
 # line is the version the runbook's machine runs
 tofu v1.12.6 tofu_1.12.6_linux_amd64.tar.gz https://github.com/opentofu/opentofu/releases/download/v1.12.6/tofu_1.12.6_linux_amd64.tar.gz 50a6106fa4de523d09c87af85f3db1dd47535fc005727fdca6852146476b88ec hold
+# the infra repository's scripts/check-tools reads it, and the line tofu, for the
+# check of its pull requests
+ruff 0.17.5 ruff-x86_64-unknown-linux-gnu.tar.gz https://github.com/astral-sh/ruff/releases/download/0.17.5/ruff-x86_64-unknown-linux-gnu.tar.gz 7d261fc981a784668e19e9fa6ad437bfd95b67f2dc263fc1eab87d54d72fcc90 hold
 # no file of the infra repository names it: this line is the version the
 # runbook's machine runs. The cluster's Flux is the line flux2 above
 flux v2.9.5 flux_2.9.5_linux_amd64.tar.gz https://github.com/fluxcd/flux2/releases/download/v2.9.5/flux_2.9.5_linux_amd64.tar.gz b853df82adfd7736f580692f9f734473d571606307139f8fd20c2a80dd1ff473 hold
