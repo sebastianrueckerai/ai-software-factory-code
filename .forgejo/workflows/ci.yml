@@ -26,7 +26,11 @@ jobs:
     # too, and the roller rolls the newest run whose images are green. A
     # head that differs under k8s/ alone starts no run, so this run stands
     # for it.
-    runs-on: ubuntu-latest
+    # factoryd copies into the store what a push adds to the outside images and
+    # files (internal/upkeep/upstream_pod.go), beside this run. The last step
+    # waits for that copy, so what builds from the store finds it whole, and a
+    # line that the copy could not make fails here by its name.
+    runs-on: pr-untrusted
     outputs:
       head: ${{ steps.head.outputs.head }}
     steps:
@@ -38,32 +42,10 @@ jobs:
           main=$(git rev-parse FETCH_HEAD)
           echo "head=$(git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- . ':(exclude)k8s' && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "main is at $main, this run tests $GITHUB_SHA"
+      - name: the store holds what the Dockerfiles read
+        if: steps.head.outputs.head == 'true'
+        run: STORE="$FORGEJO_SERVER_URL" bash .forgejo/store-holds.sh Dockerfile Dockerfile.sandbox Dockerfile.runner Dockerfile.gate cmd/fake-provider/Dockerfile
 
-  upstream:
-    needs: current
-    if: needs.current.outputs.head == 'true'
-    # Every outside image of upstream-images.txt, and every other build
-    # input (upstream-files.txt, the Go module cache of go.sum, the npm
-    # cache of the opencode plugin), into the store before anything builds
-    # from it (roadmap 203). A copy the store holds is left alone, so only a
-    # new line reaches its upstream. crane, go and npm run in the CI runner
-    # image factoryd pins; the job's docker is the runner's dind, which
-    # cannot see the job's files, so the lists and the scripts travel as a
-    # tar stream.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: registry login
-        run: echo "${{ secrets.STORE_READ_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_READ_USER }}" --password-stdin
-      - name: copy the outside images and build inputs into the store
-        env:
-          REGISTRY_USER: ${{ secrets.UPSTREAM_COPY_USER }}
-          REGISTRY_PASSWORD: ${{ secrets.UPSTREAM_COPY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          runner=$(sed -n '/name: CI_RUNNER_IMAGE/{n;s/.*value: //p}' k8s/factoryd.yaml)
-          tar -c upstream-images.txt upstream-files.txt go.mod go.sum opencode-plugin scripts/upstream-copy scripts/upstream-files | docker run -i --rm -e REGISTRY_USER -e REGISTRY_PASSWORD --entrypoint bash "$runner" \
-            -c 'set -euo pipefail; cd "$(mktemp -d)"; tar -x; printf %s "$REGISTRY_PASSWORD" | crane auth login git.aisoftwarefactory.world -u "$REGISTRY_USER" --password-stdin; scripts/upstream-copy; scripts/upstream-files'
   check:
     # Merged code runs here, so the job names no workflow secret and holds no
     # login of the factory's own. It has only the token that Forgejo makes for
@@ -71,7 +53,8 @@ jobs:
     # factoryd makes a gVisor pod for it (ciJobKind.main in
     # internal/chain/chain_ci.go), on the runner image that k8s/factoryd.yaml
     # pins, as for a pull request.
-    needs: upstream
+    needs: current
+    if: success() && needs.current.outputs.head == 'true'
     runs-on: main-check
     # under the pod's 60-minute deadline, as in pr.yml
     timeout-minutes: 55
@@ -314,11 +297,12 @@ jobs:
       - name: sign the images
         # by the digests pushed, with the factory's key in OpenBao, which gives
         # out a signature and never the key: the roller rolls no image without
-        # it. cosign is the store's copy of its line of upstream-files.txt. A
-        # signing config of no services keeps the signature in the registry
-        # beside the image, out of any transparency log. The token has uses for
-        # one signature of each of the six images: a second try is a re-run of
-        # the job, with a new token.
+        # it. The annotation image puts the image's name under the signature, so
+        # it does not hold for the same digest under another name. cosign is the
+        # store's copy of its line of upstream-files.txt. A signing config of no
+        # services keeps the signature in the registry beside the image, out of
+        # any transparency log. The token has uses for one signature of each of
+        # the six images: a second try is a re-run of the job, with a new token.
         run: |
           set -euo pipefail
           read -r _ version file _ sum _ < <(grep '^cosign ' upstream-files.txt)
@@ -326,6 +310,10 @@ jobs:
           echo "$sum  /tmp/cosign" | sha256sum -c -
           chmod +x /tmp/cosign
           printf '{"mediaType":"application/vnd.dev.sigstore.signingconfig.v0.2+json"}' > /tmp/signing-config.json
-          mapfile -t images < /tmp/pushed
-          VAULT_TOKEN=$(cat "$DOCKER_CONFIG/vault-token") /tmp/cosign sign --yes --key hashivault://factory-images \
-            --signing-config /tmp/signing-config.json "${images[@]}"
+          VAULT_TOKEN=$(cat "$DOCKER_CONFIG/vault-token")
+          export VAULT_TOKEN
+          mapfile -t pushed < /tmp/pushed
+          for ref in "${pushed[@]}"; do
+            image=${ref%@*}
+            /tmp/cosign sign --yes --key hashivault://factory-images --signing-config /tmp/signing-config.json -a "image=${image#*/}" "$ref"
+          done

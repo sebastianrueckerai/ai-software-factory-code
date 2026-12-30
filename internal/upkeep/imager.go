@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"maps"
 	"reflect"
@@ -810,6 +811,37 @@ func (i *Imager) VerifyPin(ctx context.Context, project, image, digest string) e
 			Detail: map[string]any{"project": project, "image": image, "digest": digest}})
 	}
 	return err
+}
+
+// ReportPins writes to out whether the images key signed each project image that
+// the policy in force pins under its own name, by the check of VerifyPin. It is
+// nil when it signed all of them; it raises no alert.
+func (i *Imager) ReportPins(ctx context.Context, out io.Writer) error {
+	pinned, left := 0, 0
+	v := i.Policy()
+	for _, project := range slices.Sorted(maps.Keys(v.Projects)) {
+		pins := v.Projects[project].Images
+		for _, image := range slices.Sorted(maps.Keys(pins)) {
+			pinned++
+			repository := factoryd.ImageRepository(project, image)
+			err := i.verify(ctx, repository, pins[image].Digest)
+			var unsigned registry.ErrUnsigned
+			if errors.As(err, &unsigned) {
+				left++
+				fmt.Fprintf(out, "NOT YET %s: %s\n", repository, unsigned)
+			} else if err != nil {
+				return fmt.Errorf("the signature of %s cannot be read: %w", repository, err)
+			}
+		}
+	}
+	switch {
+	case pinned == 0:
+		return errors.New("no project image is pinned")
+	case left > 0:
+		return fmt.Errorf("%d of %d pinned project images are not signed by project-images", left, pinned)
+	}
+	fmt.Fprintf(out, "%d pinned project images, each signed by project-images\n", pinned)
+	return nil
 }
 
 // alert raises a; the alerts table keeps one row per fingerprint.

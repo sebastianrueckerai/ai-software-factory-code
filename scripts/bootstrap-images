@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # scripts/bootstrap-images [docker buildx build options] gives an empty store
 # every image of the factory's own that k8s/ pins. Main's CI cannot do that:
-# its job upstream runs in the CI runner's image, and factoryd makes the pod of
-# its job check. For a rebuild (the infra repository's docs/reseed-runbook.md,
+# factoryd makes the pod of each job, on the CI runner's image. For a rebuild (the infra repository's docs/reseed-runbook.md,
 # section 6), on a workstation in a clean checkout of main. Before it:
 # scripts/upstream-copy and scripts/upstream-files, since the builds read the
 # store. docker's login to the store pushes. It builds as ci.yml does, pushes

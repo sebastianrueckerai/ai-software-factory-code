@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1063,8 +1062,8 @@ func TestEveryGosecRunGoesThroughTheScript(t *testing.T) {
 }
 
 // The job images builds each image of main with its layer cache copied through
-// the pod, pushes it, copies its new cache back, and signs all six by the
-// digests pushed with OpenBao's key and the run's token. The new cache goes into
+// the pod, pushes it, copies its new cache back, and signs each by the digest
+// pushed and under its name, with OpenBao's key and the run's token. The new cache goes into
 // the old one's folder, whose index.json is gone by then: crane pushes a folder
 // whose index names one cache. A cache that cannot be read or written fails
 // nothing.
@@ -1144,9 +1143,10 @@ esac`,
 		if !regexp.MustCompile(`(?m)^crane push --insecure \S+/cache store:5000/cache/` + im.image + `:main$`).MatchString(calls) {
 			t.Errorf("%s: its layer cache is not written", im.image)
 		}
-		signed = append(signed, store+im.image+"@"+digest("d"))
+		signed = append(signed, "cosign run-token sign --yes --key hashivault://factory-images --signing-config "+dir+"/tmp/signing-config.json -a image=sf/"+im.image+" "+
+			store+im.image+"@"+digest("d"))
 	}
-	if want := "\ncosign run-token sign --yes --key hashivault://factory-images --signing-config " + dir + "/tmp/signing-config.json " + strings.Join(signed, " ") + "\n"; !strings.HasSuffix(calls, want) {
+	if want := "\n" + strings.Join(signed, "\n") + "\n"; !strings.HasSuffix(calls, want) {
 		t.Errorf("the calls\n%s\nend without%s", calls, want)
 	}
 	for _, want := range []string{"::warning::no layer cache of gate: it builds from zero\n", "::warning::no new layer cache of fake-provider\n"} {
@@ -1159,10 +1159,17 @@ esac`,
 	}
 }
 
-// The pod of main's job images holds two logins as files, so no step of it is
+// The pod of a job that signs holds two logins as files, so no step of it is
 // an action, whose code comes from outside.
-func TestMainsImagesRunNoAction(t *testing.T) {
-	raw, err := os.ReadFile("../.forgejo/workflows/ci.yml")
+func TestJobsThatSignRunNoAction(t *testing.T) {
+	for file, job := range map[string]string{"ci.yml": "images", "project-image.yml": "project-image"} {
+		runsNoAction(t, file, job)
+	}
+}
+
+func runsNoAction(t *testing.T, file, name string) {
+	t.Helper()
+	raw, err := os.ReadFile("../.forgejo/workflows/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1175,13 +1182,13 @@ func TestMainsImagesRunNoAction(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &wf); err != nil {
 		t.Fatal(err)
 	}
-	job := wf.Jobs["images"]
+	job := wf.Jobs[name]
 	if job.Uses != "" || len(job.Steps) == 0 {
-		t.Errorf("the job uses %q and has %d steps", job.Uses, len(job.Steps))
+		t.Errorf("%s: the job %s uses %q and has %d steps", file, name, job.Uses, len(job.Steps))
 	}
 	for i, st := range job.Steps {
 		if st.Uses != "" || st.Run == "" {
-			t.Errorf("step %d %q uses %q, want a command of this file", i+1, st.Name, st.Uses)
+			t.Errorf("%s: step %d %q uses %q, want a command of this file", file, i+1, st.Name, st.Uses)
 		}
 	}
 }
@@ -1327,82 +1334,49 @@ func TestPGTestEndsTheServersOfKilledRuns(t *testing.T) {
 	}
 }
 
-// Each step of the workflows names the secrets of its own use alone: the
-// pull a login that reads, the copy one that writes the organisation
-// upstream, and the project image one that writes sf. The checks, which run the
-// repository's code, name none, nor does main's job images, whose logins are
-// files that factoryd made for the run. main's check leaves the job's own token
-// out of its commands and its checkout; main's images names it in its fetch
-// alone. A step names them as secrets.NAME in its env or its command: any other
-// mention, such as secrets['NAME'], toJSON(secrets) or secrets: inherit, could
-// hand a job every secret.
-func TestEachWorkflowStepNamesTheSecretsOfItsUse(t *testing.T) {
-	want := []string{
-		"ci.yml upstream, copy the outside images and build inputs into the store: UPSTREAM_COPY_PASSWORD UPSTREAM_COPY_USER",
-		"ci.yml upstream, registry login: STORE_READ_PASSWORD STORE_READ_USER",
-		"project-image.yml build, copy the image's files into the store: UPSTREAM_COPY_PASSWORD UPSTREAM_COPY_USER",
-		"project-image.yml build, registry login: STORE_PUSH_PASSWORD STORE_PUSH_USER",
-		"project-image.yml build, sign the image: IMAGES_COSIGN_PASSWORD IMAGES_COSIGN_PRIVATE_KEY",
+// No workflow names a secret: the repository holds none for CI, since every
+// login is a file that factoryd made for the one run. And none names the label
+// of the standing runner, which nothing serves. Main's check, which runs the
+// repository's code, leaves the job's own token out of its commands and its
+// checkout. The two jobs that sign name it in their fetch alone.
+func TestNoWorkflowNamesASecretOrTheStandingRunner(t *testing.T) {
+	files, err := filepath.Glob("../.forgejo/workflows/*")
+	if err != nil || len(files) != 3 {
+		t.Fatalf("workflows %v, %v; want three", files, err)
 	}
-	secret := regexp.MustCompile(`(?i)\bsecrets\.(\w+)`)
-	mention := regexp.MustCompile(`(?i)\bsecrets\b`)
-	// the mentions in the keys and values below n, comments left out
-	var mentions func(n *yaml.Node) int
-	mentions = func(n *yaml.Node) int {
-		c := 0
-		if n.Kind == yaml.ScalarNode {
-			c = len(mention.FindAllString(n.Value, -1))
-		}
-		for _, child := range n.Content {
-			c += mentions(child)
-		}
-		return c
-	}
-	files, err := os.ReadDir("../.forgejo/workflows")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, file := range files {
-		f, inSteps := file.Name(), 0
-		raw, err := os.ReadFile("../.forgejo/workflows/" + f)
+	tokens := map[string]int{}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var doc yaml.Node
+		var doc struct {
+			Env  yaml.Node
+			Jobs map[string]yaml.Node
+		}
 		if err := yaml.Unmarshal(raw, &doc); err != nil {
 			t.Fatal(err)
 		}
-		var wf struct {
-			Jobs map[string]struct {
-				Steps []struct {
-					Name string            `yaml:"name"`
-					Env  map[string]string `yaml:"env"`
-					Run  string            `yaml:"run"`
-				} `yaml:"steps"`
-			} `yaml:"jobs"`
-		}
-		if err := doc.Decode(&wf); err != nil {
-			t.Fatal(err)
-		}
-		for job, j := range wf.Jobs {
-			for _, st := range j.Steps {
-				var names []string
-				for _, text := range append(slices.Collect(maps.Values(st.Env)), st.Run) {
-					for _, m := range secret.FindAllStringSubmatch(text, -1) {
-						names = append(names, m[1])
-					}
-				}
-				if len(names) == 0 {
-					continue
-				}
-				inSteps += len(names)
-				slices.Sort(names)
-				got = append(got, fmt.Sprintf("%s %s, %s: %s", f, job, st.Name, strings.Join(names, " ")))
+		doc.Jobs["the workflow's env"] = doc.Env
+		for job, node := range doc.Jobs {
+			// the comments, which may say secret, stay out
+			var v any
+			if err := node.Decode(&v); err != nil {
+				t.Fatal(err)
 			}
+			body, err := yaml.Marshal(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m := regexp.MustCompile(`(?im)^.*(\bsecrets\b|ubuntu-latest).*$`).FindString(regexp.MustCompile(`(?m)^\s*#.*$`).ReplaceAllString(string(body), "")); m != "" {
+				t.Errorf("%s, %s: %s", f, job, m)
+			}
+			tokens[filepath.Base(f)+" "+job] = len(regexp.MustCompile(`(?i)\b(github|forge|forgejo|gitea)\.token\b|\b(GITHUB|FORGEJO|GITEA)_TOKEN\b`).FindAllString(string(body), -1))
 		}
-		if n := mentions(&doc); n != inSteps {
-			t.Errorf("%s mentions secrets %d times, %d of them as secrets.NAME in the env or the command of a step", f, n, inSteps)
+	}
+	for job, want := range map[string]int{"ci.yml current": 0, "ci.yml check": 0, "ci.yml images": 1, "project-image.yml project-image": 1} {
+		if got, ok := tokens[job]; !ok || got != want {
+			t.Errorf("%s names the job's token %d times, want %d", job, got, want)
 		}
 	}
 	raw, err := os.ReadFile("../.forgejo/workflows/ci.yml")
@@ -1415,16 +1389,6 @@ func TestEachWorkflowStepNamesTheSecretsOfItsUse(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &ci); err != nil {
 		t.Fatal(err)
 	}
-	for job, tokens := range map[string]int{"check": 0, "images": 1} {
-		node := ci.Jobs[job]
-		body, err := yaml.Marshal(&node)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if m := regexp.MustCompile(`(?i)\bsecrets\b|\b(github|forge|forgejo|gitea)\.token\b|\b(GITHUB|FORGEJO|GITEA)_TOKEN\b`).FindAllString(string(body), -1); len(m) != tokens {
-			t.Errorf("main's %s names %v, want %d", job, m, tokens)
-		}
-	}
 	check := ci.Jobs["check"]
 	body, err := yaml.Marshal(&check)
 	if err != nil {
@@ -1432,10 +1396,6 @@ func TestEachWorkflowStepNamesTheSecretsOfItsUse(t *testing.T) {
 	}
 	if n, off := strings.Count(string(body), "uses: actions/checkout@"), strings.Count(string(body), "persist-credentials: false"); n != 1 || off != 1 {
 		t.Errorf("main's check has %d checkouts, %d of them with persist-credentials: false; want one with it", n, off)
-	}
-	slices.Sort(got)
-	if !slices.Equal(got, want) {
-		t.Errorf("the steps name:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -1984,5 +1944,60 @@ func TestLintTakesAMigrationAsMainHoldsIt(t *testing.T) {
 	write(t, dir, map[string]string{set + "20261202120000_own.sql": "SELECT 1;\n"})
 	if out, err := run(); err == nil || !strings.HasPrefix(out, set+"20261202120000_own.sql: this migration is older than ") || strings.Contains(out, "mains.sql:") {
 		t.Errorf("the card's own older one: %q, %v; want it alone refused", out, err)
+	}
+}
+
+// The build of a project's image renders its Dockerfile with the live
+// factoryd's program, pushes it under its key, and signs it by the digest pushed
+// and under its name with the key of the projects' images. A key that differs
+// from the one asked for builds nothing.
+func TestAProjectsImageIsBuiltPushedAndSigned(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("d", 64)
+	base := "sha256:" + strings.Repeat("b", 64)
+	for name, tc := range map[string]struct{ store, key, calls string }{
+		"the key asked for": {"git.aisoftwarefactory.world", "k-1", `factoryd image key -file DIR/tmp/images.yaml -name web -base ` + base + `
+factoryd image render -file DIR/tmp/images.yaml -name web -base git.aisoftwarefactory.world/sf/sandbox-base@` + base + ` -out DIR/tmp/img
+buildctl --tlsdir /tls --tlsservername buildkitd build --progress=plain --frontend dockerfile.v0 --local context=DIR/tmp/img --local dockerfile=DIR/tmp/img --opt build-arg:SOURCE_DATE_EPOCH=0 --opt attest:provenance=mode=min --metadata-file DIR/tmp/pushed.json --output type=image,name=git.aisoftwarefactory.world/sf/sandbox-demo.web:k-1,push=true,rewrite-timestamp=true
+cosign run-token sign --yes --key hashivault://project-images --signing-config DIR/tmp/signing-config.json -a image=sf/sandbox-demo.web git.aisoftwarefactory.world/sf/sandbox-demo.web@` + digest + "\n"},
+		"another key":            {"git.aisoftwarefactory.world", "k-2", "factoryd image key -file DIR/tmp/images.yaml -name web -base " + base + "\n"},
+		"a base of another host": {"store.example", "k-1", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for path, body := range map[string]string{
+				"factoryd/factoryd": `echo "factoryd $*" >>"$DIR/calls"; [ "$2" != key ] || echo k-1`,
+				"bin/buildctl": `echo "buildctl $*" >>"$DIR/calls"
+printf '{\n  "containerimage.digest": "` + digest + `"\n}\n' >"$DIR/tmp/pushed.json"`,
+				"bin/curl":      `printf '#!/bin/sh\necho "cosign $VAULT_TOKEN $*" >>"$DIR/calls"\n' >"$5"`,
+				"bin/sha256sum": `cat >/dev/null`,
+			} {
+				write(t, dir, map[string]string{path: "#!/bin/bash\n" + body + "\n"})
+				if err := os.Chmod(filepath.Join(dir, path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(t, dir, map[string]string{"tmp/f": "", "logins/vault-token": "run-token\n",
+				"work/upstream-files.txt": "cosign v1 cosign-linux https://example.invalid/cosign " + strings.Repeat("e", 64) + "\n"})
+			for _, step := range []string{"render", "build and push", "sign"} {
+				script := strings.NewReplacer("/tmp/", dir+"/tmp/", "/var/run/factoryd/", dir+"/factoryd/").Replace(jobStep(t, "project-image.yml", "project-image", step))
+				cmd := exec.Command("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
+				cmd.Dir = filepath.Join(dir, "work")
+				cmd.Env = append(os.Environ(), "PATH="+dir+"/bin:"+os.Getenv("PATH"), "DIR="+dir, "PROJECT=demo", "IMAGE=web", "FILE=eA==", "BASE="+tc.store+"/sf/sandbox-base@"+base, "KEY="+tc.key,
+					"BUILDKIT_TLS_DIR=/tls", "BUILDKIT_TLS_SERVERNAME=buildkitd", "DOCKER_CONFIG="+dir+"/logins", "FORGEJO_SERVER_URL=http://forge")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					if name == "the key asked for" {
+						t.Fatalf("%s: %v\n%s", step, err, out)
+					}
+					break
+				}
+			}
+			raw, err := os.ReadFile(filepath.Join(dir, "calls"))
+			if err != nil && tc.calls != "" {
+				t.Fatal(err)
+			}
+			if got := strings.ReplaceAll(string(raw), dir, "DIR"); got != tc.calls {
+				t.Errorf("the calls\n%s\nwant\n%s", got, tc.calls)
+			}
+		})
 	}
 }

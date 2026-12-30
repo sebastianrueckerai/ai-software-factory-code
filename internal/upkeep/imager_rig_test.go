@@ -31,10 +31,10 @@ import (
 
 const (
 	imagerBase = "git.aisoftwarefactory.world/sf/sandbox-base@sha256:0000000000000000000000000000000000000000000000000000000000000001"
-	// printf '{"Apt":["jq"],"Upstream":null,"Env":null,"Path":null,"Egress":null}\n<the base digest>\n2' | sha256sum
-	imagerKeyDefault = "k-21da109c06519bda5dc9e83b"
+	// printf '{"Apt":["jq"],"Upstream":null,"Env":null,"Path":null,"Egress":null}\n<the base digest>\n3' | sha256sum
+	imagerKeyDefault = "k-9bcaefd89cbc36efdebefff9"
 	// the same over {"Apt":["chromium"],"Upstream":null,"Env":null,"Path":null,"Egress":["cdn.example.org"]}
-	imagerKeyBrowser = "k-927695707916775c36d611ff"
+	imagerKeyBrowser = "k-6d5682c91cf3a01c5f573d8c" // gitleaks:allow, a public digest
 
 	imagerInfra       = "sf/ai-software-factory-infra"
 	imagerFork        = "factory-agent/ai-software-factory-infra"

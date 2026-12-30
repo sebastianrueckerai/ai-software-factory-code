@@ -1,9 +1,9 @@
 name: project-image
 # The trusted builder of one project image (sandbox images): factoryd
-# dispatches it with the project's factory/images.yaml and the base it was
-# keyed on. It runs on the trusted runner; the
-# project's file only picks tools and copy-list lines, rendered by factoryd
-# into the Dockerfile this builds.
+# dispatches it on main with the project's factory/images.yaml and the base it
+# was keyed on, once the image's outside files are in the store. The project's
+# file only picks tools and copy-list lines, rendered by factoryd into the
+# Dockerfile this builds.
 on:
   workflow_dispatch:
     inputs:
@@ -22,15 +22,21 @@ on:
       key:
         description: the build key factoryd expects
         required: true
-env:
-  CACHE: build-cache.forgejo.svc.cluster.local:5000/cache
 concurrency:
   group: project-image-${{ inputs.project }}-${{ inputs.image }}
   cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  project-image:
+    # factoryd makes this job's pod (ciJobKind.main in
+    # internal/chain/chain_ci.go) as the one of main's job images: a build VM
+    # and two logins made for this run, which end with the pod. The signing
+    # token has uses for one signature, by the key of the projects' images. So
+    # the job runs no action, whose code comes from outside. The image builds on
+    # the VM, from no layer cache: a new build has another base or other files.
+    runs-on: main-project-image
+    # under the pod's 60-minute deadline
+    timeout-minutes: 55
     # inputs reach the shell only through env, and only double-quoted
     env:
       PROJECT: ${{ inputs.project }}
@@ -39,68 +45,50 @@ jobs:
       BASE: ${{ inputs.base }}
       KEY: ${{ inputs.key }}
     steps:
-      - uses: actions/checkout@v4
-      - name: registry login
-        run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
-      - name: render the Dockerfile and the copy list
-        # the job's docker is the runner's dind, which cannot see the job's
-        # files: factoryd's static binary is copied out of the image that
-        # k8s/ pins, which is the factoryd that asked. A key that differs means
-        # the file or the base changed since then: nothing is built from it.
+      - name: the run's commit
+        # with the job's own token, which goes with this one request and not
+        # into .git
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
+          git init -q .
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+            git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - name: render the Dockerfile
+        # by the live factoryd's program, which the pod brings: it is the
+        # factoryd that asked. A key that differs means the file or the base
+        # changed since then: nothing is built from it.
         run: |
           set -euo pipefail
           [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "the project name is not a safe path" >&2; exit 1; }
           [[ "$IMAGE" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || { echo "the image name is not a safe path" >&2; exit 1; }
-          factoryd=$(sed -n 's/^ *image: \(.*\/factory-gateway@sha256:[0-9a-f]\{64\}\)$/\1/p' k8s/factoryd.yaml)
-          docker pull -q "$factoryd" >/dev/null
-          id=$(docker create "$factoryd")
-          docker cp "$id:/usr/local/bin/factoryd" /tmp/factoryd
-          docker rm "$id" >/dev/null
+          [[ "$BASE" =~ ^git\.aisoftwarefactory\.world/sf/sandbox-base@sha256:[0-9a-f]{64}$ ]] || { echo "the base is not an image of sf/sandbox-base" >&2; exit 1; }
           printf %s "$FILE" | base64 -d > /tmp/images.yaml
-          got=$(/tmp/factoryd image key -file /tmp/images.yaml -name "$IMAGE" -base "${BASE#*@}")
+          got=$(/var/run/factoryd/factoryd image key -file /tmp/images.yaml -name "$IMAGE" -base "${BASE#*@}")
           if [ "$got" != "$KEY" ]; then
             echo "the build key is $got, factoryd asked for $KEY" >&2
             exit 1
           fi
-          /tmp/factoryd image render -file /tmp/images.yaml -name "$IMAGE" -base "$BASE" -out /tmp/img
-      - name: copy the image's files into the store
-        # as the upstream job of ci.yml, on the rendered list
-        env:
-          REGISTRY_USER: ${{ secrets.UPSTREAM_COPY_USER }}
-          REGISTRY_PASSWORD: ${{ secrets.UPSTREAM_COPY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          runner=$(sed -n '/name: CI_RUNNER_IMAGE/{n;s/.*value: //p}' k8s/factoryd.yaml)
-          cp /tmp/img/upstream-files.txt project-upstream-files.txt
-          tar -c project-upstream-files.txt go.mod go.sum opencode-plugin scripts/upstream-files | docker run -i --rm -e REGISTRY_USER -e REGISTRY_PASSWORD --entrypoint bash "$runner" \
-            -c 'set -euo pipefail; cd "$(mktemp -d)"; tar -x; printf %s "$REGISTRY_PASSWORD" | crane auth login git.aisoftwarefactory.world -u "$REGISTRY_USER" --password-stdin; scripts/upstream-files project-upstream-files.txt'
+          /var/run/factoryd/factoryd image render -file /tmp/images.yaml -name "$IMAGE" -base "$BASE" -out /tmp/img
       - name: build and push the image
         run: |
           set -euo pipefail
-          B=project-image
-          printf '[registry."%s"]\n  http = true\n' "${CACHE%%/*}" > /tmp/buildkitd.toml
-          # buildx takes no TLS endpoint from the environment, only a context
-          docker context rm -f "$B-tls" >/dev/null 2>&1 || true
-          docker context create "$B-tls" --docker "host=$DOCKER_HOST,ca=$DOCKER_CERT_PATH/ca.pem,cert=$DOCKER_CERT_PATH/cert.pem,key=$DOCKER_CERT_PATH/key.pem" >/dev/null 2>&1
-          # the buildkitd image is the moby/buildkit line of upstream-images.txt at the store, as in ci.yml
-          BUILDKIT=git.aisoftwarefactory.world/upstream/$(awk '$1 ~ /^docker\.io\/moby\/buildkit:/ {print $1; exit}' upstream-images.txt)
-          # a cancelled run leaves its buildkitd behind: clear it first
-          docker buildx create --name "$B" "$B-tls" >/dev/null && docker buildx rm "$B"
-          docker buildx create --name "$B" --driver docker-container --driver-opt network=host --driver-opt image="$BUILDKIT" --buildkitd-config /tmp/buildkitd.toml "$B-tls"
-          trap 'docker buildx rm "$B"' EXIT
-          cache="$CACHE/sandbox-$PROJECT.$IMAGE:cache"
-          docker buildx build --builder "$B" --build-arg SOURCE_DATE_EPOCH=0 --metadata-file /tmp/image.json \
-            --cache-from "type=registry,ref=$cache,registry.insecure=true" \
-            --cache-to "type=registry,ref=$cache,mode=max,registry.insecure=true,ignore-error=true" \
-            --output "type=image,name=git.aisoftwarefactory.world/sf/sandbox-$PROJECT.$IMAGE:$KEY,push=true,rewrite-timestamp=true" /tmp/img
+          timeout 2700 buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
+            build --progress=plain --frontend dockerfile.v0 --local context=/tmp/img --local dockerfile=/tmp/img \
+            --opt build-arg:SOURCE_DATE_EPOCH=0 --opt attest:provenance=mode=min --metadata-file /tmp/pushed.json \
+            --output "type=image,name=git.aisoftwarefactory.world/sf/sandbox-$PROJECT.$IMAGE:$KEY,push=true,rewrite-timestamp=true"
       - name: sign the image
-        # by the digest pushed, with the images key, not the factory's own
-        env:
-          IMAGES_COSIGN_PRIVATE_KEY: ${{ secrets.IMAGES_COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.IMAGES_COSIGN_PASSWORD }}
+        # by the digest pushed and under its name, as main's job images signs
         run: |
           set -euo pipefail
-          docker build -f Dockerfile.runner --target cosign -o /tmp/cosign .
+          digest=$(sed -n 's/^ *"containerimage.digest": "\(sha256:[0-9a-f]\{64\}\)".*/\1/p' /tmp/pushed.json)
+          [ -n "$digest" ]
+          read -r _ version file _ sum _ < <(grep '^cosign ' upstream-files.txt)
+          curl -fsSL --retry 5 -o /tmp/cosign "$FORGEJO_SERVER_URL/api/packages/upstream/generic/cosign/$version/$file"
+          echo "$sum  /tmp/cosign" | sha256sum -c -
+          chmod +x /tmp/cosign
           printf '{"mediaType":"application/vnd.dev.sigstore.signingconfig.v0.2+json"}' > /tmp/signing-config.json
-          /tmp/cosign/cosign sign --yes --key env://IMAGES_COSIGN_PRIVATE_KEY --signing-config /tmp/signing-config.json \
-            "git.aisoftwarefactory.world/sf/sandbox-$PROJECT.$IMAGE@$(jq -r '."containerimage.digest"' /tmp/image.json)"
+          image=sf/sandbox-$PROJECT.$IMAGE
+          VAULT_TOKEN=$(cat "$DOCKER_CONFIG/vault-token") /tmp/cosign sign --yes --key hashivault://project-images \
+            --signing-config /tmp/signing-config.json -a "image=$image" "git.aisoftwarefactory.world/$image@$digest"

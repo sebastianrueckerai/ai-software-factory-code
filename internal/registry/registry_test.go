@@ -109,6 +109,10 @@ func TestAnImageIsRolledOnlyWithTheFactorysSignatureOverItsDigest(t *testing.T) 
 		fake.Put(repository+"/blobs/"+registrytest.Digest(registryCosignBundle), bundle)
 	}
 	tok := registryToken(t, reg)
+	if err := reg.Verify(ctx, tok, "sf/img", registryCosignImage, key); !errors.As(err, new(registry.ErrUnsigned)) {
+		t.Fatalf("cosign's signature, which names no image = %v, want a refusal", err)
+	}
+	reg.Nameless = true
 	if err := reg.Verify(ctx, tok, "sf/img", registryCosignImage, key); err != nil {
 		t.Fatalf("cosign's signature: %v", err)
 	}

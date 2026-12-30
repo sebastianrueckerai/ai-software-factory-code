@@ -16,8 +16,9 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-// Version is bumped when Render's output changes for the same inputs.
-const Version = "2"
+// Version is bumped when Render's output changes for the same inputs, or to
+// have every image built and signed anew.
+const Version = "3"
 
 var baseRefRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$`)
 

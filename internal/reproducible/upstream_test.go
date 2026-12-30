@@ -116,10 +116,8 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 	if err := yaml.Unmarshal(ci, &workflow); err != nil {
 		t.Fatal(err)
 	}
-	// project-image.yml reads the buildkitd pin from the list as it runs, so
-	// the weekly bump moves it there and touches nothing under .forgejo/: one
-	// moby/buildkit line to read
-	buildkitRead := "BUILDKIT=" + store + "$(awk '$1 ~ /^docker\\.io\\/moby\\/buildkit:/ {print $1; exit}' upstream-images.txt)"
+	// scripts/bootstrap-images reads the buildkitd pin from the list as it
+	// runs: one moby/buildkit line to read
 	buildkitLines := 0
 	for ref := range listed {
 		if strings.HasPrefix(ref, "docker.io/moby/buildkit:") {
@@ -129,18 +127,16 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 	if buildkitLines != 1 {
 		t.Errorf("upstream-images.txt: %d moby/buildkit lines, want 1", buildkitLines)
 	}
-	projectImage, err := os.ReadFile(filepath.Join("..", "..", ".forgejo", "workflows", "project-image.yml"))
-	if err != nil {
-		t.Fatal(err)
+	if needs := workflow.Jobs["check"].Needs; needs != "current" {
+		t.Errorf("ci.yml: the check job needs %v, want current, which waits for the store", needs)
 	}
-	if n := strings.Count(string(projectImage), buildkitRead); n != 1 {
-		t.Errorf("project-image.yml: %d jobs read BUILDKIT from upstream-images.txt, want 1", n)
+	// main's run waits until the store holds what each Dockerfile reads
+	waits := regexp.MustCompile(`\.forgejo/store-holds\.sh (.*)`).FindSubmatch(ci)
+	if waits == nil {
+		t.Fatal("ci.yml: no step waits for the store")
 	}
-	if _, ok := workflow.Jobs["upstream"]; !ok {
-		t.Error("ci.yml: no upstream job copies the list into the store")
-	}
-	if needs := workflow.Jobs["check"].Needs; needs != "upstream" {
-		t.Errorf("ci.yml: the check job needs %v, want upstream: the job images needs check alone and builds from the store, so the copy comes first", needs)
+	if got := strings.Fields(string(waits[1])); !reflect.DeepEqual(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(bump.Dockerfiles))) {
+		t.Errorf("ci.yml waits for what %v read, want every Dockerfile: %v", got, bump.Dockerfiles)
 	}
 	pr, err := os.ReadFile(filepath.Join("..", "..", ".forgejo", "workflows", "pr.yml"))
 	if err != nil {
