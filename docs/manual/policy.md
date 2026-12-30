@@ -1750,7 +1750,9 @@ a number is clearly worse. It uses no model.
    times its usual monthly change. A usual monthly change of 0 counts: any move in the
    bad direction is clearly worse. A value of the factory's own needs 5 merged cards in
    those 28 days, and `alerts_reverts` and `failed_checks` need 5 events too: with fewer,
-   one event moves the value too far, and it is not clearly worse.
+   one event moves the value too far, and it is not clearly worse. Its base needs 5 merged
+   cards too: a stored base with fewer, or stored without their count, gives way to the
+   value 30 days before the run.
 5. Nothing worse: the report says `comparison: no number is clearly worse (N examined, K
    with too little history)`, or `comparison: no change` when no number was examined, and
    nothing is filed.

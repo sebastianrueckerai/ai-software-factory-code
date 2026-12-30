@@ -30,16 +30,17 @@ const (
 type ValueFunc func(t time.Time) (float64, bool)
 
 // Examined is a number the comparison looks at: lower or higher is better.
-// Count is how many events and cards stand behind its value at a point in
-// time, the smaller of the two; nil for a number that is measured whole.
+// Count is how many events and merged cards stand behind its value at a point
+// in time; nil for a number that is measured whole.
 type Examined struct {
 	Name, Unit, Better string
 	At                 ValueFunc
-	Count              func(t time.Time) int
+	Count              func(t time.Time) (events, cards int)
 }
 
 // Verdict is the comparison's finding for one number. HasBase is false for
-// a number with no base to compare to.
+// a number with no base to compare to. Cards are the merged cards behind
+// Value, for a number with a Count.
 type Verdict struct {
 	Name    string  `json:"name"`
 	Unit    string  `json:"unit,omitempty"`
@@ -50,6 +51,7 @@ type Verdict struct {
 	Sizes   int     `json:"sizes"`
 	HasBase bool    `json:"has_base"`
 	Worse   bool    `json:"worse"`
+	Cards   int     `json:"cards,omitempty"`
 }
 
 // Short says the number has too little history to be clearly worse.
@@ -91,11 +93,13 @@ func UsualChange(at ValueFunc, now time.Time) (usual float64, sizes int) {
 
 // Compare compares each number that has a value at now with its base: the
 // value stored with the last review when stored holds the name, else its
-// value a month before now. A number is clearly worse when it moved in the
+// value a month before now. A stored value of a number with a Count that has
+// fewer than minCount cards, or none stored, gives way to the value a month
+// before when there is one. A number is clearly worse when it moved in the
 // bad direction by more than factor times its usual monthly change, which
 // needs at least three monthly changes of history and, for a number with a
-// Count, a count of minCount at now.
-func Compare(nums []Examined, now time.Time, factor float64, stored map[string]float64) []Verdict {
+// Count, minCount events and cards at now and minCount cards at the base.
+func Compare(nums []Examined, now time.Time, factor float64, stored map[string]Verdict) []Verdict {
 	var out []Verdict
 	for _, e := range nums {
 		v, ok := e.At(now)
@@ -103,11 +107,22 @@ func Compare(nums []Examined, now time.Time, factor float64, stored map[string]f
 			continue
 		}
 		d := Verdict{Name: e.Name, Unit: e.Unit, Better: e.Better, Value: v}
-		if b, ok := stored[e.Name]; ok {
-			d.Base, d.HasBase = b, true
-		} else {
-			if b, ok := e.At(now.Add(-MonthBack)); ok {
+		enough := true
+		if e.Count != nil {
+			var events int
+			events, d.Cards = e.Count(now)
+			enough = min(events, d.Cards) >= minCount
+		}
+		last, ok := stored[e.Name]
+		d.Base, d.HasBase = last.Value, ok
+		solid := e.Count == nil || last.Cards >= minCount
+		if month := now.Add(-MonthBack); !ok || !solid {
+			if b, ok := e.At(month); ok {
 				d.Base, d.HasBase = b, true
+				if e.Count != nil {
+					_, cards := e.Count(month)
+					solid = cards >= minCount
+				}
 			}
 		}
 		if d.HasBase {
@@ -116,18 +131,18 @@ func Compare(nums []Examined, now time.Time, factor float64, stored map[string]f
 			if e.Better == "higher" {
 				change = -change
 			}
-			d.Worse = d.Sizes >= minSizes && change > 0 && change > factor*d.Usual && (e.Count == nil || e.Count(now) >= minCount)
+			d.Worse = d.Sizes >= minSizes && change > 0 && change > factor*d.Usual && enough && solid
 		}
 		out = append(out, d)
 	}
 	return out
 }
 
-// Stored is the values of the verdicts by name: the base of the next review.
-func Stored(vs []Verdict) map[string]float64 {
-	m := make(map[string]float64, len(vs))
+// Stored is the verdicts by name: their values are the base of the next review.
+func Stored(vs []Verdict) map[string]Verdict {
+	m := make(map[string]Verdict, len(vs))
 	for _, v := range vs {
-		m[v.Name] = v.Value
+		m[v.Name] = v
 	}
 	return m
 }
@@ -137,7 +152,7 @@ func Stored(vs []Verdict) map[string]float64 {
 // filing.
 func Replay(nums []Examined, now time.Time, factor float64) []time.Time {
 	var filed []time.Time
-	var stored map[string]float64
+	var stored map[string]Verdict
 	for k := historyWeeks; k >= 1; k-- {
 		p := now.Add(-time.Duration(k) * week)
 		vs := Compare(nums, p, factor, stored)

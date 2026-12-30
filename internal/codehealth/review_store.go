@@ -70,17 +70,18 @@ type history struct {
 }
 
 // point is the values at a point in time and, for the project values, the
-// count behind each (Examined.Count).
+// events and cards behind each (Examined.Count).
 type point struct {
 	values map[string]float64
-	counts map[string]int
+	events map[string]int
+	cards  int
 }
 
 func (h *history) at(t time.Time) point {
 	if p, ok := h.cache[t.Unix()]; ok {
 		return p
 	}
-	p := point{map[string]float64{}, map[string]int{}}
+	p := point{values: map[string]float64{}}
 	h.cache[t.Unix()] = p
 	m := p.values
 	if h.err != nil {
@@ -100,9 +101,9 @@ func (h *history) at(t time.Time) point {
 	if tot.HasCost {
 		m[CostName] = tot.MedianCost
 	}
-	p.counts[AlertsRevertsName] = min(tot.Defects, tot.Cards)
-	p.counts[FailedChecksName] = min(tot.Failed, tot.Cards)
-	p.counts[CostName] = tot.Cards
+	p.events = map[string]int{AlertsRevertsName: tot.Defects, FailedChecksName: tot.Failed, CostName: tot.Cards}
+	p.cards = tot.Cards
+	h.cache[t.Unix()] = p
 	return p
 }
 
@@ -130,7 +131,7 @@ func (s *Store) Examined(ctx context.Context, repository string, starts []string
 	for _, p := range [][2]string{{AlertsRevertsName, "per 100 cards"}, {CostName, "EUR"}, {FailedChecksName, "per card"}} {
 		if add(p[0], p[1], "lower") {
 			h.project = append(h.project, p[0])
-			out[len(out)-1].Count = func(t time.Time) int { return h.at(t).counts[p[0]] }
+			out[len(out)-1].Count = func(t time.Time) (events, cards int) { return h.at(t).events[p[0]], h.at(t).cards }
 		}
 	}
 	for _, n := range newest {
