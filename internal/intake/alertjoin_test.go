@@ -328,3 +328,28 @@ func TestAFiringThatJoinsAnEndedCardIsNotFiledAgainAndIsUnjudged(t *testing.T) {
 		t.Fatalf("rows %+v, want the joined firing on %s unjudged by factoryd", rows, card.ID)
 	}
 }
+
+// A cause of the CI spawner with an action of its own says that one on its
+// card; a cause with none says the alert's.
+func TestARunnerAlertSaysTheActionOfItsCause(t *testing.T) {
+	r := newAlertRig(t)
+	at := alertsAt("2026-12-22T14:00:00Z")
+	holds := []chain.RunnerHold{
+		{Key: "main-queue", Words: "main waits", Action: "give the nodes more room", At: at, Lines: []string{"job 7"}},
+		{Key: "no-room", Words: "no node has room for them", At: at, Lines: []string{"job 8"}},
+	}
+	if err := r.alerts.RunnerPass(t.Context(), holds, false, at); err != nil {
+		t.Fatal(err)
+	}
+	const own, common = "give the nodes more room", "fix what the runner pods wait on"
+	rows := alertsRows(r)
+	if len(rows) != 2 {
+		t.Fatalf("alerts %+v, want two", rows)
+	}
+	for _, row := range rows {
+		text := alertsTask(r, row.TaskID).Objective
+		if queue := row.Fingerprint == "ci/main-queue"; strings.Contains(text, own) != queue || strings.Contains(text, common) == queue {
+			t.Errorf("the card of %s says:\n%s", row.Fingerprint, text)
+		}
+	}
+}

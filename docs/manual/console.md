@@ -1637,10 +1637,11 @@ pod or a session pod runs, or a card that began to wait for room before
 the job would lose room to its pod (the job then waits in a queue behind
 the factory's own work, and its 10 minutes count again once none runs) or
 no node could hold it even empty. Main's check and main's images are the
-exception, since every merge or every roll waits for them: 10 minutes
-without room, or behind the cap of live runners, is the cause `main's check or
-images wait for room`, whatever else runs or waits, but for the pause of a part's
-move. Each cause fires
+exception, since every merge or every roll waits for them. 10 minutes without
+room and behind nothing is the cause `main's check or images wait for room`. An
+hour behind running sessions, runners or the cap of live runners is the cause
+`main's check or images have waited an hour behind running work`, whose action
+asks for room or fewer sessions. The pause of a part's move raises neither. Each cause fires
 `CI runner pods do not start: <cause>` and files a human card: the
 factory's project runs agents, but the cause lies in the cluster. A cause
 the spawner no longer sees resolves once a runner pod runs or no job

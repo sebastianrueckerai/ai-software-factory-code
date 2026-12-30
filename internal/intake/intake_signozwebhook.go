@@ -1148,7 +1148,7 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []chain.RunnerHold,
 		a := SigNozAlert{Status: "firing", StartsAt: start, Fingerprint: fp,
 			Labels: map[string]string{"alertname": "CI runner pods do not start: " + h.Words, "namespace": in.Namespace},
 			Annotations: map[string]string{"value": value,
-				"action": "fix what the runner pods wait on, in the cluster or its configuration. The alert clears once runner pods start again and none waits on its cause."}}
+				"action": cmp.Or(h.Action, "fix what the runner pods wait on, in the cluster or its configuration. The alert clears once runner pods start again and none waits on its cause.")}}
 		if err := in.take(ctx, a, now); err != nil {
 			errs = append(errs, fmt.Errorf("alert %s: %w", fp, err))
 		}
