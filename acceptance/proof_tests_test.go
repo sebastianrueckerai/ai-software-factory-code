@@ -283,6 +283,10 @@ func seedProofPlan(ctx context.Context, t *testing.T, s *factoryd.PGStore) {
 func TestGateRunsCarriedTest(t *testing.T) {
 	ctx := context.Background()
 	const absent = "criterion door_open: no test TestDoorOpen in ./internal/doors"
+	const absentFinding = "criterion door_open: no test TestDoorOpen in ./internal/doors. The runner of this suite found no test of that name. " +
+		"Write a test with exactly the name TestDoorOpen where the runner of ./internal/doors finds it, to the criterion's inputs and expected numbers, and make it pass. " +
+		"If that runner can never find such a name there, the criterion is at fault and not your work: say so with `escalate`, and the card's judge can send the plan back to the planner.\n" +
+		"The criterion: a door opens for its key. Inputs: POST /doors/1/open with key 7. Expected: 200."
 	cases := []struct {
 		name     string
 		report   string
@@ -293,7 +297,7 @@ func TestGateRunsCarriedTest(t *testing.T) {
 	}{
 		{"present and green", `<testcase name="TestDoorOpen"></testcase>`, 0, "met",
 			"criterion door_open: TestDoorOpen in ./internal/doors passed", nil},
-		{"absent at the head", `<testcase name="TestOther"></testcase>`, 1, "unmet", absent, []string{absent}},
+		{"absent at the head", `<testcase name="TestOther"></testcase>`, 1, "unmet", absent, []string{absentFinding}},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
