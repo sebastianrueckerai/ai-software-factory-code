@@ -174,7 +174,7 @@ func Direct(ctx context.Context, id, gwURL string, v policy.Version, hc *http.Cl
 // agentDocEngine is the engine a capture runs one step on, built through
 // NewRunner: store, kube and m are the clients the step reads, the others
 // answer nothing and its timeline keeps nothing.
-func agentDocEngine(v policy.Version, store factoryd.Store, k kube.Kube, m *factoryd.SupervisorModel, workerPort int) (*factoryd.Runner, error) {
+func agentDocEngine(v policy.Version, store factoryd.RunnerStore, k kube.Kube, m *factoryd.SupervisorModel, workerPort int) (*factoryd.Runner, error) {
 	if m == nil {
 		m = &factoryd.SupervisorModel{}
 	}
@@ -1159,6 +1159,9 @@ func (agentDocCardStore) SetGateWait(context.Context, string, string) error { re
 
 // SetRevisionWait: no captured step waits on a replan's revision, so no card shows that wait.
 func (agentDocCardStore) SetRevisionWait(context.Context, string, string) error { return nil }
+
+// SetPauseFix: no captured step repairs a red main.
+func (agentDocCardStore) SetPauseFix(context.Context, string, string) error { return nil }
 
 // MergedCard, HoldStarted, StageOf, StageWaitsOn and MoveWaits: no captured step reverts a card.
 func (agentDocCardStore) MergedCard(context.Context, string, int64, string) (kernel.Task, bool, error) {

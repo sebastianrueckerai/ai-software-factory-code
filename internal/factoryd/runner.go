@@ -234,7 +234,7 @@ type flow struct {
 	// factoryd replica)
 	requestLocks sync.Map
 	gateWait     gateWaitLine
-	pauseFix     pauseCard
+	pauses       pauseCards
 	// stageMu lets one card's start at a time make its stage's branch or bring
 	// main into it
 	stageMu sync.Mutex
@@ -359,7 +359,14 @@ func assemble(b *runnerBase) *Runner {
 	return &Runner{runnerBase: b}
 }
 
-func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.Forgejo, completion *Completion, objects objects.ObjectStore, supervisor *SupervisorModel) (*Runner, error) {
+// RunnerStore is the store a Runner works on: Store, which takes no new method,
+// and what a part calls beside it.
+type RunnerStore interface {
+	Store
+	pauseCards
+}
+
+func NewRunner(cfg RunnerConfig, store RunnerStore, kube kube.Kube, forgejo *forge.Forgejo, completion *Completion, objects objects.ObjectStore, supervisor *SupervisorModel) (*Runner, error) {
 	if supervisor == nil {
 		return nil, fmt.Errorf("runner: a supervisor model is required")
 	}
@@ -428,10 +435,6 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 	if !ok {
 		return nil, fmt.Errorf("runner: the store %T shows no node wait on a gate's card (SetGateWait)", store)
 	}
-	pauseFix, ok := store.(pauseCard)
-	if !ok {
-		return nil, fmt.Errorf("runner: the store %T names no card on a red main's pause (SetPauseFix)", store)
-	}
 	revisionWait, ok := store.(revisionWaitLine)
 	if !ok {
 		return nil, fmt.Errorf("runner: the store %T shows no revision wait on a card (SetRevisionWait)", store)
@@ -450,7 +453,7 @@ func NewRunner(cfg RunnerConfig, store Store, kube kube.Kube, forgejo *forge.For
 		Architect: &CheckinGateway{URL: supervisor.GatewayURL, Token: supervisor.Token, Purpose: policy.PurposeArchitect}})
 	runner.session.ledger = ledger
 	runner.session.gateWait, runner.flow.gateWait = gateWait, gateWait
-	runner.flow.pauseFix = pauseFix
+	runner.flow.pauses = store
 	runner.planning.revisionWait = revisionWait
 	runner.proofs.rows = rows
 	runner.roll.reverted = reverted

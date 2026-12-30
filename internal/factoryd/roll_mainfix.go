@@ -39,9 +39,9 @@ func startWait(ctx context.Context, store Store, placer *Placer, t kernel.Task) 
 	return mainWait(ctx, store, t)
 }
 
-// pauseCard names the card on a red main's pause: the store's roll part answers
+// pauseCards names the card on a red main's pause: the store's roll part answers
 // it.
-type pauseCard interface {
+type pauseCards interface {
 	SetPauseFix(ctx context.Context, project, taskID string) error
 }
 
