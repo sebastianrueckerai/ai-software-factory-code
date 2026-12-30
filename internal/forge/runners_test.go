@@ -39,7 +39,7 @@ func TestARegisteredRunnerIsEphemeralAndHandsBackItsSecretOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []forge.CIRunnerRef{{ID: reg.ID, Name: "spawn-17"}}; !slices.Equal(refs, want) {
+	if want := []forge.CIRunnerRef{{ID: reg.ID, Name: "spawn-17", RepoID: 1}}; !slices.Equal(refs, want) {
 		t.Errorf("listed runners = %+v, want %+v", refs, want)
 	}
 	if strings.Contains(string(mustMarshal(t, refs)), reg.Secret) {
