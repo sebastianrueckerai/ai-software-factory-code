@@ -78,6 +78,9 @@ func (c *ConfigTree) Head(ctx context.Context) (string, error) {
 	return res.Commit.ID, nil
 }
 
+// ErrNoDirectory is a commit without the tree's directory.
+var ErrNoDirectory = errors.New("no directory")
+
 // Files lists Dir's tree at commit and reads each file below it, schema/
 // left out.
 func (c *ConfigTree) Files(ctx context.Context, commit string) (map[string][]byte, error) {
@@ -92,7 +95,7 @@ func (c *ConfigTree) Files(ctx context.Context, commit string) (map[string][]byt
 		}
 	}
 	if sha == "" {
-		return nil, fmt.Errorf("commit %s of %s has no directory %s/", commit, c.Repo, c.Dir)
+		return nil, fmt.Errorf("commit %s of %s: %w %s/", commit, c.Repo, ErrNoDirectory, c.Dir)
 	}
 	entries, err := c.tree(ctx, sha, true)
 	if err != nil {

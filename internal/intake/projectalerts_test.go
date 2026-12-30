@@ -56,7 +56,7 @@ func newProjectalertsRig(t *testing.T, rolls ...intake.ProjectRollRecorder) *pro
 		rec = rolls[0]
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /projects/{name}/alerts", intake.ProjectAlertsHandler(pg, pg, kube, rec))
+	mux.Handle("GET /projects/{name}/alerts", intake.ProjectAlertsHandler(pg, kube, pg, kube, rec))
 	return &projectalertsRig{t: t, pg: pg, api: api, h: mux, token: token}
 }
 

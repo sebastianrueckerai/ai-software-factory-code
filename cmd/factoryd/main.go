@@ -355,6 +355,7 @@ func main() {
 	workflows.Placer = placer
 	signer := openBao("factoryd-images")
 	mainPriority := os.Getenv("CI_MAIN_PRIORITY_CLASS")
+	registrar := newRegistrar(projectsStore, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
 	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
 		FactoryNamespace: kubeClient.Namespace(),
 		Repos:            chain.CIReposOf(store),
@@ -366,20 +367,22 @@ func main() {
 			_, p, _ := policyLoader.Current().ProjectOf(configRepo.String())
 			return p.CI
 		},
-		ProjectsUser:  projectsUser(),
-		OpenBao:       openBao("factoryd"),
-		Signer:        signer,
-		RegistryHost:  registryHost,
-		MaxConcurrent: envInt("CI_MAX_CONCURRENT", 8),
-		JobTimeout:    ciJobTimeout,
-		Queue:         ciQueue,
-		Cluster:       store,
-		Kernel:        signoz,
-		Scrub:         scrub,
-		Placer:        placer,
-		Freed:         func(ctx context.Context) { factoryd.PullRoom(ctx, store, workflows, store.RoomWaiters) },
-		PriorityClass: os.Getenv("CI_PRIORITY_CLASS"),
-		MainPriority:  mainPriority,
+		ProjectsUser:   projectsUser(),
+		OpenBao:        openBao("factoryd"),
+		Signer:         signer,
+		StagingSecrets: registrar.StagingSecrets,
+		CIUsers:        chain.CIUsersOf(store),
+		RegistryHost:   registryHost,
+		MaxConcurrent:  envInt("CI_MAX_CONCURRENT", 8),
+		JobTimeout:     ciJobTimeout,
+		Queue:          ciQueue,
+		Cluster:        store,
+		Kernel:         signoz,
+		Scrub:          scrub,
+		Placer:         placer,
+		Freed:          func(ctx context.Context) { factoryd.PullRoom(ctx, store, workflows, store.RoomWaiters) },
+		PriorityClass:  os.Getenv("CI_PRIORITY_CLASS"),
+		MainPriority:   mainPriority,
 	}, forgejo, kubeClient, buildVMs)
 	if err != nil {
 		log.Fatalf("ci spawner: %v", err)
@@ -438,7 +441,6 @@ func main() {
 	})
 	begin.Do(func() { runner.BootSweep(ctx) })
 	begin.Do(func() { runner.ResumeRungs(begin.Context(ctx), store) })
-	registrar := newRegistrar(projectsStore, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
 	registrar.Cards, registrar.Infra = projectsStore, configSource
 	// a Sync from GitHub files its card through Tasks, as the template pass
 	// files its cards through Cards
@@ -664,7 +666,7 @@ func main() {
 	operator := &factoryd.OperatorModel{GatewayURL: gatewayURL, Token: gatewayToken}
 	runner.Vision = operator
 	bearers := map[factoryd.Bearer]string{factoryd.BearerIntake: intakeToken, factoryd.BearerGateway: gatewayToken}
-	for _, route := range append(factoryd.Routes(runner, store, kubeClient, operator), intake.Routes(store, kubeClient)...) {
+	for _, route := range append(append(factoryd.Routes(runner, store, kubeClient, operator), intake.Routes(store, kubeClient)...), registrar.DeployRoute(kubeClient)) {
 		h := route.Handler
 		if token, ok := bearers[route.Bearer]; ok {
 			h = requireBearer(token, h.ServeHTTP)

@@ -37,7 +37,7 @@ The chain watches main after a merge and runs the checks of every pull request: 
 |---|---|---|---|
 | spawn | a waiting job gets an ephemeral runner in a namespace of its own with no credential but its registration; one runner per job across restarts; the live runners stay under the cap; the pull-request check ends before its pod's deadline | 4 | spawn_test.go |
 | spawn | a build job gets a throwaway VM only its runner reaches, waits for a VM slot, and its teardown releases the VM | 4 | buildvms_test.go |
-| spawn | a smoke job reaches staging only for a push to main, and staging stays closed while the push cannot be read | 4 | smoke_test.go |
+| spawn | a project's main job gets the logins of its run and only its smoke job reaches staging; the same job of any other run gets neither, and a job whose login cannot be made waits | 4 | projectjobs_test.go |
 | spawn | no two heavy jobs go to a node with room for one; a job no node has room for is raised, but not while it waits behind a running runner pod or session pod; a runner that cannot pull its image gives its room back | 3 | placement_test.go, pulls_test.go |
 | spawn | the pod of each job of the infra repository gets the live factoryd's program, a pull request's too, and no login, no store and no mark of main | 1 and 4 | mainjobs_test.go |
 | spawn | main's check that no node can hold is raised after ten minutes though other work runs, and one that waits behind a session, a runner or the cap of live runners after an hour, as a cause of its own; the job current of main's run raises the same causes, and neither the infra repository's check nor a project's image does | 3 | maincheck_test.go |

@@ -1019,7 +1019,8 @@ spec:
     toPorts:
     - ports: [{port: "8080", protocol: TCP}]
   # a project's main workflow, on a CI runner the spawner started for the
-  # project, asks GET /projects/{name}/alerts with its FACTORY_READ_TOKEN
+  # project, asks GET /projects/{name}/alerts and /release and POST
+  # /projects/{name}/deploy with the token of its run
   - fromEndpoints:
     - matchLabels:
         app.kubernetes.io/name: ci-runner

@@ -6,7 +6,6 @@ import (
 	"log"
 	"net/http"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -34,21 +33,23 @@ type ProjectReader interface {
 }
 
 // ProjectReleaseHandler serves GET /projects/{name}/release?commit=: the
-// bearer is the project's FACTORY_READ_TOKEN (401 otherwise, an unknown
-// project too). Production is held while a plan's group is open on the
+// bearer is one that MayAsk admits (401 otherwise, an unknown project
+// too). Production is held while a plan's group is open on the
 // project's repository, unless an approver released this commit with Deploy
 // now. The ask is recorded; a failed record never fails the answer.
-func ProjectReleaseHandler(projects ProjectReader, store ReleaseReader, now func() time.Time) http.Handler {
+func ProjectReleaseHandler(projects ProjectReader, logins SecretData, store ReleaseReader, now func() time.Time) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, commit := r.PathValue("name"), r.URL.Query().Get("commit")
-		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		p, ok, err := projects.Project(r.Context(), name)
+		if err == nil && ok {
+			ok, err = MayAsk(r, logins, p)
+		}
 		if err != nil {
 			log.Printf("project %q release: %v", name, err) // #nosec G706 -- %q escapes every control character
 			http.Error(w, "cannot read the project", http.StatusInternalServerError)
 			return
 		}
-		if !ok || !p.ReadTokenMatches(token) {
+		if !ok {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return

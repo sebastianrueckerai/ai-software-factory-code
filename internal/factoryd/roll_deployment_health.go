@@ -271,6 +271,6 @@ func (r *roll) routes(store *PGStore, kube *kube.InClusterKube) []Route {
 	return []Route{
 		{"POST /internal/deployment-health", BearerGateway, DeploymentHealthHandler(store, kube, time.Now)},
 		{"POST /internal/ci-log", BearerGateway, CILogHandler(store, r.forgejo, func(s string) string { return r.Scrub.String(s) })},
-		{"GET /projects/{name}/release", BearerNone, ProjectReleaseHandler(store, store, time.Now)},
+		{"GET /projects/{name}/release", BearerNone, ProjectReleaseHandler(store, kube, store, time.Now)},
 	}
 }

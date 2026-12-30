@@ -103,13 +103,13 @@ func TestRegisterMakesTheProjectAndSettles(t *testing.T) {
 		t.Fatalf("branches = %v before main's first commit", got)
 	}
 
-	sha := r.forge.Commit(registerRepo, "main", "first", map[string]string{"README.md": "demo\n"})
+	sha := r.forge.Commit(registerRepo, "main", "first", map[string]string{".forgejo/workflows/ci.yml": readsRegistry})
 	r.log.Reset()
 	r.register(t)
 	deploy := r.forge.Repo(registerRepo).Protections["deploy"]
-	if r.forge.Branch(registerRepo, "deploy") != sha || deploy["push_whitelist_deploy_keys"] != true || deploy["enable_push_whitelist"] != true ||
+	if r.forge.Branch(registerRepo, "deploy") != sha || deploy["push_whitelist_deploy_keys"] != true || !reflect.DeepEqual(deploy["push_whitelist_usernames"], []any{projectsUser}) || deploy["enable_push_whitelist"] != true ||
 		deploy["apply_to_admins"] != true || deploy["protected_file_patterns"] != projects.ProtectedWorkflows {
-		t.Errorf("deploy = %q, protection %v: want main's commit, pushable by the deploy key, workflows protected", r.forge.Branch(registerRepo, "deploy"), deploy)
+		t.Errorf("deploy = %q, protection %v: want main's commit, pushable by factoryd and the deploy key, workflows protected", r.forge.Branch(registerRepo, "deploy"), deploy)
 	}
 
 	calls, stored := len(r.forge.Calls()), r.row(t)
@@ -121,6 +121,69 @@ func TestRegisterMakesTheProjectAndSettles(t *testing.T) {
 	}
 	if !reflect.DeepEqual(r.row(t), stored) {
 		t.Error("a third run changed the row")
+	}
+}
+
+// readsRegistry is a workflow from before the logins of one run.
+const readsRegistry = "env:\n  PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}\n"
+
+// Once no workflow on main reads the Actions secrets that registration made,
+// the reconcile deletes them with the roll's key and the store's token, reads
+// back that none is left, and settles. A secret of the project's own stays.
+// While a run of an earlier commit is not over, all of them stay.
+func TestTheStaticLoginsGoWithTheLastWorkflowThatReadsThem(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.existing(map[string]string{".forgejo/workflows/ci.yml": readsRegistry})
+	r.register(t)
+	all := []string{"DEPLOY_KEY", "FACTORY_READ_TOKEN", "FACTORY_SSH_HOST_KEY", "MINE", "REGISTRY_PASSWORD", "REGISTRY_USER", "STAGING_SECRETS", "STAGING_URL"}
+	repo := r.forge.Repo(registerRepo)
+	r.forge.Edit(func() { repo.Secrets["MINE"] = "x" })
+	if got := registerSecretNames(r); !slices.Equal(got, all) {
+		t.Fatalf("Actions secrets %v, want %v", got, all)
+	}
+	old := r.forge.Branch(registerRepo, "main")
+	run := r.forge.AddRun(registerRepo, forgetest.Run{Event: "push", TriggerEvent: "push", CommitSHA: old, Status: "running", EventPayload: `{"ref":"refs/heads/main"}`})
+	r.forge.Commit(registerRepo, "main", "Template update", map[string]string{".forgejo/workflows/ci.yml": "env:\n  OWN: ${{ secrets.MINE }}\n"})
+	if err := r.reconcile(t); err != nil {
+		t.Fatal(err)
+	}
+	if got := registerSecretNames(r); !slices.Equal(got, all) {
+		t.Errorf("while the run of an earlier commit runs: %v, want all", got)
+	}
+	r.forge.Edit(func() { run.Status = "success" })
+	r.log.Reset()
+	if err := r.reconcile(t); err != nil {
+		t.Fatal(err)
+	}
+	if got := registerSecretNames(r); !slices.Equal(got, []string{"MINE"}) {
+		t.Errorf("Actions secrets %v, want the project's own alone", got)
+	}
+	for _, k := range r.forge.Repo(registerRepo).Keys {
+		if k.Title == "factory-roll" {
+			t.Error("the roll's deploy key is still there")
+		}
+	}
+	for _, tok := range r.forge.Tokens("ci-demo-app") {
+		if tok.Name != "pull" {
+			t.Errorf("the CI user holds the token %s, want pull alone", tok.Name)
+		}
+	}
+	if p := r.row(t); p.ReadTokenHash != "" || p.PullToken == "" {
+		t.Errorf("the row's read token hash %q, pull token set %v", p.ReadTokenHash, p.PullToken != "")
+	}
+	r.log.Reset()
+	if err := r.reconcile(t); err != nil {
+		t.Fatal(err)
+	}
+	r.wantSettled(t)
+
+	// the way back: a workflow that reads them again gets them all again
+	r.forge.Commit(registerRepo, "main", "Template update", map[string]string{".forgejo/workflows/ci.yml": readsRegistry})
+	if err := r.reconcile(t); err != nil {
+		t.Fatal(err)
+	}
+	if got := registerSecretNames(r); !slices.Equal(got, all) {
+		t.Errorf("Actions secrets %v, want %v again", got, all)
 	}
 }
 
