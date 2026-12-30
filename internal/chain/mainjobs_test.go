@@ -126,9 +126,30 @@ func TestTheInfraRepositorysCheckGetsAPodWithNoLogin(t *testing.T) {
 	})
 }
 
+// The check of an infra pull request judges the configuration as the live
+// factoryd loads it, so its ordinary pod gets that program too, and no login, no
+// store and no mark of main.
+func TestAPullRequestOfTheInfraRepositoryGetsFactorydsProgramAlone(t *testing.T) {
+	r := newCIRig(t)
+	r.waits(ciInfra, 1, forgetest.Run{WorkflowID: "pr.yml", Event: "pull_request", TriggerEvent: "pull_request"}, "config-check", "pr-untrusted")
+	r.run(func() {
+		pod := r.pod(1)
+		if got, inits := secretsOf(pod), initsOf(pod); !slices.Equal(got, []string{ciRegSecret}) || len(inits) != 1 {
+			t.Fatalf("secrets %v, init containers %v; want the registration alone and one", got, inits)
+		}
+		sameJSON(t, "the init container", initsOf(pod)[0], copiesFactoryd)
+		sameJSON(t, "egress", r.egressOf(1), egressTo(toForgejo, toAthens,
+			`{"toFQDNs":[{"matchName":"data.forgejo.org"},{"matchName":"registry.npmjs.org"}],"toPorts":[{"ports":[{"port":"443","protocol":"TCP"}]}]}`,
+			dnsFor("data.forgejo.org", "registry.npmjs.org", "forgejo-http.forgejo.svc.cluster.local", "athens.platform.svc.cluster.local")))
+		if got := r.namespace(1)["metadata"].(map[string]any)["labels"].(map[string]any)["factory.ai/ci-main"]; got != nil {
+			t.Errorf("the namespace is labelled ci-main=%v", got)
+		}
+	})
+}
+
 // A workflow of any branch, and of the other repository, can name a label of
-// main. Unless the run is the one that the label is for, its job gets no login,
-// no build VM and no factoryd.
+// main. Unless the run is the one that the label is for, its job gets no login
+// and no build VM. It gets factoryd's program in the infra repository alone.
 func TestAnotherJobThatNamesALabelOfMainGetsAnOrdinaryPod(t *testing.T) {
 	branch := func(run forgetest.Run) forgetest.Run {
 		run.EventPayload = `{"ref":"refs/heads/main2"}`
@@ -153,7 +174,7 @@ func TestAnotherJobThatNamesALabelOfMainGetsAnOrdinaryPod(t *testing.T) {
 				if got := r.namespace(1)["metadata"].(map[string]any)["labels"].(map[string]any)["factory.ai/ci-main"]; got != nil {
 					t.Errorf("the namespace is labelled ci-main=%v", got)
 				}
-				if got := secretsOf(r.pod(1)); !slices.Equal(got, []string{ciRegSecret}) || len(initsOf(r.pod(1))) != 0 || r.creates() != 0 {
+				if got := secretsOf(r.pod(1)); !slices.Equal(got, []string{ciRegSecret}) || (len(initsOf(r.pod(1))) != 0) != (tc.full == ciInfra) || r.creates() != 0 {
 					t.Errorf("secrets %v, init containers %v, servers %d", got, initsOf(r.pod(1)), r.creates())
 				}
 			})

@@ -39,6 +39,7 @@ The chain watches main after a merge and runs the checks of every pull request: 
 | spawn | a build job gets a throwaway VM only its runner reaches, waits for a VM slot, and its teardown releases the VM | 4 | buildvms_test.go |
 | spawn | a smoke job reaches staging only for a push to main, and staging stays closed while the push cannot be read | 4 | smoke_test.go |
 | spawn | no two heavy jobs go to a node with room for one; a job no node has room for is raised, but not while it waits behind a running runner pod or session pod; a runner that cannot pull its image gives its room back | 3 | placement_test.go, pulls_test.go |
+| spawn | the pod of each job of the infra repository gets the live factoryd's program, a pull request's too, and no login, no store and no mark of main | 1 and 4 | mainjobs_test.go |
 | spawn | main's check that no node can hold is raised after ten minutes though other work runs, and one that waits behind a session, a runner or the cap of live runners after an hour, as a cause of its own; the job current of main's run raises the same causes, and neither the infra repository's check nor a project's image does | 3 | maincheck_test.go |
 | spawn | a job that the pause of a part's move holds gets no runner, raises no alert, stands in no line for a node, and its queue time counts from the end of the pause | 3 | placement_test.go |
 | teardown | a finished runner is torn down and deregistered; an agent's namespace is never the spawner's; a runner pod that ended Succeeded while deleted has its death stored | 4 | teardown_test.go |

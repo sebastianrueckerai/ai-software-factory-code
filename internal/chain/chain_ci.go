@@ -485,8 +485,9 @@ type ciJobKind struct {
 	// other job. The pod of mainCheck may write the Go build cache, reads
 	// infra, the infra repository's files, and has a size of its own. The pod
 	// of mainImages may write the image caches. It and the one of projectImage
-	// hold the logins of giveLogins. projectImage and configCheck run the
-	// program of factoryd, the image that the live factoryd runs.
+	// hold the logins of giveLogins. projectImage and each job of the infra
+	// repository, a pull request's too, run the program of factoryd, the image
+	// that the live factoryd runs.
 	main     string
 	infra    map[string]string
 	factoryd string
@@ -1044,7 +1045,7 @@ func (s *CISpawner) spawn(ctx context.Context, repo factoryd.CIRepo, jobID int64
 			return fmt.Errorf("the infra repository's files: %w", err)
 		}
 	}
-	if kind.main == projectImage || kind.main == configCheck {
+	if kind.main == projectImage || repo.Repo == s.cfg.Infra.Repo {
 		d, err := s.kube.Deployment(ctx, s.cfg.FactoryNamespace, "factoryd")
 		if err != nil {
 			return fmt.Errorf("factoryd's image: %w", err)
