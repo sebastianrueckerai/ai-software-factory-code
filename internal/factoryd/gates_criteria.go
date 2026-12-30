@@ -1245,20 +1245,29 @@ func (r *gates) waitOnProofs(ctx context.Context, c cases.Case) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	ask, _, err := r.proofsPending(ctx, t, rows, p)
+	ask, none, err := r.proofsPending(ctx, t, rows, p)
 	if err != nil {
 		return false, err
 	}
+	owed := len(proofsOwed(p, rows))
+	of := fmt.Sprintf("%d of the plan's %s", owed, textutil.Plural(len(proofsDue(p, rows)), "hold-out test", "hold-out tests"))
 	if ask != "" {
-		waits := fmt.Sprintf("waits for the prover's %d of the plan's %s", len(proofsOwed(p, rows)), textutil.Plural(len(proofsDue(p, rows)), "proof", "proofs"))
+		waits := "waits for " + of
+		if owed == 0 || none != "" {
+			waits = "waits for the review model's judgment of the plan's hold-out tests"
+		}
 		if err := r.store.SetCaseFact(ctx, c.ID, cases.FactWaitsFor, waits); err != nil {
 			return false, err
 		}
 		until := time.Now().Add(askRecheck)
 		return true, r.store.SetCaseWake(ctx, c.ID, 0, c.WakeOn, &until)
 	}
+	note := "the plan's hold-out tests are stored, so the gate runs again"
+	if owed > 0 {
+		note = of + " will not be stored, so the gate runs again without them: " + none
+	}
 	_, err = r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Rung: 0,
-		Res: cases.Resolution{Action: cases.ActReverify, Note: "the plan's prover can store no more of its proofs, so the gate runs again"}})
+		Res: cases.Resolution{Action: cases.ActReverify, Note: note}})
 	return true, err
 }
 

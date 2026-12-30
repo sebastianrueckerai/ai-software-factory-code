@@ -301,8 +301,18 @@ func init() {
 		casekinds.CaseRollHeld:         cardfaces.HumanFace,
 		casekinds.CaseConfigRefused:    cardfaces.HumanFace,
 		casekinds.CaseOther: work(cardfaces.FaceSpec{Ask: unasked("This card waits for a human, but none of its questions is open. How should it go on?",
-			cases.Fixed("The card stopped on a problem it cannot fix by itself. How should it go on?")),
-			Why:   unasked("The factory found the card waiting with nothing asked.", cardfaces.StopWhy("The card stopped for a reason the factory has no rule for.")),
+			func(f cases.Facts) string {
+				if w := heldWait(f); w != "" {
+					return "This card " + w + "."
+				}
+				return "The card stopped on a problem it cannot fix by itself. How should it go on?"
+			}),
+			Why: unasked("The factory found the card waiting with nothing asked.", func(f cases.Facts) string {
+				if heldWait(f) != "" {
+					return "The card's gate runs these tests, and it runs again by itself once they are ready."
+				}
+				return cardfaces.StopWhy("The card stopped for a reason the factory has no rule for.")(f)
+			}),
 			Story: otherStory,
 			Answers: func(f cases.Facts) []string {
 				return slices.Concat([]string{cases.ActResume}, holding(f, cases.ActExtend), []string{cases.ActReplan, cases.ActClose, cases.ActNote})
@@ -401,13 +411,18 @@ func stopSentence(f cases.Facts) string {
 // stopSentences are the stop sentences of the kinds whose stop is not the
 // progress of the work.
 var stopSentences = map[casekinds.CaseKind]func(cases.Facts) string{
-	casekinds.CaseAgentTimeCap:     cardfaces.TimeCapLine,
-	casekinds.CaseDayCap:           cardfaces.CapLine("The factory's spending reached its limit%s for the day."),
-	casekinds.CaseMonthCap:         cardfaces.CapLine("The factory's spending reached its limit%s for the month."),
-	casekinds.CaseProjectCap:       cardfaces.CapLine("This project's spending reached its limit%s for the month."),
-	casekinds.CaseCheckinHuman:     cases.Fixed("The check of the last session handed the card to a human."),
-	casekinds.CasePolicyClass:      cases.Fixed("The check of the last session found a change only a human may approve."),
-	casekinds.CaseOther:            unasked("The factory found no question of the card to ask again.", cases.Fixed("Its last session stopped on a problem that no rule of the factory covers.")),
+	casekinds.CaseAgentTimeCap: cardfaces.TimeCapLine,
+	casekinds.CaseDayCap:       cardfaces.CapLine("The factory's spending reached its limit%s for the day."),
+	casekinds.CaseMonthCap:     cardfaces.CapLine("The factory's spending reached its limit%s for the month."),
+	casekinds.CaseProjectCap:   cardfaces.CapLine("This project's spending reached its limit%s for the month."),
+	casekinds.CaseCheckinHuman: cases.Fixed("The check of the last session handed the card to a human."),
+	casekinds.CasePolicyClass:  cases.Fixed("The check of the last session found a change only a human may approve."),
+	casekinds.CaseOther: unasked("The factory found no question of the card to ask again.", func(f cases.Facts) string {
+		if heldWait(f) != "" {
+			return ""
+		}
+		return "Its last session stopped on a problem that no rule of the factory covers."
+	}),
 	casekinds.CaseCheckinShare:     cardfaces.ShareLine,
 	casekinds.CaseCheckinFailed:    cardfaces.CheckFailedLine,
 	casekinds.CaseGateStop:         cardfaces.GateLine,
@@ -454,6 +469,15 @@ func platformLine(f cases.Facts) string {
 		return fmt.Sprintf("The platform ended %s in a row.", textutil.Plural(n, "session", "sessions"))
 	}
 	return fmt.Sprintf("The platform ended %s in a row; in the last one, %s.", textutil.Plural(n, "session", "sessions"), f.Death.Short())
+}
+
+// heldWait is what the case waits for while rung 0 holds it
+// (cases.FactWaitsFor), "" for a case that is no such wait.
+func heldWait(f cases.Facts) string {
+	if f.Case.OwnerRung != 0 {
+		return ""
+	}
+	return cases.FactString(f.Case, cases.FactWaitsFor)
 }
 
 // unasked is words on a case whose stop is the factory's own sentence that

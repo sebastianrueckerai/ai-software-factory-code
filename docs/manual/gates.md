@@ -347,7 +347,7 @@ the card's findings-repeated cases). A plain
    case (`wait_on_proofs`, a case of kind `other` at the gate `criteria`
    whose words are the ask the card's last `gate_criteria` record names),
    wakes it each minute and asks no rung above it, and the card stays in
-   review, its line "waits for the prover's 4 of the plan's 12 proofs".
+   review, its line and its case "waits for 4 of the plan's 12 hold-out tests".
    Once the plan owes nothing its prover may store, the wake answers the
    case with `reverify`, the card's run takes its head through the gates
    again, and the gate runs. The wait ends with the prover: its own stop

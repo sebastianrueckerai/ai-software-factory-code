@@ -224,8 +224,19 @@ func TestTheGatesWaitForProofsIsHeldAtRungZeroAndEndsOnTheLastStore(t *testing.T
 	if out.Resolution != nil || c.Status != cases.CaseOpen || c.OwnerRung != 0 || c.NextWakeAt == nil || slices.ContainsFunc(rungs, func(n int) bool { return n > 0 }) {
 		t.Fatalf("the case = %s at rung %d, wake %v, steps of rungs %v, resolution %+v; want it open at rung 0 with a wake and no rung above", c.Status, c.OwnerRung, c.NextWakeAt, rungs, out.Resolution)
 	}
-	if got := c.Facts[cases.FactWaitsFor]; got != "waits for the prover's 4 of the plan's 12 proofs" {
-		t.Errorf("waits for %q, want the prover's 4 of the plan's 12 proofs", got)
+	if got := c.Facts[cases.FactWaitsFor]; got != "waits for 4 of the plan's 12 hold-out tests" {
+		t.Errorf("the case %q, want it to wait for 4 of the plan's 12 hold-out tests", got)
+	}
+	face := factoryd.FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Case: c})
+	if want := "This card waits for 4 of the plan's 12 hold-out tests."; face.Ask != want {
+		t.Errorf("the case's face asks %q, want %q", face.Ask, want)
+	}
+	if want := "The card's gate runs these tests, and it runs again by itself once they are ready."; face.Why != want {
+		t.Errorf("the case's face says why %q, want %q", face.Why, want)
+	}
+	c.OwnerRung = 2
+	if face = factoryd.FaceOf(c, cases.Facts{CaseFacts: cases.FactsOf(c), Case: c}); face.Ask != "The card stopped on a problem it cannot fix by itself. How should it go on?" {
+		t.Errorf("the face of the case rung 0 handed up asks %q, want the stop's question", face.Ask)
 	}
 	if again := r.trip(ask); again.Resolution != nil {
 		t.Fatalf("the wake while 4 are owed = %+v, want the case held", again)
@@ -243,9 +254,28 @@ func TestTheGatesWaitForProofsIsHeldAtRungZeroAndEndsOnTheLastStore(t *testing.T
 	if c, rungs := r.waitCase(out.CaseID); c.Status != cases.CaseResolved || c.Resolution == nil || c.Resolution.Action != cases.ActReverify || c.Resolution.Rung != 0 ||
 		slices.ContainsFunc(rungs, func(n int) bool { return n > 0 }) {
 		t.Fatalf("the case = %s, resolution %+v, steps of rungs %v; want it resolved by rung 0's reverify alone", c.Status, c.Resolution, rungs)
+	} else if want := "the plan's hold-out tests are stored, so the gate runs again"; c.Resolution.Reason != want {
+		t.Errorf("the closing note %q, want %q", c.Resolution.Reason, want)
 	}
 	if got := sent.got(); !slices.Contains(got, stepnames.SignalCaseResolved) {
 		t.Fatalf("signals = %v, want the run told the case is resolved", got)
+	}
+}
+
+// A gate that waits for the review model's judgment of a stored test says
+// so on its case, and names no test as owed.
+func TestTheGatesWaitForAJudgmentSaysSo(t *testing.T) {
+	r := passedRig(t, nil)
+	if err := r.pg.SetGate(context.Background(), r.task, gateresults.GateCriteria, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.gate()
+	if err != nil || res.Escalate == "" {
+		t.Fatalf("the gate = %+v, %v; want its ask", res, err)
+	}
+	c, _ := r.waitCase(r.trip(res.Escalate).CaseID)
+	if got, want := c.Facts[cases.FactWaitsFor], "waits for the review model's judgment of the plan's hold-out tests"; got != want {
+		t.Errorf("the case %q, want %q", got, want)
 	}
 }
 
@@ -261,6 +291,9 @@ func TestTheGatesWaitForProofsEndsWhenNoProofWillCome(t *testing.T) {
 	r.trip(ask)
 	if c, _ := r.waitCase(out.CaseID); c.Status != cases.CaseResolved || c.Resolution == nil || c.Resolution.Action != cases.ActReverify {
 		t.Fatalf("the case once the prover ended closed = %s, %+v, want rung 0's reverify", c.Status, c.Resolution)
+	} else if want := "4 of the plan's 12 hold-out tests will not be stored, so the gate runs again without them: " +
+		"the plan's prover t-prover ended closed without it; sending the plan back to the planner runs a prover again"; c.Resolution.Reason != want {
+		t.Errorf("the closing note %q, want %q", c.Resolution.Reason, want)
 	}
 
 	r, _, ask, out = gateWaiting(t, 8)
