@@ -322,3 +322,49 @@ func TestAFindingAnOpenCardCarriesFilesNoSecondCard(t *testing.T) {
 		t.Fatalf("the scan after the agent card failed: cards %+v, want the open scan card listing GO-2026-4 and GO-2026-5", again)
 	}
 }
+
+// bumpScans adds the daily scan to the rig's tree.
+func bumpScans(tree *policy.Tree) {
+	tree.Document.Routines = append(tree.Document.Routines, policy.Routine{Name: "vulnerability-scan", Title: "Scan main of every project",
+		Files: policy.FilesReport, Pass: policy.PassScan, Schedule: []policy.Trigger{{Cron: "30 4 * * *"}}})
+}
+
+// bumpScanCards are the project's scan cards.
+func bumpScanCards(t *testing.T, b *bumpRig) []kernel.Task {
+	t.Helper()
+	return slices.DeleteFunc(bumpCards(t, b), func(c kernel.Task) bool { return c.Source != kernel.SourceRoutine || c.Kind != "human" })
+}
+
+// A package that one unit moves and that another unit's failed move names too
+// is the first unit's to move: the scan starts the update and files no card.
+func TestAMoveTheUpdateCanMakeCountsBeforeAFailedOne(t *testing.T) {
+	pkg := upkeep.ScanPackage{Ecosystem: "Go", Name: "golang.org/x/net"}
+	moves := upkeep.Move{Group: "google.golang.org/grpc", From: "v1.84.0", To: "v1.85.0"}
+	kept := upkeep.Move{Group: "golang.org/x/net", From: "v0.63.0", To: "v0.65.0", Why: "go mod tidy: exit status 1"}
+	list := bumpUpdated{units: []upkeep.Move{moves, kept}, packages: map[string][]upkeep.ScanPackage{moves.Group: {pkg}, kept.Group: {pkg}}}
+	b := newBumpRigTree(t, bumpMain(), bumpScans, list)
+	day := bumpDue.UTC().Format("20060102")
+	b.pod = func(kind string, secret map[string]string) (string, int32) {
+		switch kind {
+		case "database pod":
+			b.fj.AddPackageFile("upstream", "generic", "osv-database", day, "Go.zip", "")
+			return "copied Go\n", 0
+		case "update pod":
+			return bumpUpdateLog(t, list), 0
+		}
+		if secret["held"] == "\n" {
+			return bumpScanLog(t, []string{"Go"}, nil), 0
+		}
+		return bumpScanLog(t, []string{"Go"}, []upkeep.Finding{{Package: pkg, Version: "v0.63.0", Path: "go.mod", ID: "GO-2026-2", Fixed: []string{"0.64.0"}}}), 0
+	}
+	if _, err := b.runner.RoutineRun(t.Context(), activityio.RoutineRunInput{Routine: "vulnerability-scan", Trigger: "cron", Due: bumpDue}); err != nil {
+		t.Fatal(err)
+	}
+	runs := b.wf.routineRuns()
+	if len(runs) != 1 || !slices.Equal(runs[0].Units, []string{moves.Group}) || !slices.Equal(runs[0].Needs[moves.Group], []string{"golang.org/x/net 0.64.0"}) {
+		t.Errorf("started %+v, want one update run for %s", runs, moves.Group)
+	}
+	if cards := bumpScanCards(t, b); len(cards) != 0 {
+		t.Errorf("cards %+v, want none", cards)
+	}
+}

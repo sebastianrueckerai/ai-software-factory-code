@@ -269,7 +269,9 @@ func (r *Jobs) scanUnits(ctx context.Context, p kernel.Project, head string, fin
 		return update, nil, "", err
 	}
 	units := map[ScanPackage]Move{}
-	for _, u := range slices.Concat(res.Units, res.Kept) {
+	// a move the update can make counts before one of the same package that
+	// it cannot
+	for _, u := range slices.Concat(res.Kept, res.Units) {
 		for _, pkg := range res.Packages[u.Group] {
 			units[pkg] = u
 		}

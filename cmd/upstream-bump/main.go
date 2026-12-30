@@ -247,8 +247,8 @@ func roundLine(images string) string {
 
 // listLine is unit m's line of the list: its name, from and to, and the
 // packages it moves as OSV names them. Group go moves go.mod's toolchain,
-// so the Go standard library, and a family of go.mod's libraries its
-// modules.
+// so the Go standard library, and a family of go.mod's libraries the
+// modules that move with it.
 func listLine(m bump.Move) map[string]any {
 	line := map[string]any{"name": m.Group}
 	for key, v := range map[string]string{"from": m.From, "to": m.To} {

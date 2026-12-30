@@ -40,9 +40,9 @@ var (
 	requireLine  = regexp.MustCompile(`(?m)^require (\S+ \S+.*)$`)
 )
 
-// families are go.mod's direct requirements, by family, in the order of
-// each family's first line.
-func families(mod string) []*family {
+// requirements are go.mod's required modules in the order of their lines,
+// the indirect ones too when indirect.
+func requirements(mod string, indirect bool) []library {
 	var lines []string
 	for _, b := range requireBlock.FindAllStringSubmatch(mod, -1) {
 		lines = append(lines, strings.Split(b[1], "\n")...)
@@ -50,19 +50,43 @@ func families(mod string) []*family {
 	for _, l := range requireLine.FindAllStringSubmatch(mod, -1) {
 		lines = append(lines, l[1])
 	}
-	var out []*family
+	var out []library
 	for _, l := range lines {
 		f := strings.Fields(l)
-		if len(f) < 2 || strings.HasPrefix(f[0], "//") || strings.Contains(l, "// indirect") {
+		if len(f) < 2 || strings.HasPrefix(f[0], "//") || !indirect && strings.Contains(l, "// indirect") {
 			continue
 		}
-		key := familyOf(f[0])
+		out = append(out, library{f[0], f[1]})
+	}
+	return out
+}
+
+// left are the paths of the modules that go.mod was requires, directly or
+// not, at a version that go.mod is does not: a move took each one to another
+// version or out of the build.
+func left(was, is string) []string {
+	stay := requirements(is, true)
+	var out []string
+	for _, l := range requirements(was, true) {
+		if !slices.Contains(stay, l) {
+			out = append(out, l.path)
+		}
+	}
+	return out
+}
+
+// families are go.mod's direct requirements, by family, in the order of
+// each family's first line.
+func families(mod string) []*family {
+	var out []*family
+	for _, l := range requirements(mod, false) {
+		key := familyOf(l.path)
 		i := slices.IndexFunc(out, func(g *family) bool { return g.key == key })
 		if i < 0 {
 			out = append(out, &family{key: key})
 			i = len(out) - 1
 		}
-		out[i].libs = append(out[i].libs, library{f[0], f[1]})
+		out[i].libs = append(out[i].libs, l)
 	}
 	return out
 }
@@ -158,9 +182,10 @@ func (p *pass) goFamily(f *family) {
 		p.report.Kept = append(p.report.Kept, Kept{Move: Move{Group: f.key, From: lead.version, To: to, Modules: modules}, Why: err.Error()})
 		return
 	}
+	gone := left(p.files["go.mod"], mod)
 	p.files["go.mod"], p.files["go.sum"] = mod, sum
 	p.report.Moved = append(p.report.Moved, moved...)
-	p.report.Groups = append(p.report.Groups, Move{Group: f.key, From: lead.version, To: to, Modules: modules})
+	p.report.Groups = append(p.report.Groups, Move{Group: f.key, From: lead.version, To: to, Modules: gone})
 	p.exact(f.key, main, after, func(want []string) error { return listed(want, lists) })
 }
 

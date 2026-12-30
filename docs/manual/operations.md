@@ -417,9 +417,12 @@ red:
   The lookup lists each module's versions at the Go module proxy and moves
   it to the newest release of its major; a family moves whole, or stays
   and is named with its failed lookup. A family is one unit, named by its
-  key (`go.opentelemetry.io`, `github.com/jackc/pgx`), and its list line
-  names its modules as packages, so it moves on its own card like any unit
-  and the daily scan starts it for a vulnerability in one of them. A newer
+  key (`go.opentelemetry.io`, `github.com/jackc/pgx`), and moves on its own
+  card like any unit. Its list line names as packages every module whose
+  version in go.mod the move replaces, the indirect ones too, such as
+  `go.opentelemetry.io/otel/exporters/otlp/otlptrace`. The daily scan starts
+  the unit for a vulnerability in one of them. A family that could not move
+  names its own modules. A newer
   major, a newer first number of the same path or the module path of a
   newer major (`github.com/jackc/pgx/v6`, gopkg.in's `.v4`), stands among
   the newer lines and is never taken: it changes the imports, which is
@@ -646,7 +649,8 @@ database, and the scan carries the date.
   without it, and the card says so. An ecosystem of main that the
   copy lacks is copied into the day's copy, and that main is scanned again.
 - **A finding with a fixed version.** factoryd runs the project's
-  `list` command of `factory/update.yaml` alone, with no `apply`. When a
+  `list` command of `factory/update.yaml` alone, with no `apply`. A unit
+  that can move counts before one that the list names with `failed`. When a
   listed unit names the finding's package in its `packages`, the scan
   starts a run of the project's routine of `pass: update` for those units
   at once (trigger `scan`). The finder gives the cards of these units
