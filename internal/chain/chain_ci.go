@@ -23,6 +23,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
@@ -48,6 +49,10 @@ type CIConfig struct {
 	// the Hetzner CI project (chain_buildvm.go), or on a base without
 	// build machines the pod alone.
 	BuildLabel string // "pr-untrusted-build"
+	// OpenBao holds the Forgejo site admin's login, which makes and revokes
+	// the store's token of each run of images; Signer makes its signing token.
+	OpenBao forge.SecretReader
+	Signer  *openbao.Client
 	// Infra is the infra repository, whose files main's check reads.
 	Infra *forge.ConfigTree
 	// TrustedLabel is main CI's runner label: its jobs are only timed in
@@ -142,7 +147,7 @@ func CIReposOf(f *forge.Forgejo, projects interface {
 }
 
 // CISpawner polls Forgejo for Actions jobs waiting on cfg.Label,
-// cfg.BuildLabel, mainLabel or a staging project's smokeLabel and, for each one not yet
+// cfg.BuildLabel, mainLabel, imagesLabel or a staging project's smokeLabel and, for each one not yet
 // served, registers an ephemeral runner and spawns a namespace holding one
 // gVisor pod running `forgejo-runner one-job --wait` (plus, for a
 // build-label job, a build VM the pod reaches over mTLS). Each runner is
@@ -190,6 +195,9 @@ type CISpawner struct {
 	// smokeMissed maps a job to the attempt whose task was not yet listed,
 	// logged once.
 	smokeDone, smokeMissed map[int64]string
+	// tokensDue is when the store's tokens of main's image runs are swept
+	// next (sweepImageTokens)
+	tokensDue time.Time
 	// sweeps run in each reconcile pass, after the CI namespaces'
 	sweeps []func(ctx context.Context)
 	// raise takes what each poll saw of the runner pods' starts (RaiseStarts)
@@ -356,10 +364,15 @@ const (
 	ciInfraDir    = "/var/run/infra-files"
 )
 
-// mainLabel is what the code repository's CI of main asks for in its job
-// check: that job of a push to main gets the pod of ciJobKind.main, any other
-// job the pod of cfg.Label.
-const mainLabel = "main-check"
+// mainLabel and imagesLabel are what the code repository's CI of main asks for
+// in its jobs mainCheck and mainImages: that job of a push to main gets the pod
+// of ciJobKind.main, any other job the pod of cfg.Label.
+const (
+	mainLabel   = "main-check"
+	imagesLabel = "main-images"
+	mainCheck   = "check"
+	mainImages  = "images"
+)
 
 // infraPaths are the files of the infra repository that main's check reads:
 // the configuration; the two jobs whose files the risk rules must name; the
@@ -370,8 +383,8 @@ var infraPaths = []string{"factory/", "k8s/platform/node-update/", "k8s/platform
 
 func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *BuildVMs) (*CISpawner, error) {
 	cfg.setDefaults()
-	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" || cfg.Infra == nil {
-		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL, Infra are required")
+	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" || cfg.Infra == nil || cfg.OpenBao == nil || cfg.Signer == nil {
+		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL, Infra, OpenBao, Signer are required")
 	}
 	if cfg.Placer == nil {
 		return nil, fmt.Errorf("ci spawner: the placer is required")
@@ -396,16 +409,18 @@ func (s *CISpawner) Run(ctx context.Context) {
 
 // ciJobKind is the runner one job gets: the ordinary runner (build:
 // false), a pr-untrusted-build job's, which additionally gets a build VM,
-// a smoke runner, or main's check of the code repository. Every runner takes only the job attempt named by
+// a smoke runner, or one of main's jobs of the code repository. Every runner takes only the job attempt named by
 // handle; job is the job's name, which sizes its pod.
 type ciJobKind struct {
 	label string
 	build bool
 	smoke bool
-	// main: the job is main's check of the code repository (mainCheck). Its
-	// pod may write the Go build cache, reads infra, the infra repository's
-	// files, and has a size of its own.
-	main   bool
+	// main names the job of the code repository's CI of main that the pod is
+	// for (ofMain), "" for any other job. The pod of mainCheck may write the
+	// Go build cache, reads infra, the infra repository's files, and has a
+	// size of its own. The pod of mainImages may write the image caches and
+	// holds the logins of giveLogins.
+	main   string
 	infra  map[string]string
 	handle string
 	job    string
@@ -420,7 +435,8 @@ func (s *CISpawner) jobKinds() []ciJobKind {
 	return []ciJobKind{
 		{label: s.cfg.Label},
 		{label: s.cfg.BuildLabel, build: s.builds != nil},
-		{label: mainLabel},
+		{label: mainLabel, main: mainCheck},
+		{label: imagesLabel, main: mainImages},
 	}
 }
 
@@ -467,7 +483,7 @@ func (s *CISpawner) poll(ctx context.Context) {
 		}
 		run, err := s.forgejo.ActionRunByID(ctx, rj.repo.Token, rj.repo.Repo.Owner, rj.repo.Repo.Name, job.RunID)
 		switch {
-		case err != nil && kind.label == mainLabel:
+		case err != nil && kind.main != "":
 			s.failed(job.ID, kind.label, fmt.Errorf("its run %d cannot be read: %w", job.RunID, err))
 			continue
 		case err != nil:
@@ -476,7 +492,16 @@ func (s *CISpawner) poll(ctx context.Context) {
 			continue
 		}
 		kind.handle, kind.job = job.Handle, job.Name
-		kind.main = kind.label == mainLabel && mainCheck(rj.repo, job, run)
+		if kind.main != "" && !ofMain(rj.repo, job, run, kind.main) {
+			kind.main = ""
+		}
+		if kind.main == mainImages {
+			if s.builds == nil {
+				s.failed(job.ID, kind.label, errors.New("main's images build on a build machine, and this base has none (CI_BUILD_MACHINES)"))
+				continue
+			}
+			kind.build = true
+		}
 		if kind.build {
 			if at, ok := s.tornDown[job.ID]; ok && s.now().Sub(at) < ciReclaimWindow {
 				continue
@@ -487,7 +512,14 @@ func (s *CISpawner) poll(ctx context.Context) {
 				continue
 			}
 			if !free {
-				log.Printf("ci spawner: job %d (%s) stays queued: no build VM slot (%d live at most, or backing off a provider failure)", job.ID, kind.label, s.builds.cfg.Max)
+				noSlot := fmt.Errorf("no build VM slot (%d live at most, or backing off a provider failure)", s.builds.cfg.Max)
+				// each job that holds a slot meets its deadline within JobTimeout;
+				// raiseStarts adds ciStartWait to the first failure
+				if kind.main == mainImages && s.now().Sub(s.cfg.Queue.Since(job.ID)) >= s.cfg.JobTimeout-ciStartWait {
+					s.failed(job.ID, kind.label, noSlot)
+				} else {
+					log.Printf("ci spawner: job %d (%s) stays queued: %v", job.ID, kind.label, noSlot)
+				}
 				continue
 			}
 		}
@@ -582,11 +614,11 @@ func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.C
 	return true
 }
 
-// mainCheck reports whether job is the job check of ci.yml in run, and a
-// push to main of the code repository started run, as Forgejo records it. That
+// ofMain reports whether job is the job name of ci.yml in run, and a push to
+// main of the code repository started run, as Forgejo records it. That
 // repository is no project's.
-func mainCheck(repo factoryd.CIRepo, job forge.CIJob, run forge.ActionRun) bool {
-	return repo.Project == "" && job.Name == "check" && run.WorkflowID == "ci.yml" &&
+func ofMain(repo factoryd.CIRepo, job forge.CIJob, run forge.ActionRun, name string) bool {
+	return repo.Project == "" && job.Name == name && run.WorkflowID == "ci.yml" &&
 		run.Event == "push" && run.TriggerEvent == "push" && run.PushedRef() == "refs/heads/main"
 }
 
@@ -615,12 +647,12 @@ func (s *CISpawner) failed(job int64, label string, err error) {
 // failed or the namespace's teardown releases it. A job no node has room for stays queued in Forgejo,
 // and the log names the shortfall. One that the pause of a part's move holds
 // back stands in no line for a node, so the canary's pods pass it. Main's
-// check stands before every card in that line (CIQueue.First): every merge
-// waits for it.
+// check and images stand before every card in that line (CIQueue.First): every
+// merge or every roll waits for them.
 func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID int64, kind ciJobKind, starts *runnerStarts) bool {
 	need := factoryd.PodNeedOf(s.runnerPodSpec(kind, repo, nil, false))
 	since := s.cfg.Queue.Since(jobID)
-	if kind.main {
+	if kind.main != "" {
 		since = s.cfg.Queue.First(jobID)
 	}
 	node, release, why, queued, err := s.cfg.Placer.TakeJob(ctx, repo.Repo.String(), s.namespaceFor(jobID)+"/"+ciPodName, need, since)
@@ -797,7 +829,7 @@ func (s *CISpawner) admitSmoke(ctx context.Context, r factoryd.CIRepo, job forge
 		s.teardown(ctx, ns, repos)
 		return
 	}
-	if err := s.kube.ApplyCiliumNetworkPolicy(ctx, ns, "ci-egress", s.ciEgressSpec(nil, r, job.Name, r.Staging)); err != nil {
+	if err := s.kube.ApplyCiliumNetworkPolicy(ctx, ns, "ci-egress", s.ciEgressSpec(nil, r, ciJobKind{job: job.Name}, r.Staging)); err != nil {
 		log.Printf("ci spawner: job %d: open %s to %s: %v", job.ID, ns, r.Staging, err)
 		return
 	}
@@ -847,7 +879,7 @@ func (s *CISpawner) namespaceFor(jobID int64) string {
 }
 
 func (s *CISpawner) spawn(ctx context.Context, repo factoryd.CIRepo, jobID int64, kind ciJobKind) error {
-	if kind.main {
+	if kind.main == mainCheck {
 		var err error
 		if kind.infra, err = s.infraFiles(ctx); err != nil {
 			return fmt.Errorf("the infra repository's files: %w", err)
@@ -892,11 +924,17 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 	if kind.build {
 		labels[CIBuildMachineLabel] = "true"
 	}
-	if kind.main {
+	if kind.main != "" {
 		labels[CIMainLabel] = "true"
 	}
 	if err := CreateFactorydNamespace(ctx, s.kube, s.cfg.FactoryNamespace, ns, labels); err != nil {
 		return err
+	}
+	if kind.main == mainImages {
+		// before the VM, so an OpenBao or a Forgejo that is down costs none
+		if err := s.giveLogins(ctx, ns, jobID); err != nil {
+			return fmt.Errorf("the logins of main's images: %w", err)
+		}
 	}
 	// The VM comes after the namespace: the collector reads a missing
 	// namespace as a finished job and would delete a VM made before it. A
@@ -936,7 +974,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 			return s.kube.CreateServiceAccount(ctx, ns, "ci-runner")
 		}},
 		{"egress policy", func() error {
-			return s.kube.CreateCiliumNetworkPolicy(ctx, ns, "ci-egress", s.ciEgressSpec(vm, repo, kind.job, ""))
+			return s.kube.CreateCiliumNetworkPolicy(ctx, ns, "ci-egress", s.ciEgressSpec(vm, repo, kind, ""))
 		}},
 		{"runner registration secret", func() error {
 			// forgejo-runner reads its token from a file (--token-url
@@ -960,7 +998,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 			return s.kube.CreateSecret(ctx, ns, buildTLSSecret, "", buildTLSSecretData(vm.PKI))
 		}})
 	}
-	if kind.main {
+	if kind.main == mainCheck {
 		steps = append(steps, CISetupStep{"infra files", func() error {
 			return s.kube.CreateSecret(ctx, ns, ciInfraSecret, "", kind.infra)
 		}})
@@ -1121,6 +1159,7 @@ func (s *CISpawner) reconcile(ctx context.Context, repos []factoryd.CIRepo, st *
 		s.teardown(ctx, ns.Name, repos)
 	}
 	s.sweepOrphanRunners(ctx, repos)
+	s.sweepImageTokens(ctx)
 	for _, sweep := range s.sweeps {
 		sweep(ctx)
 	}
@@ -1160,8 +1199,11 @@ func (s *CISpawner) endWithoutMachine(ctx context.Context, ns kube.NamespaceInfo
 	}
 	taken := false
 	if i := slices.IndexFunc(repos, func(r factoryd.CIRepo) bool { return r.Repo.String() == data["repo"] }); i >= 0 {
-		repo := repos[i]
-		jobs, err := s.forgejo.RunJobs(ctx, repo.Repo, repo.Token, s.cfg.BuildLabel)
+		repo, label := repos[i], s.cfg.BuildLabel
+		if ns.Labels[CIMainLabel] == "true" {
+			label = imagesLabel
+		}
+		jobs, err := s.forgejo.RunJobs(ctx, repo.Repo, repo.Token, label)
 		if err != nil {
 			log.Printf("ci spawner: %s: its build machine is gone; read job %d: %v", ns.Name, id, err)
 			return false
@@ -1372,6 +1414,7 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []factoryd.CI
 		log.Printf("ci spawner: read registration secret for %s: %v", ns, err)
 		return
 	}
+	s.endLogins(ctx, ns)
 	if jobID, err := strconv.ParseInt(strings.TrimPrefix(ns, s.cfg.NamespacePrefix), 10, 64); err == nil && s.builds != nil {
 		if err := s.builds.Release(ctx, jobID); err != nil {
 			log.Printf("ci spawner: release build vm of %s: %v", ns, err)
@@ -1455,7 +1498,7 @@ var (
 
 func ciLimits(kind ciJobKind) map[string]any {
 	l := policy.CIPodLimit
-	if kind.main {
+	if kind.main == mainCheck {
 		l = mainCheckLimit
 	}
 	return map[string]any{"cpu": l.CPU, "memory": l.Memory}
@@ -1582,7 +1625,7 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo factoryd.CIRepo, vm *Buil
 		pullSecrets = append(pullSecrets, map[string]any{"name": s.cfg.PullSecret})
 	}
 	size, storage := repo.CI.Job(kind.job), ciStorage
-	if kind.main {
+	if kind.main == mainCheck {
 		size, storage = mainCheckSize, mainCheckStorage
 	}
 	// the project file's validation holds the quantity
@@ -1631,9 +1674,14 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo factoryd.CIRepo, vm *Buil
 			map[string]any{"name": "cache", "emptyDir": map[string]any{"sizeLimit": "8Gi"}},
 			map[string]any{"name": "modcache", "emptyDir": map[string]any{"sizeLimit": "8Gi"}})
 	}
-	if kind.main {
+	switch kind.main {
+	case mainCheck:
 		mounts = append(mounts, map[string]any{"name": ciInfraSecret, "mountPath": ciInfraDir, "readOnly": true})
 		volumes = append(volumes, map[string]any{"name": ciInfraSecret, "secret": map[string]any{"secretName": ciInfraSecret}})
+	case mainImages:
+		env = append(env, map[string]any{"name": "DOCKER_CONFIG", "value": loginsDir}, map[string]any{"name": "VAULT_ADDR", "value": s.cfg.Signer.BaseURL})
+		mounts = append(mounts, map[string]any{"name": loginsSecret, "mountPath": loginsDir, "readOnly": true})
+		volumes = append(volumes, map[string]any{"name": loginsSecret, "secret": map[string]any{"secretName": loginsSecret}})
 	}
 	securityContext := CISecurityContext()
 	resources := map[string]any{"requests": map[string]any{"cpu": size.CPU, "memory": size.Memory, "ephemeral-storage": storage}, "limits": ciLimits(kind)}
@@ -1746,8 +1794,9 @@ const (
 	// CIBuildMachineLabel marks the namespace of a job that gets a build
 	// machine.
 	CIBuildMachineLabel = "factory.ai/build-machine"
-	// CIMainLabel marks the namespace of main's check, the one CI pod that
-	// the build cache's policy admits writes from.
+	// CIMainLabel marks the namespace of one of main's jobs of the code
+	// repository (ciJobKind.main): the build cache's policy admits writes from
+	// such pods alone, and OpenBao's admits the one of the job images.
 	CIMainLabel = "factory.ai/ci-main"
 	// CIHandleLabel names the job attempt a namespace's runner is bound
 	// to.
@@ -1769,21 +1818,25 @@ const (
 // additionally reaches its own VM's buildkitd and, since BuildKit fetches
 // registry tokens through the client session, the token services of the
 // store and of Docker Hub (a project's Dockerfile may still name it);
-// layers and release downloads are the VM's. In-cluster DNS answers the
+// layers and release downloads are the VM's. Main's job images reads and
+// writes the caches and asks OpenBao for its signatures. It reaches no
+// outside host: its workflow runs no action, which would run beside its logins,
+// and needs neither npm nor Docker Hub. In-cluster DNS answers the
 // store's public host with the edge gateway, whose envoy enforces this
 // policy and answers 403 to a destination the policy names by its FQDN:
 // the gateway is entity ingress, admitted on 443. With staging, the runner
 // reaches that namespace's Services: admitSmoke grants it a smoke runner
 // whose run is a push to main.
-func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, job, staging string) map[string]any {
-	project := repo.Project != ""
-	readsCache := vm != nil || !project && job == "check"
+func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, kind ciJobKind, staging string) map[string]any {
+	project, images := repo.Project != "", kind.main == mainImages
+	readsCache := vm != nil || !project && kind.job == "check"
 	u, _ := url.Parse(s.cfg.GitBaseURL) // validated in NewCISpawner
-	fqdns := []string{
-		"data.forgejo.org",   // DEFAULT_ACTIONS_URL: where actions/checkout resolves from
-		"registry.npmjs.org", // npm ci
+	var fqdns []string
+	if !images {
+		// DEFAULT_ACTIONS_URL, where actions/checkout resolves from, and npm ci
+		fqdns = append(fqdns, "data.forgejo.org", "registry.npmjs.org")
 	}
-	if vm != nil {
+	if vm != nil && !images {
 		fqdns = append(fqdns, "auth.docker.io") // buildctl's session fetches the build VM's registry tokens
 	}
 	hosts := append(slices.Clone(fqdns), u.Hostname(), worker.AthensHost)
@@ -1796,12 +1849,20 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, job, staging
 	if project {
 		hosts = append(hosts, factorydHost, forgejoSSHHost)
 	}
+	if images {
+		bao, _ := url.Parse(s.cfg.Signer.BaseURL)
+		hosts = append(hosts, bao.Hostname())
+	}
 	dnsNames := MatchNames(hosts...)
 	if staging != "" {
 		dnsNames = append(dnsNames, map[string]any{"matchPattern": "*." + staging + ".svc.cluster.local"})
 	}
 
-	egress := []any{factoryd.ForgejoHTTPEgress(), factoryd.AthensEgress(), FQDNEgress(MatchNames(fqdns...)), DNSEgress(dnsNames)}
+	egress := []any{factoryd.ForgejoHTTPEgress(), factoryd.AthensEgress()}
+	if len(fqdns) > 0 {
+		egress = append(egress, FQDNEgress(MatchNames(fqdns...)))
+	}
+	egress = append(egress, DNSEgress(dnsNames))
 	if project {
 		// a project's main workflow pushes its roll commits with its deploy
 		// key over Forgejo's SSH and asks factoryd's alerts endpoint
@@ -1824,6 +1885,13 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, job, staging
 	}
 	if vm != nil {
 		egress = append(egress, buildVMEgressRule(vm.IPv4), EdgeGatewayEgress())
+	}
+	if images {
+		egress = append(egress, map[string]any{
+			"toEndpoints": []any{map[string]any{"matchLabels": map[string]string{
+				"k8s:io.kubernetes.pod.namespace": "platform", "k8s:app.kubernetes.io/name": "openbao"}}},
+			"toPorts": []any{map[string]any{"ports": []any{map[string]any{"port": "8200", "protocol": "TCP"}}}},
+		})
 	}
 	if readsCache {
 		egress = append(egress, map[string]any{

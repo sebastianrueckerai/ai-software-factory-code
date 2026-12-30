@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -184,10 +185,10 @@ func ParseSigningKey(raw []byte) (*ecdsa.PublicKey, error) {
 }
 
 // Verify reads the signatures of repository@digest with a bearer from
-// Token: nil when one is key's over digest, an ErrUnsigned when none is,
-// any other error when a read fails. A signature the registry lists but
-// cannot serve, or that does not parse, is no signature by key.
-func (r *Registry) Verify(ctx context.Context, token, repository, digest string, key *ecdsa.PublicKey) error {
+// Token: nil when one is by a key of keys over digest, an ErrUnsigned when
+// none is, any other error when a read fails. A signature the registry lists
+// but cannot serve, or that does not parse, is no signature by a key.
+func (r *Registry) Verify(ctx context.Context, token, repository, digest string, keys ...*ecdsa.PublicKey) error {
 	hexDigest, ok := strings.CutPrefix(digest, "sha256:")
 	if !ok {
 		return fmt.Errorf("registry %s@%s: not a sha256 digest", repository, digest)
@@ -217,7 +218,7 @@ func (r *Registry) Verify(ctx context.Context, token, repository, digest string,
 		if !signatureRef.MatchString(m.Digest) {
 			continue
 		}
-		if ok, err := r.signedBy(ctx, token, repository, m.Digest, hexDigest, key); err != nil || ok {
+		if ok, err := r.signedBy(ctx, token, repository, m.Digest, hexDigest, keys); err != nil || ok {
 			return err
 		}
 	}
@@ -240,8 +241,8 @@ func ForeignSignature(repository, digest string, n int) ErrUnsigned {
 }
 
 // signedBy reports whether the signature manifest of repository carries a
-// bundle by key over the image of hexDigest.
-func (r *Registry) signedBy(ctx context.Context, token, repository, manifest, hexDigest string, key *ecdsa.PublicKey) (bool, error) {
+// bundle by a key of keys over the image of hexDigest.
+func (r *Registry) signedBy(ctx context.Context, token, repository, manifest, hexDigest string, keys []*ecdsa.PublicKey) (bool, error) {
 	body, err := r.get(ctx, "/v2/"+repository+"/manifests/"+manifest, bearer(token))
 	if errors.Is(err, kernel.ErrNotFound) {
 		return false, nil
@@ -269,7 +270,7 @@ func (r *Registry) signedBy(ctx context.Context, token, repository, manifest, he
 		if err != nil {
 			return false, err
 		}
-		if bundleSignedBy(bundle, hexDigest, key) {
+		if bundleSignedBy(bundle, hexDigest, keys) {
 			return true, nil
 		}
 	}
@@ -277,10 +278,10 @@ func (r *Registry) signedBy(ctx context.Context, token, repository, manifest, he
 }
 
 // bundleSignedBy reports whether bundle's DSSE envelope carries a
-// signature by key over its payload, and the payload is cosign's
+// signature by a key of keys over its payload, and the payload is cosign's
 // statement on the image of hexDigest. The signature covers the envelope's
 // pre-authentication encoding of payload type and payload.
-func bundleSignedBy(bundle []byte, hexDigest string, key *ecdsa.PublicKey) bool {
+func bundleSignedBy(bundle []byte, hexDigest string, keys []*ecdsa.PublicKey) bool {
 	var b struct {
 		Envelope struct {
 			Payload     []byte `json:"payload"`
@@ -297,7 +298,7 @@ func bundleSignedBy(bundle []byte, hexDigest string, key *ecdsa.PublicKey) bool 
 	sum := sha256.Sum256(fmt.Appendf(nil, "DSSEv1 %d %s %d %s", len(e.PayloadType), e.PayloadType, len(e.Payload), e.Payload))
 	signed := false
 	for _, s := range e.Signatures {
-		signed = signed || ecdsa.VerifyASN1(key, sum[:], s.Sig)
+		signed = signed || slices.ContainsFunc(keys, func(k *ecdsa.PublicKey) bool { return ecdsa.VerifyASN1(k, sum[:], s.Sig) })
 	}
 	if !signed {
 		return false

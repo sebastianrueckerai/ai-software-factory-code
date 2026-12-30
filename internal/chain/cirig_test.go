@@ -62,6 +62,7 @@ type ciRig struct {
 	cloud   *hcloudtest.Cloud
 	hc      *hcloud.Client
 	reg     *cloudres.Memory
+	bao     *ciBao
 	logs    *syncBuffer
 
 	mu       sync.Mutex
@@ -111,6 +112,7 @@ func newCIRig(t *testing.T) *ciRig {
 	r.fj.AddUser("ci-code", "pw")
 	r.fj.AddToken(ciCodeToken, "ci-code")
 	r.fj.Grant(ciCode, "ci-code", "admin")
+	r.fj.AddUser(ciPackageUser, "pw")
 	r.fj.AddRepo(ciInfra, map[string]string{"README.md": "x\n"})
 	r.fj.AddUser("ci-config", "pw")
 	r.fj.AddToken("ci-config-tok", "ci-config")
@@ -121,10 +123,13 @@ func newCIRig(t *testing.T) *ciRig {
 	r.cloud = hcloudtest.New(t)
 	r.hc = &hcloud.Client{Token: hcloudtest.Token, BaseURL: r.cloud.URL, HTTP: &http.Client{Transport: noKeepAlive(http.DefaultTransport)}}
 	r.reg = cloudres.NewMemory()
+	r.bao = newCIBao(t, r.fj)
 
 	r.repos = []factoryd.CIRepo{{Repo: kernel.Repo{Owner: "sf", Name: "code"}, Token: ciCodeToken}}
 	r.cfg = chain.CIConfig{FactoryNamespace: "factory", RunnerImage: ciImage, PullSecret: "forgejo-registry", GitBaseURL: ciGitBase,
 		Infra:        &forge.ConfigTree{Forgejo: r.forgejo, Token: "ci-config-tok", Repo: kernel.Repo{Owner: "sf", Name: "infra"}, Branch: "main", Dir: "factory"},
+		OpenBao:      r.bao.client("factoryd"),
+		Signer:       r.bao.client("factoryd-images"),
 		PollInterval: time.Minute}
 
 	prev := log.Writer()
@@ -252,7 +257,7 @@ func (r *ciRig) wait(d time.Duration) {
 
 // inNamespace are the paths of every object the spawner creates in a CI
 // namespace.
-var inNamespace = []string{"pods/ci-runner", "secrets/ci-runner-registration", "secrets/forgejo-registry", "secrets/buildkit-client", "secrets/infra-files",
+var inNamespace = []string{"pods/ci-runner", "secrets/ci-runner-registration", "secrets/forgejo-registry", "secrets/buildkit-client", "secrets/infra-files", "secrets/main-images",
 	"serviceaccounts/ci-runner", "resourcequotas/ci", "limitranges/ci"}
 
 // apiServer does what the API server does beyond the fake once a request

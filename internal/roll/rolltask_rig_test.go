@@ -206,6 +206,10 @@ type rtWorld struct {
 	c0   string
 	pins rtPins
 	run  int64
+	// oldKey is a second key that the roller accepts, keyErr what the read of
+	// the keys fails with
+	oldKey *ecdsa.PrivateKey
+	keyErr error
 }
 
 func newRtWorld(t *testing.T) *rtWorld {
@@ -240,6 +244,9 @@ func newRtWorld(t *testing.T) *rtWorld {
 	if w.key, err2 = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err2 != nil {
 		t.Fatal(err2)
 	}
+	if w.oldKey, err2 = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err2 != nil {
+		t.Fatal(err2)
+	}
 	w.publish("pinned", w.pins, rtImages...)
 	w.kube = kubetest.New(t)
 	old := kube.SaDirForTest(w.kube.Dir)
@@ -259,8 +266,11 @@ func newRtWorld(t *testing.T) *rtWorld {
 	own, _ := kernel.SplitRepo(rtCode)
 	w.roller = &roll.Roller{
 		Forgejo: w.fj, Store: w.store, Workflows: w.wf, Timeline: tl, Repo: own, Token: "projects-tok",
-		Registry:   &registry.Registry{BaseURL: w.reg.URL, User: w.reg.User, Password: w.reg.Password},
-		SigningKey: &w.key.PublicKey, Flux: kube, Kube: kube, Namespace: "factory",
+		Registry: &registry.Registry{BaseURL: w.reg.URL, User: w.reg.User, Password: w.reg.Password},
+		SigningKeys: func(context.Context) ([]*ecdsa.PublicKey, error) {
+			return []*ecdsa.PublicKey{&w.oldKey.PublicKey, &w.key.PublicKey}, w.keyErr
+		},
+		Flux: kube, Kube: kube, Namespace: "factory",
 		Budget: func() policy.Budget { return policy.Budget{TaskDefaultEUR: 5} }, Poll: time.Nanosecond,
 		LinkHosts: func() []string { return nil },
 	}

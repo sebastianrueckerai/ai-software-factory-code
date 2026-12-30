@@ -104,7 +104,7 @@ type FluxSwitch interface {
 }
 
 // Roller opens the roll of the code repository: for the push
-// runs of main whose three image jobs are green (the run itself may still
+// runs of main whose images are published (the run itself may still
 // run) and it has not
 // judged, newest first and none older than a commit a roll carries, it
 // compares the images the run published
@@ -112,7 +112,7 @@ type FluxSwitch interface {
 // and for a changed image files a task of source roll whose one commit
 // bumps the digests; while a roll task is open, every newer run is folded
 // into it, its branch cut again at the newer run's commit. A changed image
-// without a signature by SigningKey refuses the commit: a human card says
+// without a signature by one of SigningKeys refuses the commit: a human card says
 // why, and nothing of it rolls. It judges each commit once. While a plan's
 // group is open on main, only Deploy now's commit rolls (markHeld), and the
 // factory's Kustomization stays suspended, from the plan's first card in the
@@ -120,10 +120,11 @@ type FluxSwitch interface {
 type Roller struct {
 	Forgejo  *forge.Forgejo
 	Registry *registry.Registry
-	// SigningKey is the public half of main CI's cosign key (k8s/cosign.pub).
-	SigningKey *ecdsa.PublicKey
-	Store      RollerStore
-	Workflows  factoryd.Workflows
+	// SigningKeys reads the public halves of the keys that sign main CI's
+	// images.
+	SigningKeys func(ctx context.Context) ([]*ecdsa.PublicKey, error)
+	Store       RollerStore
+	Workflows   factoryd.Workflows
 	// Timeline records the events of the tasks it files.
 	Timeline *factoryd.Timeline
 	Repo     kernel.Repo
@@ -488,16 +489,17 @@ func (r *Roller) noteFluxRefused(ctx context.Context) error {
 	return nil
 }
 
-// imageContexts are main CI's five image jobs' commit-status contexts:
-// the images they publish are what a roll rolls, and the judge reads every
-// target of factoryd.RollTargets, so a job left out here would be read
-// before its image is in the registry.
-var imageContexts = []string{
-	"ci / image (push)", "ci / image-sandbox (push)", "ci / image-runner (push)",
-	"ci / image-fake-provider (push)", "ci / image-gate (push)",
+// imageContexts are the commit-status contexts of the jobs of main's CI that
+// publish the images a roll rolls: the one job images, or the five that came
+// before it. The judge reads every target of factoryd.RollTargets, so a job
+// left out here would be read before its image is in the registry.
+var imageContexts = [][]string{
+	{"ci / images (push)"},
+	{"ci / image (push)", "ci / image-sandbox (push)", "ci / image-runner (push)",
+		"ci / image-fake-provider (push)", "ci / image-gate (push)"},
 }
 
-// imagesGreen reads whether sha's five image jobs report success. The
+// imagesGreen reads whether sha's image jobs report success. The
 // roller judges a run on this, not on the run's own state: the run may
 // still be running when its images are green.
 func (r *Roller) imagesGreen(ctx context.Context, sha string) (bool, error) {
@@ -507,11 +509,13 @@ func (r *Roller) imagesGreen(ctx context.Context, sha string) (bool, error) {
 	}
 	green := map[string]bool{}
 	for _, s := range cs.Statuses {
-		if s.State == "success" && slices.Contains(imageContexts, s.Context) {
+		if s.State == "success" {
 			green[s.Context] = true
 		}
 	}
-	return len(green) == len(imageContexts), nil
+	return slices.ContainsFunc(imageContexts, func(jobs []string) bool {
+		return !slices.ContainsFunc(jobs, func(job string) bool { return !green[job] })
+	}), nil
 }
 
 // rollStatus reports the roller's verdict on sha as a commit status. A
@@ -884,7 +888,7 @@ func (r *Roller) rolledCommit(ctx context.Context) (string, error) {
 // changes compares each target's image published for tag with the one
 // pinned at ref of repo, by the linux/amd64 manifest, and returns the
 // changed targets' new digests and their new references, and for each new
-// digest without a signature by SigningKey, why, by target. A pin the
+// digest without a signature by one of SigningKeys, why, by target. A pin the
 // registry does not hold (a seed, a digest the store collected) counts as
 // changed.
 func (r *Roller) changes(ctx context.Context, repo kernel.Repo, ref, tag string) (changes, refs, unsigned map[string]string, err error) {
@@ -908,6 +912,7 @@ func (r *Roller) changes(ctx context.Context, repo kernel.Repo, ref, tag string)
 		}
 		return m, err
 	}
+	var keys []*ecdsa.PublicKey
 	verified := map[string]error{}
 	changes, refs, unsigned = map[string]string{}, map[string]string{}, map[string]string{}
 	for _, t := range factoryd.RollTargets {
@@ -939,7 +944,12 @@ func (r *Roller) changes(ctx context.Context, repo kernel.Repo, ref, tag string)
 		key := path + "@" + now.Digest
 		verr, ok := verified[key]
 		if !ok {
-			verr = r.Registry.Verify(ctx, token, path, now.Digest, r.SigningKey)
+			if keys == nil {
+				if keys, err = r.SigningKeys(ctx); err != nil {
+					return nil, nil, nil, err
+				}
+			}
+			verr = r.Registry.Verify(ctx, token, path, now.Digest, keys...)
 			verified[key] = verr
 		}
 		var refusal registry.ErrUnsigned

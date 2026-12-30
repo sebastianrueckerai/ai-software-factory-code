@@ -137,6 +137,12 @@ func TestAnImageIsRolledOnlyWithTheFactorysSignatureOverItsDigest(t *testing.T) 
 	if err := reg.Verify(ctx, tok, "sf/made", other, &signer.PublicKey); err != nil {
 		t.Fatalf("a signature the fake made: %v", err)
 	}
+	if err := reg.Verify(ctx, tok, "sf/made", other, &stranger.PublicKey, &signer.PublicKey); err != nil {
+		t.Fatalf("a signature by the second of two keys: %v", err)
+	}
+	if err := reg.Verify(ctx, tok, "sf/made", other); !errors.As(err, new(registry.ErrUnsigned)) {
+		t.Fatalf("a signature against no key = %v, want a refusal", err)
+	}
 	if err := reg.Verify(ctx, tok, "sf/made", other, &stranger.PublicKey); !errors.As(err, new(registry.ErrUnsigned)) {
 		t.Fatalf("the same signature against another key = %v, want a refusal", err)
 	}

@@ -1,7 +1,8 @@
 // Package openbao is the OpenBao client of factoryd and the gateway: a
 // Kubernetes auth login with the pod's projected ServiceAccount token of
-// audience openbao, the SSH CA (secrets engine ssh-client-signer) and
-// kv-v2 reads. Each caller's role grants only what it uses.
+// audience openbao, the SSH CA (secrets engine ssh-client-signer), the key
+// that signs the factory's images (engine transit) and kv-v2 reads. Each
+// caller's role grants only what it uses.
 package openbao
 
 import (
@@ -189,15 +190,78 @@ func (c *Client) login(ctx context.Context, fresh bool) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("openbao login: %w", err)
 	}
+	token, lease, err := newToken(b)
+	if err != nil {
+		return "", fmt.Errorf("openbao login: %w", err)
+	}
+	c.token, c.expires = token, time.Now().Add(lease)
+	return c.token, nil
+}
+
+// newToken is the client token of an answer that made one, and its lease. The
+// error quotes nothing of the answer.
+func newToken(answer []byte) (string, time.Duration, error) {
 	var out struct {
 		Auth struct {
 			ClientToken   string `json:"client_token"`
 			LeaseDuration int    `json:"lease_duration"`
 		} `json:"auth"`
 	}
-	if err := json.Unmarshal(b, &out); err != nil || out.Auth.ClientToken == "" {
-		return "", errors.New("openbao login: no client token in the answer")
+	if err := json.Unmarshal(answer, &out); err != nil || out.Auth.ClientToken == "" {
+		return "", 0, errors.New("no client token in the answer")
 	}
-	c.token, c.expires = out.Auth.ClientToken, time.Now().Add(time.Duration(out.Auth.LeaseDuration)*time.Second)
-	return c.token, nil
+	return out.Auth.ClientToken, time.Duration(out.Auth.LeaseDuration) * time.Second, nil
+}
+
+// SigningToken makes a token that can only ask for signatures with
+// signingKey, read its public half and end itself. OpenBao's token role
+// main-images bounds its uses and its life (infra k8s/platform/openbao).
+func (c *Client) SigningToken(ctx context.Context) (string, error) {
+	b, err := c.authed(ctx, http.MethodPost, "/v1/auth/token/create/main-images", map[string]string{})
+	if err != nil {
+		return "", fmt.Errorf("openbao signing token: %w", err)
+	}
+	token, _, err := newToken(b)
+	if err != nil {
+		return "", fmt.Errorf("openbao signing token: %w", err)
+	}
+	return token, nil
+}
+
+// EndToken revokes token by its own right; one that OpenBao no longer knows
+// has ended.
+func (c *Client) EndToken(ctx context.Context, token string) error {
+	_, err := c.call(ctx, http.MethodPost, "/v1/auth/token/revoke-self", http.Header{"X-Vault-Token": {token}}, nil)
+	var se *statusError
+	if err != nil && (!errors.As(err, &se) || se.status != http.StatusForbidden) {
+		return fmt.Errorf("openbao end a token: %w", err)
+	}
+	return nil
+}
+
+// signingKey is the transit key that signs the images of main's CI.
+const signingKey = "factory-images"
+
+// SigningKeys are the public halves of signingKey, PEM, one for each version
+// that OpenBao still verifies with.
+func (c *Client) SigningKeys(ctx context.Context) ([]string, error) {
+	b, err := c.authed(ctx, http.MethodGet, "/v1/transit/keys/"+signingKey, nil)
+	if err != nil {
+		return nil, fmt.Errorf("openbao signing key: %w", err)
+	}
+	var out struct {
+		Data struct {
+			Keys map[string]struct {
+				PublicKey string `json:"public_key"`
+			} `json:"keys"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil || len(out.Data.Keys) == 0 {
+		return nil, fmt.Errorf("openbao signing key: the answer holds no key (%v)", err)
+	}
+	var keys []string
+	for _, k := range out.Data.Keys {
+		keys = append(keys, k.PublicKey)
+	}
+	return keys, nil
 }

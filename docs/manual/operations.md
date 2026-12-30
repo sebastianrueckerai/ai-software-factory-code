@@ -777,6 +777,33 @@ Forgejo does not answer a read, the job waits, and after 10 minutes the
 spawner raises the cause `CI runner pods do not start: factoryd cannot make
 them`.
 
+The spawner serves one more label of `ci.yml`, `main-images`. By the same proof,
+the job `images` gets a build VM, as a pull request's image build does, and two
+logins that factoryd makes for this one job (`internal/chain/chain_logins.go`):
+
+- **A token of the store.** It belongs to the account `factory-package-push`,
+  which writes the packages of `sf` and has no other right. Its scope is
+  `write:package` and its name is `main-images-<job>-<time>`.
+- **A signing token of OpenBao.** It can ask for signatures with the key
+  `factory-images`, read that key's public half and end itself. It has 13 uses
+  and lives 75 minutes at most (infra README, "Image signing").
+
+Both lie as files in the Secret `main-images` of the job's namespace, which the
+pod mounts read-only at `DOCKER_CONFIG`. When the pod ends, factoryd ends the
+signing token, deletes the namespace and revokes the store's token. A sweep at
+factoryd's start and every 10 minutes revokes each store token whose namespace
+is gone. The store accepts a revoked token for up to 24 hours more, so the
+rights of the account are the bound. The pod reaches Forgejo, the store, the
+module proxy, its VM, OpenBao and the build cache, and no outside host. The job
+runs no action, since an action would run beside the two logins. OpenBao's own
+policy (infra) lets it make only the two requests of a signature. The namespace
+label `factory.ai/ci-main=true` admits its writes to the image caches.
+
+It takes room before every waiting card, as main's `check` does. On a base
+without build machines the job waits, and the spawner raises the same cause as
+above. It also raises that cause when the job has waited 60 minutes for a build
+machine.
+
 A new test that reads another file of the infra repository lands in two
 releases. The first adds the path to `infraPaths`, and factoryd must run it
 before the second adds the test. A pull request skips such a test, and with
@@ -1222,7 +1249,7 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
   time of all its jobs. What finishes while factoryd is down is lost.
 - `factory.ci.job.queue{label,job}`: the CI spawner's 10 s poll of
   `actions/runners/jobs` for `pr-untrusted`, `pr-untrusted-build`,
-  `main-check` and the trusted runner's `ubuntu-latest`, from the first poll
+  `main-check`, `main-images` and the trusted runner's `ubuntu-latest`, from the first poll
   that sees a job waiting to the first that sees it taken. The list holds waiting and running jobs only,
   with no creation time, so a job a runner takes before a poll sees it
   waiting (the near-zero queues, mostly on the persistent trusted runner)

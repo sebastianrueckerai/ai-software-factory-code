@@ -49,6 +49,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/monitor"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objects"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
@@ -349,6 +350,7 @@ func main() {
 		Cards: store.RoomWaiters, Jobs: ciQueue.RoomWaits, Pauses: store}
 	runner.Placer = placer
 	workflows.Placer = placer
+	signer := openBao("factoryd-images")
 	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
 		FactoryNamespace: kubeClient.Namespace(),
 		Repos:            chain.CIReposOf(forgejo, store),
@@ -356,6 +358,8 @@ func main() {
 		PullSecret:       env("PULL_SECRET", "forgejo-registry"),
 		GitBaseURL:       gitBase,
 		Infra:            configSource,
+		OpenBao:          openBao("factoryd"),
+		Signer:           signer,
 		RegistryHost:     registryHost,
 		MaxConcurrent:    envInt("CI_MAX_CONCURRENT", 8),
 		JobTimeout:       ciJobTimeout,
@@ -604,7 +608,7 @@ func main() {
 	log.Printf("roller: reads main CI's images as %s (read:package)", imageRegistry.User)
 	roller := &roll.Roller{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Repo: own.Repo(), Token: forgejo.Access(own).Actions, Budget: policyLoader.Budget, Poll: 15 * time.Second,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
-		Registry:  imageRegistry, SigningKey: factoryKey, Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
+		Registry:  imageRegistry, SigningKeys: mainKeys(signer, factoryKey), Flux: kubeClient, Kube: kubeClient, Namespace: kubeClient.Namespace()}
 	redMain := &roll.MainFix{Forgejo: forgejo, Store: store, Workflows: workflows, Timeline: runner.Timeline(), Policy: policyLoader.Current, Scrub: scrub}
 	runner.RepairMain = redMain.RepairMain
 	begin.Loop(ctx, func(ctx context.Context) { roller.Run(ctx) })
@@ -1268,15 +1272,41 @@ func rollRegistry(baseURL, token string) *registry.Registry {
 	return &registry.Registry{BaseURL: baseURL, User: mustEnv("REGISTRY_READ_USER"), Password: token}
 }
 
+// mainKeys reads the keys by which the roller accepts an image of main's CI:
+// OpenBao's, and beside them old, main CI's key from before it, nil for none.
+func mainKeys(signer *openbao.Client, old *ecdsa.PublicKey) func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
+	return func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
+		pems, err := signer.SigningKeys(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var keys []*ecdsa.PublicKey
+		if old != nil {
+			keys = append(keys, old)
+		}
+		for _, p := range pems {
+			key, err := registry.ParseSigningKey([]byte(p))
+			if err != nil {
+				return nil, fmt.Errorf("OpenBao's signing key: %w", err)
+			}
+			keys = append(keys, key)
+		}
+		return keys, nil
+	}
+}
+
 // signingKeys are the cosign public keys: COSIGN_PUB, main CI's
-// (k8s/cosign.pub, ConfigMap image-signing), which the roller rolls only
-// images signed with, and IMAGES_COSIGN_PUB, the images key's
+// (k8s/cosign.pub, ConfigMap image-signing), nil when it is not set, and
+// IMAGES_COSIGN_PUB, the images key's
 // (k8s/images-cosign.pub, ConfigMap images-signing), which signs project
-// images only. factoryd does not boot without either, nor with one key in
-// both: neither may verify the other's images.
+// images only. factoryd does not boot without the images key, nor with one
+// key in both: neither may verify the other's images.
 func signingKeys() (factory, images *ecdsa.PublicKey, err error) {
-	factory, images = signingKey("COSIGN_PUB"), signingKey("IMAGES_COSIGN_PUB")
-	if factory.Equal(images) {
+	images = signingKey("IMAGES_COSIGN_PUB")
+	if os.Getenv("COSIGN_PUB") != "" {
+		factory = signingKey("COSIGN_PUB")
+	}
+	if factory != nil && factory.Equal(images) {
 		return nil, nil, errors.New("IMAGES_COSIGN_PUB holds the key of COSIGN_PUB: the images key signs project images only, the factory key factory images only")
 	}
 	return factory, images, nil

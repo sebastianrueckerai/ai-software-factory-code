@@ -7,15 +7,12 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/openbao"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 )
 
@@ -69,10 +66,9 @@ func removeProjectMain(args []string) {
 	rem := &projects.Remover{
 		Forgejo: &forge.Forgejo{BaseURL: daemonURL("FORGEJO_URL"),
 			BotUser: env("FORGEJO_BOT_USER", "factory-agent"), ProjectsToken: mustSecret("FORGEJO_PROJECTS_TOKEN")},
-		Kube:  kube,
-		Store: &projects.Store{PGStore: store},
-		OpenBao: &openbao.Client{BaseURL: daemonURL("OPENBAO_URL"), AuthRole: "factoryd",
-			TokenFile: openbao.TokenPath, HTTP: &http.Client{Timeout: 15 * time.Second}},
+		Kube:         kube,
+		Store:        &projects.Store{PGStore: store},
+		OpenBao:      openBao("factoryd"),
 		LiteLLM:      &factoryd.LiteLLMAdmin{BaseURL: daemonURL("LITELLM_URL"), MasterKey: mustSecret("LITELLM_MASTER_KEY")},
 		ProjectsUser: projectsUser()}
 	if err := removeProject(ctx, args, os.Stdout, rem); err != nil {
