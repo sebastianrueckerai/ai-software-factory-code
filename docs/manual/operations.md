@@ -106,9 +106,9 @@ store's cleanup deletes each older pack.
   `/tmp/src`, so the step makes a git worktree there and the Go steps run
   in it. Go then compiles only the packages that the change reaches.
 - **The access.** The pod of this repository's job `check` can read the
-  store, and no other project's check reaches it. Two kinds of pod can write
+  store, and no other project's check reaches it. Three kinds of pod can write
   it. The trusted runner can write everything in it, and so can any job that
-  runs there. The pod of main's check can write every tag under
+  runs there. The pod of main's job `images` can too. The pod of main's check can write every tag under
   `cache/go-build`, and so can any code that runs in that pod, such as a test
   or a dependency. So merged code can plant a compiled package that later
   checks take.
@@ -127,7 +127,7 @@ the job. For a push to `main` it can write this repository, except where a
 branch protection refuses it. The checkout does not store it. Both checks run in
 the runner image that `CI_RUNNER_IMAGE` in `k8s/factoryd.yaml` pins, not in
 one built from their commit. So a commit that changes `Dockerfile.runner` is
-checked in the image before it. The job `image-runner` builds the new image
+checked in the image before it. The job `images` builds the new image
 after that check, and the first check in it is the one after a card moved
 the pin.
 
@@ -197,13 +197,13 @@ against the live cluster. CI (`.forgejo/workflows/ci.yml`) runs on push
 to protected `main` only, not for a push under `k8s/` alone: it copies the
 outside images and files into the store (a pull request's copy put them
 there already; after a re-seed this fills the empty store), tests, then
-builds the factory image, the sandbox image and the CI runner image
-into the Forgejo registry. The tests, its job `check`, run in a pod of their
+builds the images and pushes them into the Forgejo registry. The tests, its
+job `check`, and the images, its job `images`, each run in a pod of their
 own, which holds no workflow secret. Every other job runs on the trusted runner, a standing pod
 with a docker daemon that has full rights on its node. Each step there logs
 in with the account of its own use, whose name and password are a pair of
 Actions secrets: `STORE_READ` pulls images, `STORE_PUSH` writes the packages
-of `sf`, and `UPSTREAM_COPY` writes the organisation `upstream`. No job holds
+of `sf` for `project-image.yml`, and `UPSTREAM_COPY` writes the organisation `upstream`. No job holds
 a token of the site admin. The infra repository's
 `scripts/seed-secrets.sh` makes the accounts and the secrets, and its README
 says how to replace one. A network policy of the infra repository
@@ -799,10 +799,23 @@ runs no action, since an action would run beside the two logins. OpenBao's own
 policy (infra) lets it make only the two requests of a signature. The namespace
 label `factory.ai/ci-main=true` admits its writes to the image caches.
 
+The job builds the six images one after another on its one VM. `buildctl` asks
+the store for a bearer for each request of the VM and hands over only that, so
+the login never reaches the VM. Each image's layer cache goes through the pod:
+`crane` copies it from the build cache into a folder, `buildctl` streams it to
+the VM, and the layers that the folder lacks come back. Then the job runs the pinned
+opencode's test as a build step on the sandbox image it pushed. Last, cosign
+signs all six by their digests. A job that fails before that leaves its images
+unsigned, and the roller rolls none of them. It waits for the job's status
+`ci / images (push)`.
+
+The job shares the build machines with the pull requests' image builds. The
+local base has one, so one of the two waits for the other.
+
 It takes room before every waiting card, as main's `check` does. On a base
 without build machines the job waits, and the spawner raises the same cause as
 above. It also raises that cause when the job has waited 60 minutes for a build
-machine.
+machine. No new image reaches a base without them.
 
 A new test that reads another file of the infra repository lands in two
 releases. The first adds the path to `infraPaths`, and factoryd must run it
@@ -861,8 +874,8 @@ addresses on that bridge (`CI_LOCAL_BUILD_VM_SOURCES`). With `none` factoryd mak
 VM and runs no collector of the CI project. A `pr-untrusted-build` job then gets an ordinary runner pod
 without `BUILDKIT_HOST` and with the egress of any other job, and
 `image-build` ends green after the line `No image built: this base has
-no build machines. Main's image jobs build every image after the merge,
-and a failed build there stops the deploy.` The `changes` job's store
+no build machines. Main's job images needs one too, so no new image reaches
+this base.` The `changes` job's store
 check still runs. A project from template `ts-go`, whose image builds
 only on a build machine, fails its image jobs at once with a line that
 says so. A pull request cannot choose this: the runner's

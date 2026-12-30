@@ -330,7 +330,7 @@ jobs:
         run: |
           set -u
           if [ -z "${BUILDKIT_HOST:-}" ]; then
-            echo "No image built: this base has no build machines. Main's image jobs build every image after the merge, and a failed build there stops the deploy."
+            echo "No image built: this base has no build machines. Main's job images needs one too, so no new image reaches this base."
             echo "none=1" >> "$GITHUB_OUTPUT"
             exit 0
           fi

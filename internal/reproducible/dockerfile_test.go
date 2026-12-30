@@ -404,22 +404,16 @@ func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if n := strings.Count(string(ci), `epoch=$(git log -1 --pretty=%ct -- $(sed -n "s/^$inputs //p" image-inputs.txt))`); n != 1 {
+		t.Errorf("ci.yml's build takes the epoch from image-inputs.txt %d times, want once", n)
+	}
 	var got []string
-	for line := range strings.Lines(string(ci)) {
-		if strings.Contains(line, "git log") {
-			got = append(got, strings.TrimSpace(line))
-		}
+	for _, m := range regexp.MustCompile(`(?m)^ +build ([a-z-]+) `).FindAllStringSubmatch(string(ci), -1) {
+		got = append(got, m[1])
 	}
-	want := []string{
-		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^gateway //p' image-inputs.txt))",
-		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox //p' image-inputs.txt))",
-		"BASE_EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox-base //p' image-inputs.txt))",
-		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^runner //p' image-inputs.txt))",
-		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^fake-provider //p' image-inputs.txt))",
-		"EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^gate //p' image-inputs.txt))",
-	}
+	want := []string{"gateway", "sandbox-base", "sandbox", "runner", "fake-provider", "gate"}
 	if !slices.Equal(got, want) {
-		t.Errorf("ci.yml's epochs:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		t.Errorf("ci.yml builds the lines %v, want %v", got, want)
 	}
 	if !slices.Equal(imageInputs(t, "sandbox-base"), []string{"Dockerfile.sandbox"}) {
 		t.Errorf("image-inputs.txt sandbox-base = %v, want Dockerfile.sandbox: the base stage copies nothing from the context", imageInputs(t, "sandbox-base"))
@@ -450,8 +444,8 @@ func TestCITakesTheImageInputsFromTheirFile(t *testing.T) {
 }
 
 // Every image main CI builds has exactly one line of image-inputs.txt, the
-// one its job reads the image's epoch from. Hand-derived: the six images of
-// the five image jobs.
+// one the job images reads the image's epoch from. Hand-derived: the six
+// images it builds.
 func TestEveryImageHasItsInputsLine(t *testing.T) {
 	for _, image := range []string{"gateway", "sandbox", "sandbox-base", "runner", "fake-provider", "gate"} {
 		if len(imageInputs(t, image)) == 0 {

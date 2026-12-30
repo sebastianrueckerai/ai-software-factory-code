@@ -6,24 +6,10 @@ on:
     # run of the commit below it stands for it (factoryd's TestedCommit).
     paths-ignore: ['k8s/**']
 env:
-  # Each image's layer cache for the pull-request builds (infra
-  # k8s/platform/build-cache): main writes it, PR jobs only read
-  # it; plain HTTP inside the cluster. A cache outage never fails main: the
-  # import only warns, the export ignores errors.
+  # Each image's layer cache, for main's next build and for the pull requests'
+  # (infra k8s/platform/build-cache): main's job images writes it, a pull
+  # request's job only reads it; plain HTTP inside the cluster.
   CACHE: build-cache.forgejo.svc.cluster.local:5000/cache
-  # main's image builder (roadmap 242) is the moby/buildkit line of
-  # upstream-images.txt at the store, the buildkitd release the pull
-  # request build VM runs: each image job reads it from the list as it
-  # runs, so the update moves the pin there and touches nothing under
-  # .forgejo/. The dind's builtin builder takes the exporter's
-  # rewrite-timestamp and still writes the wall clock into the layers; a
-  # buildkitd rewrites every layer time to the image's epoch. Each image job
-  # makes its own on the pod's network, as the job runs, to reach the build
-  # cache.
-  # Each image's epoch is the newest commit touching its inputs (roadmap
-  # 250), the paths its line of image-inputs.txt names: each job reads the
-  # line as it runs, so a card that adds or drops an input edits that file
-  # and touches nothing under .forgejo/.
 # One main run at a time: a newer push waits out the running one instead of
 # cancelling it (Forgejo's default), so no half-tested run is wasted; the
 # roller still judges the newest green build.
@@ -216,230 +202,130 @@ jobs:
           else
             echo "::warning::no new Go build cache for the pull requests"
           fi
-  image:
+  images:
+    # Every image of main, its signature, and nothing else. factoryd makes this
+    # job's pod (ciJobKind.main in internal/chain/chain_ci.go) with a build VM
+    # and two logins made for this run, which end with the pod: the store's in
+    # DOCKER_CONFIG, and vault-token beside it, which asks OpenBao for
+    # signatures. So the job runs no action, whose code comes from outside. Of
+    # the repository the pod runs these steps and go-cache.sh alone: the images
+    # build and their test runs on the VM. buildctl gives the VM no login, only
+    # the store's bearer for each request.
     needs: check
-    runs-on: ubuntu-latest
+    runs-on: main-images
+    # under the pod's 60-minute deadline, as check
+    timeout-minutes: 55
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: registry login
-        run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
-      - name: build and push gateway image
-        # also as :main, the newest green main's factoryd, which the infra
-        # repository's config-check runs against the configuration
+      - name: the run's commit with its history
+        # The job's own token reads this repository. It goes with this one
+        # request and not into .git.
         run: |
-          SHA=${GITHUB_SHA::7}
-          EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^gateway //p' image-inputs.txt))
-          B=image-gateway
-          printf '[registry."%s"]\n  http = true\n' "${CACHE%%/*}" > /tmp/buildkitd.toml
-          # buildx takes no TLS endpoint from the environment, only a context
-          docker context rm -f "$B-tls" >/dev/null 2>&1 || true
-          docker context create "$B-tls" --docker "host=$DOCKER_HOST,ca=$DOCKER_CERT_PATH/ca.pem,cert=$DOCKER_CERT_PATH/cert.pem,key=$DOCKER_CERT_PATH/key.pem" >/dev/null 2>&1
-          BUILDKIT=git.aisoftwarefactory.world/upstream/$(awk '$1 ~ /^docker\.io\/moby\/buildkit:/ {print $1; exit}' upstream-images.txt)
-          # a cancelled run leaves its buildkitd behind: clear it first.
-          # The builder's memory is bounded, so two image jobs at once fit
-          # the runner pod: each image built in 3 GiB, where unbounded the
-          # gateway build took 5.4 GiB and the sandbox build more than 6,
-          # most of it page cache. The record tests' container is bounded
-          # the same way under the pod's limit.
-          docker buildx create --name "$B" "$B-tls" >/dev/null && docker buildx rm "$B"
-          docker buildx create --name "$B" --driver docker-container --driver-opt memory=3g,memory-swap=3g --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
-          trap 'docker buildx rm "$B"' EXIT
-          docker buildx build --builder "$B" --build-arg SOURCE_DATE_EPOCH=$EPOCH --metadata-file /tmp/image.json \
-            --cache-from type=registry,ref=$CACHE/factory-gateway:main,registry.insecure=true \
-            --cache-to type=registry,ref=$CACHE/factory-gateway:main,mode=max,registry.insecure=true,ignore-error=true \
-            --output "type=image,\"name=git.aisoftwarefactory.world/sf/factory-gateway:$SHA,git.aisoftwarefactory.world/sf/factory-gateway:main\",push=true,rewrite-timestamp=true" .
-      - name: sign the gateway image
-        # by the digest pushed, with the factory's key (roadmap 46): the
-        # roller rolls no image without this signature. cosign is
-        # Dockerfile.runner's pinned download; a signing config of no services
-        # keeps the signature in the registry beside the image, out of any
-        # transparency log. Only this job and the four below read the key.
-        env:
-          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
+          git init -q .
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+            git fetch -q --no-tags "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - name: build and push the images
+        # One after another on the one VM. The gateway's also as :main, the
+        # newest green main's factoryd, which the infra repository's
+        # config-check runs against the configuration. sandbox-base is the
+        # sandbox without the harness and the stack, which project images build
+        # on.
         run: |
-          docker build -f Dockerfile.runner --target cosign -o /tmp/cosign .
-          printf '{"mediaType":"application/vnd.dev.sigstore.signingconfig.v0.2+json"}' > /tmp/signing-config.json
-          /tmp/cosign/cosign sign --yes --key env://COSIGN_PRIVATE_KEY --signing-config /tmp/signing-config.json \
-            git.aisoftwarefactory.world/sf/factory-gateway@$(jq -r '."containerimage.digest"' /tmp/image.json)
-  image-sandbox:
-    needs: check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: registry login
-        run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
-      - name: build and push the sandbox images
-        # the base too, sandbox-base: the sandbox without the harness and
-        # the stack, which project images build on
-        run: |
-          SHA=${GITHUB_SHA::7}
-          EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox //p' image-inputs.txt))
-          BASE_EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^sandbox-base //p' image-inputs.txt))
-          B=image-sandbox
-          printf '[registry."%s"]\n  http = true\n' "${CACHE%%/*}" > /tmp/buildkitd.toml
-          # buildx takes no TLS endpoint from the environment, only a context
-          docker context rm -f "$B-tls" >/dev/null 2>&1 || true
-          docker context create "$B-tls" --docker "host=$DOCKER_HOST,ca=$DOCKER_CERT_PATH/ca.pem,cert=$DOCKER_CERT_PATH/cert.pem,key=$DOCKER_CERT_PATH/key.pem" >/dev/null 2>&1
-          BUILDKIT=git.aisoftwarefactory.world/upstream/$(awk '$1 ~ /^docker\.io\/moby\/buildkit:/ {print $1; exit}' upstream-images.txt)
-          # a cancelled run leaves its buildkitd behind: clear it first
-          docker buildx create --name "$B" "$B-tls" >/dev/null && docker buildx rm "$B"
-          docker buildx create --name "$B" --driver docker-container --driver-opt memory=3g,memory-swap=3g --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
-          trap 'docker buildx rm "$B"' EXIT
-          docker buildx build --builder "$B" -f Dockerfile.sandbox --target base --build-arg SOURCE_DATE_EPOCH=$BASE_EPOCH --metadata-file /tmp/base.json \
-            --cache-from type=registry,ref=$CACHE/sandbox-base:main,registry.insecure=true \
-            --cache-to type=registry,ref=$CACHE/sandbox-base:main,mode=max,registry.insecure=true,ignore-error=true \
-            --output type=image,name=git.aisoftwarefactory.world/sf/sandbox-base:$SHA,push=true,rewrite-timestamp=true .
-          docker buildx build --builder "$B" -f Dockerfile.sandbox --build-arg SOURCE_DATE_EPOCH=$EPOCH --metadata-file /tmp/image.json \
-            --cache-from type=registry,ref=$CACHE/opencode-worker:main,registry.insecure=true \
-            --cache-to type=registry,ref=$CACHE/opencode-worker:main,mode=max,registry.insecure=true,ignore-error=true \
-            --output type=image,name=git.aisoftwarefactory.world/sf/opencode-worker:$SHA,push=true,rewrite-timestamp=true .
-          # the smoke run pulls what was pushed, the artifact everyone deploys:
-          # the builder keeps no image in the daemon
-          docker run --rm --entrypoint sh git.aisoftwarefactory.world/sf/opencode-worker:$SHA \
-            -c "gcc --version && make --version && python3 --version"
-      - name: sign the sandbox images
-        # as the gateway's
-        env:
-          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-        run: |
-          docker build -f Dockerfile.runner --target cosign -o /tmp/cosign .
-          printf '{"mediaType":"application/vnd.dev.sigstore.signingconfig.v0.2+json"}' > /tmp/signing-config.json
-          /tmp/cosign/cosign sign --yes --key env://COSIGN_PRIVATE_KEY --signing-config /tmp/signing-config.json \
-            git.aisoftwarefactory.world/sf/sandbox-base@$(jq -r '."containerimage.digest"' /tmp/base.json)
-          /tmp/cosign/cosign sign --yes --key env://COSIGN_PRIVATE_KEY --signing-config /tmp/signing-config.json \
-            git.aisoftwarefactory.world/sf/opencode-worker@$(jq -r '."containerimage.digest"' /tmp/image.json)
+          set -euo pipefail
+          # the runner's umask is 0000, and an image keeps the modes of the
+          # files that it copies
+          chmod -R go-w .
+          store=git.aisoftwarefactory.world/sf
+          # build <line of image-inputs.txt> <Dockerfile> <image> [tag]
+          # [buildctl option]... pushes the image and adds its reference by
+          # digest to /tmp/pushed. The image's layer cache goes through the pod,
+          # as in pr.yml: the VM does not reach the cache store. The new cache
+          # goes into the folder of the old one, so a layer that the folder
+          # holds does not travel back. crane pushes the one cache that
+          # index.json names, so the old one's goes; the import has its digest.
+          # A cache that fails only makes a build slower.
+          build() {
+            local inputs=$1 file=$2 image=$3 tag=$4 epoch dir digest names import=()
+            shift 4
+            epoch=$(git log -1 --pretty=%ct -- $(sed -n "s/^$inputs //p" image-inputs.txt))
+            dir=$(mktemp -d -p /workspace)
+            if digest=$(timeout 60 crane digest --insecure "$CACHE/$image:main") &&
+              timeout 180 crane pull --insecure --format=oci "$CACHE/$image@$digest" "$dir/cache"; then
+              import=(--import-cache "type=local,src=$dir/cache,digest=$digest")
+            else
+              echo "::warning::no layer cache of $image: it builds from zero"
+            fi
+            rm -f "$dir/cache/index.json"
+            names=$store/$image:${GITHUB_SHA::7}${tag:+,$store/$image:$tag}
+            timeout 2700 buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
+              build --progress=plain --frontend dockerfile.v0 --local context=. --local dockerfile=. --opt filename="$file" \
+              --opt build-arg:SOURCE_DATE_EPOCH="$epoch" --opt attest:provenance=mode=min "$@" "${import[@]}" \
+              --export-cache "type=local,dest=$dir/cache,mode=max,ignore-error=true" --metadata-file "$dir/pushed.json" \
+              --output "type=image,\"name=$names\",push=true,rewrite-timestamp=true"
+            timeout 300 crane push --insecure "$dir/cache" "$CACHE/$image:main" >/dev/null ||
+              echo "::warning::no new layer cache of $image"
+            digest=$(sed -n 's/^ *"containerimage.digest": "\(sha256:[0-9a-f]\{64\}\)".*/\1/p' "$dir/pushed.json")
+            [ -n "$digest" ]
+            echo "$store/$image@$digest" | tee -a /tmp/pushed
+            rm -r "$dir"
+          }
+          build gateway Dockerfile factory-gateway main
+          build sandbox-base Dockerfile.sandbox sandbox-base "" --opt target=base
+          build sandbox Dockerfile.sandbox opencode-worker ""
+          build runner Dockerfile.runner ci-runner ""
+          build fake-provider cmd/fake-provider/Dockerfile fake-provider ""
+          build gate Dockerfile.gate gate ""
       - name: the baked plugins act on the pinned opencode
         # a plugin that matches no harness text of a new opencode pin does
         # nothing and says nothing: the agentdoc recorder drives the image's
         # own opencode on its baked home (OPENCODE_BAKE, the plugin package
         # installed, so a session starts in about 2 s), captures every
         # mode's prompt and fails when a plugin no longer lands.
-        # opencode's own fetches are off, as in a session's pod: the runner
-        # reaches none of their hosts, and a dropped dial stalls.
+        # opencode's own fetches are off, as in a session's pod. The test is
+        # compiled here and runs on the VM, as a build step on the image just
+        # pushed, the artifact everyone deploys, after a smoke run of its
+        # tools. It compiles at the path and with the flags of the pack that
+        # check wrote.
+        env:
+          GOFLAGS: -gcflags=all=-dwarf=false
         run: |
           set -euo pipefail
-          tar -c . | docker run -i --rm --user 0:0 \
-            --memory=5g -e GOMEMLIMIT=3000MiB \
-            -v ci-go-build:/cache/go-build -v ci-go-mod:/modcache \
-            -e GOCACHE=/cache/go-build -e GOMODCACHE=/modcache -e GOPATH=/tmp/go -e GOFLAGS=-gcflags=all=-dwarf=false \
-            -e OPENCODE_RECORD_BIN=/usr/local/bin/opencode -e OPENCODE_BAKE=/opt/opencode-home/.config/opencode \
-            -e OPENCODE_DISABLE_AUTOUPDATE=1 -e OPENCODE_DISABLE_MODELS_FETCH=1 -e OPENCODE_DISABLE_LSP_DOWNLOAD=1 \
-            --entrypoint /bin/bash git.aisoftwarefactory.world/sf/opencode-worker:${GITHUB_SHA::7} \
-            -c 'mkdir -p /tmp/src && tar -x -C /tmp/src && cd /tmp/src && go test -count=1 -timeout 10m -run "^TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool$" ./internal/agentdoc/capture/'
-  image-runner:
-    needs: check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: registry login
-        run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
-      - name: build and push CI runner image
+          git worktree add -q --detach /tmp/src
+          .forgejo/go-cache.sh get main
+          cd /tmp/src
+          go test -c -o capture.bin ./internal/agentdoc/capture/
+          dir=$(mktemp -d)
+          cat >"$dir/Dockerfile" <<'EOF'
+          ARG IMAGE
+          FROM ${IMAGE}
+          USER 0:0
+          RUN gcc --version && make --version && python3 --version
+          COPY . /tmp/src
+          WORKDIR /tmp/src/internal/agentdoc/capture
+          RUN OPENCODE_RECORD_BIN=/usr/local/bin/opencode OPENCODE_BAKE=/opt/opencode-home/.config/opencode \
+            OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_LSP_DOWNLOAD=1 \
+            /tmp/src/capture.bin -test.v -test.timeout 10m -test.run '^TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool$'
+          EOF
+          buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
+            build --progress=plain --frontend dockerfile.v0 --local context=. --local dockerfile="$dir" \
+            --opt build-arg:IMAGE="$(grep /opencode-worker@ /tmp/pushed)"
+      - name: sign the images
+        # by the digests pushed, with the factory's key in OpenBao, which gives
+        # out a signature and never the key: the roller rolls no image without
+        # it. cosign is the store's copy of its line of upstream-files.txt. A
+        # signing config of no services keeps the signature in the registry
+        # beside the image, out of any transparency log. The token has uses for
+        # one signature of each of the six images: a second try is a re-run of
+        # the job, with a new token.
         run: |
-          SHA=${GITHUB_SHA::7}
-          EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^runner //p' image-inputs.txt))
-          B=image-runner
-          printf '[registry."%s"]\n  http = true\n' "${CACHE%%/*}" > /tmp/buildkitd.toml
-          # buildx takes no TLS endpoint from the environment, only a context
-          docker context rm -f "$B-tls" >/dev/null 2>&1 || true
-          docker context create "$B-tls" --docker "host=$DOCKER_HOST,ca=$DOCKER_CERT_PATH/ca.pem,cert=$DOCKER_CERT_PATH/cert.pem,key=$DOCKER_CERT_PATH/key.pem" >/dev/null 2>&1
-          BUILDKIT=git.aisoftwarefactory.world/upstream/$(awk '$1 ~ /^docker\.io\/moby\/buildkit:/ {print $1; exit}' upstream-images.txt)
-          # a cancelled run leaves its buildkitd behind: clear it first
-          docker buildx create --name "$B" "$B-tls" >/dev/null && docker buildx rm "$B"
-          docker buildx create --name "$B" --driver docker-container --driver-opt memory=3g,memory-swap=3g --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
-          trap 'docker buildx rm "$B"' EXIT
-          docker buildx build --builder "$B" -f Dockerfile.runner --build-arg SOURCE_DATE_EPOCH=$EPOCH --metadata-file /tmp/image.json \
-            --cache-from type=registry,ref=$CACHE/ci-runner:main,registry.insecure=true \
-            --cache-to type=registry,ref=$CACHE/ci-runner:main,mode=max,registry.insecure=true,ignore-error=true \
-            --output type=image,name=git.aisoftwarefactory.world/sf/ci-runner:$SHA,push=true,rewrite-timestamp=true .
-      - name: sign the CI runner image
-        # as the gateway's
-        env:
-          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-        run: |
-          docker build -f Dockerfile.runner --target cosign -o /tmp/cosign .
+          set -euo pipefail
+          read -r _ version file _ sum _ < <(grep '^cosign ' upstream-files.txt)
+          curl -fsSL --retry 5 -o /tmp/cosign "$FORGEJO_SERVER_URL/api/packages/upstream/generic/cosign/$version/$file"
+          echo "$sum  /tmp/cosign" | sha256sum -c -
+          chmod +x /tmp/cosign
           printf '{"mediaType":"application/vnd.dev.sigstore.signingconfig.v0.2+json"}' > /tmp/signing-config.json
-          /tmp/cosign/cosign sign --yes --key env://COSIGN_PRIVATE_KEY --signing-config /tmp/signing-config.json \
-            git.aisoftwarefactory.world/sf/ci-runner@$(jq -r '."containerimage.digest"' /tmp/image.json)
-  image-fake-provider:
-    needs: check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: registry login
-        run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
-      - name: build and push the fake provider image
-        run: |
-          SHA=${GITHUB_SHA::7}
-          EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^fake-provider //p' image-inputs.txt))
-          B=image-fake-provider
-          printf '[registry."%s"]\n  http = true\n' "${CACHE%%/*}" > /tmp/buildkitd.toml
-          # buildx takes no TLS endpoint from the environment, only a context
-          docker context rm -f "$B-tls" >/dev/null 2>&1 || true
-          docker context create "$B-tls" --docker "host=$DOCKER_HOST,ca=$DOCKER_CERT_PATH/ca.pem,cert=$DOCKER_CERT_PATH/cert.pem,key=$DOCKER_CERT_PATH/key.pem" >/dev/null 2>&1
-          BUILDKIT=git.aisoftwarefactory.world/upstream/$(awk '$1 ~ /^docker\.io\/moby\/buildkit:/ {print $1; exit}' upstream-images.txt)
-          # a cancelled run leaves its buildkitd behind: clear it first
-          docker buildx create --name "$B" "$B-tls" >/dev/null && docker buildx rm "$B"
-          docker buildx create --name "$B" --driver docker-container --driver-opt memory=3g,memory-swap=3g --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
-          trap 'docker buildx rm "$B"' EXIT
-          docker buildx build --builder "$B" -f cmd/fake-provider/Dockerfile --build-arg SOURCE_DATE_EPOCH=$EPOCH --metadata-file /tmp/image.json \
-            --cache-from type=registry,ref=$CACHE/fake-provider:main,registry.insecure=true \
-            --cache-to type=registry,ref=$CACHE/fake-provider:main,mode=max,registry.insecure=true,ignore-error=true \
-            --output type=image,name=git.aisoftwarefactory.world/sf/fake-provider:$SHA,push=true,rewrite-timestamp=true .
-      - name: sign the fake provider image
-        # as the gateway's
-        env:
-          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-        run: |
-          docker build -f Dockerfile.runner --target cosign -o /tmp/cosign .
-          printf '{"mediaType":"application/vnd.dev.sigstore.signingconfig.v0.2+json"}' > /tmp/signing-config.json
-          /tmp/cosign/cosign sign --yes --key env://COSIGN_PRIVATE_KEY --signing-config /tmp/signing-config.json \
-            git.aisoftwarefactory.world/sf/fake-provider@$(jq -r '."containerimage.digest"' /tmp/image.json)
-  image-gate:
-    needs: check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: registry login
-        run: echo "${{ secrets.STORE_PUSH_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.STORE_PUSH_USER }}" --password-stdin
-      - name: build and push the gate image
-        run: |
-          SHA=${GITHUB_SHA::7}
-          EPOCH=$(git log -1 --pretty=%ct -- $(sed -n 's/^gate //p' image-inputs.txt))
-          B=image-gate
-          printf '[registry."%s"]\n  http = true\n' "${CACHE%%/*}" > /tmp/buildkitd.toml
-          # buildx takes no TLS endpoint from the environment, only a context
-          docker context rm -f "$B-tls" >/dev/null 2>&1 || true
-          docker context create "$B-tls" --docker "host=$DOCKER_HOST,ca=$DOCKER_CERT_PATH/ca.pem,cert=$DOCKER_CERT_PATH/cert.pem,key=$DOCKER_CERT_PATH/key.pem" >/dev/null 2>&1
-          BUILDKIT=git.aisoftwarefactory.world/upstream/$(awk '$1 ~ /^docker\.io\/moby\/buildkit:/ {print $1; exit}' upstream-images.txt)
-          # a cancelled run leaves its buildkitd behind: clear it first
-          docker buildx create --name "$B" "$B-tls" >/dev/null && docker buildx rm "$B"
-          docker buildx create --name "$B" --driver docker-container --driver-opt memory=3g,memory-swap=3g --driver-opt network=host --driver-opt image=$BUILDKIT --buildkitd-config /tmp/buildkitd.toml "$B-tls"
-          trap 'docker buildx rm "$B"' EXIT
-          docker buildx build --builder "$B" -f Dockerfile.gate --build-arg SOURCE_DATE_EPOCH=$EPOCH --metadata-file /tmp/image.json \
-            --cache-from type=registry,ref=$CACHE/gate:main,registry.insecure=true \
-            --cache-to type=registry,ref=$CACHE/gate:main,mode=max,registry.insecure=true,ignore-error=true \
-            --output type=image,name=git.aisoftwarefactory.world/sf/gate:$SHA,push=true,rewrite-timestamp=true .
-      - name: sign the gate image
-        # as the gateway's
-        env:
-          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-        run: |
-          docker build -f Dockerfile.runner --target cosign -o /tmp/cosign .
-          printf '{"mediaType":"application/vnd.dev.sigstore.signingconfig.v0.2+json"}' > /tmp/signing-config.json
-          /tmp/cosign/cosign sign --yes --key env://COSIGN_PRIVATE_KEY --signing-config /tmp/signing-config.json \
-            git.aisoftwarefactory.world/sf/gate@$(jq -r '."containerimage.digest"' /tmp/image.json)
+          mapfile -t images < /tmp/pushed
+          VAULT_TOKEN=$(cat "$DOCKER_CONFIG/vault-token") /tmp/cosign sign --yes --key hashivault://factory-images \
+            --signing-config /tmp/signing-config.json "${images[@]}"
