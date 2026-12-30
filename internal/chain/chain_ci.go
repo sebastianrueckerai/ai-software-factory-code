@@ -325,16 +325,23 @@ type placedRunner struct {
 type roomWait struct {
 	since time.Time
 	why   string
+	main  bool
 }
 
-// noRoomKey is the cause of a job no node has room for.
-const noRoomKey = "no-room"
+// noRoomKey is the cause of a job no node has room for, mainRoomKey that of
+// main's check or images, which every merge or every roll waits for: it is
+// raised behind the factory's own work too.
+const (
+	noRoomKey   = "no-room"
+	mainRoomKey = "main-room"
+)
 
 // noRoom adds to st the cause of a waiting job that no node has had room
 // for since ciStartWait, counted from the last poll that saw no runner pod
-// run: it gets no pod, so no pod shows what it waits on.
+// run, or for a job of main (main) from the first poll that found no room: it
+// gets no pod, so no pod shows what it waits on.
 // It reports whether why is news for the job, the log's line to write.
-func (s *CISpawner) noRoom(ctx context.Context, job int64, label, why string, st *runnerStarts) (news bool) {
+func (s *CISpawner) noRoom(ctx context.Context, job int64, label, why string, main bool, st *runnerStarts) (news bool) {
 	if s.roomless == nil {
 		s.roomless = map[int64]roomWait{}
 	}
@@ -342,14 +349,18 @@ func (s *CISpawner) noRoom(ctx context.Context, job int64, label, why string, st
 	if !ok {
 		w.since = s.now()
 	}
-	news, w.why = w.why != why, why
+	news, w.why, w.main = w.why != why, why, main
 	s.roomless[job] = w
 	if s.now().Sub(w.since) >= ciStartWait {
 		line := fmt.Sprintf("job %d (%s) gets no runner pod: %s; it has waited %s", job, label, why, textutil.DurationText(s.now().Sub(s.cfg.Queue.Since(job))))
 		if free := s.cfg.Placer.FreeLine(ctx); free != "" {
 			line += "; by the placer's read the nodes have " + free
 		}
-		st.add(noRoomKey, "no node has room for them", w.since.Add(ciStartWait), line)
+		key, words := noRoomKey, "no node has room for them"
+		if main {
+			key, words = mainRoomKey, "main's check or images wait for room"
+		}
+		st.add(key, words, w.since.Add(ciStartWait), line)
 	}
 	return news
 }
@@ -482,7 +493,9 @@ func (s *CISpawner) poll(ctx context.Context) {
 		}
 		if slots <= 0 {
 			log.Printf("ci spawner: job %d (%s) stays queued: %d runners live, the cap", job.ID, kind.label, s.cfg.MaxConcurrent)
-			continue
+			if kind.main == "" {
+				continue
+			}
 		}
 		run, err := s.forgejo.ActionRunByID(ctx, rj.repo.Token, rj.repo.Repo.Owner, rj.repo.Repo.Name, job.RunID)
 		switch {
@@ -497,6 +510,12 @@ func (s *CISpawner) poll(ctx context.Context) {
 		kind.handle, kind.job = job.Handle, job.Name
 		if kind.main != "" && !ofMain(rj.repo, job, run, kind.main) {
 			kind.main = ""
+		}
+		if slots <= 0 {
+			if kind.main != "" {
+				s.noRoom(ctx, job.ID, kind.label, fmt.Sprintf("%d runners live, the cap", s.cfg.MaxConcurrent), true, &starts)
+			}
+			continue
 		}
 		if kind.main == mainImages {
 			if s.builds == nil {
@@ -674,7 +693,7 @@ func (s *CISpawner) spawnPlaced(ctx context.Context, repo factoryd.CIRepo, jobID
 			}
 			starts.roomless[jobID] = need
 		}
-		if s.noRoom(ctx, jobID, kind.label, why, starts) {
+		if s.noRoom(ctx, jobID, kind.label, why, kind.main != "" && queued != factoryd.Paused, starts) {
 			log.Printf("ci spawner: job %d (%s, %s) stays queued: %s", jobID, kind.label, kind.job, why)
 		}
 		return false
@@ -721,8 +740,10 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 	if starts.running || starts.queued {
 		// behind the factory's own work pod, a runner or a session, a job waits in a queue, on no cause
 		for id, w := range s.roomless {
-			w.since = s.now()
-			s.roomless[id] = w
+			if !w.main {
+				w.since = s.now()
+				s.roomless[id] = w
+			}
 		}
 		starts.holds = slices.DeleteFunc(starts.holds, func(h RunnerHold) bool { return h.Key == noRoomKey })
 	}

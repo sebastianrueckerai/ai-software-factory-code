@@ -235,6 +235,64 @@ func TestAJobWaitingOnAnUnreadableNodeListIsRaised(t *testing.T) {
 	})
 }
 
+// Every merge waits for main's check, so its wait for room is raised after ten
+// minutes though it waits behind the factory's own work, which keeps a pull
+// request's job quiet: behind a session (n1 has 8Gi, the session holds 4Gi and
+// the check needs 5Gi), and behind the cap of live runners. The pod it gets
+// ends the cause.
+func TestMainsCheckThatWaitsBehindTheFactorysOwnWorkIsRaised(t *testing.T) {
+	const session = "/api/v1/namespaces/factory-agents-t1/pods/worker-s1"
+	var first *forgetest.Job
+	for name, tc := range map[string]struct {
+		before func(r *ciRig)
+		free   func(r *ciRig)
+		why    string
+	}{
+		"a session": {
+			func(r *ciRig) { r.putPod(session, "n1", `"containers":[`+memory("4Gi")+`]`) },
+			func(r *ciRig) { r.api.Delete(session) },
+			"no node has 5Gi of memory free",
+		},
+		"the cap": {
+			func(r *ciRig) { r.cfg.MaxConcurrent = 1; first = r.job(1, "test", "pr-untrusted") },
+			func(r *ciRig) { r.setJob(first, "success", 1); r.setPod(1, `{"phase":"Succeeded"}`) },
+			"1 runners live, the cap",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCIRig(t)
+			var x raises
+			x.hook(r)
+			r.node("n1", "80Gi", "8", "8Gi", "[]")
+			r.fj.Commit(ciInfra, "main", "files", map[string]string{"factory/policy.yaml": "p\n"})
+			tc.before(r)
+			r.run(func() {
+				if name == "the cap" {
+					r.setPod(1, `{"phase":"Running"}`)
+				}
+				r.mainCheck(ciCode, 2, mainRun, "check")
+				r.job(3, "test", "pr-untrusted")
+				r.poll()
+				r.wait(9 * time.Minute)
+				if h := x.last().holds; len(h) != 0 {
+					t.Fatalf("after 9 minutes: %+v", h)
+				}
+				r.wait(time.Minute)
+				h := x.last().holds
+				if len(h) != 1 || h[0].Key != "main-room" || h[0].Words != "main's check or images wait for room" || len(h[0].Lines) != 1 ||
+					!strings.HasPrefix(h[0].Lines[0], "job 2 (main-check) gets no runner pod: "+tc.why+"; it has waited 10m") {
+					t.Fatalf("after 10 minutes: %+v, want main's check alone, which waits as %s", h, tc.why)
+				}
+				tc.free(r)
+				r.wait(2 * time.Minute)
+				if r.pod(2) == nil || len(x.last().holds) != 0 {
+					t.Fatalf("with room: pod %t, holds %+v", r.pod(2) != nil, x.last().holds)
+				}
+			})
+		})
+	}
+}
+
 // Every merge waits for main's check, so it takes room before a card that
 // began to wait before it. Node n1 has 12Gi with a session pod of 5Gi on it.
 // A card that waits since an hour before needs 8Gi, which n1 holds once the
