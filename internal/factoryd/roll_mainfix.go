@@ -51,11 +51,11 @@ func mainWait(ctx context.Context, store Store, t kernel.Task) (string, error) {
 	case err != nil:
 		return "", err
 	case p.Plan != "":
-		return fmt.Sprintf("%s: the work of plan #%d comes off it", QueueWaitsMain, on.IssueNumber), nil
+		return fmt.Sprintf("%s: the work of plan #%d comes off it", kernel.QueueWaitsMain, on.IssueNumber), nil
 	case !ok || kernel.Final(on.Status):
-		return QueueWaitsMain + ", which is red: the factory is on it", nil
+		return kernel.QueueWaitsMain + ", which is red: the factory is on it", nil
 	}
-	return fmt.Sprintf("%s, which is red: card #%d is on it", QueueWaitsMain, on.IssueNumber), nil
+	return fmt.Sprintf("%s, which is red: card #%d is on it", kernel.QueueWaitsMain, on.IssueNumber), nil
 }
 
 // SkippedTests reports whether push run run of main tested nothing: it ended

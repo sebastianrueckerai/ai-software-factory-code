@@ -729,7 +729,7 @@ func holdView(ctx context.Context, store interface {
 	if err != nil {
 		return cases.HoldView{}, err
 	}
-	v := cases.HoldView{Line: fmt.Sprintf("on hold until %s is merged or done: %s", name, h.Reason), Release: rel}
+	v := cases.HoldView{Line: fmt.Sprintf(kernel.QueueHoldUntil+"%s is merged or done: %s", name, h.Reason), Release: rel}
 	switch {
 	case rel.Track == policy.TrackPlan:
 		v.Line = fmt.Sprintf("on hold: its release card %s became a plan, which is done once it files its cards, before their work lands, so a human releases the hold or holds the card on the plan's last card: %s",

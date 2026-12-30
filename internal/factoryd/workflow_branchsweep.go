@@ -64,7 +64,7 @@ func (r *forgeRun) sweepProjectBranches(ctx context.Context, repository string, 
 // BranchRetention: a card's factory/<id> since the card ended, a plan's
 // salvage branches as salvageOutlived says.
 func (r *forgeRun) branchOutlived(ctx context.Context, name string, now time.Time) (bool, error) {
-	if rest, salvage := strings.CutPrefix(name, "salvage/"); salvage {
+	if rest, salvage := strings.CutPrefix(name, kernel.SalvageBranch("")); salvage {
 		plan, _, _ := strings.Cut(rest, ".")
 		return r.salvageOutlived(ctx, plan, now)
 	}

@@ -10,7 +10,12 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/agentdoc"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/console"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
 // The card flow is generated: the words live in this file's tables, the
@@ -29,7 +34,7 @@ var stageWords = map[string]string{
 	policy.StageReview:       "the review model judges the diff against the brief",
 	policy.StageAudit:        "the audit step reads the reviewed head for a fixed security checklist",
 	policy.StageApproval:     "the approval stage holds the merge for the human",
-	policy.StageMerge:        "the merge queue folds the card into main, one pull request at a time",
+	policy.StageMerge:        "the merge queue merges the card, one pull request at a time",
 }
 
 // gateWords words the two gates that are not stages; flowBlock refuses a
@@ -39,16 +44,85 @@ var gateWords = map[string]string{
 	"criteria": "the criteria gate runs the tests a card carries on its head, and on the integration card every criterion's test and the prover's tests, blind, and its verdict alone opens or keeps them",
 }
 
-// findingWords words the stage findings' outcomes.
-var findingWords = map[string]string{
-	"agent": "the findings go to the next session, which continues",
-	"human": "the findings open a card in Needs you",
-	"fail":  "the card fails",
+// findingWords words the stage findings' outcomes and names the node they
+// lead to.
+var findingWords = map[string]struct{ words, to string }{
+	"agent": {"findings: next session", "session"},
+	"human": {"findings: Needs you", "state_waiting_human"},
+	"fail":  {"findings: card fails", "state_failed"},
+}
+
+// cardSources groups every source a card can have, under the node where its
+// card enters the flow. A source the code defines and no group lists fails
+// the package's test.
+var cardSources = []struct {
+	id, words, to string
+	sources       []string
+}{
+	{"src_issue", "a human's issue", "start", []string{kernel.SourceWebhook, kernel.SourceAPI}},
+	{"src_plan", "a plan's cards", "start", []string{kernel.SourcePlan, kernel.SourceArchitect, kernel.SourceRework, kernel.SourceSuccessor}},
+	{"src_agent", "filed by an agent", "start", []string{kernel.SourceDelegate, policy.SourceToolRequest}},
+	{"src_factory", "the factory's watch and routines", "start", []string{kernel.SourceAlert, kernel.SourceRoutine, kernel.SourceCanary, kernel.SourceImageRemoval, kernel.SourceBump}},
+	{"src_mainfix", "repair of a red main", "start", []string{kernel.SourceMainFix}},
+	{"src_repair", "other repairs", "start", []string{kernel.SourceChainRepair, kernel.SourceGroupRevert}},
+	{"src_pull", "a pull request the factory opens", "stage_checks", []string{kernel.SourceRevert, kernel.SourceGitHubSync, kernel.SourceSchemaCopy, kernel.SourceTemplateUpdate, kernel.SourceRulesSwitch}},
+	{"src_nosession", "no agent session", "stage_merge", []string{kernel.SourceRoll, kernel.SourcePart}},
+	{"src_human", "asks a human", "state_waiting_human", []string{kernel.SourceStillRed, kernel.SourceRerun, kernel.SourceChainStall, kernel.SourceChat, kernel.SourceChatBudget,
+		kernel.SourceMonthCap, kernel.SourceFreezeCard, kernel.SourceProviderOutage, kernel.SourcePlatformDeaths, kernel.SourceAnswerRepair, kernel.SourceReadGate,
+		kernel.SourceRulesStuck, kernel.SourceConfig, kernel.SourceProductionHeld, kernel.SourceRollRefused, kernel.SourceRollFailed}},
+	{"src_report", "read-only report sessions", "session", []string{kernel.SourceScreening, kernel.SourceProver, kernel.SourceSizing}},
+}
+
+// statusWaits places each waiting status of a card.
+var statusWaits = map[string]string{
+	"waiting-deps":   "start",
+	"waiting-image":  "start",
+	"waiting-agent":  "answer",
+	"waiting-human":  "answer",
+	"waiting-poster": "answer",
+}
+
+// waitGroups are the places a card waits at, each with the nodes its waits
+// hold back.
+var waitGroups = []struct {
+	at, title string
+	to        []string
+}{
+	{"start", "Waits before a start", []string{"start"}},
+	{"both", "Waits before a start or a merge", []string{"start", "stage_merge"}},
+	{"merge", "Waits before a merge", []string{"stage_merge"}},
+	{"answer", "Waits on an answer", []string{"session", "stage_approval"}},
+	{"stage", "Waits after a merge into a stage", []string{"branch_stage"}},
+}
+
+// queueWaits are the lines a waiting card carries, opened by the code's own
+// words.
+var queueWaits = []struct{ at, words string }{
+	{"start", kernel.QueueNoIssue + " yet"},
+	{"start", kernel.QueueWaitsOn + "N"},
+	{"start", kernel.QueueWaitsOn + "N" + kernel.QueuePlanFailed},
+	{"start", kernel.QueueWaitsOn + "N" + kernel.QueuePlanReplan},
+	{"start", kernel.QueueWaitsOn + "N" + kernel.QueuePlanUnread},
+	{"start", plans.RevisionWaitLine + "N"},
+	{"start", kernel.QueueMonthCap},
+	{"start", kernel.QueueUpdateCap},
+	{"start", kernel.WorkBoundReason + "N of M"},
+	{"start", cardfaces.ResumedWaitReason + "N of M"},
+	{"both", sessionfacts.NodeWaitReason + "room on the nodes"},
+	{"both", sessionfacts.PartWaitReason + "a part"},
+	{"both", kernel.QueueWaitsMain + ", which is red"},
+	{"both", kernel.QueueHoldUntil + "#N is merged or done"},
+	{"merge", kernel.QueueWaitsOn + "N" + kernel.QueuePlanClosed},
+	{"merge", manual.GateMeaning(manual.GateMergeQueue)},
+	{"merge", kernel.QueuePlanWait + "N" + kernel.QueuePlanWaitEnd},
+	{"answer", kernel.ProviderWaitMark + "an outage or a freeze"},
+	{"stage", kernel.QueueWaitsStage},
 }
 
 // flowBlock derives the card flow's mermaid from the policy tree and the
 // code's own lists: the process's enabled stages in the order they run, the
-// board's columns with their states, the two gates. No LLM.
+// card sources, the waits, the stage branch, the red main path, the board's
+// columns with their states, the two gates. No LLM.
 func flowBlock(v policy.Version) (string, error) {
 	var b strings.Builder
 	b.WriteString("flowchart TD\n")
@@ -56,6 +130,9 @@ func flowBlock(v policy.Version) (string, error) {
 	proc, ok := v.Processes["spec"]
 	if !ok {
 		return "", fmt.Errorf("flow: the tree names no spec process: %v", sortedProcessNames(v))
+	}
+	if proc.Dependencies == nil {
+		return "", errors.New("flow: the spec process names no dependencies")
 	}
 	stages := enabledStages(proc)
 	for _, s := range stages {
@@ -67,12 +144,12 @@ func flowBlock(v policy.Version) (string, error) {
 		if fw, ok := findingWords[s.OnFindings]; !ok {
 			return "", fmt.Errorf("flow: on_findings %q words no flow: add it to findingWords", s.OnFindings)
 		} else {
-			fmt.Fprintf(&b, "    stage_%s -->|\"%s\"| next_%s\n", s.Name, fw, s.Name)
+			fmt.Fprintf(&b, "    stage_%s -.->|\"%s\"| %s\n", s.Name, fw.words, fw.to)
 		}
 	}
 	for i, s := range stages {
 		if i+1 < len(stages) {
-			fmt.Fprintf(&b, "    next_%s --> stage_%s\n", s.Name, stages[i+1].Name)
+			fmt.Fprintf(&b, "    stage_%s --> stage_%s\n", s.Name, stages[i+1].Name)
 		}
 	}
 	if _, ok := gateWords["check-in"]; !ok {
@@ -85,6 +162,56 @@ func flowBlock(v policy.Version) (string, error) {
 	}
 	fmt.Fprintf(&b, "    gate_criteria{\"%s\"}\n", gateWords["criteria"])
 	fmt.Fprintf(&b, "    stage_merge -.->|\"a plan closes when its criteria gate says so\"| gate_criteria\n")
+
+	b.WriteString("    start[\"queued: the card waits for its start\"]\n    session[\"an agent session\"]\n    start --> session\n    session --> gate_checkin\n")
+	for _, g := range cardSources {
+		fmt.Fprintf(&b, "    %s[\"%s: %s\"]\n    %s --> %s\n", g.id, g.words, strings.Join(g.sources, ", "), g.id, g.to)
+	}
+
+	waits := map[string][]string{}
+	for _, st := range manual.Statuses {
+		if !strings.HasPrefix(st, "waiting-") {
+			continue
+		}
+		at, ok := statusWaits[st]
+		if !ok {
+			return "", fmt.Errorf("flow: status %q waits nowhere in the flow: add it to statusWaits", st)
+		}
+		words := st + ": " + manual.StatusMeaning(st)
+		if st == "waiting-deps" {
+			words += ", until each is " + proc.Dependencies.WaitUntil
+		}
+		waits[at] = append(waits[at], words)
+	}
+	for _, w := range queueWaits {
+		waits[w.at] = append(waits[w.at], w.words)
+	}
+	for _, g := range waitGroups {
+		fmt.Fprintf(&b, "    subgraph waits_%s[\"%s\"]\n", g.at, g.title)
+		for i, w := range waits[g.at] {
+			fmt.Fprintf(&b, "        wait_%s_%d[\"%s\"]\n", g.at, i, w)
+		}
+		b.WriteString("    end\n")
+		for _, to := range g.to {
+			fmt.Fprintf(&b, "    waits_%s -.-> %s\n", g.at, to)
+		}
+	}
+
+	stageBranch := strings.NewReplacer("%s", "{plan}", "%d", "{revision}").Replace(kernel.StageBranchFormat)
+	fmt.Fprintf(&b, "    branch_stage[\"a plan's stage branch %s\"]\n", stageBranch)
+	fmt.Fprintf(&b, "    branch_main[\"%s\"]\n", kernel.MainBranch)
+	fmt.Fprintf(&b, "    salvage[\"the work is kept on %s\"]\n", kernel.SalvageBranch("{plan}"))
+	b.WriteString("    stage_merge -->|\"a stage card, no human\"| branch_stage\n")
+	b.WriteString("    stage_merge -->|\"a card outside a plan\"| branch_main\n")
+	b.WriteString("    branch_stage -->|\"the integration card, once\"| branch_main\n")
+	b.WriteString("    branch_stage -.->|\"the plan closes: its cards stop\"| salvage\n")
+
+	fmt.Fprintf(&b, "    red_pause[\"failed jobs run again once. %s\"]\n", kernel.QueuePaused)
+	b.WriteString("    branch_main -->|\"a push run is red\"| red_pause\n")
+	b.WriteString("    red_pause -->|\"red again: one repair card\"| src_mainfix\n")
+	b.WriteString("    red_pause -->|\"main is green: the queue goes on\"| stage_merge\n")
+	fmt.Fprintf(&b, "    src_mainfix -.->|\"may take a card off main: %s\"| branch_main\n", policy.ToolRevertCard)
+	fmt.Fprintf(&b, "    src_mainfix -.->|\"main stays red: %s\"| state_waiting_human\n", kernel.SourceStillRed)
 
 	titles, cols := console.BoardColumns()
 	for _, col := range titles {

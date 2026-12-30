@@ -545,12 +545,12 @@ func queueWait(t kernel.Task, slot string) string {
 		return slot
 	case r == "" || strings.HasPrefix(r, kernel.WorkBoundReason):
 		return cardfaces.SlotWaitWords(r)
-	case r == factoryd.QueueMonthCap:
+	case r == kernel.QueueMonthCap:
 		return "waits for the project's month cap to rise"
-	case r == factoryd.QueueUpdateCap:
+	case r == kernel.QueueUpdateCap:
 		return "waits until the update cards of the last 24 hours cost less than the update's budget"
-	case strings.HasPrefix(r, factoryd.QueueWaitsOn):
-		return "waits for #" + strings.TrimPrefix(r, factoryd.QueueWaitsOn)
+	case strings.HasPrefix(r, kernel.QueueWaitsOn):
+		return "waits for #" + strings.TrimPrefix(r, kernel.QueueWaitsOn)
 	case r == kernel.QueueNoIssue:
 		return "waits for its issue to be filed"
 	}

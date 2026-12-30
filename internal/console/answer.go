@@ -500,7 +500,7 @@ func (t *turn) roomWait(cards []kernel.Task) error {
 					waiting = append(waiting, ref)
 				}
 				cause = strings.TrimPrefix(c.QueueReason, sessionfacts.NodeWaitReason)
-			case c.Status == "waiting-deps", c.Status == "queued" && strings.HasPrefix(c.QueueReason, factoryd.QueueWaitsOn):
+			case c.Status == "waiting-deps", c.Status == "queued" && strings.HasPrefix(c.QueueReason, kernel.QueueWaitsOn):
 			default:
 				return nil
 			}

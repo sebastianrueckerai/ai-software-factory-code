@@ -38,7 +38,7 @@ func (r *flow) EnterQueue(ctx context.Context, taskID string) (int, error) {
 	if g, wait, err := r.groupWait(ctx, t); err != nil {
 		return 0, err
 	} else if wait {
-		return 1, r.waitOutOfQueue(ctx, t, fmt.Sprintf("waits for plan #%d to close on main: merge.groups is one_at_a_time", g.Issue),
+		return 1, r.waitOutOfQueue(ctx, t, fmt.Sprintf(kernel.QueuePlanWait+"%d"+kernel.QueuePlanWaitEnd, g.Issue),
 			"queue_group_wait", map[string]any{"project": t.Repository, "plan": g.Plan, "issue": g.Issue})
 	}
 	// a held card merges nothing, and main does not come into its branch

@@ -677,7 +677,7 @@ func RerunQuestion(index int64, sha, failed string, lost []string, said kernel.M
 			"result ends the pause, and the factory closes this issue.",
 		Choices:  factoryd.HumanDoneChoices,
 		Happened: fmt.Sprintf("CI run %d on main failed in %s, and each failed job lost its runner while it ran.", index, failed),
-		Waits:    factoryd.QueuePaused,
+		Waits:    kernel.QueuePaused,
 		Check:    factoryd.MainRunChecked,
 		Moments:  said,
 	}
@@ -717,7 +717,7 @@ func HumanFixQuestion(index int64, sha, failed, link string) cases.HumanQuestion
 			"fix it there and re-run the failed jobs from the run's page. A green push run of main ends the pause of the merge queue, and the factory closes this card.",
 		Choices:  factoryd.HumanDoneChoices,
 		Happened: fmt.Sprintf("CI run %d on main failed at commit %s in %s.", index, short, failed),
-		Waits:    factoryd.QueuePaused,
+		Waits:    kernel.QueuePaused,
 		Check:    factoryd.MainRunChecked,
 	}
 }
@@ -733,7 +733,7 @@ func CannotStartQuestion(index int64, sha string, fix kernel.Task, link string) 
 			fmt.Sprintf("\n\nRemove what holds card #%d, and it starts by itself. Or fix main by hand. The factory closes this card when the repair card starts or a push run of main is green.", fix.IssueNumber),
 		Choices:  factoryd.HumanDoneChoices,
 		Happened: fmt.Sprintf("CI run %d on main failed at commit %s, and its repair card #%d cannot start: %s.", index, short, fix.IssueNumber, fix.QueueReason),
-		Waits:    factoryd.QueuePaused,
+		Waits:    kernel.QueuePaused,
 		Check:    factoryd.MainRunChecked,
 	}
 }
@@ -891,7 +891,7 @@ func StillRedQuestion(index int64, sha, after, link string, agents bool) cases.H
 		Choices:     choices,
 		Recommended: recommended,
 		Happened:    fmt.Sprintf("CI run %d on main is red at commit %s after %s.", index, short, after),
-		Waits:       factoryd.QueuePaused,
+		Waits:       kernel.QueuePaused,
 		Check:       factoryd.MainRunChecked,
 	}
 }
