@@ -87,6 +87,23 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 					Reason: "check-in time cap reached after 10m0s"}})
 			return nil
 		}},
+		{"an opened proof red on two heads", nil, func(g *digestWorld) []carddigest.DigestFlag {
+			for i, commit := range []string{"aaaaaaa1", "bbbbbbb2"} {
+				g.line(10+i, "gate_criteria", map[string]any{"commit": commit, "proofs": []map[string]any{
+					{"id": "t_a", "kind": "test", "outcome": "failed", "met": false, "line": "TestA failed", "state": "open"}}})
+			}
+			return []carddigest.DigestFlag{{Name: "opened_proof_red_twice", Detail: "t_a"}}
+		}},
+		{"an opened proof that ran red on one of three heads: its file was missing from one, the pod died on the other", nil, func(g *digestWorld) []carddigest.DigestFlag {
+			for i, p := range []map[string]any{
+				{"outcome": "", "not_run": true, "line": "its open proof is not at proofs/a_test.go"},
+				{"outcome": "failed", "line": "TestA failed"},
+				{"outcome": "no report", "not_run": true, "line": "the proofs pod ended early"}} {
+				p["id"], p["kind"], p["met"], p["state"] = "t_a", "test", false, "open"
+				g.line(10+i, "gate_criteria", map[string]any{"commit": fmt.Sprint("aaaaaaa", i), "proofs": []map[string]any{p}})
+			}
+			return nil
+		}},
 		{"a push between them", nil, func(g *digestWorld) []carddigest.DigestFlag {
 			for i, outcome := range []string{"no_push", "pushed", "no_push", "no_push"} {
 				g.session(5+10*i, 10+10*i, i+1, outcome)

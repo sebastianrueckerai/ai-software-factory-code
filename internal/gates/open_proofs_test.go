@@ -43,8 +43,8 @@ func TestAnOpenProofRunsFromTheTreeAtTheHead(t *testing.T) {
 		if got := r.verdicts("t1"); !slices.Equal(got, []gateresults.CriterionVerdict{wantRow}) {
 			t.Fatalf("rows = %+v, want %+v", got, wantRow)
 		}
-		if p := r.g5proofsOf(); len(p) != 1 || p[0]["state"] != "open" || p[0]["outcome"] != "" || p[0]["path"] != "acceptance/group_open_test.go" {
-			t.Fatalf("the line's proofs = %v; want group_open open with no outcome", p)
+		if p := r.g5proofsOf(); len(p) != 1 || p[0]["state"] != "open" || p[0]["outcome"] != "" || p[0]["not_run"] != true || p[0]["path"] != "acceptance/group_open_test.go" {
+			t.Fatalf("the line's proofs = %v; want group_open open and not run", p)
 		}
 	})
 
@@ -57,8 +57,8 @@ func TestAnOpenProofRunsFromTheTreeAtTheHead(t *testing.T) {
 		if want := []string{"criterion group_open: TestGroupOpen in ./acceptance failed: Failed --- FAIL: TestGroupOpen (0.00s)"}; err != nil || !slices.Equal(res.Findings, want) {
 			t.Fatalf("result = %+v, %v; want the findings %q", res, err, want)
 		}
-		if p := r.g5proofsOf(); len(p) != 1 || p[0]["changed"] != nil || p[0]["outcome"] != "failed" {
-			t.Fatalf("the line's proofs = %v; want group_open failed, not changed", p)
+		if p := r.g5proofsOf(); len(p) != 1 || p[0]["changed"] != nil || p[0]["not_run"] != nil || p[0]["outcome"] != "failed" {
+			t.Fatalf("the line's proofs = %v; want group_open run and failed, not changed", p)
 		}
 		if n := len(r.g5ProofOpened("t1")) + len(r.g5ProofOpened(gateRigPlan)); n != 0 {
 			t.Fatalf("%d proof_opened events, want none", n)

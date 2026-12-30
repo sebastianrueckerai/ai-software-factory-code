@@ -140,7 +140,7 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 			continue
 		}
 		for _, p := range s.Gate {
-			if p.State != proofOpen || p.Met {
+			if p.State != proofOpen || p.Met || p.NotRun {
 				continue
 			}
 			if redAt[p.ID] == nil {
