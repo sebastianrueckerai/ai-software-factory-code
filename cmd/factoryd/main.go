@@ -484,7 +484,7 @@ func main() {
 	// wakes the cards parked on an image; the site admin's login deletes
 	// the builds no pin keeps
 	imager := &upkeep.Imager{Forgejo: forgejo, Config: configSource, Policy: policyLoader.Current, Store: upkeepStore,
-		Registry: imageRegistry, Keys: signingKeys(signer, openbao.ProjectImagesKey, oldImagesKey()...), Copy: upstream.Copy, Base: sandboxBase,
+		Registry: imageRegistry, Keys: signingKeys(signer, openbao.ProjectImagesKey), Copy: upstream.Copy, Base: sandboxBase,
 		Builder: own.Repo(), BuildToken: forgejo.Access(own).Actions, Ladder: ladder.Aliases(), Now: time.Now, Workflows: workflows,
 		Timeline: runner.Timeline(), OpenBao: registrar.OpenBao}
 	runner.VerifyImage = imager.VerifyPin
@@ -1274,13 +1274,12 @@ func env(name, def string) string {
 // with its read:package token (secret forgejo-registry-read), which can
 // overwrite no tag.
 func rollRegistry(baseURL, token string) *registry.Registry {
-	return &registry.Registry{BaseURL: baseURL, User: mustEnv("REGISTRY_READ_USER"), Password: token, Nameless: true}
+	return &registry.Registry{BaseURL: baseURL, User: mustEnv("REGISTRY_READ_USER"), Password: token}
 }
 
 // signedImagesMain is `factoryd signed-images`, run in the factoryd pod: it fails
 // until OpenBao's key signed every pinned project image under its own name
-// (Imager.ReportPins). It takes neither a signature that names no image nor one
-// of the old images key, and reads the database in a read-only session.
+// (Imager.ReportPins). It reads the database in a read-only session.
 func signedImagesMain(args []string) {
 	if len(args) > 0 {
 		log.Fatal("signed-images takes no argument")
@@ -1295,9 +1294,7 @@ func signedImagesMain(args []string) {
 	if err != nil || !ok {
 		log.Fatalf("signed-images: no policy in force can be read (%v)", err)
 	}
-	images := rollRegistry(daemonURL("FORGEJO_URL"), mustSecret("REGISTRY_READ_TOKEN"))
-	images.Nameless = false
-	imager := &upkeep.Imager{Policy: func() policy.Version { return v }, Registry: images,
+	imager := &upkeep.Imager{Policy: func() policy.Version { return v }, Registry: rollRegistry(daemonURL("FORGEJO_URL"), mustSecret("REGISTRY_READ_TOKEN")),
 		Keys: signingKeys(openBao("factoryd-images"), openbao.ProjectImagesKey), Now: time.Now}
 	if err := imager.ReportPins(ctx, os.Stdout); err != nil {
 		log.Fatalf("signed-images: %v", err)
@@ -1305,14 +1302,14 @@ func signedImagesMain(args []string) {
 }
 
 // signingKeys reads the keys by which factoryd accepts an image: every version
-// of OpenBao's transit key name, and old.
-func signingKeys(signer *openbao.Client, name string, old ...*ecdsa.PublicKey) func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
+// of OpenBao's transit key name.
+func signingKeys(signer *openbao.Client, name string) func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
 	return func(ctx context.Context) ([]*ecdsa.PublicKey, error) {
 		pems, err := signer.SigningKeys(ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		keys := slices.Clone(old)
+		var keys []*ecdsa.PublicKey
 		for _, p := range pems {
 			key, err := registry.ParseSigningKey([]byte(p))
 			if err != nil {
@@ -1322,22 +1319,6 @@ func signingKeys(signer *openbao.Client, name string, old ...*ecdsa.PublicKey) f
 		}
 		return keys, nil
 	}
-}
-
-// oldImagesKey is the public half of the key pair that signed project images
-// before OpenBao's key did (IMAGES_COSIGN_PUB, from ConfigMap images-signing);
-// none when the variable is unset. Flux applies the manifests that drop it
-// before the image that no longer reads it rolls.
-func oldImagesKey() []*ecdsa.PublicKey {
-	pem := os.Getenv("IMAGES_COSIGN_PUB")
-	if pem == "" {
-		return nil
-	}
-	key, err := registry.ParseSigningKey([]byte(pem))
-	if err != nil {
-		log.Fatalf("IMAGES_COSIGN_PUB: %v", err)
-	}
-	return []*ecdsa.PublicKey{key}
 }
 
 func mustEnv(name string) string {

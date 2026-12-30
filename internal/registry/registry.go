@@ -33,9 +33,6 @@ type Registry struct {
 	BaseURL        string
 	HTTP           *http.Client // nil = a 15 s timeout
 	User, Password string
-	// Nameless takes a signature that names no image too, as those made before
-	// the name was in them.
-	Nameless bool
 }
 
 // ImageManifest is what an image reference resolves to: Digest, the
@@ -191,7 +188,7 @@ func ParseSigningKey(raw []byte) (*ecdsa.PublicKey, error) {
 
 // Verify reads the signatures of repository@digest with a bearer from
 // Token: nil when one is by a key of keys over digest and names
-// repository (Nameless), an ErrUnsigned when none is, any other error when a read fails. A signature the registry lists
+// repository, an ErrUnsigned when none is, any other error when a read fails. A signature the registry lists
 // but cannot serve, or that does not parse, is no signature by a key.
 func (r *Registry) Verify(ctx context.Context, token, repository, digest string, keys ...*ecdsa.PublicKey) error {
 	hexDigest, ok := strings.CutPrefix(digest, "sha256:")
@@ -275,7 +272,7 @@ func (r *Registry) signedBy(ctx context.Context, token, repository, manifest, he
 		if err != nil {
 			return false, err
 		}
-		if bundleSignedBy(bundle, repository, hexDigest, r.Nameless, keys) {
+		if bundleSignedBy(bundle, repository, hexDigest, keys) {
 			return true, nil
 		}
 	}
@@ -284,10 +281,9 @@ func (r *Registry) signedBy(ctx context.Context, token, repository, manifest, he
 
 // bundleSignedBy reports whether bundle's DSSE envelope carries a
 // signature by a key of keys over its payload, and the payload is cosign's
-// statement on the image of hexDigest that names repository, or with nameless none.
-// The signature covers the envelope's
+// statement on the image of hexDigest that names repository. The signature covers the envelope's
 // pre-authentication encoding of payload type and payload.
-func bundleSignedBy(bundle []byte, repository, hexDigest string, nameless bool, keys []*ecdsa.PublicKey) bool {
+func bundleSignedBy(bundle []byte, repository, hexDigest string, keys []*ecdsa.PublicKey) bool {
 	var b struct {
 		Envelope struct {
 			Payload     []byte `json:"payload"`
@@ -323,7 +319,7 @@ func bundleSignedBy(bundle []byte, repository, hexDigest string, nameless bool, 
 		return false
 	}
 	for _, s := range st.Subject {
-		if s.Digest["sha256"] == hexDigest && (s.Annotations.Image == repository || nameless && s.Annotations.Image == "") {
+		if s.Digest["sha256"] == hexDigest && s.Annotations.Image == repository {
 			return true
 		}
 	}

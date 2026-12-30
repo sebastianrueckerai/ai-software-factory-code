@@ -63,20 +63,3 @@ func TestFactorydReadsEveryVersionOfOpenBaosKey(t *testing.T) {
 		t.Errorf("%d keys and no error with a version that does not parse", len(keys))
 	}
 }
-
-// The manifests lose the old key before the image that reads it does, so a
-// factoryd without the variable starts, by OpenBao's key alone.
-func TestFactorydStartsWithoutTheOldImagesKey(t *testing.T) {
-	t.Setenv("IMAGES_COSIGN_PUB", "")
-	if keys := oldImagesKey(); len(keys) != 0 {
-		t.Errorf("%d keys without the variable, want none", len(keys))
-	}
-	pub, err := os.ReadFile("../../k8s/images-cosign.pub")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("IMAGES_COSIGN_PUB", string(pub))
-	if keys := oldImagesKey(); len(keys) != 1 {
-		t.Errorf("%d keys with it, want the one", len(keys))
-	}
-}

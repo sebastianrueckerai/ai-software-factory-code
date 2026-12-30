@@ -13,7 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registrytest"
 )
 
-// An index as main CI's dind pushes it: the linux/amd64 image and its
+// An index as main CI pushes it: the linux/amd64 image and its
 // provenance attestation.
 const (
 	registryImageManifest = `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"digest":"sha256:c0"},"layers":[{"size":3},{"size":4}]}`
@@ -64,19 +64,18 @@ func TestAManifestThatIsNotWhatWasAskedForIsRefused(t *testing.T) {
 	}
 }
 
-// What cosign 3.1.3 attached to busybox 1.36's manifest on Forgejo 15.0.9
-// when it signed it by digest with a test key pair (cosign sign --key, a
-// signing config of no services), as Forgejo serves it: the index under the
-// referrers tag, its signature manifest and the bundle; and the pair's
-// public half.
+// What cosign 3.1.7 attached to a test image when it signed it by digest with a
+// test key pair (cosign sign --key, a signing config of no services, -a
+// image=sf/img): the index under the referrers tag, its signature manifest and
+// the bundle; and the pair's public half.
 const (
-	registryCosignImage    = "sha256:5b0745afdfec8efe7225bbe20cd87dc9139381e676400707ea979ec5406de3a8"
-	registryCosignIndex    = `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","size":887,"digest":"sha256:4b5596daa39bbb6297be885fdf98db43bc522da211db846589ca25de04a2f15a","artifactType":"application/vnd.dev.sigstore.bundle.v0.3+json"}]}`
-	registryCosignManifest = `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.empty.v1+json","size":2,"digest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a","artifactType":"application/vnd.dev.sigstore.bundle.v0.3+json"},"layers":[{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","size":659,"digest":"sha256:93da3b2a29e4ca00266738ba81a3e86db77445d29b74fb5a96a04723aaed19f7"}],"annotations":{"dev.sigstore.bundle.content":"dsse-envelope","dev.sigstore.bundle.predicateType":"https://sigstore.dev/cosign/sign/v1","org.opencontainers.image.created":"2026-10-15T07:34:12Z"},"subject":{"mediaType":"application/vnd.docker.distribution.manifest.v2+json","size":527,"digest":"sha256:5b0745afdfec8efe7225bbe20cd87dc9139381e676400707ea979ec5406de3a8"},"artifactType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`
-	registryCosignBundle   = `{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","verificationMaterial":{"publicKey":{"hint":"pqjCYvUzo36pN8kn+i183TcAPg57HOIMeMsfTd0O9+U="}},"dsseEnvelope":{"payload":"eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiNWIwNzQ1YWZkZmVjOGVmZTcyMjViYmUyMGNkODdkYzkxMzkzODFlNjc2NDAwNzA3ZWE5NzllYzU0MDZkZTNhOCJ9LCJhbm5vdGF0aW9ucyI6e319XSwicHJlZGljYXRlVHlwZSI6Imh0dHBzOi8vc2lnc3RvcmUuZGV2L2Nvc2lnbi9zaWduL3YxIiwicHJlZGljYXRlIjp7fX0=","payloadType":"application/vnd.in-toto+json","signatures":[{"sig":"MEUCIQDAqRuAumvsBa4lN0SqRyIPRg1uFQRS6o2N76nytXkg7AIgYHanS2qkfjwuuzKzjcr1Z51uMKKo22Cx0TRU6/jVhP4="}]}}`
+	registryCosignImage    = "sha256:f20c43161d73848408ef247f0ec7111b19fe58ffebc0cbcaa0d2c8bda4967268"
+	registryCosignIndex    = `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","size":1014,"digest":"sha256:b087d0d9fb492a93e837d2fb748e4766eded0c4dc0cdc2fb56ab9b32ca81a59a","annotations":{"dev.sigstore.bundle.content":"dsse-envelope","dev.sigstore.bundle.predicateType":"https://sigstore.dev/cosign/sign/v1","org.opencontainers.image.created":"2026-12-29T23:15:30Z"},"artifactType":"application/vnd.dev.sigstore.bundle.v0.3+json"}]}`
+	registryCosignManifest = `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.empty.v1+json","size":2,"digest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a","artifactType":"application/vnd.dev.sigstore.bundle.v0.3+json"},"layers":[{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","size":679,"digest":"sha256:ebd91ce6c4f1eeee185dc0c9f8bb231403ecc18c0307146303ccf1260af9ffbf","annotations":{"org.opencontainers.image.title":"sha256-ebd91ce6c4f1eeee185dc0c9f8bb231403ecc18c0307146303ccf1260af9ffbf.sigstore.json"}}],"annotations":{"dev.sigstore.bundle.content":"dsse-envelope","dev.sigstore.bundle.predicateType":"https://sigstore.dev/cosign/sign/v1","org.opencontainers.image.created":"2026-12-29T23:15:30Z"},"subject":{"mediaType":"application/vnd.oci.image.manifest.v1+json","size":246,"digest":"sha256:f20c43161d73848408ef247f0ec7111b19fe58ffebc0cbcaa0d2c8bda4967268"},"artifactType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`
+	registryCosignBundle   = `{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","verificationMaterial":{"publicKey":{"hint":"SjhmQqmy4wKuVXk3NfntfmuAug2RdHYoD9sOy4zJqPY="}},"dsseEnvelope":{"payload":"eyJfdHlwZSI6Imh0dHBzOi8vaW4tdG90by5pby9TdGF0ZW1lbnQvdjEiLCJzdWJqZWN0IjpbeyJkaWdlc3QiOnsic2hhMjU2IjoiZjIwYzQzMTYxZDczODQ4NDA4ZWYyNDdmMGVjNzExMWIxOWZlNThmZmViYzBjYmNhYTBkMmM4YmRhNDk2NzI2OCJ9LCJhbm5vdGF0aW9ucyI6eyJpbWFnZSI6InNmL2ltZyJ9fV0sInByZWRpY2F0ZVR5cGUiOiJodHRwczovL3NpZ3N0b3JlLmRldi9jb3NpZ24vc2lnbi92MSIsInByZWRpY2F0ZSI6e319","payloadType":"application/vnd.in-toto+json","signatures":[{"sig":"MEUCIQDlxkb0Yliv5wvtVtYYz7jUwPk9vOclkOML2gCsf9GvQAIgNs+J50xD6SDtpJNhlf6z1LETPZltf9H2QsmcQilBMWY="}]}}`
 	registryCosignPub      = `-----BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEf/5qkPDMKabdDlNqjPLNLtG0KwSp
-Grpxt2RYZltAF2CfsgdO7N89OqaQuE68foau1BHJDBWJzDYE0+wSj3sxNQ==
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE0BwzmOPfhYX0cfzjqatSq4ZOdRUW
+sQAqdrld3GgcO3OozdQmIe8uI/2Dy1KrbrZ5sQev2Dg9clnnH/uNmHm8Rw==
 -----END PUBLIC KEY-----
 `
 )
@@ -84,7 +83,8 @@ Grpxt2RYZltAF2CfsgdO7N89OqaQuE68foau1BHJDBWJzDYE0+wSj3sxNQ==
 // The roller rolls an image only with a signature by the factory's key over
 // its digest. Cosign's own signature verifies, and so does one the fake
 // signed with a key of its own. An image with none, one by another key, one
-// whose statement names another image or was altered is refused by name. An
+// whose statement names another digest, another image's name or no name, or was
+// altered, is refused by name. An
 // unreadable registry is an error, no refusal.
 func TestAnImageIsRolledOnlyWithTheFactorysSignatureOverItsDigest(t *testing.T) {
 	fake, reg := registryFake(t)
@@ -109,10 +109,6 @@ func TestAnImageIsRolledOnlyWithTheFactorysSignatureOverItsDigest(t *testing.T) 
 		fake.Put(repository+"/blobs/"+registrytest.Digest(registryCosignBundle), bundle)
 	}
 	tok := registryToken(t, reg)
-	if err := reg.Verify(ctx, tok, "sf/img", registryCosignImage, key); !errors.As(err, new(registry.ErrUnsigned)) {
-		t.Fatalf("cosign's signature, which names no image = %v, want a refusal", err)
-	}
-	reg.Nameless = true
 	if err := reg.Verify(ctx, tok, "sf/img", registryCosignImage, key); err != nil {
 		t.Fatalf("cosign's signature: %v", err)
 	}
@@ -151,9 +147,11 @@ func TestAnImageIsRolledOnlyWithTheFactorysSignatureOverItsDigest(t *testing.T) 
 		t.Fatalf("the same signature against another key = %v, want a refusal", err)
 	}
 	// a signed image under another image's name, as who may push but not sign puts it
-	fake.SignAs(signer, "sf/gate", other, "sf/made")
-	if err := reg.Verify(ctx, tok, "sf/gate", other, &signer.PublicKey); !errors.As(err, new(registry.ErrUnsigned)) {
-		t.Fatalf("a signature for another name = %v, want a refusal", err)
+	for _, name := range []string{"sf/made", ""} {
+		fake.SignAs(signer, "sf/gate", other, name)
+		if err := reg.Verify(ctx, tok, "sf/gate", other, &signer.PublicKey); !errors.As(err, new(registry.ErrUnsigned)) {
+			t.Fatalf("a signature for the name %q = %v, want a refusal", name, err)
+		}
 	}
 	down := &registry.Registry{BaseURL: "http://127.0.0.1:1"}
 	if err := down.Verify(ctx, tok, "sf/img", registryCosignImage, key); err == nil || errors.As(err, new(registry.ErrUnsigned)) {

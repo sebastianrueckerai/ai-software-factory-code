@@ -1675,8 +1675,7 @@ path.
 The CI spawner serves the infra repository and every active project on
 `agents: coder`, each with
 tokens of its own (`operations.md`, "The untrusted pull-request runner"):
-pull requests, and a factory project's own main workflow too, which never
-touches `sf`'s privileged org runner. A factory project's runs get two more
+pull requests, and the main workflows too. A factory project's runs get two more
 callees: Forgejo's SSH
 (`forgejo-ssh.forgejo`, the pod's 2222) for the deploy-key push and factoryd
 on 8080 for the alerts endpoint, and with a `deploy/staging` environment
