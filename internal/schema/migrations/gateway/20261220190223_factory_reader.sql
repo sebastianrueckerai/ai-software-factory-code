@@ -15,7 +15,7 @@ BEGIN
     GRANT SELECT ON ALL TABLES IN SCHEMA public TO factory_reader;
     REVOKE SELECT ON chat_messages, chat_proposals, chat_tokens, console_sessions, live_sessions, project_mirrors, projects
       FROM factory_reader;
-    GRANT SELECT (name, read_token_hash, hook_secret_hash, created_at, updated_at, host_key_hash, ready_at, staging_hash)
+    GRANT SELECT (name, hook_secret_hash, created_at, updated_at, ready_at)
       ON projects TO factory_reader;
     GRANT SELECT (project, direction, remote, username, state, last_error, last_update, updated_at, mode, since, synced, sync_result, pr)
       ON project_mirrors TO factory_reader;
