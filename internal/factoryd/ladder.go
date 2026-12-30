@@ -1700,7 +1700,9 @@ func (r *ladder) waitsAtHuman(ctx context.Context, t kernel.Task, c cases.Case, 
 // kind is in's (TripCase). The problem is the register's ask. The facts are
 // f with the reason and in's extra facts, the money the card's for a stop
 // on its own budget, with what the next opening needs at the floor. The
-// case follows the card's newest ended one.
+// case follows the card's newest ended one. A plan's wait (cases.PlanWaitCase)
+// has no run that tries a failed trip again, so its case opens with a wake,
+// which the rung or the human that takes the case replaces.
 func (r *ladder) tripCase(ctx context.Context, t kernel.Task, f cases.CaseFacts, in cases.TripInput) (cases.Case, []cases.Case, error) {
 	ofCard, err := r.store.CasesOf(ctx, t.ID)
 	if err != nil {
@@ -1714,6 +1716,10 @@ func (r *ladder) tripCase(ctx context.Context, t kernel.Task, f cases.CaseFacts,
 		if e.Status != cases.CaseOpen && e.Status != cases.CaseAtHuman {
 			c.Follows = max(c.Follows, e.ID)
 		}
+	}
+	if cases.PlanWaitCase(c, t) {
+		until := time.Now().Add(askRecheck)
+		c.NextWakeAt = &until
 	}
 	return c, ofCard, nil
 }
