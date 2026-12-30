@@ -314,9 +314,12 @@ directory to it. `CI_MAX_CONCURRENT` stays the outer cap.
 
 Under node pressure the kubelet evicts the pods of the lowest priority
 first. A session pod runs at the priority class `SESSION_PRIORITY_CLASS`
-names and a CI pod at the one `CI_PRIORITY_CLASS` names, both factoryd's
-env; empty sets none. The platform runs above sessions, and sessions above
-CI: a CI job can run again, a session holds unpushed work.
+names, a CI pod at the one `CI_PRIORITY_CLASS` names and a pod of main's
+own CI jobs at the one `CI_MAIN_PRIORITY_CLASS` names, all factoryd's env;
+empty sets none, and a pod of main then takes the CI class. The platform runs
+above sessions, sessions above main's jobs, and those above other CI: a CI job
+can run again, a session holds unpushed work, and a lost pod of main turns
+main red.
 
 Priority is the higher of two label scales, default 0 if neither is present:
 

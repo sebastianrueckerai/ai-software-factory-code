@@ -370,6 +370,7 @@ func main() {
 		Placer:           placer,
 		Freed:            func(ctx context.Context) { factoryd.PullRoom(ctx, store, workflows, store.RoomWaiters) },
 		PriorityClass:    os.Getenv("CI_PRIORITY_CLASS"),
+		MainPriority:     os.Getenv("CI_MAIN_PRIORITY_CLASS"),
 	}, forgejo, kubeClient, buildVMs)
 	if err != nil {
 		log.Fatalf("ci spawner: %v", err)

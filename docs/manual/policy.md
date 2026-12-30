@@ -658,11 +658,13 @@ folders. The pod carries the step as the label `factory.ai/step`, which
 the telemetry agent copies onto the pod's metrics as `factory.step`, so a
 step's use is read per step and a step moves to `small` once measured.
 
-Two env vars of factoryd name the priority class of its work pods:
-`SESSION_PRIORITY_CLASS` for session pods and `CI_PRIORITY_CLASS` for CI
-runner pods. Empty, a pod names none. Kubernetes refuses a pod that names a
+Three env vars of factoryd name the priority class of its work pods:
+`SESSION_PRIORITY_CLASS` for session pods, `CI_PRIORITY_CLASS` for CI
+runner pods and `CI_MAIN_PRIORITY_CLASS` for the pods of main's own CI jobs,
+which take the CI class while it is empty. Empty, a pod names none. Kubernetes refuses a pod that names a
 class it does not have, so infra sets each only once it created the class;
-infra's classes put the platform above sessions and sessions above CI.
+infra's classes put the platform above sessions, sessions above main's jobs
+and those above other CI.
 
 ## Tools
 
