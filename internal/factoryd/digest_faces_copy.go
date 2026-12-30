@@ -1055,6 +1055,16 @@ func flagStory(f cases.Facts) cardfaces.Story {
 	return s
 }
 
+// redTwiceStory is flagStory with the tests that were not found, by
+// promise, name and suite.
+func redTwiceStory(f cases.Facts) cardfaces.Story {
+	s := flagStory(f)
+	if _, missing := cardfaces.RedTwice(f); len(missing) > 0 {
+		s.Happened = textutil.WordCut("On two versions: "+strings.Join(missing, "; "), cardfaces.StoryMax)
+	}
+	return s
+}
+
 // disputed says the findings-repeated ask asks about findings the review
 // kept against a refutation (cases.FactDisputed).
 func disputed(f cases.Facts) bool { return f.Case.Facts[cases.FactDisputed] != nil }
@@ -1082,8 +1092,8 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 			Fitting: cases.ActClose + "/" + cases.VariantIssue, Question: "Close the issue?", Settle: cases.ActSettle + "/" + cases.VariantOpen, Story: cardfaces.EndedStory},
 		"opened_proof_changed": {Fact: cases.Fixed("A test of the plan changed after the plan was confirmed."),
 			Why: "A plan's test should not change once the plan is confirmed.", Fitting: cases.ActReplan, Question: replanQuestion},
-		"opened_proof_red_twice": {Fact: cases.Fixed("A test of the plan failed on two versions of this card's work."),
-			Why: "A test that fails twice may test the wrong thing.", Fitting: cases.ActReplan, Question: replanQuestion},
+		"opened_proof_red_twice": {Fact: cardfaces.RedTwiceFact,
+			Why: "A test that fails twice may test the wrong thing, and one that is not found twice may have a name its suite can never run.", Fitting: cases.ActReplan, Question: replanQuestion, Story: redTwiceStory},
 		"proofs_missing": {Fact: cases.Fixed("The plan's promises have no tests yet."), Why: "A plan's promises need tests before its cards finish.",
 			Fitting: cases.ActReplan, Question: replanQuestion},
 		"proof_cannot_pass": {Fact: cardfaces.JudgedFact,

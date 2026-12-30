@@ -104,6 +104,32 @@ func TestADigestFlagsEachPatternAndNotItsNearMiss(t *testing.T) {
 			}
 			return nil
 		}},
+		{"two carried tests not found on two heads, a third written on the second", nil, func(g *digestWorld) []carddigest.DigestFlag {
+			gone := func(id, name string) map[string]any {
+				return map[string]any{"id": id, "kind": "test", "suite": "./...", "name": name, "outcome": "missing", "not_found": true, "met": false}
+			}
+			for i, third := range []map[string]any{gone("c", "TestC"), {"id": "c", "kind": "test", "suite": "./...", "name": "TestC", "outcome": "failed", "met": false}} {
+				g.line(10+i, "gate_criteria", map[string]any{"commit": fmt.Sprint("aaaaaaa", i), "proofs": []map[string]any{gone("b", "links_b"), gone("a", "has_a"), third}})
+			}
+			return []carddigest.DigestFlag{{Name: "opened_proof_red_twice", Detail: "a: no test has_a was found in ./...; b: no test links_b was found in ./..."}}
+		}},
+		{"a carried test not found on two runs of one head, one that failed on two heads, one not found on two heads and then there", nil, func(g *digestWorld) []carddigest.DigestFlag {
+			carried := func(id, outcome string, notFound bool) map[string]any {
+				return map[string]any{"id": id, "kind": "test", "suite": "./x", "name": "Test" + id, "outcome": outcome, "not_found": notFound, "met": outcome == "passed"}
+			}
+			for i, line := range []struct {
+				commit string
+				proofs []map[string]any
+			}{
+				{"aaaaaaa1", []map[string]any{carried("same", "missing", true), carried("red", "failed", false), carried("late", "missing", true)}},
+				{"aaaaaaa1", []map[string]any{carried("same", "missing", true)}},
+				{"bbbbbbb2", []map[string]any{carried("same", "missing", false), carried("red", "failed", false), carried("late", "missing", true)}},
+				{"ccccccc3", []map[string]any{carried("late", "passed", false)}},
+			} {
+				g.line(10+i, "gate_criteria", map[string]any{"commit": line.commit, "proofs": line.proofs})
+			}
+			return nil
+		}},
 		{"a push between them", nil, func(g *digestWorld) []carddigest.DigestFlag {
 			for i, outcome := range []string{"no_push", "pushed", "no_push", "no_push"} {
 				g.session(5+10*i, 10+10*i, i+1, outcome)

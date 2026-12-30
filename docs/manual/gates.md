@@ -2123,7 +2123,14 @@ more cards carries a criterion only when no other card of its stage cites
 it, for a test only the assembled feature passes. A card's citation of a
 replaced criterion is history: a merged card wrote no test of the
 replacement, so the hand-in refuses a criterion that no card carries and
-says which card may carry it. A suite in a `proofs` directory at any
+says which card may carry it. A carried test that its suite's runner did
+not find is `not_found` on the `gate_criteria` line: the runner ran, no
+test had the name, and nothing in the suite failed. Its finding tells the
+builder to write a test with exactly that name, or to say with `escalate`
+that the runner can never find it. On a second version of the card's work
+the monitor's flag `opened_proof_red_twice` names the criterion, the test
+and the suite, and offers the replan. A carried test that ran and failed,
+or whose suite did not build, raises no flag. A suite in a `proofs` directory at any
 depth, `proofs/` or `web/src/proofs/` alike, is a finding on the
 criterion, so no card lists a directory the hold-outs' tests land in.
 The prover's session

@@ -382,14 +382,14 @@ func citations(p plans.Plan) map[string][]string {
 }
 
 // suiteFindings are a suite's findings, an invariant's and a test's
-// alike: a package path inside the repository (suitePath) that go test
-// reads, with no .. segment. An empty suite is its kind's own finding.
+// alike: a path inside the repository (suitePath) that the project's check
+// script takes, with no .. segment. An empty suite is its kind's own finding.
 func suiteFindings(suite string) []string {
 	switch {
 	case slices.Contains(strings.Split(suite, "/"), ".."):
-		return []string{fmt.Sprintf("suite %q: a package path inside the repository, with no .. segment", suite)}
+		return []string{fmt.Sprintf("suite %q: a suite is a path inside the repository, with no .. segment", suite)}
 	case suite != "" && !suitePath.MatchString(suite):
-		return []string{fmt.Sprintf("suite %q: a package path such as ./...", suite)}
+		return []string{fmt.Sprintf("suite %q: a suite is the place of the test as the project's check script takes it in check test <suite> <name>: a path inside the repository, never a flag", suite)}
 	}
 	return nil
 }
@@ -545,10 +545,10 @@ func criterionFindings(c plans.PlanCriterion) []string {
 			add("%s", f)
 		}
 		if slices.Contains(strings.Split(path.Clean(c.Suite), "/"), proofsDir) {
-			add("suite %q lies in a %s directory, where the prover writes the extra promises' tests, which no card may list: name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there", c.Suite, proofsDir)
+			add("suite %q lies in a %s directory, where the prover writes the extra promises' tests, which no card may list: name the place beside the code the test checks; the card that cites this criterion lists it and writes the test there", c.Suite, proofsDir)
 		}
 		if c.Name != "" && !proofName.MatchString(c.Name) {
-			const name = "a test's name of letters, digits, _ and the / of a subtest, such as TestSizeBound or TestSizeBound/over"
+			const name = "a test's name of letters, digits, _ and the / of a subtest, as the runner of its suite finds it"
 			add("name %q: %s", c.Name, name)
 		}
 		unused("prompt", "evidence")

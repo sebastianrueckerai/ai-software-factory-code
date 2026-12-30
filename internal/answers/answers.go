@@ -153,13 +153,13 @@ type CriteriaAnswer struct{}
 // and the rest stay empty.
 type Criterion struct {
 	ID       string `json:"id" desc:"snake_case, unique in the plan"`
-	Kind     string `json:"kind" enum:"test,invariant,judgement,human" desc:"test: names claim, inputs, expected, suite and name; the card that cites it and lists a directory holding the suite writes it. invariant: names suite alone, a package path whose tests stay green. judgement: names claim, inputs (what the artifact a test writes must show) and prompt. human: names claim and evidence"`
+	Kind     string `json:"kind" enum:"test,invariant,judgement,human" desc:"test: names claim, inputs, expected, suite and name; the card that cites it and lists a directory holding the suite writes it. invariant: names suite alone, whose tests stay green. judgement: names claim, inputs (what the artifact a test writes must show) and prompt. human: names claim and evidence"`
 	Promise  string `json:"promise" desc:"the claim in plain words, for a human who reads the board, not the plan"`
 	Claim    string `json:"claim,omitempty"`
 	Inputs   string `json:"inputs,omitempty"`
 	Expected string `json:"expected,omitempty" desc:"the numbers the test expects"`
-	Suite    string `json:"suite,omitempty" desc:"a package path such as ./..."`
-	Name     string `json:"name,omitempty" desc:"the test's name, such as TestSizeBound"`
+	Suite    string `json:"suite,omitempty" desc:"the place of the test as the project's check script takes it in check test <suite> <name>: a path inside the repository"`
+	Name     string `json:"name,omitempty" desc:"the test's name, one the runner of its suite finds there"`
 	Prompt   string `json:"prompt,omitempty" desc:"the pinned prompt a model judges the artifact by"`
 	Evidence string `json:"evidence,omitempty" desc:"what the approver sees"`
 	Replaces string `json:"replaces,omitempty" desc:"the id of a current criterion this one replaces: it leaves the plan's criteria"`

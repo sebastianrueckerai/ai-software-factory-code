@@ -145,7 +145,7 @@ func TestACriterionIsPutChangedReadListedAndDropped(t *testing.T) {
 	wantText(t, "redirect_302's fields", w.draft(policy.ToolPutCriterion, map[string]any{"id": "redirect_302", "inputs": "GET /abc", "expected": "302", "suite": "internal/links", "name": "TestRedirect"}),
 		"stored criterion redirect_302 (changed: expected, inputs, name, suite). No findings on this criterion.\nThe filing would pass: file it with file_criteria.")
 	const (
-		outside   = `plan: criterion all_green: suite "../up": a package path inside the repository, with no .. segment`
+		outside   = `plan: criterion all_green: suite "../up": a suite is a path inside the repository, with no .. segment`
 		noPromise = "plan: criterion all_green: promise empty: write the claim in plain words for a human who did not read the plan"
 	)
 	wantText(t, "all_green", w.draft(policy.ToolPutCriterion, map[string]any{"id": "all_green", "kind": "invariant", "suite": "../up"}),
@@ -462,7 +462,7 @@ func TestACriterionsSuiteInAProofsDirectoryIsAFinding(t *testing.T) {
 	c.Suite = "./proofs/board_crud"
 	found := func(suite string) string {
 		return `plan: criterion board_crud: suite "` + suite + `" lies in a proofs directory, where the prover writes the extra promises' tests, which no card may list: ` +
-			"name the package whose code the test checks, such as ./internal/board; the card that cites this criterion lists it and writes the test there"
+			"name the place beside the code the test checks; the card that cites this criterion lists it and writes the test there"
 	}
 	wantText(t, "board_crud in proofs/", w.draft(policy.ToolPutCriterion, c),
 		"stored criterion board_crud (new). 1 finding on this criterion:\n- "+found("./proofs/board_crud")+"\nPut board_crud again with the fields that fix them.\nThe filing still lacks 1 thing: plan_list shows them.")

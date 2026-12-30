@@ -80,6 +80,31 @@ func TestAFlagOfACardWithOpenFindingsOffersTheOverrule(t *testing.T) {
 	}
 }
 
+// The flag on the plan's tests that failed or were not found on two
+// versions names in its story each test that was not found, and offers the
+// replan.
+func TestTheFlagOnTestsTwiceRedNamesTheOnesNotFound(t *testing.T) {
+	face := factoryd.FlagFaces["opened_proof_red_twice"]
+	for _, tc := range []struct{ detail, ask, happened string }{
+		{"t_a", "A test of the plan failed on two versions of this card's work.", ""},
+		{"faq: no test faq_five was found in ./...", "The test of one of the plan's promises was not found on two versions of this card's work.",
+			"On two versions: faq: no test faq_five was found in ./..."},
+		{"faq: no test faq_five was found in ./x; links: no test links_b was found in ./x", "The tests of 2 of the plan's promises were not found on two versions of this card's work.",
+			"On two versions: faq: no test faq_five was found in ./x; links: no test links_b was found in ./x"},
+		{"faq: no test faq_five was found in ./x; t_a", "Tests of the plan failed or were not found on two versions of this card's work.",
+			"On two versions: faq: no test faq_five was found in ./x"},
+	} {
+		f := cases.Facts{CaseFacts: cases.CaseFacts{Kind: casekinds.CaseMonitorFlag, Flag: "opened_proof_red_twice"},
+			Case: cases.Case{Kind: casekinds.CaseMonitorFlag, Facts: map[string]any{"flag": "opened_proof_red_twice", "detail": tc.detail}}}
+		if got := face.Ask(f); !strings.HasPrefix(got, tc.ask+" ") {
+			t.Errorf("%s: ask %q, want it to start %q", tc.detail, got, tc.ask)
+		}
+		if got := face.Story(f).Happened; tc.happened != "" && got != tc.happened {
+			t.Errorf("%s: story %q, want %q", tc.detail, got, tc.happened)
+		}
+	}
+}
+
 // The findings-repeated ask on a disputed finding says what it asks about:
 // the review kept a finding that was refuted, and a human decides.
 func TestTheDisputedFindingsAskSaysTheModelsDisagree(t *testing.T) {

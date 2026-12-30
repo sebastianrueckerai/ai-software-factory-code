@@ -618,6 +618,34 @@ type FlagFace struct {
 	Suggest  func(cases.Facts) (action, by, grounds string) `json:"-"`
 }
 
+// RedTwice are the parts of the detail of the flag opened_proof_red_twice:
+// the ids of the tests that failed, and the tests that were not found, each
+// "<id>: no test <name> was found in <suite>".
+func RedTwice(f cases.Facts) (failed, missing []string) {
+	for part := range strings.SplitSeq(cases.FactString(f.Case, "detail"), "; ") {
+		if strings.Contains(part, ": ") {
+			missing = append(missing, part)
+		} else {
+			failed = append(failed, part)
+		}
+	}
+	return failed, missing
+}
+
+// RedTwiceFact is the fact of the flag opened_proof_red_twice.
+func RedTwiceFact(f cases.Facts) string {
+	switch failed, missing := RedTwice(f); {
+	case len(missing) == 0:
+		return "A test of the plan failed on two versions of this card's work."
+	case len(failed) > 0:
+		return "Tests of the plan failed or were not found on two versions of this card's work."
+	case len(missing) == 1:
+		return "The test of one of the plan's promises was not found on two versions of this card's work."
+	default:
+		return fmt.Sprintf("The tests of %d of the plan's promises were not found on two versions of this card's work.", len(missing))
+	}
+}
+
 // JudgedFact is the fact of the flag proof_cannot_pass: how many tests of
 // the plan its cards cannot make pass.
 func JudgedFact(f cases.Facts) string {

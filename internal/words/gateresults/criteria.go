@@ -48,6 +48,9 @@ type GateProof struct {
 	// plan's test's and its file's at the head, each the first 12 hex of
 	// its sha256: "test..head"
 	Contents string `json:"contents,omitempty"`
+	// NotFound: the suite's runner ran, no test of the name was in it and
+	// nothing in it failed, as a suite that does not build does
+	NotFound bool `json:"not_found,omitempty"`
 	// Artifact is a judgement or human proof's artifact, by name, when
 	// its run wrote it as text
 	Artifact string `json:"artifact,omitempty"`

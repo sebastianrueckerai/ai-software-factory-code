@@ -104,7 +104,17 @@ func TestTheGateReadsEachRunByItsReportAndOnlyAPassMeetsItsCriterion(t *testing.
 		if rd.met {
 			verdict, met = "met", met+1
 		} else {
-			wantFindings = append(wantFindings, line)
+			finding := line
+			if rd.id == "t_missing" {
+				finding += ". The runner of this suite found no test of that name. " +
+					"Write a test with exactly the name TestMissing where the runner of ./p finds it, to the criterion's inputs and expected numbers, and make it pass. " +
+					"If that runner can never find such a name there, the criterion is at fault and not your work: say so with `escalate`, and the card's judge can send the plan back to the planner.\n" +
+					"The criterion: claim of t_missing. Inputs: inputs of t_missing. Expected: expected of t_missing."
+			}
+			if got := proofs[i]["not_found"] == true; got != (rd.id == "t_missing") {
+				t.Errorf("proof %s not_found = %v", rd.id, got)
+			}
+			wantFindings = append(wantFindings, finding)
 		}
 		if i2 < 0 {
 			t.Errorf("row %s is missing", rd.id)

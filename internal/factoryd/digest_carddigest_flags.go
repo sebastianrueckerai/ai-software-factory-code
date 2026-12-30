@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/carddigest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 // expectedBudget is the budget card t holds when nothing moved it but its
@@ -135,24 +136,40 @@ func digestFlags(scrub *redact.Scrubber, d carddigest.CardDigest, rows cardfaces
 		add("checkin_refused", refusedAt)
 	}
 	redAt := map[string]map[string]bool{}
+	mark := func(what, commit string) {
+		if redAt[what] == nil {
+			redAt[what] = map[string]bool{}
+		}
+		redAt[what][commit] = true
+	}
 	for _, s := range steps {
 		if s.Kind != "proofs" {
 			continue
 		}
 		for _, p := range s.Gate {
-			if p.State != proofOpen || p.Met || p.NotRun {
-				continue
+			// a carried test that ran is there now, and its failure is the builder's to fix
+			missing := fmt.Sprintf("%s: no test %s was found in %s", p.ID, p.Name, p.Suite)
+			switch {
+			case p.State == proofOpen && !p.Met && !p.NotRun:
+				mark(p.ID, s.Commit)
+			case p.State != "":
+			case p.NotFound:
+				mark(missing, s.Commit)
+			case slices.Contains([]string{gateresults.ProofPassed, gateresults.ProofFailed, gateresults.ProofSkipped}, p.Outcome):
+				delete(redAt, missing)
 			}
-			if redAt[p.ID] == nil {
-				redAt[p.ID] = map[string]bool{}
-			}
-			redAt[p.ID][s.Commit] = true
 		}
 	}
-	for id, heads := range redAt {
+	// one flag for them all: its case keys on the head
+	var twice []string
+	for what, heads := range redAt {
 		if len(heads) > 1 {
-			add("opened_proof_red_twice", id)
+			twice = append(twice, what)
 		}
+	}
+	if len(twice) > 0 {
+		slices.Sort(twice)
+		add("opened_proof_red_twice", strings.Join(twice, "; "))
 	}
 	for _, p := range d.NewestGate() {
 		if p.Changed {

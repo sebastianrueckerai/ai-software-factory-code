@@ -3,11 +3,13 @@ package gates_test
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -69,10 +71,15 @@ func missingRun(t *testing.T, id string) harness.ProofRun {
 	return harness.ProofRun{ID: id, Started: true, Exit: 1, Report: proofGzip(t, proofJunit(`<testcase name="TestServer"></testcase>`))}
 }
 
-const boardsCRUDMissing = "criterion boards_crud_routes: no test TestBoardsCRUD in ./internal/server. This card carries the criterion: " +
-	"write its test TestBoardsCRUD in ./internal/server to the criterion's inputs and expected numbers and make it pass, " +
-	"or raise the question on the card when the criterion cannot hold.\n" +
+const boardsCRUDMissing = "criterion boards_crud_routes: no test TestBoardsCRUD in ./internal/server. The runner of this suite found no test of that name. " +
+	"Write a test with exactly the name TestBoardsCRUD where the runner of ./internal/server finds it, to the criterion's inputs and expected numbers, and make it pass. " +
+	"If that runner can never find such a name there, the criterion is at fault and not your work: say so with `escalate`, and the card's judge can send the plan back to the planner.\n" +
 	"The criterion: claim of boards_crud_routes. Inputs: inputs of boards_crud_routes. Expected: expected of boards_crud_routes."
+
+const conflictMissing = "criterion revision_conflict_routes: no test TestRevisionConflict in ./internal/server. The runner of this suite found no test of that name. " +
+	"Write a test with exactly the name TestRevisionConflict where the runner of ./internal/server finds it, to the criterion's inputs and expected numbers, and make it pass. " +
+	"If that runner can never find such a name there, the criterion is at fault and not your work: say so with `escalate`, and the card's judge can send the plan back to the planner.\n" +
+	"The criterion: claim of revision_conflict_routes. Inputs: inputs of revision_conflict_routes. Expected: expected of revision_conflict_routes."
 
 // A card that carries boards_crud_routes alone is held on its head while
 // TestBoardsCRUD is not in ./internal/server, and goes on once it passes.
@@ -91,6 +98,34 @@ func TestACardIsHeldOnTheTestOfACriterionItCarriesLast(t *testing.T) {
 		r.postedList(crud)
 		if rows := r.verdicts("t1"); len(rows) != 0 {
 			t.Fatalf("rows = %+v, want none", rows)
+		}
+		if p := r.g5proofsOf(); len(p) != 1 || p[0]["id"] != "boards_crud_routes" || p[0]["not_found"] != true || p[0]["not_run"] != nil || p[0]["met"] != false {
+			t.Fatalf("the line's proofs = %v, want boards_crud_routes not found", p)
+		}
+	})
+	t.Run("a check that says why the name can never run shows it to the builder", func(t *testing.T) {
+		r := boardsRig(t, "routes", "images", "running", "")
+		r.cluster.script(podRuns(proofLog(harness.ProofRun{ID: "boards_crud_routes", Started: true, Exit: 1,
+			Output: "TestBoardsCRUD can never run here", Report: proofGzip(t, "<testsuites></testsuites>\n")})))
+		res, err := r.gate()
+		if want := boardsCRUDMissing + "\nIts output:\n" + gateresults.Fenced("TestBoardsCRUD can never run here"); err != nil || !reflect.DeepEqual(res.Findings, []string{want}) {
+			t.Fatalf("result = %+v, %v; want the one finding\n%s", res, err, want)
+		}
+		if p := r.g5proofsOf(); len(p) != 1 || p[0]["not_found"] != true {
+			t.Fatalf("the line's proofs = %v, want boards_crud_routes not found", p)
+		}
+	})
+	t.Run("a suite that does not build is the builder's to fix and no missing name", func(t *testing.T) {
+		r := boardsRig(t, "routes", "images", "running", "")
+		broken := missingRun(t, "boards_crud_routes")
+		broken.Report = proofGzip(t, proofJunit(`<testcase name="TestMain"><failure message="Failed">setup failed</failure></testcase>`))
+		r.cluster.script(podRuns(proofLog(broken)))
+		res, err := r.gate()
+		if err != nil || len(res.Findings) != 1 || !strings.Contains(res.Findings[0], "write its test TestBoardsCRUD in ./internal/server") {
+			t.Fatalf("result = %+v, %v; want the one finding to write the test", res, err)
+		}
+		if p := r.g5proofsOf(); len(p) != 1 || p[0]["outcome"] != "missing" || p[0]["not_found"] != nil {
+			t.Fatalf("the line's proofs = %v, want boards_crud_routes missing and not marked not found", p)
 		}
 	})
 	t.Run("the test passing lets it go on", func(t *testing.T) {
@@ -127,10 +162,7 @@ func TestTheLastCarrierToMergeRunsASharedCriterionsTest(t *testing.T) {
 			r := boardsRig(t, "images", "routes", tc.status, tc.merge)
 			r.cluster.script(podRuns(proofLog(missingRun(t, "revision_conflict_routes"))))
 			res, err := r.gate()
-			want := "criterion revision_conflict_routes: no test TestRevisionConflict in ./internal/server. This card carries the criterion: " +
-				"write its test TestRevisionConflict in ./internal/server to the criterion's inputs and expected numbers and make it pass, " +
-				"or raise the question on the card when the criterion cannot hold.\n" +
-				"The criterion: claim of revision_conflict_routes. Inputs: inputs of revision_conflict_routes. Expected: expected of revision_conflict_routes."
+			want := conflictMissing
 			if err != nil || !reflect.DeepEqual(res.Findings, []string{want}) {
 				t.Fatalf("result = %+v, %v; want the one finding\n%s", res, err, want)
 			}
@@ -146,8 +178,8 @@ func TestTheIntegrationCardsGateJudgesEveryCriterion(t *testing.T) {
 	r.cluster.script(podRuns(proofLog(passCriterion(t, "boards_crud_routes", "TestBoardsCRUD"), missingRun(t, "revision_conflict_routes"))))
 	res, err := r.gate()
 	const line = "criterion revision_conflict_routes: no test TestRevisionConflict in ./internal/server"
-	if err != nil || !reflect.DeepEqual(res.Findings, []string{line}) {
-		t.Fatalf("result = %+v, %v; want the finding %q", res, err, line)
+	if err != nil || !reflect.DeepEqual(res.Findings, []string{conflictMissing}) {
+		t.Fatalf("result = %+v, %v; want the finding %q", res, err, conflictMissing)
 	}
 	r.postedList([]harness.Proof{{ID: "boards_crud_routes", Suite: "./internal/server", Name: "TestBoardsCRUD"},
 		{ID: "revision_conflict_routes", Suite: "./internal/server", Name: "TestRevisionConflict"}})
