@@ -356,7 +356,10 @@ const (
 // holdActions are the actions of the causes that the alert's own words do not
 // fit.
 var holdActions = map[string]string{
-	mainQueueKey: "give the nodes more room, or let fewer sessions run at once (work_in_progress in a project's file). No pod failed: main's jobs wait for running sessions and runners to end. The alert clears once they have their pods.",
+	mainQueueKey:  "give the nodes more room, or let fewer sessions run at once (work_in_progress in a project's file). No pod failed: main's jobs wait for running sessions and runners to end. The alert clears once they have their pods.",
+	unservedQueue: "cancel the run of each job in the value, and correct runs-on in its workflow file to a label that the factory serves. The alert clears after that, once a runner pod runs or no job waits.",
+	"unread":      "read the error in the value and repair what it names. factoryd reads the jobs from Forgejo, with tokens that it makes with a login from OpenBao, so both must answer and OpenBao must be unsealed. The jobs of these repositories get no runner pods until then. The alert clears after factoryd reads them again, once a runner pod runs or no job waits.",
+	"unmade":      "read the error in the value and repair what it names. These jobs have no runner pod yet, and factoryd tries again to make each one by itself. The alert clears once the jobs have their pods.",
 }
 
 // mainQueueWait is how long a job of main may wait behind running sessions and
@@ -658,7 +661,7 @@ func (s *CISpawner) raiseUnserved(ctx context.Context, repos []factoryd.CIRepo, 
 	}
 	for _, l := range all {
 		if since := s.cfg.Queue.Since(l.job.ID); s.now().Sub(since) >= ciStartWait {
-			starts.add("unserved", "nothing serves their label", since.Add(ciStartWait),
+			starts.add(unservedQueue, "nothing serves their label", since.Add(ciStartWait),
 				fmt.Sprintf("job %d (%s) of %s waits for ever: its workflow says runs-on: %s, and the factory serves %s", l.job.ID, l.job.Name, l.repo, strings.Join(l.job.RunsOn, ", "), s.cfg.Label))
 		}
 	}

@@ -115,8 +115,8 @@ type Imager struct {
 	// refusals is the last pass's merge refusal of each project's pin pull
 	// request, by "<project> <code>": one that repeats raises an alert.
 	refusals map[string]string
-	// dispatchErrs is since when the dispatch of each build, by
-	// "<repository>:<key>", has failed.
+	// dispatchErrs is since when the copy of the files of each build, by
+	// "<repository>:<key>", or its dispatch has failed.
 	dispatchErrs map[string]time.Time
 	// uncopied is why the files of a build, by "<repository>:<key>", are not
 	// in the store: the build was not dispatched.
@@ -690,7 +690,8 @@ func (i *Imager) build(ctx context.Context, project, name string, spec policy.Im
 // dispatched and counts as failed. Once buildTries builds,
 // the last dispatchWait ago, left no signed image, the key's builds failed:
 // dispatch raises one alert, answers how many failed, and asks once a
-// buildBackoff. A dispatch that fails for dispatchWait raises one alert.
+// buildBackoff. A copy or a dispatch that fails for dispatchWait raises one
+// alert, which names the step that failed.
 func (i *Imager) dispatch(ctx context.Context, project, name, key string, spec policy.ImageSpec, file []byte) (int, error) {
 	now := i.Now()
 	at, n, err := i.Store.ImageDispatches(ctx, project, name, key)
@@ -709,17 +710,19 @@ func (i *Imager) dispatch(ctx context.Context, project, name, key string, spec p
 			}
 			i.alert(ctx, alerts.Alert{Kind: alerts.AlertImage, Source: "build", Fingerprint: "build " + repo + ":" + key, Detail: map[string]any{
 				"project": project, "image": name, "key": key, "dispatches": n,
-				"reason": fmt.Sprintf("%d builds of %s left no image signed by the images key: %s", n, ref, why)}})
+				"reason": fmt.Sprintf("%d tries to build %s left no image signed by the images key: %s", n, ref, why)}})
 		}
 	}
 	if !at.IsZero() && now.Sub(at) < wait {
 		return failed, nil
 	}
+	step := "the copy of its outside files into the store"
 	uncopied, err := i.copyFiles(ctx, spec)
 	if errors.As(err, new(errPaused)) {
 		return failed, err
 	}
 	if err == nil && uncopied == "" {
+		step = fmt.Sprintf("the dispatch of %s of %s", imageWorkflow, i.Builder)
 		err = i.Forgejo.DispatchWorkflow(ctx, i.BuildToken, i.Builder, imageWorkflow, "main", map[string]string{
 			"project": project, "image": name, "file": base64.StdEncoding.EncodeToString(file), "base": i.Base, "key": key})
 	}
@@ -734,7 +737,7 @@ func (i *Imager) dispatch(ctx context.Context, project, name, key string, spec p
 		if now.Sub(since) >= dispatchWait {
 			i.alert(ctx, alerts.Alert{Kind: alerts.AlertImage, Source: "dispatch", Fingerprint: "dispatch " + ref, Detail: map[string]any{
 				"project": project, "image": name, "key": key,
-				"reason": fmt.Sprintf("the dispatch of %s of %s for %s has failed since %s: %v", imageWorkflow, i.Builder, ref, since.Format(time.RFC3339), err)}})
+				"reason": fmt.Sprintf("the build of %s has waited to start since %s: %s failed: %v", ref, since.Format(time.RFC3339), step, err)}})
 		}
 		return failed, err
 	}

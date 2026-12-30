@@ -81,8 +81,8 @@
   mints a new key and blocks the old one once the calls still using it
   are done. LiteLLM's one budget, the proxy-wide `max_budget`, is the
   backstop; its refusal is `refused_month_cap`. Every decision has an audit row
-  naming the policy version and the task's issue author (`audit.author`,
-  roadmap 41); an admitted call's row also carries its
+  naming the policy version and the task's issue author (`audit.author`);
+  an admitted call's row also carries its
   output limit and hold. factoryd's own model calls (the session
   supervisor, the gate supervisor, the model review, the audit) take the same route:
   the `gateway-factoryd` token (the gateway's `FACTORYD_TOKEN`) with the
@@ -184,7 +184,7 @@
   its trailers written by the worker: every commit the factory or the
   console writes carries `Factory-Role` and, as they apply,
   `Factory-Task`, `Factory-Session`, `Requested-by`, the human behind it,
-  and a merge's `Approved-by`; `factoryd.Attribution`, roadmap 41), and asks
+  and a merge's `Approved-by`), and asks
   for the push token on stdout (`{"type":"push"}`, the ask's own ordinal
   in `own`). factoryd mints the write token on the fork per ask, each
   under a fresh name (`task-<id>-push-own-<own>`), and posts it with the
@@ -253,7 +253,7 @@
   through Athens's upstream fetch on a miss, so an agent can leak a few
   hundred bytes per request through it. The factory accepts this as the price of a usable Go
   toolchain in the sandbox. Before the agent starts, or a reproduction's
-  command runs, the worker probes that egress (roadmap 42), every probe
+  command runs, the worker probes that egress, every probe
   at once and each bounded at 2 s: the gateway's `/healthz` answers,
   while the canary (factoryd's `EGRESS_CANARY`, default
   `example.com:443`), the metadata address and a direct IP
