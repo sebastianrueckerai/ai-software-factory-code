@@ -89,19 +89,24 @@ func TestRevertRollMergesTheRevert(t *testing.T) {
 	}
 }
 
-// A human's keep closes the revert's open pull request with a note; a
+// A human's keep closes the revert's open pull request with a note and cancels
+// its checks; a
 // revert merged meanwhile is not kept, and the answer says why.
 func TestKeepRollClosesTheRevert(t *testing.T) {
 	w := newRtWorld(t)
 	w.rtTask("t-roll", kernel.SourceRoll, "running")
 	w.f.Commit(rtCode, "revert", "revert", map[string]string{"reverted.txt": "y\n"})
 	open := w.f.AddPull(rtCode, "", "revert", "main", w.f.BotUser, "Revert the roll of pull request #1")
+	checks := w.checksOf(open.Number, w.f.Branch(rtCode, "revert"))
 	var why string
 	if err := rtActivity(t, w.rtRunnerOf("", nil, nil), stepnames.ActivityKeepRoll, &why, "t-roll", open.Number); err != nil || why != "" {
 		t.Fatalf("KeepRoll = %q, %v; want the roll kept", why, err)
 	}
 	if st := w.f.Issue(rtCode, open.Number).State; st != "closed" {
 		t.Fatalf("the revert's pull request is %s, want closed", st)
+	}
+	if checks.Status != "cancelled" {
+		t.Errorf("the closed revert's run is %s, want cancelled", checks.Status)
 	}
 	merged := w.rtMergedPull("revert two", map[string]string{"two.txt": "z\n"})
 	want := "pull request #" + strconv.FormatInt(merged, 10) + " merged meanwhile, so main pins the previous images again: Merge the revert waits for them to run"

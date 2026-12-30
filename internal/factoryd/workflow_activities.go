@@ -3851,10 +3851,16 @@ func (r *flow) closeTaskPullRequest(ctx context.Context, repo kernel.Repo, t ker
 			log.Printf("task %s: comment failure reason on pull request #%d: %v", t.ID, pr.Number, err)
 		}
 	}
-	if err := r.cancelPullRequestRuns(ctx, repo, *pr); err != nil {
-		log.Printf("task %s: cancel the runs of closed pull request #%d: %v", t.ID, pr.Number, err)
-	}
+	r.stopClosedPullRequest(ctx, repo, t.ID, *pr)
 	return nil
+}
+
+// stopClosedPullRequest is cancelPullRequestRuns for task taskID's pull
+// request pr, closed unmerged: a failure is logged, since the close stands.
+func (r *flow) stopClosedPullRequest(ctx context.Context, repo kernel.Repo, taskID string, pr forge.PullRequestRef) {
+	if err := r.cancelPullRequestRuns(ctx, repo, pr); err != nil {
+		log.Printf("task %s: cancel the runs of closed pull request #%d: %v", taskID, pr.Number, err)
+	}
 }
 
 // cancelPullRequestRuns cancels the waiting and running Actions runs of

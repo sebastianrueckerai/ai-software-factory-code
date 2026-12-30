@@ -2,9 +2,11 @@ package roll_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -84,6 +86,44 @@ func (w *rtWorld) openPull(task string) int64 {
 		w.t.Fatal(err)
 	}
 	return pr.Number
+}
+
+// checksOf adds a running run of the pull request's checks on head.
+func (w *rtWorld) checksOf(pr int64, head string) *forgetest.Run {
+	w.t.Helper()
+	return w.f.AddRun(rtCode, forgetest.Run{Event: "pull_request", CommitSHA: head, EventPayload: fmt.Sprintf(`{"number":%d}`, pr), Status: "running"})
+}
+
+// A newer run joins the roll, and the factory closes its pull request for a
+// fresh one: the closed one's checks are cancelled and give their node back,
+// and the fresh one's run on.
+func TestTheChecksOfASupersededRollPullRequestAreCancelled(t *testing.T) {
+	w := newRtWorld(t)
+	_, task := w.rolled("one", map[string]string{"one.go": "package main\n"}, w.pins.with(1, "att-1", "factory-gateway"))
+	head, err := w.rollCommit(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := w.openPull(task)
+	first := w.checksOf(pr, head)
+
+	newer, _ := w.rolled("two", map[string]string{"two.go": "package main\n"}, w.pins.with(2, "att-2", "factory-gateway"))
+	head, err = w.rollCommit(task)
+	if err != nil || w.f.Issue(rtCode, pr).State != "closed" {
+		t.Fatalf("RollCommit on %s = %v, the first pull request is %s; want it closed", newer, err, w.f.Issue(rtCode, pr).State)
+	}
+	if first.Status != "cancelled" || first.Cancels != 1 {
+		t.Errorf("the superseded pull request's run is %s after %d cancels, want cancelled by one", first.Status, first.Cancels)
+	}
+
+	card, _, err := w.store.Task(t.Context(), task)
+	if err != nil || card.PRNumber == pr {
+		t.Fatalf("the roll names pull request #%d, %v; want a fresh one", card.PRNumber, err)
+	}
+	fresh := w.checksOf(card.PRNumber, head)
+	if _, err := w.rollCommit(task); err != nil || fresh.Status != "running" {
+		t.Fatalf("the open pull request's run is %s, %v; want it running", fresh.Status, err)
+	}
 }
 
 // tweak merges an edit of a file the roll edits to main, as a human's merge

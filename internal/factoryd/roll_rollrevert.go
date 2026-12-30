@@ -180,7 +180,11 @@ func (r *roll) KeepRoll(ctx context.Context, taskID string, pr int64) (string, e
 	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, pr, "A human kept the change, so this revert closes without a merge."); err != nil {
 		return "", err
 	}
-	return "", r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, pr)
+	if err := r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, pr); err != nil {
+		return "", err
+	}
+	r.stopClosedPullRequest(ctx, repo, taskID, state)
+	return "", nil
 }
 
 // AlertRowReader reads the newest alerts row of kind of each fingerprint

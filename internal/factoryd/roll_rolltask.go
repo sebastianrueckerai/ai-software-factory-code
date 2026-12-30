@@ -425,15 +425,8 @@ func (r *roll) endMoved(ctx context.Context, repo kernel.Repo, t kernel.Task, re
 func (r *roll) nothingToRoll(ctx context.Context, repo kernel.Repo, t kernel.Task, cut RollRequest, carried []RollRequest, head string) error {
 	why := fmt.Sprintf("nothing to roll: the images of %s are main's pins, every one", textutil.ShortSHA(cut.SHA))
 	if t.PRNumber != 0 {
-		if st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber); err != nil {
+		if err := r.closeRollPull(ctx, repo, t, why); err != nil {
 			return err
-		} else if st.State == "open" {
-			if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.PRNumber, "Closing this roll: "+why); err != nil {
-				return err
-			}
-			if err := r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, t.PRNumber); err != nil {
-				return err
-			}
 		}
 	}
 	if err := r.store.MarkRollsCommitted(ctx, t.ID, rollSHAs(carried), head); err != nil {
@@ -441,6 +434,25 @@ func (r *roll) nothingToRoll(ctx context.Context, repo kernel.Repo, t kernel.Tas
 	}
 	r.record(ctx, t.ID, "roll_commit", map[string]any{"rolls": rollSHAs(carried), "nothing": true})
 	return nothingToRollError("%s", why)
+}
+
+// closeRollPull closes roll t's pull request, while it is open, with why as
+// its last comment, and cancels the checks of one closed unmerged.
+func (r *roll) closeRollPull(ctx context.Context, repo kernel.Repo, t kernel.Task, why string) error {
+	st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
+	if err != nil || st.Merged {
+		return err
+	}
+	if st.State == "open" {
+		if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.PRNumber, "Closing this roll: "+why); err != nil {
+			return err
+		}
+		if err := r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, t.PRNumber); err != nil {
+			return err
+		}
+	}
+	r.stopClosedPullRequest(ctx, repo, t.ID, st)
+	return nil
 }
 
 // refile answers a roll whose cut moves, a newer run having joined it or
@@ -456,16 +468,8 @@ func (r *roll) refile(ctx context.Context, t kernel.Task, repo, fork kernel.Repo
 	if err != nil {
 		return "", err
 	}
-	if st, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber); err != nil {
+	if err := r.closeRollPull(ctx, repo, t, "a newer run joined this roll, so a fresh pull request is filed from a branch cut at "+at); err != nil {
 		return "", err
-	} else if st.State == "open" {
-		note := "Closing this roll: a newer run joined this roll, so a fresh pull request is filed from a branch cut at " + at
-		if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.PRNumber, note); err != nil {
-			return "", err
-		}
-		if err := r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, t.PRNumber); err != nil {
-			return "", err
-		}
 	}
 	if err := r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, branch); err != nil {
 		return "", err
