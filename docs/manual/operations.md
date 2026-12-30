@@ -928,7 +928,9 @@ job's pod has the Secret `run-logins`, mounted read-only at the path in
   its hold ([console.md](console.md)). The token lies in this Secret alone. factoryd
   reads it there at each request, so it ends with the namespace.
 - **`smoke`**: `staging-secrets`, the values of staging's secrets as shell lines,
-  read when the pod is made. This pod alone has the label that the staging
+  read when the pod is made, and `staging-masks`, the commands that hide each
+  value in the job's log. Of a value of several lines, a line of up to three
+  characters stays readable. This pod alone has the label that the staging
   namespace admits, and the way to staging in its own policy.
 
 While a login cannot be made, or the run cannot be read, the job waits and no

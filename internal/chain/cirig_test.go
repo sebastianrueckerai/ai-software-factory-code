@@ -135,8 +135,8 @@ func newCIRig(t *testing.T) *ciRig {
 		Signer:       r.bao.client("factoryd-images"),
 		PollInterval: time.Minute,
 		CIUsers:      func(context.Context) ([]string, error) { return []string{"ci-demo", "ci-gone"}, nil },
-		StagingSecrets: func(_ context.Context, project string) (string, error) {
-			return "KEY='of " + project + "'\n", nil
+		StagingSecrets: func(_ context.Context, project string) (string, string, error) {
+			return "KEY='of " + project + "'\n", "::add-mask::of " + project + "\n", nil
 		}}
 
 	prev := log.Writer()

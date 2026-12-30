@@ -1,16 +1,21 @@
 package projects_test
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 const (
@@ -24,8 +29,8 @@ func deployed(base, digest string) string {
 	return "kind: Kustomization\nresources: [" + base + "]\nimages:\n- name: git.example/demo-app/demo-app\n  digest: " + digest + "\n"
 }
 
-// deployRig is demo-app, registered, with deploy/ on main and on the branch
-// deploy, which registration cut from it.
+// deployRig is demo-app, registered, with deploy/ on main, and a branch deploy
+// without an environment, as registration makes it.
 type deployRig struct {
 	*registerRig
 	h http.Handler
@@ -91,62 +96,151 @@ func (r *deployRig) wantFiles(t *testing.T, want map[string]string) {
 
 func form(env, digest string) string { return "env=" + env + "&digest=" + url.QueryEscape(digest) }
 
+// answer is the endpoint's answer with outcome; flags are superseded and held.
+func answer(outcome string, flags ...bool) string {
+	flags = append(flags, false, false)
+	return fmt.Sprintf(`{"outcome":%q,"superseded":%v,"held":%v}`, outcome, flags[0], flags[1])
+}
+
+const (
+	baseFile = "resources:\n  - deployment.yaml\n"
+	oneFile  = "replicas: 1\n"
+)
+
+// selfContained are the files of environment env on digest with a base of its
+// own that holds deployment.
+func selfContained(files map[string]string, env, digest, deployment string) map[string]string {
+	dir := "deploy/" + env
+	files[dir+"/kustomization.yaml"], files[dir+"/base/kustomization.yaml"], files[dir+"/base/deployment.yaml"] = deployed("base", digest), baseFile, deployment
+	return files
+}
+
 // A roll puts an environment on the run's digest with a copy of the base of
-// its own; prod follows staging's digest only, and the shared base goes once
-// neither reads it. The same ask again commits nothing. A revert brings back
-// the state before the roll, once.
+// its own; prod follows staging's digest only. The same ask again gets the
+// same answer and one commit. A revert brings back the state before the run's
+// own roll, once, and never another run's.
 func TestAProjectsRunRollsAndRevertsItsEnvironments(t *testing.T) {
 	r := newDeployRig(t)
 	first := r.forge.Branch(registerRepo, "main")
-	const base, one = "resources:\n  - deployment.yaml\n", "replicas: 1\n"
 	staging, promote := r.login(41, "staging", first), r.login(42, "promote", first)
-
-	r.wantAnswer(t, promote, form("prod", digestA), `{"outcome":"staging no longer runs `+digestA+`; the run that rolled it on promotes","superseded":false}`)
-	r.wantAnswer(t, staging, form("staging", digestA), `{"outcome":"staging rolled to `+digestA+` on deploy","superseded":false}`)
-	r.wantFiles(t, map[string]string{
-		"deploy/base/kustomization.yaml": base, "deploy/base/deployment.yaml": one,
-		"deploy/staging/kustomization.yaml": deployed("base", digestA), "deploy/staging/base/kustomization.yaml": base, "deploy/staging/base/deployment.yaml": one,
-		"deploy/prod/kustomization.yaml": deployed("../base", digestZero),
-	})
-	rolled := r.forge.Branch(registerRepo, "deploy")
-	r.wantAnswer(t, staging, form("staging", digestA), `{"outcome":"staging already runs `+digestA+`","superseded":false}`)
-	if got := r.forge.Branch(registerRepo, "deploy"); got != rolled {
-		t.Error("the same roll made a second commit")
+	commits := func(what string, want int, do func()) {
+		t.Helper()
+		before := len(r.forge.Calls("POST"))
+		do()
+		if got := len(r.forge.Calls("POST")) - before; got != want {
+			t.Errorf("%s made %d commits, want %d", what, got, want)
+		}
 	}
-	r.wantAnswer(t, promote, form("prod", digestA)+"&note=15+minutes", `{"outcome":"prod rolled to `+digestA+` on deploy","superseded":false}`)
-	both := map[string]string{
-		"deploy/staging/kustomization.yaml": deployed("base", digestA), "deploy/staging/base/kustomization.yaml": base, "deploy/staging/base/deployment.yaml": one,
-		"deploy/prod/kustomization.yaml": deployed("base", digestA), "deploy/prod/base/kustomization.yaml": base, "deploy/prod/base/deployment.yaml": one,
+	twice := func(token, form, want string) {
+		t.Helper()
+		commits(form, 1, func() { r.wantAnswer(t, token, form, want) })
+		commits(form+" again", 0, func() { r.wantAnswer(t, token, form, want) })
 	}
+	r.wantAnswer(t, promote, form("prod", digestA), answer("staging no longer runs "+digestA+"; the run that rolled it on promotes"))
+	r.wantFiles(t, map[string]string{})
+	twice(staging, form("staging", digestA), answer("staging runs "+digestA+" on deploy"))
+	r.wantFiles(t, selfContained(map[string]string{}, "staging", digestA, oneFile))
+	twice(promote, form("prod", digestA)+"&note=15+minutes", answer("prod runs "+digestA+" on deploy"))
+	both := selfContained(selfContained(map[string]string{}, "staging", digestA, oneFile), "prod", digestA, oneFile)
 	r.wantFiles(t, both)
 
-	// main moves on with a new base: the first run rolls staging no more
+	// main moves on with a new base: the first run rolls staging no more, and
+	// an ask it repeats still gets its answer
 	second := r.forge.Commit(registerRepo, "main", "scale", map[string]string{"deploy/base/deployment.yaml": "replicas: 2\n"})
-	r.wantAnswer(t, staging, form("staging", digestB), `{"outcome":"main moved past `+first[:7]+`; its own run rolls staging","superseded":true}`)
-	r.wantFiles(t, both)
-	r.wantAnswer(t, r.login(51, "staging", second), form("staging", digestB), `{"outcome":"staging rolled to `+digestB+` on deploy","superseded":false}`)
-	if got, _ := r.forge.File(registerRepo, "deploy", "deploy/staging/base/deployment.yaml"); got != "replicas: 2\n" {
-		t.Errorf("staging's base = %q, want main's", got)
-	}
+	commits("an old run", 0, func() {
+		r.wantAnswer(t, staging, form("staging", digestB), answer("main moved past "+first[:7]+"; its own run rolls staging", true))
+		r.wantAnswer(t, staging, form("staging", digestA), answer("staging runs "+digestA+" on deploy"))
+	})
 	revert := r.login(52, "revert", second)
-	r.wantAnswer(t, revert, form("prod", digestB)+"&revert=true", `{"outcome":"prod no longer runs `+digestB+`; nothing to revert","superseded":false}`)
-	r.wantAnswer(t, revert, form("staging", digestB)+"&revert=true", `{"outcome":"staging returned from `+digestB+` on deploy","superseded":false}`)
+	commits("the revert of a roll that another run made", 0, func() {
+		r.wantAnswer(t, revert, form("staging", digestA)+"&revert=true", answer("staging's newest roll is not this run's; nothing to revert"))
+	})
+	twice(r.login(51, "staging", second), form("staging", digestB), answer("staging runs "+digestB+" on deploy"))
+	r.wantFiles(t, selfContained(selfContained(map[string]string{}, "staging", digestB, "replicas: 2\n"), "prod", digestA, oneFile))
+	twice(revert, form("staging", digestB)+"&revert=true", answer("staging returned from "+digestB+" on deploy"))
 	r.wantFiles(t, both)
-	r.wantAnswer(t, r.login(53, "revert", first), form("staging", digestA)+"&revert=true", `{"outcome":"staging's newest commit already reverts a roll; nothing to revert","superseded":false}`)
 }
 
-// The first roll's revert brings the shared base back, which the state before
-// it reads.
-func TestTheRevertOfAFirstRollBringsTheSharedBaseBack(t *testing.T) {
+// While a plan is open on main, a roll of prod is refused and recorded as held,
+// whenever the plan opened. Staging rolls.
+func TestARollOfProdIsHeldAtTheRoll(t *testing.T) {
 	r := newDeployRig(t)
 	main := r.forge.Branch(registerRepo, "main")
-	before := map[string]string{}
-	for _, path := range []string{"deploy/base/kustomization.yaml", "deploy/base/deployment.yaml", "deploy/staging/kustomization.yaml", "deploy/prod/kustomization.yaml"} {
-		before[path], _ = r.forge.File(registerRepo, "main", path)
+	r.wantAnswer(t, r.login(41, "staging", main), form("staging", digestA), answer("staging runs "+digestA+" on deploy"))
+	asks := &heldRelease{}
+	r.reg.Releases = asks
+	r.wantAnswer(t, r.login(42, "promote", main), form("prod", digestA),
+		answer("production is held: plan #12 is open on main; the factory runs the promote job again once the hold ends", false, true))
+	r.wantFiles(t, selfContained(map[string]string{}, "staging", digestA, oneFile))
+	if want := registerRepo + " " + main + " true"; asks.recorded != want {
+		t.Errorf("recorded %q, want %q", asks.recorded, want)
 	}
-	r.wantAnswer(t, r.login(41, "staging", main), form("staging", digestA), `{"outcome":"staging rolled to `+digestA+` on deploy","superseded":false}`)
-	r.wantAnswer(t, r.login(42, "revert", main), form("staging", digestA)+"&revert=true", `{"outcome":"staging returned from `+digestA+` on deploy","superseded":false}`)
+}
+
+var heldGroups = []gateresults.Group{{Issue: 12}}
+
+// heldRelease is a release that an open plan holds.
+type heldRelease struct{ recorded string }
+
+func (h *heldRelease) OpenGroups(context.Context) (map[string][]gateresults.Group, error) {
+	return map[string][]gateresults.Group{registerRepo: heldGroups}, nil
+}
+
+func (h *heldRelease) Release(context.Context, string) (factoryd.Release, error) {
+	return factoryd.Release{}, nil
+}
+
+func (h *heldRelease) RecordReleaseAsk(_ context.Context, repository, commit string, held bool, _ time.Time) error {
+	h.recorded = fmt.Sprintf("%s %s %v", repository, commit, held)
+	return nil
+}
+
+// A branch from before factoryd rolled holds main's deploy/: the first roll
+// takes an environment off the shared base, which stays while the other reads
+// it, and its revert brings the state before back.
+func TestTheRevertOfAFirstRollOnAnOldBranch(t *testing.T) {
+	r := newDeployRig(t)
+	main := r.forge.Branch(registerRepo, "main")
+	before := map[string]string{"deploy/base/kustomization.yaml": baseFile, "deploy/base/deployment.yaml": oneFile,
+		"deploy/staging/kustomization.yaml": deployed("../base", digestZero), "deploy/prod/kustomization.yaml": deployed("../base", digestZero)}
+	r.forge.Commit(registerRepo, "deploy", "as main", before)
+	r.wantAnswer(t, r.login(41, "staging", main), form("staging", digestA), answer("staging runs "+digestA+" on deploy"))
+	if _, ok := r.forge.File(registerRepo, "deploy", "deploy/base/deployment.yaml"); !ok {
+		t.Error("the shared base went while prod reads it")
+	}
+	r.wantAnswer(t, r.login(42, "revert", main), form("staging", digestA)+"&revert=true", answer("staging returned from "+digestA+" on deploy"))
 	r.wantFiles(t, before)
+}
+
+// A lost branch comes back at the next roll, protected before it exists and
+// without an environment: prod's manifests with the digest of zeros never reach
+// it. The first roll on it has nothing to return to.
+func TestALostDeployBranchComesBackProtectedAndEmpty(t *testing.T) {
+	r := newDeployRig(t)
+	main := r.forge.Branch(registerRepo, "main")
+	stored := r.forge.Repo(registerRepo)
+	r.forge.Edit(func() { delete(stored.Protections, "deploy") })
+	if err := r.reg.Forgejo.As(projectsUser, projectsToken).DeleteBranch(t.Context(), "demo-app", "demo-app", "deploy"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(r.forge.Calls())
+	r.wantAnswer(t, r.login(41, "staging", main), form("staging", digestA), answer("staging runs "+digestA+" on deploy"))
+	r.wantFiles(t, selfContained(map[string]string{}, "staging", digestA, oneFile))
+	var writes []string
+	for _, c := range r.forge.Calls()[before:] {
+		writes = append(writes, strings.Join(strings.Fields(c)[:2], " "))
+	}
+	const repo = "/api/v1/repos/" + registerRepo
+	if want := []string{"POST " + repo + "/branch_protections", "POST " + repo + "/contents", "PATCH " + repo + "/branch_protections/deploy", "POST " + repo + "/contents"}; !slices.Equal(writes, want) {
+		t.Errorf("writes %v, want the protection before the branch: %v", writes, want)
+	}
+	if got := r.forge.Repo(registerRepo).Protections["deploy"]["protected_file_patterns"]; got != projects.ProtectedWorkflows {
+		t.Errorf("protected files %v", got)
+	}
+	code, body := r.ask(r.login(42, "revert", main), form("staging", digestA)+"&revert=true")
+	if code != 409 || !strings.Contains(body, "there is no earlier digest to return to") {
+		t.Errorf("the revert of the first roll: %d %s, want 409", code, body)
+	}
 }
 
 // A job asks only for what its place in the run needs, for the commit of its

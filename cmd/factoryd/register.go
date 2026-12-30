@@ -51,6 +51,26 @@ func registerProject(ctx context.Context, args []string, stdout io.Writer, reg *
 	return nil
 }
 
+// staticLogins is `factoryd static-logins`: it fails while a registered project
+// still has a login from before those of one run (Registrar.StaticLogins).
+func staticLogins(ctx context.Context, args []string, stdout io.Writer, reg *projects.Registrar) error {
+	if len(args) > 0 {
+		return errors.New("static-logins takes no argument")
+	}
+	left, read, err := reg.StaticLogins(ctx)
+	if err != nil {
+		return err
+	}
+	for _, l := range left {
+		fmt.Fprintln(stdout, l)
+	}
+	if len(left) > 0 || read == 0 {
+		return fmt.Errorf("%d projects read, static logins are left: the release that no longer serves them must wait", read)
+	}
+	fmt.Fprintf(stdout, "%d projects read, no static login is left\n", read)
+	return nil
+}
+
 // checkProject is the new-project button's judgement: the tree at infra's
 // head with projects/<name>.yaml added, judged as the loader will
 // (projects.CheckProjectFile); a refusal is its lines.
@@ -83,7 +103,7 @@ func atHead(ctx context.Context, src forge.ConfigSource, judge func(files map[st
 
 // registerMain runs the subcommand in the factoryd pod, with its
 // database, tokens and service account.
-func registerMain(args []string) {
+func registerMain(command string, args []string) {
 	ctx := context.Background()
 	store, err := factoryd.OpenStore(ctx, mustSecret("FACTORYD_DATABASE_URL"))
 	if err != nil {
@@ -103,8 +123,9 @@ func registerMain(args []string) {
 		}
 		return v.Tree
 	}, mustSecret("FORGEJO_WEBHOOK_SECRET"))
-	if err := registerProject(ctx, args, os.Stdout, reg); err != nil {
-		log.Fatalf("register-project: %v", err)
+	do := map[string]func(context.Context, []string, io.Writer, *projects.Registrar) error{"register-project": registerProject, "static-logins": staticLogins}[command]
+	if err := do(ctx, args, os.Stdout, reg); err != nil {
+		log.Fatalf("not done: %v", err)
 	}
 }
 
@@ -146,7 +167,8 @@ func newRegistrar(store *projects.Store, forgejo *forge.Forgejo, kc projects.Pro
 		ProjectsUser: projectsUser(),
 		GitHub: &forge.GitHub{API: "https://api.github.com", Git: "https://github.com",
 			Forgejo: daemonURL("FORGEJO_URL")},
-		OpenBao: openBao("factoryd")}
+		Releases: store,
+		OpenBao:  openBao("factoryd")}
 }
 
 // openBao is the client of OpenBao that logs in as role: factoryd, which

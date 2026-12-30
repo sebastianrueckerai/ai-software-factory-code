@@ -81,6 +81,9 @@ func (c *ConfigTree) Head(ctx context.Context) (string, error) {
 // ErrNoDirectory is a commit without the tree's directory.
 var ErrNoDirectory = errors.New("no directory")
 
+// ErrIrregularFile is a symlink or a submodule in the tree's directory.
+var ErrIrregularFile = errors.New("the tree holds regular files only")
+
 // Files lists Dir's tree at commit and reads each file below it, schema/
 // left out.
 func (c *ConfigTree) Files(ctx context.Context, commit string) (map[string][]byte, error) {
@@ -106,7 +109,7 @@ func (c *ConfigTree) Files(ctx context.Context, commit string) (map[string][]byt
 		switch {
 		case e.Type == "tree" || strings.HasPrefix(e.Path, policy.DirSchema+"/"):
 		case e.Type != "blob" || e.Mode != "100644" && e.Mode != "100755":
-			return nil, fmt.Errorf("%s: the tree holds regular files only", e.Path)
+			return nil, fmt.Errorf("%s: %w", e.Path, ErrIrregularFile)
 		default:
 			blobs = append(blobs, e)
 		}

@@ -1241,14 +1241,18 @@ ready"), which nothing clears; for a factory project:
   stale approvals dismissed, rejected reviews block), `required_approvals` 0
   on `auto` (1 on `human`), no deploy key and no protected file pattern, so
   humans change workflows on main like any file; the branch
-  `deploy`, the project's rolled state and what Flux reads, made from `main`
-  once main has a commit (the repository starts empty; until then the line
-  says `waiting: main has no commit yet`; a push to main while `deploy` is
-  missing runs the project's reconcile from intake, so the first push makes it) and then protected: `factory-projects`, as which factoryd commits each roll, and the deploy key of the static logins may push, no
-  approvals, apply to admins, and the protected file patterns
-  `.forgejo/**;.gitea/**;.github/**`: `deploy` keeps the workflows it was made
-  with (Forgejo refuses to create a branch its protection covers, so the
-  protection of a branch that is gone goes, and comes back with the branch).
+  `deploy`, the project's rolled state and what Flux reads. factoryd makes it once
+  main has a commit (until then the line says `waiting: main has no commit yet`;
+  a push to main while `deploy` is missing runs the project's reconcile, and so
+  does a roll). Its protection comes first: only `factory-projects` may push, as
+  which factoryd commits each roll, and the deploy key of the static logins; no
+  approvals; it applies to admins; the protected file patterns
+  `.forgejo/**;.gitea/**;.github/**` follow once the branch is there, since
+  Forgejo holds every file of a new branch against them. `deploy` starts from
+  main without the folder `deploy/`, so Flux applies nothing before an
+  environment's first roll. After a lost branch what runs therefore stays as it
+  is until the next roll: run main's newest run again, and prod follows with its
+  job `promote`.
   The logins of the project's main jobs are no object of the reconcile: the CI
   spawner makes them for one run ([operations.md](operations.md)). The
   **static logins** are what a workflow from before them reads: the Actions
@@ -1259,7 +1263,19 @@ ready"), which nothing clears; for a factory project:
   the reconcile keeps them all. Once none does, and no run of an earlier commit
   is still going, it ends the token `registry` and the deploy key, deletes the
   secrets and reads back that none is left. Its log line is `static logins`:
-  `updated (removed ...)`, then `no change`. As the bot: its private fork
+  `updated (removed ...)`, then `no change`. The reconcile finds
+  `secrets.NAME` and `secrets['NAME']`; it does not see `toJSON(secrets)`, nor
+  an action's file outside the workflow folders. When the template no longer
+  names them and main still does, the reconcile fails with that reason, which
+  the project's page shows, until the card `Template update` merges.
+  `kubectl -n factory exec deploy/factoryd -- factoryd static-logins` reads
+  every registered project and fails while one of them is left anywhere. The
+  release after which factoryd no longer serves them lands only when it passes:
+  a project without that card's change could no longer deploy, and its secrets
+  would stay for ever. To go back to a factoryd from before the logins of one
+  run, go back with the template first: revert it in the infra repository, merge
+  the cards, wait until `static-logins` shows the secrets again, then revert the
+  roll. As the bot: its private fork
   `factory-agent/<name>` and the boot labels. A project whose registration
   failed waits here.
 - The cluster, per namespace: the namespace with `factory/project=<name>` and
@@ -1501,10 +1517,14 @@ otherwise). factoryd takes the commit and the job from its own record of the run
 never from the request: the job `staging` rolls staging, `promote` rolls prod,
 `revert` reverts either, and any other ask answers 403. A roll of staging whose
 commit is no longer main's head answers `"superseded":true` and changes nothing.
-prod rolls only to the digest that staging runs. A revert restores the files of
-the commit before the environment's newest roll, once. The same ask again commits
-nothing. 409 says that a human repairs the branch or the project's
-`kustomization.yaml`; the template's `roll.sh` asks again on 5xx answers.
+prod rolls only to the digest that staging runs. While production is held (see
+`/release` above), a roll of prod answers `"held":true` and records the ask, so
+the factory runs the job again once the hold ends. A revert takes back only the
+roll that the asking run made: it restores the files of the commit before. The
+same ask again gets the same answer and makes no second commit. 409 says that
+asking again does not help: the project's `kustomization.yaml` lacks a line, a
+symlink lies in `deploy/`, or a first roll has nothing to return to. The
+template's `roll.sh` asks again on a 5xx answer and on a broken connection.
 
 `POST /webhooks/signoz` on 8080 is SigNoz's webhook channel `factoryd`
 (written by the infra's `signoz-objects` job, basic auth user `signoz` with

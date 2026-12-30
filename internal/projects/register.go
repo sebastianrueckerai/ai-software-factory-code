@@ -4,6 +4,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -147,6 +148,8 @@ type Registrar struct {
 	// counts the cards the running one filed.
 	templateMu    sync.Mutex
 	templateCards int
+	// Releases answer whether a project's production is held.
+	Releases factoryd.ReleaseReader
 	// deployMu runs one Deploy at a time.
 	deployMu sync.Mutex
 	// gitMu runs one git operation for GitHub at a time.
@@ -585,7 +588,6 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 			do     func() (kube.Change, error)
 		}{"collaborator " + a, func() (kube.Change, error) { return run.collaborator(ctx, a) }})
 	}
-	var deploy bool
 	steps = append(steps, []struct {
 		object string
 		do     func() (kube.Change, error)
@@ -595,31 +597,7 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 		{"protection main", func() (kube.Change, error) {
 			return run.protection(ctx, "main", Protection(run.p.MergeRule, run.approvers()))
 		}},
-		// Forgejo refuses to create a branch its protection covers, even from
-		// the API: the protection goes, and the next step makes it again
-		{"branch " + DeployBranch, func() (kube.Change, error) {
-			c, err := f.EnsureBranchFrom(ctx, repo, DeployBranch, "main")
-			if err != nil {
-				if has, herr := f.ProjectBranchExists(ctx, repo, DeployBranch); has || herr != nil {
-					return "", err
-				}
-				if err := f.DeleteProjectBranchProtection(ctx, repo, DeployBranch); err != nil {
-					return "", err
-				}
-				if c, err = f.EnsureBranchFrom(ctx, repo, DeployBranch, "main"); err != nil {
-					_, perr := run.protection(ctx, DeployBranch, DeployProtection(run.r.ProjectsUser))
-					return "", errors.Join(err, perr)
-				}
-			}
-			deploy = c != forge.NoMain
-			return c, err
-		}},
-		{"protection " + DeployBranch, func() (kube.Change, error) {
-			if !deploy {
-				return forge.NoMain, nil
-			}
-			return run.protection(ctx, DeployBranch, DeployProtection(run.r.ProjectsUser))
-		}},
+		{"branch " + DeployBranch, func() (kube.Change, error) { return run.r.ensureDeployBranch(ctx, run.p) }},
 		{"fork " + f.Fork(repo).String(), func() (kube.Change, error) { return "ready", f.EnsureFork(ctx, repo) }},
 		{"labels", func() (kube.Change, error) {
 			return f.EnsureLabels(ctx, repo.Owner, repo.Name, factoryd.ProjectIssueLabels(run.p.Tracks))
@@ -636,14 +614,23 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 	if run.fail("actions secrets", err) {
 		return nil, false
 	}
-	if run.static, err = run.readsStaticLogins(ctx); run.fail("the workflows on main", err) {
+	main, err := f.ProjectBranchExists(ctx, repo, "main")
+	if err == nil && main {
+		run.static, err = run.namesStaticLogins(ctx)
+	}
+	if run.fail("the workflows on main", err) {
 		return nil, false
 	}
+	// a repository without main may still get a workflow that reads them
+	run.static = run.static || !main
 	if !run.static {
-		if c, err := run.retireStaticLogins(ctx, names); !run.fail("static logins", err) {
+		if c, err := run.retireStaticLogins(ctx); !run.fail("static logins", err) {
 			run.line("static logins", c)
 		}
 		return names, true
+	}
+	if behind, err := run.r.leftBehind(run.p); err != nil || main && behind {
+		run.fail("static logins", cmp.Or(err, errors.New("a workflow on main reads Actions secrets that the template no longer names: merge the card "+TemplateUpdateTitle)))
 	}
 	if c, err := run.deployKey(ctx, names); !run.fail("deploy key", err) {
 		run.line("deploy key", c)
@@ -657,7 +644,10 @@ func (run *reconcileRun) forgejo(ctx context.Context) ([]string, bool) {
 		}
 	}
 	c := kube.Unchanged
-	if !slices.Contains(names, SecretRegistryUser) || !slices.Contains(names, SecretRegistryPassword) {
+	switch missing := !slices.Contains(names, SecretRegistryUser) || !slices.Contains(names, SecretRegistryPassword); {
+	case missing && !run.p.Minted(): // registration may have refused the CI user
+		c = Waiting
+	case missing:
 		a, err := forge.AdminLogin(ctx, run.r.OpenBao)
 		if err == nil {
 			err = run.r.registryLogin(ctx, a, run.p)
@@ -938,13 +928,10 @@ func (run *reconcileRun) deployKey(ctx context.Context, secrets []string) (kube.
 	return kube.Created, nil
 }
 
-// readsStaticLogins reports whether a workflow on main names one of
-// staticLogins; a repository without main may still get one.
-func (run *reconcileRun) readsStaticLogins(ctx context.Context) (bool, error) {
+// namesStaticLogins reports whether a workflow on main names one of
+// staticLogins.
+func (run *reconcileRun) namesStaticLogins(ctx context.Context) (bool, error) {
 	f, repo := run.r.Forgejo.As(run.r.ProjectsUser, run.r.Forgejo.ProjectsToken), run.p.Repo()
-	if has, err := f.ProjectBranchExists(ctx, repo, "main"); err != nil || !has {
-		return true, err
-	}
 	for _, dir := range []string{".forgejo/workflows", ".gitea/workflows", ".github/workflows"} {
 		entries, err := f.DirEntries(ctx, repo.Owner, repo.Name, "main", dir)
 		if err != nil && !errors.Is(err, kernel.ErrNotFound) {
@@ -966,44 +953,76 @@ func (run *reconcileRun) readsStaticLogins(ctx context.Context) (bool, error) {
 	return false, nil
 }
 
-// retireStaticLogins ends the logins that no workflow on main reads: the
-// token registry of the CI user, the roll's deploy key, the read token and the
-// Actions secrets, names being those the repository holds, and reads back that
-// none is left. A run of an earlier commit that is not over may still read
-// them.
-func (run *reconcileRun) retireStaticLogins(ctx context.Context, names []string) (kube.Change, error) {
-	f, repo := run.r.Forgejo, run.p.Repo()
-	held := func(names []string) []string {
-		return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return !slices.Contains(staticLogins, n) })
+// leftBehind reports whether p's template no longer names one of
+// staticLogins: main's workflow then waits for the card Template update.
+func (r *Registrar) leftBehind(p kernel.Project) (bool, error) {
+	files, err := r.renderTemplate(p)
+	if err != nil || len(files) == 0 {
+		return false, err
 	}
-	old := held(names)
-	keys, err := f.DeployKeys(ctx, repo)
-	if err != nil {
-		return "", err
+	for path, b := range files {
+		if strings.HasPrefix(path, ".forgejo/workflows/") && staticLoginRe.Match(b) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// heldLogins are the static logins that Forgejo holds for the project: the
+// Actions secrets, the roll's deploy keys and whether the CI user has the token
+// registry.
+func (run *reconcileRun) heldLogins(ctx context.Context, a forge.AdminAuth) (secrets []string, keys []forge.DeployKey, token bool, err error) {
+	f, repo := run.r.Forgejo, run.p.Repo()
+	if secrets, err = f.ActionSecretNames(ctx, repo); err != nil {
+		return nil, nil, false, err
+	}
+	secrets = slices.DeleteFunc(secrets, func(n string) bool { return !slices.Contains(staticLogins, n) })
+	if keys, err = f.DeployKeys(ctx, repo); err != nil {
+		return nil, nil, false, err
 	}
 	keys = slices.DeleteFunc(keys, func(k forge.DeployKey) bool { return k.Title != deployKeyTitle })
-	if len(old) == 0 && len(keys) == 0 && run.p.ReadTokenHash == "" {
+	names, err := f.AdminTokenNames(ctx, a, run.p.CIUser())
+	if errors.Is(err, kernel.ErrNotFound) {
+		err = nil
+	}
+	return secrets, keys, slices.Contains(names, registryToken), err
+}
+
+func loginWords(secrets []string, keys []forge.DeployKey, token bool) string {
+	words := slices.Clone(secrets)
+	if len(keys) > 0 {
+		words = append(words, "the deploy key "+deployKeyTitle)
+	}
+	if token {
+		words = append(words, "the token "+registryToken)
+	}
+	return strings.Join(words, ", ")
+}
+
+// retireStaticLogins ends the logins that no workflow on main reads and reads
+// back that none is left. A run of an earlier commit that is not over may still
+// read them.
+func (run *reconcileRun) retireStaticLogins(ctx context.Context) (kube.Change, error) {
+	f, repo := run.r.Forgejo, run.p.Repo()
+	a, err := forge.AdminLogin(ctx, run.r.OpenBao)
+	if err != nil {
+		return "", err
+	}
+	secrets, keys, token, err := run.heldLogins(ctx, a)
+	if err != nil {
+		return "", err
+	}
+	held := loginWords(secrets, keys, token)
+	if held == "" && run.p.ReadTokenHash == "" {
 		return kube.Unchanged, nil
 	}
-	head, err := f.As(run.r.ProjectsUser, f.ProjectsToken).BranchHeadSHA(ctx, repo.Owner, repo.Name, "main")
-	if err != nil {
+	if n, err := run.earlierRun(ctx); err != nil {
 		return "", err
+	} else if n != 0 {
+		return kube.Change(fmt.Sprintf("waiting: run %d of an earlier commit is not over and may read them", n)), nil
 	}
-	runs, err := f.ActionRuns(ctx, f.Access(run.p).Actions, repo.Owner, repo.Name, url.Values{"event": {"push"}, "limit": {strconv.Itoa(forge.RunsPage)}})
-	if err != nil {
-		return "", err
-	}
-	if i := slices.IndexFunc(runs, func(r forge.ActionRun) bool { return !r.Finished() && r.CommitSHA != head }); i >= 0 {
-		return kube.Change(fmt.Sprintf("waiting: run %d of an earlier commit is not over and may read them", runs[i].Index)), nil
-	}
-	if slices.Contains(old, SecretRegistryPassword) {
-		a, err := forge.AdminLogin(ctx, run.r.OpenBao)
-		if err != nil {
-			return "", err
-		}
-		if _, err := f.AdminDeleteTokens(ctx, a, run.p.CIUser(), registryToken); err != nil {
-			return "", fmt.Errorf("token %s of %s: %w", registryToken, run.p.CIUser(), err)
-		}
+	if _, err := f.AdminDeleteTokens(ctx, a, run.p.CIUser(), registryToken); err != nil {
+		return "", fmt.Errorf("token %s of %s: %w", registryToken, run.p.CIUser(), err)
 	}
 	for _, k := range keys {
 		if err := f.DeleteDeployKey(ctx, repo, k.ID); err != nil {
@@ -1014,18 +1033,79 @@ func (run *reconcileRun) retireStaticLogins(ctx context.Context, names []string)
 		return "", err
 	}
 	run.p.ReadTokenHash = ""
-	for _, name := range old {
+	for _, name := range secrets {
 		if err := f.DeleteActionSecret(ctx, repo, name); err != nil {
 			return "", err
 		}
 	}
-	if names, err = f.ActionSecretNames(ctx, repo); err != nil {
+	if secrets, keys, token, err = run.heldLogins(ctx, a); err != nil {
 		return "", err
 	}
-	if left := held(names); len(left) > 0 {
-		return "", fmt.Errorf("still there after their delete: %s", strings.Join(left, ", "))
+	if left := loginWords(secrets, keys, token); left != "" {
+		return "", errors.New("still there after their delete: " + left)
 	}
-	return kube.Updated + kube.Change(" (removed "+strings.Join(append(old, "deploy key "+deployKeyTitle, "token "+registryToken), ", ")+")"), nil
+	return kube.Updated + kube.Change(" (removed "+held+")"), nil
+}
+
+// earlierRun is the number of a run on main that is not over and is not of
+// main's head, 0 when there is none.
+func (run *reconcileRun) earlierRun(ctx context.Context) (int64, error) {
+	f, repo := run.r.Forgejo, run.p.Repo()
+	head, err := f.As(run.r.ProjectsUser, f.ProjectsToken).BranchHeadSHA(ctx, repo.Owner, repo.Name, "main")
+	if err != nil {
+		return 0, err
+	}
+	for page := 1; ; page++ {
+		runs, err := f.ActionRuns(ctx, f.Access(run.p).Actions, repo.Owner, repo.Name, url.Values{"page": {strconv.Itoa(page)}, "limit": {strconv.Itoa(forge.RunsPage)}})
+		if err != nil {
+			return 0, err
+		}
+		for _, r := range runs {
+			if !r.Finished() && r.PushedRef() == "refs/heads/main" && r.CommitSHA != head {
+				return r.Index, nil
+			}
+		}
+		if len(runs) < forge.RunsPage {
+			return 0, nil
+		}
+	}
+}
+
+// StaticLogins are, one line each, what is left of the static logins of every
+// registered project, and how many projects it read: the release that knows
+// none of them lands only when nothing is left.
+func (r *Registrar) StaticLogins(ctx context.Context) (left []string, read int, err error) {
+	ps, err := r.Store.Projects(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	a, err := forge.AdminLogin(ctx, r.OpenBao)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, p := range ps {
+		if !p.Minted() {
+			continue
+		}
+		read++
+		p.Repository = p.Name + "/" + p.Name // a row without a file names none
+		run := &reconcileRun{r: r, p: p}
+		names, err := run.namesStaticLogins(ctx)
+		if err != nil {
+			return nil, 0, fmt.Errorf("project %s: the workflows on main: %w", p.Name, err)
+		}
+		if names {
+			left = append(left, "project "+p.Name+": a workflow on main reads them: merge its card Template update, or correct the workflow")
+		}
+		secrets, keys, token, err := run.heldLogins(ctx, a)
+		if err != nil {
+			return nil, 0, fmt.Errorf("project %s: %w", p.Name, err)
+		}
+		if held := loginWords(secrets, keys, token); held != "" {
+			left = append(left, "project "+p.Name+": Forgejo holds "+held)
+		}
+	}
+	return left, read, nil
 }
 
 // registryLogin mints the CI user's write:package token into p's Actions
@@ -1091,7 +1171,7 @@ func (run *reconcileRun) hostKey(ctx context.Context, secrets []string) (kube.Ch
 // text of stagingLines; the row keeps their hash.
 func (run *reconcileRun) staging(ctx context.Context, secrets []string) (kube.Change, error) {
 	p := run.p
-	lines, missing, err := run.r.stagingLines(ctx, p)
+	lines, missing, _, err := run.r.stagingLines(ctx, p)
 	if err != nil {
 		return "", err
 	}
@@ -1120,17 +1200,35 @@ func (run *reconcileRun) staging(ctx context.Context, secrets []string) (kube.Ch
 }
 
 // StagingSecrets are the lines of stagingLines for the smoke test of one run
-// of project name.
-func (r *Registrar) StagingSecrets(ctx context.Context, name string) (string, error) {
+// of project name, and the runner's commands that mask their values in its log.
+func (r *Registrar) StagingSecrets(ctx context.Context, name string) (lines, masks string, err error) {
 	p, err := r.stored(ctx, name)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	lines, missing, err := r.stagingLines(ctx, p)
+	lines, missing, values, err := r.stagingLines(ctx, p)
 	if err == nil && missing != "" {
 		err = errors.New(missing)
 	}
-	return lines, err
+	var b strings.Builder
+	for _, v := range values {
+		b.WriteString(maskCommands(v))
+	}
+	return lines, b.String(), err
+}
+
+// maskCommands are the runner's commands that mask v in a job's log. The log is
+// masked line by line, so a value of several lines is several masks; its lines
+// of up to three characters, such as a brace, would mask half the log.
+func maskCommands(v string) string {
+	var b strings.Builder
+	lines := strings.Split(strings.ReplaceAll(v, "\r\n", "\n"), "\n")
+	for _, l := range lines {
+		if l != "" && (len(lines) == 1 || len(l) > 3) {
+			b.WriteString("::add-mask::" + strings.NewReplacer("%", "%25", "\r", "%0D").Replace(l) + "\n")
+		}
+	}
+	return b.String()
 }
 
 // stagingLines are p's staging secrets as shell: one KEY='value' line per
@@ -1139,8 +1237,8 @@ func (r *Registrar) StagingSecrets(ctx context.Context, name string) (string, er
 // already there left out (the file's entry wins). A key that is no shell name
 // gets a comment line instead. With no secret at all it is a comment line,
 // since Forgejo refuses an empty secret. missing names an entry whose Secret
-// staging does not hold yet.
-func (r *Registrar) stagingLines(ctx context.Context, p kernel.Project) (text, missing string, err error) {
+// staging does not hold yet, and values are the values of the lines.
+func (r *Registrar) stagingLines(ctx context.Context, p kernel.Project) (text, missing string, values []string, err error) {
 	e, _ := p.Staging()
 	var lines strings.Builder
 	seen := map[string]bool{}
@@ -1150,6 +1248,7 @@ func (r *Registrar) stagingLines(ctx context.Context, p kernel.Project) (text, m
 			lines.WriteString("# " + entry + ": " + key + " is not a shell variable name\n")
 			return
 		}
+		values = append(values, v)
 		lines.WriteString(key + "='" + strings.ReplaceAll(v, "'", `'\''`) + "'\n")
 	}
 	for _, entry := range p.Secrets {
@@ -1158,18 +1257,18 @@ func (r *Registrar) stagingLines(ctx context.Context, p kernel.Project) (text, m
 		if shellName.MatchString(key) {
 			data, err := r.Kube.GetSecretData(ctx, e.Namespace, name)
 			if err != nil && !errors.Is(err, kernel.ErrNotFound) {
-				return "", "", err
+				return "", "", nil, err
 			}
 			var ok bool
 			if v, ok = data[key]; !ok {
-				return "", e.Namespace + " has no secret " + entry + " yet", nil
+				return "", e.Namespace + " has no secret " + entry + " yet", nil, nil
 			}
 		}
 		add(entry, key, v)
 	}
 	flux, err := r.Kube.SecretsByLabels(ctx, e.Namespace, map[string]string{fluxNameLabel: p.Name, fluxNamespaceLabel: e.Namespace})
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	slices.SortFunc(flux, func(a, b kube.KubeSecret) int { return strings.Compare(a.Name, b.Name) })
 	for _, s := range flux {
@@ -1182,7 +1281,7 @@ func (r *Registrar) stagingLines(ctx context.Context, p kernel.Project) (text, m
 	if lines.Len() == 0 {
 		lines.WriteString("# projects/" + p.Name + ".yaml names no secrets\n")
 	}
-	return lines.String(), "", nil
+	return lines.String(), "", values, nil
 }
 
 // readToken keeps FACTORY_READ_TOKEN and its hash on the row. A secret or

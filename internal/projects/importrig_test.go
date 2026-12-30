@@ -128,8 +128,8 @@ func (r *importRig) wantCommit(t *testing.T, message string, added ...string) st
 			t.Errorf("%s = %q, want %q", p, have, registerSeededFiles[p])
 		}
 	}
-	if n := r.count(contentsCall); n != 1 {
-		t.Errorf("%d contents calls, want one commit", n)
+	if n := r.count(contentsCall); n != 2 {
+		t.Errorf("%d contents calls, want one commit on main and the one that starts deploy", n)
 	}
 	return head
 }

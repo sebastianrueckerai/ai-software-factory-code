@@ -55,8 +55,9 @@ type CIConfig struct {
 	OpenBao forge.SecretReader
 	Signer  *openbao.Client
 	// StagingSecrets are the KEY='value' lines of a project's staging secrets,
-	// which its smoke test sources.
-	StagingSecrets func(ctx context.Context, project string) (string, error)
+	// which its smoke test sources, and the runner's commands that mask their
+	// values in its log.
+	StagingSecrets func(ctx context.Context, project string) (lines, masks string, err error)
 	// CIUsers are the accounts whose store tokens of ended runs are revoked,
 	// one for each project that is registered.
 	CIUsers func(ctx context.Context) ([]string, error)

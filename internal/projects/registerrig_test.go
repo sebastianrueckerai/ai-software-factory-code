@@ -109,7 +109,7 @@ func newRegisterRig(t *testing.T, file string) *registerRig {
 	r.kube.Put("/api/v1/namespaces/factory/secrets/forgejo-registry",
 		`{"type":"kubernetes.io/dockerconfigjson","data":{".dockerconfigjson":"`+base64.StdEncoding.EncodeToString([]byte(factoryPull))+`"}}`)
 	r.record(t, file)
-	r.reg = &projects.Registrar{Forgejo: fj, Kube: r.kc, Store: r.store, Cards: r.store, Policy: func() policy.Tree { return r.tree }, OpenBao: r.kv,
+	r.reg = &projects.Registrar{Forgejo: fj, Kube: r.kc, Store: r.store, Releases: r.store, Cards: r.store, Policy: func() policy.Tree { return r.tree }, OpenBao: r.kv,
 		WebhookURL: "http://factoryd.factory.svc.cluster.local:8080/webhooks/forgejo", WebhookSecret: "hook-secret",
 		FactoryNamespace: "factory", PullSecret: "forgejo-registry", GitURL: "https://git.example", RegistryHost: "git.example",
 		ProjectsUser: projectsUser,

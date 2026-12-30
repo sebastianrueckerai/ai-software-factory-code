@@ -104,12 +104,14 @@ func ProjectAlertsHandler(projects factoryd.ProjectReader, logins factoryd.Secre
 		name, ns := r.PathValue("name"), r.URL.Query().Get("namespace")
 		digest := r.URL.Query().Get("digest")
 		p, ok, err := projects.Project(r.Context(), name)
+		status := http.StatusInternalServerError
 		if err == nil && ok {
 			ok, err = factoryd.MayAsk(r, logins, p)
+			status = http.StatusBadGateway
 		}
 		if err != nil {
 			log.Printf("project %q alerts: %v", name, err) // #nosec G706 -- %q escapes every control character
-			http.Error(w, "cannot read the project", http.StatusInternalServerError)
+			http.Error(w, "cannot read the project", status)
 			return
 		}
 		if !ok {

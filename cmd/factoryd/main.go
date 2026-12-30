@@ -73,8 +73,8 @@ const configDir = "factory"
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "register-project":
-			registerMain(os.Args[2:])
+		case "register-project", "static-logins":
+			registerMain(os.Args[1], os.Args[2:])
 			return
 		case "signed-images":
 			signedImagesMain(os.Args[2:])

@@ -1,6 +1,7 @@
 package projects_test
 
 import (
+	"encoding/base64"
 	"fmt"
 	"reflect"
 	"slices"
@@ -151,9 +152,17 @@ func TestTheStaticLoginsGoWithTheLastWorkflowThatReadsThem(t *testing.T) {
 		t.Errorf("while the run of an earlier commit runs: %v, want all", got)
 	}
 	r.forge.Edit(func() { run.Status = "success" })
+	if left, read, err := r.reg.StaticLogins(t.Context()); err != nil || read != 1 || !slices.Equal(left, []string{
+		"project demo-app: Forgejo holds DEPLOY_KEY, FACTORY_READ_TOKEN, FACTORY_SSH_HOST_KEY, REGISTRY_PASSWORD, REGISTRY_USER, STAGING_SECRETS, STAGING_URL, the deploy key factory-roll, the token registry"}) {
+		t.Errorf("before the removal: %q of %d projects, %v", left, read, err)
+	}
+	r.forge.Edit(func() { delete(repo.Secrets, "REGISTRY_PASSWORD") }) // by hand: its token goes all the same
 	r.log.Reset()
 	if err := r.reconcile(t); err != nil {
 		t.Fatal(err)
+	}
+	if left, read, err := r.reg.StaticLogins(t.Context()); err != nil || read != 1 || len(left) != 0 {
+		t.Errorf("after the removal: %q of %d projects, %v", left, read, err)
 	}
 	if got := registerSecretNames(r); !slices.Equal(got, []string{"MINE"}) {
 		t.Errorf("Actions secrets %v, want the project's own alone", got)
@@ -184,6 +193,53 @@ func TestTheStaticLoginsGoWithTheLastWorkflowThatReadsThem(t *testing.T) {
 	}
 	if got := registerSecretNames(r); !slices.Equal(got, all) {
 		t.Errorf("Actions secrets %v, want %v again", got, all)
+	}
+	if left, _, err := r.reg.StaticLogins(t.Context()); err != nil || len(left) != 2 ||
+		left[0] != "project demo-app: a workflow on main reads them: merge its card Template update, or correct the workflow" {
+		t.Errorf("on the way back: %q, %v", left, err)
+	}
+}
+
+// A run of an earlier commit counts on whatever page Forgejo lists it.
+func TestAStuckRunOnALaterPageKeepsTheStaticLogins(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.existing(map[string]string{".forgejo/workflows/ci.yml": readsRegistry})
+	r.register(t)
+	push := forgetest.Run{Event: "push", TriggerEvent: "push", EventPayload: `{"ref":"refs/heads/main"}`, CommitSHA: r.forge.Branch(registerRepo, "main"), Status: "running"}
+	r.forge.AddRun(registerRepo, push)
+	push.Status = "success"
+	for range 25 {
+		r.forge.AddRun(registerRepo, push)
+	}
+	r.forge.Commit(registerRepo, "main", "Template update", map[string]string{".forgejo/workflows/ci.yml": "on: push\n"})
+	if err := r.reconcile(t); err != nil {
+		t.Fatal(err)
+	}
+	if got := registerSecretNames(r); len(got) != 7 {
+		t.Errorf("Actions secrets %v, want all seven while the run goes on", got)
+	}
+}
+
+// The smoke test's masks cover a value with a quote, a percent sign or line
+// breaks, whose short lines stay readable.
+func TestStagingSecretsMaskEachValue(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.register(t)
+	flux := func(name, key, value string) {
+		r.kube.Put("/api/v1/namespaces/demo-staging/secrets/"+name, `{"type":"Opaque","metadata":{"name":"`+name+`","labels":{"kustomize.toolkit.fluxcd.io/name":"demo-app","kustomize.toolkit.fluxcd.io/namespace":"demo-staging"}},"data":{"`+key+`":"`+base64.StdEncoding.EncodeToString([]byte(value))+`"}}`)
+	}
+	flux("a", "QUOTED", "it's 5%")
+	flux("b", "PEM", "{\nline one\r\nline two\n}\n")
+	lines, masks, err := r.reg.StagingSecrets(t.Context(), "demo-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := r.secret(t, "demo-staging", "demo-write-token")["token"]
+	if want := "::add-mask::" + token + "\n::add-mask::it's 5%25\n::add-mask::line one\n::add-mask::line two\n"; masks != want {
+		t.Errorf("masks %q, want %q", masks, want)
+	}
+	if !strings.Contains(lines, "QUOTED='it'\\''s 5%'\n") {
+		t.Errorf("lines %q", lines)
 	}
 }
 

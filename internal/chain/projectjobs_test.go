@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -115,7 +116,7 @@ func TestAProjectsMainJobsGetTheLoginsOfTheirRun(t *testing.T) {
 			sameJSON(t, "egress of "+job, r.egressOf(id), projectEgress(false))
 		}
 		for _, id := range []int64{3, 7} {
-			if got := r.secretData(ns(id), "run-logins"); len(got) != 1 || got["staging-secrets"] != "KEY='of demo'\n" {
+			if got := r.secretData(ns(id), "run-logins"); len(got) != 2 || got["staging-secrets"] != "KEY='of demo'\n" || got["staging-masks"] != "::add-mask::of demo\n" {
 				t.Errorf("smoke job %d's logins %v", id, got)
 			}
 			pod := r.pod(id)
@@ -148,6 +149,24 @@ func TestAProjectsMainJobsGetTheLoginsOfTheirRun(t *testing.T) {
 		r.poll()
 		if got := r.tokenNames("ci-demo"); len(got) != 0 {
 			t.Errorf("after the image job: store tokens %v", got)
+		}
+	})
+}
+
+// A store token of an ended run goes at the next start also from the CI user of
+// a project that no longer has staging, agents or a file.
+func TestTheStoreTokenOfAProjectThatLeftIsRevoked(t *testing.T) {
+	r := newCIRig(t)
+	r.fj.AddUser("ci-gone", "pw")
+	admin := forge.AdminAuth{User: r.fj.AdminUser, Password: r.fj.AdminPassword}
+	for _, name := range []string{"pull", "main-images-7-946684000"} {
+		if _, err := r.forgejo.AdminMintToken(context.Background(), admin, "ci-gone", name, []string{"write:package"}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.run(func() {
+		if got := r.fj.Tokens("ci-gone"); len(got) != 1 || got[0].Name != "pull" {
+			t.Errorf("tokens %+v, want pull alone", got)
 		}
 	})
 }
@@ -195,7 +214,7 @@ func TestAnotherJobOfAProjectGetsNoLogin(t *testing.T) {
 func TestAProjectsJobWaitsForItsLogins(t *testing.T) {
 	r := demoRig(t)
 	secrets := errors.New("demo-staging has no secret db/password yet")
-	r.cfg.StagingSecrets = func(context.Context, string) (string, error) { return "K='v'\n", secrets }
+	r.cfg.StagingSecrets = func(context.Context, string) (string, string, error) { return "K='v'\n", "", secrets }
 	run := mainRun
 	run.ID = 71
 	r.waits(demo, 1, run, "smoke", "pr-untrusted")

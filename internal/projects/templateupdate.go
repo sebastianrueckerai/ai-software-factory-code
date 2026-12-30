@@ -99,6 +99,11 @@ func (r *Registrar) templateUpdate(ctx context.Context, p kernel.Project) (kube.
 			want[path], why[path] = content, "differs"
 		}
 	}
+	names, err := f.ActionSecretNames(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(staticLogins, n) })
 	pr, err := f.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, f.Fork(repo), TemplateUpdateBranch)
 	switch {
 	case err != nil:
@@ -108,9 +113,9 @@ func (r *Registrar) templateUpdate(ctx context.Context, p kernel.Project) (kube.
 	case len(want) == 0:
 		return r.closeTemplateUpdate(ctx, f, repo, pr.Number, "main's files equal the template's")
 	case pr == nil:
-		return r.openTemplateUpdate(ctx, p, want, templateUpdateBody(p.Template, why))
+		return r.openTemplateUpdate(ctx, p, want, templateUpdateBody(p.Template, why, names))
 	}
-	return r.keepTemplateUpdate(ctx, f, p, *pr, want, templateUpdateBody(p.Template, why))
+	return r.keepTemplateUpdate(ctx, f, p, *pr, want, templateUpdateBody(p.Template, why, names))
 }
 
 // openTemplateUpdate runs the template pass's opening branch of project p:
@@ -403,12 +408,16 @@ func (r *Registrar) closeTemplateUpdate(ctx context.Context, f *forge.Forgejo, r
 	return kube.Change(fmt.Sprintf("closed pull request #%d: %s", number, why)), nil
 }
 
-// templateUpdateBody lists each file the pull request writes and why.
-func templateUpdateBody(template string, why map[string]string) string {
+// templateUpdateBody lists each file the pull request writes and why, and names
+// secrets, the Actions secrets that factoryd did not make.
+func templateUpdateBody(template string, why map[string]string, secrets []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Template %s, rendered for this project as registration seeds it, differs from main in these files:\n\n", template)
 	for _, path := range slices.Sorted(maps.Keys(why)) {
 		fmt.Fprintf(&b, "- `%s`: %s\n", path, why[path])
+	}
+	for _, name := range secrets {
+		fmt.Fprintf(&b, "\nThis repository holds the Actions secret %s. A workflow on any branch can read it.\n", name)
 	}
 	b.WriteString("\nfactoryd keeps this pull request to the template every hour and closes it once main equals it. It is a card: factoryd filed one for it, whose gates an approver's approval passes and whose merge merges this pull request.\n")
 	return b.String()

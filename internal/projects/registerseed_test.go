@@ -51,8 +51,8 @@ func TestSeedRendersTemplateOnlyIntoAnEmptyRepository(t *testing.T) {
 			}
 		}
 	}
-	if seeds != 1 {
-		t.Errorf("%d contents calls, want one commit", seeds)
+	if seeds != 2 {
+		t.Errorf("%d contents calls, want one commit on main and the one that starts deploy", seeds)
 	}
 
 	r = newRegisterRig(t, registerSeeded())

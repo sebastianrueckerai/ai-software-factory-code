@@ -50,7 +50,7 @@ const (
 // started, in projectLogins; the template's ci.yml names them. projectImage
 // gets config.json, docker's configuration with a store token of ci-<project>,
 // which writes the packages of the project's organisation alone. projectSmoke
-// gets staging-secrets, the lines of CIConfig.StagingSecrets. The others get
+// gets staging-secrets and staging-masks of CIConfig.StagingSecrets. The others get
 // factory-token, with which they ask factoryd (factoryd.RunLogin).
 const (
 	projectAppImage = "image"
@@ -82,11 +82,11 @@ func (s *CISpawner) giveProjectLogins(ctx context.Context, ns string, jobID int6
 		}
 		data = map[string]string{"config.json": config}
 	case projectSmoke:
-		lines, err := s.cfg.StagingSecrets(ctx, repo.Project)
+		lines, masks, err := s.cfg.StagingSecrets(ctx, repo.Project)
 		if err != nil {
 			return fmt.Errorf("staging's secrets: %w", err)
 		}
-		data = map[string]string{"staging-secrets": lines}
+		data = map[string]string{"staging-secrets": lines, "staging-masks": masks}
 	default:
 		data = factoryd.RunLogin{Project: repo.Project, Job: kind.login, Commit: kind.commit}.Secret(jobID)
 	}
