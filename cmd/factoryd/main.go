@@ -76,6 +76,9 @@ func main() {
 		case "register-project":
 			registerMain(os.Args[2:])
 			return
+		case "signed-images":
+			signedImagesMain(os.Args[2:])
+			return
 		case "remove-project":
 			removeProjectMain(os.Args[2:])
 			return
@@ -1271,7 +1274,34 @@ func env(name, def string) string {
 // with its read:package token (secret forgejo-registry-read), which can
 // overwrite no tag.
 func rollRegistry(baseURL, token string) *registry.Registry {
-	return &registry.Registry{BaseURL: baseURL, User: mustEnv("REGISTRY_READ_USER"), Password: token}
+	return &registry.Registry{BaseURL: baseURL, User: mustEnv("REGISTRY_READ_USER"), Password: token, Nameless: true}
+}
+
+// signedImagesMain is `factoryd signed-images`, run in the factoryd pod: it fails
+// until OpenBao's key signed every pinned project image under its own name
+// (Imager.ReportPins). It takes neither a signature that names no image nor one
+// of the old images key, and reads the database in a read-only session.
+func signedImagesMain(args []string) {
+	if len(args) > 0 {
+		log.Fatal("signed-images takes no argument")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	store, err := factoryd.OpenStoreReadOnly(ctx, mustSecret("FACTORYD_DATABASE_URL"))
+	if err != nil {
+		log.Fatalf("signed-images: open store: %v", err)
+	}
+	v, ok, err := store.CurrentPolicy(ctx)
+	if err != nil || !ok {
+		log.Fatalf("signed-images: no policy in force can be read (%v)", err)
+	}
+	images := rollRegistry(daemonURL("FORGEJO_URL"), mustSecret("REGISTRY_READ_TOKEN"))
+	images.Nameless = false
+	imager := &upkeep.Imager{Policy: func() policy.Version { return v }, Registry: images,
+		Keys: signingKeys(openBao("factoryd-images"), openbao.ProjectImagesKey), Now: time.Now}
+	if err := imager.ReportPins(ctx, os.Stdout); err != nil {
+		log.Fatalf("signed-images: %v", err)
+	}
 }
 
 // signingKeys reads the keys by which factoryd accepts an image: every version

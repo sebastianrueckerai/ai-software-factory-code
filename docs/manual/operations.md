@@ -869,6 +869,11 @@ host, and neither job runs an action:
   The base is an image of `sf/sandbox-base` alone. An account that writes this
   repository can dispatch the job too. It then gets a signed image of Debian
   packages and files of the store, under a key that factoryd never asks for.
+  `kubectl -n factory exec deploy/factoryd -- factoryd signed-images` says
+  whether that key signed every project image that the policy in force pins,
+  each under its own name. It prints a line `NOT YET <image>: <why>` for each
+  other one. It ends with exit 1 then, and also when no image is pinned or one
+  signature cannot be read. It writes nothing.
 - **`main-config-check`** is for the job `config-check` of `config-check.yml`,
   when a push to `main` of the infra repository started the run. The pod gets no
   login. It reads the store with the token that Forgejo makes for each job.
