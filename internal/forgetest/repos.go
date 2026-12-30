@@ -312,7 +312,8 @@ func (f *Forgejo) repo(w http.ResponseWriter, r *http.Request, need string) *Rep
 			apiError(w, http.StatusNotFound, "The target couldn't be found.")
 			return nil
 		}
-		if need != "read" && !tok.writes() {
+		// Forgejo takes the scope's level from the method (requiredScopeLevel)
+		if r.Method != http.MethodGet && !tok.writes() {
 			apiError(w, http.StatusForbidden, "token does not have at least one of required scope(s): [write:repository]")
 			return nil
 		}

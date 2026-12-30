@@ -285,9 +285,10 @@ func TestMainsImagesThatWaitAnHourForAMachineAreRaised(t *testing.T) {
 	var x raises
 	x.hook(r)
 	j := r.job(1, "image", "pr-untrusted-build")
-	r.mainImages(ciCode, 2, mainRun, "images")
 	r.run(func() {
 		r.takes(1, j)
+		r.mainImages(ciCode, 2, mainRun, "images")
+		r.poll()
 		r.wait(59 * time.Minute)
 		if h := x.last().holds; len(h) != 0 {
 			t.Errorf("after 59 minutes: %+v, want no cause", h)
