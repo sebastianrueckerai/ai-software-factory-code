@@ -437,21 +437,25 @@ func keepGit(w workerEnv, e fetchEnv, scratch, commit string) error {
 // (keepGit), whatever a test left there: the tests run as the worker's
 // user, and store is a volume that is read-only to both.
 func restoreGit(store, repo string) error {
-	git := filepath.Join(repo, ".git")
+	root, err := os.OpenRoot(repo)
+	if err != nil {
+		return err
+	}
+	defer root.Close() // #nosec G104 -- a handle that only read and removed
 	// a directory a test closed to itself would keep RemoveAll out
-	err := filepath.WalkDir(git, func(p string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(root.FS(), ".git", func(p string, d fs.DirEntry, err error) error {
 		if err == nil && d.IsDir() {
-			return os.Chmod(p, 0o700) // #nosec G302 -- a directory, which its owner must enter to empty it
+			return root.Chmod(p, 0o700) // #nosec G302 -- a directory, which its owner must enter to empty it
 		}
 		return err
 	})
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := os.RemoveAll(git); err != nil {
+	if err := root.RemoveAll(".git"); err != nil {
 		return err
 	}
-	return os.CopyFS(git, os.DirFS(filepath.Join(store, "repo")))
+	return os.CopyFS(filepath.Join(repo, ".git"), os.DirFS(filepath.Join(store, "repo")))
 }
 
 // overlayTests makes pkg's *_test.go files and its testdata directory in
