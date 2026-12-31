@@ -206,7 +206,10 @@ jobs:
           echo "the store tests of $rolled with this head's policy schema and its migrations:${added:- none new}"
           echo "packages: $pkgs"
           cd "$work"
-          scripts/pg-test.sh go test -count=1 -timeout 30m $pkgs
+          scripts/pg-test.sh go test -count=1 -timeout 30m $pkgs || {
+            echo "These are the tests of the rolled release $rolled, not of this head. A red test here means that the rolled release still needs what a migration of this pull request changes or removes. Let the release that no longer needs it roll first. Then open the pull request again on the new main."
+            exit 1
+          }
       # the volumes' disk use at the job's end, for sizing their limits
       - if: always()
         run: bash scripts/ci-volume-use.sh
