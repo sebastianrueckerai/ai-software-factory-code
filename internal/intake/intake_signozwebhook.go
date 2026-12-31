@@ -72,12 +72,15 @@ const fluxAlert = "Kustomization not Ready"
 // fluxPrefix starts a fluxAlert's fingerprint, flux/<namespace>/<name>,
 // rolloutPrefix a stuck rollout's, rollout/<kind>/<namespace>/<name>
 // (RolloutPass), runnerPrefix the CI spawner's, ci/<cause> (RunnerPass), and
-// copyPrefix the copy's into the store, copy/<cause> (CopyPass); SigNoz's fingerprints are hexadecimal.
+// copyPrefix the copy's into the store, copy/<cause> (CopyPass), and projectPrefix
+// a project's whose file is gone, project/<name> (ProjectPass); SigNoz's
+// fingerprints are hexadecimal.
 const (
 	fluxPrefix    = "flux/"
 	rolloutPrefix = "rollout/"
 	runnerPrefix  = "ci/"
 	copyPrefix    = "copy/"
+	projectPrefix = "project/"
 )
 
 // fromFlux reports whether fingerprint is of an alert factoryd raises
@@ -89,7 +92,7 @@ func fromFlux(fingerprint string) bool {
 // fromHold reports whether fingerprint is of an alert factoryd raises from a
 // cause that it saw itself (holdPass).
 func fromHold(fingerprint string) bool {
-	return strings.HasPrefix(fingerprint, runnerPrefix) || strings.HasPrefix(fingerprint, copyPrefix)
+	return strings.HasPrefix(fingerprint, runnerPrefix) || strings.HasPrefix(fingerprint, copyPrefix) || strings.HasPrefix(fingerprint, projectPrefix)
 }
 
 // fluxGrace is how long a Kustomization that applied once reads not
@@ -536,7 +539,7 @@ func (in *AlertIntake) flux(ctx context.Context, name string, e kernel.Environme
 // have, each SigNoz alerts row that still fires while SigNoz no longer
 // lists its fingerprint as active, so a row stays true to SigNoz (the rows
 // of the alerts factoryd raises are FluxPass's, RolloutPass's and
-// RunnerPass's). The issue of a finished task hears
+// holdPass's). The issue of a finished task hears
 // nothing, so the stale rows a first sweep finds resolve quietly and only
 // a running card's issue gets the comment. A held row SigNoz still lists
 // goes to take as its redelivery would, which files it once no rollout's
@@ -1140,6 +1143,22 @@ func (in *AlertIntake) CopyPass(ctx context.Context, holds []chain.RunnerHold, s
 	return in.holdPass(ctx, copyPrefix, holds, started, now)
 }
 
+// ProjectPass is RunnerPass for the projects gone, whose files left the
+// configuration and whose rows stay: one alert each, which resolves once the
+// project's row is gone or its file is back.
+func (in *AlertIntake) ProjectPass(ctx context.Context, gone []string, now time.Time) error {
+	holds := make([]chain.RunnerHold, len(gone))
+	for i, name := range gone {
+		file := policy.ProjectFile(name)
+		holds[i] = chain.RunnerHold{Key: name, Alert: "Project " + name + " left the configuration and was not removed", At: now,
+			Lines: []string{"the configuration has no file " + file + ", but the factory still keeps the project's row, so the project's logins and secrets stay valid"},
+			Action: "Decide first whether the project goes or stays. When it goes, run its removal job, `factoryd remove-project " + name + "`. " +
+				"The section on this command in docs/manual/console.md gives the lines to run. They start with a dry run, which deletes nothing. The job itself deletes the project's repository, logins and secrets. " +
+				"When the project stays, put " + file + " back into the configuration. The factory checks each hour and ends the alert once the job is done or the file is back."}
+	}
+	return in.holdPass(ctx, projectPrefix, holds, true, now)
+}
+
 func (in *AlertIntake) holdPass(ctx context.Context, prefix string, holds []chain.RunnerHold, started bool, now time.Time) error {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -1540,6 +1559,8 @@ func AlertHumanWhy(p kernel.Project, a SigNozAlert) string {
 		return "the project runs no agents"
 	case a.Labels["capacity"] != "":
 		return "a capacity alert needs a human's evidence: a coding agent can only raise a limit"
+	case strings.HasPrefix(a.Fingerprint, projectPrefix):
+		return "the removal deletes the project's repository, so no agent starts it"
 	case fromHold(a.Fingerprint):
 		return "the cause lies in the cluster, which no agent works on"
 	}

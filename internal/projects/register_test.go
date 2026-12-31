@@ -1,12 +1,14 @@
 package projects_test
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -370,5 +372,28 @@ func TestRegisterAdoptsOnlyWhatItMade(t *testing.T) {
 	}
 	if teams := r.forge.Teams("demo-app"); r.minted() != 0 || len(teams) != 1 || len(teams[0].Members) != 0 {
 		t.Fatalf("used a foreign team: %d tokens, teams %+v", r.minted(), teams)
+	}
+}
+
+// Each reconcile of all projects names those whose file left the
+// configuration while their row stays, and none once the file is back.
+func TestTheReconcileNamesAProjectWhoseFileIsGone(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.register(t)
+	var gone []string
+	r.reg.GoneAlerts = func(_ context.Context, names []string, _ time.Time) error {
+		gone = names
+		return nil
+	}
+	for _, tc := range []struct {
+		file string
+		want []string
+	}{{"", []string{"demo-app"}}, {registerDemoFile(""), nil}} {
+		gone = nil
+		r.record(t, tc.file)
+		_ = r.reg.ReconcileAll(t.Context()) // the other projects' objects are none of this test's
+		if !slices.Equal(gone, tc.want) {
+			t.Errorf("with the file %q the reconcile names %q, want %q", tc.file, gone, tc.want)
+		}
 	}
 }

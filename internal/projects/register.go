@@ -132,6 +132,10 @@ type Registrar struct {
 	// project's environments every poll (AlertIntake.FluxPass, roadmap
 	// 259); nil raises none.
 	FluxAlerts func(ctx context.Context, p kernel.Project, now time.Time)
+	// GoneAlerts raises an alert for each project whose file left the
+	// configuration and whose row stays, and resolves the others'
+	// (AlertIntake.ProjectPass); nil raises none.
+	GoneAlerts func(ctx context.Context, gone []string, now time.Time) error
 	// PushRoutines starts a project's push-main routines at each push to
 	// its main (Routines.MainPushed), nil starts none.
 	PushRoutines func(ctx context.Context, project string) error
@@ -244,10 +248,12 @@ func (r *Registrar) ReconcileAll(ctx context.Context) error {
 		log.Printf("projects: %v", err)
 		return err
 	}
-	var names []string
+	var names, gone []string
 	for _, p := range ps {
 		if p.File {
 			names = append(names, p.Name)
+		} else {
+			gone = append(gone, p.Name)
 		}
 	}
 	created, err := r.Store.EnsureProjectRows(ctx, names)
@@ -259,6 +265,12 @@ func (r *Registrar) ReconcileAll(ctx context.Context) error {
 		log.Printf("project %s: row: created from projects/%s.yaml", name, name)
 	}
 	var errs []error
+	if r.GoneAlerts != nil {
+		if err := r.GoneAlerts(ctx, gone, time.Now()); err != nil {
+			log.Printf("projects: alerts of the projects without a file: %v", err)
+			errs = append(errs, err)
+		}
+	}
 	for _, p := range ps {
 		errs = append(errs, r.Reconcile(ctx, p))
 	}
