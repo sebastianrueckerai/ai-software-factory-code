@@ -193,36 +193,40 @@ read `k8s/` (`scripts/affected-packages.sh`). A changed page under
 and the packages that import an embedding one, to what the Go files of the
 change reach. The
 revocation test runs only with the `FACTORYD_LIVE_*` variables set
-against the live cluster. CI (`.forgejo/workflows/ci.yml`) runs on push
-to protected `main` only, not for a push under `k8s/` alone: its job `current`
-waits until the store holds the outside images and files that the Dockerfiles
-read, `check` tests, and `images` builds the images and pushes them into the
-Forgejo registry. Every job of every workflow runs in a pod of its own, which
+against the live cluster. Main's CI (`.forgejo/workflows/ci.yml`) runs on
+a push to the protected branch `main`. A push that changes only `k8s/` starts no
+run. The run has three jobs in this order. `current` waits until the store holds
+the outside images and files that the Dockerfiles read. `check` runs the tests.
+`images` builds the images and pushes them into the Forgejo registry. Every job of every workflow runs in a pod of its own, which
 factoryd makes for that job and deletes after it. No workflow names a secret.
-A job that needs a login gets it from factoryd for its one run: only the two
-jobs that build and sign images do ([below](#the-untrusted-pull-request-runner)).
+Only the two jobs that build and sign images need a login. factoryd makes it for
+their one run ([below](#the-untrusted-pull-request-runner)).
 A new host of the lists goes into `upstreamFQDNs` in
-`internal/upkeep/upstream_pod.go`. Every image the factory uses and does not
-build is a line of `upstream-images.txt`, pinned by its linux/amd64
-digest (roadmaps 203 and 242); factoryd's copy pod runs
-`scripts/upstream-copy`, which copies each line the store lacks to
-`git.aisoftwarefactory.world/upstream/<its name>` with that digest and
-tags it with its upstream tag as well, and every Dockerfile, workflow and
-infra manifest names the copy. The nodes' registry mirror (infra
+`internal/upkeep/upstream_pod.go`. Each image that the factory uses and does not
+build is a line of `upstream-images.txt`. The line pins the image by its
+linux/amd64 digest. The copy pod, which factoryd starts for each round of copies and
+deletes after it, runs `scripts/upstream-copy`. The script
+copies each line that the store lacks to
+`git.aisoftwarefactory.world/upstream/<its name>`. The copy keeps the digest and
+gets the upstream tag as well. Every Dockerfile, workflow and infra manifest
+names the copy. The nodes' registry mirror (infra
 `talos/patches.yaml`) serves the lines marked bootstrap, Talos's own
 images and Cilium's from the store too, by digest or by that tag, and
  falls back to their upstreams while the store does not answer. The
  Dockerfiles take their bases from the store through `ARG UPSTREAM` (a
  local build without a login sets it empty for the same digests at their
- upstreams). The file inputs come from the store too (roadmap 203,
- step 2): every `ADD` download and the build VM's buildkit tarball read
- the store's copy of an `upstream-files.txt` line at the line's sha256
- (`scripts/upstream-files` fills them), each Go build — the CI check job,
- the images' builder stages, the build VM's — restores the store's
- `go-modules` tarball of its `go.sum` and runs with `GOPROXY=off
- GOFLAGS=-mod=mod`, and the sandbox image's `npm ci` runs `--offline`
- against the store's `npm-cache` tarball of the plugin lockfile, so no
- build reaches an upstream; a missing or wrong store copy fails it. Go
+ upstreams). The file inputs come from the store too:
+
+ - Every `ADD` download and the build VM's buildkit tarball read the store's copy
+   of an `upstream-files.txt` line at the line's sha256. `scripts/upstream-files`
+   puts these copies there.
+ - Each Go build restores the store's `go-modules` tarball of its `go.sum` and
+   runs with `GOPROXY=off GOFLAGS=-mod=mod`. This holds for the CI check job, the
+   images' builder stages and the build VM's build.
+ - The sandbox image's `npm ci` runs `--offline` against the store's `npm-cache`
+   tarball of the plugin lockfile.
+
+ So no build reaches an upstream. A missing or wrong store copy fails the build. Go
  code that needs a pin reads it from the lists, which the root package
  `pins` (`pins.go`) compiles in: the build VM's buildkit line, the
  factory image's Go and Node (`FactoryStack`, the `golang` and `node`
@@ -233,14 +237,16 @@ images and Cilium's from the store too, by digest or by that tag, and
  pull request's image build pulls from the store too:
 `pr.yml` writes the job token as buildctl's login, and the build runner's
 egress policy admits the edge gateway (entity `ingress`, 443), where
-buildctl fetches the VM's registry tokens. The store gets a pull
-request's new inputs before its checks: a pass every minute reads the
-open pull requests of the factory's own code repository, a card's and a human's
-alike, and for each new head whose lists, `go.mod`, `go.sum` or plugin
-package files differ from its merge base's, factoryd runs a one-shot pod (`internal/upkeep/upstream_pod.go`) that
-runs main's `scripts/upstream-copy` and `scripts/upstream-files`, as main
-holds them, over the head's files in the CI runner image at the digest
-factoryd pins. Its Go takes the `go-modules` tarball's modules from
+buildctl fetches the VM's registry tokens.
+
+The store gets a pull request's new inputs before its checks. Every minute
+factoryd reads the open pull requests of its own code repository, a card's and a
+human's alike. It compares the lists, `go.mod`, `go.sum` and the plugin package
+files of each new head with those of the head's merge base. When one differs,
+factoryd starts a copy pod for that head (`internal/upkeep/upstream_pod.go`). The
+pod has the CI runner image at the digest that factoryd pins. It runs
+`scripts/upstream-copy` and `scripts/upstream-files` as main holds them, and they
+read the head's files. Its Go takes the `go-modules` tarball's modules from
 Athens, which its egress and Athens's ingress admit (`upstreamEnv`), never
 from proxy.golang.org, which redirects a module's download to
 storage.googleapis.com, a host no pod but Athens reaches. The pod runs no file of the head and no code of a
@@ -252,13 +258,16 @@ commit status `factory/upstream` on the head: success when it made every
 line, failure naming each line it could not copy with what the script
 printed, such as `its URL does not serve the pinned sha256 <sum>`, or with
 the host the list lacks. No other project gets a copy: the scripts run with a
-login that writes the store. The pass `upstream_main` copies what `main` itself
-holds: once at factoryd's start, which also fills the empty store of a rebuild,
-and again when a push changes one of these files. That copy's pod has the priority
-class of main's CI pods, so a platform pod that needs room takes an ordinary CI
-pod's first. Every pod of this kind takes room in the placer and prefers the
-node it took it on; with no room anywhere it starts all the same and waits as
-Pending. A copy that fails is a failed
+login that writes the store.
+
+The pass `upstream_main` copies what `main` itself holds. It runs once at
+factoryd's start, which also fills the empty store of a rebuild, and again when a
+push changes one of these files. That copy's pod has the priority class of main's
+CI pods, so a platform pod that needs room takes an ordinary CI pod's first. The
+placer is the part of factoryd that finds a node with room for a pod and keeps
+that room for it. Every copy pod asks the placer for room and prefers the node
+that the placer found. When no node has room, the copy pod starts all the same
+and waits as Pending. A copy that fails is a failed
 status `factory/upstream` on `main`'s head and runs again after 10 minutes. Its
 second failure raises the alert `The store lacks a copy of a build input of
 main`. The next good copy clears both.
@@ -745,10 +754,10 @@ file, and a push with the job token refused.
 
 `.forgejo/workflows/pr.yml` runs on those pull requests,
 `runs-on: pr-untrusted`. factoryd's CI spawner (`internal/chain/chain_ci.go`)
-polls Forgejo for Actions jobs waiting on that label, registers a
-repo-scoped ephemeral runner (`forgejo-ci-registrar` token, never the
-repository or registry credential, never mounted into the runner pod),
-and creates a namespace `factory-agents-ci-<job id>` (at most
+polls Forgejo for Actions jobs waiting on that label. For each one it
+registers an ephemeral runner of the job's repository, with a token `ci-write`
+that it makes for this call and that never enters the runner pod (below, at the
+spawner's own tokens). It then creates a namespace `factory-agents-ci-<job id>` (at most
 `CI_MAX_CONCURRENT`, 8, live at a time; further jobs wait in Forgejo's
 queue for a later tick) holding one
 `runtimeClassName: gvisor` pod running `forgejo-runner one-job --wait` —
@@ -803,7 +812,7 @@ request's in three points:
   `mainCheckLimit`), not one of the project file.
 
 Each job of main's run takes room on a node before every card that waits, since
-every merge waits for it (`CIQueue.First`). Among the CI jobs that wait, main's
+every merge waits for these jobs. Among the CI jobs that wait, main's
 `images` goes first and then the oldest. It ends no running pod. The
 pause of a part's move holds it back as it holds every other job of this
 repository, so main's CI stands still until the move ends, which can take
@@ -885,7 +894,7 @@ host, and neither job runs an action:
   The job builds one sandbox image of a project. Its pod gets a build VM and the
   same two logins as `images`, but its signing token signs with the key
   `project-images` alone and has 3 uses. It does not reach the build cache.
-  The base is an image of `sf/sandbox-base` alone. An account that writes this
+  The job accepts only the factory's own sandbox base image as the base. An account that writes this
   repository can dispatch the job too. It then gets a signed image of Debian
   packages and files of the store, under a key that factoryd never asks for.
   `kubectl -n factory exec deploy/factoryd -- factoryd signed-images` says

@@ -697,7 +697,7 @@ Close writes the row at once, also while cards run. In Forgejo, a close of a don
 promises closes nothing: the issue opens again and the plan asks. A plan that only failed is still open:
 its Retry goes on with its cards. Its Close closes it as any other plan.
 
-- **No card of a closed plan starts.** Its queue reason names the close (`startWait`). Retry on a failed
+- **No card of a closed plan starts.** Its queue reason names the close. Retry on a failed
   card of the plan is refused.
 - **No card of a closed plan merges**, into main or into a stage's branch. `Merge` reads the plan's close
   first and again right before each merge call. A held card leaves the merge queue, so the next card gets
@@ -785,26 +785,32 @@ merge of a main that changed the pull request's files. Answer to judge
 answer judges that head, a change request sends the card to the agent,
 and a close ends the card.
 
-A queue head (roadmap 202 with 67)
+A queue head
 whose checks are red at its merge (`merge_red_head`) does not wait for a
 human: its approval request is withdrawn (an approval sent meanwhile
 finds none open) and it takes its turn again. A red main pauses the
-queue of its project, whichever project it is: one path repairs every red main
-(`roll.MainFix`, which the chain poller asks at each poll). Main is red when a push run
+queue of its project, whichever project it is: one path repairs every red main.
+Main is red when a push run
 of its newest commit failed or was cancelled on main's head, and green when every run
 of a commit ended green. The factory re-runs each failed job of the run once (Forgejo
 17's job rerun API; a job's `attempt` above 1 marks its re-run), so a
-flake ends the pause with no card. A project's main can also be red for a fault
-in a companion repository (`companions` in its file). When the main of one moved
-since main's red was last judged with it, the factory starts every red run of the commit
-again by itself (`startAgain`), once per companion head, whichever card stands. The
-first such start of a pause comes before the repair card, and holds its sessions while
-the runs run: its line reads
+flake ends the pause with no card.
+
+A companion repository is one that the project's file lists under `companions`. A
+fault in it can turn the project's main red too. So the factory notes the
+companions' heads each time it judges a red main. When a companion's main has moved
+since then, the factory starts every red run of the commit again by itself. It does
+so once per companion head, also when a repair card is already open. The repair card
+is the card that brings a red main back to green. While the runs of the first such
+start of a pause run, the repair card starts no new session. The card's line then reads
 `waits on main: its red run runs again, because a companion repository moved`.
-A session at work goes on. A later start holds nothing, since a companion can move many
-times an hour. Green ends the pause and its card, and red lets the card go on. When
-Forgejo refuses a start, that head is spent. When Forgejo fails, the next poll asks
-again, and the repair goes on meanwhile. A re-run red too, one Forgejo refuses
+A session of the card that already works goes on. A later start in the same pause does
+not hold the repair card, since a companion can move many times an hour. When the runs
+end green, the pause and the repair card end. When they end red, the repair card goes
+on. When Forgejo refuses a start, the factory does not try that companion head again.
+When Forgejo fails, the next poll asks again, and the repair goes on meanwhile.
+
+A re-run red too, one Forgejo refuses
 or one that ends cancelled, and a job list Forgejo does not answer, file
 the repair card, a `coder` card that merges ahead of the queue. Its
 brief names the red run and its commit, main's last green push run and
@@ -932,20 +938,19 @@ off main:
   factory's while work that the card builds on is off main still (`EndCardHold`,
   `offMain`). A human's release of the factory's own hold ends it.
 
-While the pause stands, no work starts on the broken main (`mainWait`, the
-one read of the pause that every place below asks). The repair card is no such work:
-it waits only while main's red runs run again for the first move of a companion
-(`startWait`).
+While the pause stands, no work starts on the broken main. The repair card mends
+main, so the pause does not hold it. It waits only while main's red runs run again
+for the first move of a companion.
 
 - The first session of a build card waits, also of one whose dependencies just
   ended. Its line reads `waits on main, which is red: card #N is on it`, or
   `the factory is on it` while no open card works on the red. A plan's revert
   pauses the queue too, and the line then names the plan. A card that worked
-  before, a plan and the cards that no pause holds go on (`startWait`).
+  before, a plan and the cards that no pause holds go on.
 - A pull request whose every red check fails the same way on the commit that
   paused the queue gets no verdict and starts no session. After the pause the
   card merges main in, or runs the checks again when main did not move, and
-  goes on with that head (`ChecksMainRed`). A check that fails in another way goes to the
+  goes on with that head. A check that fails in another way goes to the
   agent at once.
 - The proofs at main run once main is green (`proofs_wait {why}`).
 - A plan starts its next stage once main is green.
@@ -1540,7 +1545,7 @@ a card of a process with the `dependencies` block waits in the queue,
 holding no work slot, while a card it depends on (`task_deps`, which the
 plan's filing fills) is open: the admission starts it once every one is
 merged or done, or one ended closed. A merged card's work is in main, so no
-card waits for its chain; a red main holds the start (`mainWait`, above). Its workflow asks again before its first
+card waits for its chain; a red main holds the start (above). Its workflow asks again before its first
 session. None open: it starts. One ended `failed` or `closed`: the card
 waits for a human (`dependency #3 (links-api) ended failed: close this
 card, or answer to start it anyway`); an answer starts it with that
@@ -1905,7 +1910,7 @@ next revision (`plan_revisions`, timeline `plan_revision`), and
 `RequestPlan` asks its questions (and the confirmation of its spec and
 criteria, once, and again for a revision that changes the spec, its
 stages or a criterion). A revision with no question files its cards in the same
-step and no click (roadmap 225): `fileRevision` judges it again (a
+step and no click: `fileRevision` judges it again (a
 finding files nothing, comments `Revision <n> files no cards.` with the
 findings the planner was told, as a list, once
 and goes to the planner), then files each card in topological order,

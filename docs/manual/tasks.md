@@ -12,7 +12,7 @@ both sides.
 `factoryd-webhook`) is checked with a constant-time compare before the
 body is parsed at all; a bad or missing signature is a 401 and only the
 event type is logged, never the body. Every issue becomes a card on the
-track its labels ask for (`internal/factoryd/planning_tracks.go`, roadmap 225),
+track its labels ask for (`internal/factoryd/planning_tracks.go`),
 idempotent per (repository, issue number): redeliveries and later relabel
 events on the same issue find the task already linked. Whoever files a
 card sets its track, plan or direct, and no card is filed undecided: the

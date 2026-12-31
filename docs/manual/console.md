@@ -198,7 +198,7 @@ resources page, a period that recurs and no instant.
   who pressed, or whose chat ran the turn, and the decider is `agent`
   when the project agent pressed, `member` when a human did.
 - Filing a card: no card waits undecided and none moves between columns
-  by hand (roadmap 225). The new-task form's track select (Direct by
+  by hand. The new-task form's track select (Direct by
   default, Plan, Human) sets `agent`, `plan` or `human` on the issue;
   Plan is offered only for a project whose process has a plan track, and
   a POST for one without is refused with one sentence. The intake files
@@ -447,7 +447,7 @@ resources page, a period that recurs and no instant.
   sends the task back). “Reject and close it” comments the reason and
   closes the pull request as the human, which fails the task. A merge Forgejo refuses (or that fails and
   is retried) notes why on the pending request, and the card shows it. A
-  pull request factoryd opened has no agent (roadmap 264): its card offers
+  pull request factoryd opened has no agent: its card offers
   “Merge it” on green checks and “Run the failed checks again” on red ones
   (the answer `rerun_checks` at the case's door, its red jobs run again on its head, and the card
   asks again once they settle), with “Reject and close it” beside either:
@@ -1322,7 +1322,7 @@ reconciles the project (registering it when its row lacks a token, every
 token again with `--rotate`; a second run changes nothing) and prints the
 edge gateway listeners and Certificates for the infra commit.
 
-Its inverse is `factoryd remove-project <name>` (roadmap 272), run as a one-off
+Its inverse is `factoryd remove-project <name>`, run as a one-off
 Job with its own ServiceAccount (`k8s/remove-project.yaml`, not in
 kustomization.yaml): `--dry-run` lists every step's target and acts on nothing.
 It refuses while a card of the project is open (the project's chat task is no
@@ -1507,9 +1507,9 @@ is open on the project's repository, or when an approver's Deploy now
 released this commit. Otherwise it answers `{"held":true,"reason":"plan #12
 is open on main"}`, naming every open plan. The answer is never cached. Each
 ask is recorded in the project's `releases` row, which makes the project one
-factoryd holds. The promote job of the ts-go template asks it before its 15
-minutes on staging, once infra Task 10 of roadmap 336 has landed; until then
-no project's CI asks, and only the factory's own production is held.
+factoryd holds. The promote job of the ts-go template is to ask it before its 15
+minutes on staging. Until the template does so, no project's CI asks, and only the
+factory's own production is held.
 
 `POST /webhooks/signoz` on 8080 is SigNoz's webhook channel `factoryd`
 (written by the infra's `signoz-objects` job, basic auth user `signoz` with
@@ -1611,7 +1611,7 @@ when it carries the label `noise`, `real` otherwise (the closer is
 `resolved_by`). A notification that fails in part answers 500, and
 SigNoz sends it again.
 
-factoryd raises one alert of its own the same way (roadmap 259): every
+factoryd raises one alert of its own the same way: every
 minute the registrar's poll reads the Flux Kustomization of each
 environment of each ready factory project, and one that applied once
 (`status.lastAppliedRevision`) and has read Ready `False` for 10 minutes
@@ -1624,26 +1624,35 @@ restart of factoryd neither files it again nor misses the resolve; the
 SigNoz sweep leaves these rows alone.
 
 The CI spawner's poll raises the causes of runner pods that do not start
-the same way, in namespace `factory`, fingerprint `ci/<cause>`. A runner
-pod still Pending 10 minutes after its scheduling was decided waits on a
-volume claim of its namespace that is not bound, named with the claim's
-newest event (a provisioner's refusal), else on the scheduler's refusal or
-a waiting container, named with the pod's newest event; a job whose runner
-pods failed their pull three times is a cause of its own, so is a job
-whose runner pod factoryd failed to make for 10 minutes, such as main's
-check while its run or the infra repository's files cannot be read, so
-is a repository whose jobs factoryd could not read for 10 minutes, and so
-is a job that waited 10 minutes with no node having room for it, unless a runner
-pod or a session pod runs, or a card that began to wait for room before
-the job would lose room to its pod (the job then waits in a queue behind
-the factory's own work, and its 10 minutes count again once none runs) or
-no node could hold it even empty. Main's check and images, and each other
-job of the same run that they wait for, are the exception, since every merge or
-every roll waits for them. 10 minutes without
-room and behind nothing is the cause `main's check or images wait for room`. An
-hour behind running sessions, runners or the cap of live runners is the cause
-`main's check or images have waited an hour behind running work`, whose action
-asks for room or fewer sessions. The pause of a part's move raises neither. Each cause fires
+the same way, in namespace `factory`, fingerprint `ci/<cause>`. These are the
+causes:
+
+- **A pod stays Pending** for 10 minutes after Kubernetes first decided on its
+  node. The alert names what the pod waits on. That is first a volume claim of the
+  pod's namespace that is not bound, with the claim's newest event. With every
+  claim bound, it is the scheduler's refusal or a waiting container, with the
+  pod's newest event.
+- **An image cannot be pulled.** Three runner pods of one job failed their pull.
+- **factoryd cannot make the pod** of a job for 10 minutes. An example is main's
+  check while factoryd cannot read its run or the infra repository's files.
+- **factoryd cannot read the jobs** of a repository for 10 minutes.
+- **Nothing serves the label** that a job has asked for during 10 minutes.
+- **No node has room** for a job for 10 minutes. The 10 minutes do not count while
+  the job waits in a queue behind the factory's own work. That is the case while a
+  runner pod or a session pod runs. It is also the case while a card that began to
+  wait for room earlier would lose that room to the job. A job that no node could
+  hold even when empty is in no such queue.
+
+Main's check and images, and each other job of the same run that they wait for,
+have two causes of their own, since every merge or every roll waits for them:
+
+- `main's check or images wait for room`: 10 minutes without room and behind
+  nothing.
+- `main's check or images have waited an hour behind running work`: an hour behind
+  running sessions, runners or the cap of live runners. Its action asks for room or
+  fewer sessions.
+
+The pause of a part's move raises neither. Each cause fires
 `CI runner pods do not start: <cause>` and files a human card: the
 factory's project runs agents, but the cause lies in the cluster. A cause
 the spawner no longer sees resolves once a runner pod runs or no job

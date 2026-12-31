@@ -46,10 +46,31 @@ func TestImagerAlertsABuildThatNeverLands(t *testing.T) {
 			t.Fatalf("alerts %+v, want one", raised)
 		}
 		a := raised[0]
-		wantReason := "3 builds of sf/sandbox-demo-app.default:" + imagerKeyDefault + " left no image signed by the images key: the builder project-image.yml of sf/ai-software-factory-code failed, its runs say why"
+		wantReason := "3 tries to build sf/sandbox-demo-app.default:" + imagerKeyDefault + " left no image signed by the images key: the builder project-image.yml of sf/ai-software-factory-code failed, its runs say why"
 		if a.Kind != alerts.AlertImage || a.Source != "build" || a.Fingerprint != "build sf/sandbox-demo-app.default:"+imagerKeyDefault ||
 			a.Detail["project"] != "demo-app" || a.Detail["image"] != "default" || a.Detail["key"] != imagerKeyDefault || a.Detail["dispatches"] != float64(3) || a.Detail["reason"] != wantReason {
 			t.Fatalf("alert %+v", a)
+		}
+	})
+}
+
+// A build that cannot start for 45 minutes raises one alert that names the step
+// that failed, here the copy of its outside files.
+func TestImagerNamesTheStepThatKeepsABuildFromStarting(t *testing.T) {
+	tool := "images:\n  default:\n    upstream:\n      - {name: tool, url: \"https://github.com/a/tool\", sha256: " + strings.Repeat("a", 64) + ", to: /usr/local/bin/tool}\n"
+	imagerTest(t, imagerOpts{Images: tool}, func(r *imagerRig) {
+		t := r.T
+		r.Forge.Commit(imagerCode, "main", "the copy's files", map[string]string{"scripts/upstream-copy": "copy\n", "scripts/upstream-files": "files\n",
+			"upstream-images.txt": "main's images\n", "upstream-files.txt": "main's files\n", "go.mod": "mod\n", "go.sum": "sum\n",
+			"opencode-plugin/package.json": "{}\n", "opencode-plugin/package-lock.json": "{}\n"})
+		r.Imager.Copy = func(context.Context, map[string][]byte) ([]string, error) { return nil, errors.New("no pod") }
+		r.Pass()
+		imagerAt(r, 46*time.Minute)
+		r.Pass()
+		raised := r.Alerts()
+		if len(raised) != 1 || raised[0].Source != "dispatch" ||
+			!strings.HasSuffix(raised[0].Detail["reason"].(string), ": the copy of its outside files into the store failed: no pod") {
+			t.Fatalf("alerts %+v, want one that names the copy", raised)
 		}
 	})
 }

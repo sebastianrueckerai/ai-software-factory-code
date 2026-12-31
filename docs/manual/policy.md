@@ -3,7 +3,7 @@
 factoryd's configuration is the directory `factory/` of the infra
 repository's `main`: `policy.yaml` (classes with their
 `session: code|plan|report`), `processes/<name>.yaml` (the
-blocks `tracks` (roadmap 225: `direct` and an optional `plan`, each with
+blocks `tracks` (`direct` and an optional `plan`, each with
 its class, the plan track with the plan's bounds), `dependencies`,
 `stages`, each with its `on_findings` rule, and `merge`; a
 file that still carries the removed `lanes` block is refused by name) and `projects/<name>.yaml` (one per
@@ -479,7 +479,7 @@ which the API server signs into the token; factoryd's calls and every
 other row have none. A model call's row also keeps when its hold was
 taken (`held_at`, its start) and the output it asked for (`want_out`).
 One floor reads this math before a session, at the free task, day,
-month and project headroom (roadmap 243): `Funding` (every session's start,
+month and project headroom: `Funding` (every session's start,
 the console's answer and its Fund action) needs a session's opening:
 every call that started before its first one ended, each priced as the
 hold prices it for the task on its own alias with its asked output,
@@ -771,7 +771,7 @@ commissioning tools) as `{}`; any other call is `refused_capability`.
   the face reads as fields. The issue author's
   next comment resumes it whatever their access (intake event
   `poster_comment`, signal `poster_comment`), and so does a writer's.
-  That comment (roadmap 237) opens a
+  That comment opens a
   burst, as an escalation's answer does: the wait resumes once the
   answering party has posted nothing for 30 s, at the latest 3 minutes
   after the first comment, with every comment of the burst, so an answer

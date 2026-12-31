@@ -209,6 +209,8 @@ func TestAJobThatNamesALabelNothingServesIsRaised(t *testing.T) {
 			!strings.HasPrefix(h[0].Lines[0], "job 8 (image) of sf/code waits for ever: its workflow says runs-on: pr-untrusted-biuld, ") ||
 			h[0].Lines[1] != "job 7 (build) of sf/code waits for ever: its workflow says runs-on: ubuntu-latest, and the factory serves pr-untrusted" {
 			t.Errorf("after 10 minutes: %+v, want the two jobs by their labels", h)
+		} else if !strings.HasPrefix(h[0].Action, "cancel the run of each job") {
+			t.Errorf("the action %q, want the one of a label that nothing serves", h[0].Action)
 		}
 		if got := r.namespaces(); !slices.Equal(got, []string{ns(9)}) {
 			t.Errorf("namespaces %v, want the served job's alone", got)

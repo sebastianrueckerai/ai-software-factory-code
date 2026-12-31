@@ -102,6 +102,9 @@ func TestASealedOpenBaoAtTheStartIsRaised(t *testing.T) {
 			len(got[0].holds[0].Lines) != 2 || !strings.HasPrefix(got[0].holds[0].Lines[0], "the jobs of sf/code: the Forgejo admin's login: ") {
 			t.Fatalf("after 10 minutes: %+v, want one cause that names both repositories", got)
 		}
+		if a := got[0].holds[0].Action; !strings.Contains(a, "OpenBao must be unsealed") {
+			t.Errorf("the action %q, want the one of jobs that factoryd cannot read", a)
+		}
 		r.bao.mu.Lock()
 		r.bao.down = false
 		r.bao.mu.Unlock()
