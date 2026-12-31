@@ -1085,18 +1085,23 @@ func (f *Forgejo) DeleteCIRunner(ctx context.Context, repo kernel.Repo, token st
 }
 
 // CIRunnerRef is one currently registered runner, enough to recover the job
-// id spawn named it for and to delete it.
+// id spawn named it for and to delete it. RepoID is 0 for a runner of an
+// organisation, and OwnerID as well for one of the whole instance.
 type CIRunnerRef struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	OwnerID int64  `json:"owner_id"`
+	RepoID  int64  `json:"repo_id"`
 }
 
-// ListCIRunners lists owner/repo's currently registered runners. It is
+// ListCIRunners lists the currently registered runners that may take a job of
+// owner/repo: its own, its organisation's and the instance's. It is
 // Forgejo's own durable record of a registration: the reconciler's last
 // resort for a runner spawn registered but crashed before writing anything
 // local to recover it from.
 func (f *Forgejo) ListCIRunners(ctx context.Context, repo kernel.Repo, token string) ([]CIRunnerRef, error) {
-	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners", repo)
+	// one page holds them all: factoryd runs far fewer pods than 50
+	path := fmt.Sprintf("/api/v1/repos/%s/actions/runners?visible=true&page=1&limit=50", repo)
 	body, err := f.TokenCall(token)(ctx, http.MethodGet, path, nil, http.StatusOK)
 	if err != nil {
 		return nil, err

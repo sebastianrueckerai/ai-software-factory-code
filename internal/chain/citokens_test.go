@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 )
 
 // ownTokens are the names and scopes of user's tokens, sorted.
@@ -107,6 +108,39 @@ func TestASealedOpenBaoAtTheStartIsRaised(t *testing.T) {
 		r.poll()
 		if r.pod(1) == nil || len(x.last().holds) != 0 {
 			t.Errorf("once OpenBao answers: pods %v, holds %+v", r.pods(), x.last().holds)
+		}
+	})
+}
+
+// A runner names its labels itself, so one that factoryd did not register could
+// take main's check and report it green. A runner of the organisation, and one
+// that bears the name of a live job's runner, raise an alert until they are gone.
+func TestARunnerThatFactorydDidNotRegisterIsRaised(t *testing.T) {
+	r := newCIRig(t)
+	var x raises
+	x.hook(r)
+	r.job(1, "check", "pr-untrusted")
+	r.run(func() {
+		r.poll()
+		if h := x.last().holds; len(h) != 0 {
+			t.Fatalf("with the job's own runner: %+v, want no cause", h)
+		}
+		repo := r.fj.Repo(ciCode)
+		own := repo.Actions.Runners
+		r.fj.Edit(func() {
+			r.fj.Runners = []*forgetest.Runner{{ID: 901, Name: "sf-runner", OwnerID: 2}}
+			repo.Actions.Runners = append(slices.Clone(own), &forgetest.Runner{ID: 902, Name: "ci-job-1", RepoID: 1})
+		})
+		r.poll()
+		h := x.last().holds
+		if len(h) != 1 || h[0].Alert != "A runner that factoryd did not register can take CI jobs" ||
+			!slices.Equal(h[0].Lines, []string{"runner 902 (ci-job-1) of the repository sf/code", "runner 901 (sf-runner) of the organisation sf"}) {
+			t.Fatalf("%+v, want the two foreign runners by name", h)
+		}
+		r.fj.Edit(func() { r.fj.Runners, repo.Actions.Runners = nil, own })
+		r.poll()
+		if h := x.last().holds; len(h) != 0 {
+			t.Errorf("once they are gone: %+v, want no cause", h)
 		}
 	})
 }

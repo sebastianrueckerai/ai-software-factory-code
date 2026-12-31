@@ -822,6 +822,17 @@ line names the job, the repository and the label to use, `pr-untrusted`. Cancel
 the run and correct `runs-on`. factoryd looks in every repository whose jobs it
 serves.
 
+The spawner's pods are the only runners of this Forgejo. Each one is registered
+for one repository, is named `ci-job-<job>`, takes one job and is gone after it.
+Forgejo gives no second job to such a runner, so a job's code gains nothing from
+its pod's registration. A runner that somebody else registers names its labels
+itself. It could take a job of main and report it green. So the spawner reads
+every runner that may take a job of a repository that it serves, the
+organisation's and the instance's too, and raises `A runner that factoryd did not
+register can take CI jobs`. Delete that runner, find who registered it, and run
+the infra repository's `scripts/seed-secrets.sh`, which ends every registration
+token.
+
 The spawner serves one more label of `ci.yml`, `main-images`. By the same proof,
 the job `images` gets a build VM, as a pull request's image build does, and two
 logins that factoryd makes for this one job (`internal/chain/chain_logins.go`):

@@ -86,6 +86,10 @@ type Runner struct {
 	UUID      string `json:"uuid"`
 	Token     string `json:"token"`
 	Ephemeral bool   `json:"ephemeral"`
+	// OwnerID and RepoID say whose the runner is: a repository's own has a
+	// RepoID, an organisation's an OwnerID, the instance's neither.
+	OwnerID int64 `json:"owner_id"`
+	RepoID  int64 `json:"repo_id"`
 }
 
 // Dispatch is one workflow dispatch received.
@@ -167,7 +171,7 @@ func (f *Forgejo) routeActions() {
 	})
 	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/actions/runners", func(w http.ResponseWriter, r *http.Request) {
 		if repo := f.repo(w, r, "admin"); repo != nil {
-			writeJSON(w, http.StatusOK, append([]*Runner{}, repo.Actions.Runners...))
+			writeJSON(w, http.StatusOK, append(slices.Clone(repo.Actions.Runners), f.Runners...))
 		}
 	})
 	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/actions/runners", func(w http.ResponseWriter, r *http.Request) {
@@ -184,7 +188,7 @@ func (f *Forgejo) routeActions() {
 			return
 		}
 		id := f.id()
-		rn := &Runner{ID: id, Name: opt.Name, UUID: fmt.Sprintf("uuid-%d", id), Token: fmt.Sprintf("runner-token-%d", id), Ephemeral: opt.Ephemeral}
+		rn := &Runner{ID: id, Name: opt.Name, UUID: fmt.Sprintf("uuid-%d", id), Token: fmt.Sprintf("runner-token-%d", id), Ephemeral: opt.Ephemeral, RepoID: 1}
 		repo.Actions.Runners = append(repo.Actions.Runners, rn)
 		writeJSON(w, http.StatusCreated, rn)
 	})

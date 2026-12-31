@@ -873,9 +873,14 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 	}
 	if starts.unread || len(unread) > 0 {
 		// what this poll did not read may hold or end the other causes
+		for _, h := range starts.holds {
+			if h.Key == foreignKey {
+				lost.holds = append(lost.holds, h)
+			}
+		}
 		if len(lost.holds) > 0 {
 			if err := s.raise(ctx, lost.holds, false, s.now()); err != nil {
-				log.Printf("ci spawner: the alert of the jobs it cannot read: %v", err)
+				log.Printf("ci spawner: the alerts of a poll that read not everything: %v", err)
 			}
 		}
 		return
@@ -1338,7 +1343,7 @@ func (s *CISpawner) reconcile(ctx context.Context, repos []factoryd.CIRepo, st *
 		}
 		s.teardown(ctx, ns.Name, repos)
 	}
-	s.sweepOrphanRunners(ctx, repos)
+	s.sweepOrphanRunners(ctx, repos, st)
 	s.sweepTokens(ctx)
 	for _, sweep := range s.sweeps {
 		sweep(ctx)
@@ -1623,13 +1628,41 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []factoryd.CI
 // survives that crash. The single poll loop runs reconcile to completion
 // before spawning any job in the same tick, so a runner this finds with no
 // namespace can only be left over from a previous, crashed process.
-func (s *CISpawner) sweepOrphanRunners(ctx context.Context, repos []factoryd.CIRepo) {
+// A runner that spawn did not register is a cause of its own (foreign).
+func (s *CISpawner) sweepOrphanRunners(ctx context.Context, repos []factoryd.CIRepo, st *runnerStarts) {
 	for _, repo := range repos {
-		s.sweepRepo(ctx, repo)
+		s.sweepRepo(ctx, repo, st)
 	}
 }
 
-func (s *CISpawner) sweepRepo(ctx context.Context, repo factoryd.CIRepo) {
+// foreignKey is the cause of a runner that factoryd did not register.
+const foreignKey = "foreign"
+
+// foreign adds to st the runner r, which may take jobs of repo and is not
+// spawn's: every runner of the factory serves one job and belongs to the job's
+// repository. Such a runner names its labels itself, so it can take a job of
+// main and report it green.
+func (s *CISpawner) foreign(repo kernel.Repo, r forge.CIRunnerRef, st *runnerStarts) {
+	of := "the repository " + repo.String()
+	switch {
+	case r.RepoID != 0:
+	case r.OwnerID != 0:
+		of = "the organisation " + repo.Owner
+	default:
+		of = "the whole Forgejo"
+	}
+	line := fmt.Sprintf("runner %d (%s) of %s", r.ID, r.Name, of)
+	i := slices.IndexFunc(st.holds, func(h RunnerHold) bool { return h.Key == foreignKey })
+	if i < 0 {
+		st.holds = append(st.holds, RunnerHold{Key: foreignKey, At: s.now(), Lines: []string{line},
+			Alert:  "A runner that factoryd did not register can take CI jobs",
+			Action: "delete it in Forgejo's settings of Actions, find who registered it, and run scripts/seed-secrets.sh of the infra repository, which ends every registration token."})
+	} else if !slices.Contains(st.holds[i].Lines, line) {
+		st.holds[i].Lines = append(st.holds[i].Lines, line)
+	}
+}
+
+func (s *CISpawner) sweepRepo(ctx context.Context, repo factoryd.CIRepo, st *runnerStarts) {
 	runners, err := s.forgejo.ListCIRunners(ctx, repo.Repo, repo.Token)
 	if err != nil {
 		log.Printf("ci spawner: sweep orphan runners of %s: list: %v", repo.Repo, err)
@@ -1637,7 +1670,8 @@ func (s *CISpawner) sweepRepo(ctx context.Context, repo factoryd.CIRepo) {
 	}
 	for _, r := range runners {
 		jobID, ok := jobIDFromRunnerName(r.Name)
-		if !ok {
+		if !ok || r.RepoID == 0 {
+			s.foreign(repo.Repo, r, st)
 			continue
 		}
 		names, err := s.kube.NamespacesByLabel(ctx, "factory.ai/task", jobLabel(jobID))
@@ -1646,6 +1680,11 @@ func (s *CISpawner) sweepRepo(ctx context.Context, repo factoryd.CIRepo) {
 			continue
 		}
 		if len(names) > 0 {
+			// a namespace that goes, or whose setup failed, holds no registration
+			reg, err := s.kube.GetSecretData(ctx, names[0], ciSecretName)
+			if err == nil && reg["runner_id"] != strconv.FormatInt(r.ID, 10) {
+				s.foreign(repo.Repo, r, st)
+			}
 			continue
 		}
 		if err := s.asWriter(ctx, repo, func(token string) error { return s.forgejo.DeleteCIRunner(ctx, repo.Repo, token, r.ID) }); err != nil {

@@ -35,6 +35,9 @@ type Forgejo struct {
 	// DefaultItems the page size without a limit; TreeItems the entries
 	// of one page of a git tree.
 	MaxItems, DefaultItems, TreeItems int
+	// Runners are the runners of an organisation or the instance, which every
+	// repository's list shows; Edit changes them.
+	Runners []*Runner
 
 	t        testing.TB
 	git      *store
