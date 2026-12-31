@@ -19,6 +19,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
@@ -229,6 +230,46 @@ func TestKeepRollClosesTheRevertOfALandingThatBrokeOff(t *testing.T) {
 	}
 	if _, ok := w.f.File(rtCode, "main", "rolled.txt"); !ok {
 		t.Fatal("main lost the roll's file, which a human kept")
+	}
+}
+
+// The return of a part's move that broke off after it opened its revert names no
+// pull request either, and Keep the change closes that one the same way.
+func TestKeepClosesTheRevertOfAPartsMoveThatBrokeOff(t *testing.T) {
+	w := newRtWorld(t)
+	w.rtTask("t-part", kernel.SourcePart, "running")
+	pr := w.rtMergedPull("part one", map[string]string{"part.txt": "x\n"})
+	if _, err := w.store.DB().ExecContext(t.Context(), `UPDATE tasks SET pr_number = $1 WHERE id = 't-part'`, pr); err != nil {
+		t.Fatal(err)
+	}
+	w.rtProtectMain()
+	delete(w.fj.Seeded, policy.SecretGate) // so the revert stays open
+	merge := w.f.Issue(rtCode, pr).Pull.MergeCommit
+	opened, why, err := factoryd.LandRevert(t.Context(), w.fj, w.fj, w.store, kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"}, merge,
+		"factory/part-return-"+textutil.ShortSHA(merge), "Return the part", "b", "routine", func(int64) {})
+	if err != nil || opened.Number == 0 || why == "" {
+		t.Fatalf("LandRevert = %+v, %q, %v; want its pull request open", opened, why, err)
+	}
+	pull := w.f.Issue(rtCode, opened.Number).Pull
+	if err := rtActivity(t, w.rtRunnerOf("", nil, nil), stepnames.ActivityKeepRoll, &why, "t-part", int64(0)); err != nil || why != "" {
+		t.Fatalf("KeepRoll = %q, %v; want the move kept", why, err)
+	}
+	if st, sha := w.f.Issue(rtCode, opened.Number).State, w.f.Branch(pull.HeadRepo, pull.Head); st != "closed" || sha != "" {
+		t.Fatalf("the revert's pull request is %s and its branch at %q, want it closed and the branch gone", st, sha)
+	}
+}
+
+// A Forgejo restored from before the merge knows no pull request of the
+// change, so it holds no revert to close.
+func TestKeepAfterAForgejoRestoredFromBeforeTheMergeIsThrough(t *testing.T) {
+	w := newRtWorld(t)
+	w.rtTask("t-part", kernel.SourcePart, "running")
+	if _, err := w.store.DB().ExecContext(t.Context(), `UPDATE tasks SET pr_number = 999 WHERE id = 't-part'`); err != nil {
+		t.Fatal(err)
+	}
+	var why string
+	if err := rtActivity(t, w.rtRunnerOf("", nil, nil), stepnames.ActivityKeepRoll, &why, "t-part", int64(0)); err != nil || why != "" {
+		t.Fatalf("KeepRoll = %q, %v; want the move kept", why, err)
 	}
 }
 

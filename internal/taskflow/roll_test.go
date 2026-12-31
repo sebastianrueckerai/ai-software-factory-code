@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
@@ -144,5 +145,33 @@ func TestKeepTheRollEndsItDone(t *testing.T) {
 	}
 	if want := revertRefused + "; a human kept the change, so it stays live and pull request #77 is closed"; !strings.HasSuffix(h.finals[0][1], want) {
 		t.Fatalf("reason %q does not end with %q", h.finals[0][1], want)
+	}
+}
+
+// A close that fails names the revert's pull request where the revert gave its
+// number, and no number where it broke off before it could.
+func TestAKeepThatCannotCloseNamesOnlyAKnownPullRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rev  cases.RollReverted
+		err  error
+		want string
+	}{
+		{"known", cases.RollReverted{PR: 77, Why: revertRefused}, nil,
+			revertRefused + "; a human kept the change, and closing pull request #77 failed: no answer. Close it by hand."},
+		{"broken off", cases.RollReverted{}, temporal.NewNonRetryableApplicationError("cut", "cut", nil),
+			"the revert did not run: cut; a human kept the change, and closing the revert's pull request failed: no answer. Close it by hand if it is open."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newRig(t, func(h *rig) { h.state.Roll = true })
+			h.env.OnActivity(stepnames.ActivityWatchRoll, mock.Anything, "t1", mock.Anything, mock.Anything).Return(cases.RollWatched{Why: revertWatched}, nil)
+			h.env.OnActivity(stepnames.ActivityRevertRoll, mock.Anything, "t1", int64(9), revertWatched).Return(tc.rev, tc.err)
+			h.env.OnActivity(stepnames.ActivityKeepRoll, mock.Anything, "t1", tc.rev.PR).Return("", temporal.NewNonRetryableApplicationError("no answer", "cut", nil))
+			h.signalAfter(2*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+			h.answerRevertAfter(3*time.Hour, 701, cases.ActKeepRoll)
+			if final := h.run(); final != "failed" || !strings.HasSuffix(h.finals[0][1], tc.want) {
+				t.Fatalf("final = %q, reason %q; want failed and a reason that ends with %q", final, h.finals[0][1], tc.want)
+			}
+		})
 	}
 }

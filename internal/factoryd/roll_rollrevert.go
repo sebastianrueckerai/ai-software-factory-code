@@ -3,6 +3,7 @@ package factoryd
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -151,35 +152,42 @@ func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why stri
 	}
 	title := fmt.Sprintf("Revert the roll of pull request #%d", pr)
 	body := fmt.Sprintf("The roll's merge %s did not hold: %s. This pull request reverts it, so main pins the previous images again.", textutil.ShortSHA(rolled.MergeCommit), why)
-	state, stuck, err := LandRevert(ctx, r.forgejo, r.forgejo.As(gateresults.MergeUser, token), r.store, repo, rolled.MergeCommit, rollRevertBranch(rolled.MergeCommit), title, body, "roll", func(int64) {})
+	state, stuck, err := LandRevert(ctx, r.forgejo, r.forgejo.As(gateresults.MergeUser, token), r.store, repo, rolled.MergeCommit, RevertBranch(kernel.SourceRoll, rolled.MergeCommit), title, body, "roll", func(int64) {})
 	if err != nil {
 		return cases.RollReverted{}, err
 	}
 	return cases.RollReverted{PR: state.Number, Why: stuck}, nil
 }
 
-// rollRevertBranch is the fork's branch of the revert of a roll's merge.
-func rollRevertBranch(merge string) string {
+// RevertBranch is the fork's branch of the revert of merge, the merge of a
+// roll or of a part's move by the source of its card.
+func RevertBranch(source, merge string) string {
+	if source == kernel.SourcePart {
+		return "factory/part-return-" + textutil.ShortSHA(merge)
+	}
 	return "factory/roll-revert-" + textutil.ShortSHA(merge)
 }
 
-// KeepRoll closes pull request pr, the revert of the roll task's merge, and
-// deletes its branch, as a human chose to keep the roll. pr is 0 when the
-// revert opened none or broke off before it could name it, so a roll's is
-// looked up by its branch. Why says what stands in the way, "" once the roll
-// is kept.
+// KeepRoll closes pull request pr, the revert of the task's merge, a roll's or
+// a part's move, and deletes its branch, as a human chose to keep the change.
+// pr is 0 when the revert opened none or broke off before it could name it, so
+// it is looked up by its branch. Why says what stands in the way, "" once the
+// change is kept.
 func (r *roll) KeepRoll(ctx context.Context, taskID string, pr int64) (string, error) {
 	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return "", err
 	}
 	fork := r.forgejo.Fork(repo)
-	if pr == 0 && t.Source == kernel.SourceRoll && t.PRNumber != 0 {
-		rolled, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
+	if pr == 0 && t.PRNumber != 0 {
+		merged, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
+		if errors.Is(err, kernel.ErrNotFound) { // a Forgejo restored from before the merge
+			return "", nil
+		}
 		if err != nil {
 			return "", err
 		}
-		revert, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork, rollRevertBranch(rolled.MergeCommit))
+		revert, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork, RevertBranch(t.Source, merged.MergeCommit))
 		if err != nil {
 			return "", err
 		}

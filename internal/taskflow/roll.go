@@ -163,7 +163,11 @@ func (t *taskRun) askRevert(said string, pr int64, noKeep bool) (final, why stri
 		}
 		var refused string
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityKeepRoll, t.taskID, pr).Get(t.ctx, &refused); err != nil {
-			return "failed", fmt.Sprintf("%s; a human kept the change, and closing pull request #%d failed: %s. Close it by hand.", said, pr, activityio.ErrMessage(err)), true
+			revert, open := "the revert's pull request", " if it is open"
+			if pr != 0 {
+				revert, open = fmt.Sprintf("pull request #%d", pr), ""
+			}
+			return "failed", fmt.Sprintf("%s; a human kept the change, and closing %s failed: %s. Close it by hand%s.", said, revert, activityio.ErrMessage(err), open), true
 		}
 		if refused != "" {
 			said += "; " + refused
