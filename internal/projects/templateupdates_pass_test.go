@@ -42,6 +42,27 @@ func TestAMainWithoutTheSmokeJobGetsOnePullRequestWithOnlyTheTemplatesFilesAndIt
 	}
 }
 
+// An environment that a project registers after its seed gets its directory from
+// the template update. One that it does not register gets none, and the files
+// that main has stay the project's.
+func TestATemplateUpdateBringsTheDirectoryOfALaterEnvironment(t *testing.T) {
+	main := templateStage15Main()
+	main[templateCI], main["deploy/smoke.sh"] = templateRenderedCI, templateRenderedSmoke
+	r := newTemplateCardRig(t, main)
+	r.template("deploy/prod/kustomization.yaml", "namespace: [[index .Namespaces \"deploy/prod\"]]\n")
+	var both []kernel.Environment
+	r.project(func(p *kernel.Project) { both, p.Environments = p.Environments, p.Environments[:1] })
+	r.pass(0)
+	if got := r.proposed(); len(got) != 0 {
+		t.Fatalf("proposed %q before prod is registered", got)
+	}
+	r.project(func(p *kernel.Project) { p.Environments = both })
+	r.pass(1)
+	if got, want := r.proposed(), map[string]string{"deploy/prod/kustomization.yaml": "namespace: demo-prod\n"}; !maps.Equal(got, want) {
+		t.Errorf("proposed %q\nwant %q", got, want)
+	}
+}
+
 // A template pull request a human closed unmerged stands, with its branch,
 // until the template's render changes; then it is cut afresh.
 func TestAPullRequestClosedByAPersonStandsUntilTheRenderChanges(t *testing.T) {
