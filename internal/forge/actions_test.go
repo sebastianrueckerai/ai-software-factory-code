@@ -92,19 +92,28 @@ func TestTheTimesOfAJobComeFromTheStatusesOfItsCommit(t *testing.T) {
 	row := func(minute int, job, state, description string, run int) string {
 		return fmt.Sprintf(`{"status":%q,"context":"ci / %s (push)","description":%q,"target_url":"/o/r/actions/runs/%d/jobs/0","created_at":"`+at+`"}`, state, job, description, run, minute)
 	}
-	statuses := "[" + strings.Join([]string{
+	oldestFirst := []string{
 		row(1, "smoke", "pending", "Has started running", 7), row(2, "smoke", "success", "Successful in 1m0s", 7),
 		row(1, "promote", "pending", "Has started running", 7), row(2, "promote", "failure", "Failing after 1m0s", 7),
 		row(3, "promote", "pending", "Blocked by required conditions", 7), row(4, "promote", "pending", "Has started running", 7),
 		row(3, "revert", "failure", "Has been cancelled", 7), row(5, "revert", "success", "Successful in 1s", 8),
-	}, ",") + "]"
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		answer := "[]"
 		switch {
 		case r.URL.Path == "/api/v1/repos/o/r/actions/runs/70/jobs":
 			answer = `[{"id":1,"name":"smoke"},{"id":2,"name":"promote"},{"id":3,"name":"revert"},{"id":4,"name":"image"}]`
-		case r.URL.Path == "/api/v1/repos/o/r/commits/abc/statuses" && r.URL.Query().Get("page") == "1" && r.URL.Query().Get("sort") == "leastindex":
-			answer = statuses
+		case r.URL.Path == "/api/v1/repos/o/r/commits/abc/statuses" && r.URL.Query().Get("page") == "1":
+			// what trial 8 read from Forgejo 17
+			rows := slices.Clone(oldestFirst)
+			switch s := r.URL.Query().Get("sort"); s {
+			case "highestindex":
+			case "leastindex":
+				slices.Reverse(rows)
+			default:
+				t.Errorf("no order is known for the sort %q", s)
+			}
+			answer = "[" + strings.Join(rows, ",") + "]"
 		}
 		_, _ = io.WriteString(w, answer)
 	}))

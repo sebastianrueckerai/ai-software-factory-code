@@ -415,6 +415,11 @@ func (f *Forgejo) routeGit() {
 		sha := f.git.rev(repo.Full(), r.PathValue("ref"))
 		all := slices.Concat(repo.Statuses[sha], jobStatuses(repo, sha))
 		slices.SortStableFunc(all, func(a, b Status) int { return a.CreatedAt.Compare(b.CreatedAt) })
+		// as Forgejo 17: highestindex and oldest put the oldest first, and
+		// leastindex, recentupdate and no word at all the newest
+		if s := r.URL.Query().Get("sort"); s != "highestindex" && s != "oldest" {
+			slices.Reverse(all)
+		}
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		from := min(len(all), max(page-1, 0)*50)
 		writeJSON(w, http.StatusOK, append([]Status{}, all[from:min(len(all), from+50)]...))

@@ -769,13 +769,14 @@ type ActionJob struct {
 // with each job's times. Forgejo's list of jobs holds none. But Forgejo writes a
 // commit status at each change of a job, so they are read from the statuses of
 // the run's commit, whose context is "<workflow> / <job> (<event>)". A job that
-// runs again starts anew.
+// runs again starts anew. Forgejo's sort highestindex puts the oldest first, and
+// leastindex the newest.
 func (f *Forgejo) TimedRunJobs(ctx context.Context, token, owner, repo string, run ActionRun) ([]ActionJob, error) {
 	jobs, err := f.ActionRunJobs(ctx, token, owner, repo, run.ID)
 	if err != nil {
 		return nil, err
 	}
-	statuses, err := GetPages[CommitStatus](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/commits/%s/statuses?sort=leastindex&", owner, repo, run.CommitSHA))
+	statuses, err := GetPages[CommitStatus](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/commits/%s/statuses?sort=highestindex&", owner, repo, run.CommitSHA))
 	if err != nil {
 		return nil, fmt.Errorf("the job times of run %d: %w", run.Index, err)
 	}
