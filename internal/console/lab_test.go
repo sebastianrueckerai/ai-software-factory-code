@@ -91,7 +91,7 @@ func TestLab(t *testing.T) {
 	// the roadmap and the two plans it names; the writer token is minted,
 	// as the factory mints its tokens, never a literal
 	docsFake, docs := docsOver(t, forgejo.URL, labDocs)
-	docsToken, _ := factoryd.NewReadToken()
+	docsToken := "docs-read-token"
 	r.c.cfg.ForgejoURL, r.c.cfg.DocsToken = docs.URL, docsToken
 	// the configuration tree, so the level control's write lands (C32)
 	r.infra = withInfra(t, r)

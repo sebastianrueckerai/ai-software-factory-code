@@ -79,11 +79,10 @@ var commands = map[string]func(args []string){
 	"follow":           printing,
 	"image":            func(args []string) { os.Exit(runImage(args[1:], os.Stdout, os.Stderr)) },
 	"manual":           printing,
-	"register-project": func(args []string) { registerMain(args[0], args[1:]) },
+	"register-project": func(args []string) { registerMain(args[1:]) },
 	"remove-project":   func(args []string) { removeProjectMain(args[1:]) },
 	"schema":           printing,
 	"signed-images":    func(args []string) { signedImagesMain(args[1:]) },
-	"static-logins":    func(args []string) { registerMain(args[0], args[1:]) },
 }
 
 func printing(args []string) { os.Exit(run(args, os.Stdout, os.Stderr)) }

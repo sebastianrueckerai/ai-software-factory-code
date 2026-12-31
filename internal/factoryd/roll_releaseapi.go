@@ -33,15 +33,15 @@ type ProjectReader interface {
 }
 
 // ProjectReleaseHandler serves GET /projects/{name}/release?commit=: the
-// bearer is one that MayAsk admits (401 otherwise, an unknown project
-// too). The answer is AskRelease's.
+// bearer is the token of a live run of the project's main (401 otherwise, an
+// unknown project too). The answer is AskRelease's.
 func ProjectReleaseHandler(projects ProjectReader, logins SecretData, store ReleaseReader, now func() time.Time) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, commit := r.PathValue("name"), r.URL.Query().Get("commit")
 		p, ok, err := projects.Project(r.Context(), name)
 		status := http.StatusInternalServerError
 		if err == nil && ok {
-			ok, err = MayAsk(r, logins, p)
+			_, ok, err = ReadRunLogin(r.Context(), logins, name, BearerOf(r))
 			status = http.StatusBadGateway
 		}
 		if err != nil {

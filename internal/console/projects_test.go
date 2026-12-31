@@ -46,7 +46,7 @@ func projectRows() []kernel.Project {
 			Process: "maintenance", Tracks: testProcesses()["maintenance"].Tracks,
 			Namespaces:   []string{"demo-staging", "demo-prod"},
 			Environments: []kernel.Environment{{Namespace: "demo-staging", Path: "deploy/staging", Hostname: "demo-staging.aisoftwarefactory.world"}},
-			Quota:        policy.Quota{CPU: "2", Memory: "4Gi", Storage: "10Gi"}, ReadTokenHash: "h", GitToken: "secret-git-token", MergeToken: "secret-merge-token", GateToken: "secret-gate-token",
+			Quota:        policy.Quota{CPU: "2", Memory: "4Gi", Storage: "10Gi"}, GitToken: "secret-git-token", MergeToken: "secret-merge-token", GateToken: "secret-gate-token",
 			ChatToken: "secret-chat-token"},
 		{Name: "gone", PullToken: "secret-pull-token"},
 	}

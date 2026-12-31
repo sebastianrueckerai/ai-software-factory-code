@@ -56,11 +56,6 @@ type ProjectStore interface {
 	// returns the names it inserted.
 	EnsureProjectRows(ctx context.Context, names []string) ([]string, error)
 	SetProjectTokens(ctx context.Context, name string, t factoryd.ProjectTokens) error
-	// ClaimReadToken stores hash as the read token's when none is stored
-	// and reports whether it did: of two reconciles racing, only the one
-	// that stored its hash sets the Actions secret.
-	ClaimReadToken(ctx context.Context, name, hash string) (bool, error)
-	ForgetReadToken(ctx context.Context, name, hash string) error
 	// SetProjectReady sets ready_at unless it is set.
 	SetProjectReady(ctx context.Context, name string) error
 }

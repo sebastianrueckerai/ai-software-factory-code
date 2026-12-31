@@ -213,9 +213,8 @@ func TestTheGateKeysAreReadOnlyAndOnePerRepository(t *testing.T) {
 			asked = append(asked, q.Path+" "+string(q.Body))
 		}
 	}
-	if len(asked) != 3 || !strings.Contains(asked[0], `"read_only":false`) ||
-		!strings.Contains(asked[1], `"read_only":true`) || !strings.Contains(asked[2], `"read_only":true`) {
-		t.Errorf("Forgejo was asked for these deploy keys, want the roll's alone writable:\n%s", strings.Join(asked, "\n"))
+	if len(asked) != 2 || !strings.Contains(asked[0], `"read_only":true`) || !strings.Contains(asked[1], `"read_only":true`) {
+		t.Errorf("Forgejo was asked for these deploy keys, want one read-only for each repository:\n%s", strings.Join(asked, "\n"))
 	}
 	before := r.secret(t, gateNS, "gate-keys")
 	if got := slices.Sorted(maps.Keys(before)); !slices.Equal(got, []string{"demo-app_demo-app", "demo-app_lib", "known_hosts"}) {

@@ -75,8 +75,8 @@ images:
 		t.Errorf("deploy/staging/kustomization.yaml =\n%s", staging)
 	}
 	ci := string(out[".forgejo/workflows/ci.yml"])
-	for _, want := range []string{"  IMAGE: git.example/linkshort/linkshort\n", "  GIT_SSH_REPO: linkshort/linkshort\n",
-		`url="$FACTORY_URL/projects/linkshort/alerts?namespace=linkshort-staging"`, "${{ secrets.DEPLOY_KEY }}"} {
+	for _, want := range []string{"  IMAGE: git.example/linkshort/linkshort\n", "  REPOSITORY: linkshort/linkshort\n",
+		`url="$FACTORY_URL/projects/linkshort/alerts?namespace=linkshort-staging&digest=$DIGEST&commit=${GITHUB_SHA}"`, "  DEPLOY_URL: http://factoryd.factory.svc.cluster.local:8080/projects/linkshort/deploy\n"} {
 		if !strings.Contains(ci, want) {
 			t.Errorf("ci.yml lacks %q", want)
 		}

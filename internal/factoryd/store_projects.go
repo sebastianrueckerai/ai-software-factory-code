@@ -102,7 +102,7 @@ func (s *projectsStore) EndProjectWork(ctx context.Context, repository, reason s
 	return w, nil
 }
 
-const projectColumns = `name, read_token_hash, hook_secret_hash, host_key_hash, staging_hash, pull_token, git_token, merge_token, gate_token, chat_token, created_at, updated_at, ready_at`
+const projectColumns = `name, hook_secret_hash, pull_token, git_token, merge_token, gate_token, chat_token, created_at, updated_at, ready_at`
 
 // Projects are the current configuration's projects with their rows, and
 // the rows no file names.
@@ -120,7 +120,7 @@ func (s *projectsStore) Projects(ctx context.Context) ([]kernel.Project, error) 
 	for rows.Next() {
 		var p kernel.Project
 		var ready sql.NullTime
-		if err := rows.Scan(&p.Name, &p.ReadTokenHash, &p.HookSecretHash, &p.HostKeyHash, &p.StagingHash, &p.PullToken, &p.GitToken, &p.MergeToken, &p.GateToken, &p.ChatToken,
+		if err := rows.Scan(&p.Name, &p.HookSecretHash, &p.PullToken, &p.GitToken, &p.MergeToken, &p.GateToken, &p.ChatToken,
 			&p.CreatedAt, &p.UpdatedAt, &ready); err != nil {
 			return nil, err
 		}
@@ -166,7 +166,7 @@ func (s *projectsStore) ProjectTasks(ctx context.Context, repository string) ([]
 
 // ProjectTokens: an empty field leaves the stored one.
 type ProjectTokens struct {
-	ReadTokenHash, HookSecretHash, HostKeyHash, StagingHash, PullToken, GitToken, MergeToken, GateToken, ChatToken string
+	HookSecretHash, PullToken, GitToken, MergeToken, GateToken, ChatToken string
 }
 
 func (s *projectsStore) EnsureProjectRows(ctx context.Context, names []string) ([]string, error) {
@@ -188,11 +188,9 @@ func (s *projectsStore) EnsureProjectRows(ctx context.Context, names []string) (
 }
 
 func (s *projectsStore) SetProjectTokens(ctx context.Context, name string, t ProjectTokens) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE projects SET read_token_hash = COALESCE(NULLIF($2, ''), read_token_hash),
-		hook_secret_hash = COALESCE(NULLIF($3, ''), hook_secret_hash), pull_token = COALESCE(NULLIF($4, ''), pull_token),
-		git_token = COALESCE(NULLIF($5, ''), git_token), merge_token = COALESCE(NULLIF($6, ''), merge_token),
-		host_key_hash = COALESCE(NULLIF($7, ''), host_key_hash), staging_hash = COALESCE(NULLIF($8, ''), staging_hash),
-		gate_token = COALESCE(NULLIF($9, ''), gate_token), chat_token = COALESCE(NULLIF($10, ''), chat_token), updated_at = now()
-		WHERE name = $1`, name, t.ReadTokenHash, t.HookSecretHash, t.PullToken, t.GitToken, t.MergeToken, t.HostKeyHash, t.StagingHash, t.GateToken, t.ChatToken)
+	res, err := s.db.ExecContext(ctx, `UPDATE projects SET hook_secret_hash = COALESCE(NULLIF($2, ''), hook_secret_hash), pull_token = COALESCE(NULLIF($3, ''), pull_token),
+		git_token = COALESCE(NULLIF($4, ''), git_token), merge_token = COALESCE(NULLIF($5, ''), merge_token),
+		gate_token = COALESCE(NULLIF($6, ''), gate_token), chat_token = COALESCE(NULLIF($7, ''), chat_token), updated_at = now()
+		WHERE name = $1`, name, t.HookSecretHash, t.PullToken, t.GitToken, t.MergeToken, t.GateToken, t.ChatToken)
 	return OneRow(res, err, "project "+name)
 }

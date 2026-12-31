@@ -1245,8 +1245,7 @@ ready"), which nothing clears; for a factory project:
   main has a commit (until then the line says `waiting: main has no commit yet`;
   a push to main while `deploy` is missing runs the project's reconcile, and so
   does a roll). Its protection comes first: only `factory-projects` may push, as
-  which factoryd commits each roll, and the deploy key of the static logins; no
-  approvals; it applies to admins; the protected file patterns
+  which factoryd commits each roll; no approvals; it applies to admins; the protected file patterns
   `.forgejo/**;.gitea/**;.github/**` follow once the branch is there, since
   Forgejo holds every file of a new branch against them. `deploy` starts from
   main without the folder `deploy/`, so Flux applies nothing before an
@@ -1254,29 +1253,13 @@ ready"), which nothing clears; for a factory project:
   is until the next roll: run main's newest run again, and prod follows with its
   job `promote`.
   The logins of the project's main jobs are no object of the reconcile: the CI
-  spawner makes them for one run ([operations.md](operations.md)). The
-  **static logins** are what a workflow from before them reads: the Actions
-  secrets `REGISTRY_USER`, `REGISTRY_PASSWORD`, `DEPLOY_KEY` (the private half
-  of the write deploy key `factory-roll`), `FACTORY_SSH_HOST_KEY`,
-  `FACTORY_READ_TOKEN` (its sha256 in `read_token_hash`), `STAGING_URL` and
-  `STAGING_SECRETS`. While a workflow on the project's main names one of them,
-  the reconcile keeps them all. Once none does, and no run of an earlier commit
-  is still going, it ends the token `registry` and the deploy key, deletes the
-  secrets and reads back that none is left. Its log line is `static logins`:
-  `updated (removed ...)`, then `no change`. The reconcile finds
-  `secrets.NAME` and `secrets['NAME']`; it does not see `toJSON(secrets)`, nor
-  an action's file outside the workflow folders. When the template no longer
-  names them and main still does, the reconcile fails with that reason, which
-  the project's page shows, until the card `Template update` merges. That merge
-  starts the project's reconcile at once and deletes the card's branch.
-  `kubectl -n factory exec deploy/factoryd -- factoryd static-logins` reads
-  every registered project and fails while one of them is left anywhere. The
-  release after which factoryd no longer serves them lands only when it passes:
-  a project without that card's change could no longer deploy, and its secrets
-  would stay for ever. To go back to a factoryd from before the logins of one
-  run, go back with the template first: revert it in the infra repository, merge
-  the cards, wait until `static-logins` shows the secrets again, then revert the
-  roll. As the bot: its private fork
+  spawner makes them for one run ([operations.md](operations.md)). factoryd
+  sets no Actions secret in a project's repository. A workflow on main that names
+  one of those that it set before (`staticLogins`), such as an import's own,
+  cannot deploy: the reconcile fails with that reason, which the project's page
+  shows. It does not see `toJSON(secrets)`, nor an action's file outside the
+  workflow folders. The merge of the card `Template update` starts the project's
+  reconcile at once and deletes the card's branch. As the bot: its private fork
   `factory-agent/<name>` and the boot labels. A project whose registration
   failed waits here.
 - The cluster, per namespace: the namespace with `factory/project=<name>` and
@@ -1485,8 +1468,7 @@ export row's last sync. At most every 5 minutes the poll deletes the fork's
 
 `GET /projects/{name}/alerts?namespace=<ns>` on factoryd's port 8080
 (`http://factoryd.factory.svc.cluster.local:8080`): bearer the token of
-a live run of the project's main, or its `FACTORY_READ_TOKEN` while it has static
-logins (401 otherwise, an unknown project too), the namespace one of the project's (403 otherwise).
+a live run of the project's main (401 otherwise, an unknown project too), the namespace one of the project's (403 otherwise).
 It answers a JSON array: the alerts firing in the namespace, read from
 their alerts rows, the one record of SigNoz's alerts (`source` `signoz`,
 taken in by the [webhook intake](tasks.md#webhook-intake-task-42)) and of factoryd's own alert of a
@@ -1703,13 +1685,11 @@ path.
 The CI spawner serves the infra repository and every active project on
 `agents: coder`, each with
 tokens of its own (`operations.md`, "The untrusted pull-request runner"):
-pull requests, and the main workflows too. A factory project's runs get two more
-callees: Forgejo's SSH
-(`forgejo-ssh.forgejo`, the pod's 2222) for the deploy-key push and factoryd
-on 8080 for the alerts endpoint, and with a `deploy/staging` environment
-that namespace's pods on 80, 443 and 8080 and its Services' names
-(`*.<namespace>.svc.cluster.local`) for the smoke test, never prod; their
-namespace carries
+pull requests, and the main workflows too. In the run of a push to a factory
+project's main, the jobs `staging`, `promote` and `revert` also reach factoryd
+on 8080, and the job `smoke` the pods of the `deploy/staging` namespace on 80,
+443 and 8080 and its Services' names (`*.<namespace>.svc.cluster.local`), never
+prod. The namespace of a project's run carries
 `factory.ai/ci-project=<name>`, which factoryd's ingress admits. The
 registration secret in a CI namespace names the repository its runner is
 registered in (none: the code repository's).

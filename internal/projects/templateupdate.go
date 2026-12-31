@@ -103,7 +103,6 @@ func (r *Registrar) templateUpdate(ctx context.Context, p kernel.Project) (kube.
 	if err != nil {
 		return "", err
 	}
-	names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(staticLogins, n) })
 	pr, err := f.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, f.Fork(repo), TemplateUpdateBranch)
 	switch {
 	case err != nil:
@@ -260,8 +259,8 @@ func (r *Registrar) fileDueCard(ctx context.Context, p kernel.Project, number in
 
 // PullMerged is told of every merged pull request, by its head's repository and
 // branch. After a merged template update it deletes the branch, so the next pass
-// finds none in its way, and reconciles the project, whose static logins may end
-// now. A new pull request on the branch keeps it.
+// finds none in its way, and reconciles the project, whose main may name no
+// static login now. A new pull request on the branch keeps it.
 func (r *Registrar) PullMerged(ctx context.Context, repository, headRepo, branch string) error {
 	f := r.Forgejo.As(r.ProjectsUser, r.Forgejo.ProjectsToken)
 	p, ok, err := factoryd.FindProject(ctx, r.Store, func(p kernel.Project) bool {
@@ -436,7 +435,7 @@ func (r *Registrar) closeTemplateUpdate(ctx context.Context, f *forge.Forgejo, r
 }
 
 // templateUpdateBody lists each file the pull request writes and why, and names
-// secrets, the Actions secrets that factoryd did not make.
+// secrets, the Actions secrets of the repository: factoryd makes none.
 func templateUpdateBody(template string, why map[string]string, secrets []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Template %s, rendered for this project as registration seeds it, differs from main in these files:\n\n", template)

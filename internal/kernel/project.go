@@ -2,7 +2,6 @@ package kernel
 
 import (
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"slices"
 	"strings"
@@ -66,8 +65,7 @@ type Project struct {
 	// not yet.
 	ReadyAt time.Time
 
-	// ReadTokenHash and HookSecretHash are sha256 hex of FACTORY_READ_TOKEN
-	// and of the webhook secret last set. The tokens registration
+	// HookSecretHash is sha256 hex of the webhook secret last set. The tokens registration
 	// mints, never shown: ci-<name>'s read:package (PullToken, the image
 	// pull secret), factory-projects' read:repository limited to the
 	// repository (GitToken, Flux's source), factory-merge's
@@ -75,17 +73,12 @@ type Project struct {
 	// factory-gate's (GateToken, the merge gate's approval) and
 	// factory-chat's write:repository and write:issue limited to it
 	// (ChatToken, the project agent's turns no human started).
-	ReadTokenHash  string
 	HookSecretHash string
-	// HostKeyHash is sha256 hex of the FACTORY_SSH_HOST_KEY secret set;
-	// StagingHash of STAGING_URL and STAGING_SECRETS.
-	HostKeyHash string
-	StagingHash string
-	PullToken   string
-	GitToken    string
-	MergeToken  string
-	GateToken   string
-	ChatToken   string
+	PullToken      string
+	GitToken       string
+	MergeToken     string
+	GateToken      string
+	ChatToken      string
 }
 
 // Minted reports whether registration has run: the organisation, the
@@ -146,13 +139,4 @@ func (p Project) NotifyOrApprovers(approvers []string) []string {
 func HashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
-}
-
-// ReadTokenMatches compares a presented bearer against the stored hash in
-// constant time; an empty stored hash matches nothing.
-func (p Project) ReadTokenMatches(token string) bool {
-	if p.ReadTokenHash == "" || token == "" {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(HashToken(token)), []byte(p.ReadTokenHash)) == 1
 }

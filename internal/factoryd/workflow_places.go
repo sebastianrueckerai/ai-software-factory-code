@@ -36,7 +36,7 @@ type CIRepo struct {
 	// CacheGiB is the cap of the agents' cache.
 	CacheGiB int
 	// Staging is the namespace of the project's staging environment, which
-	// its main workflow's smokeLabel job smoke-tests; "" none.
+	// its main workflow's job smoke tests; "" none.
 	Staging string
 	// CI sizes the runner pod of each of the project's jobs.
 	CI *policy.CIConfig

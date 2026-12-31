@@ -155,7 +155,7 @@ func TestAWaitingJobGetsARunnerInANamespaceOfItsOwn(t *testing.T) {
 // check does not reach it.
 func TestAProjectsCheckDoesNotReachTheBuildCache(t *testing.T) {
 	r := demoRig(t, forgetest.Job{ID: 21, Name: "check", Status: "waiting", RunsOn: []string{"pr-untrusted"}, Handle: "h-21"})
-	r.run(func() { sameJSON(t, "egress", r.egressOf(21), projectEgress(false)) })
+	r.run(func() { sameJSON(t, "egress", r.egressOf(21), projectEgress) })
 }
 
 // go test runs a package per whole CPU the job requests, and at least one.

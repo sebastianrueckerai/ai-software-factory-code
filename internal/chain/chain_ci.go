@@ -182,7 +182,7 @@ func CIUsersOf(projects interface {
 }
 
 // CISpawner polls Forgejo for Actions jobs waiting on cfg.Label,
-// cfg.BuildLabel, a label of mainJobs or a staging project's smokeLabel and, for each one not yet
+// cfg.BuildLabel or a label of mainJobs and, for each one not yet
 // served, registers an ephemeral runner and spawns a namespace holding one
 // gVisor pod running `forgejo-runner one-job --wait` (plus, for a
 // build-label job, a build VM the pod reaches over mTLS). Each runner is
@@ -569,21 +569,13 @@ func (s *CISpawner) poll(ctx context.Context) {
 		repoJob
 	}
 	var queue []queued
-	list := func(repos []factoryd.CIRepo, kind ciJobKind) {
+	for _, kind := range s.jobKinds() {
 		for _, rj := range s.jobs(ctx, repos, kind.label, unread) {
 			listed[rj.job.ID] = true
 			if rj.job.Status == "waiting" {
 				waiting[rj.job.ID] = true
 				queue = append(queue, queued{kind, rj})
 			}
-		}
-	}
-	for _, kind := range s.jobKinds() {
-		list(repos, kind)
-	}
-	for _, r := range repos {
-		if r.Staging != "" {
-			list([]factoryd.CIRepo{r}, ciJobKind{label: smokeLabel(r.Project)})
 		}
 	}
 	// main's images go first, since every roll waits for the one build machine
@@ -667,7 +659,7 @@ func (s *CISpawner) poll(ctx context.Context) {
 }
 
 // raiseUnserved adds to starts each job that has waited ciStartWait for a label
-// that the spawner does not serve in its repository: a typing error, or
+// that the spawner does not serve: a typing error, or
 // ubuntu-latest, which the examples of Forgejo and GitHub name. The pods are the
 // only runners, and each declares one label.
 func (s *CISpawner) raiseUnserved(ctx context.Context, repos []factoryd.CIRepo, starts *runnerStarts, unread map[string]error) {
@@ -687,7 +679,7 @@ func (s *CISpawner) raiseUnserved(ctx context.Context, repos []factoryd.CIRepo, 
 			continue
 		}
 		for _, j := range listed {
-			if j.Status == "waiting" && (len(j.RunsOn) != 1 || !s.serves(r, j.RunsOn[0])) {
+			if j.Status == "waiting" && (len(j.RunsOn) != 1 || !s.serves(j.RunsOn[0])) {
 				all, jobs = append(all, lost{r.Repo, j}), append(jobs, j)
 			}
 		}
@@ -703,10 +695,9 @@ func (s *CISpawner) raiseUnserved(ctx context.Context, repos []factoryd.CIRepo, 
 	}
 }
 
-// serves reports whether a job of repo that asks for label gets a pod.
-func (s *CISpawner) serves(repo factoryd.CIRepo, label string) bool {
-	return repo.Staging != "" && label == smokeLabel(repo.Project) ||
-		slices.ContainsFunc(s.jobKinds(), func(k ciJobKind) bool { return k.label == label })
+// serves reports whether a job that asks for label gets a pod.
+func (s *CISpawner) serves(label string) bool {
+	return slices.ContainsFunc(s.jobKinds(), func(k ciJobKind) bool { return k.label == label })
 }
 
 // sweepUnlisted tears down each live CI namespace whose job no list of
@@ -952,10 +943,6 @@ func labelValue(name string) string {
 	}, name)
 	return strings.Trim(v[:min(len(v), 63)], "._-")
 }
-
-// smokeLabel is the runner label of a project's smoke job (the template's
-// ci.yml).
-func smokeLabel(project string) string { return project + "-smoke" }
 
 type repoJob struct {
 	repo factoryd.CIRepo
@@ -1979,12 +1966,9 @@ const (
 // k8s/platform/build-cache).
 const buildCacheHost = "build-cache.forgejo.svc.cluster.local"
 
-// A project run's further callees: Forgejo's SSH (its Service's port 22
-// is the pod's 2222) and factoryd.
 const (
-	forgejoSSHHost = "forgejo-ssh.forgejo.svc.cluster.local"
-	forgejoSSHPort = "2222"
-	factorydHost   = "factoryd.factory.svc.cluster.local"
+	// factorydHost is where a project's run asks factoryd.
+	factorydHost = "factoryd.factory.svc.cluster.local"
 	// CIProjectLabel marks a CI namespace running a project's job.
 	CIProjectLabel = "factory.ai/ci-project"
 	// CIRoleLabel marks the namespace and the pod of a project's smoke job of
@@ -2028,7 +2012,8 @@ const (
 // store's public host with the edge gateway, whose envoy enforces this
 // policy and answers 403 to a destination the policy names by its FQDN:
 // the gateway is entity ingress, admitted on 443. A project's smoke job of a
-// push to main reaches the Services of its staging namespace.
+// push to main reaches the Services of its staging namespace; its jobs that ask
+// factoryd reach factoryd and, like its image job, no action host and no npm.
 func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, kind ciJobKind) map[string]any {
 	staging := ""
 	if kind.smoke {
@@ -2037,9 +2022,10 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, kind ciJobKi
 	project, outside := repo.Project != "", kind.main == "" || kind.main == mainCheck
 	readsCache := kind.main != projectImage && (vm != nil || !project && kind.job == "check")
 	store := vm != nil || kind.main == configCheck
+	asks := slices.Contains([]string{factoryd.JobStaging, factoryd.JobPromote, factoryd.JobRevert}, kind.login)
 	u, _ := url.Parse(s.cfg.GitBaseURL) // validated in NewCISpawner
 	var fqdns []string
-	if outside {
+	if outside && (kind.login == "" || kind.smoke) {
 		// DEFAULT_ACTIONS_URL, where actions/checkout resolves from, and npm ci
 		fqdns = append(fqdns, "data.forgejo.org", "registry.npmjs.org")
 	}
@@ -2053,8 +2039,8 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, kind ciJobKi
 	if store {
 		hosts = append(hosts, s.cfg.RegistryHost)
 	}
-	if project {
-		hosts = append(hosts, factorydHost, forgejoSSHHost)
+	if asks {
+		hosts = append(hosts, factorydHost)
 	}
 	if kind.signs() {
 		bao, _ := url.Parse(s.cfg.Signer.BaseURL)
@@ -2070,14 +2056,8 @@ func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, kind ciJobKi
 		egress = append(egress, FQDNEgress(MatchNames(fqdns...)))
 	}
 	egress = append(egress, DNSEgress(dnsNames))
-	if project {
-		// a project's main workflow pushes its roll commits with its deploy
-		// key over Forgejo's SSH and asks factoryd's alerts endpoint
+	if asks {
 		egress = append(egress, map[string]any{
-			"toEndpoints": []any{map[string]any{"matchLabels": map[string]string{
-				"k8s:io.kubernetes.pod.namespace": "forgejo", "k8s:app.kubernetes.io/name": "forgejo"}}},
-			"toPorts": []any{map[string]any{"ports": []any{map[string]any{"port": forgejoSSHPort, "protocol": "TCP"}}}},
-		}, map[string]any{
 			"toEndpoints": []any{map[string]any{"matchLabels": map[string]string{
 				"k8s:io.kubernetes.pod.namespace": s.cfg.FactoryNamespace, "k8s:app": "factoryd"}}},
 			"toPorts": []any{map[string]any{"ports": []any{map[string]any{"port": "8080", "protocol": "TCP"}}}},

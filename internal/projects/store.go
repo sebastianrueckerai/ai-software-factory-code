@@ -206,24 +206,8 @@ func (s *Store) DeleteProjectImages(ctx context.Context, project string) (int64,
 	return n, err
 }
 
-func (s *Store) ClaimReadToken(ctx context.Context, name, hash string) (bool, error) {
-	res, err := s.DB().ExecContext(ctx, `UPDATE projects SET read_token_hash = $2, updated_at = now() WHERE name = $1 AND read_token_hash = ''`, name, hash)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n == 1, err
-}
-
 func (s *Store) SetProjectReady(ctx context.Context, name string) error {
 	_, err := s.DB().ExecContext(ctx, `UPDATE projects SET ready_at = now() WHERE name = $1 AND ready_at IS NULL`, name)
-	return err
-}
-
-// ForgetReadToken clears the stored hash when it is still hash, so the
-// next reconcile mints a fresh token.
-func (s *Store) ForgetReadToken(ctx context.Context, name, hash string) error {
-	_, err := s.DB().ExecContext(ctx, `UPDATE projects SET read_token_hash = '' WHERE name = $1 AND read_token_hash = $2`, name, hash)
 	return err
 }
 

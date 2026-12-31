@@ -15,23 +15,30 @@ import (
 )
 
 // rkAPI is the /release endpoint on the rig's store, served on the route a
-// promote job asks, with the read token of sf-demo-app.
+// promote job asks, with the tokens of a run of sf-demo-app and of other.
 type rkAPI struct {
 	*rkRig
-	h     http.Handler
-	token string
+	h            http.Handler
+	logins       rkLogins
+	token, other string
 }
 
 func newRkAPI(t *testing.T) *rkAPI {
 	r := newRkRig(t)
-	token, hash := factoryd.NewReadToken()
-	if err := r.s.SetProjectTokens(context.Background(), "sf-demo-app", factoryd.ProjectTokens{ReadTokenHash: hash}); err != nil {
-		t.Fatal(err)
+	logins := rkLogins{"factory-agents-ci-41": factoryd.RunLogin{Project: "sf-demo-app", Job: "promote", Commit: "abc1234"}.Secret(41),
+		"factory-agents-ci-42": factoryd.RunLogin{Project: "other", Job: "promote", Commit: "abc1234"}.Secret(42)}
+	return &rkAPI{rkRig: r, h: rkRoute(factoryd.ProjectReleaseHandler(r.s, logins, r.s, func() time.Time { return r.now })), logins: logins,
+		token: logins["factory-agents-ci-41"]["factory-token"], other: logins["factory-agents-ci-42"]["factory-token"]}
+}
+
+// rkLogins are the logins of live runs, by the namespace that holds them.
+type rkLogins map[string]map[string]string
+
+func (l rkLogins) GetSecretData(_ context.Context, namespace, name string) (map[string]string, error) {
+	if data, ok := l[namespace]; ok && name == factoryd.RunLoginsSecret {
+		return data, nil
 	}
-	if err := r.s.SetProjectTokens(context.Background(), "other", factoryd.ProjectTokens{ReadTokenHash: kernel.HashToken("other-token")}); err != nil {
-		t.Fatal(err)
-	}
-	return &rkAPI{rkRig: r, h: rkRoute(factoryd.ProjectReleaseHandler(r.s, nil, r.s, func() time.Time { return r.now })), token: token}
+	return nil, kernel.ErrNotFound
 }
 
 func rkRoute(h http.Handler) http.Handler {
@@ -72,9 +79,9 @@ func (rkFailingAsks) RecordReleaseAsk(context.Context, string, string, bool, tim
 
 func TestTheReleaseEndpointChecksTheProjectsToken(t *testing.T) {
 	a := newRkAPI(t)
-	wrong := a.token[:63] + "0"
+	wrong := a.token[:len(a.token)-1] + "A"
 	if wrong == a.token {
-		wrong = a.token[:63] + "1"
+		wrong = a.token[:len(a.token)-1] + "B"
 	}
 	const path = "/projects/sf-demo-app/release?commit=abc1234"
 	for name, tc := range map[string]struct {
@@ -83,7 +90,7 @@ func TestTheReleaseEndpointChecksTheProjectsToken(t *testing.T) {
 	}{
 		"no bearer":         {path, "", http.StatusUnauthorized},
 		"wrong token":       {path, wrong, http.StatusUnauthorized},
-		"another project's": {path, "other-token", http.StatusUnauthorized},
+		"another project's": {path, a.other, http.StatusUnauthorized},
 		"unknown project":   {"/projects/nope/release?commit=abc1234", a.token, http.StatusUnauthorized},
 		"no commit":         {"/projects/sf-demo-app/release", a.token, http.StatusBadRequest},
 		"bad commit":        {"/projects/sf-demo-app/release?commit=xyz", a.token, http.StatusBadRequest},
@@ -99,11 +106,11 @@ func TestTheReleaseEndpointChecksTheProjectsToken(t *testing.T) {
 		t.Errorf("%d release rows, %v; want only the one 200's", len(rows), err)
 	}
 
-	failing := rkRoute(factoryd.ProjectReleaseHandler(rkFailingProjects{}, nil, a.s, time.Now))
+	failing := rkRoute(factoryd.ProjectReleaseHandler(rkFailingProjects{}, a.logins, a.s, time.Now))
 	if rec := rkGet(failing, path, a.token); rec.Code != 500 {
 		t.Errorf("failing project read: %d %q", rec.Code, rec.Body)
 	}
-	noGroups := rkRoute(factoryd.ProjectReleaseHandler(a.s, nil, rkFailingGroups{a.s}, time.Now))
+	noGroups := rkRoute(factoryd.ProjectReleaseHandler(a.s, a.logins, rkFailingGroups{a.s}, time.Now))
 	if rec := rkGet(noGroups, path, a.token); rec.Code != 500 {
 		t.Errorf("failing hold read: %d %q", rec.Code, rec.Body)
 	}
@@ -167,7 +174,7 @@ func TestTheReleaseEndpointAnswersWhetherACommitIsHeld(t *testing.T) {
 		t.Errorf("plan in another repository: %s", got)
 	}
 
-	failing := rkRoute(factoryd.ProjectReleaseHandler(a.s, nil, rkFailingAsks{a.s}, time.Now))
+	failing := rkRoute(factoryd.ProjectReleaseHandler(a.s, a.logins, rkFailingAsks{a.s}, time.Now))
 	rec := rkGet(failing, "/projects/sf-demo-app/release?commit=abc1234", a.token)
 	if got := strings.TrimSpace(rec.Body.String()); rec.Code != 200 || got != `{"held":false}` {
 		t.Errorf("failed record: %d %s", rec.Code, got)

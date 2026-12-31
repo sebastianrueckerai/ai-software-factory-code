@@ -3,6 +3,7 @@ package intake_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,14 +20,13 @@ import (
 
 // projectalertsRig is GET /projects/{name}/alerts on a Postgres store and a
 // fake Kubernetes API: the projects code, demo-app (demo-staging and
-// demo-prod, its read token token) and other (other-ns, its read token
-// other-token) in force.
+// demo-prod) and other (other-ns) in force, a live run of each with its token.
 type projectalertsRig struct {
-	t     *testing.T
-	pg    *factoryd.PGStore
-	api   *kubetest.Server
-	h     http.Handler
-	token string
+	t            *testing.T
+	pg           *factoryd.PGStore
+	api          *kubetest.Server
+	h            http.Handler
+	token, other string
 }
 
 // newProjectalertsRig is the rig with the store's roll recorder, or rolls
@@ -43,21 +43,24 @@ func newProjectalertsRig(t *testing.T, rolls ...intake.ProjectRollRecorder) *pro
 	if _, err := pg.EnsureProjectRows(ctx, []string{"demo-app", "other"}); err != nil {
 		t.Fatal(err)
 	}
-	token, hash := factoryd.NewReadToken()
-	if err := pg.SetProjectTokens(ctx, "demo-app", factoryd.ProjectTokens{ReadTokenHash: hash}); err != nil {
-		t.Fatal(err)
-	}
-	if err := pg.SetProjectTokens(ctx, "other", factoryd.ProjectTokens{ReadTokenHash: kernel.HashToken("other-token")}); err != nil {
-		t.Fatal(err)
-	}
 	api, kube := newKube(t)
+	login := func(id int64, project string) string {
+		data := factoryd.RunLogin{Project: project, Job: "staging", Commit: "abc1234"}.Secret(id)
+		enc := map[string][]byte{}
+		for k, v := range data {
+			enc[k] = []byte(v)
+		}
+		b, _ := json.Marshal(map[string]any{"data": enc})
+		api.Put(fmt.Sprintf("/api/v1/namespaces/factory-agents-ci-%d/secrets/run-logins", id), string(b))
+		return data["factory-token"]
+	}
 	var rec intake.ProjectRollRecorder = pg
 	if len(rolls) > 0 {
 		rec = rolls[0]
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /projects/{name}/alerts", intake.ProjectAlertsHandler(pg, kube, pg, kube, rec))
-	return &projectalertsRig{t: t, pg: pg, api: api, h: mux, token: token}
+	return &projectalertsRig{t: t, pg: pg, api: api, h: mux, token: login(41, "demo-app"), other: login(42, "other")}
 }
 
 // get asks path with the bearer token ("" sends none).
@@ -124,9 +127,9 @@ func projectalertsDigest(c string) string { return "sha256:" + strings.Repeat(c,
 
 func TestOnlyTheProjectsReadTokenReadsOnlyItsNamespaces(t *testing.T) {
 	r := newProjectalertsRig(t)
-	wrong := r.token[:63] + "0"
+	wrong := r.token[:len(r.token)-1] + "A"
 	if wrong == r.token {
-		wrong = r.token[:63] + "1"
+		wrong = r.token[:len(r.token)-1] + "B"
 	}
 	for name, tc := range map[string]struct {
 		path, token string
@@ -134,7 +137,7 @@ func TestOnlyTheProjectsReadTokenReadsOnlyItsNamespaces(t *testing.T) {
 	}{
 		"no bearer":         {"/projects/demo-app/alerts?namespace=demo-staging", "", http.StatusUnauthorized},
 		"wrong token":       {"/projects/demo-app/alerts?namespace=demo-staging", wrong, http.StatusUnauthorized},
-		"another project's": {"/projects/demo-app/alerts?namespace=demo-staging", "other-token", http.StatusUnauthorized},
+		"another project's": {"/projects/demo-app/alerts?namespace=demo-staging", r.other, http.StatusUnauthorized},
 		"unknown project":   {"/projects/nope/alerts?namespace=demo-staging", r.token, http.StatusUnauthorized},
 		"hash as the token": {"/projects/demo-app/alerts?namespace=demo-staging", kernel.HashToken(r.token), http.StatusUnauthorized},
 		"no token row":      {"/projects/code/alerts?namespace=factory", r.token, http.StatusUnauthorized},
