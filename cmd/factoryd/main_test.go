@@ -166,6 +166,27 @@ func TestBootStepsShareOneDeadline(t *testing.T) {
 	}
 }
 
+// A first argument that names no command starts no second factoryd.
+func TestOnlyAFlagOrNothingServes(t *testing.T) {
+	for _, args := range [][]string{nil, {"-addr", ":1"}, {"--version"}} {
+		if c, err := command(args); c != nil || err != nil {
+			t.Errorf("%q: a command %v, %v; want factoryd to serve", args, c != nil, err)
+		}
+	}
+	if c, err := command([]string{"config", "check", "factory"}); c == nil || err != nil {
+		t.Errorf("config: a command %v, %v", c != nil, err)
+	}
+	for _, name := range []string{"static-login", "", "serve"} {
+		c, err := command([]string{name})
+		if c != nil || err == nil {
+			t.Fatalf("%q: a command %v, %v; want an error", name, c != nil, err)
+		}
+		if got := err.Error(); strings.Contains(got, "\n") || !strings.Contains(got, "config, export-context, ") {
+			t.Errorf("%q: %q, want one line that names the commands", name, got)
+		}
+	}
+}
+
 func TestRequireBearer(t *testing.T) {
 	h := requireBearer("s3cret", func(w http.ResponseWriter, r *http.Request) {})
 	for header, want := range map[string]int{

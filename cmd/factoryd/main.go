@@ -70,29 +70,45 @@ var version = "dev"
 // configDir is the configuration tree's directory in the config repository.
 const configDir = "factory"
 
+// commands are factoryd's subcommands. Each gets its own name as the first
+// argument.
+var commands = map[string]func(args []string){
+	"config":           printing,
+	"export-context":   func(args []string) { exportContextMain(args[1:]) },
+	"export-fixture":   func(args []string) { exportFixtureMain(args[1:]) },
+	"follow":           printing,
+	"image":            func(args []string) { os.Exit(runImage(args[1:], os.Stdout, os.Stderr)) },
+	"manual":           printing,
+	"register-project": func(args []string) { registerMain(args[0], args[1:]) },
+	"remove-project":   func(args []string) { removeProjectMain(args[1:]) },
+	"schema":           printing,
+	"signed-images":    func(args []string) { signedImagesMain(args[1:]) },
+	"static-logins":    func(args []string) { registerMain(args[0], args[1:]) },
+}
+
+func printing(args []string) { os.Exit(run(args, os.Stdout, os.Stderr)) }
+
+// command is the subcommand that args begin with, nil when they begin with a
+// flag or are empty: factoryd then serves.
+func command(args []string) (func(args []string), error) {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return nil, nil
+	}
+	if c, ok := commands[args[0]]; ok {
+		return c, nil
+	}
+	return nil, fmt.Errorf("factoryd has no command %q. Its commands: %s. Without a command it serves", args[0], strings.Join(slices.Sorted(maps.Keys(commands)), ", "))
+}
+
 func main() {
-	if len(os.Args) > 1 {
-		switch os.Args[1] {
-		case "register-project", "static-logins":
-			registerMain(os.Args[1], os.Args[2:])
-			return
-		case "signed-images":
-			signedImagesMain(os.Args[2:])
-			return
-		case "remove-project":
-			removeProjectMain(os.Args[2:])
-			return
-		case "schema", "config", "manual", "follow":
-			os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
-		case "image":
-			os.Exit(runImage(os.Args[2:], os.Stdout, os.Stderr))
-		case "export-fixture":
-			exportFixtureMain(os.Args[2:])
-			return
-		case "export-context":
-			exportContextMain(os.Args[2:])
-			return
-		}
+	run, err := command(os.Args[1:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if run != nil {
+		run(os.Args[1:])
+		return
 	}
 	addr := flag.String("addr", ":8080", "listen address")
 	consoleAddr := flag.String("console-addr", ":8090", "console listen address (its own Service and route)")
