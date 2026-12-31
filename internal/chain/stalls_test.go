@@ -79,6 +79,26 @@ func TestARunWhoseJobsGoOnIsNoStall(t *testing.T) {
 	}
 }
 
+// Job times that cannot be read are no evidence of a stall.
+func TestAHeadWhoseJobTimesCannotBeReadIsNoStall(t *testing.T) {
+	r := newVerdictRig(t, demoProject())
+	sha := r.push(verdictDemo)
+	r.run(verdictDemo, sha, "running", forgetest.Job{Name: "promote", Status: "running", Attempt: 1})
+	r.tick()
+	r.past()
+	statuses := "/api/v1/repos/" + verdictDemo + "/commits/" + sha + "/statuses"
+	r.fail("GET", statuses, 500, `{"message":"boom"}`)
+	r.tick()
+	if len(r.stallCards()) != 0 {
+		t.Fatalf("stall cards %+v while the times cannot be read, want none", r.stallCards())
+	}
+	r.heal("GET", statuses)
+	r.tick()
+	if len(r.stallCards()) != 1 {
+		t.Fatalf("stall cards %+v once the times are read, want one", r.stallCards())
+	}
+}
+
 // "Dismiss" holds the ladder until the head changes: no card, no alert,
 // across a restart too; the next head climbs afresh.
 func TestADismissedStallAsksNothingUntilTheHeadChanges(t *testing.T) {

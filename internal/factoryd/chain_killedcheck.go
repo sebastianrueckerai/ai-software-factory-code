@@ -107,7 +107,6 @@ func (r *chain) killedChecks(ctx context.Context, t kernel.Task, repo kernel.Rep
 		}
 		seen[n] = true
 		run, err := r.runNumbered(ctx, token, repo, n)
-		id := run.ID
 		var jobs []forge.ActionJob
 		if err == nil {
 			jobs, err = r.forgejo.TimedRunJobs(ctx, token, repo.Owner, repo.Name, run)
@@ -143,7 +142,7 @@ func (r *chain) killedChecks(ctx context.Context, t kernel.Task, repo kernel.Rep
 			unsettled = true
 			continue
 		}
-		switch again, hold, err := RerunPlatformRed(ctx, r.forgejo, r.cfg.Cluster, r.Rollout, token, repo, id, jobs, time.Now()); {
+		switch again, hold, err := RerunPlatformRed(ctx, r.forgejo, r.cfg.Cluster, r.Rollout, token, repo, run, jobs, time.Now()); {
 		case hold:
 			log.Printf("checks gate: CI run %d is red; asking again what the platform did: %s", n, r.Scrub.String(err.Error()))
 			unsettled = true
@@ -188,7 +187,7 @@ type CIFacts interface {
 // or a call that fails once. Past it the run is judged on what was read.
 const PlatformReadWait = 10 * time.Minute
 
-// RerunPlatformRed runs the red jobs of run runID of repo again, once
+// RerunPlatformRed runs the red jobs of run of repo again, once
 // (forge.RerunRedOnce), when the platform may be why they are red. That holds
 // for a failed job that ran while a part of the cluster moved
 // (CIFacts.ClusterMoved). It holds for an ended run the platform took down:
@@ -202,25 +201,38 @@ const PlatformReadWait = 10 * time.Minute
 // says the caller waits for its next read instead of judging: the newest job
 // ended less than PlatformReadWait before now. So long the re-run also waits
 // for the dependencies that rollout probes, since it is the only one. A re-run
-// that Forgejo refuses (forge.ErrNoRerun) is an answer and holds nothing.
+// that Forgejo refuses (forge.ErrNoRerun) is an answer and holds nothing. A red
+// job whose end Forgejo has not written holds too, up to PlatformReadWait after the
+// run's end, which then counts as the job's.
 //
 // A run whose red jobs were all cancelled before a runner took them, while the
 // pause of a part's move held them back (CIFacts.PauseHeld), never ran: Forgejo
 // cancels a job that waits a day. While the pause stands hold is true, and once
 // it ended they run again, whatever their attempt. A human's cancel of such a job
 // looks the same until heldCancel after the pause.
-func RerunPlatformRed(ctx context.Context, f *forge.Forgejo, facts CIFacts, rollout *RolloutChecks, token string, repo kernel.Repo, runID int64, jobs []forge.ActionJob, now time.Time) (again []forge.ActionJob, hold bool, err error) {
+func RerunPlatformRed(ctx context.Context, f *forge.Forgejo, facts CIFacts, rollout *RolloutChecks, token string, repo kernel.Repo, run forge.ActionRun, jobs []forge.ActionJob, now time.Time) (again []forge.ActionJob, hold bool, err error) {
 	red := forge.RedJobs(jobs)
 	if facts == nil || len(red) == 0 {
 		return nil, false, nil
 	}
-	if held, err := neverRan(ctx, f, facts, token, repo, runID, jobs, red); err != nil {
+	if slices.ContainsFunc(red, func(j forge.ActionJob) bool { return j.Stopped.IsZero() }) {
+		if run.Stopped.Unix() <= 0 || now.Sub(run.Stopped) < PlatformReadWait {
+			return nil, true, errors.New("Forgejo has not written the end of a red job yet")
+		}
+		red = slices.Clone(red)
+		for i := range red {
+			if red[i].Stopped.IsZero() {
+				red[i].Stopped = run.Stopped
+			}
+		}
+	}
+	if held, err := neverRan(ctx, f, facts, token, repo, run.ID, jobs, red); err != nil {
 		return nil, now.Sub(red[0].Stopped) < PlatformReadWait, err
 	} else if held {
 		if stands, err := facts.PauseHeld(ctx, repo.String(), now, now); err != nil || stands {
 			return nil, true, cmp.Or(err, errors.New("the pause of a part's move holds its jobs back, and they run again once it ends"))
 		}
-		if err := f.RerunRed(ctx, token, repo.Owner, repo.Name, runID, red); err != nil {
+		if err := f.RerunRed(ctx, token, repo.Owner, repo.Name, run.ID, red); err != nil {
 			return nil, now.Sub(red[0].Stopped) < PlatformReadWait && !errors.Is(err, forge.ErrNoRerun), err
 		}
 		return red, false, nil
@@ -256,7 +268,7 @@ func RerunPlatformRed(ctx context.Context, f *forge.Forgejo, facts CIFacts, roll
 			return nil, false, errors.New("its re-run waits until the dependencies answer: " + strings.Join(down, "; "))
 		}
 	}
-	ran, err := f.RerunRedOnce(ctx, token, repo.Owner, repo.Name, runID, red)
+	ran, err := f.RerunRedOnce(ctx, token, repo.Owner, repo.Name, run.ID, red)
 	if err != nil || !ran {
 		return nil, false, err
 	}

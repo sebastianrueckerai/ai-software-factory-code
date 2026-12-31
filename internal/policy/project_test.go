@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
@@ -169,5 +170,25 @@ func TestACustomerCompanionOfItsOwnerPasses(t *testing.T) {
 	}
 	if got, want := acme.ReadRepositories(), []string{"acme/acme", "acme/lib", "acme/zu"}; !slices.Equal(got, want) {
 		t.Errorf("ReadRepositories = %v, want %v", got, want)
+	}
+}
+
+// A main run with a prod environment ends with a job of up to 45 minutes, so its
+// stall bound is an hour. A bound in the project file stays.
+func TestTheStallBoundLeavesRoomForThePromoteJob(t *testing.T) {
+	staging, prod := policy.Environment{Path: "deploy/staging"}, policy.Environment{Path: "deploy/prod"}
+	for name, tc := range map[string]struct {
+		envs []policy.Environment
+		file time.Duration
+		want time.Duration
+	}{
+		"staging alone":    {[]policy.Environment{staging}, 0, 30 * time.Minute},
+		"prod":             {[]policy.Environment{staging, prod}, 0, time.Hour},
+		"the file's bound": {[]policy.Environment{staging, prod}, 24 * time.Hour, 24 * time.Hour},
+	} {
+		p := policy.ProjectConfig{Environments: tc.envs, Chain: policy.ChainConfig{Stall: tc.file}}
+		if got := p.ResolvedChain().Stall; got != tc.want {
+			t.Errorf("%s: stall %s, want %s", name, got, tc.want)
+		}
 	}
 }

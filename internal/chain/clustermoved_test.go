@@ -399,3 +399,52 @@ func TestAMainRunCancelledUnderAPauseRunsAgainAfterIt(t *testing.T) {
 		t.Fatalf("after the pause: reruns %q, repair cards %d; want one re-run alone", got, len(r.mainFixes(verdictDemo)))
 	}
 }
+
+// A move of the cluster while a project's main run deployed gives no re-run of
+// the red job itself: the repair of a red main runs staging again, once, and the
+// jobs after it follow. Forgejo may write the end of a red job after the run's.
+func TestAMoveDuringADeployLeavesTheReRunToTheRepairOfMain(t *testing.T) {
+	r := newVerdictRig(t, demoProject())
+	moved(t, r.store, kernel.SourceRoll, 20*time.Minute, 0)
+	sha := r.push(verdictDemo)
+	at := func(ago int) time.Time { return time.Now().Add(-time.Duration(ago) * time.Minute) }
+	run := r.run(verdictDemo, sha, "failure",
+		forgetest.Job{Name: "image", Status: "success", Attempt: 1, Started: at(14), Stopped: at(13)},
+		forgetest.Job{Name: "staging", Status: "success", Attempt: 1, Needs: []string{"image"}, Started: at(12), Stopped: at(11)},
+		forgetest.Job{Name: "smoke", Status: "failure", Attempt: 1, Needs: []string{"image", "staging"}, Started: at(10), Stopped: at(9)},
+		forgetest.Job{Name: "revert", Status: "failure", Attempt: 1, Needs: []string{"image", "staging", "smoke"}, Started: at(8), Stopped: at(7)})
+	red := func() {
+		r.setJobs(run, "failure", map[string]string{"image": "success", "staging": "success", "smoke": "failure", "revert": "failure"})
+	}
+	r.tick()
+	if got, want := r.reruns(), []string{jobRerunPath(run.Jobs[1])}; !slices.Equal(got, want) {
+		t.Fatalf("reruns %q, want staging's alone %q", got, want)
+	}
+	red()
+	r.tick()
+	if got := r.reruns(); len(got) != 1 || len(r.mainFixes(verdictDemo)) != 1 {
+		t.Fatalf("reruns %q and %d repair cards after the second red, want no other run and the card", got, len(r.mainFixes(verdictDemo)))
+	}
+}
+
+// A red job whose end Forgejo has not written yet is judged by nobody. Once it is
+// written, the move that overlapped the job runs it again. An end that is never
+// written holds the head no longer than PlatformReadWait after the run's.
+func TestARedJobWithoutItsEndIsNotJudged(t *testing.T) {
+	r := newVerdictRig(t, demoProject())
+	moved(t, r.store, kernel.SourceRoll, 20*time.Minute, 0)
+	sha := r.push(verdictDemo)
+	job := ranRed(0)
+	job.NoEnd = true
+	run := r.run(verdictDemo, sha, "failure", job)
+	r.forge.Edit(func() { run.Stopped = time.Now() })
+	r.tick()
+	if got := r.reruns(); len(got) != 0 || len(r.mainFixes(verdictDemo)) != 0 {
+		t.Fatalf("reruns %q and %d repair cards before the job's end is written, want none", got, len(r.mainFixes(verdictDemo)))
+	}
+	r.forge.Edit(func() { run.Jobs[0].NoEnd = false })
+	r.tick()
+	if got := r.reruns(); len(got) != 1 {
+		t.Fatalf("reruns %q once the end is written, want one", got)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func (f *Forgejo) branchJSON(r *Repo, name string) map[string]any {
@@ -452,8 +453,11 @@ func jobStatuses(repo *Repo, sha string) (out []Status) {
 				s.State, s.Description, s.CreatedAt = "pending", "Has started running", j.Started
 				out = append(out, s)
 			}
-			if !j.Stopped.IsZero() {
+			if done(j.Status) && !j.NoEnd {
 				s.State, s.Description, s.CreatedAt = "failure", "", j.Stopped
+				if j.Stopped.IsZero() { // long ago, where the test names no time
+					s.CreatedAt = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+				}
 				if j.Status == "success" || j.Status == "skipped" {
 					s.State = j.Status
 				}

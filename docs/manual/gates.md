@@ -804,6 +804,7 @@ flake ends the pause with no card. When the job `smoke`, `promote` or `revert` o
 project's main is red, the factory runs the job `staging` again, once: it
 rolls the same image, and the other three follow. The attempt of `staging` alone
 says whether that re-run is spent, so a run that was held and released gets it too.
+A move of the cluster gives such a run no other re-run.
 A runner that dies in silence leaves its run blocked. The factory takes such a run
 as red after 1 minute.
 
@@ -999,7 +1000,9 @@ record, the moves of the cluster) holds the red head, or the verdict, for the ne
 minutes after the run's end; past them the run is judged on what was
 read. A head
 pending past the project's stall bound, a run that has not ended, files
-one stall card. The bound counts from the last start or end of one of its jobs.
+one stall card. The bound counts from the last start or end of one of its jobs. It
+is 30 minutes, and 60 for a project with a prod environment, whose job `promote`
+may take 45. Job times that cannot be read file no card.
 The card's answers are Look again and Dismiss. Nothing of a
 pending head runs again, since Forgejo runs a run again only once it
 ended. When the agent's repair card closes on that head with nothing

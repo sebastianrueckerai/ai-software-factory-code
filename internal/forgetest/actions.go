@@ -55,8 +55,10 @@ type Job struct {
 	Handle  string            `json:"handle"`
 	Steps   []Step            `json:"steps"`
 	Logs    map[string]string `json:"-"`
-	Reruns  int               `json:"-"`
-	Needs   []string          `json:"-"`
+	// NoEnd: the job ended, and Forgejo has not written its status yet.
+	NoEnd  bool     `json:"-"`
+	Reruns int      `json:"-"`
+	Needs  []string `json:"-"`
 }
 
 // Step is one step of a job's attempt.

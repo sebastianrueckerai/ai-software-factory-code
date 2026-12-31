@@ -502,7 +502,7 @@ func (p *ChainPoller) serves(ctx context.Context, proj kernel.Project) (unserved
 		}
 		return "the project file's " + c, policy.ChainConfig{}, nil
 	}
-	chain := cfg.Chain.Resolved()
+	chain := cfg.ResolvedChain()
 	if chain.Mode != policy.ChainModeRun {
 		return "the project file sets the chain mode to " + chain.Mode, chain, nil
 	}
@@ -1133,7 +1133,7 @@ func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string)
 	}
 	_, cfg, _ := p.Policy().ProjectOf(repository)
 	repo := proj.Repo()
-	verdict, findings, stuck, err := p.headVerdict(ctx, repo, cfg.Chain.Resolved(), seen, head, sha)
+	verdict, findings, stuck, err := p.headVerdict(ctx, repo, cfg.ResolvedChain(), seen, head, sha)
 	if err != nil || verdict == "success" {
 		return verdict, findings, err
 	}
@@ -1141,7 +1141,7 @@ func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string)
 	if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		return "", nil, err
 	}
-	resolved := cfg.Chain.Resolved()
+	resolved := cfg.ResolvedChain()
 	failed := func(s forge.CommitStatus) bool { return s.State == "failure" || s.State == "error" }
 	ofRun := func(s forge.CommitStatus, runs []forge.ActionRun) bool {
 		n, ok := factoryd.RunNumberOf(s, repo)
@@ -1249,8 +1249,8 @@ func (p *ChainPoller) watch(ctx context.Context, proj kernel.Project, verdict st
 // a run's start, a job's start or end. ok is false
 // while each of stuck waits for a runner (Forgejo's status waiting: no
 // runner took its next job, whose runner pod may wait for a node), which
-// is no stall. A run's jobs are read only once its own start lies past
-// bound; a failed read leaves its start.
+// is no stall, and while a run's jobs cannot be read, which is no evidence of one.
+// They are read only once its own start lies past bound.
 func (p *ChainPoller) headClock(ctx context.Context, proj kernel.Project, stuck []forge.ActionRun, since time.Time, bound time.Duration) (time.Time, bool) {
 	if len(stuck) > 0 && !slices.ContainsFunc(stuck, func(r forge.ActionRun) bool { return r.Status != "waiting" }) {
 		return since, false
@@ -1270,7 +1270,8 @@ func (p *ChainPoller) headClock(ctx context.Context, proj kernel.Project, stuck 
 			}
 			jobs, err := p.Forgejo.TimedRunJobs(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name, r)
 			if err != nil {
-				log.Printf("chain poller: %s: read the jobs of run %d: %v", proj.Repository, r.Index, err)
+				log.Printf("chain poller: %s: read the jobs of run %d, whose stall clock waits for them: %v", proj.Repository, r.Index, err)
+				return since, false
 			}
 			for _, j := range jobs {
 				later(j.Started)
@@ -1302,7 +1303,7 @@ func (p *ChainPoller) stalled(ctx context.Context, repository, sha string) {
 		log.Printf("chain poller: %s: carry the stall of %s to its cards: %v", repository, sha, err)
 	}
 	_, cfg, _ := p.Policy().ProjectOf(repository)
-	p.raiseChainAlert(ctx, repository, alerts.AlertChainStalled, map[string]any{"sha": sha, "bound": cfg.Chain.Resolved().Stall.String()})
+	p.raiseChainAlert(ctx, repository, alerts.AlertChainStalled, map[string]any{"sha": sha, "bound": cfg.ResolvedChain().Stall.String()})
 }
 
 // climb is the stall ladder's step on proj's head at sha, pending since
@@ -1421,7 +1422,8 @@ func (p *ChainPoller) repair(ctx context.Context, repository string, run forge.A
 // card. stands is true while such a re-run
 // stands or the answer is not read yet: one asked now, a red run of stuck
 // whose jobs run again, or a read that failed within factoryd.PlatformReadWait of the run's end.
-// refused are the runs whose re-run Forgejo refuses. A run is judged once per
+// refused are the runs whose re-run Forgejo refuses. A project's red run whose
+// jobs rolled is the repair's of a red main alone (factoryd.Rolls). A run is judged once per
 // attempt; an answer that the platform had no part in it stands only from
 // PlatformReadWait after its end, since the record of a move may come late.
 func (p *ChainPoller) platformRerun(ctx context.Context, repository string, stuck []forge.ActionRun) (stands bool, refused []forge.ActionRun) {
@@ -1454,6 +1456,9 @@ func (p *ChainPoller) platformRerun(ctx context.Context, repository string, stuc
 		if slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return !forge.DoneStatus(j.Status) }) {
 			return true, nil
 		}
+		if factoryd.Rolls(jobs) {
+			continue
+		}
 		attempt, ended := int64(0), time.Time{}
 		for _, j := range jobs {
 			attempt = max(attempt, j.Attempt)
@@ -1468,7 +1473,7 @@ func (p *ChainPoller) platformRerun(ctx context.Context, repository string, stuc
 			}
 			continue
 		}
-		again, hold, err := factoryd.RerunPlatformRed(ctx, p.Forgejo, p.Store, p.Rollout, token, repo, r.ID, jobs, p.now())
+		again, hold, err := factoryd.RerunPlatformRed(ctx, p.Forgejo, p.Store, p.Rollout, token, repo, r, jobs, p.now())
 		switch {
 		case hold:
 			log.Printf("chain poller: %s: run %d is red; asking again what the platform did: %v", repository, r.Index, err)

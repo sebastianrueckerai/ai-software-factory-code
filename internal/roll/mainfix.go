@@ -526,14 +526,11 @@ func (r mainOf) pause(ctx context.Context, run forge.ActionRun, standing cases.Q
 // attempt alone says whether the one re-run is spent: the release of a hold runs
 // promote again, which is none.
 func fromTheRoll(jobs, red []forge.ActionJob) []forge.ActionJob {
-	after := func(j forge.ActionJob) bool {
-		return slices.Contains([]string{factoryd.JobSmoke, factoryd.JobPromote, factoryd.JobRevert}, j.Name)
-	}
 	i := slices.IndexFunc(jobs, func(j forge.ActionJob) bool { return j.Name == factoryd.JobStaging })
-	if i < 0 || !slices.ContainsFunc(red, after) {
+	if i < 0 || !slices.ContainsFunc(red, factoryd.AfterTheRoll) {
 		return red
 	}
-	others := slices.DeleteFunc(slices.Clone(red), func(j forge.ActionJob) bool { return after(j) || j.Name == factoryd.JobStaging })
+	others := slices.DeleteFunc(slices.Clone(red), func(j forge.ActionJob) bool { return factoryd.AfterTheRoll(j) || j.Name == factoryd.JobStaging })
 	return append([]forge.ActionJob{jobs[i]}, others...)
 }
 
