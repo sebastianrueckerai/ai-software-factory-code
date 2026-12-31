@@ -2,11 +2,13 @@ package forgetest
 
 import (
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func (f *Forgejo) branchJSON(r *Repo, name string) map[string]any {
@@ -405,6 +407,23 @@ func (f *Forgejo) routeGit() {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"sha": sha, "state": state, "statuses": statuses, "total_count": len(statuses)})
 	})
+	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/commits/{ref}/statuses", func(w http.ResponseWriter, r *http.Request) {
+		repo := f.repo(w, r, "read")
+		if repo == nil {
+			return
+		}
+		sha := f.git.rev(repo.Full(), r.PathValue("ref"))
+		all := slices.Concat(repo.Statuses[sha], jobStatuses(repo, sha))
+		slices.SortStableFunc(all, func(a, b Status) int { return a.CreatedAt.Compare(b.CreatedAt) })
+		// as Forgejo 17: highestindex and oldest put the oldest first, and
+		// leastindex, recentupdate and no word at all the newest
+		if s := r.URL.Query().Get("sort"); s != "highestindex" && s != "oldest" {
+			slices.Reverse(all)
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		from := min(len(all), max(page-1, 0)*50)
+		writeJSON(w, http.StatusOK, append([]Status{}, all[from:min(len(all), from+50)]...))
+	})
 	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/statuses/{sha}", func(w http.ResponseWriter, r *http.Request) {
 		repo := f.repo(w, r, "write")
 		if repo == nil {
@@ -424,6 +443,34 @@ func (f *Forgejo) routeGit() {
 		f.addStatusLocked(repo, r.PathValue("sha"), s)
 		writeJSON(w, http.StatusCreated, s)
 	})
+}
+
+// jobStatuses are the statuses that Forgejo's Actions wrote on sha as the jobs
+// of its runs started and ended.
+func jobStatuses(repo *Repo, sha string) (out []Status) {
+	for _, run := range repo.Actions.Runs {
+		if run.CommitSHA != sha {
+			continue
+		}
+		for i, j := range run.Jobs {
+			s := Status{Context: "ci / " + j.Name + " (" + run.Event + ")", TargetURL: fmt.Sprintf("/%s/actions/runs/%d/jobs/%d", repo.Full(), run.Index, i)}
+			if !j.Started.IsZero() {
+				s.State, s.Description, s.CreatedAt = "pending", "Has started running", j.Started
+				out = append(out, s)
+			}
+			if done(j.Status) && !j.NoEnd {
+				s.State, s.Description, s.CreatedAt = "failure", "", j.Stopped
+				if j.Stopped.IsZero() { // long ago, where the test names no time
+					s.CreatedAt = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+				}
+				if j.Status == "success" || j.Status == "skipped" {
+					s.State = j.Status
+				}
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }
 
 // AddStatus adds a commit status to sha of full.

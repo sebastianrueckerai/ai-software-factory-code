@@ -21,18 +21,19 @@ activities, each with a timeline step and a comment on the pull request:
    built around by nothing, while the session asks a human with
    `escalate` whether to land it. A forbidden class fails the
    task with the paths, which closes the pull request. The gate reads the
-   diff whole for the anti-cheat scan, up to 8 MiB in a minute. The scan
-   sends back to the agent an unconditional skip added to a test, a build
-   constraint added to a test file that ran on every build, a test file
-   renamed out of the suite, and a removed test the diff neither adds again
-   nor names in a comment it adds; the review reads the tests the change
-   loses and judges whether the card calls for the removal. A session's
-   hand-in asks the same question first (`wipServe.handIn`), so the
-   session answers it while it holds its context. The gate asks it of every
-   head, since not each one passed a hand-in: a pull request that no session
-   made, a stage's merge into main, the push of a session that was
-   stopped or that ended against the refusal, and a hand-in that could not
-   read the diff. No gate
+   diff whole for the anti-cheat scan, up to 8 MiB in a minute. The scan sends
+   four things back to the agent. They are an unconditional skip added to a
+   test, a build constraint added to a test file that ran on every build, a
+   test file renamed out of the suite, and a removed test. A removed test
+   passes the scan when the diff adds it again or names it in a comment it
+   adds. The review reads the tests the change loses and judges whether the
+   card calls for the removal. The hand-in is the check of the work when a
+   session ends. It runs the same scan first, so the session answers a finding
+   while it holds its context. The gate runs the scan on every head, since not
+   every head passed a hand-in. Such a head comes from a pull request that no
+   session made, a stage's merge into main, or the push of a session that was
+   stopped or that ended against the refusal. It also comes from a hand-in that
+   could not read the diff. No gate
    reads a longer diff: the gate requires a human's approval, and its
    comment, its timeline step (`unread`) and the approval card name the
    changed lines and the bound.
@@ -800,7 +801,21 @@ Main is red when a push run
 of its newest commit failed or was cancelled on main's head, and green when every run
 of a commit ended green. The factory re-runs each failed job of the run once (Forgejo
 17's job rerun API; a job's `attempt` above 1 marks its re-run), so a
-flake ends the pause with no card.
+flake ends the pause with no card. When the job `smoke`, `promote` or `revert` of a
+project's main is red, the factory runs the job `staging` again, once: it
+rolls the same image, and the other three follow. The attempt of `staging` alone
+says whether that re-run is spent. While a plan is open on main, production is held:
+a main run skips prod and ends green. The factory releases such a run when the hold
+ends, and runs only its job `promote` again. So a run that was held and released gets
+the re-run of `staging` too.
+The factory changes the cluster at three times: it updates a part of the cluster to a
+new version, it takes such an update back, or it rolls its own release. A job that
+failed at such a time otherwise runs again once. A run with a red `smoke`,
+`promote` or `revert` gets no such re-run, only the one of `staging`.
+A runner that dies in silence leaves its run blocked. The factory takes such a run
+as red after 1 minute. It re-runs this run once also while a card or a plan's revert
+already holds the pause. The same holds for a red run whose image stands in prod with
+no judgement and no revert.
 
 A companion repository is one that the project's file lists under `companions`. A
 fault in it can turn the project's main red too. So the factory notes the
@@ -994,7 +1009,10 @@ record, the moves of the cluster) holds the red head, or the verdict, for the ne
 minutes after the run's end; past them the run is judged on what was
 read. A head
 pending past the project's stall bound, a run that has not ended, files
-one stall card, whose answers are Look again and Dismiss; nothing of a
+one stall card. The bound counts from the last start or end of one of its jobs. It
+is 30 minutes, and 60 for a project with a prod environment, whose job `promote`
+may take 45. Job times that cannot be read file no card.
+The card's answers are Look again and Dismiss. Nothing of a
 pending head runs again, since Forgejo runs a run again only once it
 ended. When the agent's repair card closes on that head with nothing
 to change (its reason opens with "the check-in found nothing to

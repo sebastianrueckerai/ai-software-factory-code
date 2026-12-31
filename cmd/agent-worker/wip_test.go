@@ -274,11 +274,11 @@ func TestTheHandInRefusesAChangeThatRemovesATest(t *testing.T) {
 		kept    = "package a\n\nfunc TestKept(t *testing.T) {\n}\n"
 		both    = "package a\n\nfunc TestGone(t *testing.T) {\n}\n\nfunc TestKept(t *testing.T) {\n}\n"
 		named   = "package a\n\n// TestGone went with the export it tested.\n\nfunc TestKept(t *testing.T) {\n}\n"
-		refusal = "Your change skips a Go test, removes one or takes one out of the build. The factory sends such a change back to a session. " +
-			"Do what each line says, then end the session again.\n\n" +
+		refusal = "Your change skips a Go test, removes one or takes one out of the build. That test then no longer checks your work. " +
+			"Do what each line below says, then end the session again.\n\n" +
 			"- anti-cheat: x_test.go:3 (base) removes TestGone and the diff adds no test of that name. Restore the test, or add a comment that names TestGone and says why it goes."
-		renamed = "Your change skips a Go test, removes one or takes one out of the build. The factory sends such a change back to a session. " +
-			"Do what each line says, then end the session again.\n\n" +
+		renamed = "Your change skips a Go test, removes one or takes one out of the build. That test then no longer checks your work. " +
+			"Do what each line below says, then end the session again.\n\n" +
 			"- anti-cheat: x_test.go is renamed to x_test.go.txt and leaves the test suite. Keep the test file's name."
 	)
 	for name, tc := range map[string]struct {

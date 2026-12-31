@@ -63,7 +63,8 @@ func (r *Registrar) TemplateUpdates(ctx context.Context) (cards int, err error) 
 // .forgejo/ files with it. The files of factory/, the factory's own part of
 // a project such as factory/update.yaml, and deploy/smoke.sh, which the card
 // that owns deploy/ fills, come only when main lacks them: the project owns
-// them after. Its whole deploy/ comes when main has none and the project
+// them after. So do the files of an environment that the project registers
+// later. Its whole deploy/ comes when main has none and the project
 // registers staging. It keeps the pull request to the files that differ:
 // opened, brought to them, or closed when none does.
 func (r *Registrar) templateUpdate(ctx context.Context, p kernel.Project) (kube.Change, error) {
@@ -86,7 +87,8 @@ func (r *Registrar) templateUpdate(ctx context.Context, p kernel.Project) (kube.
 			continue
 		}
 		factorys := strings.HasPrefix(path, ".forgejo/")
-		if !factorys && !strings.HasPrefix(path, "factory/") && path != "deploy/smoke.sh" {
+		environment := slices.ContainsFunc(p.Environments, func(e kernel.Environment) bool { return strings.HasPrefix(path, e.Path+"/") })
+		if !factorys && !environment && !strings.HasPrefix(path, "factory/") && path != "deploy/smoke.sh" {
 			continue
 		}
 		have, _, err := f.FileContent(ctx, repo.Owner, repo.Name, "main", path)

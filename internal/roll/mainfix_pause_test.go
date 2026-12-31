@@ -1,11 +1,17 @@
 package roll_test
 
 import (
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 func TestARedMainPausesTheQueueAndReRunsItsFailedJobsOnce(t *testing.T) {
@@ -44,6 +50,92 @@ func TestARedMainPausesTheQueueAndReRunsItsFailedJobsOnce(t *testing.T) {
 	}
 	if !strings.Contains(is[0].Body, "The run: https://git.example/"+mfRepo+"/actions/runs/2.") || !strings.Contains(fix.Objective, "check, attempt 2:\n\n```\nboom") {
 		t.Fatalf("issue %q, objective %q", is[0].Body, fix.Objective)
+	}
+}
+
+// A red job after staging needs the roll again. The re-run starts at staging,
+// once, and takes the jobs after it along. The attempts of promote and revert say
+// nothing of that re-run: the release of a hold runs them again too.
+func TestARedJobAfterTheRollIsReRunFromStaging(t *testing.T) {
+	for name, tc := range map[string]struct {
+		statuses []string
+		released bool
+	}{
+		"the smoke test failed":        {statuses: []string{"success", "success", "failure", "skipped", "failure"}},
+		"an alert began":               {statuses: []string{"success", "success", "success", "success", "failure"}},
+		"an alert after a held run":    {statuses: []string{"success", "success", "success", "success", "failure"}, released: true},
+		"promote broke off":            {statuses: []string{"success", "success", "success", "failure", "failure"}},
+		"promote's runner fell silent": {statuses: []string{"success", "success", "success", "failure", "blocked"}},
+		"staging did not run it":       {statuses: []string{"success", "failure", "skipped", "skipped", "failure"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := mfNewWorld(t)
+			w.Client.HTTP = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+			var jobs []forgetest.Job
+			first := []int64{1, 1, 1, 1, 1}
+			if tc.released {
+				first = []int64{1, 1, 1, 2, 2}
+			}
+			for i, job := range []string{"image", "staging", "smoke", "promote", "revert"} {
+				j := mfJob(job, tc.statuses[i], first[i], "boom\n")
+				j.Needs = [][]string{nil, {"image"}, {"image", "staging"}, {"image", "staging", "smoke"}, {"image", "staging", "smoke", "promote"}}[i]
+				jobs = append(jobs, j)
+			}
+			status := "failure"
+			if slices.Contains(tc.statuses, "blocked") {
+				status = "blocked"
+			}
+			red := w.Run(status, w.Commit("one"), jobs...)
+			attempts := func() (out []int64) {
+				for _, j := range red.Jobs {
+					out = append(out, j.Attempt)
+				}
+				return out
+			}
+			// a stalled run is red 1 minute after the first poll that saw it
+			polls := func() {
+				synctest.Test(t, func(*testing.T) {
+					w.Polls(1)
+					time.Sleep(90 * time.Second)
+					w.Polls(1)
+				})
+			}
+			want := []int64{1, 2, 2, 2, 2}
+			if tc.released {
+				want = []int64{1, 2, 2, 3, 3}
+			}
+			polls()
+			if got := attempts(); !slices.Equal(got, want) || len(w.Issues()) != 0 {
+				t.Fatalf("attempts of image, staging, smoke, promote, revert: %v and %d issues, want %v and none", got, len(w.Issues()), want)
+			}
+			w.F.Edit(func() {
+				for i, status := range tc.statuses {
+					red.Jobs[i].Status = status
+				}
+				red.Status = status
+			})
+			polls()
+			if got := attempts(); !slices.Equal(got, want) || len(w.Issues()) != 1 {
+				t.Fatalf("attempts %v and %d issues after the second red, want no third run and the repair card", got, len(w.Issues()))
+			}
+		})
+	}
+}
+
+// The human cards of a red main name the job whose re-run can turn it green.
+func TestTheRedMainCardsNameTheJobToReRun(t *testing.T) {
+	plain := "fix it there and re-run the failed jobs from the run's page. "
+	deploys := "fix it there and re-run the job `staging` from the run's page. It rolls the image again, and the jobs after it follow. " +
+		"A re-run of `smoke` or `revert` alone stays red. When a job before `staging` failed, re-run that job instead. "
+	for staging, want := range map[bool]string{false: plain, true: deploys} {
+		for _, q := range []cases.HumanQuestion{
+			roll.HumanFixQuestion(7, "0123456789", "ci / revert (push)", "https://git.example/run", staging),
+			roll.StillRedQuestion(7, "0123456789", "the repair card #3 merged", "https://git.example/run", true, staging),
+		} {
+			if !strings.Contains(q.Info, want) {
+				t.Errorf("staging %v: %q lacks %q", staging, q.Info, want)
+			}
+		}
 	}
 }
 

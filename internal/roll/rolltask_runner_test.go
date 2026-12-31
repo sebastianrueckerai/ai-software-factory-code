@@ -53,7 +53,11 @@ func (w *rtWorld) rtRunnerOf(gatewayURL string, probe func(context.Context) []st
 func rtActivity(t *testing.T, r *factoryd.Runner, name string, out any, args ...any) error {
 	t.Helper()
 	var ts testsuite.WorkflowTestSuite
-	env := ts.NewTestActivityEnvironment()
+	return rtActivityIn(ts.NewTestActivityEnvironment(), r, name, out, args...)
+}
+
+// rtActivityIn is rtActivity in env.
+func rtActivityIn(env *testsuite.TestActivityEnvironment, r *factoryd.Runner, name string, out any, args ...any) error {
 	env.SetTestTimeout(30 * time.Second)
 	r.RegisterActivities(env)
 	val, err := env.ExecuteActivity(name, args...)

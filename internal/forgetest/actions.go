@@ -48,15 +48,17 @@ type Job struct {
 	Name    string            `json:"name"`
 	Status  string            `json:"status"`
 	Attempt int64             `json:"attempt"`
-	Started time.Time         `json:"started"`
-	Stopped time.Time         `json:"stopped"`
+	Started time.Time         `json:"-"`
+	Stopped time.Time         `json:"-"`
 	RunsOn  []string          `json:"runs_on"`
 	TaskID  int64             `json:"task_id"`
 	Handle  string            `json:"handle"`
 	Steps   []Step            `json:"steps"`
 	Logs    map[string]string `json:"-"`
-	Reruns  int               `json:"-"`
-	Needs   []string          `json:"-"`
+	// NoEnd: the job ended, and Forgejo has not written its status yet.
+	NoEnd  bool     `json:"-"`
+	Reruns int      `json:"-"`
+	Needs  []string `json:"-"`
 }
 
 // Step is one step of a job's attempt.

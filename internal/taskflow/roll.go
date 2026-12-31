@@ -106,7 +106,7 @@ func (t *taskRun) revertRoll(reason, why string) (string, string) {
 	for {
 		var rev cases.RollReverted
 		var stuck, byHand string
-		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, waitOptions(landTimeout(), 0)), stepnames.ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
+		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, waitOptions(landTimeout(), time.Minute)), stepnames.ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
 			stuck, byHand = "the revert did not run: "+FailureWords(err), "Revert the roll's merge on main by hand."
 		} else if rev.Why != "" && rev.PR != 0 {
 			stuck, byHand = fmt.Sprintf("pull request #%d reverts it and did not merge: %s", rev.PR, rev.Why), "Merge it once it can, or revert the roll's merge on main by hand."
@@ -163,7 +163,11 @@ func (t *taskRun) askRevert(said string, pr int64, noKeep bool) (final, why stri
 		}
 		var refused string
 		if err := workflow.ExecuteActivity(t.short, stepnames.ActivityKeepRoll, t.taskID, pr).Get(t.ctx, &refused); err != nil {
-			return "failed", fmt.Sprintf("%s; a human kept the change, and closing pull request #%d failed: %s. Close it by hand.", said, pr, activityio.ErrMessage(err)), true
+			revert, open := "the revert's pull request", " if it is open"
+			if pr != 0 {
+				revert, open = fmt.Sprintf("pull request #%d", pr), ""
+			}
+			return "failed", fmt.Sprintf("%s; a human kept the change, and closing %s failed: %s. Close it by hand%s.", said, revert, activityio.ErrMessage(err), open), true
 		}
 		if refused != "" {
 			said += "; " + refused

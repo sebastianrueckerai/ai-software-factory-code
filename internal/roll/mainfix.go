@@ -33,8 +33,9 @@ import (
 
 // stallGrace is how long a main run stays blocked with a red job before
 // stalledMain takes it as stalled: a runner that reports its job's failure
-// has Forgejo free the jobs that need it within a second.
-const stallGrace = 5 * time.Minute
+// has Forgejo free the jobs that need it within a second. The dead runner can
+// have left an unjudged image in production, so the grace is short.
+const stallGrace = time.Minute
 
 // fixStartGrace is how long a pause's repair card may stand queued for one
 // reason before the factory asks for help with it (askStart), and how long main
@@ -104,17 +105,21 @@ func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.Acti
 	if err != nil {
 		return err
 	}
+	if stalled != nil {
+		red = stalled
+	}
 	if pause.Plan != "" {
-		return nil
+		// the plan's revert answers for main, but not for what the red run left
+		if red != nil {
+			_, err = r.runAgainAnyway(ctx, *red)
+		}
+		return err
 	}
 	if paused && green != nil && green.ID >= pause.RunID {
 		return r.end(ctx, pause, fmt.Sprintf("CI run %d on main, at commit %s, is green (%s)", green.Index, textutil.ShortSHA(green.CommitSHA), r.runLink(*green)))
 	}
 	if !paused {
 		pause.Since = time.Now()
-	}
-	if stalled != nil {
-		red = stalled
 	}
 	if red == nil {
 		return nil
@@ -129,11 +134,7 @@ func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.Acti
 	if err := r.saveCompanions(ctx, &pause, c, holds); err != nil || holds {
 		return err
 	}
-	if pause.FixTask == "" {
-		err = r.pause(ctx, *red, pause, green, stands)
-	} else {
-		err = r.stillRed(ctx, pause, *red, runs, stands)
-	}
+	err = r.follow(ctx, pause, *red, runs, green, stands)
 	if err != nil || first || len(reds) == 0 {
 		return err
 	}
@@ -150,7 +151,7 @@ type companions struct {
 }
 
 // readCompanions reads the project's companions against pause. A head read for
-// the first time is no move, since a red run starts again once anyway (pause),
+// the first time is no move, since a red run starts again once anyway (runAgain),
 // and a companion that cannot be read says nothing.
 func (r mainOf) readCompanions(ctx context.Context, pause cases.QueuePause) companions {
 	c := companions{judged: map[string]string{}, now: map[string]string{}}
@@ -290,7 +291,7 @@ func (r mainOf) stillRed(ctx context.Context, pause cases.QueuePause, run forge.
 	if stands(ctx, run) {
 		return nil
 	}
-	q := StillRedQuestion(run.Index, run.CommitSHA, after, r.runLink(run), r.Project.Agents != policy.AgentsNone)
+	q := StillRedQuestion(run.Index, run.CommitSHA, after, r.runLink(run), r.Project.Agents != policy.AgentsNone, r.deploys())
 	t, err := factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, q, "factoryd", kernel.Task{SHA: run.CommitSHA, Source: kernel.SourceStillRed})
 	if err != nil {
 		return err
@@ -344,6 +345,12 @@ func (r mainOf) closeAsk(ctx context.Context, t kernel.Task, msg string) error {
 		return err
 	}
 	return factoryd.CloseIssueAsFactory(ctx, r.Store, r.Forgejo, t, msg)
+}
+
+// deploys reports whether the project's main run rolls a staging environment.
+func (r mainOf) deploys() bool {
+	_, ok := r.Project.Staging()
+	return ok
 }
 
 func (r mainOf) runLink(run forge.ActionRun) string {
@@ -444,50 +451,94 @@ func (r mainOf) stalledMain(ctx context.Context, runs []forge.ActionRun) *forge.
 	return oldest
 }
 
-// pause pauses the queue on the red run since standing's since, a standing
-// pause's or now, then re-runs each of its failed jobs once, a job's attempt
-// telling its re-run (2 and up) from its first run. The pause goes first,
-// with no card: a plan's revert that paused the queue since mainState read
-// it keeps the queue, and the red files nothing; a crash before the re-run
-// leaves a pause the next poll re-runs from. While a job of the run waits
-// or runs, as a re-run does, nothing more happens. A failed or cancelled
-// job at attempt 2 or up, a re-run Forgejo refuses, or a job list Forgejo
-// does not answer files the card: the human card to re-run the jobs when
-// every failed one lost its runner (lostRunners), else the repair
-// card, whose brief names green, main's last green push run (nil for none
-// among the poll's runs). A filing that fails leaves the pause with no
-// card, which the next poll judges again, its since kept.
-// A job's re-run re-runs the jobs that need it, so a dependent skipped at
-// attempt 1 first runs at attempt 2: two flakes in one run, the second in
-// such a dependent, file the card without a re-run of the second.
-func (r mainOf) pause(ctx context.Context, run forge.ActionRun, standing cases.QueuePause, green *forge.ActionRun, stands func(context.Context, forge.ActionRun) bool) error {
-	p := r.Project
-	if wrote, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: p.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: standing.Since, Companions: standing.Companions}); err != nil || !wrote || stands(ctx, run) {
+// follow is what a red run of main leads to: its pause, then its one re-run
+// (runAgain), then a card. The pause goes first, with no card: a plan's revert
+// that paused the queue since Judge read it keeps the queue, and the red files
+// nothing. A crash before the re-run leaves a pause the next poll re-runs from.
+// Once the pause has a card, that card answers for each red but the ones of
+// runAgainAnyway.
+func (r mainOf) follow(ctx context.Context, pause cases.QueuePause, run forge.ActionRun, runs []forge.ActionRun, green *forge.ActionRun, stands func(context.Context, forge.ActionRun) bool) error {
+	if pause.FixTask != "" {
+		if goes, err := r.runAgainAnyway(ctx, run); err != nil || goes {
+			return err
+		}
+		return r.stillRed(ctx, pause, run, runs, stands)
+	}
+	if wrote, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: r.Project.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: pause.Since, Companions: pause.Companions}); err != nil || !wrote || stands(ctx, run) {
 		return err
 	}
-	jobs, unlisted := r.Forgejo.ActionRunJobs(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID)
-	if unlisted != nil {
-		log.Printf("red main: jobs of main's run %d: %v: the card at once", run.ID, unlisted)
+	goes, spent := r.runAgain(ctx, run)
+	if goes {
+		return nil
+	}
+	return r.fileCard(ctx, run, spent, green)
+}
+
+// runAgainAnyway gives red run its one re-run where it cannot wait for the card or
+// the plan's revert that answers for main, and reports whether it goes: a run that
+// a dead runner left blocked, and one whose image stands in prod with no judgement
+// and no revert, since the runner of the job revert died or factoryd refused it.
+func (r mainOf) runAgainAnyway(ctx context.Context, run forge.ActionRun) (goes bool, err error) {
+	if run.Status != "blocked" {
+		if !slices.ContainsFunc(r.Project.Environments, func(e kernel.Environment) bool { return e.Path == "deploy/prod" }) {
+			return false, nil
+		}
+		_, newest, err := r.Forgejo.LatestCommitSubject(ctx, r.Repo.Owner, r.Repo.Name, factoryd.DeployBranch, "deploy/prod")
+		if errors.Is(err, kernel.ErrNotFound) { // prod was never rolled
+			return false, nil
+		}
+		if err != nil || newest != factoryd.RollSubject("prod", run.CommitSHA) {
+			return false, err
+		}
+	}
+	goes, _ = r.runAgain(ctx, run)
+	return goes, nil
+}
+
+// spentRun is a red run that runAgain did not start again: its red jobs, or why
+// Forgejo does not list them, and Forgejo's refusal of the re-run, nil where the
+// one re-run is spent.
+type spentRun struct {
+	red               []forge.ActionJob
+	unlisted, refused error
+}
+
+// runAgain re-runs each failed job of red run once (from staging's roll on where
+// the run deploys, fromTheRoll), a job's attempt telling its re-run (2 and up)
+// from its first run. goes is also true while a job of the run waits or runs, as
+// a re-run does.
+// A job's re-run re-runs the jobs that need it, so a dependent skipped at
+// attempt 1 first runs at attempt 2: two flakes in one run, the second in
+// such a dependent, spend the re-run at the first.
+func (r mainOf) runAgain(ctx context.Context, run forge.ActionRun) (goes bool, spent spentRun) {
+	jobs, err := r.Forgejo.ActionRunJobs(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID)
+	if err != nil {
+		log.Printf("red main: jobs of main's run %d: %v: no re-run", run.ID, err)
+		return false, spentRun{unlisted: err, refused: err}
 	}
 	for _, j := range jobs {
 		// a stalled run's blocked jobs wait on its red ones: none will run
 		if !forge.DoneStatus(j.Status) && (run.Status != "blocked" || j.Status != "blocked") {
-			return nil
+			return true, spentRun{}
 		}
 	}
-	redJobs := forge.RedJobs(jobs)
-	refused := unlisted
-	if refused == nil {
-		var ran bool
-		ran, refused = r.Forgejo.RerunRedOnce(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID, redJobs)
-		if ran {
-			log.Printf("red main: main is red at %s (run %d): the merge queue of %s pauses while factoryd re-runs its failed jobs once", run.CommitSHA, run.ID, p.Repository)
-			return nil
-		}
-		if refused != nil {
-			log.Printf("red main: main's run %d: %v: the card at once", run.ID, refused)
-		}
+	spent.red = forge.RedJobs(jobs)
+	goes, spent.refused = r.Forgejo.RerunRedOnce(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID, fromTheRoll(jobs, spent.red))
+	if goes {
+		log.Printf("red main: main is red at %s (run %d): factoryd re-runs its failed jobs once in %s", run.CommitSHA, run.ID, r.Project.Repository)
+	} else if spent.refused != nil {
+		log.Printf("red main: main's run %d: %v: no re-run", run.ID, spent.refused)
 	}
+	return goes, spent
+}
+
+// fileCard files the card of the pause on red run, whose re-run is spent: the
+// human card to re-run the jobs when every failed one lost its runner
+// (lostRunners), else the repair card, whose brief names green, main's last green
+// push run (nil for none among the poll's runs). A filing that fails leaves the
+// pause with no card, which the next poll judges again, its since kept.
+func (r mainOf) fileCard(ctx context.Context, run forge.ActionRun, spent spentRun, green *forge.ActionRun) error {
+	p := r.Project
 	failed, red := r.redStatuses(ctx, run)
 	lost, said := r.lostRunners(ctx, run, red)
 	var t kernel.Task
@@ -495,12 +546,12 @@ func (r mainOf) pause(ctx context.Context, run forge.ActionRun, standing cases.Q
 	card := "repair card"
 	if lost != nil {
 		card = "re-run card"
-		why := RerunWhy(refused, unlisted, r.Scrub.String)
+		why := RerunWhy(spent.refused, spent.unlisted, r.Scrub.String)
 		t, err = factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, p.Repo(), RerunQuestion(run.Index, run.CommitSHA, failed, lost, said, why), "factoryd", kernel.Task{
 			SHA: run.CommitSHA, Source: kernel.SourceRerun,
 		})
 	} else {
-		t, err = r.fileRepair(ctx, kernel.NewTaskID(), run, failed, green, redJobs, unlisted, "")
+		t, err = r.fileRepair(ctx, kernel.NewTaskID(), run, failed, green, spent.red, spent.unlisted, "")
 	}
 	if err != nil {
 		return err
@@ -510,6 +561,29 @@ func (r mainOf) pause(ctx context.Context, run forge.ActionRun, standing cases.Q
 	}
 	log.Printf("red main: main is red at %s (run %d): the merge queue of %s pauses; %s %s", run.CommitSHA, run.ID, p.Repository, card, cases.CardLogName(t))
 	return nil
+}
+
+// fromTheRoll is red with the staging job, first, in place of the jobs after it:
+// a red one of them can have an image that was taken back or judged by nobody,
+// and each needs the roll. The re-run of staging takes them along. So staging's
+// attempt alone says whether the one re-run is spent: the release of a hold runs
+// promote again, which is none.
+func fromTheRoll(jobs, red []forge.ActionJob) []forge.ActionJob {
+	i := slices.IndexFunc(jobs, func(j forge.ActionJob) bool { return j.Name == factoryd.JobStaging })
+	if i < 0 || !slices.ContainsFunc(red, factoryd.AfterTheRoll) {
+		return red
+	}
+	others := slices.DeleteFunc(slices.Clone(red), func(j forge.ActionJob) bool { return factoryd.AfterTheRoll(j) || j.Name == factoryd.JobStaging })
+	return append([]forge.ActionJob{jobs[i]}, others...)
+}
+
+// rerunAdvice is what a human runs again on a red main whose cause lies outside
+// the code. staging is whether the project's main run deploys (fromTheRoll).
+func rerunAdvice(staging bool) string {
+	if staging {
+		return "re-run the job `staging` from the run's page. It rolls the image again, and the jobs after it follow. A re-run of `smoke` or `revert` alone stays red. When a job before `staging` failed, re-run that job instead"
+	}
+	return "re-run the failed jobs from the run's page"
 }
 
 // redStatuses are the failed commit statuses of run's commit and their
@@ -548,7 +622,7 @@ func (r mainOf) fileRepair(ctx context.Context, id string, run forge.ActionRun, 
 		b.Body += r.stepCommands(ctx, run.CommitSHA, redJobs) + r.failedLogs(ctx, redJobs)
 	}
 	if r.Project.Agents == policy.AgentsNone {
-		return factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, HumanFixQuestion(run.Index, run.CommitSHA, failed, r.runLink(run)), "factoryd", kernel.Task{ID: id, SHA: run.CommitSHA, Source: kernel.SourceMainFix})
+		return factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, HumanFixQuestion(run.Index, run.CommitSHA, failed, r.runLink(run), r.deploys()), "factoryd", kernel.Task{ID: id, SHA: run.CommitSHA, Source: kernel.SourceMainFix})
 	}
 	t, _, err := factoryd.FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, r.Project, b, nil, kernel.Task{
 		ID: id, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Policy().Document.Budget, r.Project.Budget, policy.TrackDirect, 0), Objective: alerts.IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: kernel.SourceMainFix,
@@ -783,8 +857,9 @@ func MainFixCard(red forge.ActionRun, failed, runURL string, green *forge.Action
 }
 
 // HumanFixQuestion is the repair card of main's red push run index at sha, at
-// link, on a project without agents: failed names the red jobs.
-func HumanFixQuestion(index int64, sha, failed, link string) cases.HumanQuestion {
+// link, on a project without agents: failed names the red jobs, and staging says
+// whether the run deploys.
+func HumanFixQuestion(index int64, sha, failed, link string, staging bool) cases.HumanQuestion {
 	b := cases.SourceBriefs[kernel.SourceMainFix](cases.BriefFacts{Name: failed})
 	short := textutil.ShortSHA(sha)
 	return cases.HumanQuestion{
@@ -792,7 +867,7 @@ func HumanFixQuestion(index int64, sha, failed, link string) cases.HumanQuestion
 		Why: b.Why,
 		Info: fmt.Sprintf("CI run %d on main, at commit %s, failed: %s. The project runs no agents, so a human repairs main. The run: %s", index, short, failed, link) +
 			"\n\nFind the cause in the run's log. Fix it from main's head, or revert the commit that broke main. If the cause lies outside the code, such as the runner or a service, " +
-			"fix it there and re-run the failed jobs from the run's page. A green push run of main ends the pause of the merge queue, and the factory closes this card.",
+			"fix it there and " + rerunAdvice(staging) + ". A green push run of main ends the pause of the merge queue, and the factory closes this card.",
 		Choices:  factoryd.HumanDoneChoices,
 		Happened: fmt.Sprintf("CI run %d on main failed at commit %s in %s.", index, short, failed),
 		Waits:    kernel.QueuePaused,
@@ -953,7 +1028,7 @@ func stepRun(flows []pushFlow, job, step string) (file, run string) {
 // at link, red still after after, its last card's end or merge. Its case
 // climbs the ladder: the factory agent or a human files a new repair card
 // with a note (RepairMain) where the project runs agents, or a human fixes main.
-func StillRedQuestion(index int64, sha, after, link string, agents bool) cases.HumanQuestion {
+func StillRedQuestion(index int64, sha, after, link string, agents, staging bool) cases.HumanQuestion {
 	next, choices, recommended := "", factoryd.HumanDoneChoices, ""
 	if agents {
 		next, choices, recommended = "A new repair card goes on from main's head with your note as its first line: say what to try, such as the commit to revert. ", RedMainChoices, cases.ActSuccessor
@@ -964,7 +1039,7 @@ func StillRedQuestion(index int64, sha, after, link string, agents bool) cases.H
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("CI run %d on main, at commit %s, is red after %s. The run: %s", index, short, after, link) +
-			"\n\n" + next + "If the cause lies outside the code, such as the runner or a service, fix it there and re-run the failed jobs from the run's page. " +
+			"\n\n" + next + "If the cause lies outside the code, such as the runner or a service, fix it there and " + rerunAdvice(staging) + ". " +
 			"Or fix main by hand. The project's merge queue is paused until a push run of main is green: that run ends the pause, and the factory closes this card.",
 		Choices:     choices,
 		Recommended: recommended,

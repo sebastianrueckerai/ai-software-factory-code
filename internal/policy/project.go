@@ -705,7 +705,8 @@ type ChainConfig struct {
 	// first later run that tested them. Absent: no run is superseded.
 	TestContext string `yaml:"test_context,omitempty" json:"test_context,omitempty"`
 	// Stall is how long a run or a required context may stay pending
-	// before the chain is stalled; absent: 30m.
+	// before the chain is stalled; absent: 30m, and 60m for a project with a
+	// prod environment.
 	Stall time.Duration `yaml:"stall,omitempty" json:"stall,omitempty"`
 }
 
@@ -723,6 +724,21 @@ func (c ChainConfig) Resolved() ChainConfig {
 	}
 	if c.Stall == 0 {
 		c.Stall = DefaultChainStall
+	}
+	return c
+}
+
+// DefaultPromoteStall is the stall bound of a project with a prod environment
+// and no bound of its own. Its main run ends with the job promote, which starts
+// or ends no other job for up to 45 minutes (timeout-minutes in the template's
+// ci.yml), after a wait for its pod.
+const DefaultPromoteStall = 60 * time.Minute
+
+// ResolvedChain is p's chain with what the file left out filled.
+func (p ProjectConfig) ResolvedChain() ChainConfig {
+	c := p.Chain.Resolved()
+	if p.Chain.Stall == 0 && slices.ContainsFunc(p.Environments, func(e Environment) bool { return e.Path == "deploy/prod" }) {
+		c.Stall = DefaultPromoteStall
 	}
 	return c
 }

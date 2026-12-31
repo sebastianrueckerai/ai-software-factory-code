@@ -1051,7 +1051,7 @@ func (r *Jobs) PartReturn(ctx context.Context, taskID string, landed taskflow.Pa
 	if holds {
 		short := textutil.ShortSHA(merge)
 		body := fmt.Sprintf("The move of the part %s (pull request #%d) failed its test, so this pull request reverts its merge %s.", m.part.Name, m.PRNumber, short)
-		state, stuck, err := factoryd.LandRevert(ctx, r.Forgejo, r.Forgejo, r.Store, m.repo, merge, "factory/part-return-"+short, "Return the move of the part "+m.part.Name, body, "routine", func(number int64) {
+		state, stuck, err := factoryd.LandRevert(ctx, r.Forgejo, r.Forgejo, r.Store, m.repo, merge, factoryd.RevertBranch(kernel.SourcePart, merge), "Return the move of the part "+m.part.Name, body, "routine", func(number int64) {
 			r.partStep(ctx, m, fmt.Sprintf("the test failed: pull request #%d reverts the merge.", number))
 		})
 		if err != nil {

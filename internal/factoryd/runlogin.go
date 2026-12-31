@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 const (
@@ -29,6 +32,38 @@ const (
 	JobPromote = "promote"
 	JobRevert  = "revert"
 )
+
+// DeployBranch holds what each environment of a project runs: its commits are the
+// record of the rolls, their judgements and their reverts.
+const DeployBranch = "deploy"
+
+// RollSubject is the subject of the commit on DeployBranch that rolls env to
+// commit. While it is the newest of env, nobody has judged that roll or taken it
+// back.
+func RollSubject(env, commit string) string {
+	return fmt.Sprintf("Roll %s to %s", env, textutil.ShortSHA(commit))
+}
+
+// JobSmoke is the job of a project's main run that tests staging. It asks
+// factoryd nothing.
+const JobSmoke = "smoke"
+
+// Rolls reports whether the red ones of jobs, a project's main run, ran from the
+// roll of staging on. The repair of a red main alone runs these again, from
+// staging: a re-run of the red job itself rolls prod again or finds staging's
+// image taken back.
+func Rolls(jobs []forge.ActionJob) bool {
+	return slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return j.Name == JobStaging }) &&
+		slices.ContainsFunc(forge.RedJobs(jobs), func(j forge.ActionJob) bool {
+			return (j.Name == JobStaging || AfterTheRoll(j)) && !j.Started.IsZero()
+		})
+}
+
+// AfterTheRoll reports whether j is a job of a project's main run that needs the
+// roll of staging.
+func AfterTheRoll(j forge.ActionJob) bool {
+	return j.Name == JobSmoke || j.Name == JobPromote || j.Name == JobRevert
+}
 
 // RunLogin is who a request of a project's main run comes from: job Job of the
 // run of Commit in Project. The spawner writes it beside its token into the

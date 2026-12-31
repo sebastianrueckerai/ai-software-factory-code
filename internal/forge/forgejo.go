@@ -754,14 +754,48 @@ func (f *Forgejo) RerunActionRun(ctx context.Context, token, owner, repo string,
 // actions/runs/{run_id}/jobs lists it. Status is its latest attempt's, the
 // outcome once done: the API has no conclusion of its own. Attempt is 1
 // for the job's first run; a re-run raises it as it queues the job.
-// Started is when a runner took it and Stopped when it ended, zero before.
+// Started is when a runner took it and Stopped when it ended, which only
+// TimedRunJobs fills: zero before, and in every other list.
 type ActionJob struct {
 	ID      int64     `json:"id"`
 	Name    string    `json:"name"`
 	Status  string    `json:"status"`
 	Attempt int64     `json:"attempt"`
-	Started time.Time `json:"started"`
-	Stopped time.Time `json:"stopped"`
+	Started time.Time `json:"-"`
+	Stopped time.Time `json:"-"`
+}
+
+// TimedRunJobs is ActionRunJobs of run, known by its ID, Index and CommitSHA,
+// with each job's times. Forgejo's list of jobs holds none. But Forgejo writes a
+// commit status at each change of a job, so they are read from the statuses of
+// the run's commit, whose context is "<workflow> / <job> (<event>)". A job that
+// runs again starts anew. Forgejo's sort highestindex puts the oldest first, and
+// leastindex the newest.
+func (f *Forgejo) TimedRunJobs(ctx context.Context, token, owner, repo string, run ActionRun) ([]ActionJob, error) {
+	jobs, err := f.ActionRunJobs(ctx, token, owner, repo, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	statuses, err := GetPages[CommitStatus](ctx, f.Call, fmt.Sprintf("/api/v1/repos/%s/%s/commits/%s/statuses?sort=highestindex&", owner, repo, run.CommitSHA))
+	if err != nil {
+		return nil, fmt.Errorf("the job times of run %d: %w", run.Index, err)
+	}
+	ofRun := fmt.Sprintf("/%s/%s/actions/runs/%d/jobs/", owner, repo, run.Index)
+	for _, s := range statuses {
+		i := slices.IndexFunc(jobs, func(j ActionJob) bool { return strings.Contains(s.Context, " / "+j.Name+" (") })
+		if i < 0 || !strings.Contains(s.TargetURL, ofRun) {
+			continue
+		}
+		switch j := &jobs[i]; {
+		case s.State != "pending":
+			j.Stopped = s.Created
+		case s.Description == "Has started running":
+			j.Started, j.Stopped = s.Created, time.Time{}
+		default:
+			j.Started, j.Stopped = time.Time{}, time.Time{}
+		}
+	}
+	return jobs, nil
 }
 
 // ActionRunJobs lists the jobs of owner/repo's action run runID, the id

@@ -72,6 +72,8 @@ type mfWorld struct {
 	Policy policy.Version
 	// Companions are the project's companion repositories.
 	Companions []policy.Companion
+	// Environments are the project's.
+	Environments []kernel.Environment
 }
 
 func mfNewWorld(t *testing.T) *mfWorld {
@@ -114,7 +116,7 @@ func (w *mfWorld) Polls(n int) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	p.Companions = w.Companions
+	p.Companions, p.Environments = w.Companions, w.Environments
 	for range n {
 		runs, err := w.Client.ActionRuns(ctx, "actions-token", "sf", "ai-software-factory-code", url.Values{"event": {"push"}})
 		if err != nil {

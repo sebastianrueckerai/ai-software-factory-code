@@ -69,3 +69,55 @@ func TestAHoldEndsAndTheToldPromoteJobRunsAgain(t *testing.T) {
 		t.Errorf("job re-runs %v, %d rows after a second pass; want nothing more", got, len(r.released(rkDemo)))
 	}
 }
+
+// The end of a hold promotes no red run, which a repair or main's next commit
+// answers. It promotes a green one, also one whose image was taken back from prod
+// before: its re-run found nothing against the image and was held. The hold ends in
+// each case, and nothing is left told.
+func TestTheEndOfAHoldPromotesOnlyAGreenRun(t *testing.T) {
+	short := rkCommit[:7]
+	for name, tc := range map[string]struct {
+		status string
+		deploy []string // the commits of the branch on prod, the oldest first
+		want   []int64
+	}{
+		"red, prod taken back":               {"failure", []string{"Roll prod to " + short, "Revert the roll of prod to " + short}, nil},
+		"red, never rolled":                  {"failure", nil, nil},
+		"green at its re-run after a revert": {"success", []string{"Roll prod to " + short, "Revert the roll of prod to " + short}, []int64{212}},
+		"green, prod never rolled":           {"success", nil, []int64{212}},
+	} {
+		for _, told := range []string{rkCommit, ""} {
+			t.Run(name+", told "+told, func(t *testing.T) {
+				r := newRkRig(t)
+				r.endedHold(told)
+				r.pushRun(rkDemo, 21, rkCommit, tc.status, rkJobs(21)...)
+				r.f.Commit(rkDemo, "deploy", "Roll staging to "+short, map[string]string{"deploy/staging/kustomization.yaml": "digest: x\n"})
+				for _, subject := range tc.deploy {
+					r.f.Commit(rkDemo, "deploy", subject, map[string]string{"deploy/prod/kustomization.yaml": subject})
+				}
+				r.pass()
+				if got := r.reruns(rkDemo); !slices.Equal(got, tc.want) {
+					t.Errorf("job re-runs %v, want %v", got, tc.want)
+				}
+				if row := r.row(rkDemo); row.ToldHeld != "" || !row.HeldSince.IsZero() {
+					t.Errorf("row %+v, want the hold ended and nothing told", row)
+				}
+			})
+		}
+	}
+}
+
+// Deploy now sends a held green run to prod though its image was taken back from
+// there before.
+func TestDeployNowPromotesAGreenRunThatWasTakenBack(t *testing.T) {
+	r, _ := heldRig(t)
+	r.f.Commit(rkDemo, "deploy", "Revert the roll of prod to "+rkCommit[:7], map[string]string{"deploy/prod/kustomization.yaml": "digest: x\n"})
+	if _, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", kernel.ViaButton, "member"); err != nil {
+		t.Fatal(err)
+	}
+	r.at(12, 1)
+	r.pass()
+	if got := r.reruns(rkDemo); !slices.Equal(got, []int64{212}) {
+		t.Errorf("job re-runs %v, want run 21's promote", got)
+	}
+}

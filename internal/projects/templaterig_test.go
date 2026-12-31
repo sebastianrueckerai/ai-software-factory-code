@@ -33,7 +33,7 @@ const (
 
 // every path a test of the pass reads from a branch
 var templatePaths = []string{templateCI, ".forgejo/workflows/pr.yml", "deploy/smoke.sh", "deploy/base/kustomization.yaml",
-	"deploy/staging/kustomization.yaml", "factory/update.yaml", "AGENTS.md", "README.md", "cmd/server/main.go"}
+	"deploy/staging/kustomization.yaml", "deploy/prod/kustomization.yaml", "factory/update.yaml", "AGENTS.md", "README.md", "cmd/server/main.go"}
 
 // templateStage15Main is a main seeded in Stage 15: its ci.yml has no smoke
 // job, deploy/ no smoke.sh; its AGENTS.md and code are its own.

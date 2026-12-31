@@ -1502,15 +1502,22 @@ Flux applies it. The form fields are `env` (`staging`, `prod`), `digest`, `note`
 and `revert`. The bearer is the token of a live run of the project's main (401
 otherwise). factoryd takes the commit and the job from its own record of the run,
 never from the request: the job `staging` rolls staging, `promote` rolls prod,
-`revert` reverts either, and any other ask answers 403. A roll of staging whose
+`revert` reverts either, and any other ask answers 403. `promote` also sends
+`judged=true` after a watch without a fault. factoryd then writes the file
+`judged` beside prod's kustomization, and takes that roll back no more. Each roll writes the commit of main
+into the file `commit` there, so a run whose image already runs has a roll of its own. A roll of staging whose
 commit is no longer main's head answers `"superseded":true` and changes nothing.
-prod rolls only to the digest that staging runs. While production is held (see
+prod rolls only to the digest that staging holds. Any other digest answers
+`"superseded":true` when main moved past the commit, and else 409. While production is held (see
 `/release` above), a roll of prod answers `"held":true` and records the ask, so
-the factory runs the job again once the hold ends. A revert takes back only the
-roll that the asking run made: it restores the files of the commit before. The
+the factory runs the job again once the hold ends, unless the run is red by then.
+A revert takes back only the
+roll that the asking run made: it restores the files of the commit before, and
+answers their digest in `returned`. The
 same ask again gets the same answer and makes no second commit. 409 says that
 asking again does not help: the project's `kustomization.yaml` lacks a line, a
-symlink lies in `deploy/`, or a first roll has nothing to return to. The
+symlink lies in `deploy/`, staging does not hold the digest that prod is to get,
+or a first roll has nothing to return to. The
 template's `roll.sh` asks again on a 5xx answer and on a broken connection.
 
 `POST /webhooks/signoz` on 8080 is SigNoz's webhook channel `factoryd` (written
@@ -1665,8 +1672,10 @@ the spawner no longer sees resolves once a runner pod runs or no job
 waits, and its untouched card closes as a cleared alert's. The pod stays:
 the scheduler and the provisioner retry it themselves.
 
-A project whose file left the configuration keeps its row. So its logins and
-secrets stay valid until `factoryd remove-project` ran. The reconcile of all
+Each project has a row in the table `projects`, which holds the tokens that its
+registration minted. A project whose file left the configuration keeps its row.
+So its logins and secrets stay valid until `factoryd remove-project` ran. The
+reconcile of all
 projects runs hourly and at each new configuration version. For such a row it
 raises the alert `Project <name> left the configuration and was not removed`
 once the file is gone for an hour. The hour counts from the time the first

@@ -228,8 +228,8 @@ func (w *wipServe) lostTests(ctx context.Context, own, commit string, idle bool)
 	if len(found) == 0 {
 		return ""
 	}
-	return "Your change skips a Go test, removes one or takes one out of the build. The factory sends such a change back to a session. " +
-		"Do what each line says, then end the session again.\n\n- " + strings.Join(found, "\n- ")
+	return "Your change skips a Go test, removes one or takes one out of the build. That test then no longer checks your work. " +
+		"Do what each line below says, then end the session again.\n\n- " + strings.Join(found, "\n- ")
 }
 
 // git runs the worker's git in the staging repo own.

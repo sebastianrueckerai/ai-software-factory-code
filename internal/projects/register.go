@@ -661,16 +661,20 @@ func (run *reconcileRun) seedFromTemplate(ctx context.Context) (kube.Change, err
 }
 
 // renderTemplate renders p's template with p's values. deploy/ is what
-// staging runs: a project whose file registers no staging gets none of it.
+// staging runs: a project whose file registers no staging gets none of it, and
+// one that registers no prod gets no deploy/prod.
 func (r *Registrar) renderTemplate(p kernel.Project) (map[string][]byte, error) {
 	data := policy.TemplateData{Name: p.Name, Repository: p.Repository, Image: r.RegistryHost + "/" + p.Repository, Namespaces: map[string]string{}}
 	for _, e := range p.Environments {
 		data.Namespaces[e.Path] = e.Namespace
 	}
 	files, err := policy.RenderTemplate(p.TemplateFiles, data)
-	if _, staging := p.Staging(); !staging {
-		maps.DeleteFunc(files, func(path string, _ []byte) bool { return strings.HasPrefix(path, "deploy/") })
-	}
+	_, staging := p.Staging()
+	maps.DeleteFunc(files, func(path string, _ []byte) bool {
+		dir, rest, _ := strings.Cut(strings.TrimPrefix(path, "deploy/"), "/")
+		env := "deploy/" + dir
+		return strings.HasPrefix(path, "deploy/") && (!staging || rest != "" && env != rollBase && data.Namespaces[env] == "")
+	})
 	return files, err
 }
 
@@ -781,7 +785,7 @@ func Protection(mergeRule string, approvers []string) forge.BranchProtection {
 
 // DeployBranch holds a project's rolled state, which Deploy commits at the ask
 // of the project's main run. Flux reads it.
-const DeployBranch = "deploy"
+const DeployBranch = factoryd.DeployBranch
 
 // DeployProtection lets projectsUser alone, as which Deploy commits, push to
 // DeployBranch, and no push there may touch ProtectedWorkflows.

@@ -102,6 +102,11 @@ func answer(outcome string, flags ...bool) string {
 	return fmt.Sprintf(`{"outcome":%q,"superseded":%v,"held":%v}`, outcome, flags[0], flags[1])
 }
 
+// returned is the endpoint's answer to a revert of env from digest to before.
+func returned(env, digest, before string) string {
+	return fmt.Sprintf(`{"outcome":"%s returned from %s on deploy","superseded":false,"held":false,"returned":%q}`, env, digest, before)
+}
+
 const (
 	baseFile = "resources:\n  - deployment.yaml\n"
 	oneFile  = "replicas: 1\n"
@@ -136,7 +141,14 @@ func TestAProjectsRunRollsAndRevertsItsEnvironments(t *testing.T) {
 		commits(form, 1, func() { r.wantAnswer(t, token, form, want) })
 		commits(form+" again", 0, func() { r.wantAnswer(t, token, form, want) })
 	}
-	r.wantAnswer(t, promote, form("prod", digestA), answer("staging no longer runs "+digestA+"; the run that rolled it on promotes"))
+	wantRefused := func() {
+		t.Helper()
+		want := "asking again does not help: staging does not hold " + digestA + ", though main is still at " + first[:7] + ". factoryd took this run's roll of staging back. Run the job staging again. It rolls the image, and the job promote follows"
+		if code, body := r.ask(promote, form("prod", digestA)); code != 409 || body != want {
+			t.Errorf("a roll of prod to an image that staging does not hold: %d %s, want 409 %s", code, body, want)
+		}
+	}
+	wantRefused()
 	r.wantFiles(t, map[string]string{})
 	twice(staging, form("staging", digestA), answer("staging runs "+digestA+" on deploy"))
 	r.wantFiles(t, selfContained(map[string]string{}, "staging", digestA, oneFile))
@@ -157,8 +169,69 @@ func TestAProjectsRunRollsAndRevertsItsEnvironments(t *testing.T) {
 	})
 	twice(r.login(51, "staging", second), form("staging", digestB), answer("staging runs "+digestB+" on deploy"))
 	r.wantFiles(t, selfContained(selfContained(map[string]string{}, "staging", digestB, "replicas: 2\n"), "prod", digestA, oneFile))
-	twice(revert, form("staging", digestB)+"&revert=true", answer("staging returned from "+digestB+" on deploy"))
+	commits("the promote job of a run that a newer one overtook", 0, func() {
+		r.wantAnswer(t, r.login(53, "promote", first), form("prod", digestZero), answer("main moved past "+first[:7]+"; its own run rolls prod", true))
+	})
+	twice(revert, form("staging", digestB)+"&revert=true", returned("staging", digestB, digestA))
 	r.wantFiles(t, both)
+}
+
+// A roll of prod that its watch judged good is taken back no more, asked by
+// whichever job of the run. The next run's roll can be, and brings the judged state
+// back.
+func TestAJudgedRollOfProdStays(t *testing.T) {
+	r := newDeployRig(t)
+	first := r.forge.Branch(registerRepo, "main")
+	staging, promote, revert := r.login(41, "staging", first), r.login(42, "promote", first), r.login(43, "revert", first)
+	judged := form("prod", digestA) + "&judged=true"
+	head := func() string { return r.forge.Branch(registerRepo, "deploy") }
+	r.wantAnswer(t, promote, judged, answer("prod's newest roll is not this run's; nothing to record"))
+	r.wantAnswer(t, staging, form("staging", digestA), answer("staging runs "+digestA+" on deploy"))
+	r.wantAnswer(t, promote, form("prod", digestA), answer("prod runs "+digestA+" on deploy"))
+	r.wantAnswer(t, promote, judged, answer("prod keeps "+digestA+" on deploy"))
+	kept := head()
+	if got, _ := r.forge.File(registerRepo, "deploy", "deploy/prod/judged"); got != digestA+"\n" {
+		t.Errorf("deploy/prod/judged = %q", got)
+	}
+	r.wantAnswer(t, promote, judged, answer("prod keeps "+digestA+" on deploy"))
+	r.wantAnswer(t, promote, form("prod", digestA), answer("prod runs "+digestA+" on deploy"))
+	r.wantAnswer(t, revert, form("prod", digestA)+"&revert=true",
+		answer("prod keeps "+digestA+": the watch after this run's roll found no fault; nothing to revert"))
+	if head() != kept {
+		t.Error("an ask about a judged roll changed deploy")
+	}
+
+	second := r.forge.Commit(registerRepo, "main", "next", map[string]string{"README.md": "next\n"})
+	r.wantAnswer(t, r.login(51, "staging", second), form("staging", digestB), answer("staging runs "+digestB+" on deploy"))
+	r.wantAnswer(t, r.login(52, "promote", second), form("prod", digestB), answer("prod runs "+digestB+" on deploy"))
+	if _, ok := r.forge.File(registerRepo, "deploy", "deploy/prod/judged"); ok {
+		t.Error("the next roll kept the judgement of the one before")
+	}
+	r.wantAnswer(t, r.login(53, "revert", second), form("prod", digestB)+"&revert=true", returned("prod", digestB, digestA))
+	if got, _ := r.forge.File(registerRepo, "deploy", "deploy/prod/judged"); got != digestA+"\n" {
+		t.Errorf("deploy/prod/judged after the revert = %q", got)
+	}
+}
+
+// A commit that builds the image that already runs rolls it all the same: its run
+// has a roll of its own to judge, and its revert takes back only that.
+func TestARollToTheImageThatAlreadyRunsIsARollOfItsOwn(t *testing.T) {
+	r := newDeployRig(t)
+	first := r.forge.Branch(registerRepo, "main")
+	r.wantAnswer(t, r.login(41, "staging", first), form("staging", digestA), answer("staging runs "+digestA+" on deploy"))
+	second := r.forge.Commit(registerRepo, "main", "docs", map[string]string{"README.md": "more\n"})
+	before := r.forge.Branch(registerRepo, "deploy")
+	r.wantAnswer(t, r.login(51, "staging", second), form("staging", digestA), answer("staging runs "+digestA+" on deploy"))
+	if r.forge.Branch(registerRepo, "deploy") == before {
+		t.Error("the second run's roll made no commit")
+	}
+	if got, _ := r.forge.File(registerRepo, "deploy", "deploy/staging/commit"); got != second+"\n" {
+		t.Errorf("deploy/staging/commit = %q, want the second commit", got)
+	}
+	r.wantAnswer(t, r.login(52, "revert", second), form("staging", digestA)+"&revert=true", returned("staging", digestA, digestA))
+	if got, _ := r.forge.File(registerRepo, "deploy", "deploy/staging/commit"); got != first+"\n" {
+		t.Errorf("deploy/staging/commit after the revert = %q, want the first commit", got)
+	}
 }
 
 // While a plan is open on main, a roll of prod is refused and recorded as held,
@@ -208,7 +281,7 @@ func TestTheRevertOfAFirstRollOnAnOldBranch(t *testing.T) {
 	if _, ok := r.forge.File(registerRepo, "deploy", "deploy/base/deployment.yaml"); !ok {
 		t.Error("the shared base went while prod reads it")
 	}
-	r.wantAnswer(t, r.login(42, "revert", main), form("staging", digestA)+"&revert=true", answer("staging returned from "+digestA+" on deploy"))
+	r.wantAnswer(t, r.login(42, "revert", main), form("staging", digestA)+"&revert=true", returned("staging", digestA, digestZero))
 	r.wantFiles(t, before)
 }
 
@@ -259,6 +332,9 @@ func TestADeployAskIsHeldToItsJob(t *testing.T) {
 		"staging rolls prod":            {staging, form("prod", digestA), 403},
 		"staging reverts":               {staging, form("staging", digestA) + "&revert=true", 403},
 		"promote rolls staging":         {promote, form("staging", digestA), 403},
+		"staging calls prod judged":     {staging, form("prod", digestA) + "&judged=true", 403},
+		"revert calls prod judged":      {revert, form("prod", digestA) + "&judged=true", 403},
+		"a revert that is a judgement":  {revert, form("prod", digestA) + "&judged=true&revert=true", 403},
 		"revert rolls":                  {revert, form("staging", digestA), 403},
 		"an environment it has not":     {revert, form("base", digestA) + "&revert=true", 403},
 		"no digest":                     {staging, "env=staging&digest=latest", 400},

@@ -417,7 +417,8 @@ func hours(d time.Duration) string { return textutil.Plural(int(d/time.Hour), "h
 // wherever main moved since. Once the hold ended, only main's newest run's
 // does: a newer commit clears told, since its own run asks, and an empty
 // told is unknown, so the newest run's job runs. A told commit with no run
-// is cleared. Forgejo without a re-run, or refusing it for good, is logged
+// is cleared, and so is one whose run is red: a repair or the next commit
+// asks for itself. Forgejo without a re-run, or refusing it for good, is logged
 // and clears told; another failure keeps it for the next pass.
 func (k *ReleaseKeeper) promoteAgain(ctx context.Context, repository, told string, held bool) error {
 	p, runs, err := k.pushRuns(ctx, repository)
@@ -434,7 +435,11 @@ func (k *ReleaseKeeper) promoteAgain(ctx context.Context, repository, told strin
 	case run == nil || !run.Finished():
 		return nil
 	}
-	err = k.rerunPromote(ctx, p, *run)
+	if run.Status == "success" {
+		err = k.rerunPromote(ctx, p, *run)
+	} else {
+		log.Printf("release keeper: %s: run %d is red: production waits for main's next run", repository, run.ID)
+	}
 	if errors.Is(err, forge.ErrNoRerun) || errors.Is(err, kube.ErrRefused) {
 		log.Printf("release keeper: %s: %v: production waits for main's next run", repository, err)
 	} else if err != nil {
