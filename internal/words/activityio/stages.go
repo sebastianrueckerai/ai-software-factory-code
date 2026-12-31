@@ -11,6 +11,13 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
+// ForAgent reports whether a stage_findings step of stage, whose findings
+// went to to, holds a gate's findings that an agent has to answer: not a
+// session's own or its supervisor's.
+func ForAgent(stage, to string) bool {
+	return to == "agent" && stage != "session" && !strings.HasPrefix(stage, "supervisor:")
+}
+
 // The screening verdicts.
 const (
 	ScreenClear   = "clear"

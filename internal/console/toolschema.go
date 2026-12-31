@@ -329,7 +329,7 @@ func choiceAnswerDef(d factoryd.OperatorTool, choices []string) factoryd.Operato
 	if len(choices) == 0 {
 		props["choice"] = str("Leave this out. Only a human can take a choice here.")
 		required = required[:2]
-		d.Description = "Only a human can take the choices of the cases you hold. Call `" + handUpTool + "` for each case, with its `case_id` and the choice you recommend."
+		d.Description = "Only a human can take the choices of the cases you hold, and the human needs your recommendation with its reason. Call `" + handUpTool + "` for each case, with its `case_id`. In `found`, say what you learned. In `recommendation`, say what you recommend and why. If you recommend one of the choices, give its value in `recommended.answer`."
 	}
 	props["text"] = str("your note beside the choice: what you found")
 	params["properties"], params["required"] = props, required

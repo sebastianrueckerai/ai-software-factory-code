@@ -484,7 +484,7 @@ func main() {
 		Rolls:     store,
 		LinkHosts: func() []string { return policyLoader.Current().Document.LinkHosts },
 		Flux:      kubeClient, SigNoz: signoz, Spans: signoz, Metrics: meters}
-	registrar.FluxAlerts = alertIntake.FluxPass
+	registrar.FluxAlerts, registrar.GoneAlerts = alertIntake.FluxPass, alertIntake.ProjectPass
 	// runner pods that do not start raise their causes as alerts
 	ciSpawner.RaiseStarts(alertIntake.RunnerPass)
 	begin.Loop(ctx, func(ctx context.Context) {

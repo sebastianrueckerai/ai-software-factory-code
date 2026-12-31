@@ -372,8 +372,10 @@ func start(ctx context.Context, log func(string, ...any), ws string, initErr err
 // handIn is the session's hand-in: factoryd's refusal, which names the
 // review findings the session has not answered, beside the worker's own
 // refusal of the work, and when neither refuses, the repository's check's.
+// A session that hands in against the refusal it just got gets the check too.
 // A factoryd that does not answer within handInWait refuses nothing.
 func handIn(factory func(context.Context) (string, error), work, check func(context.Context) string, log func(string, ...any)) func(context.Context) string {
+	last := ""
 	return func(ctx context.Context) string {
 		askCtx, cancel := context.WithTimeout(ctx, handInWait)
 		f, err := factory(askCtx)
@@ -382,7 +384,12 @@ func handIn(factory func(context.Context) (string, error), work, check func(cont
 			log("hand-in: %v", err)
 		}
 		refusal := strings.Join(slices.DeleteFunc([]string{f, work(ctx)}, func(s string) bool { return s == "" }), "\n\n")
-		if refusal != "" || ctx.Err() != nil {
+		if ctx.Err() != nil {
+			return refusal
+		}
+		insists := refusal == last
+		last = refusal
+		if refusal != "" && !insists {
 			return refusal
 		}
 		return check(ctx)

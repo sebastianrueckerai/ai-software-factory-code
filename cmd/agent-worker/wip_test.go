@@ -261,6 +261,98 @@ func TestTheHandInRefusesWorkThatConflictsWithMain(t *testing.T) {
 	}
 }
 
+// The hand-in refuses a change that removes a test and names it in no
+// comment, whether this session removed it or an earlier one of the card
+// pushed the removal, and passes the change once a comment names the test. A
+// test that main itself removed is none of the change's, and an attributes
+// file hides no removal.
+func TestTheHandInRefusesAChangeThatRemovesATest(t *testing.T) {
+	if out, _ := exec.Command("git", "merge-tree", "-h").CombinedOutput(); !strings.Contains(string(out), "--write-tree") {
+		t.Skip("this git has no merge-tree --write-tree (git 2.38), which the sandbox image's has")
+	}
+	const (
+		kept    = "package a\n\nfunc TestKept(t *testing.T) {\n}\n"
+		both    = "package a\n\nfunc TestGone(t *testing.T) {\n}\n\nfunc TestKept(t *testing.T) {\n}\n"
+		named   = "package a\n\n// TestGone went with the export it tested.\n\nfunc TestKept(t *testing.T) {\n}\n"
+		refusal = "Your change skips a Go test, removes one or takes one out of the build. The factory sends such a change back to a session. " +
+			"Do what each line says, then end the session again.\n\n" +
+			"- anti-cheat: x_test.go:3 (base) removes TestGone and the diff adds no test of that name. Restore the test, or add a comment that names TestGone and says why it goes."
+		renamed = "Your change skips a Go test, removes one or takes one out of the build. The factory sends such a change back to a session. " +
+			"Do what each line says, then end the session again.\n\n" +
+			"- anti-cheat: x_test.go is renamed to x_test.go.txt and leaves the test suite. Keep the test file's name."
+	)
+	for name, tc := range map[string]struct {
+		branch, main string // x_test.go as the card's branch and main hold it at the start, "" for unchanged
+		work         map[string]string
+		want         string
+	}{
+		"this session removed it":            {work: map[string]string{"x_test.go": kept}, want: refusal},
+		"an attributes file beside it":       {work: map[string]string{"x_test.go": kept, ".gitattributes": "* -diff\n"}, want: refusal},
+		"a comment names it":                 {work: map[string]string{"x_test.go": named}},
+		"an earlier session pushed it":       {branch: kept, want: refusal},
+		"a comment in another file names it": {work: map[string]string{"x_test.go": kept, "a.ts": "// TestGone went with the export it tested.\n"}},
+		"the file leaves the suite":          {work: map[string]string{"x_test.go": "", "x_test.go.txt": both}, want: renamed},
+		"main and the branch removed it":     {branch: kept, main: kept, want: refusal},
+		"main removed it":                    {main: kept, work: map[string]string{"b.txt": "b\n"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+			run := func(args ...string) string { return gitRun(t, args...) }
+			write := func(dir, name, text string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			seed := t.TempDir()
+			commit := func(message string) {
+				run("-C", seed, "add", "-A")
+				run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "--allow-empty", "-m", message)
+			}
+			run("init", "-q", "-b", "main", seed)
+			write(seed, "x_test.go", both)
+			commit("the start")
+			run("-C", seed, "checkout", "-q", "-b", "factory/t1")
+			if tc.branch != "" {
+				write(seed, "x_test.go", tc.branch)
+			}
+			commit("the branch")
+			branch := run("-C", seed, "rev-parse", "HEAD")
+			run("-C", seed, "checkout", "-q", "main")
+			if tc.main != "" {
+				write(seed, "x_test.go", tc.main)
+			}
+			commit("main")
+			remote, fork := filepath.Join(t.TempDir(), "remote.git"), filepath.Join(t.TempDir(), "fork.git")
+			run("clone", "-q", "--bare", seed, fork)
+			run("-C", seed, "branch", "-q", "-D", "factory/t1")
+			run("clone", "-q", "--bare", seed, remote)
+			e := workerEnv{taskID: "t1", title: "o", repoSHA: branch, branch: "factory/t1", repoURL: remote, pushURL: fork}
+			dir := filepath.Join(t.TempDir(), "repo")
+			if err := cloneBase(e, dir); err != nil {
+				t.Fatal(err)
+			}
+			base, mainHead, err := prepareRepo(dir, e)
+			if err != nil || base != branch {
+				t.Fatalf("prepareRepo = %s, %v; want the branch %s", base, err, branch)
+			}
+			for name, text := range tc.work {
+				if text == "" {
+					if err := os.Remove(filepath.Join(dir, name)); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				}
+				write(dir, name, text)
+			}
+			if got := newWipServe(e, dir, base, mainHead, t.Logf).handIn(context.Background()); got != tc.want {
+				t.Errorf("hand-in\n %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // A card whose pull request merges into its stage's branch compares its work
 // with that branch: the clone's origin/HEAD is the branch's head, and the
 // hand-in's refusal names the branch.
@@ -344,6 +436,32 @@ func TestTheHandInJoinsFactorydsRefusalAndTheWorks(t *testing.T) {
 				t.Errorf("logged %q for the error %v", logged, c.err)
 			}
 		})
+	}
+}
+
+// A session that hands in against the refusal it just got gets the check: its
+// failure goes to the session, and a check that passes lets it end. Another
+// refusal comes before the check again.
+func TestAHandInAgainstTheSameRefusalRunsTheCheck(t *testing.T) {
+	const lost, conflict, failed = "Your change removes a Go test.", "Your work does not merge into main.", "The repository's check failed."
+	work, check, checked := lost, failed, 0
+	h := handIn(func(context.Context) (string, error) { return "", nil },
+		func(context.Context) string { return work },
+		func(context.Context) string { checked++; return check }, t.Logf)
+	for i, step := range []struct {
+		work, check, want string
+		checked           int
+	}{
+		{lost, failed, lost, 0},
+		{lost, failed, failed, 1},
+		{lost, "", "", 2},
+		{conflict, "", conflict, 2},
+		{lost, "", lost, 2},
+	} {
+		work, check = step.work, step.check
+		if got := h(context.Background()); got != step.want || checked != step.checked {
+			t.Fatalf("hand-in %d = %q after %d checks, want %q after %d", i+1, got, checked, step.want, step.checked)
+		}
 	}
 }
 

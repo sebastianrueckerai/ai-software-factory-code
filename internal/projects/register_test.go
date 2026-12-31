@@ -1,13 +1,16 @@
 package projects_test
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
@@ -370,5 +373,59 @@ func TestRegisterAdoptsOnlyWhatItMade(t *testing.T) {
 	}
 	if teams := r.forge.Teams("demo-app"); r.minted() != 0 || len(teams) != 1 || len(teams[0].Members) != 0 {
 		t.Fatalf("used a foreign team: %d tokens, teams %+v", r.minted(), teams)
+	}
+}
+
+// Each reconcile of all projects names a project whose file left the
+// configuration while its row stays, with the activation of the first
+// configuration without the file, however many follow, and names none once the
+// file is back.
+func TestTheReconcileNamesAProjectWhoseFileIsGone(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.register(t)
+	var gone map[string]time.Time
+	r.reg.GoneAlerts = func(_ context.Context, names map[string]time.Time, _ time.Time) error {
+		gone = names
+		return nil
+	}
+	reconcile := func(file string) {
+		t.Helper()
+		gone = nil
+		r.record(t, file)
+		_ = r.reg.ReconcileAll(t.Context()) // the other projects' objects are none of this test's
+	}
+	reconcile("")
+	var left time.Time
+	if err := r.store.DB().QueryRowContext(t.Context(), `SELECT activated_at FROM policy_activations ORDER BY id DESC LIMIT 1`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if len(gone) != 1 || !gone["demo-app"].Equal(left) {
+			t.Fatalf("without the file the reconcile names %v, want demo-app since %s", gone, left)
+		}
+		reconcile("")
+	}
+	reconcile(registerDemoFile(""))
+	if len(gone) != 0 {
+		t.Fatalf("with the file back the reconcile names %v, want none", gone)
+	}
+}
+
+// With rows and no configuration ever in force, no project counts as one
+// whose file left it.
+func TestWithNoConfigurationNoFileIsGone(t *testing.T) {
+	store := &projects.Store{PGStore: factorydtest.Store(t, "projects")}
+	if _, err := store.EnsureProjectRows(t.Context(), []string{"demo-app"}); err != nil {
+		t.Fatal(err)
+	}
+	asked := false
+	r := &projects.Registrar{Store: store, GoneAlerts: func(_ context.Context, gone map[string]time.Time, _ time.Time) error {
+		if asked = true; len(gone) != 0 {
+			t.Errorf("the reconcile names %v, want none", gone)
+		}
+		return nil
+	}}
+	if err := r.ReconcileAll(t.Context()); err != nil || !asked {
+		t.Fatalf("the reconcile: %v, asked %t; want the pass asked with no project", err, asked)
 	}
 }

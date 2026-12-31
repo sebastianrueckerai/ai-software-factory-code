@@ -184,7 +184,7 @@ var denied = []string{
 // a hash is not a credential.
 var (
 	credentialValue = regexp.MustCompile(`(?i)token|secret|password|csrf|credential|private|sealed`)
-	readableHashes  = []string{"projects.read_token_hash", "projects.hook_secret_hash"}
+	readableHashes  = []string{"projects.hook_secret_hash"}
 )
 
 // Every column of the schema is decided for factory_reader: the role reads

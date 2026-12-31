@@ -7,80 +7,82 @@ Build and test machinery, the pull-request runner, the read gate, telemetry, fac
     go build ./...
     make test
 
-`make test` runs `scripts/pg-test.sh go test -race -p 1 ./...`, the
-suite `ci.yml` runs on main, and `bash check` runs it after vet, gofmt and
-gosec (the runner image's `GOSEC_VERSION`). `.forgejo/gosec.sh` runs gosec
-the one way `bash check`, `ci.yml` and `pr.yml` run it, over the packages
-`go list ./...` names: from a short link to the checkout, so go/packages
-never splits a package's list of file paths past 16,383 characters into
-parts that miss each other's names. A checkout whose own path has at most
-20 characters needs no link, and there gosec reuses the packages that
-`go vet` compiled. The script runs gosec without `-quiet`, so a type error
-fails every run. It refuses a package whose list would pass that limit
-from the link: split the package. It lives in `.forgejo/`, which no agent
-branch may change. `.forgejo/lint.sh` beside it runs the programs for what
-is no Go code, one for each call, the one way `bash check`, `ci.yml` and
-`pr.yml` run them: shellcheck and shfmt over the shell scripts, hadolint
-over the Dockerfiles, squawk over the migrations a change adds,
-`migrations`, which refuses an added migration whose name is older than one
-of the branch the change merges into, gitleaks
-over the commits of a change, biome and tsc over the scripts of the
-console, the lab and the plugin, and `guarded`, which refuses an object of
-`k8s/` in a namespace that the infra repository guards. A biome or a tsc of another version than
-`Dockerfile.runner` and the plugin's `package.json` name fails by name. `bash check changed` is the session's check. The worker runs it when a
-coding agent ends, before the push. It runs the static programs, compiles
-everything (`go vet ./...`) and tests, without the race detector and two at
-a time, the packages the session touched: for each file changed since the
-branch point with `origin/HEAD`, untracked files included, the package of
-the nearest folder at or above it that holds a `.go` file and lies in no
-`testdata` folder (`scripts/touched-packages.sh`). gosec examines the same
-packages. Each step ends with a line of its seconds, and a pass ends with a
-line that names the tested packages. The agent chooses any further test
-itself. The pull request's CI is the gate: `pr.yml` tests every package the
-change reaches through imports, test imports included, and the whole suite
-when a non-Go file changed, except as below for `k8s/` and `docs/manual/`
-(`scripts/affected-packages.sh`). When no package reads the change, no test
-runs. It runs
-the base's copy of that script, so a pull request cannot pick its own tests.
-The pod runs as many packages at once as its job requests CPUs
-(`ci.jobs` of the project file), two at the least.
-Main's CI runs the whole suite. For a project, a `check` file at the root
-with a mode `changed` is the contract: `changed` must end well inside 840
-seconds, the worker's limit, at which the worker pushes with no verdict and
-the gate decides.
-`CHECK_REPORT=<file> bash check test
-<suite> [<name>]` runs one package, or the one named test in it, under
-`scripts/pg-test.sh`, and writes a JUnit XML report to the file: the
-criteria gate's runner reads that report and no test output. gotestsum
-is the sandbox image's binary (`GOTESTSUM_VERSION` of
-`Dockerfile.sandbox`), and `go run` builds that version where none is
-installed. `bash check fix` runs `shfmt -w` and `biome check --write` through
-`.forgejo/lint.sh fix`. `.githooks/pre-push` runs `bash check static` on the
-commit a push to `main` carries and refuses the push on a finding, so a
-push from a clone with the hook on cannot turn `main` red on vet, gofmt, gosec
-or those script checks (`git push --no-verify` skips it). Turn it on once per clone:
-`git config core.hooksPath .githooks`. The store tests run only with `FACTORYD_TEST_DATABASE_URL` and
-`GATEWAY_TEST_DATABASE_URL` set to a throwaway Postgres (they wipe it):
-`scripts/pg-test.sh` starts one (PostgreSQL 17's `initdb`, `pg_ctl` and
-`postgres`, on `PATH` or in `/usr/lib/postgresql/17/bin`; the runner and
-sandbox images carry them, main CI installs them) in a temporary
-directory, listening only on a unix socket there, sets both variables to
-its `postgres` database, runs the command and removes it all again.
-Each package behind `FACTORYD_TEST_DATABASE_URL` migrates its own database
-`factory_test_<package>_<hash>`, dropped and created empty at its first test
-(`internal/schema/schematest`), so the packages run in parallel; that
-URL's user must be allowed to create databases.
+`make test` runs `scripts/pg-test.sh go test -race -p 1 ./...`, the suite
+`ci.yml` runs on main, and `bash check` runs it after vet, gofmt and gosec (the
+runner image's `GOSEC_VERSION`). `.forgejo/gosec.sh` runs gosec the one way
+`bash check`, `ci.yml` and `pr.yml` run it, over the packages `go list ./...`
+names: from a short link to the checkout, so go/packages never splits a
+package's list of file paths past 16,383 characters into parts that miss each
+other's names. A checkout whose own path has at most 20 characters needs no
+link, and there gosec reuses the packages that `go vet` compiled. The script
+runs gosec without `-quiet`, so a type error fails every run. It refuses a
+package whose list would pass that limit from the link: split the package. It
+lives in `.forgejo/`, which no agent branch may change. `.forgejo/lint.sh`
+beside it runs the programs for what is no Go code, one for each call. `bash
+check`, `ci.yml` and `pr.yml` all run them this one way:
 
-`pr.yml` checks a pull request in one job, `check`, on one runner pod.
-Its steps run in this order: main's Go build cache, gofmt, `go vet`, gosec, staticcheck,
-deadcode, the layers program, the nine programs of `.forgejo/lint.sh`
-(shellcheck, shfmt, hadolint, squawk, migrations, gitleaks, biome, tsc, guarded), the
-tests of the selected packages, and the store tests of the rolled
-release. Each step from gofmt on runs when a step before it failed, so one
-run names every fault. The steps share one checkout, one module download
-and the packages that `go vet` compiled. The job ends itself after 55
-minutes (`timeout-minutes`), before its pod's deadline of 60 minutes, so
-the runner writes the end into the log.
+- shellcheck and shfmt read the shell scripts.
+- hadolint reads the Dockerfiles.
+- squawk reads the migrations that a change adds.
+- `migrations` refuses an added migration whose name is older than one of the
+  branch the change merges into.
+- gitleaks reads the commits of a change.
+- biome and tsc read the scripts of the console, the lab and the plugin.
+- `guarded` refuses an object of `k8s/` in a namespace that the infra
+  repository guards. A biome or a tsc of another version than
+  `Dockerfile.runner` and the plugin's `package.json` name fails by name. `bash
+  check changed` is the session's check. The worker runs it when a coding agent
+  ends, before the push. It runs the static programs, compiles everything (`go
+  vet ./...`) and tests, without the race detector and two at a time, the
+  packages the session touched (`scripts/touched-packages.sh`). For each file
+  changed since the branch point with `origin/HEAD`, untracked files included,
+  that is the package of the nearest folder at or above it that holds a `.go`
+  file and lies in no `testdata` folder. gosec examines the same packages. Each
+  step ends with a line of its seconds, and a pass ends with a line that names
+  the tested packages. The agent chooses any further test itself. The pull
+  request's CI is the gate. `pr.yml` tests every package the change reaches
+  through imports, test imports included. It tests the whole suite when a
+  non-Go file changed, except as below for `k8s/` and `docs/manual/`
+  (`scripts/affected-packages.sh`). When no package reads the change, no test
+  runs. It runs the base's copy of that script, so a pull request cannot pick
+  its own tests. The pod runs as many packages at once as its job requests CPUs
+  (`ci.jobs` of the project file), two at the least. Main's CI runs the whole
+  suite. For a project, a `check` file at the root with a mode `changed` is the
+  contract. `changed` must end well inside 840 seconds, the worker's limit. At
+  that limit the worker pushes with no verdict and the gate decides.
+  `CHECK_REPORT=<file> bash check test <suite> [<name>]` runs one package, or
+  the one named test in it, under `scripts/pg-test.sh`, and writes a JUnit XML
+  report to the file. The criteria gate's runner reads that report and no test
+  output. gotestsum is the sandbox image's binary (`GOTESTSUM_VERSION` of
+  `Dockerfile.sandbox`), and `go run` builds that version where none is
+  installed. `bash check fix` runs `shfmt -w` and `biome check --write` through
+  `.forgejo/lint.sh fix`. `.githooks/pre-push` runs `bash check static` on the
+  commit a push to `main` carries and refuses the push on a finding. So a push
+  from a clone with the hook on cannot turn `main` red on vet, gofmt, gosec or
+  those script checks (`git push --no-verify` skips it). Turn it on once per
+  clone: `git config core.hooksPath .githooks`. The store tests run only with
+  `FACTORYD_TEST_DATABASE_URL` and `GATEWAY_TEST_DATABASE_URL` set to a
+  throwaway Postgres (they wipe it). `scripts/pg-test.sh` starts one in a
+  temporary directory, listening only on a unix socket there. It sets both
+  variables to its `postgres` database, runs the command and removes it all
+  again. It needs PostgreSQL 17's `initdb`, `pg_ctl` and `postgres`, on `PATH`
+  or in `/usr/lib/postgresql/17/bin`. The runner and sandbox images carry them,
+  and main CI installs them. Each package behind `FACTORYD_TEST_DATABASE_URL`
+  migrates its own database `factory_test_<package>_<hash>`, dropped and
+  created empty at its first test (`internal/schema/schematest`), so the
+  packages run in parallel; that URL's user must be allowed to create
+  databases.
+
+`pr.yml` checks a pull request in one job, `check`, on one runner pod. Its
+first steps are, in this order, main's Go build cache, gofmt, `go vet`, gosec,
+staticcheck, deadcode and the layers program. The nine programs of
+`.forgejo/lint.sh` follow (shellcheck, shfmt, hadolint, squawk, migrations,
+gitleaks, biome, tsc, guarded). Then come the tests of the selected packages,
+and last the store tests of the rolled release. Each step from gofmt on runs
+when a step before it failed, so one run names every fault. The steps share one
+checkout, one module download and the packages that `go vet` compiled. The job
+ends itself after 55 minutes (`timeout-minutes`), before its pod's deadline of
+60 minutes, so the runner writes the end into the log.
 
 The Go build cache is the folder where Go keeps each compiled package. Go
 names an entry by a hash of all that went into it: the source files, the
@@ -133,89 +135,88 @@ the pin.
 
 The checks gate compares a red `check` of a pull request with main's red
 `check`. It says the failure is on main too only when main's job failed the
-same way: each test that fails on the pull request fails on main, and each
-failed step that names no test failed on main under its own name. When
-main fails another way, or its job cannot be read, the finding stays the
-pull request's own.
+same way. That means that each test that fails on the pull request fails on
+main. Each failed step that names no test must also have failed on main under
+its own name. When main fails another way, or its job cannot be read, the
+finding stays the pull request's own.
 
 The structure rules of this repository sit in its rule file
-`architecture/layers.json`, and the program in `.forgejo/layers` checks
-them in `bash check` and in both workflows. The file names groups of
-packages and the rules. A package is in a group when it is an entry of
-the group or below one. An import rule names the number of its decision
-record (`record`), what it protects (`says`, one sentence without a full
-stop), what a card that breaks it does (`action`), the groups whose
-packages it may not import (`not`), and its scope: the groups it holds
-for (`from`, every package of the module when absent) and the groups it
-leaves out (`except`). The rules that need more than imports, the method
-counts, new `Pg` names, test files of a package's own package and the
-numbers of the decision records, are code of the program, and the file
-gives each of them its record alone. The program refuses a file whose
-rule names no record in `architecture/decisions`, a group that does not
-exist, or a rule of the program that the file leaves out, and the line it
-prints names the fault and the fix. For each rule that something breaks
-it prints one line, `<rule>: <says> (decision NNNN). <action>`, and then
-one line for each place, indented by two spaces. A plan that changes the
-architecture switches the rules it breaks off, and the architect's audit
-at its end changes, adds and removes rules in the file (gates.md). A new
-kind of rule, one that these fields cannot say, is a change of the
-program in `.forgejo/layers`: the architect's audit asks for it, and the
-audit's card writes it. The policy puts the program in the class
-`architecture`, so no other card may change it. The pull request's own
-copy of the program judges it, so one pull request brings a new kind and
-the rule that uses it.
+`architecture/layers.json`, and the program in `.forgejo/layers` checks them in
+`bash check` and in both workflows. The file names groups of packages and the
+rules. A package is in a group when it is an entry of the group or below one.
+An import rule names five things:
 
-The last step of the job `check` holds the rule that a migration only
-adds (policy.md). It tests only when a pull request changes a migration
-or the policy schema, and ends at once otherwise. The release that
-rolled last is the commit that `FACTORY_COMMIT` of `k8s/factoryd.yaml`
-names at the pull request's base. The step copies that commit's tree,
-adds each file of the head's migration directories that the tree lacks,
-and puts the head's policy schema in its place. Then the tree's own
-`scripts/pg-test.sh` runs the tree's store tests: its test packages that
-use a test database, except `internal/schema`, whose tests check each
-migration's own conversion. Each test migrates its database with the
-rolled code and the head's schema, as the live database is during a
-roll. A red test names what the rolled code needs that the head's schema
-took away. The step sees only what a store test of the rolled release
-touches. The pull request's SQL runs in the step and may do whatever the
-test database allows, such as put a view where a renamed table was, so
-the step cannot tell a migration that hides what it removes. The scan of
-each migration at the push and in CI holds that (policy.md). One run
-took 14 minutes on four cores, one package at a time. It runs after the
-tests of the whole suite, because such a pull request changes a file
-that is no Go file. The job `check` of such a pull request takes about
-twice as long as one of a pull request without a migration.
+- `record`: the number of its decision record.
+- `says`: what it protects, one sentence without a full stop.
+- `action`: what a card that breaks it does.
+- `not`: the groups whose packages it may not import.
+- Its scope: `from` names the groups it holds for, every package of the module
+  when absent, and `except` the groups it leaves out. Some rules need more than
+  imports: the method counts, new `Pg` names, test files of a package's own
+  package and the numbers of the decision records. These rules are code of the
+  program, and the file gives each of them its record alone. The program
+  refuses a file whose rule names no record in `architecture/decisions`, a
+  group that does not exist, or a rule of the program that the file leaves out.
+  The line it prints names the fault and the fix. For each rule that something
+  breaks it prints one line, `<rule>: <says> (decision NNNN). <action>`, and
+  then one line for each place, indented by two spaces. A plan that changes the
+  architecture switches the rules it breaks off, and the architect's audit at
+  its end changes, adds and removes rules in the file (gates.md). A new kind of
+  rule, one that these fields cannot say, is a change of the program in
+  `.forgejo/layers`: the architect's audit asks for it, and the audit's card
+  writes it. The policy puts the program in the class `architecture`, so no
+  other card may change it. The pull request's own copy of the program judges
+  it, so one pull request brings a new kind and the rule that uses it.
 
-A pull request that changes only `k8s/` tests the packages whose tests
-read `k8s/` (`scripts/affected-packages.sh`). A changed page under
-`docs/manual/` adds the packages that open the manual by a path or embed it,
-and the packages that import an embedding one, to what the Go files of the
-change reach. The
-revocation test runs only with the `FACTORYD_LIVE_*` variables set
-against the live cluster. Main's CI (`.forgejo/workflows/ci.yml`) runs on
-a push to the protected branch `main`. A push that changes only `k8s/` starts no
-run. The run has three jobs in this order. `current` waits until the store holds
-the outside images and files that the Dockerfiles read. `check` runs the tests.
-`images` builds the images and pushes them into the Forgejo registry. Every job of every workflow runs in a pod of its own, which
-factoryd makes for that job and deletes after it. No workflow names a secret.
-Only the two jobs that build and sign images need a login. factoryd makes it for
-their one run ([below](#the-untrusted-pull-request-runner)).
-A new host of the lists goes into `upstreamFQDNs` in
-`internal/upkeep/upstream_pod.go`. Each image that the factory uses and does not
-build is a line of `upstream-images.txt`. The line pins the image by its
-linux/amd64 digest. The copy pod, which factoryd starts for each round of copies and
-deletes after it, runs `scripts/upstream-copy`. The script
-copies each line that the store lacks to
-`git.aisoftwarefactory.world/upstream/<its name>`. The copy keeps the digest and
-gets the upstream tag as well. Every Dockerfile, workflow and infra manifest
-names the copy. The nodes' registry mirror (infra
-`talos/patches.yaml`) serves the lines marked bootstrap, Talos's own
-images and Cilium's from the store too, by digest or by that tag, and
- falls back to their upstreams while the store does not answer. The
- Dockerfiles take their bases from the store through `ARG UPSTREAM` (a
- local build without a login sets it empty for the same digests at their
- upstreams). The file inputs come from the store too:
+The last step of the job `check` holds the rule that a migration only adds
+(policy.md). It tests only when a pull request changes a migration or the
+policy schema, and ends at once otherwise. The release that rolled last is the
+commit that `FACTORY_COMMIT` of `k8s/factoryd.yaml` names at the pull request's
+base. The step copies that commit's tree, adds each file of the head's
+migration directories that the tree lacks, and puts the head's policy schema in
+its place. Then the tree's own `scripts/pg-test.sh` runs the tree's store
+tests: its test packages that use a test database, except `internal/schema`,
+whose tests check each migration's own conversion. Each test migrates its
+database with the rolled code and the head's schema, as the live database is
+during a roll. A red test names what the rolled code needs that the head's
+schema took away. The step sees only what a store test of the rolled release
+touches. The pull request's SQL runs in the step and may do whatever the test
+database allows, such as put a view where a renamed table was. So the step
+cannot tell a migration that hides what it removes. The scan of each migration
+at the push and in CI holds that (policy.md). One run took 14 minutes on four
+cores, one package at a time. It runs after the tests of the whole suite,
+because such a pull request changes a file that is no Go file. The job `check`
+of such a pull request takes about twice as long as one of a pull request
+without a migration.
+
+A pull request that changes only `k8s/` tests the packages whose tests read
+`k8s/` (`scripts/affected-packages.sh`). A changed page under `docs/manual/`
+adds the packages that open the manual by a path or embed it, and the packages
+that import an embedding one, to what the Go files of the change reach. The
+revocation test runs only with the `FACTORYD_LIVE_*` variables set against the
+live cluster. Main's CI (`.forgejo/workflows/ci.yml`) runs on a push to the
+protected branch `main`. A push that changes only `k8s/` starts no run. The run
+has three jobs in this order. `current` waits until the store holds the outside
+images and files that the Dockerfiles read. `check` runs the tests. `images`
+builds the images and pushes them into the Forgejo registry. Every job of every
+workflow runs in a pod of its own, which factoryd makes for that job and
+deletes after it. No workflow names a secret. Only the two jobs that build and
+sign images need a login. factoryd makes it for their one run
+([below](#the-untrusted-pull-request-runner)). A new host of the lists goes
+into `upstreamFQDNs` in `internal/upkeep/upstream_pod.go`. Each image that the
+factory uses and does not build is a line of `upstream-images.txt`. The line
+pins the image by its linux/amd64 digest. The copy pod, which factoryd starts
+for each round of copies and deletes after it, runs `scripts/upstream-copy`.
+The script copies each line that the store lacks to
+`git.aisoftwarefactory.world/upstream/<its name>`. The copy keeps the digest
+and gets the upstream tag as well. Every Dockerfile, workflow and infra
+manifest names the copy. The nodes' registry mirror (infra
+`talos/patches.yaml`) serves the lines marked bootstrap, Talos's own images and
+Cilium's from the store too, by digest or by that tag. It falls back to their
+upstreams while the store does not answer. The Dockerfiles take their bases
+from the store through `ARG UPSTREAM` (a local build without a login sets it
+empty for the same digests at their upstreams). The file inputs come from the
+store too:
 
  - Every `ADD` download and the build VM's buildkit tarball read the store's copy
    of an `upstream-files.txt` line at the line's sha256. `scripts/upstream-files`
@@ -226,64 +227,60 @@ images and Cilium's from the store too, by digest or by that tag, and
  - The sandbox image's `npm ci` runs `--offline` against the store's `npm-cache`
    tarball of the plugin lockfile.
 
- So no build reaches an upstream. A missing or wrong store copy fails the build. Go
- code that needs a pin reads it from the lists, which the root package
- `pins` (`pins.go`) compiles in: the build VM's buildkit line, the
- factory image's Go and Node (`FactoryStack`, the `golang` and `node`
- lines of `upstream-files.txt`) and the
- harness version the agent map names. The tests compare the places that
- name one pin with each other and hold no version, so a bump changes no
- `.go` file. A
- pull request's image build pulls from the store too:
-`pr.yml` writes the job token as buildctl's login, and the build runner's
-egress policy admits the edge gateway (entity `ingress`, 443), where
-buildctl fetches the VM's registry tokens.
+ So no build reaches an upstream. A missing or wrong store copy fails the
+ build. Go code that needs a pin reads it from the lists, which the root
+ package `pins` (`pins.go`) compiles in. These pins are the build VM's buildkit
+ line, the factory image's Go and Node (`FactoryStack`, the `golang` and `node`
+ lines of `upstream-files.txt`) and the harness version the agent map names.
+ The tests compare the places that name one pin with each other and hold no
+ version, so a bump changes no `.go` file. A pull request's image build pulls
+ from the store too. `pr.yml` writes the job token as buildctl's login. The
+ build runner's egress policy admits the edge gateway (entity `ingress`, 443),
+ where buildctl fetches the VM's registry tokens.
 
 The store gets a pull request's new inputs before its checks. Every minute
-factoryd reads the open pull requests of its own code repository, a card's and a
-human's alike. It compares the lists, `go.mod`, `go.sum` and the plugin package
-files of each new head with those of the head's merge base. When one differs,
-factoryd starts a copy pod for that head (`internal/upkeep/upstream_pod.go`). The
-pod has the CI runner image at the digest that factoryd pins. It runs
-`scripts/upstream-copy` and `scripts/upstream-files` as main holds them, and they
-read the head's files. Its Go takes the `go-modules` tarball's modules from
-Athens, which its egress and Athens's ingress admit (`upstreamEnv`), never
-from proxy.golang.org, which redirects a module's download to
-storage.googleapis.com, a host no pod but Athens reaches. The pod runs no file of the head and no code of a
-dependency (`go mod download` on the local toolchain, `npm ci
---ignore-scripts`); it holds a package token of org `upstream` minted for
-the run and revoked after it, and reaches only the upstreams of a fixed
-list in code and the store through the edge gateway. Each copy posts the
-commit status `factory/upstream` on the head: success when it made every
-line, failure naming each line it could not copy with what the script
-printed, such as `its URL does not serve the pinned sha256 <sum>`, or with
-the host the list lacks. No other project gets a copy: the scripts run with a
-login that writes the store.
+factoryd reads the open pull requests of its own code repository, a card's and
+a human's alike. It compares the lists, `go.mod`, `go.sum` and the plugin
+package files of each new head with those of the head's merge base. When one
+differs, factoryd starts a copy pod for that head
+(`internal/upkeep/upstream_pod.go`). The pod has the CI runner image at the
+digest that factoryd pins. It runs `scripts/upstream-copy` and
+`scripts/upstream-files` as main holds them, and they read the head's files.
+Its Go takes the `go-modules` tarball's modules from Athens, which its egress
+and Athens's ingress admit (`upstreamEnv`), never from proxy.golang.org, which
+redirects a module's download to storage.googleapis.com, a host no pod but
+Athens reaches. The pod runs no file of the head and no code of a dependency
+(`go mod download` on the local toolchain, `npm ci --ignore-scripts`). It holds
+a package token of org `upstream` minted for the run and revoked after it. It
+reaches only the upstreams of a fixed list in code and the store through the
+edge gateway. Each copy posts the commit status `factory/upstream` on the head.
+The status is success when the copy made every line. A failure names each line
+it could not copy with what the script printed, such as `its URL does not serve
+the pinned sha256 <sum>`, or with the host the list lacks. No other project
+gets a copy: the scripts run with a login that writes the store.
 
 The pass `upstream_main` copies what `main` itself holds. It runs once at
-factoryd's start, which also fills the empty store of a rebuild, and again when a
-push changes one of these files. That copy's pod has the priority class of main's
-CI pods, so a platform pod that needs room takes an ordinary CI pod's first. The
-placer is the part of factoryd that finds a node with room for a pod and keeps
-that room for it. Every copy pod asks the placer for room and prefers the node
-that the placer found. When no node has room, the copy pod starts all the same
-and waits as Pending. A copy that fails is a failed
-status `factory/upstream` on `main`'s head and runs again after 10 minutes. Its
-second failure raises the alert `The store lacks a copy of a build input of
-main`. The next good copy clears both.
-The last copy's status stands, so a copy after a
-restart of factoryd clears an earlier failure. A head with nothing to copy
-gets no status. The checks gate and a human read that status as they read
-the CI's. `pr.yml`'s `changes`
-job then runs `.forgejo/store-holds.sh` before image-build's VM is made:
-it waits while the copy of an open pull request's new head runs, at most
-30 minutes, and fails naming each input the changed Dockerfiles read and
-the store lacks: `the store lacks <package> <version> <file>: the copy
-before the checks did not make it`. Debian
-packages come from snapshot.debian.org at one `DEBIAN_SNAPSHOT` and
-PostgreSQL's from apt-archive.postgresql.org at exact versions. Nothing
-moves on its own: a routine of `pass: update` (`files: pull-request`)
-keeps a project's pins current. Its terms:
+factoryd's start, which also fills the empty store of a rebuild, and again when
+a push changes one of these files. That copy's pod has the priority class of
+main's CI pods, so a platform pod that needs room takes an ordinary CI pod's
+first. The placer is the part of factoryd that finds a node with room for a pod
+and keeps that room for it. Every copy pod asks the placer for room and prefers
+the node that the placer found. When no node has room, the copy pod starts all
+the same and waits as Pending. A copy that fails is a failed status
+`factory/upstream` on `main`'s head and runs again after 10 minutes. Its second
+failure raises the alert `The store lacks a copy of a build input of main`. The
+next good copy clears both. The last copy's status stands, so a copy after a
+restart of factoryd clears an earlier failure. A head with nothing to copy gets
+no status. The checks gate and a human read that status as they read the CI's.
+`pr.yml`'s `changes` job then runs `.forgejo/store-holds.sh` before
+image-build's VM is made. The script waits while the copy of an open pull
+request's new head runs, at most 30 minutes. It fails naming each input the
+changed Dockerfiles read and the store lacks: `the store lacks <package>
+<version> <file>: the copy before the checks did not make it`. Debian packages
+come from snapshot.debian.org at one `DEBIAN_SNAPSHOT` and PostgreSQL's from
+apt-archive.postgresql.org at exact versions. Nothing moves on its own: a
+routine of `pass: update` (`files: pull-request`) keeps a project's pins
+current. Its terms:
 
 - A **unit** is a set of pinned versions that move together, such as Go
   with its images.
@@ -302,206 +299,209 @@ The project's own commands look up and write the versions. The checks
 decide which move lands. A model works on a move only when its checks stay
 red:
 
-- **The update file.** Every project with a routine of `pass: update` and
-  no `parts` keeps `factory/update.yaml` at the root of its repository, and its
-  template brings one. It names two commands and the hosts they reach.
-  `list` writes the move of every unit it can move and prints each moved
-  unit as one JSON line: `{"name": ..., "from": ..., "to": ...}`. A line
-  may add `packages`, the packages the unit moves as OSV names them, such
-  as `[{"ecosystem": "Go", "name": "stdlib"}]`: the daily scan puts
-  the unit's card first when it finds a vulnerability in one of them. A
-  line with `"held": true` is no unit: a line the update never moves,
-  which stands at `from` while `to` is its newest version. A line with
-  `failed` is no unit either: a move the command could not make, or a unit
-  whose lookup failed. `failed` says why on one line, and the line leaves
-  out `to` when the lookup gave no version. The command never leaves such a
-  unit out, since a unit without a line has nothing to move. The daily scan puts
-  a finding its packages name on the scan card with that reason, and the
-  finder names the move in its note and in the weekly report. A move that
-  keeps the version and takes a new digest prints `to` as the version, `@`
-  and the digest's first 12 hex digits (`bookworm-slim@311f7a192fd9`), so
-  each digest is a version of its own. `apply
-  <unit>...` writes the move of the named units, of every unit when it
-  names none, with the lock files, and prints the pull request's text.
-  `egress` lists the hosts both reach on 443, and a `*` stands inside one
-  label. `pins` lists the files whose lines hold the versions: the session
-  of an update card may not change them. The factory names no language and no
-  package manager: the commands are the project's. A pull request that
-  changes the file has it checked at its head by the policy gate
-  (`policy.ParseUpdateFile`), as `factory/images.yaml` is.
-- **The update pod.** factoryd runs both commands in a one-shot pod of
-  the copy's shape, with no model (`UpstreamPod.Update`,
-  `internal/upkeep/update_pod.go`): the project's `default` image, as
-  its sessions run, a clone of main's head with a read token of the bot on
-  the repository alone, minted for the run and revoked at its end, the
-  `list` command, a reset of the checkout, then `apply` over the named
-  units. The pod reaches the forge, the module proxy and the file's
-  `egress`, and nothing else; its env names the module proxy, Athens, as
-  `GOPROXY` and its checksum database as `GOSUMDB` (`proxyEnv`). It hands back the listed units, the apply's
-  text and the files apply changed or deleted. A file under a workflow
-  directory (but `.forgejo/layers`, whose toolchain line moves with Go), a path outside the repository, a link or a malformed unit line
-  refuses the run for good with what to change. A main with no
-  `factory/update.yaml`, or a broken one, refuses the run for good too.
-  The file `UPDATE_REFUSED` names holds the pins the store could not copy,
-  each with why: both commands hold each unit that would move to one.
-- **Older versions.** An update can offer versions that are not the newest,
-  so that a unit with many releases does not wait for ever. The file
-  `UPDATE_SEEN` names holds the versions that the finder saw, by unit, the
-  newest first: `{"<unit>": [{"to": ..., "pins": ..., "old": true}]}`. `pins`
-  is a string of the command's own that names one version exactly, with its
-  digests and checksums. `old` says that the unit may move to it. `list` then
-  adds to a unit's line `pins`, those of the version `to`, `main`, those of
-  the version on main, and `aged`, `{"to": ..., "pins": ...}`: the newest
-  version with `old` that stands before main's own in the file and that its
-  maker still offers. The file `UPDATE_PINS` names holds pins by unit, and
-  both commands move such a unit to them and to nothing else. A version whose registry
-  cannot be read is not left out: `list` then names no `aged`, so that no card
-  goes back. A command that prints no `pins` works as before: its units wait for
-  3 days without a newer version. The factory cannot see there that a maker
-  replaced the files of a version, so such a command prints a new digest in `to`,
-  and a unit with a release every 3 days or sooner does not move.
+- **The update file.** Every project with a routine of `pass: update` and no
+  `parts` keeps `factory/update.yaml` at the root of its repository, and its
+  template brings one. It names two commands and the hosts they reach. `list`
+  writes the move of every unit it can move and prints each moved unit as one
+  JSON line: `{"name": ..., "from": ..., "to": ...}`. A line may add
+  `packages`, the packages the unit moves as OSV names them, such as
+  `[{"ecosystem": "Go", "name": "stdlib"}]`. The daily scan puts the unit's
+  card first when it finds a vulnerability in one of them. A line with `"held":
+  true` is no unit: a line the update never moves, which stands at `from` while
+  `to` is its newest version. A line with `failed` is no unit either: a move
+  the command could not make, or a unit whose lookup failed. `failed` says why
+  on one line, and the line leaves out `to` when the lookup gave no version.
+  The command never leaves such a unit out, since a unit without a line has
+  nothing to move. The daily scan puts a finding its packages name on the scan
+  card with that reason, and the finder names the move in its note and in the
+  weekly report. A move that keeps the version and takes a new digest prints
+  `to` as the version, `@` and the digest's first 12 hex digits
+  (`bookworm-slim@311f7a192fd9`), so each digest is a version of its own.
+  `apply <unit>...` writes the move of the named units, of every unit when it
+  names none, with the lock files, and prints the pull request's text. `egress`
+  lists the hosts both reach on 443, and a `*` stands inside one label. `pins`
+  lists the files whose lines hold the versions: the session of an update card
+  may not change them. The factory names no language and no package manager:
+  the commands are the project's. A pull request that changes the file has it
+  checked at its head by the policy gate (`policy.ParseUpdateFile`), as
+  `factory/images.yaml` is.
+- **The update pod.** factoryd runs both commands in a one-shot pod of the
+  copy's shape, with no model (`UpstreamPod.Update`,
+  `internal/upkeep/update_pod.go`). The pod has the project's `default` image,
+  as its sessions run. It clones main's head with a read token of the bot on
+  the repository alone, minted for the run and revoked at its end. It runs the
+  `list` command, resets the checkout, then runs `apply` over the named units.
+  The pod reaches the forge, the module proxy and the file's `egress`, and
+  nothing else; its env names the module proxy, Athens, as `GOPROXY` and its
+  checksum database as `GOSUMDB` (`proxyEnv`). It hands back the listed units,
+  the apply's text and the files apply changed or deleted. A file under a
+  workflow directory (but `.forgejo/layers`, whose toolchain line moves with
+  Go), a path outside the repository, a link or a malformed unit line refuses
+  the run for good with what to change. A main with no `factory/update.yaml`,
+  or a broken one, refuses the run for good too. The file `UPDATE_REFUSED`
+  names holds the pins the store could not copy, each with why: both commands
+  hold each unit that would move to one.
+- **Older versions.** An update can offer versions that are not the newest, so
+  that a unit with many releases does not wait for ever. The file `UPDATE_SEEN`
+  names holds the versions that the finder saw, by unit, the newest first:
+  `{"<unit>": [{"to": ..., "pins": ..., "old": true}]}`. `pins` is a string of
+  the command's own that names one version exactly, with its digests and
+  checksums. `old` says that the unit may move to it. `list` then adds three
+  keys to a unit's line. `pins` holds the pins of the version `to`, and `main`
+  those of the version on main. `aged`, `{"to": ..., "pins": ...}`, is the
+  newest version with `old` that stands before main's own in the file and that
+  its maker still offers. The file `UPDATE_PINS` names holds pins by unit, and
+  both commands move such a unit to them and to nothing else. A version whose
+  registry cannot be read is not left out: `list` then names no `aged`, so that
+  no card goes back. A command that prints no `pins` works as before: its units
+  wait for 3 days without a newer version. The factory cannot see there that a
+  maker replaced the files of a version. So such a command prints a new digest
+  in `to`, and a unit with a release every 3 days or sooner does not move.
 - **The code repository's commands.** Its `factory/update.yaml` runs
   `upstream-bump list` and `upstream-bump apply` (`cmd/upstream-bump`,
   `internal/bump`) with `go run` over the repository itself, its Go on the
-  pod's Athens. Each line goes to the newest stable release of its
-  major: a tag that is no version (`bookworm-slim`, `22-bookworm-slim`)
-  takes its digest now, and a word after a line of `upstream-images.txt`
-  refines it: `patch` keeps the minor, `major` lets the line move to a
-  newer major, and `hold` never moves the line. A part that holds state
-  names `major` only once the infra project's file says `restore: proven` for
-  it, since a rollback of its image does not roll back its data: the move then
-  makes a backup first and restores it after a failure. Forgejo is the one
-  part with state that names it today: it numbers each release line as a major. Forgejo, Temporal and LiteLLM
-  store data that a newer minor may change. The card of the part in the
-  infra project moves the cluster to the line under a pause of the factory,
-  with a backup first and a restore after a failed move. So their lines
-  need no word for this: Temporal and LiteLLM move within their major, and
-  their new major is a human's decision.
-  Two words bound how far one move goes, on a line without a rule or with
-  `hold`. `step` goes at most to the next minor, at its newest patch:
-  Talos and Cilium carry it, since their makers test an upgrade
-  between neighbouring minors alone. Temporal and its chart carry it for
-  the same reason. `minor-of <image>` goes at
-  most to the minor of that image's line: the k8s tools image and kubectl
-  follow
-  `registry.k8s.io/kube-apiserver`, or stand at the newest minor below it
-  until their makers have that one.
-  `named-by <image or package>`, alone or after `hold`, gives a line of
-  `upstream-images.txt` no version of its own to look for: it takes exactly the
-  version that the release of that image, or of that package of `upstream-files.txt`,
-  names for it, and moves with that line alone, on one card. Kubernetes's components, the kubelet, etcd, coredns and pause
-  carry `named-by ghcr.io/siderolabs/talosctl`, since a Talos release is tested with
-  one set of them and the nodes pull the tags it names. The lookup reads that set from the
-  source of Talos at the release's tag (`pkg/machinery/constants/constants.go` and
-  `pkg/images/list.go`) and runs nothing of the release: the page of a release on GitHub does not
-  name the set each time. A newer patch of Kubernetes alone moves nothing.
-  `cilium-envoy` carries `named-by quay.io/cilium/cilium`: Cilium's agent runs with the build of envoy
-  that its chart pins, and the lookup reads that tag from the chart's values in Cilium's source at the
-  release's tag (`install/kubernetes/cilium/values.yaml`). Flux's four controllers carry
-  `named-by flux2`, the package of the release's `install.yaml`: the lookup reads that file at the
-  release and takes the image of the Deployment of each controller's name. The table `naming` (`internal/bump/sources.go`)
-  names these three lines and how each is read, and a line named-by any other stays.
-  When the lookup fails, or the release names no version for one of these lines or an older
-  one than the list holds, the release and all the lines that follow it stay, and the text says why. For an
-  envoy of the same version the time of the build in its tag decides which is older. A `hold` on the followed
-  line or on any line that follows it holds them all.
-  Then `group <name>` puts the line in a group. A line of
-  `upstream-files.txt` takes the same words after its sha256. The lines of
-  both lists that name one group move together: the lookup looks up each
-  line, and the group moves to the newest version that each line has, or
-  no line of it moves. The text names a group that waits for a line (`group
-  go: 1.26.12 is missing from docker.io/library/golang`), and a group that
-  could not move with the line and why. A file whose URL names no release
-  takes the group's version in place of its own, so a vendored manifest of
-  the infra repository (`local-path-provisioner`) moves with the image it
-  runs. The lines of a group stand at one version, and its lines without
-  `hold` carry one rule and all of them one bound, or the group stays. A held line
-  holds its whole group: the text names that group once, and each of its
-  lines as a held line. The Go group is the Debian `golang`
-  image, which every build stage uses, and go.dev's tarball, and go.mod's
-  toolchain follows it.
-  go.mod's direct requirements move by families: a family is the modules
-  that their upstream releases together. OpenTelemetry's modules
-  (`go.opentelemetry.io`: otel, contrib and proto) are one, since each
-  contrib release requires the otel release of its day; a GitHub
-  repository's modules are one; any other module is a family alone
-  (`go.temporal.io/sdk` and `go.temporal.io/api`, each of `golang.org/x/`).
-  The lookup lists each module's versions at the Go module proxy and moves
-  it to the newest release of its major; a family moves whole, or stays
-  and is named with its failed lookup. A family is one unit, named by its
-  key (`go.opentelemetry.io`, `github.com/jackc/pgx`), and moves on its own
+  pod's Athens. Each line goes to the newest stable release of its major. A tag
+  that is no version (`bookworm-slim`, `22-bookworm-slim`) moves to the digest
+  it has now. A word after a line of `upstream-images.txt` refines the move:
+  `patch` keeps the minor, `major` lets the line move to a newer major, and
+  `hold` never moves the line. A part that holds state names `major` only once
+  the infra project's file says `restore: proven` for it, since a rollback of
+  its image does not roll back its data. The move then makes a backup first and
+  restores it after a failure. Forgejo is the one part with state that names it
+  today: it numbers each release line as a major. Forgejo, Temporal and LiteLLM
+  store data that a newer minor may change. The card of the part in the infra
+  project moves the cluster to the line under a pause of the factory, with a
+  backup first and a restore after a failed move. So their lines need no word
+  for this: Temporal and LiteLLM move within their major, and their new major
+  is a human's decision. Two words bound how far one move goes, on a line
+  without a rule or with `hold`. `step` goes at most to the next minor, at its
+  newest patch: Talos and Cilium carry it, since their makers test an upgrade
+  between neighbouring minors alone. Temporal and its chart carry it for the
+  same reason. `minor-of <image>` goes at most to the minor of that image's
+  line: the k8s tools image and kubectl follow
+  `registry.k8s.io/kube-apiserver`, or stand at the newest minor below it until
+  their makers have that one. `named-by <image or package>`, alone or after
+  `hold`, gives a line of `upstream-images.txt` no version of its own to look
+  for. The line takes exactly the version that the release of that image, or of
+  that package of `upstream-files.txt`, names for it. It moves with that line
+  alone, on one card. Kubernetes's components, the kubelet, etcd, coredns and
+  pause carry `named-by ghcr.io/siderolabs/talosctl`, since a Talos release is
+  tested with one set of them and the nodes pull the tags it names. The lookup
+  reads that set from the source of Talos at the release's tag
+  (`pkg/machinery/constants/constants.go` and `pkg/images/list.go`) and runs
+  nothing of the release. The page of a release on GitHub does not name the set
+  each time. A newer patch of Kubernetes alone moves nothing. `cilium-envoy`
+  carries `named-by quay.io/cilium/cilium`: Cilium's agent runs with the build
+  of envoy that its chart pins, and the lookup reads that tag from the chart's
+  values in Cilium's source at the release's tag
+  (`install/kubernetes/cilium/values.yaml`). Flux's four controllers carry
+  `named-by flux2`, the package of the release's `install.yaml`: the lookup
+  reads that file at the release and takes the image of the Deployment of each
+  controller's name. The table `naming` (`internal/bump/sources.go`) names
+  these three lines and how each is read, and a line named-by any other stays.
+  The lookup can fail, and the release can name no version for one of these
+  lines or an older one than the list holds. Then the release and all the lines
+  that follow it stay, and the text says why. For an envoy of the same version
+  the time of the build in its tag decides which is older. A `hold` on the
+  followed line or on any line that follows it holds them all. Then `group
+  <name>` puts the line in a group. A line of `upstream-files.txt` takes the
+  same words after its sha256. The lines of both lists that name one group move
+  together: the lookup looks up each line, and the group moves to the newest
+  version that each line has, or no line of it moves. The text names a group
+  that waits for a line (`group go: 1.26.12 is missing from
+  docker.io/library/golang`), and a group that could not move with the line and
+  why. A file whose URL names no release takes the group's version in place of
+  its own, so a vendored manifest of the infra repository
+  (`local-path-provisioner`) moves with the image it runs. The lines of a group
+  stand at one version, and its lines without `hold` carry one rule and all of
+  them one bound, or the group stays. A held line holds its whole group: the
+  text names that group once, and each of its lines as a held line. The Go
+  group is the Debian `golang` image, which every build stage uses, and
+  go.dev's tarball, and go.mod's toolchain follows it. go.mod's direct
+  requirements move by families: a family is the modules that their upstream
+  releases together. OpenTelemetry's modules (`go.opentelemetry.io`: otel,
+  contrib and proto) are one, since each contrib release requires the otel
+  release of its day. A GitHub repository's modules are one. Any other module
+  is a family alone (`go.temporal.io/sdk` and `go.temporal.io/api`, each of
+  `golang.org/x/`). The lookup lists each module's versions at the Go module
+  proxy and moves it to the newest release of its major; a family moves whole,
+  or stays and is named with its failed lookup. A family is one unit, named by
+  its key (`go.opentelemetry.io`, `github.com/jackc/pgx`), and moves on its own
   card like any unit. Its list line names as packages every module whose
   version in go.mod the move replaces, the indirect ones too, such as
   `go.opentelemetry.io/otel/exporters/otlp/otlptrace`. The daily scan starts
   the unit for a vulnerability in one of them. A family that could not move
-  names its own modules. A newer
-  major, a newer first number of the same path or the module path of a
-  newer major (`github.com/jackc/pgx/v6`, gopkg.in's `.v4`), stands among
-  the newer lines and is never taken: it changes the imports, which is
-  code's work. After each family's move `go mod tidy` writes go.sum and
-  what the new versions require, through Athens, and runs no code of a
-  dependency. A family whose tidy fails stays: go.mod and go.sum keep its
-  old versions, the text names it with the tool's error, each URL's query
-  cut, and `list` prints it with `failed`, so no pull request carries a
-  go.mod line without its go.sum. A new module version reaches Athens as
-  a moved tool's did: the tidy and the pull request's tests fetch it
-  through Athens, which takes it from proxy.golang.org on the first
-  request and keeps it in its cache, and the image builds read the store's
-  `go-modules` tarball of the new go.sum, which the copy before the checks
-  makes from Athens too. The lookup alone reads proxy.golang.org, for
-  version lists, which it answers itself; only a module's download may
-  go on to storage.googleapis.com. A held line is
-  looked up like any other and never moved: the text names it as `held at X,
+  names its own modules. A newer major, a newer first number of the same path
+  or the module path of a newer major (`github.com/jackc/pgx/v6`, gopkg.in's
+  `.v4`), stands among the newer lines and is never taken. It changes the
+  imports, which is code's work. After each family's move `go mod tidy` writes
+  go.sum and what the new versions require, through Athens, and runs no code of
+  a dependency. A family whose tidy fails stays, and go.mod and go.sum keep its
+  old versions. The text names it with the tool's error, each URL's query cut,
+  and `list` prints it with `failed`. So no pull request carries a go.mod line
+  without its go.sum. A new module version reaches Athens as a moved tool's
+  did. The tidy and the pull request's tests fetch it through Athens. Athens
+  takes it from proxy.golang.org on the first request and keeps it in its
+  cache. The image builds read the store's `go-modules` tarball of the new
+  go.sum, which the copy before the checks makes from Athens too. The lookup
+  alone reads proxy.golang.org, for version lists, which it answers itself;
+  only a module's download may go on to storage.googleapis.com. A held line is
+  looked up like any other and never moved. The text names it as `held at X,
   newest Y` when a newer version exists, or for an image whose tag is no
-  version (`trixie-slim`) a newer digest, names a failed lookup, and only
-  counts the held lines with nothing newer. The lines of the parts that a
-  human moves by hand (Flux, the Forgejo runner with its
-  docker-in-docker and job image) hold at the version the cluster runs, so
-  that text is the reminder that an upgrade is due, and the upgrade moves
-  the line. The lines of Talos, Kubernetes and Cilium do not hold: the update moves
-  them by a card, and the infra project's parts `talos`, `kubernetes` and `cilium`
-  follow the lists by cards of their own. The job `node-update` carries each
-  move of the first two to one node after the other ([Policy](policy.md)). The parts that run outside
-  the cluster, on the runbook's machine, hold the same way: OpenTofu, its
-  Hetzner provider, the flux CLI, which is not the cluster's Flux, and the helm CLI (`upstream-files.txt`) and the
-  Debian image of the local base's images (`upstream-images.txt`); the
-  runbook machine's talosctl and the local base's Talos disk image take the
-  version of group talos, its kubectl that of the kube-apiserver line. The comment above each of these lines
-  names the infra file that holds its pin, or says that the line is the
-  pin. The held lines of kind `bootstrap` (Flux's controllers, the Debian image) and of
-  `upstream-files.txt` that are behind also go to `list` with `"held": true`, and the
-  run files one human card that names them and asks for the update round
-  with a local agent (skill `update-round`): never while that card waits,
-  and at most every 60 days from its filing (`heldCard`,
-  `internal/upkeep/bumppass.go`). The round moves those lines with
-  `upstream-bump -held apply name...`, never by hand: a name, as `list`
-  prints it, moves its line to the newest version of its major, with `step`
-  of the next minor, and `name:tag` to that tag, of its major, no older and
-  not past that minor. The name of a line that follows another is refused. The line's group moves with it, as `apply` moves a unit, and the
-  command prints each moved line, then the round's arguments (`round
-  TALOS K8S`); a name of no held line writes nothing. The update pod names
-  its units after `apply`, where the program refuses a flag, so an
-  update card never moves a held line (`bump.MoveHeld`). An image's digest is
-  its linux/amd64 manifest's; a file's sha256 is the program's hash of its
-  own download, made only when its version moves, since the store keeps a
-  version's first upload. The program keeps every place in step: the list lines,
-  the `FROM` digests, `ADD --checksum` sums and version ARGs of every
-  Dockerfile (`bump.Dockerfiles`, the fake provider's among them, which a
-  test of `internal/reproducible` holds to the repository's Dockerfiles),
-  `DEBIAN_SNAPSHOT` at the date of the Debian image's dated tag,
-  the PostgreSQL ARGs at what bookworm-pgdg serves (libpq within its
-  major), go.mod's toolchain at the version of group `go`, the
-  plugin at opencode's version, `go mod tidy` after each family of
-  libraries, then `npm install --package-lock-only --ignore-scripts --before=<time>`.
-  The time is 3 days ago, so npm picks no younger version by itself for a
-  package that the move brings along. Where the move names a version that is
-  younger, the time is an hour after that version, since npm refuses a version
-  published later. A group moves
-  whole: the program computes every place of every line of the group first
-  and writes them together, so a download whose version ARG it cannot find
-  keeps its old sum too. A group it cannot move stays as it is and stands
-  in the pull request's text with the error, beside the newer lines the
-  rules leave (`opencode v2.4.1`).
+  version (`trixie-slim`) a newer digest. It also names a failed lookup, and
+  only counts the held lines with nothing newer. The lines of the parts that a
+  human moves by hand (Flux, the Forgejo runner with its docker-in-docker and
+  job image) hold at the version the cluster runs. So that text is the reminder
+  that an upgrade is due, and the upgrade moves the line. The lines of Talos,
+  Kubernetes and Cilium do not hold: the update moves them by a card, and the
+  infra project's parts `talos`, `kubernetes` and `cilium` follow the lists by
+  cards of their own. The job `node-update` carries each move of the first two
+  to one node after the other ([Policy](policy.md)). The parts that run outside
+  the cluster, on the runbook's machine, hold the same way. In
+  `upstream-files.txt` they are OpenTofu, its Hetzner provider, the flux CLI,
+  which is not the cluster's Flux, and the helm CLI. In `upstream-images.txt`
+  it is the Debian image of the local base's images. The runbook machine's
+  talosctl and the local base's Talos disk image take the version of group
+  talos, and the machine's kubectl takes that of the kube-apiserver line. The
+  comment above each of these lines names the infra file that holds its pin, or
+  says that the line is the pin. The held lines of kind `bootstrap` (Flux's
+  controllers, the Debian image) and of `upstream-files.txt` that are behind
+  also go to `list` with `"held": true`. The run files one human card that
+  names them and asks for the update round with a local agent (skill
+  `update-round`). It files none while that card waits, and at most one every
+  60 days from its filing (`heldCard`, `internal/upkeep/bumppass.go`). The
+  round moves those lines with `upstream-bump -held apply name...`, never by
+  hand. A name, as `list` prints it, moves its line to the newest version of
+  its major, with `step` of the next minor. `name:tag` moves it to that tag, of
+  its major, no older and not past that minor. The name of a line that follows
+  another is refused. The line's group moves with it, as `apply` moves a unit,
+  and the command prints each moved line, then the round's arguments (`round
+  TALOS K8S`); a name of no held line writes nothing. The update pod names its
+  units after `apply`, where the program refuses a flag, so an update card
+  never moves a held line (`bump.MoveHeld`). An image's digest is its
+  linux/amd64 manifest's; a file's sha256 is the program's hash of its own
+  download, made only when its version moves, since the store keeps a version's
+  first upload. The program keeps every place in step:
+
+  - The list lines.
+  - The `FROM` digests, `ADD --checksum` sums and version ARGs of every
+    Dockerfile (`bump.Dockerfiles`, the fake provider's among them, which a
+    test of `internal/reproducible` holds to the repository's Dockerfiles).
+  - `DEBIAN_SNAPSHOT` at the date of the Debian image's dated tag.
+  - The PostgreSQL ARGs at what bookworm-pgdg serves (libpq within its major).
+  - go.mod's toolchain at the version of group `go`.
+  - The plugin at opencode's version.
+
+  It runs `go mod tidy` after each family of libraries, then `npm install
+  --package-lock-only --ignore-scripts --before=<time>`. The time is 3 days
+  ago, so npm picks no younger version by itself for a package that the move
+  brings along. Where the move names a version that is younger, the time is an
+  hour after that version, since npm refuses a version published later. A group
+  moves whole: the program computes every place of every line of the group
+  first and writes them together, so a download whose version ARG it cannot
+  find keeps its old sum too. A group it cannot move stays as it is and stands
+  in the pull request's text with the error, beside the newer lines the rules
+  leave (`opencode v2.4.1`).
 - **The finder.** It runs `list` alone over main's head (`updatePass`).
   It then compares each listed move with the open update cards of the
   project:
@@ -606,14 +606,14 @@ red:
   | The card's own, such as a session cap or an agent's question | Dropped |
   | A stop on a class that the policy keeps with a human, at full auto the merge approval too | Dropped, and the reports say that the policy keeps a human on that change |
   | From outside the card (`Outside` in the kind table): the provider refuses or does not answer, the pod does not start, the image does not come, the platform ends the sessions, a day, month or project cap, or no judgment budget | Tried again by the next run |
-- **The memory.** The card's run knows why it ends, and `BumpDrop` decides
-  from that. It writes the drop (`bump_drops`: the unit, the version, the
-  pull request and the failed checks) only for a cause of the move's own: the
-  card closed, a gate refused the change, or a human closed the pull request.
-  An error of a step, such as checks that never finish or a forge that does
-  not answer, drops nothing, also after a session. A human who does not want
-  a version closes its card, and the card of its second try too. A failed update card has no retry, so its issue
-  closes with it.
+- **The memory.** The card's run knows why it ends, and `BumpDrop` decides from
+  that. It writes the drop (`bump_drops`: the unit, the version, the pull
+  request and the failed checks) only for a cause of the move's own. Such a
+  cause is that the card closed, a gate refused the change, or a human closed
+  the pull request. An error of a step, such as checks that never finish or a
+  forge that does not answer, drops nothing, also after a session. A human who
+  does not want a version closes its card, and the card of its second try too.
+  A failed update card has no retry, so its issue closes with it.
 - **The weekly report.** The finder's scheduled run on Monday tells the
   inbox which units stay at their version: the dropped ones, each with its
   checks and pull request, and the ones the list could not move, with why.
@@ -648,64 +648,62 @@ database, and the scan carries the date.
   `osv-vulnerabilities.storage.googleapis.com` and the store alone. A
   download that is no whole zip is not stored, and the report names its
   ecosystem. The store keeps the newest seven copies.
-- **The scan.** For each project, a pod (`UpstreamPod.Scan`) clones main
-  with a read token of the bot on the repository alone and reaches the
-  in-cluster forge alone, no internet: it reads the day's copy from the
-  store's public package path and holds no write credential. osv-scanner
-  (`Dockerfile.runner`) lists main's packages, then scans every lockfile
-  of the repository offline, with no call analysis, and with the Go
-  version of `go.mod`'s `toolchain` line. A project whose file sets
-  `scan_call_analysis: true` is scanned with call analysis instead: its pod
-  also reaches the module proxy, each finding on its card says
-  `the code reaches it` or `nothing reaches it` and the card lists the
-  reached ones first. A call analysis that fails falls back to one scan
-  without it, and the card says so. An ecosystem of main that the
-  copy lacks is copied into the day's copy, and that main is scanned again.
-  When this second scan fails, the run's note names the main as not scanned, and
-  its card stays as it is.
-- **A finding with a fixed version.** factoryd runs the project's
-  `list` command of `factory/update.yaml` alone, with no `apply`. A unit
-  that can move counts before one that the list names with `failed`. When a
-  listed unit names the finding's package in its `packages`, the scan
-  starts a run of the project's routine of `pass: update` for those units
-  at once (trigger `scan`). The finder gives the cards of these units
-  priority 2, and a card it files says first what the scan found. A
-  project the console files from a template gets such a routine, `update`,
-  each night at 01:00 with `budget_eur: 5`. The registrar starts it once
-  too, trigger `ready`, due at the project's `ready_at`, after the first clean reconcile that finds the
+- **The scan.** For each project, a pod (`UpstreamPod.Scan`) clones main with a
+  read token of the bot on the repository alone and reaches the in-cluster
+  forge alone, no internet. It reads the day's copy from the store's public
+  package path and holds no write credential. osv-scanner (`Dockerfile.runner`)
+  lists main's packages, then scans every lockfile of the repository offline,
+  with no call analysis, and with the Go version of `go.mod`'s `toolchain`
+  line. A project whose file sets `scan_call_analysis: true` is scanned with
+  call analysis instead. Its pod also reaches the module proxy. Each finding on
+  its card says `the code reaches it` or `nothing reaches it`, and the card
+  lists the reached ones first. A call analysis that fails falls back to one
+  scan without it, and the card says so. An ecosystem of main that the copy
+  lacks is copied into the day's copy, and that main is scanned again. When
+  this second scan fails, the run's note names the main as not scanned, and its
+  card stays as it is.
+- **A finding with a fixed version.** factoryd runs the project's `list`
+  command of `factory/update.yaml` alone, with no `apply`. A unit that can move
+  counts before one that the list names with `failed`. When a listed unit names
+  the finding's package in its `packages`, the scan starts a run of the
+  project's routine of `pass: update` for those units at once (trigger `scan`).
+  The finder gives the cards of these units priority 2, and a card it files
+  says first what the scan found. A project the console files from a template
+  gets such a routine, `update`, each night at 01:00 with `budget_eur: 5`. The
+  registrar starts it once too, trigger `ready`, due at the project's
+  `ready_at`. It does so after the first clean reconcile that finds the
   project's `default` image pinned and the routine without a run
-  (`Routines.ProjectReady`), so the units the template left behind get
-  their cards at once.
-  A second start before the run's row exists has the same workflow ID,
-  which Temporal refuses. Two runs of one project go one after the other
-  (`updateLocks`). The `ts-go` template's `factory/update.mjs` lists a
-  unit for each npm package of the lock file that moves by its own name,
-  its `packages` every package the move takes along, such as
-  `@vitest/mocker`, which `vitest` pins, and a unit for each Go module
-  `go.mod` requires, direct or indirect.
-- **Every other finding.** A finding with no fixed version, or whose
-  package no listed unit names, or whose unit's move to that version the
-  update dropped (`bump_drops`), once or twice, or on a project without an update
-  routine, goes on the project's one open human card of the routine
-  (source `routine`): "Decide what <project> does about <n> known
-  vulnerabilities no update moves". The first such finding files the card;
-  its case goes to the project agent first, then to a human. The card
-  lists the findings by package and version, each with its advisory IDs
-  and the fixed version where OSV names one, and says why no update moves
-  a fixable one: no unit moves it, or the dropped move's pull request. Each later scan writes the card's text, and its issue's
-  title and body, again with the current list instead of commenting; a
-  finding the scan no longer finds leaves the list. When the list is
-  empty, the scan closes the card with a comment saying so. The list
-  leaves out each finding another card of the project that has not ended
-  carries, decided by its advisory ID or an alias: a card whose text names
-  it, and the agent card a hand-over of a scan card ("Have the factory do
-  it") filed, which carries the scan card's findings whatever its own text
-  says since (the hand-over's claim names the agent card). So a finding
-  such a card carries files no second card, and the scan leaves that card
-  as it is; a finding no card carries gets the scan card, filed anew when
-  none is open. Once the carrying card ends, done, closed or failed, with
-  the finding still in main, the next scan lists it again. A scan card
-  whose findings other cards all carry closes, saying so.
+  (`Routines.ProjectReady`). So the units the template left behind get their
+  cards at once. A second start before the run's row exists has the same
+  workflow ID, which Temporal refuses. Two runs of one project go one after the
+  other (`updateLocks`). The `ts-go` template's `factory/update.mjs` lists a
+  unit for each npm package of the lock file that moves by its own name. Its
+  `packages` are every package the move takes along, such as `@vitest/mocker`,
+  which `vitest` pins. It also lists a unit for each Go module `go.mod`
+  requires, direct or indirect.
+- **Every other finding.** The project's one open human card of the routine
+  (source `routine`) is "Decide what <project> does about <n> known
+  vulnerabilities no update moves". A finding with no fixed version goes on it,
+  and so does one whose package no listed unit names. So does one whose unit's
+  move to that version the update dropped (`bump_drops`), once or twice. On a
+  project without an update routine every finding goes on it. The first such
+  finding files the card; its case goes to the project agent first, then to a
+  human. The card lists the findings by package and version, each with its
+  advisory IDs and the fixed version where OSV names one. It says why no update
+  moves a fixable one: no unit moves it, or the dropped move's pull request.
+  Each later scan writes the card's text, and its issue's title and body, again
+  with the current list instead of commenting; a finding the scan no longer
+  finds leaves the list. When the list is empty, the scan closes the card with
+  a comment saying so. The list leaves out each finding that another card of
+  the project carries while that card has not ended. The advisory ID or an
+  alias decides it. A card carries a finding that its text names. The agent
+  card that a hand-over of a scan card ("Have the factory do it") filed carries
+  the scan card's findings whatever its own text says, since the hand-over's
+  claim names the agent card. So a finding such a card carries files no second
+  card, and the scan leaves that card as it is; a finding no card carries gets
+  the scan card, filed anew when none is open. Once the carrying card ends,
+  done, closed or failed, with the finding still in main, the next scan lists
+  it again. A scan card whose findings other cards all carry closes, saying so.
 - **An accepted vulnerability.** A human can accept a vulnerability that
   cannot harm the project. The entry stands in the project's file in the
   infra repository:
@@ -740,60 +738,65 @@ database, and the scan carries the date.
 
 ## The untrusted pull-request runner
 
-Agent pull requests come from the bot's fork, never from a branch of
-the repository itself: Forgejo hands a same-repository PR
-job a per-run token that can push to the repository, and hands a fork
-PR job a read-only one and no secrets. factoryd creates the private
-fork `factory-agent/<repo>` at boot and before every session if it is
-missing, as the bot, and switches the fork's Actions unit off, so a
-session token cannot run a workflow there by pushing the fork's `main`;
-the per-task write token is scoped to the fork alone, and the base
-clone uses a second token scoped read-only to the repository. `pr.yml`'s `job-env-audit` job proves both on every PR: no
-credential-shaped variable beyond the job-token names, no credential
-file, and a push with the job token refused.
+Agent pull requests come from the bot's fork, never from a branch of the
+repository itself. Forgejo hands a same-repository PR job a per-run token that
+can push to the repository, and hands a fork PR job a read-only one and no
+secrets. factoryd creates the private fork `factory-agent/<repo>` at boot and
+before every session if it is missing, as the bot. It switches the fork's
+Actions unit off, so a session token cannot run a workflow there by pushing the
+fork's `main`. The per-task write token is scoped to the fork alone, and the
+base clone uses a second token scoped read-only to the repository. `pr.yml`'s
+`job-env-audit` job proves both on every PR: no credential-shaped variable
+beyond the job-token names, no credential file, and a push with the job token
+refused.
 
-`.forgejo/workflows/pr.yml` runs on those pull requests,
-`runs-on: pr-untrusted`. factoryd's CI spawner (`internal/chain/chain_ci.go`)
-polls Forgejo for Actions jobs waiting on that label. For each one it
-registers an ephemeral runner of the job's repository, with a token `ci-write`
-that it makes for this call and that never enters the runner pod (below, at the
-spawner's own tokens). It then creates a namespace `factory-agents-ci-<job id>` (at most
-`CI_MAX_CONCURRENT`, 8, live at a time; further jobs wait in Forgejo's
-queue for a later tick) holding one
-`runtimeClassName: gvisor` pod running `forgejo-runner one-job --wait` —
-non-root, no automounted ServiceAccount token, dropped capabilities,
-default-deny egress (`ciEgressSpec`: the in-cluster Forgejo, Athens, the
-factory's Go module proxy (infra k8s/platform/athens) on its HTTP port
-3000, `data.forgejo.org`, `registry.npmjs.org`, for the code
-repository's job `check` and for a build job the build cache on tcp 5000,
-and for a build job `auth.docker.io` (BuildKit fetches the build VM's
-registry tokens through the `buildctl` session); nothing else, `169.254.169.254/32` explicitly denied; the module proxy remains
-the covert channel named above, accepted as the price of a usable Go
-toolchain). The namespace and the
-ephemeral runner registration are torn down when the pod finishes or its
-60-minute deadline passes. The death of an ended or gone runner pod is
-stored before its namespace goes, also for a pod that ended Succeeded
-while it was being deleted, and names what ended it as Kubernetes names
-it: the pod's `DisruptionTarget` condition while the pod can be read, the
-scheduler's `Preempted` or the taint manager's `TaintManagerEviction`
-event once it is gone, and "deleted outside the factory" only for a
-deletion Kubernetes names no cause of. A job whose pod reaches that deadline gets no
-re-run: the deadline is the job's own limit, and the red check's finding
-says so. A pod that cannot pull its image
-(`ErrImagePull` or `ImagePullBackOff` for more than 3 minutes since the
-spawner first saw it) is torn down too, so its storage frees, and its job
-gets a new pod with a new copy of the pull secret; after 3 such pods the
-job gets one more pod every 15 minutes, and each poll between logs the
-pull's failure and when the next try comes. A runner pod the scheduler
-refuses room on the node it is pinned to for 30 seconds is torn down as
-well, and its job takes room again at once, counted as no failed pull and
-raising no cause, while the placer counts that node short of the pod's
-room for 10 minutes. Idempotency is the Forgejo job id on the
-namespace label, so a restart or a second poll tick never spawns twice. The job that
-has waited longest is served first. Before a job of a `pull_request` run gets a runner,
-the spawner reads its pull request: when it is closed, or its head moved on from the
-run's commit (a push or force-push), the job gets no runner and its run is cancelled,
-which takes it out of Forgejo's queue. Forgejo 17 cancels neither by itself.
+`.forgejo/workflows/pr.yml` runs on those pull requests, `runs-on:
+pr-untrusted`. factoryd's CI spawner (`internal/chain/chain_ci.go`) polls
+Forgejo for Actions jobs waiting on that label. For each one it registers an
+ephemeral runner of the job's repository, with a token `ci-write` that it makes
+for this call and that never enters the runner pod (below, at the spawner's own
+tokens). It then creates a namespace `factory-agents-ci-<job id>` holding one
+`runtimeClassName: gvisor` pod running `forgejo-runner one-job --wait`. At most
+`CI_MAX_CONCURRENT`, 8, are live at a time, and further jobs wait in Forgejo's
+queue for a later tick. The pod runs as non-root with dropped capabilities and
+no automounted ServiceAccount token. Its egress is default-deny
+(`ciEgressSpec`) and admits only these:
+
+- The in-cluster Forgejo.
+- Athens, the factory's Go module proxy (infra k8s/platform/athens), on its
+  HTTP port 3000.
+- `data.forgejo.org` and `registry.npmjs.org`.
+- The build cache on tcp 5000, for the code repository's job `check` and for a
+  build job.
+- `auth.docker.io`, for a build job (BuildKit fetches the build VM's registry
+  tokens through the `buildctl` session).
+
+The policy denies `169.254.169.254/32` explicitly. The module proxy remains the
+covert channel named above, accepted as the price of a usable Go toolchain. The
+namespace and the ephemeral runner registration are torn down when the pod
+finishes or its 60-minute deadline passes. The spawner stores the death of an
+ended or gone runner pod before its namespace goes, also for a pod that ended
+Succeeded while it was being deleted. The record names what ended it as
+Kubernetes names it. That is the pod's `DisruptionTarget` condition while the
+pod can be read, and the scheduler's `Preempted` or the taint manager's
+`TaintManagerEviction` event once it is gone. It is "deleted outside the
+factory" only for a deletion Kubernetes names no cause of. A job whose pod
+reaches that deadline gets no re-run: the deadline is the job's own limit, and
+the red check's finding says so. A pod that cannot pull its image
+(`ErrImagePull` or `ImagePullBackOff` for more than 3 minutes since the spawner
+first saw it) is torn down too, so its storage frees. Its job gets a new pod
+with a new copy of the pull secret. After 3 such pods the job gets one more pod
+every 15 minutes. Each poll between logs the pull's failure and when the next
+try comes. A runner pod the scheduler refuses room on the node it is pinned to
+for 30 seconds is torn down as well, and its job takes room again at once. This
+counts as no failed pull and raises no cause. The placer counts that node short
+of the pod's room for 10 minutes. Idempotency is the Forgejo job id on the
+namespace label, so a restart or a second poll tick never spawns twice. The job
+that has waited longest is served first. Before a job of a `pull_request` run
+gets a runner, the spawner reads its pull request. When it is closed, or its
+head moved on from the run's commit (a push or force-push), the job gets no
+runner. The spawner cancels its run, which takes it out of Forgejo's queue.
+Forgejo 17 cancels neither by itself.
 
 The spawner also serves the label `main-check`, which `ci.yml`'s job
 `check` of this repository names. Before it makes the pod, it reads the
@@ -832,15 +835,15 @@ the run and correct `runs-on`. factoryd looks in every repository whose jobs it
 serves.
 
 The spawner's pods are the only runners of this Forgejo. Each one is registered
-for one repository, is named `ci-job-<job>`, takes one job and is gone after it.
-Forgejo gives no second job to such a runner, so a job's code gains nothing from
-its pod's registration. A runner that somebody else registers names its labels
-itself. It could take a job of main and report it green. So the spawner reads
-every runner that may take a job of a repository that it serves, the
-organisation's and the instance's too, and raises `A runner that factoryd did not
-register can take CI jobs`. Delete that runner, find who registered it, and run
-the infra repository's `scripts/seed-secrets.sh`, which ends every registration
-token.
+for one repository, is named `ci-job-<job>`, takes one job and is gone after
+it. Forgejo gives no second job to such a runner, so a job's code gains nothing
+from its pod's registration. A runner that somebody else registers names its
+labels itself. It could take a job of main and report it green. So the spawner
+reads every runner that may take a job of a repository that it serves, the
+organisation's and the instance's too. For one that it did not register it
+raises `A runner that factoryd did not register can take CI jobs`. Delete that
+runner, find who registered it, and run the infra repository's
+`scripts/seed-secrets.sh`, which ends every registration token.
 
 The spawner serves one more label of `ci.yml`, `main-images`. By the same proof,
 the job `images` gets a build VM, as a pull request's image build does, and two
@@ -884,9 +887,9 @@ without build machines the job waits, and the spawner raises the same cause as
 above. It also raises that cause when the job has waited 60 minutes for a build
 machine. No new image reaches a base without them.
 
-Two more labels of a main branch get a pod of their own, by the same proof
-(`mainJobs` in `internal/chain/chain_ci.go`). Neither pod reaches an outside
-host, and neither job runs an action:
+Two more labels of a main branch get a pod of their own, by the same proof:
+factoryd reads from Forgejo which push or dispatch started the job's run.
+Neither pod reaches an outside host, and neither job runs an action:
 
 - **`main-project-image`** is for the job `project-image` of
   `project-image.yml`, when the run was dispatched on this repository's `main`.
@@ -906,13 +909,13 @@ host, and neither job runs an action:
   when a push to `main` of the infra repository started the run. The pod gets no
   login. It reads the store with the token that Forgejo makes for each job.
 
-Both jobs run the program of the live factoryd, and so does every other job of the
-infra repository: the check of its pull requests (`pr.yml`) runs in an ordinary pod
-of the untrusted runner, with no login, and loads the configuration as the live
-factoryd does. The `ci` block of the infra repository's project file sizes these pods.
-The pod's init container
-`factoryd` has the image that the Deployment `factoryd` names, and copies the
-program to `/var/run/factoryd`, so the job itself needs no right on that image.
+Both jobs run the program of the live factoryd, and so does every other job of
+the infra repository. The check of its pull requests (`pr.yml`) runs in an
+ordinary pod of the untrusted runner, with no login. It loads the configuration
+as the live factoryd does. The `ci` block of the infra repository's project
+file sizes these pods. The pod's init container `factoryd` has the image that
+the Deployment `factoryd` names, and copies the program to `/var/run/factoryd`,
+so the job itself needs no right on that image.
 
 A project's main jobs get their logins in the same way, by the job's name and
 not by a label of its own. The project has a staging environment, and Forgejo
@@ -921,8 +924,11 @@ job's pod has the Secret `run-logins`, mounted read-only at the path in
 `RUN_LOGINS`:
 
 - **`image`**: `config.json`, a token of the store that belongs to
-  `ci-<project>`, which writes the packages of the project's organisation alone.
-  Name, scope, sweep and the 24 hours are those of `images`.
+  `ci-<project>`, which writes the packages of the project's organisation
+  alone. Its name and its scope have the form of the store's token of `images`
+  above. factoryd revokes it when the pod ends. At its start and every 10
+  minutes factoryd looks for store tokens whose namespace is gone and revokes
+  them too. The store accepts a revoked token for up to 24 hours more.
 - **`staging`, `promote`, `revert`**: `factory-token`, with which the job asks
   factoryd to roll or revert the project's environments and reads its alerts and
   its hold ([console.md](console.md)). The token lies in this Secret alone. factoryd
@@ -1001,149 +1007,139 @@ and factoryd's own. `scripts/bootstrap-images` builds
 and pushes every image that `k8s/` pins, from a workstation, and writes the new
 pins (the infra repository's runbook, section 6).
 
-The runner image (`Dockerfile.runner`) ships forgejo-runner, git, bash,
-node, the Go toolchain, gosec, osv-scanner for the daily scan, unzip
-for the database copy's check of each OSV download, helm, kubectl and Python
-with PyYAML for the infra repository's `config-check`,
-PostgreSQL 17's server for `scripts/pg-test.sh`, `buildctl` and `crane`,
-and nothing that builds
-images: no rootless BuildKit comes up under gVisor, and a root build pod
-in the cluster was the one exception the admission policy had to make.
-Image builds of pull requests run outside the cluster instead
-(`internal/chain/chain_buildvm.go`), on a base that has build
-machines. Key `build_machines` of ConfigMap `cluster-facts` says which:
-`hetzner` on the Hetzner base, `local` on a local base whose container
-runs the build-machine agent, `none` on a local base without it, whose
-store the internet cannot reach, so a rented machine could fetch neither
-buildkit nor a base image. factoryd reads it once at boot
-(`CI_BUILD_MACHINES`; missing or another value stops it). `local` is
-`hetzner` with another provider: the agent at
-`CI_LOCAL_BUILD_MACHINES_URL` (10.0.1.1:8780, the base container's bridge
-address) answers the few Hetzner API calls below with bearer token
-`CI_LOCAL_BUILD_MACHINES_TOKEN` (secret `local-build-machines`, key
-`token`) and runs each server as a throwaway qemu VM from the store's
-copy of `upstream-files.txt`'s debian-cloud line, one at a time, server
-type and location `local`, priced at 0. Its firewall admits the nodes'
-addresses on that bridge (`CI_LOCAL_BUILD_VM_SOURCES`). With `none` factoryd makes no build
-VM and runs no collector of the CI project. A `pr-untrusted-build` job then gets an ordinary runner pod
-without `BUILDKIT_HOST` and with the egress of any other job, and
-`image-build` ends green after the line `No image built: this base has
+The runner image (`Dockerfile.runner`) ships forgejo-runner, git, bash, node,
+the Go toolchain, gosec, `buildctl` and `crane`. It also ships osv-scanner for
+the daily scan and unzip for the database copy's check of each OSV download. It
+has helm, kubectl and Python with PyYAML for the infra repository's
+`config-check`, and PostgreSQL 17's server for `scripts/pg-test.sh`. It ships
+nothing that builds images. No rootless BuildKit comes up under gVisor, and a
+root build pod in the cluster was the one exception the admission policy had to
+make. Image builds of pull requests run outside the cluster instead
+(`internal/chain/chain_buildvm.go`), on a base that has build machines. Key
+`build_machines` of ConfigMap `cluster-facts` says which. It is `hetzner` on
+the Hetzner base, `local` on a local base whose container runs the
+build-machine agent, and `none` on a local base without it. The internet cannot
+reach the store of such a base, so a rented machine could fetch neither
+buildkit nor a base image. factoryd reads it once at boot (`CI_BUILD_MACHINES`;
+missing or another value stops it). `local` is `hetzner` with another provider,
+the agent at `CI_LOCAL_BUILD_MACHINES_URL` (10.0.1.1:8780, the base container's
+bridge address). The agent answers the few Hetzner API calls below with bearer
+token `CI_LOCAL_BUILD_MACHINES_TOKEN` (secret `local-build-machines`, key
+`token`). It runs each server as a throwaway qemu VM from the store's copy of
+`upstream-files.txt`'s debian-cloud line, one at a time, server type and
+location `local`, priced at 0. Its firewall admits the nodes' addresses on that
+bridge (`CI_LOCAL_BUILD_VM_SOURCES`). With `none` factoryd makes no build VM
+and runs no collector of the CI project. A `pr-untrusted-build` job then gets
+an ordinary runner pod without `BUILDKIT_HOST` and with the egress of any other
+job, and `image-build` ends green after the line `No image built: this base has
 no build machines. Main's job images needs one too, so no new image reaches
-this base.` The `changes` job's store
-check still runs. A project from template `ts-go`, whose image builds
-only on a build machine, fails its image jobs at once with a line that
-says so. A pull request cannot choose this: the runner's
+this base.` The `changes` job's store check still runs. A project from template
+`ts-go`, whose image builds only on a build machine, fails its image jobs at
+once with a line that says so. A pull request cannot choose this: the runner's
 environment is factoryd's, from the base's ConfigMap. With `hetzner`:
 
-- **The VM.** A job whose `runs_on` includes `pr-untrusted-build`
-  (`pr.yml`'s `image-build`, labelled so only when the `changes` job
-  selected an image: Forgejo hands a job to a runner before evaluating
-  its `if`) gets a throwaway server of type `CI_BUILD_VM_TYPE` (default
-  `cx33`; debian-12; fsn1, else nbg1, else hel1 while a location
-  answers `resource_unavailable`) in the Hetzner CI project, which holds
-  nothing else. Its
-  cloud-init installs the checksum-pinned buildkitd release of
-  `upstream-files.txt`'s buildkit line (with the release's own runc) and
-  serves it on tcp 1234 behind mTLS. No SSH
-  key, no credential: the VM holds only its own server key. The user_data
-  (the server key and the CA certificate) stays readable from inside the
-  VM through Hetzner's metadata service, so a Dockerfile's `RUN` step can
-  read it; that gives nothing: the key authenticates only this VM, and the
-  CA key that could sign another client is gone.
-- **The certificates.** factoryd mints a CA per VM, signs a server
-  certificate (fixed DNS name `buildkitd`, since the IP is unknown until
-  the server exists) and a client certificate, and drops the CA key. The
-  CA and the client pair go into secret `buildkit-client` in the job's
-  namespace, mounted into the runner pod; the pod gets `BUILDKIT_HOST`,
-  `BUILDKIT_TLS_DIR` and `BUILDKIT_TLS_SERVERNAME`. Before the runner
-  starts, the pod's init container `buildkitd-ready` (same image, same
-  mount and egress) waits up to three minutes for `buildctl debug
-  workers` and, once it answers, writes `ready` as its termination
-   message. A job's first VM that never answers fails the pod there,
-   before the runner takes the job, and the spawner replaces the VM at
-   once; on that second VM (`BUILDKITD_LAST_TRY`) the init container exits
-   0 either way, so a VM that never answers fails the job loudly in
-   `image-build`'s own wait (one more minute), not in a loop of fresh VMs.
-   `image-build` then builds the changed
-  Dockerfiles in parallel, output to `/dev/null`; nothing is pushed.
-- **The cache.** Before each build the runner pod copies the image's
-  cache, which main CI wrote, from the in-cluster build cache into a local
-  OCI layout (`crane pull --format=oci`, by digest) and passes it with
-  `--import-cache type=local,...,digest=<digest>`; buildctl streams what
-  the build needs to the VM over the session it already holds. The VM
-  never reaches the cache and holds no credential for it; nothing does:
-  the cache's network policy is the access control, and a CI namespace
-  (label `factory.ai/ci=true`) may only GET and HEAD. A missing cache
-  (a new image, the first build after a rebuild) logs `no cache for
-  <image>` and builds cold.
-- **The network.** A Hetzner firewall per VM admits tcp 1234 only from the
-  IPv4s the cluster's nodes reach the internet from (`CI_BUILD_VM_SOURCES`,
-  from ConfigMap `cluster-facts`, which `scripts/cluster-facts <base>` of
-  the infra repository writes: the nodes' own addresses on a Hetzner base,
-  the one address the nodes leave through on the local base) and lets the
-  VM out on tcp 80/443 and
-  tcp/udp 53 only. The runner pod's egress policy gains exactly
-  `<vm ip>/32` on tcp 1234. The VM's egress is not name-restricted (Hetzner
-  firewalls match IPs): the build context is code the agent already had,
-  and the lease bounds the window.
-- **The lifecycle.** Every server and firewall is a row in
-  `cloud_resources`, written before the create call and labelled
-  `factory=ci`, `job=<id>`, `resource=<row>`. When the job's pod finishes
-  (success, failure, deadline) the spawner deletes the server, then the
-  firewall (once: a firewall its deleting server still holds is left to
-  the collector, so teardown never stalls the poll loop), then the
-  namespace. For three minutes after a runner finished, its job is not
-  claimed again even if Forgejo still lists it waiting. The collector
-  (every minute) is the backstop: it deletes resources whose lease (job
-  deadline plus 15 minutes) expired or whose job namespace is gone,
-  deletes any server or firewall in the project the registry does not
-  know and any primary IP no server holds, and marks rows whose resource
-  vanished. Deletes are idempotent; primary-IP counts lag a few seconds
-  after a delete, so nothing trusts one snapshot. A server the provider
-  lists `off` serves nothing and nobody powers it on again, so the
-  collector deletes it too (the VM died). A stop or a start of factoryd
-  takes no machine: the job's runner pod runs on through a roll, the row
-  and the job's namespace carry the machine across it, and the next
-  factoryd's collector ends the machine by the same rules. A crash leaves
-  nothing more behind: what no row knows, the next pass deletes. The
-  bounds: a machine whose job hangs ends with its lease, 75 minutes after
-  its creation, whenever a collector runs. A factoryd that crashes and
-  never comes back, a stop with no factoryd after it, and a collector
-  whose list call fails leave the machines (two at most, one on the local
-  base) until a collector runs again. The shutdown of the whole factory (`scripts/factory-off` of the infra
-  repository) waits until no Actions run is open and, on the Hetzner
-  base, deletes every server left in the CI project once the nodes are
-  off, when no runner pod is left to use one.
-- **A machine gone under its job.** The namespace of a job that gets a
-  machine carries `factory.ai/build-machine=true`. When its runner pod runs
-  and no open server row is the job's (the collector read the server gone
-  or off, or a registry restored to an earlier time never had it, and the
-  collector deleted the server as unknown), the spawner ends the job
-  at once instead of letting `buildctl` wait on an address where nothing
-  answers until the workflow's own timeout. For a job its runner took it
-  first stores the runner pod's death, class `platform`, rule
-  `machine_gone` ("its build machine was gone"), under the runner's
-  registration UUID, then cancels the job's run in Forgejo, then tears the
-  namespace down. A death it cannot store leaves the job for the next
-  poll: no cancel goes out without its record. A runner that lost its
-  machine before it took its job is torn down alone, and the job, still
-  waiting, gets a new machine at once. The run goes again by code, with
-  no card: on main the chain poller, on a pull request the checks gate,
-  run a run whose red jobs are all cancelled and one of whose runner
-  pods died of a platform cause again, once (Forgejo's job re-run, which
-  takes the jobs that need a re-run job with it). A run taken down again
-  at its re-run goes the way of any red run. A guest that dies while the
-  provider still lists its server running is not seen: its job waits until
-  the workflow's own timeout and then goes red, with no re-run.
-- **The interlock.** The collector deletes whatever its
-  project holds, so a wrong token would wipe another project. A pass
-  that lists a server or a primary IP on one of the cluster nodes'
-  IPv4s (the cluster's own addresses sit unassigned during a rebuild), or
-  a server, firewall, volume or primary IP labelled `factory=` another
-  project, deletes nothing and logs
-  `refusing the pass: ...`; so does a pass without node IPs to compare.
-  A hand-made unlabelled server off the node addresses is still deleted.
-  The gateway's agent-project collector runs the same check.
+- **The VM.** A job whose `runs_on` includes `pr-untrusted-build` gets a
+  throwaway server in the Hetzner CI project, which holds nothing else. That
+  job is `pr.yml`'s `image-build`. It has the label only when the `changes` job
+  selected an image, since Forgejo hands a job to a runner before evaluating
+  its `if`. The server has the type `CI_BUILD_VM_TYPE` (default `cx33`) and
+  debian-12. It stands in fsn1, else nbg1, else hel1 while a location answers
+  `resource_unavailable`. Its cloud-init installs the checksum-pinned buildkitd
+  release of `upstream-files.txt`'s buildkit line (with the release's own runc)
+  and serves it on tcp 1234 behind mTLS. No SSH key, no credential: the VM
+  holds only its own server key. The user_data (the server key and the CA
+  certificate) stays readable from inside the VM through Hetzner's metadata
+  service, so a Dockerfile's `RUN` step can read it. That gives nothing: the
+  key authenticates only this VM, and the CA key that could sign another client
+  is gone.
+- **The certificates.** factoryd mints a CA per VM, signs a server certificate
+  (fixed DNS name `buildkitd`, since the IP is unknown until the server exists)
+  and a client certificate, and drops the CA key. The CA and the client pair go
+  into secret `buildkit-client` in the job's namespace, mounted into the runner
+  pod; the pod gets `BUILDKIT_HOST`, `BUILDKIT_TLS_DIR` and
+  `BUILDKIT_TLS_SERVERNAME`. Before the runner starts, the pod's init container
+  `buildkitd-ready` (same image, same mount and egress) waits up to three
+  minutes for `buildctl debug workers` and, once it answers, writes `ready` as
+  its termination message. A job's first VM that never answers fails the pod
+  there, before the runner takes the job, and the spawner replaces the VM at
+  once. On that second VM (`BUILDKITD_LAST_TRY`) the init container exits 0
+  either way. So a VM that never answers fails the job loudly in
+  `image-build`'s own wait (one more minute), not in a loop of fresh VMs.
+  `image-build` then builds the changed Dockerfiles in parallel, output to
+  `/dev/null`; nothing is pushed.
+- **The cache.** Before each build the runner pod copies the image's cache,
+  which main CI wrote, from the in-cluster build cache into a local OCI layout
+  (`crane pull --format=oci`, by digest). It passes the layout with
+  `--import-cache type=local,...,digest=<digest>`. buildctl streams what the
+  build needs to the VM over the session it already holds. The VM never reaches
+  the cache and holds no credential for it; nothing does: the cache's network
+  policy is the access control, and a CI namespace (label `factory.ai/ci=true`)
+  may only GET and HEAD. A missing cache (a new image, the first build after a
+  rebuild) logs `no cache for <image>` and builds cold.
+- **The network.** A Hetzner firewall per VM lets the VM out on tcp 80/443 and
+  tcp/udp 53 only. It admits tcp 1234 only from the IPv4s the cluster's nodes
+  reach the internet from. These are the nodes' own addresses on a Hetzner
+  base, and the one address the nodes leave through on the local base. factoryd
+  reads them as `CI_BUILD_VM_SOURCES` from ConfigMap `cluster-facts`, which
+  `scripts/cluster-facts <base>` of the infra repository writes. The runner
+  pod's egress policy gains exactly `<vm ip>/32` on tcp 1234. The VM's egress
+  is not name-restricted (Hetzner firewalls match IPs): the build context is
+  code the agent already had, and the lease bounds the window.
+- **The lifecycle.** Every server and firewall is a row in `cloud_resources`,
+  written before the create call and labelled `factory=ci`, `job=<id>`,
+  `resource=<row>`. When the job's pod finishes (success, failure, deadline)
+  the spawner deletes the server, then the firewall, then the namespace. It
+  tries the firewall once: a firewall its deleting server still holds is left
+  to the collector, so teardown never stalls the poll loop. For three minutes
+  after a runner finished, its job is not claimed again even if Forgejo still
+  lists it waiting. The collector (every minute) is the backstop. It deletes
+  resources whose lease (job deadline plus 15 minutes) expired or whose job
+  namespace is gone. It deletes any server or firewall in the project the
+  registry does not know and any primary IP no server holds. It marks rows
+  whose resource vanished. Deletes are idempotent; primary-IP counts lag a few
+  seconds after a delete, so nothing trusts one snapshot. A server the provider
+  lists `off` serves nothing and nobody powers it on again, so the collector
+  deletes it too (the VM died). A stop or a start of factoryd takes no machine.
+  The job's runner pod runs on through a roll, and the row and the job's
+  namespace carry the machine across it. The next factoryd's collector ends the
+  machine by the same rules. A crash leaves nothing more behind: what no row
+  knows, the next pass deletes. The bounds: a machine whose job hangs ends with
+  its lease, 75 minutes after its creation, whenever a collector runs. Three
+  faults leave the machines (two at most, one on the local base) until a
+  collector runs again: a factoryd that crashes and never comes back, a stop
+  with no factoryd after it, and a collector whose list call fails. The
+  shutdown of the whole factory (`scripts/factory-off` of the infra repository)
+  waits until no Actions run is open. On the Hetzner base it then deletes every
+  server left in the CI project once the nodes are off, when no runner pod is
+  left to use one.
+- **A machine gone under its job.** The namespace of a job that gets a machine
+  carries `factory.ai/build-machine=true`. The collector can read the job's
+  server as gone or off. A registry restored to an earlier time never had the
+  server, and then the collector deletes it as unknown. In both cases no open
+  server row is the job's while its runner pod runs, and the spawner ends the
+  job at once. Otherwise `buildctl` would wait on an address where nothing
+  answers until the workflow's own timeout. For a job its runner took it first
+  stores the runner pod's death under the runner's registration UUID, class
+  `platform`, rule `machine_gone` ("its build machine was gone"). Then it
+  cancels the job's run in Forgejo, and last it tears the namespace down. A
+  death it cannot store leaves the job for the next poll: no cancel goes out
+  without its record. A runner that lost its machine before it took its job is
+  torn down alone, and the job, still waiting, gets a new machine at once. The
+  run goes again by code, with no card. This holds for a run whose red jobs are
+  all cancelled and one of whose runner pods died of a platform cause. On main
+  the chain poller runs it again, on a pull request the checks gate, once. Both
+  use Forgejo's job re-run, which takes the jobs that need a re-run job with
+  it. A run taken down again at its re-run goes the way of any red run. A guest
+  that dies while the provider still lists its server running is not seen: its
+  job waits until the workflow's own timeout and then goes red, with no re-run.
+- **The interlock.** The collector deletes whatever its project holds, so a
+  wrong token would wipe another project. A pass deletes nothing and logs
+  `refusing the pass: ...` in three cases. It lists a server or a primary IP on
+  one of the cluster nodes' IPv4s (the cluster's own addresses sit unassigned
+  during a rebuild). It lists a server, firewall, volume or primary IP labelled
+  `factory=` another project. Or it has no node IPs to compare. A hand-made
+  unlabelled server off the node addresses is still deleted. The gateway's
+  agent-project collector runs the same check.
 - **Failure and back-off.** The price catalogue is read once an hour (a
   failed refresh keeps the last one). A failed provision (the API down, a
   bad token, the quota) pauses build claims for a minute, so an outage
@@ -1168,25 +1164,23 @@ every write. None of the gate's credentials sits in a pod that runs an
 agent's command, no project reads another's, and what a project may read
 comes from its file alone.
 
-- **The gate.** One pod in the namespace `factory-agents-gate-<project>`,
-  which no project lists (label `factory/gate`, pod security `restricted`).
-  It runs the gate image (`Dockerfile.gate`: Debian's git, pgbouncer and
-  caddy, PostgreSQL 17's psql, kubectl, bash and jq, and no binary of this
-  repository) as user 1000 under gVisor, with no automounted token: the
-  account's own token is projected for an hour where kubectl reads it in
-  the cluster. factoryd's admission policy refuses a gate's Deployment
-  without gVisor, a non-root user, limits on every container and no
-  automounted token. Its program `gate/gate.sh` runs each part in the
-  background and ends when one of them ends, so the pod starts again.
-  factoryd makes a customer project's gate (`objects: factory`) in its
-  reconcile, once the project's namespaces stand
+- **The gate.** One pod in the namespace `factory-agents-gate-<project>`, which
+  no project lists (label `factory/gate`, pod security `restricted`). It runs
+  the gate image (`Dockerfile.gate`: Debian's git, pgbouncer and caddy,
+  PostgreSQL 17's psql, kubectl, bash and jq, and no binary of this repository)
+  as user 1000 under gVisor. It has no automounted token: the account's own
+  token is projected for an hour where kubectl reads it in the cluster.
+  factoryd's admission policy refuses a gate's Deployment without gVisor, a
+  non-root user, limits on every container and no automounted token. Its
+  program `gate/gate.sh` runs each part in the background and ends when one of
+  them ends, so the pod starts again. factoryd makes a customer project's gate
+  (`objects: factory`) in its reconcile, once the project's namespaces stand
   (`internal/projects/gate.go`), with the image that `GATE_IMAGE` names. A
-  project not registered yet waits, since its keys need its repository,
-  and the removal of a project deletes the gate's namespace with the
-  project's. The factory's own projects (`objects: seed`) share one gate,
-  named `factory`, which Flux applies from this repository's
-  `k8s/gate-factory.yaml`, and the roll pins its image there and in
-  factoryd's `GATE_IMAGE` (Ship).
+  project not registered yet waits, since its keys need its repository, and the
+  removal of a project deletes the gate's namespace with the project's. The
+  factory's own projects (`objects: seed`) share one gate, named `factory`,
+  which Flux applies from this repository's `k8s/gate-factory.yaml`, and the
+  roll pins its image there and in factoryd's `GATE_IMAGE` (Ship).
 - **The cluster.** The gate's ServiceAccount `gate` is bound to
   Kubernetes' ClusterRole `view` by a RoleBinding `factory-gate` in each
   of the project's `namespaces` and in no other namespace. `view` reads
@@ -1197,48 +1191,51 @@ comes from its file alone.
   its one right beyond them is the ClusterRole `factory-gate-nodes`, which
   reads nodes. A namespace the project's file no longer lists loses its
   binding at the next reconcile.
-- **The repositories.** The gate serves the project's `repository` and
-  each of its `companions`. It holds one read-only deploy key per
-  repository, titled `factory-read-gate`, and a key of that title that may
-  write is deleted. It clones each repository once as a mirror over
-  Forgejo's SSH, with the host key checked against the file `/known_hosts/known_hosts`, and
-  fetches each every 60 seconds: a fetch that fails is logged and tried
-  again 60 seconds later, and a repository whose key is missing is not
-  fetched. `git daemon` serves the copies at
-  `git://<gate>:9418/<owner>/<name>`: a clone and a fetch pass, a push
-  fails with `service not enabled`. A customer project is its own Forgejo
-  organisation, and the loader refuses a companion of another owner
-  (`companion <repository> belongs to another owner: a project reads only
-  repositories of its own owner`), so its gate's keys reach its own
-  repositories alone. The factory's gate serves
-  `sf/ai-software-factory-code`, `sf/ai-software-factory-infra` and
-  `sf/ai-software-factory`.
-- **The database, the factory's gate alone.** pgbouncer on port 6432
-  logs every connection in to the `gateway` database as `factory_reader`,
-  a role that may `SELECT` and nothing else: every table of the schema,
-  but no column that holds a credential. `console_sessions` it does not
-  read at all, and six tables it reads column by column: `projects`
-  without its five tokens, a mirror without its token, a live session
-  without its message token, a chat proposal without its token, a chat
-  message without its proposal, token and tool calls, and a chat token
-  without its hash and sealed half. pgbouncer asks the client for no
-  password and ignores the user it names, so the network policy is the
-  access control: the inspection pods of the factory's projects (the pods
-  of the `inspect` tool, below) alone reach the port. The grants are
-  migrations (`20261220190223_factory_reader.sql`,
-  `20261224150000_factory_reader_later_tables.sql`, by which the migrating
-  role grants the role SELECT on every table a later migration adds, and
-  `20261228160000_factory_reader_connect.sql`, since CloudNativePG from 1.31 on makes a
-  database that only its owner may connect to), which
+- **The repositories.** The gate serves the project's `repository` and each of
+  its `companions`. It holds one read-only deploy key per repository, titled
+  `factory-read-gate`, and a key of that title that may write is deleted. It
+  clones each repository once as a mirror over Forgejo's SSH, with the host key
+  checked against the file `/known_hosts/known_hosts`, and fetches each every
+  60 seconds. It logs a fetch that fails and tries it again 60 seconds later. A
+  repository whose key is missing is not fetched. `git daemon` serves the
+  copies at `git://<gate>:9418/<owner>/<name>`: a clone and a fetch pass, a
+  push fails with `service not enabled`. A customer project is its own Forgejo
+  organisation. The loader refuses a companion of another owner (`companion
+  <repository> belongs to another owner: a project reads only repositories of
+  its own owner`). So its gate's keys reach its own repositories alone. The
+  factory's gate serves `sf/ai-software-factory-code`,
+  `sf/ai-software-factory-infra` and `sf/ai-software-factory`.
+- **The database, the factory's gate alone.** pgbouncer on port 6432 logs every
+  connection in to the `gateway` database as `factory_reader`, a role that may
+  `SELECT` and nothing else: every table of the schema, but no column that
+  holds a credential. `console_sessions` it does not read at all. Six tables it
+  reads column by column:
+
+  - `projects` without its five tokens.
+  - A mirror without its token.
+  - A live session without its message token.
+  - A chat proposal without its token.
+  - A chat message without its proposal, token and tool calls.
+  - A chat token without its hash and sealed half.
+
+  pgbouncer asks the client for no password and ignores the user it names, so
+  the network policy is the access control. The inspection pods of the
+  factory's projects (the pods of the `inspect` tool, below) alone reach the
+  port. The grants are three migrations. The first is
+  `20261220190223_factory_reader.sql`. By
+  `20261224150000_factory_reader_later_tables.sql` the migrating role grants
+  the role SELECT on every table a later migration adds.
+  `20261228160000_factory_reader_connect.sql` exists since CloudNativePG from
+  1.31 on makes a database that only its owner may connect to. The migrations
   grant only when the role exists, since the seed creates the role outside
-  the migrations, and a migration applies once: the role must exist before
-  the first boot that applies the files. A base that gets the role later
-  needs their rows deleted from `schema_migrations` and factoryd or the
-  gateway restarted, which applies them again. The test
-  `TestEveryCredentialColumnIsDecided` holds the set: a column must be
-  readable by the role, on the test's deny list, or `console_sessions`'s,
-  and a readable column whose name says credential fails it, so a new
-  table that holds a credential takes the grant back in its migration.
+  them. A migration applies once, so the role must exist before the first boot
+  that applies the files. A base that gets the role later needs their rows
+  deleted from `schema_migrations` and factoryd or the gateway restarted, which
+  applies them again. The test `TestEveryCredentialColumnIsDecided` holds the
+  set. A column must be readable by the role, on the test's deny list, or
+  `console_sessions`'s. A readable column whose name says credential fails the
+  test. So a new table that holds a credential takes the grant back in its
+  migration.
 - **SigNoz, the factory's gate alone.** caddy on port 8080 forwards to
   SigNoz's server with the header `SIGNOZ-API-KEY`, the key of the service
   account `factory-gate`, which holds SigNoz's viewer role, and without
@@ -1262,113 +1259,110 @@ comes from its file alone.
   gates' accounts (every request they make, at level `Metadata`, from
   the node's audit log) reach SigNoz's logs as the service
   `kube-apiserver-audit`, kept as long as SigNoz keeps logs.
-- **Who reaches it.** The gate's network policy admits the project's
-  sandboxes (pods labelled `factory/project: <project>` in task
-  namespaces) and its inspection pods (in the gate's own namespace,
-  labelled `factory/inspect: <project>`) on 8001 and 9418, and the
-  inspection pods alone on 6432 and 8080. Out, a gate reaches the API
-  server, Forgejo's SSH and kube-dns for their names, and the factory's
-  gate also the primary of `sf-cluster` on 5432 (CNPG moves that label to
-  the new primary at a switchover) and SigNoz's server on 8080. No gate
-  reaches another. A sandbox's egress admits its own gate's Service on
-  8001 and 9418 and kube-dns for its name alone, so no sandbox reaches
-  another project's gate. An inspection pod reaches its gate alone on the
-  ports the gate serves, and kube-dns for the gate's name: no API server,
-  no other pod, no address outside the cluster.
+- **Who reaches it.** The gate's network policy admits two kinds of pod on 8001
+  and 9418. They are the project's sandboxes (pods labelled `factory/project:
+  <project>` in task namespaces) and its inspection pods (in the gate's own
+  namespace, labelled `factory/inspect: <project>`). It admits the inspection
+  pods alone on 6432 and 8080. Out, a gate reaches the API server, Forgejo's
+  SSH and kube-dns for their names. The factory's gate also reaches the primary
+  of `sf-cluster` on 5432 (CNPG moves that label to the new primary at a
+  switchover) and SigNoz's server on 8080. No gate reaches another. A sandbox's
+  egress admits its own gate's Service on 8001 and 9418 and kube-dns for its
+  name alone, so no sandbox reaches another project's gate. An inspection pod
+  reaches its gate alone on the ports the gate serves, and kube-dns for the
+  gate's name: no API server, no other pod, no address outside the cluster.
 - **From a sandbox.** A session pod's environment names its gate twice:
   `GATE_KUBE` is the proxy,
   `http://gate.factory-agents-gate-<project>.svc.cluster.local:8001`, and
-  `GATE_GIT` the daemon, `git://` on the same host and port 9418, whose
-  value carries no path, and `<owner>/<name>` is appended for a
-  repository. A third variable, `GATE_NAMESPACES`, lists the namespaces
-  the gate reads, space-separated: the project's own, and for the
-  factory's projects those of both seed projects. Before the agent
-  starts, the worker writes `~/.kube/config` with one cluster at the proxy
-  and a context that names no user and the first of those namespaces, so
-  the agent's kubectl holds no credential and reads with the gate's token
-  alone. The cluster-wide lists (`namespaces`, and `pods` in `default`)
-  are refused, so the agent passes `-n` for any other namespace. The proxy refuses every `POST`,
-  `PUT`, `PATCH` and `DELETE` with 403 and keeps its default refused
-  paths, so `exec` and `attach` into a pod are refused too, and anything
-  that passed would meet `view`, which writes nothing. So `kubectl get`,
-  `kubectl describe` and `kubectl logs` answer, and `apply`, `delete`,
-  `exec`, `cp` and `port-forward` are refused. A `git` command against
-  `$GATE_GIT/<owner>/<name>` clones and fetches, and no push reaches a
-  repository. The brief tells the agent: "kubectl reads your project's
-  namespaces ($GATE_NAMESPACES, pass -n) through a read-only gate, and git
-  clone $GATE_GIT/<owner>/<name> reads its repositories."
-- **The inspect tool.** The console's project agent and the architect
-  have no sandbox, so their tool `inspect` runs one command for them
-  ([console.md](console.md) names the tool): a pod beside the gate, in
-  the gate's namespace, of the gate's image under `bash -lc`, deleted at
-  every end. It holds no token and no volume. Its `KUBECONFIG` is the
-  image's `/etc/gate/kubeconfig`, the proxy at its short name with no
-  user and no namespace, its `GATE_GIT` is `git://gate:9418`, with no
-  trailing slash, and its `GATE_NAMESPACES` lists the gate's namespaces.
-  So it has a sandbox's reads, and beside the factory's gate also psql through
-  pgbouncer (`PGHOST=gate`, `PGPORT=6432`, `PGUSER=factory_reader`,
-  `PGDATABASE=gateway`) and the SigNoz proxy on `gate:8080`. The answer's
-  first line is `exit <code>, <n> bytes`.
-- **The proof.** After every reconcile that made or read the gate, which
-  runs at boot, at each new configuration version and every hour,
-  factoryd asks the API server, as `kubectl auth can-i` does, whether the
-  account `system:serviceaccount:<gate namespace>:gate` may `list pods`
-  in a namespace of another project (the first namespace of the first
-  other project by name, a customer project's for the factory's gate,
-  since the factory's projects share it), `get secrets` in each of the
-  project's own namespaces and `create deployments` in the project's
-  first namespace. Each answer must be `no`. A fourth question lists the
-  pods of each of the project's namespaces: no pod may carry an env var
-  whose name holds `password`, `secret`, `token` or `key` (any case) with a
-  literal value, since `view` reads pod specs. A name that ends in `_FILE`,
-  `_PATH` or `_MODE` passes: it says where a credential is, not what it is. A passing proof writes no
-  line. The first `yes` stops the proof and logs `project <name>: gate
-  check <verb> <resource> in <namespace>: yes: card <id> asks`. For a
-  customer project the factory then deletes the gate's RoleBindings
-  `factory-gate` in each of the project's namespaces, so the gate reads
-  no namespace until the next reconcile makes them again. A literal
-  credential in a pod files its card, which names the pod, the container
-  and the env var and never the value, and cuts nothing, since a literal
-  is not a grant. For both kinds
-  it files a human card on the project's repository, of source
-  `read-gate`, titled `The gate of <project> may <verb> <resource> in
-  <namespace>. Find the grant and remove it.`, which names where a grant
-  nobody made on purpose hides: a RoleBinding or a ClusterRoleBinding of
-  that account or of the groups `system:serviceaccounts` and
-  `system:authenticated`, or a change to the `view` ClusterRole. For the
-  factory's gate the factory cuts nothing, since Flux applies its
-  bindings from `k8s/gate-factory.yaml`, and each of the factory's two
-  projects proves the gate in its own reconcile and files on its own
-  repository.
+  `GATE_GIT` the daemon, `git://` on the same host and port 9418. The value of
+  `GATE_GIT` carries no path, and `<owner>/<name>` is appended for a
+  repository. A third variable, `GATE_NAMESPACES`, lists the namespaces the
+  gate reads, space-separated: the project's own, and for the factory's
+  projects those of both seed projects. Before the agent starts, the worker
+  writes `~/.kube/config` with one cluster at the proxy and a context that
+  names no user and the first of those namespaces. So the agent's kubectl holds
+  no credential and reads with the gate's token alone. The cluster-wide lists
+  (`namespaces`, and `pods` in `default`) are refused, so the agent passes `-n`
+  for any other namespace. The proxy refuses every `POST`, `PUT`, `PATCH` and
+  `DELETE` with 403 and keeps its default refused paths, so `exec` and `attach`
+  into a pod are refused too. Anything that passed would meet `view`, which
+  writes nothing. So `kubectl get`, `kubectl describe` and `kubectl logs`
+  answer, and `apply`, `delete`, `exec`, `cp` and `port-forward` are refused. A
+  `git` command against `$GATE_GIT/<owner>/<name>` clones and fetches, and no
+  push reaches a repository. The brief tells the agent: "kubectl reads your
+  project's namespaces ($GATE_NAMESPACES, pass -n) through a read-only gate,
+  and git clone $GATE_GIT/<owner>/<name> reads its repositories."
+- **The inspect tool.** The console's project agent and the architect have no
+  sandbox, so their tool `inspect` runs one command for them
+  ([console.md](console.md) names the tool). It runs in a pod beside the gate,
+  in the gate's namespace, of the gate's image under `bash -lc`, deleted at
+  every end. It holds no token and no volume. Its `KUBECONFIG` is the image's
+  `/etc/gate/kubeconfig`, the proxy at its short name with no user and no
+  namespace, its `GATE_GIT` is `git://gate:9418`, with no trailing slash, and
+  its `GATE_NAMESPACES` lists the gate's namespaces. So it has a sandbox's
+  reads, and beside the factory's gate also psql through pgbouncer
+  (`PGHOST=gate`, `PGPORT=6432`, `PGUSER=factory_reader`, `PGDATABASE=gateway`)
+  and the SigNoz proxy on `gate:8080`. The answer's first line is `exit <code>,
+  <n> bytes`.
+- **The proof.** A reconcile runs at boot, at each new configuration version
+  and every hour. After every one that made or read the gate, factoryd asks the
+  API server, as `kubectl auth can-i` does, what the account
+  `system:serviceaccount:<gate namespace>:gate` may do:
+
+  - `list pods` in a namespace of another project. That is the first namespace
+    of the first other project by name, a customer project's for the factory's
+    gate, since the factory's projects share it.
+  - `get secrets` in each of the project's own namespaces.
+  - `create deployments` in the project's first namespace.
+
+  Each answer must be `no`. A fourth question lists the pods of each of the
+  project's namespaces. No pod may carry an env var whose name holds
+  `password`, `secret`, `token` or `key` (any case) with a literal value, since
+  `view` reads pod specs. A name that ends in `_FILE`, `_PATH` or `_MODE`
+  passes: it says where a credential is, not what it is. A passing proof writes
+  no line. The first `yes` stops the proof and logs `project <name>: gate check
+  <verb> <resource> in <namespace>: yes: card <id> asks`. For a customer
+  project the factory then deletes the gate's RoleBindings `factory-gate` in
+  each of the project's namespaces, so the gate reads no namespace until the
+  next reconcile makes them again. A literal credential in a pod files its
+  card, which names the pod, the container and the env var and never the value,
+  and cuts nothing, since a literal is not a grant. For both kinds it files a
+  human card on the project's repository, of source `read-gate`, titled `The
+  gate of <project> may <verb> <resource> in <namespace>. Find the grant and
+  remove it.`, which names where a grant nobody made on purpose hides. That is
+  a RoleBinding or a ClusterRoleBinding of that account or of the groups
+  `system:serviceaccounts` and `system:authenticated`, or a change to the
+  `view` ClusterRole. For the factory's gate the factory cuts nothing, since
+  Flux applies its bindings from `k8s/gate-factory.yaml`, and each of the
+  factory's two projects proves the gate in its own reconcile and files on its
+  own repository.
 
   A delete that fails leaves the bindings and changes the card's words to
   "The factory could not delete the gate's bindings to view. Remove them
   by hand."
 
-  The card says what the deletion cannot do: a grant the factory did not
-  make stands until a human removes it. The deletion takes the factory's
-  own bindings alone. The next reconcile makes them again and asks once
-  more. The factory keeps one `read-gate` card standing at a time and
-  files a new one only once that card is closed, so a human who closes
-  the card without removing the grant gets a new one at the next
-  reconcile.
+  The card says what the deletion cannot do: a grant the factory did not make
+  stands until a human removes it. The deletion takes the factory's own
+  bindings alone. The next reconcile makes them again and asks once more. The
+  factory keeps one `read-gate` card standing at a time and files a new one
+  only once that card is closed. So a human who closes the card without
+  removing the grant gets a new one at the next reconcile.
 - **Where the credentials live.** In the Secret `gate-keys` of the gate's
-  namespace, mounted read-only into the gate pod alone: one read-only
-  deploy key per repository under `owner_name`, and `known_hosts`,
-  Forgejo's host key, which the pod sees as the file `/known_hosts/known_hosts`
-  under the mounted directory `/known_hosts`. The factory's Secret also holds `pg`, the password
-  of `factory_reader`, and `signoz`, the viewer key. For a customer
-  project factoryd writes the Secret before the key reaches Forgejo, so
-  a run cut between the two leaves Forgejo without a key, which the next
-  reconcile makes again, never a key whose private half is lost. The seed
-  of the infra repository writes the factory's
-  (`scripts/seed-secrets.sh` there) and the SigNoz objects job its
+  namespace, mounted read-only into the gate pod alone. The Secret holds one
+  read-only deploy key per repository under `owner_name`, and `known_hosts`,
+  Forgejo's host key. The pod sees that key as the file
+  `/known_hosts/known_hosts` under the mounted directory `/known_hosts`. The
+  factory's Secret also holds `pg`, the password of `factory_reader`, and
+  `signoz`, the viewer key. For a customer project factoryd writes the Secret
+  before the key reaches Forgejo. So a run cut between the two leaves Forgejo
+  without a key, which the next reconcile makes again. It never leaves a key
+  whose private half is lost. The seed of the infra repository writes the
+  factory's (`scripts/seed-secrets.sh` there) and the SigNoz objects job its
   `signoz` key. pgbouncer and caddy start once the Secret holds their keys,
-  which the gate looks for every 10 seconds, so a cold rebuild needs no
-  restart of the gate. Every 60 seconds it compares each key with the one
-  its program started with, and a key that changed ends the gate, so the
-  pod starts again with the new one. Nothing of it reaches a sandbox or an
-  inspection pod.
+  which the gate looks for every 10 seconds, so a cold rebuild needs no restart
+  of the gate. Every 60 seconds it compares each key with the one its program
+  started with, and a key that changed ends the gate, so the pod starts again
+  with the new one. Nothing of it reaches a sandbox or an inspection pod.
 - **The limits.** An `inspect` command holds 1 to 8192 bytes and runs
   60 seconds at most, the deadline of its pod, and one that ignores the
   stop ends five seconds later. Its log is read to 1 MiB, scrubbed and
@@ -1408,53 +1402,51 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
 - `factory.ci.job.duration{job,event,status}`: a 60 s poll of the code
   repository's `actions/tasks` (the registrar token), once per finished
   job, its `updated_at` minus `run_started_at`.
-- `factory.ci.run.duration{event,status}`: the same poll of
-  `actions/runs`, `event` the trigger (`push`, `pull_request`, `schedule`,
-  `workflow_dispatch`), once per finished run, `stopped` minus `created`: from
-  the push (or pull request event) to the last job's finish, queue time
-  included; Forgejo stops a failed run at its first failing job, so a
-  failed run's duration is the time to the first red job, not the wall
-  time of all its jobs. What finishes while factoryd is down is lost.
-- `factory.ci.job.queue{label,job}`: the CI spawner's 10 s poll of
-  `actions/runners/jobs` for each label that it serves, and under
-  the label `unserved` for the jobs that nothing serves, from the first poll
-  that sees a job waiting to the first that sees it taken. The list holds waiting and running jobs only,
-  with no creation time, so a job a runner takes before a poll sees it
-  waiting (the near-zero queues) is not measured: it counts in `factory.ci.job.queue.unmeasured{label,job}`,
-  and the histogram's low quantiles read high by that share. A job that
-  is taken and finishes between two polls is never listed, so it is not
-  counted either. The first poll's time is kept in the store
-  (`ci_job_waits`), so a job that waits across a restart is measured from
-  it. The `checks`
-  timeline step lists the head's jobs under `jobs`: `name`, `status`,
-  `run_s` and, where measured, `queue_s`.
-- `factory.ci.buildvm.lifetime`, `.ready` (create to buildkitd's first
-  answer: a build runner pod's init container `buildkitd-ready` polls
-  `buildctl debug workers` against its own VM, at most 3 minutes, before
-  the job starts; the spawner reads its `finishedAt` before the teardown,
-  only when its termination message is `ready`)
-  and
-  `.cost` (started hours times the row's hourly price), each
-  `{server_type,deleted_by}` with `deleted_by` `teardown` or `collector`,
-  at the moment a build VM's row closes.
+- `factory.ci.run.duration{event,status}`: the same poll of `actions/runs`,
+  `event` the trigger (`push`, `pull_request`, `schedule`,
+  `workflow_dispatch`), once per finished run, `stopped` minus `created`. That
+  is the time from the push (or pull request event) to the last job's finish,
+  queue time included. Forgejo stops a failed run at its first failing job, so
+  a failed run's duration is the time to the first red job, not the wall time
+  of all its jobs. What finishes while factoryd is down is lost.
+- `factory.ci.job.queue{label,job}`: the time from the first poll that sees a
+  job waiting to the first that sees it taken. The CI spawner polls
+  `actions/runners/jobs` every 10 s for each label that it serves, and under
+  the label `unserved` for the jobs that nothing serves. The list holds waiting
+  and running jobs only, with no creation time. So a job a runner takes before
+  a poll sees it waiting (the near-zero queues) is not measured. It counts in
+  `factory.ci.job.queue.unmeasured{label,job}`, and the histogram's low
+  quantiles read high by that share. A job that is taken and finishes between
+  two polls is never listed, so it is not counted either. The first poll's time
+  is kept in the store (`ci_job_waits`), so a job that waits across a restart
+  is measured from it. The `checks` timeline step lists the head's jobs under
+  `jobs`: `name`, `status`, `run_s` and, where measured, `queue_s`.
+- `factory.ci.buildvm.lifetime`, `.ready` and `.cost`, each
+  `{server_type,deleted_by}` with `deleted_by` `teardown` or `collector`, at
+  the moment a build VM's row closes. `.cost` is the started hours times the
+  row's hourly price. `.ready` runs from the create to buildkitd's first
+  answer. A build runner pod's init container `buildkitd-ready` polls `buildctl
+  debug workers` against its own VM for it, at most 3 minutes, before the job
+  starts. The spawner reads that container's `finishedAt` before the teardown,
+  only when its termination message is `ready`.
 - `factory.roll.duration{deployment}`, `.apply` and `.ready`: from boot on,
-  every 15 s, factoryd reads the newest `main` commit that touched `k8s/`
-  (Forgejo's history simplification answers a merged pull request's head,
-  so the head of a merged pull request stands for its merge commit,
-  compared with the merge's first parent; the newest roll task's pull
-  request is read by its number, any other among the 50 closed pull
-  requests updated last); for every roll target (factoryd, gateway, worker, sandbox-base,
-  ci-runner, fake-provider) whose pinned reference it changed against its
-  parent, a manifest the commit adds included, it waits until the target's
-  Deployment carries the new reference (an image, or an env value for the
-  worker, the sandbox base and the runner, which roll factoryd) and is available on it
-  (`NewReplicaSetAvailable` after the `kustomize-controller` apply),
-  records one `rolls` row per target (`sha`, `image`, `deployment`, push,
-  apply and ready times), emits the three histograms once per Deployment
-  and logs `roll <sha> <deployment> live (<targets>): push to apply <n> s,
-  apply to ready <n> s`. The push is the commit time of the merge: a roll's
-  merge touches `k8s/` alone and starts no CI run. A commit
-  that changed no reference records nothing.
+  every 15 s, factoryd reads the newest `main` commit that touched `k8s/`.
+  Forgejo's history simplification answers a merged pull request's head. So the
+  head of a merged pull request stands for its merge commit, compared with the
+  merge's first parent. factoryd reads the newest roll task's pull request by
+  its number, any other among the 50 closed pull requests updated last. The
+  roll targets are factoryd, gateway, worker, sandbox-base, ci-runner and
+  fake-provider. factoryd takes every target whose pinned reference the commit
+  changed against its parent, a manifest the commit adds included. It waits
+  until the target's Deployment carries the new reference and is available on
+  it (`NewReplicaSetAvailable` after the `kustomize-controller` apply). The
+  reference is an image, or an env value for the worker, the sandbox base and
+  the runner, which roll factoryd. factoryd then records one `rolls` row per
+  target (`sha`, `image`, `deployment`, push, apply and ready times), emits the
+  three histograms once per Deployment and logs `roll <sha> <deployment> live
+  (<targets>): push to apply <n> s, apply to ready <n> s`. The push is the
+  commit time of the merge: a roll's merge touches `k8s/` alone and starts no
+  CI run. A commit that changed no reference records nothing.
 - `factory.task.gate.duration{gate,outcome,model_alias}` from every
   timeline step that ends a gate (`factoryd.StepGates`) and carries
   `started`, labelled with the gate's name (session, checks, policy,
@@ -1468,87 +1460,89 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
   (screening, the supervisor, a task's outcome) sets the verdict; no
   console page does.
 
-Task analytics, counted where they happen and exported as
-deltas (`Providers.Analytics`): SigNoz sums a delta series, so a series'
-first count and the counts before a restart are in a day's bar, which an
-increase over a cumulative series drops. A panel sums them over the
-factoryd pods:
+Task analytics, counted where they happen and exported as deltas
+(`Providers.Analytics`). SigNoz sums a delta series, so a series' first count
+and the counts before a restart are in a day's bar. An increase over a
+cumulative series drops them. A panel sums them over the factoryd pods:
 
 The four task metrics below also carry `process` and `track` from the
 task row (`none` where it holds none: a human-lane task, a human-confirmed
 alert verdict, a roll's process); a report task carries its
 parent's.
 
-- `factory.task.outcome{project,state,model_alias,attempts,merge_rule,process,track}`:
-  once per task on every path that ends it (`Complete`, which `Finish`
-  and the heal pass's failure of a malformed task go through, a closed
-  backlog card, a closed human-lane issue, a resolved config task), so it
-  equals the tasks turned done, failed or closed. `state` is that final
-  status. `project`
-  and `merge_rule` come from the repository's project file (the repository
-  and `human` without one), `model_alias` is the alias of the task's last
-  session (`tasks.model_alias`, set with each `sessions` row; `none` for
-  a task that ran none: a roll, a human-lane task), `attempts` its sessions.
-- `factory.task.cost{model_alias,outcome,process,track}`: the task's `spent_eur` at
-  `Finish`, in EUR, buckets 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5 and
-  10; `outcome` is `merged` for a done task with a pull request, else the
-  final state. Spend settled after `Finish` (LiteLLM's late batches) is
-  not in it.
+-
+  `factory.task.outcome{project,state,model_alias,attempts,merge_rule,process,track}`:
+  once per task on every path that ends it, so it equals the tasks turned done,
+  failed or closed. The paths are `Complete`, which `Finish` and the heal
+  pass's failure of a malformed task go through, a closed backlog card, a
+  closed human-lane issue and a resolved config task. `state` is that final
+  status. `project` and `merge_rule` come from the repository's project file
+  (the repository and `human` without one). `model_alias` is the alias of the
+  task's last session (`tasks.model_alias`, set with each `sessions` row). It
+  is `none` for a task that ran none, such as a roll or a human-lane task.
+  `attempts` is the number of its sessions.
+- `factory.task.cost{model_alias,outcome,process,track}`: the task's
+  `spent_eur` at `Finish`, in EUR, buckets 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1,
+  2, 5 and 10. `outcome` is `merged` for a done task with a pull request, else
+  the final state. Spend settled after `Finish` (LiteLLM's late batches) is not
+  in it.
 - `factory.review.verdict{verdict,strict_improvement,round,process,track}`: every
   model review answer, `verdict` approve, concerns or `none` (refused,
   failed or invalid), `strict_improvement` true, false or `unset`, `round`
   the review's round on the task. A roll's review asks no model and is
   not counted.
-- `factory.human.intervention{kind,process,track}`: from the Forgejo intake when its
-  event row is new (a redelivery or the heal pass's re-read counts
-  nothing), so the console's actions (it acts as the human in Forgejo) and
-  the same actions taken in Forgejo count alike: `approve` (a writer's
-  approving review of a factory pull request), `request_changes` (a
-  writer's review asking for changes), `reject` (a human closing a factory
-  pull request without a merge), `escalation_answer` (a writer's new
-  comment on a task waiting for a human, or waiting for its poster),
-  `poster_answer` (the poster's new comment on a task waiting for the
-  poster), and
-  `extra_time` when a human's answer raised the task's agent time. Uncounted: a human merging
-  a factory pull request in Forgejo directly, resource approvals.
-- `factory.task.reverted{project}`: the daily revert pass (at boot, then
-  every 24 hours) sets `tasks.reverted_at` on a done agent task (a pull
-  request, not a roll) finished in the last 14 days when either a pull
-  request merged into `main` of the same repository after the task
-  finished, and within 14 days of it, undoes every file the task's pull
-  request changed (for each such file its net change, per line text the
-  times added less the times removed, is the exact opposite of the task's,
-  so context, positions and how git aligned a moved block do not count;
-  more files besides are allowed, a file left alone or changed
-  otherwise is no revert, a quoted path is keyed by its whole header line,
-  a diff over 1 MiB is never judged), or the
-  task's alert is filed again (the SigNoz intake's refile) after the task
-  finished and within 14 days. Each mark counts once. A card whose own merge
-  reverted work is not marked when that work comes back. The repair card of a red
-  main marks the cards it takes off main at its merge.
-  When a pull request undoes the work card of a person, a routine or the
-  API on the direct track, the pass also files that card again, once: a new card
-  with the same title and text, whose first line names the pull request
-  that undid the work and its title. A plan's card files nothing: the mark
-  tells its plan that the card's work is off main, and the plan's gates and
-  its replan treat the card as not landed. An alert's fix follows its alert
-  firing again, and every other card is the factory's own.
+- `factory.human.intervention{kind,process,track}`: from the Forgejo intake
+  when its event row is new (a redelivery or the heal pass's re-read counts
+  nothing). The console acts as the human in Forgejo, so its actions and the
+  same actions taken in Forgejo count alike. The kinds are:
+
+  - `approve`: a writer's approving review of a factory pull request.
+  - `request_changes`: a writer's review asking for changes.
+  - `reject`: a human closing a factory pull request without a merge.
+  - `escalation_answer`: a writer's new comment on a task waiting for a human,
+    or waiting for its poster.
+  - `poster_answer`: the poster's new comment on a task waiting for the poster.
+  - `extra_time`: a human's answer raised the task's agent time. Uncounted: a
+    human merging a factory pull request in Forgejo directly, resource
+    approvals.
+- `factory.task.reverted{project}`: the daily revert pass (at boot, then every
+  24 hours) sets `tasks.reverted_at` on a done agent task (a pull request, not
+  a roll) finished in the last 14 days. It does so in two cases, each after the
+  task finished and within 14 days of it:
+
+  - The task's alert is filed again (the SigNoz intake's refile).
+  - A pull request merged into `main` of the same repository undoes every file
+    the task's pull request changed. For each such file its net change, per
+    line text the times added less the times removed, is then the exact
+    opposite of the task's. So context, positions and how git aligned a moved
+    block do not count. More files besides are allowed. A file left alone or
+    changed otherwise is no revert. A quoted path is keyed by its whole header
+    line. A diff over 1 MiB is never judged.
+
+  Each mark counts once. A card whose own merge reverted work is not marked
+  when that work comes back. The repair card of a red main marks the cards it
+  takes off main at its merge. When a pull request undoes the work card of a
+  person, a routine or the API on the direct track, the pass also files that
+  card again, once. The new card has the same title and text, and its first
+  line names the pull request that undid the work and its title. A plan's card
+  files nothing: the mark tells its plan that the card's work is off main, and
+  the plan's gates and its replan treat the card as not landed. An alert's fix
+  follows its alert firing again, and every other card is the factory's own.
 
 ### factory-gateway
 
-Spans: a server span per request (`otelhttp`, `/healthz` not traced),
-named `POST /v1/chat/completions` or `POST /mcp`, with `task.id` once the
-token is verified. Under it one client span per upstream call, `model
-<alias>` for an admitted model call and `tool <tool>` for a paid tool
-call (web_scrape, web_search, replicate_predict, fal_run), with
-`task.id`, `project` (the task's repository), `kind` (`model` or
-`tool`), `name` (the alias or the tool), `upstream.status`, `hold_eur`,
-`cost_eur` (what the booking added to the task's spend: the reported
-cost, else the hold) and `over_hold` (bool). `upstream.status` is the
-HTTP status for a model call and `error` when LiteLLM did not answer; for
-a tool `ok`, the provider's status when it refused or failed, or
-`error`. Anything but 2xx or `ok` ends the span in error. The free tools
-and commissioning have no upstream span; their audit rows are logged.
+Spans: a server span per request (`otelhttp`, `/healthz` not traced), named
+`POST /v1/chat/completions` or `POST /mcp`, with `task.id` once the token is
+verified. Under it stands one client span per upstream call, `model <alias>`
+for an admitted model call and `tool <tool>` for a paid tool call (web_scrape,
+web_search, replicate_predict, fal_run). Each carries `task.id`, `project` (the
+task's repository), `kind` (`model` or `tool`), `name` (the alias or the tool),
+`upstream.status`, `hold_eur`, `cost_eur` (what the booking added to the task's
+spend: the reported cost, else the hold) and `over_hold` (bool).
+`upstream.status` is the HTTP status for a model call and `error` when LiteLLM
+did not answer; for a tool `ok`, the provider's status when it refused or
+failed, or `error`. Anything but 2xx or `ok` ends the span in error. The free
+tools and commissioning have no upstream span; their audit rows are logged.
 
 Metrics:
 
@@ -1563,34 +1557,38 @@ Metrics:
 - `gateway.refusals{reason}`: every audit row whose decision starts with
   `refused_`, the decision as `reason`.
 
-Audit log records: every audit row the store accepted is also one log
-record (`Telemetry.Audited` wraps the store; Postgres stays the record),
-body `audit <decision>`, severity INFO, attributes `task.id`,
-`audit.decision`, `audit.kind` (`agent`, factoryd's purpose, or `factoryd`), `audit.reason`, `audit.model_alias`, `audit.tool`,
+Audit log records: every audit row the store accepted is also one log record
+(`Telemetry.Audited` wraps the store). Postgres stays the record. The log
+record has the body `audit <decision>`, severity INFO, and the attributes
+`task.id`, `audit.decision`, `audit.kind` (`agent`, factoryd's purpose, or
+`factoryd`), `audit.reason`, `audit.model_alias`, `audit.tool`,
 `audit.spend_eur`, `audit.policy_version`, `audit.output_limit`,
-`audit.hold_eur`, `audit.over_hold`; a nil or empty column is left out.
+`audit.hold_eur`, `audit.over_hold`. A nil or empty column is left out.
 `spend_eur` on an audit row is the task's running total after the call (the
-per-call cost is the difference to the previous row of the same task); swept
-and accrued rows carry the event's own amount.
-`task.id` and `audit.decision` are the gateway's own (the verified
-token's task, a constant) and go out as they are. Every other string goes
-through the scrubber first (the upstream-body rule is the gateway's, the rest `internal/redact`): a PEM block becomes `[pem redacted]`; the
-gateway's own keys (`LITELLM_MASTER_KEY`, the tool keys, `FACTORYD_TOKEN`,
-`HETZNER_AGENT_KEY`), URL userinfo, bearer and basic credentials, JWTs,
-`sk-` keys and any run of 32 or more key characters that holds a digit, a
-`+` or an `=` and is no commit id, sha256 digest or lowercase path become
-`[redacted]` (Postgres keeps the whole text); and the
-body an upstream error carries (`upstream <status>: ...`, `provider
-answered <status>: ...`, `key generate|block: status <status>: ...`,
-`unreadable prediction: ...`) becomes `[body dropped]`, keeping the
-gateway's own `; cost not reported, booked the hold ... EUR` after it. No
-request or response body is logged. An escalation's row carries the
-agent's question (its first 500 bytes) as the reason. A model call
-LiteLLM answered with an error status the gateway has no own decision for
-is audited `error_upstream` with the reason `upstream <status>: <words>`:
-the provider's error message, or the body when it is no error object
-(`(empty body)` for none), scrubbed by the rules above and cut at 500
-bytes, so the audit table keeps no key a provider echoes.
+per-call cost is the difference to the previous row of the same task). Swept
+and accrued rows carry the event's own amount. `task.id` and `audit.decision`
+are the gateway's own (the verified token's task, a constant) and go out as
+they are. Every other string goes through the scrubber first (the upstream-body
+rule is the gateway's, the rest `internal/redact`):
+
+- A PEM block becomes `[pem redacted]`.
+- The gateway's own keys (`LITELLM_MASTER_KEY`, the tool keys,
+  `FACTORYD_TOKEN`, `HETZNER_AGENT_KEY`), URL userinfo, bearer and basic
+  credentials, JWTs and `sk-` keys become `[redacted]`. So does any run of 32
+  or more key characters that holds a digit, a `+` or an `=` and is no commit
+  id, sha256 digest or lowercase path. Postgres keeps the whole text.
+- The body an upstream error carries becomes `[body dropped]`, keeping the
+  gateway's own `; cost not reported, booked the hold ... EUR` after it. Such
+  an error reads `upstream <status>: ...`, `provider answered <status>: ...`,
+  `key generate|block: status <status>: ...` or `unreadable prediction: ...`.
+
+No request or response body is logged. An escalation's row carries the agent's
+question (its first 500 bytes) as the reason. A model call LiteLLM answered
+with an error status the gateway has no own decision for is audited
+`error_upstream` with the reason `upstream <status>: <words>`. The words are
+the provider's error message, or the body when it is no error object (`(empty
+body)` for none). They are scrubbed by the rules above and cut at 500 bytes, so
+the audit table keeps no key a provider echoes.
 
 Postgres is the authoritative audit record. The SigNoz copy is not proof:
 sandbox code may send OTLP to the same collector, so an agent
@@ -1603,19 +1601,19 @@ pod's 30 s grace period.
 
 ### agent-worker
 
-One trace per session: the root span `session` (`task.id`, `session.id`,
-`model_alias`, `outcome`), its children `brief` (restoring the opencode
-config, the clone, the brief and the checkpoint store), `run` (the
-harness) and `push` (the commit and push, when the session finished or
-was stopped), and under `run` one span per tool call from the harness
-event stream: named after the tool (`bash` for a command), with
-`task.id`, `tool.name`, `tool.status` (`ok` or `error`; a command is ok
-on exit 0), `tool.exit_code` for a command and `tool.bytes` (a command's
-output length, a file change's size after it; not bytes written), timed
-from the tool's own `state.time`. Arguments and outputs never reach a
-span, and a failed phase's status says only `<phase> failed`. The worker
-ends the session span and flushes all three signals (at most 5 s) before
-it prints its result line, because factoryd deletes the pod on reading it.
+One trace per session, with the root span `session` (`task.id`, `session.id`,
+`model_alias`, `outcome`). Its children are `brief` (restoring the opencode
+config, the clone, the brief and the checkpoint store), `run` (the harness) and
+`push` (the commit and push, when the session finished or was stopped). Under
+`run` stands one span per tool call from the harness event stream, named after
+the tool (`bash` for a command) and timed from the tool's own `state.time`. It
+carries `task.id`, `tool.name`, `tool.status` (`ok` or `error`, and a command
+is ok on exit 0), `tool.exit_code` for a command and `tool.bytes`. `tool.bytes`
+is a command's output length or a file change's size after it, not bytes
+written. Arguments and outputs never reach a span, and a failed phase's status
+says only `<phase> failed`. The worker ends the session span and flushes all
+three signals (at most 5 s) before it prints its result line, because factoryd
+deletes the pod on reading it.
 
 Metrics:
 
@@ -1631,21 +1629,21 @@ Metrics:
 
 ### The instructions of a complex tool
 
-The first call of a complex tool in a session or a chat thread answers
-with the tool's instructions and does nothing else; the next call runs.
-The coding steps' complex tools are `delegate`, `escalate`,
-`request_info` and `request_tool`; the project agent's are `new_card`,
-`edit`, `escalate` and `ask`. Each call is recorded, so these counts can
-be read per step: the sessions that called a complex tool, the calls
-that got the instructions, the sessions that never called a complex tool
-again after them, and the calls a format refusal stopped. Any later call
-of a complex tool counts as calling again, a refused one included.
+The first call of a complex tool in a session or a chat thread answers with the
+tool's instructions and does nothing else; the next call runs. The coding
+steps' complex tools are `delegate`, `escalate`, `request_info` and
+`request_tool`; the project agent's are `new_card`, `edit`, `escalate` and
+`ask`. Each call is recorded, so four counts can be read per step. They are the
+sessions that called a complex tool, the calls that got the instructions, the
+sessions that never called a complex tool again after them, and the calls a
+format refusal stopped. Any later call of a complex tool counts as calling
+again, a refused one included.
 
-A coding session's calls are gateway audit rows with the session and the
-step: `skill_handed` for a call answered with the instructions (`reason`
-names them), `skill_read` for the manual's read of a topic,
-`refused_arguments` and `refused_brief` for a format refusal, any other
-decision for a call that ran. In the `gateway` database:
+A coding session's calls are gateway audit rows with the session and the step.
+A call answered with the instructions is `skill_handed` (`reason` names them),
+and the manual's read of a topic `skill_read`. A format refusal is
+`refused_arguments` or `refused_brief`. Any other decision stands for a call
+that ran. In the `gateway` database:
 
 ```sql
 WITH c AS (
@@ -1687,283 +1685,287 @@ FROM c;
 
 ## factoryd's own network
 
-factoryd holds the LiteLLM master key, the bot password, the S3 keys and
-the Hetzner CI token, so its egress is default-deny (`factoryd-egress` in
-`k8s/factoryd.yaml`): kube-dns for exactly the names below, the API
-server (by entity; factoryd dials the injected
-`KUBERNETES_SERVICE_HOST`, no DNS), the `sf-cluster` Postgres instances
-on 5432, the in-cluster Forgejo on 3000 (`FORGEJO_URL`; the public host
-resolves to the edge gateway; links for people use
-`FORGEJO_PUBLIC_URL`), LiteLLM on 4000, the Temporal frontend on 7233,
-the S3 endpoint on 443 (its FQDN must match `S3_ENDPOINT`), and
-`api.hetzner.cloud` on 443 (build VMs), SigNoz's collector
-(`signoz-otel-collector.platform`) on 4318, and SigNoz itself
-(`signoz.platform`) on 8080 (the projects' alerts endpoint). Every
-callee is named in full and the pod runs with `ndots: 1`, so the first
-DNS query is the admitted one. A new callee needs a rule here first.
-Ingress (`factoryd-ingress`): the node on 8080 (probes), Forgejo's
-webhooks and the gateway's escalation hand-over on 8080, a project's CI
-runner pods (namespace label `factory.ai/ci-project`) on 8080 for the alerts
-endpoint, SigNoz (`signoz-0` in `platform`) on 8080 for its webhook, and the edge gateway's Envoy (entity `ingress`) on the console
-port 8090 only.
+factoryd holds the LiteLLM master key, the bot password, the S3 keys and the
+Hetzner CI token, so its egress is default-deny (`factoryd-egress` in
+`k8s/factoryd.yaml`). It admits only these:
+
+- kube-dns for exactly the names below.
+- The API server, by entity. factoryd dials the injected
+  `KUBERNETES_SERVICE_HOST`, no DNS.
+- The `sf-cluster` Postgres instances on 5432.
+- The in-cluster Forgejo on 3000 (`FORGEJO_URL`). The public host resolves to
+  the edge gateway, and links for people use `FORGEJO_PUBLIC_URL`.
+- LiteLLM on 4000 and the Temporal frontend on 7233.
+- The S3 endpoint on 443 (its FQDN must match `S3_ENDPOINT`).
+- `api.hetzner.cloud` on 443 (build VMs).
+- SigNoz's collector (`signoz-otel-collector.platform`) on 4318, and SigNoz
+  itself (`signoz.platform`) on 8080 (the projects' alerts endpoint).
+
+Every callee is named in full and the pod runs with `ndots: 1`, so the first
+DNS query is the admitted one. A new callee needs a rule here first. Ingress
+(`factoryd-ingress`) on 8080 admits the node (probes), Forgejo's webhooks and
+the gateway's escalation hand-over. It also admits a project's CI runner pods
+(namespace label `factory.ai/ci-project`) on 8080 for the alerts endpoint, and
+SigNoz (`signoz-0` in `platform`) on 8080 for its webhook. The edge gateway's
+Envoy (entity `ingress`) reaches the console port 8090 only.
 
 
 ## Operating it
 
-- Submit a task through the authenticated intake: port-forward to
-  factoryd with an explicit PID
-  (`kubectl -n factory port-forward deploy/factoryd <port>:8080 &`, then
-  `kill <pid>`), read the bearer token from secret `factoryd-intake`
-  (key `token`) into a shell variable, never print it, and
-  `POST /tasks` with `objective`, `repository`, optional `sha` and
-  `budget_eur`. Filing an issue labelled `agent` does the same through
-  the webhook, with the policy's default budget.
+- Submit a task through the authenticated intake. Port-forward to factoryd with
+  an explicit PID (`kubectl -n factory port-forward deploy/factoryd <port>:8080
+  &`, then `kill <pid>`). Read the bearer token from secret `factoryd-intake`
+  (key `token`) into a shell variable, and never print it. Then `POST /tasks`
+  with `objective`, `repository`, optional `sha` and `budget_eur`. Filing an
+  issue labelled `agent` does the same through the webhook, with the policy's
+  default budget.
 - Follow a task: its issue's `state/*` label, factoryd's log
   (`webhook intake: issue #N …: agent task <id>`,
   `task <id>: workflow task-<id> started`,
   `task <id>: signal <name> from <user> delivered`),
   `GET /tasks/{id}/timeline`, and the session records
   `sessions/<task>/<session>.jsonl` in the sessions bucket.
-- Webhook deliveries: this Forgejo has no delivery-list API; the web UI
-  (repository settings, webhooks) or Forgejo's `hook_task` table shows
-  them (select id, event_type, is_succeed, delivered and the response
-  status only: the request column carries the signature headers).
+- Webhook deliveries: this Forgejo has no delivery-list API. The web UI
+  (repository settings, webhooks) or Forgejo's `hook_task` table shows them.
+  Select id, event_type, is_succeed, delivered and the response status only:
+  the request column carries the signature headers.
 - PR job logs: this Forgejo has no job-log API; they are in the Forgejo
   storage bucket at
   `actions_log/<owner>/<repo>/<task id % 256, two hex digits>/<task id>.log.zst`.
-- Agents cannot change workflows: the worker compares
-  the tree entries of `.forgejo`, `.gitea` and `.github` between the base
-  and the commit it is about to push and refuses when any differs (a
-  `push_failed` event in the session record; the commit never reaches
-  the fork, so a follow-up push on an open PR cannot trigger the head's
-  workflows either), and factoryd refuses to open a PR for a commit whose
-  entries differ from the base's, closing an already open one. Object ids
-  are compared, not diff path listings, so renames out of the directory
-  and quoted non-ASCII names cannot slip past. The rule program in
-  `.forgejo/layers` runs as no workflow, so the comparison leaves its
-  directory out, as a tree by its exact name: the policy puts it in the
-  class `architecture`, and the policy gate refuses its change by any
-  card but the architect's.
-- While a plan of the code repository is open on `main`, or has a card
-  in the merge queue (in review, in gate `merge-queue` or holding a queue entry),
-  factoryd keeps the Flux Kustomization `flux-system/factory` suspended,
-  so no change under `k8s/` goes live; it resumes it once neither holds,
-  and while a roll or a Deploy now goes out. Flux stays resumed while a
-  roll task is open, so a plan card that merges while a roll is open goes
-  live with it. Rolls themselves are held only while a plan is open on
-  `main`. A plan card in the merge queue blocks no other work: a commit
-  that rolls resumes Flux as its roll task is filed. A commit that goes
-  live through Flux alone (it changes nothing outside `k8s/`, or no image)
-  resumes Flux and waits unjudged, Flux held resumed, until the
-  Kustomization's applied revision is that commit or a newer push commit
-  of `main`; then it is judged live (`factory/roll` `success`, `already
-  live`), and that poll suspends again while the card is queued. A plan
-  card that merges while Flux is resumed for such a commit may go live
-  before that poll, as with an open roll; a plan open on `main`
-  suspends Flux, and the commit is judged after the hold.
-  Every roller poll sets the level, so
-  while factoryd runs it undoes a hand suspend or resume within 15
-  seconds: before suspending a Kustomization by hand (a shutdown's
-  `flux suspend kustomization --all`, an incident), scale factoryd to 0
-  with `kubectl -n factory scale deployment factoryd --replicas=0`. Flux
-  may apply factoryd's Deployment (`replicas: 1`) before the suspend
-  lands, so check after it that factoryd is still at 0
-  (`kubectl -n factory get deployment factoryd` reads `0/0`); if not,
-  scale it to 0 and suspend again. A failed suspend is logged and noted on the hold's ask, and the hold goes
-  on; a failed resume stops the roll. If factoryd is down while a hold
-  stands, a manifest fix needs
-  `flux resume kustomization factory -n flux-system` by hand.
-- The load test: `scripts/load-test.sh plan` prints the 24 cards it would
-  file, twelve plan cards and twelve direct cards with their script line
-  for the scripted model, and runs the preconditions; `scripts/load-test.sh`
-  files them as issues of the `loadtest` project and drives the run.
-  `FORGEJO_TOKEN` carries the token of a writer of `loadtest/loadtest`, a
-  collaborator who is also an assignee: an issue of an outside account loses
-  its `agent` and `plan` labels, and a writer's card skips the screening
-  stage. Nothing is filed when `kubectl` does not reach the cluster,
-  factoryd's `/readyz` does not answer, the project is not registered, a
-  card of the repository is open, or a session or runner pod runs. While
-  the factory works the cards, the driver samples every 10 s into
-  `load-test-out/<time>/samples.log`: the pods not scheduled
-  (`worker-s-*`, `ci-runner*`, `repro-*`), the `FailedScheduling` events,
-  the queued cards with their reason and the money spent. Past 0.05 EUR it
-  closes the cards and fails, because the calls then reach a real model.
-  When the queue drains, or after 45 minutes, nine checks each print `PASS`
-  or `FAIL` with what they saw: no pod unscheduled over a minute, no pod
-  that never started, every queued card shows a reason, each card's agent
-  time matches the script of its sessions within 30 s per session, no pod
-  killed by the platform, no flag that blames an agent for a wait, the
-  queue drains in order and every card ends `done`, no real spend, and no
-  case reaches a human. The last line is `load-test: PASS` or
-  `load-test: FAIL (<letters>)`, and the cards still open are closed.
-- Prove a gate by hand with the proof's own question, which answers `no`
-  while the gate reads no namespace beyond its project's, here for a
-  namespace of another project:
-  `kubectl auth can-i --as=system:serviceaccount:factory-agents-gate-<project>:gate list pods -n <namespace>`
-  A card of source `read-gate` names the question that answered `yes`:
-  remove the binding or the role change it names, then close the card.
-  The next reconcile proves the gate again and files a new card while
-  the answer is still `yes` (the read gate).
+- Agents cannot change workflows. The worker compares the tree entries of
+  `.forgejo`, `.gitea` and `.github` between the base and the commit it is
+  about to push, and refuses when any differs (a `push_failed` event in the
+  session record). The commit never reaches the fork, so a follow-up push on an
+  open PR cannot trigger the head's workflows either. factoryd refuses to open
+  a PR for a commit whose entries differ from the base's, and closes an already
+  open one. Object ids are compared, not diff path listings, so renames out of
+  the directory and quoted non-ASCII names cannot slip past. The rule program
+  in `.forgejo/layers` runs as no workflow, so the comparison leaves its
+  directory out, as a tree by its exact name. The policy puts it in the class
+  `architecture`, and the policy gate refuses its change by any card but the
+  architect's.
+- While a plan of the code repository is open on `main`, or has a card in the
+  merge queue (in review, in gate `merge-queue` or holding a queue entry),
+  factoryd keeps the Flux Kustomization `flux-system/factory` suspended, so no
+  change under `k8s/` goes live. It resumes it once neither holds, and while a
+  roll or a Deploy now goes out. Flux stays resumed while a roll task is open,
+  so a plan card that merges while a roll is open goes live with it. Rolls
+  themselves are held only while a plan is open on `main`. A plan card in the
+  merge queue blocks no other work: a commit that rolls resumes Flux as its
+  roll task is filed. A commit that goes live through Flux alone (it changes
+  nothing outside `k8s/`, or no image) resumes Flux and waits unjudged, Flux
+  held resumed, until the Kustomization's applied revision is that commit or a
+  newer push commit of `main`. Then it is judged live (`factory/roll`
+  `success`, `already live`), and that poll suspends again while the card is
+  queued. A plan card that merges while Flux is resumed for such a commit may
+  go live before that poll, as with an open roll. A plan open on `main`
+  suspends Flux, and the commit is judged after the hold. Every roller poll
+  sets the level, so while factoryd runs it undoes a hand suspend or resume
+  within 15 seconds. Before suspending a Kustomization by hand (a shutdown's
+  `flux suspend kustomization --all`, an incident), scale factoryd to 0 with
+  `kubectl -n factory scale deployment factoryd --replicas=0`. Flux may apply
+  factoryd's Deployment (`replicas: 1`) before the suspend lands. So check
+  after it that factoryd is still at 0 (`kubectl -n factory get deployment
+  factoryd` reads `0/0`). If not, scale it to 0 and suspend again. A failed
+  suspend is logged and noted on the hold's ask, and the hold goes on; a failed
+  resume stops the roll. If factoryd is down while a hold stands, a manifest
+  fix needs `flux resume kustomization factory -n flux-system` by hand.
+- The load test: `scripts/load-test.sh plan` prints the 24 cards it would file,
+  twelve plan cards and twelve direct cards with their script line for the
+  scripted model, and runs the preconditions. `scripts/load-test.sh` files them
+  as issues of the `loadtest` project and drives the run. `FORGEJO_TOKEN`
+  carries the token of a writer of `loadtest/loadtest`, a collaborator who is
+  also an assignee. An issue of an outside account loses its `agent` and `plan`
+  labels, and a writer's card skips the screening stage. Nothing is filed when
+  `kubectl` does not reach the cluster, factoryd's `/readyz` does not answer,
+  the project is not registered, a card of the repository is open, or a session
+  or runner pod runs. While the factory works the cards, the driver samples
+  every 10 s into `load-test-out/<time>/samples.log`: the pods not scheduled
+  (`worker-s-*`, `ci-runner*`, `repro-*`), the `FailedScheduling` events, the
+  queued cards with their reason and the money spent. Past 0.05 EUR it closes
+  the cards and fails, because the calls then reach a real model. When the
+  queue drains, or after 45 minutes, nine checks each print `PASS` or `FAIL`
+  with what they saw:
+
+  - No pod is unscheduled over a minute.
+  - Every pod started.
+  - Every queued card shows a reason.
+  - Each card's agent time matches the script of its sessions within 30 s per
+    session.
+  - The platform killed no pod.
+  - No flag blames an agent for a wait.
+  - The queue drains in order and every card ends `done`.
+  - The run spent no real money.
+  - No case reaches a human.
+
+  The last line is `load-test: PASS` or `load-test: FAIL (<letters>)`, and the
+  cards still open are closed.
+- Prove a gate by hand with the proof's own question. It answers `no` while the
+  gate reads no namespace beyond its project's. This is the question for a
+  namespace of another project: `kubectl auth can-i
+  --as=system:serviceaccount:factory-agents-gate-<project>:gate list pods -n
+  <namespace>`. A card of source `read-gate` names the question that answered
+  `yes`. Remove the binding or the role change it names, then close the card.
+  The next reconcile proves the gate again and files a new card while the
+  answer is still `yes` (the read gate).
 
 
 ## Ship
 
-CI pushes images by digest. A deploy is a commit that rolls the digests
-in `k8s/factoryd.yaml`, `k8s/deployment.yaml` and `k8s/fake-provider.yaml`
-(factoryd, the gateway, `WORKER_IMAGE`, `SANDBOX_BASE_IMAGE`,
-`CI_RUNNER_IMAGE`, `GATE_IMAGE` and the load test's fake provider), and factoryd opens it as a task of
-source `roll`. Every roll sets `FACTORY_COMMIT` to the commit it is cut
-at, whose build every pin it writes is: the images carry no commit, so a
-commit that changes no image still builds the same digest and rolls nothing. Every minute it reads the code repository's
-push runs; for the green runs of `main` it has not judged, newest first
-until one files or folds the roll (at its first judgement the newest
-only, and never one older than a run whose commit a roll carries, which
-would roll `main` back). A push to `main` that changes files under `k8s/`
-alone (a roll's merge, a hand roll) starts no `ci.yml` run: the run of
-the newest commit below it that changes a file outside `k8s/` or carries
-a commit status, the commit `main`'s head was tested as (`TestedCommit`;
-a project whose CI runs for a `k8s/` push has its own), stands for it, and
-that run's `current` job compares its commit with `main`'s head outside
-`k8s/` only. A run rolls when its commit is the one `main`'s head was
-tested as, and the roll's branch is then cut at `main`'s head; or when
-its commit holds `main`'s files: its `k8s/deployment.yaml`,
-`k8s/factoryd.yaml` and `k8s/fake-provider.yaml` equal `main`'s head's, whole content, since Forgejo
-refuses a roll whose branch edits a line next to one `main` changed, and
-the branch is cut at the run's commit. Either way its pull request's
-checks judge code whose tests passed. Any other run waits, and the log
-names the run, its commit, the file and the commit on `main` that changed
-it; the next run, which descends from that change, rolls. A run the live
-pins' history holds is judged first, whatever `main`'s files are. It
-reads the images main CI tagged with the commit's short sha
-from the registry (in-cluster Forgejo, `/v2`, as user `factory-registry-read`
-with its `read:package` token from secret `forgejo-registry-read`, which
-cannot overwrite a tag, read once at boot, so a rotation restarts
-factoryd; the `forgejo-registry` pull secret serves image pulls only) and compares each with the one `k8s/` pins by the
-linux/amd64 image manifest inside the index: main CI's indexes carry a
-provenance attestation with build timestamps, so a rebuild of unchanged
-inputs pushes a new index digest around the same image. A pin the
+CI pushes images by digest. A deploy is a commit that rolls the digests in
+`k8s/factoryd.yaml`, `k8s/deployment.yaml` and `k8s/fake-provider.yaml`. They
+pin factoryd, the gateway, `WORKER_IMAGE`, `SANDBOX_BASE_IMAGE`,
+`CI_RUNNER_IMAGE`, `GATE_IMAGE` and the load test's fake provider. factoryd
+opens the deploy as a task of source `roll`. Every roll sets `FACTORY_COMMIT`
+to the commit it is cut at, whose build every pin it writes is. The images
+carry no commit, so a commit that changes no image still builds the same digest
+and rolls nothing. Every minute it reads the code repository's push runs. It
+judges the green runs of `main` it has not judged, newest first until one files
+or folds the roll. At its first judgement it takes the newest only. It never
+takes one older than a run whose commit a roll carries, which would roll `main`
+back. A push to `main` that changes files under `k8s/` alone (a roll's merge, a
+hand roll) starts no `ci.yml` run. The run of the newest commit below it that
+changes a file outside `k8s/` or carries a commit status stands for it. That
+commit is the one `main`'s head was tested as (`TestedCommit`). A project whose
+CI runs for a `k8s/` push has its own. The `current` job of the run that stands
+for the push compares the run's commit with `main`'s head outside `k8s/` only.
+A run rolls in two cases. In the first its commit is the one `main`'s head was
+tested as, and the roll's branch is then cut at `main`'s head. In the second
+its commit holds `main`'s files, and the branch is cut at the run's commit. It
+holds them when its `k8s/deployment.yaml`, `k8s/factoryd.yaml` and
+`k8s/fake-provider.yaml` equal `main`'s head's, whole content. The reason is
+that Forgejo refuses a roll whose branch edits a line next to one `main`
+changed. Either way its pull request's checks judge code whose tests passed.
+Any other run waits, and the log names the run, its commit, the file and the
+commit on `main` that changed it; the next run, which descends from that
+change, rolls. A run the live pins' history holds is judged first, whatever
+`main`'s files are. It reads the images main CI tagged with the commit's short
+sha from the registry (in-cluster Forgejo, `/v2`). It reads as user
+`factory-registry-read` with its `read:package` token from secret
+`forgejo-registry-read`, which cannot overwrite a tag. factoryd reads that
+token once at boot, so a rotation restarts factoryd. The `forgejo-registry`
+pull secret serves image pulls only. The roller compares each image with the
+one `k8s/` pins by the linux/amd64 image manifest inside the index. Main CI's
+indexes carry a provenance attestation with build timestamps, so a rebuild of
+unchanged inputs pushes a new index digest around the same image. A pin the
 registry does not hold (a seed, a digest the store collected) counts as
-changed. No changed image:
-a `roll_requests` row `skipped`. Otherwise it files the task: the issue
-`roll <sha7>: <targets>` naming the new references, the commits since the
-last roll (merges and roll commits left out) and the pull requests merged
-among them (the roll tasks' own left out), and a row `opened`. The workflow runs no session and makes no model call:
-`RollCommit` syncs the bot's fork, cuts `factory/<task>` where the
-newest of its runs rolls (above), writes one commit on it that bumps the
-changed digests (the index digest main CI published) and sets
-`FACTORY_COMMIT` to the rolled commit, under the summary's first line
-alone (a carried commit's `[skip ci]` in the message would start no run on
-the pull request; its body keeps the whole summary), records the commit it wrote and
-sets the task's base to the cut, and the head goes through the pull request, the checks (no image build: no
-Dockerfile input changed), the policy gate (`k8s/**` is high) and the
-card. The approver's click, `factory-merge` merges, Flux applies, and the
-roll watcher records the rows. The merge runs at once after the
-approval, with no wait for a gap between sessions: a session survives
-factoryd's restart, since `RunSession` reattaches to its pod from the
-`live_sessions` row. One open roll per repository. While it is
-open (and its pull request exists), every newer run that holds `main`'s
-files is folded in, whatever it builds, a docs-only merge included: its
-images go live only with the roll, so a verdict of live would end the cards
-of the commits the roll carries before it merges. A hand roll or a card's
-edit of the roll's files that merges while it is open moves `main`'s files
-past the roll's cut, and the next run, which holds them, folds in the same
-way. A fold records the run's build against `main`'s pins, with a comment and a `roll_folded`
-signal that wakes the approval wait (never a finding), and the roll reads
-it again right before each merge, on the merge rule auto too: a roll with
-a fold merges nothing and cuts again. A roll ships one commit, its cut:
-the newest of its runs that rolls (above).
-`RollCommit` closes the pull request with a note, cuts the branch again at
-the cut and writes one commit of the cut's own build on a fresh pull
-request, which the card names: for each image whose build differs from
-`main`'s pin the cut's digest, and `FACTORY_COMMIT` the cut. The fresh
-pull request's title and body are the cut's summary, which names the cut
-and those images, and the workflow runs the stages again. The cut carries
-its own commit and every older run's, its ancestors on `main`: their
-requests stay with the roll, their commits keep `factory/roll` pending,
-and they settle with it, success when it merges and failure when it
-fails. A newer run's request, whose commit the cut lacks, is taken back
-(`ForgetRollRequest`) and its commit marked `factory/roll` pending
-`held:`: the roll's later runs carry its change, and a success, its run
-being newer than the carried ones, would end their cards. A cut whose build is `main`'s pins in every image (a newer run
-reverted what the roll would ship) has nothing to roll, and no roll
-changes `FACTORY_COMMIT` alone: `RollCommit` writes nothing, closes the
-pull request with "nothing to roll", and the task ends done with no
-rollout wait, so the requests the cut carries settle live (`factory/roll`
-success "roll task done: the change runs live", the text every roll that
-ends done posts). When no run of the roll holds `main`'s files, `RollCommit` ends
-the roll naming the file and the commit that changed it, marks each of
-its commits `factory/roll` success `held:` and takes the requests back,
-so the next run that holds the files rolls and the end counts no failed
-attempt; images that arrive after its merge open the next roll. Every
-agent task's token writes the bot's fork, the roll's branch included, so
-`RollCommit` refuses a branch whose head is not the commit it wrote, for a
-fold and for a resumed run, unless the head is an empty commit whose one
-parent is that write (the checks' re-fire, or a human's push to fire
-them); a run that died between its write and its
-record adopts the head only when it is exactly that write (its one parent
-the cut, only the roll's files changed, each as the cut's build makes
-it). Findings on
-a head `RollCommit` leaves as it is (red checks, a human's change
-request) fail the roll: no agent answers them. A gate trip on a roll goes
-to a human without the gate supervisor's model call. After the merge the
-roll waits until every image it changed runs on its Deployment, then
-watches the 10 minutes of `rolloutSettle`: the gateway's `/healthz`
-through its Service and the dependency probes, read every 15 seconds (two
-failed reads in a row count), and the alerts of the factory namespace
-first raised in those 10 minutes (the alert row's `raised_at`) whose
-rule carries no label `provider: "true"`: an alert already open before
-the rollout never counts, however often it fires again, and a provider's,
-such as a model provider's failures, tells without judging the roll. A
-warning of any other rule, such as a Job that failed, counts. A firing the alert intake holds for a rollout's window counts once
-the intake files it and never once it judges it the rollout's noise, and
-the watch waits past its 10 minutes for that judgment, until 32 minutes
-after the firing at the latest (the 30 minutes of `RolloutCap`, the
-longest a window holds, and two of the intake's minute sweeps), or 14 for a
-failed Job that waits for its CronJob's next run; a firing
-still held then fails the watch with words that say so. A firing that a
-part's move holds ([The move of a part](policy.md#the-move-of-a-part)) is
-that move's and counts here never. A rollout the task's
-wall-clock cap passes unconfirmed, and a watch that finds a failure, are
-reverted: the bot opens a pull request that reverts the roll's merge
-(`factory/roll-revert-<sha>`), `factory-gate` approves it where `main`
-asks for an approval, `factory-merge` merges it once its checks hold, as
-it merged the roll, and the roll waits for the earlier images to run
-again. The roll ends failed in words that name the failure and the
-revert's pull request. A revert that conflicts with `main`, is refused or
-does not run leaves the roll waiting on a human's `roll_revert` case,
-which names the failure and the revert's pull request and offers Merge
-the revert, which makes and merges the revert once more, and Keep the
-roll, which closes the revert's pull request and ends the roll done, its
-images live by a human's choice. No rung of the ladder answers it. A retried roll, a commit whose roll failed and whose pins
-`main` already holds, is judged live only once the Deployments run those
-pins. A failed roll is
-not retried: any new green commit on `main`, a no-op commit included,
-opens the next roll, which compares with `main`'s pins and so carries
-everything the failed one had. The infra
-repository's rolls stay human commits. A hand roll still works and is
-pushed to both remotes:
+changed. No changed image: a `roll_requests` row `skipped`. Otherwise it files
+the task: the issue `roll <sha7>: <targets>` and a row `opened`. The issue
+names the new references, the commits since the last roll (merges and roll
+commits left out) and the pull requests merged among them (the roll tasks' own
+left out). The workflow runs no session and makes no model call. `RollCommit`
+syncs the bot's fork and cuts `factory/<task>` where the newest of its runs
+rolls (above). It writes one commit on it that bumps the changed digests (the
+index digest main CI published) and sets `FACTORY_COMMIT` to the rolled commit.
+The commit's message is the summary's first line alone, since a carried
+commit's `[skip ci]` in the message would start no run on the pull request. The
+pull request's body keeps the whole summary. `RollCommit` records the commit it
+wrote and sets the task's base to the cut. The head then goes through the pull
+request, the checks (no image build: no Dockerfile input changed), the policy
+gate (`k8s/**` is high) and the card. The approver's click, `factory-merge`
+merges, Flux applies, and the roll watcher records the rows. The merge runs at
+once after the approval, with no wait for a gap between sessions: a session
+survives factoryd's restart, since `RunSession` reattaches to its pod from the
+`live_sessions` row. One open roll per repository. While it is open (and its
+pull request exists), every newer run that holds `main`'s files is folded in,
+whatever it builds, a docs-only merge included. Its images go live only with
+the roll, so a verdict of live would end the cards of the commits the roll
+carries before it merges. A hand roll or a card's edit of the roll's files that
+merges while it is open moves `main`'s files past the roll's cut. The next run,
+which holds them, folds in the same way. A fold records the run's build against
+`main`'s pins, with a comment and a `roll_folded` signal that wakes the
+approval wait (never a finding). The roll reads it again right before each
+merge, on the merge rule auto too. A roll with a fold merges nothing and cuts
+again. A roll ships one commit, its cut: the newest of its runs that rolls
+(above). `RollCommit` closes the pull request with a note, cuts the branch
+again at the cut and writes one commit of the cut's own build on a fresh pull
+request, which the card names. That commit sets the cut's digest for each image
+whose build differs from `main`'s pin, and `FACTORY_COMMIT` to the cut. The
+fresh pull request's title and body are the cut's summary, which names the cut
+and those images, and the workflow runs the stages again. The cut carries its
+own commit and every older run's, its ancestors on `main`. Their requests stay
+with the roll, their commits keep `factory/roll` pending, and they settle with
+it, success when it merges and failure when it fails. A newer run's request,
+whose commit the cut lacks, is taken back (`ForgetRollRequest`) and its commit
+marked `factory/roll` pending `held:`. The roll's later runs carry its change.
+A success would end their cards, since its run is newer than the carried ones.
+A cut whose build is `main`'s pins in every image (a newer run reverted what
+the roll would ship) has nothing to roll, and no roll changes `FACTORY_COMMIT`
+alone. `RollCommit` writes nothing, closes the pull request with "nothing to
+roll", and the task ends done with no rollout wait. So the requests the cut
+carries settle live. Their status is `factory/roll` success "roll task done:
+the change runs live", the text every roll that ends done posts. When no run of
+the roll holds `main`'s files, `RollCommit` ends the roll naming the file and
+the commit that changed it, marks each of its commits `factory/roll` success
+`held:` and takes the requests back. So the next run that holds the files
+rolls, and the end counts no failed attempt. Images that arrive after its merge
+open the next roll. Every agent task's token writes the bot's fork, the roll's
+branch included. So `RollCommit` refuses a branch whose head is not the commit
+it wrote, for a fold and for a resumed run. The one exception is a head that is
+an empty commit whose one parent is that write (the checks' re-fire, or a
+human's push to fire them). A run that died between its write and its record
+adopts the head only when it is exactly that write. Then its one parent is the
+cut, and only the roll's files changed, each as the cut's build makes it.
+Findings on a head `RollCommit` leaves as it is (red checks, a human's change
+request) fail the roll: no agent answers them. A gate trip on a roll goes to a
+human without the gate supervisor's model call. After the merge the roll waits
+until every image it changed runs on its Deployment, then watches the 10
+minutes of `rolloutSettle`. It reads the gateway's `/healthz` through its
+Service and the dependency probes every 15 seconds (two failed reads in a row
+count). It also watches the alerts of the factory namespace first raised in
+those 10 minutes (the alert row's `raised_at`) whose rule carries neither the
+label `provider: "true"` nor the label `no_change: "true"`. An alert already open before the rollout never counts,
+however often it fires again. A provider's alert, such as a model provider's
+failures, tells without judging the roll. factoryd sets `no_change` on an
+alert of its own whose cause no release brings: no room for the CI runner
+pods, a runner that factoryd did not register, a build input that the store
+cannot copy, and a project that was not removed. A warning of any other rule, such as
+a Job that failed, counts. A firing the alert intake holds for a rollout's
+window counts once the intake files it and never once it judges it the
+rollout's noise. The watch waits past its 10 minutes for that judgment, until
+32 minutes after the firing at the latest. These are the 30 minutes of
+`RolloutCap`, the longest a window holds, and two of the intake's minute
+sweeps. For a failed Job that waits for its CronJob's next run the limit is 14
+minutes. A firing still held then fails the watch with words that say so. A
+firing that a part's move holds ([The move of a
+part](policy.md#the-move-of-a-part)) is that move's and counts here never. A
+rollout the task's wall-clock cap passes unconfirmed, and a watch that finds a
+failure, are reverted. The bot opens a pull request that reverts the roll's
+merge (`factory/roll-revert-<sha>`). `factory-gate` approves it where `main`
+asks for an approval, and `factory-merge` merges it once its checks hold, as it
+merged the roll. The roll then waits for the earlier images to run again. The
+roll ends failed in words that name the failure and the revert's pull request.
+A revert that conflicts with `main`, is refused or does not run leaves the roll
+waiting on a human's `roll_revert` case. The case names the failure and the
+revert's pull request and offers two answers. Merge the revert makes and merges
+the revert once more. Keep the roll closes the revert's pull request and ends
+the roll done, its images live by a human's choice. No rung of the ladder
+answers it. A retried roll, a commit whose roll failed and whose pins `main`
+already holds, is judged live only once the Deployments run those pins. A
+failed roll is not retried: any new green commit on `main`, a no-op commit
+included, opens the next roll, which compares with `main`'s pins and so carries
+everything the failed one had. The infra repository's rolls stay human commits.
+A hand roll still works and is pushed to both remotes:
 
     git push origin main && git push github main
 
-While a plan of the code repository is open on `main` (from its first
-merged card until its `plan_closed`; a reverted card does not count), the
-roller opens no roll and keeps the Flux Kustomization `flux-system/factory`
-suspended, so no change under `k8s/` goes live either (Operating it); Flux
-is suspended from the moment a card of the plan is in the merge queue.
-Flux stays resumed while a roll task is open, so a plan card that merges
-while a roll is open goes live with it. It logs
-`roller: plan #N is open on main: no roll until no plan is open on main`
-once per commit and posts `factory/roll` `success` with a description
-starting `held:` on `main`'s newest commit it has not judged, so a merged
-card still ends `done`. During a hold that status does not block the
-commit: its CI runs decide, and green then means green on `main`, not
-live. A commit whose roll is open or failed keeps its `pending` or
-`failure`. The commit an approver released with Deploy now rolls. Once no
-plan is open on `main`, the next poll rolls every commit since the last
-roll. A Retry the roll answered during a hold resets the failed attempts;
-the fresh roll starts once no plan is open on `main`. A red `main` pauses
-the queue, re-runs its failed jobs and files its card during a hold as at
-any other time.
+While a plan of the code repository is open on `main` (from its first merged
+card until its `plan_closed`, and a reverted card does not count), the roller
+opens no roll. It also keeps the Flux Kustomization `flux-system/factory`
+suspended, so no change under `k8s/` goes live either (Operating it). Flux is
+suspended from the moment a card of the plan is in the merge queue. Flux stays
+resumed while a roll task is open, so a plan card that merges while a roll is
+open goes live with it. It logs `roller: plan #N is open on main: no roll until
+no plan is open on main` once per commit. It posts `factory/roll` `success`
+with a description starting `held:` on `main`'s newest commit it has not
+judged, so a merged card still ends `done`. During a hold that status does not
+block the commit: its CI runs decide, and green then means green on `main`, not
+live. A commit whose roll is open or failed keeps its `pending` or `failure`.
+The commit an approver released with Deploy now rolls. Once no plan is open on
+`main`, the next poll rolls every commit since the last roll. A Retry the roll
+answered during a hold resets the failed attempts; the fresh roll starts once
+no plan is open on `main`. A red `main` pauses the queue, re-runs its failed
+jobs and files its card during a hold as at any other time.
 
 `kubectl rollout restart deployment/factoryd` restarts it twice: Flux
 reverts the `restartedAt` annotation about five minutes later and rolls

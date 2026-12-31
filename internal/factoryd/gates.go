@@ -332,7 +332,9 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 			g.Outcome = policy.OutcomeRequiresApproval
 		}
 	}
-	g.Cheats = cheats(diffFiles)
+	// a session's hand-in asks this first (wipServe.lostTests), and not every
+	// head comes through one
+	g.Cheats = worker.Cheats(diffFiles)
 	arch := v.Document.Risk.ArchitectPaths(paths)
 	if len(arch) > 0 && t.Source == kernel.SourceBump {
 		// the pin files are the factory's own move: the push rules keep

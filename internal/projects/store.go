@@ -71,6 +71,15 @@ func (s *Store) WaitingImports(ctx context.Context, files []string) ([]factoryd.
 	return out, rows.Err()
 }
 
+// FileGoneSince is the first activation of a configuration after the last one
+// that held name's file.
+func (s *Store) FileGoneSince(ctx context.Context, name string) (time.Time, bool, error) {
+	var at sql.NullTime
+	err := s.DB().QueryRowContext(ctx, `SELECT min(activated_at) FROM policy_activations WHERE id > COALESCE(
+		(SELECT max(a.id) FROM policy_activations a JOIN policy_versions v ON v.id = a.version_id WHERE v.document->'projects' ? $1), 0)`, name).Scan(&at)
+	return at.Time, at.Valid, err
+}
+
 // DeleteImport deletes project's import row, with its token, while pull
 // request pr still files it.
 func (s *Store) DeleteImport(ctx context.Context, project string, pr int64) error {

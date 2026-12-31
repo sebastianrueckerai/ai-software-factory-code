@@ -93,19 +93,23 @@ func rtAlert(ns string, raised, start time.Time, summary, verdict string) alerts
 // firing moved its start after it (the rollout at 11:35 and the row raised
 // at 11:10 whose start a firing at 11:44 overwrote), nor one in another
 // namespace, one judged noise, one raised after the window, or a
-// provider's (the gateway's provider failures). A warning that is no
+// provider's (the gateway's provider failures), or one that factoryd marked
+// as no release's (a project that was not removed). A warning that is no
 // provider's, a Job that failed, counts as any alert does.
 func TestWatchRollCountsTheAlertsRaisedInItsWindow(t *testing.T) {
 	w := newRtWorld(t)
 	from := time.Now()
 	warning := rtAlert("factory", from, from, "the providers failed", "")
 	warning.Source, warning.Detail["labels"] = "Model and tool providers fail above 5 % of the gateway's requests", map[string]any{"severity": "warning", alerts.ProviderLabel: "true"}
+	project := rtAlert("factory", from, from.Add(-2*time.Hour), "the configuration has no file projects/old.yaml", "")
+	project.Source, project.Detail["labels"] = "Project old left the configuration and was not removed", map[string]any{alerts.NoChangeLabel: "true"}
 	quiet := &rtAlerts{rows: []alerts.Alert{
 		rtAlert("factory", from.Add(-25*time.Minute), from.Add(9*time.Minute), "raised before the rollout", ""),
 		rtAlert("elsewhere", from, from, "other namespace", ""),
 		rtAlert("factory", from, from, "noise", alerts.VerdictNoise),
 		rtAlert("factory", from.Add(time.Hour), from.Add(time.Hour), "after the window", ""),
 		warning,
+		project,
 	}}
 	if got := rtWatch(t, w, w.rtRunnerOf("", nil, quiet), from); got.Why != "" {
 		t.Fatalf("watch found %q among alerts that do not count", got.Why)

@@ -977,7 +977,7 @@ func (r *Jobs) CopyMain(ctx context.Context) error {
 			now.red = head
 		}
 		if now.at.Sub(now.since) >= mainCopyRetry {
-			raiseErr = r.RaiseCopy(ctx, []chain.RunnerHold{{Key: "main", At: now.since, Lines: []string{now.why},
+			raiseErr = r.RaiseCopy(ctx, []chain.RunnerHold{{Key: "main", NoChange: true, At: now.since, Lines: []string{now.why},
 				Alert:  "The store lacks a copy of a build input of main",
 				Action: "read the lines, fix the entry in the list or wait for its upstream. factoryd copies again every 10 minutes, and the alert clears with the first good copy."}}, true, now.at)
 		}
