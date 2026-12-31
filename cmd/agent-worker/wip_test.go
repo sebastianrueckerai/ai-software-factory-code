@@ -306,24 +306,24 @@ func TestTheHandInRefusesAChangeThatRemovesATest(t *testing.T) {
 				}
 			}
 			seed := t.TempDir()
-			commit := func() {
+			commit := func(message string) {
 				run("-C", seed, "add", "-A")
-				run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "--allow-empty", "-m", "c")
+				run("-C", seed, "-c", "user.name=H", "-c", "user.email=h@h", "commit", "-q", "--allow-empty", "-m", message)
 			}
 			run("init", "-q", "-b", "main", seed)
 			write(seed, "x_test.go", both)
-			commit()
+			commit("the start")
 			run("-C", seed, "checkout", "-q", "-b", "factory/t1")
 			if tc.branch != "" {
 				write(seed, "x_test.go", tc.branch)
 			}
-			commit()
+			commit("the branch")
 			branch := run("-C", seed, "rev-parse", "HEAD")
 			run("-C", seed, "checkout", "-q", "main")
 			if tc.main != "" {
 				write(seed, "x_test.go", tc.main)
 			}
-			commit()
+			commit("main")
 			remote, fork := filepath.Join(t.TempDir(), "remote.git"), filepath.Join(t.TempDir(), "fork.git")
 			run("clone", "-q", "--bare", seed, fork)
 			run("-C", seed, "branch", "-q", "-D", "factory/t1")
