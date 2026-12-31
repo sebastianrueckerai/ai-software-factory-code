@@ -138,7 +138,7 @@ func TestAProjectsRunRollsAndRevertsItsEnvironments(t *testing.T) {
 	}
 	wantRefused := func() {
 		t.Helper()
-		want := "asking again does not help: staging does not hold " + digestA + ". This run's roll of staging was taken back, or another run rolled staging. Run the job staging again. It rolls the image, and the job promote follows"
+		want := "asking again does not help: staging does not hold " + digestA + ", though main is still at " + first[:7] + ". This run's roll of staging was taken back. Run the job staging again. It rolls the image, and the job promote follows"
 		if code, body := r.ask(promote, form("prod", digestA)); code != 409 || body != want {
 			t.Errorf("a roll of prod to an image that staging does not hold: %d %s, want 409 %s", code, body, want)
 		}
@@ -164,6 +164,9 @@ func TestAProjectsRunRollsAndRevertsItsEnvironments(t *testing.T) {
 	})
 	twice(r.login(51, "staging", second), form("staging", digestB), answer("staging runs "+digestB+" on deploy"))
 	r.wantFiles(t, selfContained(selfContained(map[string]string{}, "staging", digestB, "replicas: 2\n"), "prod", digestA, oneFile))
+	commits("the promote job of a run that a newer one overtook", 0, func() {
+		r.wantAnswer(t, r.login(53, "promote", first), form("prod", digestZero), answer("main moved past "+first[:7]+"; its own run rolls prod", true))
+	})
 	twice(revert, form("staging", digestB)+"&revert=true", answer("staging returned from "+digestB+" on deploy"))
 	r.wantFiles(t, both)
 }

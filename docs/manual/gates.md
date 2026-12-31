@@ -800,9 +800,9 @@ Main is red when a push run
 of its newest commit failed or was cancelled on main's head, and green when every run
 of a commit ended green. The factory re-runs each failed job of the run once (Forgejo
 17's job rerun API; a job's `attempt` above 1 marks its re-run), so a
-flake ends the pause with no card. When the job `smoke` of a project's main is
-red, the run took staging's roll back, so the factory runs the job `staging`
-again: it rolls the same image, and `smoke` follows.
+flake ends the pause with no card. When the job `smoke` or `revert` of a project's main is
+red, the run took a roll back, so the factory runs the job `staging` again: it
+rolls the same image, and `smoke`, `promote` and `revert` follow.
 
 A companion repository is one that the project's file lists under `companions`. A
 fault in it can turn the project's main red too. So the factory notes the

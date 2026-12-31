@@ -7,6 +7,8 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 func TestARedMainPausesTheQueueAndReRunsItsFailedJobsOnce(t *testing.T) {
@@ -48,32 +50,62 @@ func TestARedMainPausesTheQueueAndReRunsItsFailedJobsOnce(t *testing.T) {
 	}
 }
 
-// A red smoke test took staging's roll back. So the re-run starts at the roll,
-// once, and takes the jobs after it along.
-func TestARedSmokeTestIsReRunFromStagingsRoll(t *testing.T) {
-	w := mfNewWorld(t)
-	smoke, promote, revert := mfJob("smoke", "failure", 1, "boom\n"), mfJob("promote", "skipped", 1, ""), mfJob("revert", "failure", 1, "")
-	smoke.Needs, promote.Needs, revert.Needs = []string{"staging"}, []string{"smoke"}, []string{"staging", "smoke", "promote"}
-	red := w.Run("failure", w.Commit("one"), mfJob("image", "success", 1, "ok"), mfJob("staging", "success", 1, "ok"), smoke, promote, revert)
-	attempts := func() (out []int64) {
-		for _, j := range red.Jobs {
-			out = append(out, j.Attempt)
-		}
-		return out
+// A run that took a roll back is red in revert, with a red smoke or promote or
+// alone. Its re-run starts at the roll, once, and takes the jobs after it along.
+func TestARunThatTookARollBackIsReRunFromStagingsRoll(t *testing.T) {
+	for name, statuses := range map[string][]string{
+		"the smoke test failed":  {"success", "success", "failure", "skipped", "failure"},
+		"an alert began":         {"success", "success", "success", "success", "failure"},
+		"promote broke off":      {"success", "success", "success", "failure", "failure"},
+		"staging did not run it": {"success", "failure", "skipped", "skipped", "failure"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := mfNewWorld(t)
+			var jobs []forgetest.Job
+			for i, job := range []string{"image", "staging", "smoke", "promote", "revert"} {
+				j := mfJob(job, statuses[i], 1, "boom\n")
+				j.Needs = [][]string{nil, {"image"}, {"image", "staging"}, {"image", "staging", "smoke"}, {"image", "staging", "smoke", "promote"}}[i]
+				jobs = append(jobs, j)
+			}
+			red := w.Run("failure", w.Commit("one"), jobs...)
+			attempts := func() (out []int64) {
+				for _, j := range red.Jobs {
+					out = append(out, j.Attempt)
+				}
+				return out
+			}
+			w.Polls(1)
+			if got := attempts(); !slices.Equal(got, []int64{1, 2, 2, 2, 2}) || len(w.Issues()) != 0 {
+				t.Fatalf("attempts of image, staging, smoke, promote, revert: %v and %d issues, want staging and the jobs after it run again once", got, len(w.Issues()))
+			}
+			w.F.Edit(func() {
+				for i, status := range statuses {
+					red.Jobs[i].Status = status
+				}
+				red.Status = "failure"
+			})
+			w.Polls(1)
+			if got := attempts(); !slices.Equal(got, []int64{1, 2, 2, 2, 2}) || len(w.Issues()) != 1 {
+				t.Fatalf("attempts %v and %d issues after the second red, want no third run and the repair card", got, len(w.Issues()))
+			}
+		})
 	}
-	w.Polls(1)
-	if got := attempts(); !slices.Equal(got, []int64{1, 2, 2, 2, 2}) {
-		t.Fatalf("attempts of image, staging, smoke, promote, revert: %v, want staging and the jobs after it run again once", got)
-	}
-	w.F.Edit(func() {
-		for i, status := range []string{"success", "success", "failure", "skipped", "failure"} {
-			red.Jobs[i].Status = status
+}
+
+// The human cards of a red main name the job whose re-run can turn it green.
+func TestTheRedMainCardsNameTheJobToReRun(t *testing.T) {
+	plain := "fix it there and re-run the failed jobs from the run's page. "
+	deploys := "fix it there and re-run the job `staging` from the run's page. It rolls the image again, and the jobs after it follow. " +
+		"A re-run of `smoke` or `revert` alone stays red. When a job before `staging` failed, re-run that job instead. "
+	for staging, want := range map[bool]string{false: plain, true: deploys} {
+		for _, q := range []cases.HumanQuestion{
+			roll.HumanFixQuestion(7, "0123456789", "ci / revert (push)", "https://git.example/run", staging),
+			roll.StillRedQuestion(7, "0123456789", "the repair card #3 merged", "https://git.example/run", true, staging),
+		} {
+			if !strings.Contains(q.Info, want) {
+				t.Errorf("staging %v: %q lacks %q", staging, q.Info, want)
+			}
 		}
-		red.Status = "failure"
-	})
-	w.Polls(1)
-	if got := attempts(); !slices.Equal(got, []int64{1, 2, 2, 2, 2}) || len(w.Issues()) != 1 {
-		t.Fatalf("attempts %v and %d issues after the second red, want no third run and the repair card", got, len(w.Issues()))
 	}
 }
 

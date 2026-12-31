@@ -32,7 +32,7 @@ type DeployAsk struct {
 }
 
 // DeployAnswer is what became of a DeployAsk. Superseded: main moved past the
-// commit, whose own run rolls staging. Held: production is held, and prod
+// commit, and main's own run rolls the environment. Held: production is held, and prod
 // stays.
 type DeployAnswer struct {
 	Outcome    string `json:"outcome"`
@@ -97,16 +97,17 @@ func (r *Registrar) Deploy(ctx context.Context, p kernel.Project, a DeployAsk) (
 		return returned, d.revert(ctx, a, revertSubject, head, have)
 	case mine:
 		return rolled, nil
-	case a.Env == "staging":
+	case a.Env == "staging" || digestIn(have, "staging") != a.Digest:
 		main, err := d.f.BranchHeadSHA(ctx, d.repo.Owner, d.repo.Name, "main")
 		if err != nil {
 			return DeployAnswer{}, err
 		}
 		if main != a.Commit {
-			return DeployAnswer{Outcome: "main moved past " + textutil.ShortSHA(a.Commit) + "; its own run rolls staging", Superseded: true}, nil
+			return DeployAnswer{Outcome: "main moved past " + textutil.ShortSHA(a.Commit) + "; its own run rolls " + a.Env, Superseded: true}, nil
 		}
-	case digestIn(have, "staging") != a.Digest:
-		return DeployAnswer{}, fmt.Errorf("%w: staging does not hold %s. This run's roll of staging was taken back, or another run rolled staging. Run the job staging again. It rolls the image, and the job promote follows", errUndeployable, a.Digest)
+		if a.Env != "staging" {
+			return DeployAnswer{}, fmt.Errorf("%w: staging does not hold %s, though main is still at %s. This run's roll of staging was taken back. Run the job staging again. It rolls the image, and the job promote follows", errUndeployable, a.Digest, textutil.ShortSHA(a.Commit))
+		}
 	default:
 		hold, err := factoryd.AskRelease(ctx, r.Releases, p.Repository, a.Commit, time.Now())
 		if err != nil {

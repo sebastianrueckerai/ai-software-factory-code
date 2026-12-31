@@ -1504,8 +1504,8 @@ otherwise). factoryd takes the commit and the job from its own record of the run
 never from the request: the job `staging` rolls staging, `promote` rolls prod,
 `revert` reverts either, and any other ask answers 403. A roll of staging whose
 commit is no longer main's head answers `"superseded":true` and changes nothing.
-prod rolls only to the digest that staging holds, and any other digest answers
-409. While production is held (see
+prod rolls only to the digest that staging holds. Any other digest answers
+`"superseded":true` when main moved past the commit, and else 409. While production is held (see
 `/release` above), a roll of prod answers `"held":true` and records the ask, so
 the factory runs the job again once the hold ends. A revert takes back only the
 roll that the asking run made: it restores the files of the commit before. The
