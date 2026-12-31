@@ -1504,13 +1504,15 @@ otherwise). factoryd takes the commit and the job from its own record of the run
 never from the request: the job `staging` rolls staging, `promote` rolls prod,
 `revert` reverts either, and any other ask answers 403. A roll of staging whose
 commit is no longer main's head answers `"superseded":true` and changes nothing.
-prod rolls only to the digest that staging runs. While production is held (see
+prod rolls only to the digest that staging holds, and any other digest answers
+409. While production is held (see
 `/release` above), a roll of prod answers `"held":true` and records the ask, so
 the factory runs the job again once the hold ends. A revert takes back only the
 roll that the asking run made: it restores the files of the commit before. The
 same ask again gets the same answer and makes no second commit. 409 says that
 asking again does not help: the project's `kustomization.yaml` lacks a line, a
-symlink lies in `deploy/`, or a first roll has nothing to return to. The
+symlink lies in `deploy/`, staging does not hold the digest that prod is to get,
+or a first roll has nothing to return to. The
 template's `roll.sh` asks again on a 5xx answer and on a broken connection.
 
 `POST /webhooks/signoz` on 8080 is SigNoz's webhook channel `factoryd` (written

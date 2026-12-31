@@ -106,7 +106,7 @@ func (r *Registrar) Deploy(ctx context.Context, p kernel.Project, a DeployAsk) (
 			return DeployAnswer{Outcome: "main moved past " + textutil.ShortSHA(a.Commit) + "; its own run rolls staging", Superseded: true}, nil
 		}
 	case digestIn(have, "staging") != a.Digest:
-		return DeployAnswer{Outcome: "staging no longer runs " + a.Digest + "; the run that rolled it on promotes"}, nil
+		return DeployAnswer{}, fmt.Errorf("%w: staging does not hold %s. This run's roll of staging was taken back, or another run rolled staging. Run the job staging again. It rolls the image, and the job promote follows", errUndeployable, a.Digest)
 	default:
 		hold, err := factoryd.AskRelease(ctx, r.Releases, p.Repository, a.Commit, time.Now())
 		if err != nil {

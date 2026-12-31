@@ -54,7 +54,7 @@ const (
 // factory-token, with which they ask factoryd (factoryd.RunLogin).
 const (
 	projectAppImage = "image"
-	projectSmoke    = "smoke"
+	projectSmoke    = factoryd.JobSmoke
 )
 
 var projectLogins = []string{projectAppImage, factoryd.JobStaging, projectSmoke, factoryd.JobPromote, factoryd.JobRevert}

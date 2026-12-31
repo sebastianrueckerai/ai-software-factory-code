@@ -445,7 +445,8 @@ func (r mainOf) stalledMain(ctx context.Context, runs []forge.ActionRun) *forge.
 }
 
 // pause pauses the queue on the red run since standing's since, a standing
-// pause's or now, then re-runs each of its failed jobs once, a job's attempt
+// pause's or now, then re-runs each of its failed jobs once (a red smoke job
+// from staging's roll on, fromTheRoll), a job's attempt
 // telling its re-run (2 and up) from its first run. The pause goes first,
 // with no card: a plan's revert that paused the queue since mainState read
 // it keeps the queue, and the red files nothing; a crash before the re-run
@@ -479,7 +480,7 @@ func (r mainOf) pause(ctx context.Context, run forge.ActionRun, standing cases.Q
 	refused := unlisted
 	if refused == nil {
 		var ran bool
-		ran, refused = r.Forgejo.RerunRedOnce(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID, redJobs)
+		ran, refused = r.Forgejo.RerunRedOnce(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID, fromTheRoll(jobs, redJobs))
 		if ran {
 			log.Printf("red main: main is red at %s (run %d): the merge queue of %s pauses while factoryd re-runs its failed jobs once", run.CommitSHA, run.ID, p.Repository)
 			return nil
@@ -510,6 +511,20 @@ func (r mainOf) pause(ctx context.Context, run forge.ActionRun, standing cases.Q
 	}
 	log.Printf("red main: main is red at %s (run %d): the merge queue of %s pauses; %s %s", run.CommitSHA, run.ID, p.Repository, card, cases.CardLogName(t))
 	return nil
+}
+
+// fromTheRoll is red with the run's green staging job first where the smoke job
+// is red: the revert took staging's roll back, so a re-run of smoke alone has no
+// image to test. The re-run of staging takes smoke along.
+func fromTheRoll(jobs, red []forge.ActionJob) []forge.ActionJob {
+	named := func(name string) func(forge.ActionJob) bool {
+		return func(j forge.ActionJob) bool { return j.Name == name }
+	}
+	i := slices.IndexFunc(jobs, named(factoryd.JobStaging))
+	if i < 0 || !slices.ContainsFunc(red, named(factoryd.JobSmoke)) || slices.ContainsFunc(red, named(factoryd.JobStaging)) {
+		return red
+	}
+	return append([]forge.ActionJob{jobs[i]}, red...)
 }
 
 // redStatuses are the failed commit statuses of run's commit and their

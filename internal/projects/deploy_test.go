@@ -136,7 +136,14 @@ func TestAProjectsRunRollsAndRevertsItsEnvironments(t *testing.T) {
 		commits(form, 1, func() { r.wantAnswer(t, token, form, want) })
 		commits(form+" again", 0, func() { r.wantAnswer(t, token, form, want) })
 	}
-	r.wantAnswer(t, promote, form("prod", digestA), answer("staging no longer runs "+digestA+"; the run that rolled it on promotes"))
+	wantRefused := func() {
+		t.Helper()
+		want := "asking again does not help: staging does not hold " + digestA + ". This run's roll of staging was taken back, or another run rolled staging. Run the job staging again. It rolls the image, and the job promote follows"
+		if code, body := r.ask(promote, form("prod", digestA)); code != 409 || body != want {
+			t.Errorf("a roll of prod to an image that staging does not hold: %d %s, want 409 %s", code, body, want)
+		}
+	}
+	wantRefused()
 	r.wantFiles(t, map[string]string{})
 	twice(staging, form("staging", digestA), answer("staging runs "+digestA+" on deploy"))
 	r.wantFiles(t, selfContained(map[string]string{}, "staging", digestA, oneFile))

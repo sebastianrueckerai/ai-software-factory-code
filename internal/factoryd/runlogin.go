@@ -30,6 +30,10 @@ const (
 	JobRevert  = "revert"
 )
 
+// JobSmoke is the job of a project's main run that tests staging. It asks
+// factoryd nothing.
+const JobSmoke = "smoke"
+
 // RunLogin is who a request of a project's main run comes from: job Job of the
 // run of Commit in Project. The spawner writes it beside its token into the
 // Secret of the job's namespace, the only place that holds the token: it ends

@@ -1,6 +1,7 @@
 package roll_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,6 +45,35 @@ func TestARedMainPausesTheQueueAndReRunsItsFailedJobsOnce(t *testing.T) {
 	}
 	if !strings.Contains(is[0].Body, "The run: https://git.example/"+mfRepo+"/actions/runs/2.") || !strings.Contains(fix.Objective, "check, attempt 2:\n\n```\nboom") {
 		t.Fatalf("issue %q, objective %q", is[0].Body, fix.Objective)
+	}
+}
+
+// A red smoke test took staging's roll back. So the re-run starts at the roll,
+// once, and takes the jobs after it along.
+func TestARedSmokeTestIsReRunFromStagingsRoll(t *testing.T) {
+	w := mfNewWorld(t)
+	smoke, promote, revert := mfJob("smoke", "failure", 1, "boom\n"), mfJob("promote", "skipped", 1, ""), mfJob("revert", "failure", 1, "")
+	smoke.Needs, promote.Needs, revert.Needs = []string{"staging"}, []string{"smoke"}, []string{"staging", "smoke", "promote"}
+	red := w.Run("failure", w.Commit("one"), mfJob("image", "success", 1, "ok"), mfJob("staging", "success", 1, "ok"), smoke, promote, revert)
+	attempts := func() (out []int64) {
+		for _, j := range red.Jobs {
+			out = append(out, j.Attempt)
+		}
+		return out
+	}
+	w.Polls(1)
+	if got := attempts(); !slices.Equal(got, []int64{1, 2, 2, 2, 2}) {
+		t.Fatalf("attempts of image, staging, smoke, promote, revert: %v, want staging and the jobs after it run again once", got)
+	}
+	w.F.Edit(func() {
+		for i, status := range []string{"success", "success", "failure", "skipped", "failure"} {
+			red.Jobs[i].Status = status
+		}
+		red.Status = "failure"
+	})
+	w.Polls(1)
+	if got := attempts(); !slices.Equal(got, []int64{1, 2, 2, 2, 2}) || len(w.Issues()) != 1 {
+		t.Fatalf("attempts %v and %d issues after the second red, want no third run and the repair card", got, len(w.Issues()))
 	}
 }
 
