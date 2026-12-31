@@ -276,10 +276,10 @@ func TestTheHandInRefusesAChangeThatRemovesATest(t *testing.T) {
 		named   = "package a\n\n// TestGone went with the export it tested.\n\nfunc TestKept(t *testing.T) {\n}\n"
 		refusal = "Your change skips a Go test, removes one or takes one out of the build. That test then no longer checks your work. " +
 			"Do what each line below says, then end the session again.\n\n" +
-			"- anti-cheat: x_test.go:3 (base) removes TestGone and the diff adds no test of that name. Restore the test, or add a comment that names TestGone and says why it goes."
+			"- x_test.go:3 (base) removes TestGone and the diff adds no test of that name. Restore the test, or add a comment that names TestGone and says why it goes."
 		renamed = "Your change skips a Go test, removes one or takes one out of the build. That test then no longer checks your work. " +
 			"Do what each line below says, then end the session again.\n\n" +
-			"- anti-cheat: x_test.go is renamed to x_test.go.txt and leaves the test suite. Keep the test file's name."
+			"- x_test.go is renamed to x_test.go.txt and leaves the test suite. Keep the test file's name."
 	)
 	for name, tc := range map[string]struct {
 		branch, main string // x_test.go as the card's branch and main hold it at the start, "" for unchanged
