@@ -850,7 +850,7 @@ func (s *Server) toolServer() *mcp.Server {
 	}{
 		{putSchema[answers.SpecPut](policy.ToolPutSpec, "Store the spec's fields and the plan's summary, all or some. Give the fields to set; the rest stay. Free."), "the spec's"},
 		{putSchema[answers.StagePut](policy.ToolPutStage, "Store one stage of the plan, new or changed: a block of work with its own cards and gate. Give the id and the fields to set; the rest stay. Free.", "id"), "the stage's"},
-		{putSchema[answers.Criterion](policy.ToolPutCriterion, "Store one criterion, new or changed. Give the id and the fields to set; the rest stay. Free.", "id"), "the criterion's"},
+		{putSchema[answers.Criterion](policy.ToolPutCriterion, "Store one criterion, new or changed. A criterion states a property of the product that stays true after the card. Give the id and the fields to set; the rest stay. Free.", "id"), "the criterion's"},
 		{putSchema[answers.Card](policy.ToolPutCard, "Store one card's row, new or changed: every field but its brief. Give the key and the fields to set; the rest stay. Free.", "key"), "the card's"},
 		{filingTool[answers.ReplanAnswer](policy.ToolFileReplan, "File the replan: the draft's spec, stages, criteria and cards in place of the plan's, and your questions. A stored plan is your answer: end the session. Free."), "the replan's"},
 	} {
