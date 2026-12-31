@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"regexp"
 	"testing"
 	"time"
@@ -105,7 +106,8 @@ func (a *agentdocWorld) kubelet(t *testing.T, log func() (string, int32)) {
 					continue
 				}
 				path := "/api/v1/namespaces/" + m[1] + "/pods/" + body.Metadata.Name
-				o, _ := a.kube.Object(path)
+				live, _ := a.kube.Object(path)
+				o := maps.Clone(live) // the server encodes the live one meanwhile
 				text, exit := log()
 				phase := "Succeeded"
 				if exit != 0 {
