@@ -808,8 +808,9 @@ says whether that re-run is spent. While a plan is open on main, production is h
 a main run skips prod and ends green. The factory releases such a run when the hold
 ends, and runs only its job `promote` again. So a run that was held and released gets
 the re-run of `staging` too.
-The cluster moves while a part of it moves or goes back, or while the factory rolls.
-A job that failed in such a time otherwise runs again once. A run with a red `smoke`,
+The factory changes the cluster at three times: it updates a part of the cluster to a
+new version, it takes such an update back, or it rolls its own release. A job that
+failed at such a time otherwise runs again once. A run with a red `smoke`,
 `promote` or `revert` gets no such re-run, only the one of `staging`.
 A runner that dies in silence leaves its run blocked. The factory takes such a run
 as red after 1 minute. It re-runs this run once also while a card or a plan's revert
