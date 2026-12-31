@@ -235,7 +235,8 @@ func (r *planning) Dependencies(ctx context.Context, taskID string) (plans.DepSt
 		st.Waiting = append(st.Waiting, d.Issue)
 	}
 	if t.Status != "waiting-deps" {
-		if err := r.store.TransitionTask(ctx, taskID, []string{"queued", "waiting-human"}, "waiting-deps"); err != nil {
+		// waiting-deps: an attempt beside this one moved it after t was read
+		if err := r.store.TransitionTask(ctx, taskID, []string{"queued", "waiting-human", "waiting-deps"}, "waiting-deps"); err != nil {
 			return plans.DepState{}, activityio.TerminalError("task %s is %s, cannot wait on its dependencies: %v", taskID, t.Status, err)
 		}
 		// the wait holds no work slot: the next queued card takes it

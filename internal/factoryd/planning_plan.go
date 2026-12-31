@@ -2341,7 +2341,8 @@ func (r *planning) RequestPlan(ctx context.Context, taskID string, revision int,
 			map[string]any{"approval": id, "kind": kernel.ApprovalPlan, "revision": rev.Revision, "cards": len(p.Cards)})
 	}
 	if t.Status != "waiting-human" {
-		if err := r.store.TransitionTask(ctx, taskID, []string{"queued", "running"}, "waiting-human"); err != nil {
+		// waiting-human: an attempt beside this one moved it after t was read
+		if err := r.store.TransitionTask(ctx, taskID, []string{"queued", "running", "waiting-human"}, "waiting-human"); err != nil {
 			return plans.PlanRef{}, activityio.TerminalError("task %s is %s, cannot wait for its answers: %v", taskID, t.Status, err)
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-human")
