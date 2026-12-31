@@ -1268,7 +1268,7 @@ func (p *ChainPoller) headClock(ctx context.Context, proj kernel.Project, stuck 
 			if later(r.Started); p.now().Sub(since) <= bound {
 				continue
 			}
-			jobs, err := p.Forgejo.ActionRunJobs(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name, r.ID)
+			jobs, err := p.Forgejo.TimedRunJobs(ctx, p.Forgejo.Access(proj).Actions, repo.Owner, repo.Name, r)
 			if err != nil {
 				log.Printf("chain poller: %s: read the jobs of run %d: %v", proj.Repository, r.Index, err)
 			}
@@ -1446,7 +1446,7 @@ func (p *ChainPoller) platformRerun(ctx context.Context, repository string, stuc
 		if r.Status != "cancelled" && r.Status != "failure" {
 			continue
 		}
-		jobs, err := p.Forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, r.ID)
+		jobs, err := p.Forgejo.TimedRunJobs(ctx, token, repo.Owner, repo.Name, r)
 		if err != nil {
 			log.Printf("chain poller: %s: read the jobs of run %d: %v", repository, r.Index, err)
 			return true, nil

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -51,6 +52,30 @@ func TestAStallAsksOnce(t *testing.T) {
 	r.tick()
 	if len(r.reruns()) != 0 || len(r.stallCards()) != 1 || len(r.cards(verdictDemo, kernel.SourceChainRepair)) != 0 {
 		t.Fatalf("a later tick: reruns %q, stall cards %d; want nothing new and no repair", r.reruns(), len(r.stallCards()))
+	}
+}
+
+// The clock of a pending head starts anew at each start and end of a job, which
+// the statuses of its commit tell: a run of long jobs is no stall, and a job
+// that goes past the bound is one.
+func TestARunWhoseJobsGoOnIsNoStall(t *testing.T) {
+	r := newVerdictRig(t, demoProject())
+	sha := r.push(verdictDemo)
+	r.past()
+	run := r.run(verdictDemo, sha, "running",
+		forgetest.Job{Name: "smoke", Status: "success", Attempt: 1, Started: r.now().Add(-bound), Stopped: r.now().Add(-bound / 2)},
+		forgetest.Job{Name: "promote", Status: "running", Attempt: 1})
+	r.tick()
+	r.past()
+	r.forge.Edit(func() { run.Jobs[1].Started = r.now().Add(-bound / 2) })
+	r.tick()
+	if len(r.stallCards()) != 0 {
+		t.Fatalf("stall cards %+v half a bound after the start of promote, want none", r.stallCards())
+	}
+	r.past()
+	r.tick()
+	if len(r.stallCards()) != 1 {
+		t.Fatalf("stall cards %+v more than a bound after the start of promote, want one", r.stallCards())
 	}
 }
 

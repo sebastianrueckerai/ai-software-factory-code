@@ -106,10 +106,11 @@ func (r *chain) killedChecks(ctx context.Context, t kernel.Task, repo kernel.Rep
 			continue
 		}
 		seen[n] = true
-		id, err := r.runID(ctx, token, repo, n)
+		run, err := r.runNumbered(ctx, token, repo, n)
+		id := run.ID
 		var jobs []forge.ActionJob
 		if err == nil {
-			jobs, err = r.forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, id)
+			jobs, err = r.forgejo.TimedRunJobs(ctx, token, repo.Owner, repo.Name, run)
 		}
 		if forge.Away(err) {
 			log.Printf("checks gate: CI run %d: %s", n, r.Scrub.String(err.Error()))
@@ -373,24 +374,24 @@ func killMarkerOf(logOf func(string) ([]byte, error), target string) string {
 
 // runJobs lists the jobs of run number n.
 func (r *chain) runJobs(ctx context.Context, token string, repo kernel.Repo, n int64) ([]forge.ActionJob, error) {
-	id, err := r.runID(ctx, token, repo, n)
+	run, err := r.runNumbered(ctx, token, repo, n)
 	if err != nil {
 		return nil, err
 	}
-	return r.forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, id)
+	return r.forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, run.ID)
 }
 
-// runID is the id of run number n, the one the runs API answers.
-func (r *chain) runID(ctx context.Context, token string, repo kernel.Repo, n int64) (int64, error) {
+// runNumbered is run number n.
+func (r *chain) runNumbered(ctx context.Context, token string, repo kernel.Repo, n int64) (forge.ActionRun, error) {
 	runs, err := r.forgejo.ActionRuns(ctx, token, repo.Owner, repo.Name, url.Values{"run_number": {strconv.FormatInt(n, 10)}})
 	if err != nil {
-		return 0, err
+		return forge.ActionRun{}, err
 	}
 	i := slices.IndexFunc(runs, func(a forge.ActionRun) bool { return a.Index == n })
 	if i < 0 {
-		return 0, fmt.Errorf("forgejo lists no run %d", n)
+		return forge.ActionRun{}, fmt.Errorf("forgejo lists no run %d", n)
 	}
-	return runs[i].ID, nil
+	return runs[i], nil
 }
 
 // rerunRedChecks runs the red jobs of each run a red status of sha points
@@ -415,10 +416,11 @@ func (r *chain) rerunRedChecks(ctx context.Context, t kernel.Task, repo kernel.R
 			continue
 		}
 		seen[n] = true
-		id, err := r.runID(ctx, token, repo, n)
+		run, err := r.runNumbered(ctx, token, repo, n)
 		if err != nil {
 			return ran, err
 		}
+		id := run.ID
 		jobs, err := r.forgejo.ActionRunJobs(ctx, token, repo.Owner, repo.Name, id)
 		if err != nil {
 			return ran, err

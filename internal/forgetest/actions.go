@@ -48,8 +48,8 @@ type Job struct {
 	Name    string            `json:"name"`
 	Status  string            `json:"status"`
 	Attempt int64             `json:"attempt"`
-	Started time.Time         `json:"started"`
-	Stopped time.Time         `json:"stopped"`
+	Started time.Time         `json:"-"`
+	Stopped time.Time         `json:"-"`
 	RunsOn  []string          `json:"runs_on"`
 	TaskID  int64             `json:"task_id"`
 	Handle  string            `json:"handle"`
