@@ -1206,9 +1206,9 @@ const EndsFact = "ends"
 // reason.
 const EarlierNoteFact = "earlier_note"
 
-// AlertReturned opens the line of a statement whose case carries an
+// ReturnedAlert opens the line of a statement whose case carries an
 // EarlierNoteFact.
-const AlertReturned = "The alert of this card returned."
+const ReturnedAlert = "The alert of this card returned."
 
 // earlierNote is case c's EarlierNoteFact, its time in words; "" for none.
 func earlierNote(c cases.Case) (at, reason string) {

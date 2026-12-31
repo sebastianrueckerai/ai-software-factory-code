@@ -653,7 +653,7 @@ func (w *Waker) askText(ctx context.Context, asks []pendingAsk, repository strin
 			end = fmt.Sprintf("End case %d with give_room for more room, with answer and its case_id for its other actions, or with hand_up, its case_id and the recommended action.", id)
 		case kind == string(casekinds.CasePlanQuestion) || kind == string(casekinds.CasePlanConfirmation):
 			end = fmt.Sprintf("End case %d with one answer call on the plan's revision, every question of it you decide in answers, with no case_id, or with hand_up, case_id %d and the recommended answer.", id, id)
-		case strings.Contains(statement, "\n"+factoryd.AlertReturned):
+		case strings.Contains(statement, "\n"+factoryd.ReturnedAlert):
 			end = fmt.Sprintf("End case %d with one call: `hand_up` with `case_id` %d. Put the cause of the alert and the change that removes it in `found`, and recommend no choice.", id, id)
 		case cases.ChoiceKind(casekinds.CaseKind(kind)) && w.Choices != nil:
 			if takes, humans, err := w.Choices(ctx, int64(id)); err != nil {

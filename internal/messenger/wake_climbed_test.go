@@ -186,7 +186,7 @@ func TestACaseWakeStatesItsTurnsTime(t *testing.T) {
 // with no choice gets the common end.
 func TestTheWakeSaysHowACardsChoiceIsAnswered(t *testing.T) {
 	noted, park := cases.QuestionChoice{Value: "noted", Label: "Noted"}, cases.QuestionChoice{Value: "park", Label: "Not now"}
-	const returned = "An alert fires\n" + factoryd.AlertReturned + " A note closed an earlier case of it on 29 December at 03:12 UTC: Noted."
+	const returned = "An alert fires\n" + factoryd.ReturnedAlert + " A note closed an earlier case of it on 29 December at 03:12 UTC: Noted."
 	for name, tc := range map[string]struct {
 		takes, humans []cases.QuestionChoice
 		end           string
