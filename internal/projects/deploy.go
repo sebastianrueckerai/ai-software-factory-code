@@ -132,7 +132,7 @@ func (r *Registrar) Deploy(ctx context.Context, p kernel.Project, a DeployAsk) (
 			return DeployAnswer{Outcome: "main moved past " + textutil.ShortSHA(a.Commit) + "; its own run rolls " + a.Env, Superseded: true}, nil
 		}
 		if a.Env != "staging" {
-			return DeployAnswer{}, fmt.Errorf("%w: staging does not hold %s, though main is still at %s. This run's roll of staging was taken back. Run the job staging again. It rolls the image, and the job promote follows", errUndeployable, a.Digest, textutil.ShortSHA(a.Commit))
+			return DeployAnswer{}, fmt.Errorf("%w: staging does not hold %s, though main is still at %s. factoryd took this run's roll of staging back. Run the job staging again. It rolls the image, and the job promote follows", errUndeployable, a.Digest, textutil.ShortSHA(a.Commit))
 		}
 	default:
 		hold, err := factoryd.AskRelease(ctx, r.Releases, p.Repository, a.Commit, time.Now())

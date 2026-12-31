@@ -207,7 +207,7 @@ jobs:
           echo "packages: $pkgs"
           cd "$work"
           scripts/pg-test.sh go test -count=1 -timeout 30m $pkgs || {
-            echo "These are the tests of the rolled release $rolled, not of this head. A red test here means that the rolled release still needs what a migration of this pull request changes or removes. Let the release that no longer needs it roll first. Then open the pull request again on the new main."
+            echo "The rolled release is the release that the factory runs now: $rolled. These are its tests, not the tests of this head. A red test here means that the rolled release still needs what a migration of this pull request changes or removes. Let the release that no longer needs it roll first. Then open the pull request again on the new main."
             exit 1
           }
       # the volumes' disk use at the job's end, for sizing their limits

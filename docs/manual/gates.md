@@ -804,8 +804,13 @@ of a commit ended green. The factory re-runs each failed job of the run once (Fo
 flake ends the pause with no card. When the job `smoke`, `promote` or `revert` of a
 project's main is red, the factory runs the job `staging` again, once: it
 rolls the same image, and the other three follow. The attempt of `staging` alone
-says whether that re-run is spent, so a run that was held and released gets it too.
-A move of the cluster gives such a run no other re-run.
+says whether that re-run is spent. While a plan is open on main, production is held:
+a main run skips prod and ends green. The factory releases such a run when the hold
+ends, and runs only its job `promote` again. So a run that was held and released gets
+the re-run of `staging` too.
+The cluster moves while a part of it moves or goes back, or while the factory rolls.
+A job that failed in such a time otherwise runs again once. A run with a red `smoke`,
+`promote` or `revert` gets no such re-run, only the one of `staging`.
 A runner that dies in silence leaves its run blocked. The factory takes such a run
 as red after 1 minute. It re-runs this run once also while a card or a plan's revert
 already holds the pause. The same holds for a red run whose image stands in prod with

@@ -251,8 +251,9 @@
   factoryd's refusal names each open review finding of the card that has no
   `finding_answer` since the review that raised it, by its id, and the call
   `answer_finding`. The worker then stages the work as an interim push would.
-  The sync with main can refuse the work, or `git merge-tree --write-tree` can
-  find it in conflict with main at the session's start. Then the worker adds
+  The sync with main puts the work on main as it stood at the session's start. It
+  can refuse the work, or `git merge-tree --write-tree` can find the work in
+  conflict with that main. Then the worker adds
   the refusal, the conflicting files and the merge queue's way on. On work that
   merges it reads the diff that the pull request will show, over all files, and
   refuses a change that skips, removes or excludes a Go test. The repository's

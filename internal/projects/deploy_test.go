@@ -143,7 +143,7 @@ func TestAProjectsRunRollsAndRevertsItsEnvironments(t *testing.T) {
 	}
 	wantRefused := func() {
 		t.Helper()
-		want := "asking again does not help: staging does not hold " + digestA + ", though main is still at " + first[:7] + ". This run's roll of staging was taken back. Run the job staging again. It rolls the image, and the job promote follows"
+		want := "asking again does not help: staging does not hold " + digestA + ", though main is still at " + first[:7] + ". factoryd took this run's roll of staging back. Run the job staging again. It rolls the image, and the job promote follows"
 		if code, body := r.ask(promote, form("prod", digestA)); code != 409 || body != want {
 			t.Errorf("a roll of prod to an image that staging does not hold: %d %s, want 409 %s", code, body, want)
 		}
