@@ -280,14 +280,14 @@ func (r *ladder) rungTwoAnswers(ctx context.Context, t kernel.Task, c cases.Case
 		a.says = quoted(a.takes)
 	case answersByChoices(c):
 		ask, _ := r.CaseAsk(ctx, c)
-		takes, humans := r.splitChoices(ctx, t, c.ID, cases.AskOffers(ask.Detail))
+		takes, humans := r.splitChoices(ctx, t, c, cases.AskOffers(ask.Detail))
 		for _, o := range takes {
 			a.says = append(a.says, "`"+o.Value+"`")
 		}
 		for _, o := range humans {
 			a.humans = append(a.humans, o.Value)
 		}
-		if r.rungTwoChoiceRefusal(ctx, t, c.ID, cases.ActClose, false) != "" {
+		if r.rungTwoChoiceRefusal(ctx, t, c, cases.ActClose, false) != "" {
 			a.humans = append(a.humans, cases.ActClose)
 		}
 	default:

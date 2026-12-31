@@ -548,6 +548,68 @@ func TestAHumanCardsQuestionTakesAChoiceAndANote(t *testing.T) {
 	}
 }
 
+// An alert returned after a note closed an earlier case of it on 29 December
+// at 03:12 UTC. The agent's statement holds that note. The tool offers no
+// Noted, and a call that takes it is refused with the hand-up, which passes
+// at full auto. A human may still take Noted.
+func TestANoteDoesNotEndAnAlertThatReturnedAfterOne(t *testing.T) {
+	r := newRig(t)
+	ra := newRealAct(t, "t-alert", 51, kernel.SourceAlert, cases.HumanQuestion{Ask: "SigNoz fires the alert “Job failed” on platform",
+		Choices: []cases.QuestionChoice{{Value: cases.AnswerNoted, Label: "Noted"}, {Value: cases.AnswerPark, Label: "Not now"}}}, policy.AutonomyFullAuto)
+	const earlier = "Noted. The dump outgrew its bound of 5 GB."
+	if err := ra.pg.SetCaseFacts(t.Context(), ra.caseID, map[string]any{factoryd.EarlierNoteFact: map[string]any{"at": "2026-12-29T03:12:00Z", "reason": earlier}}); err != nil {
+		t.Fatal(err)
+	}
+	ra.wire(r, "t-alert", false)
+	r.patch(t, "t-alert", `status = $2`, "waiting-agent")
+	_, s := r.loggedIn(t)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
+	wake := &turn{c: r.c, r: req, p: kernel.Project{Name: "linkshort", Repository: raRepo}, wakeCases: []int64{ra.caseID},
+		a: actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}}
+	tool, _ := r.c.chatTool("answer")
+
+	statement, err := ra.runner.RungTwoStatement(t.Context(), ra.caseID, ra.pg)
+	if want := "The alert of this card returned. A note closed an earlier case of it on 29 December at 03:12 UTC: " + earlier + "\n"; err != nil || !strings.Contains(statement, want) {
+		t.Fatalf("the statement %q, %v; want it to hold %q", statement, err, want)
+	}
+	props := wake.def(tool).Parameters.(map[string]any)["properties"].(map[string]any)
+	if enum := props["choice"].(map[string]any)["enum"]; enum != nil {
+		t.Fatalf("the tool offers %v, want no choice", enum)
+	}
+
+	const state = "The alert of card #51 returned after a note closed an earlier case of it on 29 December at 03:12 UTC. A change that removes the cause ends the alert, and another note does not."
+	want := state + fmt.Sprintf(" Call `hand_up` with `case_id` %d. Put the cause and that change in `found`, and recommend no choice.", ra.caseID)
+	if _, _, err := runWriteOn(tool, wake, toolInput{TaskID: "t-alert", CaseID: ra.caseID, Choice: cases.AnswerNoted, Text: "Same fault."}); err == nil || err.Error() != want {
+		t.Fatalf("the second note: %v\nwant %s", err, want)
+	}
+	if k := ra.caseNow(t); k.Resolution != nil || len(r.fg.patched) != 0 {
+		t.Fatalf("after the refusal the case is %+v, patches %v; want nothing done", k, r.fg.patched)
+	}
+
+	if _, err := ra.pg.AppendCaseStep(t.Context(), cases.CaseStep{CaseID: ra.caseID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ra.runner.HandUpRung2(t.Context(), "t-alert", ra.caseID, "The dump holds 6 GB. Raise its bound to 10 GB.", factoryd.RungTwoRecommendation{}, nil); err != nil || got != ra.caseID {
+		t.Fatalf("the hand-up = %d, %v; want case %d handed up", got, err, ra.caseID)
+	}
+	r.patch(t, "t-alert", `status = $2`, "waiting-human")
+	// a turn that holds no case has no hand_up: the refusal names ask
+	chat := wake.a
+	chat.wake, chat.birth = false, ""
+	const ask = state + " Call `ask` and put the cause and that change to the human."
+	if _, err := r.c.doAnswerCase(t.Context(), chat, "t-alert", ra.caseID, "Same fault.", cases.AnswerNoted, nil); err == nil || err.Error() != ask {
+		t.Fatalf("in a chat turn: %v\nwant %s", err, ask)
+	}
+	human := actor{s: s, repository: raRepo, via: kernel.ViaButton, decider: "member", level: policy.AutonomyFullAuto}
+	if _, err := r.c.doAnswerCase(t.Context(), human, "t-alert", ra.caseID, "", cases.AnswerNoted, nil); err != nil {
+		t.Fatal(err)
+	}
+	if k := ra.caseNow(t); k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Action != cases.AnswerNoted {
+		t.Fatalf("case %s, resolution %+v; want the human's Noted to end it", k.Status, k.Resolution)
+	}
+}
+
 // A plan's work card for a human offers "I did it" and "I cannot do this":
 // the factory checks neither, so both stay with a human, and so does the
 // card's end. The tool offers

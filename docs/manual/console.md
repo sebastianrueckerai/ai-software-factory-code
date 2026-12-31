@@ -1594,7 +1594,10 @@ resolve, its line saying when the alert fired and when it cleared ("The
 alert fired on 4 series from <start> until <clear>."), every series' row
 judged `unjudged` by factoryd; a card a person touched stays, its face
 saying that the alert cleared. The same holds for factoryd's own alerts
-below. Every minute, beside the heal pass, factoryd reads
+below. When the answer Noted closed a case of the same cause on the project
+in the last 7 days, the new card's case carries that note (`earlier_note`),
+and the project agent may no longer take Noted on it: it hands the case up
+with the cause and the change that removes it. Every minute, beside the heal pass, factoryd reads
 SigNoz's list of firing alerts (`GET /api/v1/alerts` on SigNoz v0.143.0,
 logged in as a viewer-role user, secret `factory/signoz-factoryd`) and
 resolves the same way each row that still fires while SigNoz no longer

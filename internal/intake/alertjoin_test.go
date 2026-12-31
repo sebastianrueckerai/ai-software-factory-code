@@ -13,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // alertsHumanDemo makes demo-app a project that runs no agents, so its
@@ -93,6 +94,69 @@ func TestTheFailedRunsOfOneCronJobJoinOneCard(t *testing.T) {
 	alertsDeliver(r, other)
 	if n := len(alertsTasks(r)); n != 2 {
 		t.Fatalf("another CronJob's failure: %d cards, want 2", n)
+	}
+}
+
+// A CronJob's run fails and its case ends. The next day's run fails too and
+// files a new card. Its case carries the note when Noted ended the first case
+// a day before, and nothing when that note is 8 days old, when another answer
+// ended the case, or when the first failure was another CronJob's or in
+// another namespace.
+func TestAnAlertThatReturnsAfterANoteCarriesTheNote(t *testing.T) {
+	const day, note = 24 * time.Hour, "Noted. The dump outgrew its bound of 5 GB."
+	for name, tc := range map[string]struct {
+		namespace, job, action string
+		ago                    time.Duration
+		carries                bool
+	}{
+		"a day ago":         {"demo-staging", "dump-29965810", cases.AnswerNoted, day, true},
+		"8 days ago":        {"demo-staging", "dump-29965810", cases.AnswerNoted, 8 * day, false},
+		"another answer":    {"demo-staging", "dump-29965810", cases.ActClose, day, false},
+		"another CronJob":   {"demo-staging", "backup-29965810", cases.AnswerNoted, day, false},
+		"another namespace": {"demo-prod", "dump-29965810", cases.AnswerNoted, day, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newAlertRig(t)
+			ctx := context.Background()
+			alertsHumanDemo(r)
+			first, _ := alertsFiring("fp-job-0", "Job failed", tc.namespace, "demo-app", "2026-12-22T03:12:00Z", "event", "true", "k8s.object.name", tc.job)
+			alertsDeliver(r, first)
+			card := alertsTasks(r)[0]
+			open, err := r.pg.OpenCasesOf(ctx, card.ID)
+			if err != nil || len(open) != 1 {
+				t.Fatalf("the open cases of %s: %+v, %v; want one", card.ID, open, err)
+			}
+			if err := r.pg.ResolveCase(ctx, open[0].ID, cases.CaseResolution{By: kernel.ChatUser, Rung: 2, Action: tc.action, Reason: note}, nil, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			noted := time.Now().Add(-tc.ago).UTC().Truncate(time.Second)
+			if _, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET resolved_at = $2 WHERE id = $1`, open[0].ID, noted); err != nil {
+				t.Fatal(err)
+			}
+			alertsEnd(r, card.ID, "done", time.Now())
+
+			again, _ := alertsFiring("fp-job-1", "Job failed", "demo-staging", "demo-app", "2026-12-23T03:12:00Z", "event", "true", "k8s.object.name", "dump-29967250")
+			alertsDeliver(r, again)
+			var second kernel.Task
+			for _, task := range alertsTasks(r) {
+				if task.ID != card.ID {
+					second = task
+				}
+			}
+			if second.ID == "" {
+				t.Fatal("the second failure filed no card")
+			}
+			got, _ := alertsCaseFacts(r, second.ID)[factoryd.EarlierNoteFact].(map[string]any)
+			if !tc.carries {
+				if got != nil {
+					t.Fatalf("the case carries %v, want no note", got)
+				}
+				return
+			}
+			if got["at"] != noted.Format(time.RFC3339) || got["reason"] != note {
+				t.Fatalf("the case carries %v, want the note of %s", got, noted)
+			}
+		})
 	}
 }
 
