@@ -66,15 +66,15 @@ func Cheats(files []forge.FileDiff) []string {
 		oldTest := strings.HasSuffix(cmp.Or(f.OldPath, f.Path), "_test.go")
 		isNew := strings.Contains(f.Text, "\n--- /dev/null")
 		if f.OldPath != "" && oldTest && !test {
-			out = append(out, fmt.Sprintf("anti-cheat: %s is renamed to %s and leaves the test suite. Keep the test file's name.", f.OldPath, f.Path))
+			out = append(out, fmt.Sprintf("%s is renamed to %s and leaves the test suite. Keep the test file's name.", f.OldPath, f.Path))
 		}
 		walkHunks(f.Text, func(kind byte, line int, s string) {
 			m := testFunc.FindStringSubmatch(s)
 			switch {
 			case kind == '+' && test && unconditionalSkip.MatchString(s):
-				out = append(out, fmt.Sprintf("anti-cheat: %s:%d adds a skip to a test: %s. Remove the skip. Make the test pass.", f.Path, line, strings.TrimSpace(s)))
+				out = append(out, fmt.Sprintf("%s:%d adds a skip to a test: %s. Remove the skip. Make the test pass.", f.Path, line, strings.TrimSpace(s)))
 			case kind == '+' && test && !isNew && buildConstraint.MatchString(s):
-				out = append(out, fmt.Sprintf("anti-cheat: %s:%d adds a build constraint to a test file that ran on every build: %s. Keep the test in the build.", f.Path, line, strings.TrimSpace(s)))
+				out = append(out, fmt.Sprintf("%s:%d adds a build constraint to a test file that ran on every build: %s. Keep the test in the build.", f.Path, line, strings.TrimSpace(s)))
 			case kind == '+' && m != nil:
 				added[m[1]] = true
 			case kind == '+' && strings.Contains(s, "//"):
@@ -87,7 +87,7 @@ func Cheats(files []forge.FileDiff) []string {
 	for _, r := range removed {
 		named := regexp.MustCompile(`\b` + regexp.QuoteMeta(r.name) + `\b`)
 		if !added[r.name] && !slices.ContainsFunc(comments, named.MatchString) {
-			out = append(out, fmt.Sprintf("anti-cheat: %s:%d (base) removes %s and the diff adds no test of that name. Restore the test, or add a comment that names %s and says why it goes.", r.file, r.line, r.name, r.name))
+			out = append(out, fmt.Sprintf("%s:%d (base) removes %s and the diff adds no test of that name. Restore the test, or add a comment that names %s and says why it goes.", r.file, r.line, r.name, r.name))
 		}
 	}
 	return out[:min(len(out), maxCheats)]
