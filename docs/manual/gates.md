@@ -800,9 +800,12 @@ Main is red when a push run
 of its newest commit failed or was cancelled on main's head, and green when every run
 of a commit ended green. The factory re-runs each failed job of the run once (Forgejo
 17's job rerun API; a job's `attempt` above 1 marks its re-run), so a
-flake ends the pause with no card. When the job `smoke` or `revert` of a project's main is
-red, the run took a roll back, so the factory runs the job `staging` again: it
-rolls the same image, and `smoke`, `promote` and `revert` follow.
+flake ends the pause with no card. When the job `smoke`, `promote` or `revert` of a
+project's main is red, the factory runs the job `staging` again, once: it
+rolls the same image, and the other three follow. The attempt of `staging` alone
+says whether that re-run is spent, so a run that was held and released gets it too.
+A runner that dies in silence leaves its run blocked. The factory takes such a run
+as red after 1 minute.
 
 A companion repository is one that the project's file lists under `companions`. A
 fault in it can turn the project's main red too. So the factory notes the
@@ -996,7 +999,8 @@ record, the moves of the cluster) holds the red head, or the verdict, for the ne
 minutes after the run's end; past them the run is judged on what was
 read. A head
 pending past the project's stall bound, a run that has not ended, files
-one stall card, whose answers are Look again and Dismiss; nothing of a
+one stall card. The bound counts from the last start or end of one of its jobs.
+The card's answers are Look again and Dismiss. Nothing of a
 pending head runs again, since Forgejo runs a run again only once it
 ended. When the agent's repair card closes on that head with nothing
 to change (its reason opens with "the check-in found nothing to

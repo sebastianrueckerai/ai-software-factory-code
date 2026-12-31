@@ -33,8 +33,9 @@ import (
 
 // stallGrace is how long a main run stays blocked with a red job before
 // stalledMain takes it as stalled: a runner that reports its job's failure
-// has Forgejo free the jobs that need it within a second.
-const stallGrace = 5 * time.Minute
+// has Forgejo free the jobs that need it within a second. The dead runner can
+// have left an unjudged image in production, so the grace is short.
+const stallGrace = time.Minute
 
 // fixStartGrace is how long a pause's repair card may stand queued for one
 // reason before the factory asks for help with it (askStart), and how long main
@@ -519,19 +520,21 @@ func (r mainOf) pause(ctx context.Context, run forge.ActionRun, standing cases.Q
 	return nil
 }
 
-// fromTheRoll is red with the run's green staging job first where the smoke or
-// the revert job is red: the run took a roll back, and a re-run of those jobs
-// alone finds the same state again. The re-run of staging rolls the image and
-// takes them along.
+// fromTheRoll is red with the staging job, first, in place of the jobs after it:
+// a red one of them can have an image that was taken back or judged by nobody,
+// and each needs the roll. The re-run of staging takes them along. So staging's
+// attempt alone says whether the one re-run is spent: the release of a hold runs
+// promote again, which is none.
 func fromTheRoll(jobs, red []forge.ActionJob) []forge.ActionJob {
-	named := func(names ...string) func(forge.ActionJob) bool {
-		return func(j forge.ActionJob) bool { return slices.Contains(names, j.Name) }
+	after := func(j forge.ActionJob) bool {
+		return slices.Contains([]string{factoryd.JobSmoke, factoryd.JobPromote, factoryd.JobRevert}, j.Name)
 	}
-	i := slices.IndexFunc(jobs, named(factoryd.JobStaging))
-	if i < 0 || !slices.ContainsFunc(red, named(factoryd.JobSmoke, factoryd.JobRevert)) || slices.ContainsFunc(red, named(factoryd.JobStaging)) {
+	i := slices.IndexFunc(jobs, func(j forge.ActionJob) bool { return j.Name == factoryd.JobStaging })
+	if i < 0 || !slices.ContainsFunc(red, after) {
 		return red
 	}
-	return append([]forge.ActionJob{jobs[i]}, red...)
+	others := slices.DeleteFunc(slices.Clone(red), func(j forge.ActionJob) bool { return after(j) || j.Name == factoryd.JobStaging })
+	return append([]forge.ActionJob{jobs[i]}, others...)
 }
 
 // rerunAdvice is what a human runs again on a red main whose cause lies outside

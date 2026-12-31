@@ -1,9 +1,12 @@
 package roll_test
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -50,42 +53,69 @@ func TestARedMainPausesTheQueueAndReRunsItsFailedJobsOnce(t *testing.T) {
 	}
 }
 
-// A run that took a roll back is red in revert, with a red smoke or promote or
-// alone. Its re-run starts at the roll, once, and takes the jobs after it along.
-func TestARunThatTookARollBackIsReRunFromStagingsRoll(t *testing.T) {
-	for name, statuses := range map[string][]string{
-		"the smoke test failed":  {"success", "success", "failure", "skipped", "failure"},
-		"an alert began":         {"success", "success", "success", "success", "failure"},
-		"promote broke off":      {"success", "success", "success", "failure", "failure"},
-		"staging did not run it": {"success", "failure", "skipped", "skipped", "failure"},
+// A red job after staging needs the roll again. The re-run starts at staging,
+// once, and takes the jobs after it along. The attempts of promote and revert say
+// nothing of that re-run: the release of a hold runs them again too.
+func TestARedJobAfterTheRollIsReRunFromStaging(t *testing.T) {
+	for name, tc := range map[string]struct {
+		statuses []string
+		released bool
+	}{
+		"the smoke test failed":        {statuses: []string{"success", "success", "failure", "skipped", "failure"}},
+		"an alert began":               {statuses: []string{"success", "success", "success", "success", "failure"}},
+		"an alert after a held run":    {statuses: []string{"success", "success", "success", "success", "failure"}, released: true},
+		"promote broke off":            {statuses: []string{"success", "success", "success", "failure", "failure"}},
+		"promote's runner fell silent": {statuses: []string{"success", "success", "success", "failure", "blocked"}},
+		"staging did not run it":       {statuses: []string{"success", "failure", "skipped", "skipped", "failure"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := mfNewWorld(t)
+			w.Client.HTTP = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 			var jobs []forgetest.Job
+			first := []int64{1, 1, 1, 1, 1}
+			if tc.released {
+				first = []int64{1, 1, 1, 2, 2}
+			}
 			for i, job := range []string{"image", "staging", "smoke", "promote", "revert"} {
-				j := mfJob(job, statuses[i], 1, "boom\n")
+				j := mfJob(job, tc.statuses[i], first[i], "boom\n")
 				j.Needs = [][]string{nil, {"image"}, {"image", "staging"}, {"image", "staging", "smoke"}, {"image", "staging", "smoke", "promote"}}[i]
 				jobs = append(jobs, j)
 			}
-			red := w.Run("failure", w.Commit("one"), jobs...)
+			status := "failure"
+			if slices.Contains(tc.statuses, "blocked") {
+				status = "blocked"
+			}
+			red := w.Run(status, w.Commit("one"), jobs...)
 			attempts := func() (out []int64) {
 				for _, j := range red.Jobs {
 					out = append(out, j.Attempt)
 				}
 				return out
 			}
-			w.Polls(1)
-			if got := attempts(); !slices.Equal(got, []int64{1, 2, 2, 2, 2}) || len(w.Issues()) != 0 {
-				t.Fatalf("attempts of image, staging, smoke, promote, revert: %v and %d issues, want staging and the jobs after it run again once", got, len(w.Issues()))
+			// a stalled run is red 1 minute after the first poll that saw it
+			polls := func() {
+				synctest.Test(t, func(*testing.T) {
+					w.Polls(1)
+					time.Sleep(90 * time.Second)
+					w.Polls(1)
+				})
+			}
+			want := []int64{1, 2, 2, 2, 2}
+			if tc.released {
+				want = []int64{1, 2, 2, 3, 3}
+			}
+			polls()
+			if got := attempts(); !slices.Equal(got, want) || len(w.Issues()) != 0 {
+				t.Fatalf("attempts of image, staging, smoke, promote, revert: %v and %d issues, want %v and none", got, len(w.Issues()), want)
 			}
 			w.F.Edit(func() {
-				for i, status := range statuses {
+				for i, status := range tc.statuses {
 					red.Jobs[i].Status = status
 				}
-				red.Status = "failure"
+				red.Status = status
 			})
-			w.Polls(1)
-			if got := attempts(); !slices.Equal(got, []int64{1, 2, 2, 2, 2}) || len(w.Issues()) != 1 {
+			polls()
+			if got := attempts(); !slices.Equal(got, want) || len(w.Issues()) != 1 {
 				t.Fatalf("attempts %v and %d issues after the second red, want no third run and the repair card", got, len(w.Issues()))
 			}
 		})
