@@ -58,6 +58,10 @@ const (
 	// judgedFile in an environment's directory names the digest that its watch
 	// judged good. Flux reads it not, and the next roll drops it.
 	judgedFile = "/judged"
+	// commitFile there names the commit of main that rolled it, so a roll to the
+	// digest that already runs is a commit too, with a time and a judgement of its
+	// own.
+	commitFile = "/commit"
 )
 
 // Deploy commits a to p's DeployBranch, which Flux applies. The branch holds
@@ -193,6 +197,7 @@ func (d deployBranch) roll(ctx context.Context, a DeployAsk, subject string, hav
 	}
 	k = baseLineRe.ReplaceAll(k, []byte("resources: [base]"))
 	want[dir+kustomizationFile] = digestLineRe.ReplaceAll(k, []byte("${1}"+a.Digest))
+	want[dir+commitFile] = []byte(a.Commit + "\n")
 	return d.commit(ctx, dir, d.message(subject, dir, a), have, want)
 }
 

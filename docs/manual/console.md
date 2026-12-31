@@ -1504,7 +1504,8 @@ otherwise). factoryd takes the commit and the job from its own record of the run
 never from the request: the job `staging` rolls staging, `promote` rolls prod,
 `revert` reverts either, and any other ask answers 403. `promote` also sends
 `judged=true` after a watch without a fault. factoryd then writes the file
-`judged` beside prod's kustomization, and takes that roll back no more. A roll of staging whose
+`judged` beside prod's kustomization, and takes that roll back no more. Each roll writes the commit of main
+into the file `commit` there, so a run whose image already runs has a roll of its own. A roll of staging whose
 commit is no longer main's head answers `"superseded":true` and changes nothing.
 prod rolls only to the digest that staging holds. Any other digest answers
 `"superseded":true` when main moved past the commit, and else 409. While production is held (see

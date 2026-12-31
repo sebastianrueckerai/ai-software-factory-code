@@ -213,6 +213,27 @@ func TestAJudgedRollOfProdStays(t *testing.T) {
 	}
 }
 
+// A commit that builds the image that already runs rolls it all the same: its run
+// has a roll of its own to judge, and its revert takes back only that.
+func TestARollToTheImageThatAlreadyRunsIsARollOfItsOwn(t *testing.T) {
+	r := newDeployRig(t)
+	first := r.forge.Branch(registerRepo, "main")
+	r.wantAnswer(t, r.login(41, "staging", first), form("staging", digestA), answer("staging runs "+digestA+" on deploy"))
+	second := r.forge.Commit(registerRepo, "main", "docs", map[string]string{"README.md": "more\n"})
+	before := r.forge.Branch(registerRepo, "deploy")
+	r.wantAnswer(t, r.login(51, "staging", second), form("staging", digestA), answer("staging runs "+digestA+" on deploy"))
+	if r.forge.Branch(registerRepo, "deploy") == before {
+		t.Error("the second run's roll made no commit")
+	}
+	if got, _ := r.forge.File(registerRepo, "deploy", "deploy/staging/commit"); got != second+"\n" {
+		t.Errorf("deploy/staging/commit = %q, want the second commit", got)
+	}
+	r.wantAnswer(t, r.login(52, "revert", second), form("staging", digestA)+"&revert=true", returned("staging", digestA, digestA))
+	if got, _ := r.forge.File(registerRepo, "deploy", "deploy/staging/commit"); got != first+"\n" {
+		t.Errorf("deploy/staging/commit after the revert = %q, want the first commit", got)
+	}
+}
+
 // While a plan is open on main, a roll of prod is refused and recorded as held,
 // whenever the plan opened. Staging rolls.
 func TestARollOfProdIsHeldAtTheRoll(t *testing.T) {
