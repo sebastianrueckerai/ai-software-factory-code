@@ -52,7 +52,6 @@ var lifeLeads = map[string]string{
 	"retried": "Tried again", "replanned": "Sent back to the planner", "replan": "Sent back to the planner",
 	"cut": "Cut into cards", "dependency": "Made to wait", "status": "Status", "approval": "Asked to approve", "merged": "Merged",
 	"ended": "Ended", "criteria": "The promises", "revision": "The plan", "handover": "Handed over", "judgement": "Judged",
-	"sent_back": "Sent back to a session by the stage",
 }
 
 // lifeText is step s as a line of the card's life: its kind and who took

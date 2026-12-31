@@ -101,10 +101,10 @@ func LineSteps(scrub *redact.Scrubber, tl []byte) ([]carddigest.DigestStep, []*c
 			step.Kind, step.Findings, step.Texts = "checks", cardfaces.FindingIDs(l.Findings), cardfaces.FindingList(l.Findings)
 			step.Outcome = cardfaces.WithFindings(fmt.Sprintf("%s at %s", l.State, textutil.ShortSHA(l.Commit)), step.Findings)
 		case "stage_findings":
-			if !activityio.SentBack(l.Stage, l.To) {
+			if !activityio.ForAgent(l.Stage, l.To) {
 				continue
 			}
-			step.Kind, step.Outcome = "sent_back", scrub.String(cardfaces.FoundLine(l.Stage, cardfaces.FindingList(l.Findings)))
+			step.Kind, step.Outcome = "findings", scrub.String(cardfaces.FoundLine(l.Stage, cardfaces.FindingList(l.Findings)))
 		case "gate_criteria":
 			if len(l.Proofs) == 0 && l.StartFailed == "" {
 				continue

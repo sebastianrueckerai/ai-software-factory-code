@@ -132,7 +132,7 @@ func startedBecause(all []sessionRef, s sessionRef, steps []map[string]any, even
 		reason := ""
 		switch m["step"] {
 		case "stage_findings":
-			if stage := textAt(m, "stage"); activityio.SentBack(stage, textAt(m, "to")) {
+			if stage := textAt(m, "stage"); activityio.ForAgent(stage, textAt(m, "to")) {
 				reason = "the " + stage + "'s findings"
 				if strings.HasSuffix(stage, "s") {
 					reason = "the " + stage + "' findings"

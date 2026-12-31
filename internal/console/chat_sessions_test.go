@@ -141,10 +141,10 @@ func TestACardsCheckinsAreACostLineOfTheirOwn(t *testing.T) {
 	}
 }
 
-// The findings that a gate sent back stand on the card's life, on the run
-// they ended, before the session they started. A session's own findings and
+// What a gate found for an agent stands on the card's life, on the run it
+// ended. It says so too when no session follows. A session's own findings and
 // those that went to the card are no such line.
-func TestTheFindingsThatSentACardBackStandOnItsLife(t *testing.T) {
+func TestWhatAGateFoundStandsOnTheCardsLife(t *testing.T) {
 	step := func(clock, name string, more map[string]any) map[string]any {
 		more["step"], more["time"] = name, "2026-12-31T10:"+clock+"Z"
 		return more
@@ -158,8 +158,11 @@ func TestTheFindingsThatSentACardBackStandOnItsLife(t *testing.T) {
 		step("05:20", "session_start", map[string]any{"attempt": 2.0, "model": "big"}),
 	}
 	runs := runsOf(kernel.Task{ID: "t1"}, nil, steps, nil, time.Date(2026, 12, 31, 10, 16, 0, 0, time.UTC))
-	want := []string{"attempt 1, big, pushed", "sent back to a session by the stage policy: x_test.go:3 removes TestGone (and 1 more)"}
+	want := []string{"attempt 1, big, pushed", "the stage policy found: x_test.go:3 removes TestGone (and 1 more)"}
 	if len(runs) != 2 || !slices.Equal(runs[0].Notes, want) || len(runs[1].Notes) != 0 {
 		t.Fatalf("runs = %+v, want the first with the notes %q and the second with none", runs, want)
+	}
+	if last := runsOf(kernel.Task{ID: "t1"}, nil, steps[:4], nil, time.Date(2026, 12, 31, 10, 16, 0, 0, time.UTC)); len(last) != 1 || !slices.Equal(last[0].Notes, want) {
+		t.Fatalf("with no session after them the runs = %+v, want the notes %q", last, want)
 	}
 }

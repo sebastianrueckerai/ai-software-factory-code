@@ -11,10 +11,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
-// SentBack reports whether a stage_findings step of stage, whose findings
-// went to to, sent the card back to a session: a gate's to the agent, not a
+// ForAgent reports whether a stage_findings step of stage, whose findings
+// went to to, holds a gate's findings that an agent has to answer: not a
 // session's own or its supervisor's.
-func SentBack(stage, to string) bool {
+func ForAgent(stage, to string) bool {
 	return to == "agent" && stage != "session" && !strings.HasPrefix(stage, "supervisor:")
 }
 

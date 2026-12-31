@@ -332,8 +332,8 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 			g.Outcome = policy.OutcomeRequiresApproval
 		}
 	}
-	// a session's hand-in asked this already (wipServe.handIn): a finding here
-	// is on a head that no hand-in passed
+	// a session's hand-in asks this first (wipServe.lostTests), and not every
+	// head comes through one
 	g.Cheats = worker.Cheats(diffFiles)
 	arch := v.Document.Risk.ArchitectPaths(paths)
 	if len(arch) > 0 && t.Source == kernel.SourceBump {

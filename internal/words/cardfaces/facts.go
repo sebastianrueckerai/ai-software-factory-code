@@ -964,13 +964,13 @@ func FindingList(raw json.RawMessage) []string {
 	return texts
 }
 
-// FoundLine is stage with the first of its findings found and the count of
-// the rest.
+// FoundLine says what stage found: the first of found and the count of the
+// rest.
 func FoundLine(stage string, found []string) string {
 	if len(found) == 0 {
-		return stage
+		return "the stage " + stage + " found a fault and named none"
 	}
-	line := stage + ": " + cases.FirstLineCut(found[0])
+	line := "the stage " + stage + " found: " + cases.FirstLineCut(found[0])
 	if n := len(found) - 1; n > 0 {
 		line += fmt.Sprintf(" (and %d more)", n)
 	}

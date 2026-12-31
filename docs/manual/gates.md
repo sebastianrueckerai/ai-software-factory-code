@@ -28,10 +28,11 @@ activities, each with a timeline step and a comment on the pull request:
    nor names in a comment it adds; the review reads the tests the change
    loses and judges whether the card calls for the removal. A session's
    hand-in asks the same question first (`wipServe.handIn`), so the
-   session answers it while it holds its context. The gate finds something
-   only on a head that no hand-in passed: a pull request that no session
+   session answers it while it holds its context. The gate asks it of every
+   head, since not each one passed a hand-in: a pull request that no session
    made, a stage's merge into main, the push of a session that was
-   stopped, and a session that ended against the refusal. No gate
+   stopped or that ended against the refusal, and a hand-in that could not
+   read the diff. No gate
    reads a longer diff: the gate requires a human's approval, and its
    comment, its timeline step (`unread`) and the approval card name the
    changed lines and the bound.

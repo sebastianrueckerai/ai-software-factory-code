@@ -277,17 +277,23 @@ func TestTheHandInRefusesAChangeThatRemovesATest(t *testing.T) {
 		refusal = "Your change skips a Go test, removes one or takes one out of the build. The factory sends such a change back to a session. " +
 			"Do what each line says, then end the session again.\n\n" +
 			"- anti-cheat: x_test.go:3 (base) removes TestGone and the diff adds no test of that name. Restore the test, or add a comment that names TestGone and says why it goes."
+		renamed = "Your change skips a Go test, removes one or takes one out of the build. The factory sends such a change back to a session. " +
+			"Do what each line says, then end the session again.\n\n" +
+			"- anti-cheat: x_test.go is renamed to x_test.go.txt and leaves the test suite. Keep the test file's name."
 	)
 	for name, tc := range map[string]struct {
 		branch, main string // x_test.go as the card's branch and main hold it at the start, "" for unchanged
 		work         map[string]string
 		want         string
 	}{
-		"this session removed it":      {work: map[string]string{"x_test.go": kept}, want: refusal},
-		"an attributes file beside it": {work: map[string]string{"x_test.go": kept, ".gitattributes": "* -diff\n"}, want: refusal},
-		"a comment names it":           {work: map[string]string{"x_test.go": named}},
-		"an earlier session pushed it": {branch: kept, want: refusal},
-		"main removed it":              {main: kept, work: map[string]string{"b.txt": "b\n"}},
+		"this session removed it":            {work: map[string]string{"x_test.go": kept}, want: refusal},
+		"an attributes file beside it":       {work: map[string]string{"x_test.go": kept, ".gitattributes": "* -diff\n"}, want: refusal},
+		"a comment names it":                 {work: map[string]string{"x_test.go": named}},
+		"an earlier session pushed it":       {branch: kept, want: refusal},
+		"a comment in another file names it": {work: map[string]string{"x_test.go": kept, "a.ts": "// TestGone went with the export it tested.\n"}},
+		"the file leaves the suite":          {work: map[string]string{"x_test.go": "", "x_test.go.txt": both}, want: renamed},
+		"main and the branch removed it":     {branch: kept, main: kept, want: refusal},
+		"main removed it":                    {main: kept, work: map[string]string{"b.txt": "b\n"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
@@ -332,6 +338,12 @@ func TestTheHandInRefusesAChangeThatRemovesATest(t *testing.T) {
 				t.Fatalf("prepareRepo = %s, %v; want the branch %s", base, err, branch)
 			}
 			for name, text := range tc.work {
+				if text == "" {
+					if err := os.Remove(filepath.Join(dir, name)); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				}
 				write(dir, name, text)
 			}
 			if got := newWipServe(e, dir, base, mainHead, t.Logf).handIn(context.Background()); got != tc.want {
@@ -424,6 +436,32 @@ func TestTheHandInJoinsFactorydsRefusalAndTheWorks(t *testing.T) {
 				t.Errorf("logged %q for the error %v", logged, c.err)
 			}
 		})
+	}
+}
+
+// A session that hands in against the refusal it just got gets the check: its
+// failure goes to the session, and a check that passes lets it end. Another
+// refusal comes before the check again.
+func TestAHandInAgainstTheSameRefusalRunsTheCheck(t *testing.T) {
+	const lost, conflict, failed = "Your change removes a Go test.", "Your work does not merge into main.", "The repository's check failed."
+	work, check, checked := lost, failed, 0
+	h := handIn(func(context.Context) (string, error) { return "", nil },
+		func(context.Context) string { return work },
+		func(context.Context) string { checked++; return check }, t.Logf)
+	for i, step := range []struct {
+		work, check, want string
+		checked           int
+	}{
+		{lost, failed, lost, 0},
+		{lost, failed, failed, 1},
+		{lost, "", "", 2},
+		{conflict, "", conflict, 2},
+		{lost, "", lost, 2},
+	} {
+		work, check = step.work, step.check
+		if got := h(context.Background()); got != step.want || checked != step.checked {
+			t.Fatalf("hand-in %d = %q after %d checks, want %q after %d", i+1, got, checked, step.want, step.checked)
+		}
 	}
 }
 
