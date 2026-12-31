@@ -162,7 +162,9 @@
   interim push would and, when the sync with main refuses it or
   `git merge-tree --write-tree` finds it in conflict with main at the
   session's start, adds the refusal, the conflicting files and the
-  merge queue's way on (`worker.MergeMainAction`); when neither refuses
+  merge queue's way on (`worker.MergeMainAction`), and on work that merges
+  the refusal of a change that skips, removes or excludes a Go test
+  (`worker.Cheats`), read from main to the merged tree; when neither refuses
   and a file `check` sits at the clone's root, the worker runs `bash check
   fix`, where the script's `# modes:` line names `fix`, and then `bash
   check changed`, 840 s for both: a failure's output, at most 2000 lines

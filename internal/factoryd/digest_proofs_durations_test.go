@@ -22,3 +22,21 @@ func TestTheDigestLineOfTheCriteriaGateSaysHowLongItsPodAndProofsTook(t *testing
 		}
 	}
 }
+
+// The digest of a card says which stage sent it back to a session and why;
+// findings that went to the card, or came of a session, are no such line.
+func TestTheDigestSaysWhatSentACardBack(t *testing.T) {
+	for line, want := range map[string]string{
+		`{"step":"stage_findings","stage":"policy","to":"agent","findings":["x_test.go:3 removes TestGone"]}`: "policy: x_test.go:3 removes TestGone",
+		`{"step":"stage_findings","stage":"policy","to":"card","findings":["x_test.go:3 removes TestGone"]}`:  "",
+		`{"step":"stage_findings","stage":"session","to":"agent","findings":["no push"]}`:                     "",
+	} {
+		steps, _ := factoryd.LineSteps(&redact.Scrubber{}, []byte(line))
+		switch {
+		case want == "" && len(steps) != 0:
+			t.Errorf("%s: steps %+v, want none", line, steps)
+		case want != "" && (len(steps) != 1 || steps[0].Kind != "sent_back" || steps[0].Outcome != want):
+			t.Errorf("%s: steps %+v, want one sent_back %q", line, steps, want)
+		}
+	}
+}

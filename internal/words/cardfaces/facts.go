@@ -749,6 +749,8 @@ func CaseEnds(ask kernel.Event, events []kernel.Event) func(kernel.Event) bool {
 // TimelineLine is the part of a timeline line the digest reads.
 type TimelineLine struct {
 	Step        string                      `json:"step"`
+	Stage       string                      `json:"stage"`
+	To          string                      `json:"to"`
 	Time        time.Time                   `json:"time"`
 	Session     string                      `json:"session"`
 	Model       string                      `json:"model"`
@@ -960,6 +962,19 @@ func FindingList(raw json.RawMessage) []string {
 	var texts []string
 	_ = json.Unmarshal(raw, &texts)
 	return texts
+}
+
+// FoundLine is stage with the first of its findings found and the count of
+// the rest.
+func FoundLine(stage string, found []string) string {
+	if len(found) == 0 {
+		return stage
+	}
+	line := stage + ": " + cases.FirstLineCut(found[0])
+	if n := len(found) - 1; n > 0 {
+		line += fmt.Sprintf(" (and %d more)", n)
+	}
+	return line
 }
 
 // TextIDs are the sorted ids of texts, each once.

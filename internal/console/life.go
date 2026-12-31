@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
@@ -168,6 +169,15 @@ func runsOf(t kernel.Task, events []kernel.Event, steps []map[string]any, calls 
 			}
 		case cardfaces.StepDigest:
 			pts = append(pts, point{at: at, order: 2, note: fmt.Sprintf("digest of %s, %s", textAt(m, "path"), textutil.Plural(int(numAt(m, "calls")), "small call", "small calls"))})
+		case "stage_findings":
+			if stage := textAt(m, "stage"); activityio.SentBack(stage, textAt(m, "to")) {
+				var found []string
+				list, _ := m["findings"].([]any)
+				for _, f := range list {
+					found = append(found, fmt.Sprint(f))
+				}
+				pts = append(pts, point{at: at, order: 2, note: "sent back to a session by the stage " + cardfaces.FoundLine(stage, found)})
+			}
 		case "held":
 			pts = append(pts, point{at: at, order: 2, note: "held for a roll"})
 		case gateresults.StepTrack:

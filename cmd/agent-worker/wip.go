@@ -27,6 +27,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
@@ -158,7 +159,9 @@ func (w *wipServe) stage(onCommit bool) (commit string, bundle *os.File, done fu
 // handIn is the refusal of the agent's hand-in, "" when there is none or
 // the work could not be staged: the sync with main refuses the work, or
 // the work, committed as an interim push commits it, does not merge into
-// main at the session's start, which the merge queue would send back.
+// main at the session's start, which the merge queue would send back, or
+// what the branch brings to main weakens the tests (lostTests). A session
+// that changed nothing answers for the tests alone.
 func (w *wipServe) handIn(ctx context.Context) string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -175,20 +178,45 @@ func (w *wipServe) handIn(ctx context.Context) string {
 	case err != nil:
 		w.log("hand-in: %v", err)
 		return ""
-	case commit == "":
-		return ""
+	}
+	idle := commit == ""
+	if idle {
+		commit = w.base
 	}
 	out, _, err := w.e.runGitCapped(ctx, own, nil, maxGitOutput, "merge-tree", "--write-tree", "--name-only", "--no-messages", "refs/heads/main", commit)
-	if exit := (*exec.ExitError)(nil); !errors.As(err, &exit) || exit.ExitCode() != 1 {
-		if err != nil {
-			w.log("hand-in: %v", err)
-		}
+	merged, files, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	exit := (*exec.ExitError)(nil)
+	switch {
+	case err == nil:
+		return w.lostTests(ctx, own, merged)
+	case !errors.As(err, &exit) || exit.ExitCode() != 1:
+		w.log("hand-in: %v", err)
+		return ""
+	case idle:
 		return ""
 	}
-	_, files, _ := strings.Cut(strings.TrimSpace(out), "\n")
 	into := w.e.mergesInto()
 	return "Your work does not merge into " + into + ": it conflicts with " + into + " in " + strings.Join(strings.Split(files, "\n"), ", ") +
 		", and the merge queue would send it back. " + worker.MergeAction(into)
+}
+
+// lostTests is the refusal of a change that skips, removes or excludes a Go
+// test (worker.Cheats), read from main at the session's start to merged, the
+// tree of main with the work: what an earlier session of the card pushed counts,
+// and what main itself changed does not.
+func (w *wipServe) lostTests(ctx context.Context, own, merged string) string {
+	diff, cut, err := w.e.runGitCapped(ctx, own, nil, forge.MaxDiffRead, "diff", "--find-renames", "--text", "--no-ext-diff", "--no-textconv", "--no-color",
+		"refs/heads/main", merged, "--", "*.go")
+	if err != nil || cut {
+		w.log("hand-in: the tests: diff past %d bytes: %t: %v", forge.MaxDiffRead, cut, err)
+		return ""
+	}
+	found := worker.Cheats(forge.SplitDiff(diff))
+	if len(found) == 0 {
+		return ""
+	}
+	return "Your change skips a Go test, removes one or takes one out of the build. The factory sends such a change back to a session. " +
+		"Do what each line says, then end the session again.\n\n- " + strings.Join(found, "\n- ")
 }
 
 // git runs the worker's git in the staging repo own.

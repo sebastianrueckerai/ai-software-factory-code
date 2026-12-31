@@ -140,3 +140,26 @@ func TestACardsCheckinsAreACostLineOfTheirOwn(t *testing.T) {
 		t.Errorf("runs = %+v, want one building run at its own 0.02 EUR", runs)
 	}
 }
+
+// The findings that a gate sent back stand on the card's life, on the run
+// they ended, before the session they started. A session's own findings and
+// those that went to the card are no such line.
+func TestTheFindingsThatSentACardBackStandOnItsLife(t *testing.T) {
+	step := func(clock, name string, more map[string]any) map[string]any {
+		more["step"], more["time"] = name, "2026-12-31T10:"+clock+"Z"
+		return more
+	}
+	steps := []map[string]any{
+		step("00:00", "session_start", map[string]any{"attempt": 1.0, "model": "big"}),
+		step("05:12", "session_end", map[string]any{"attempt": 1.0, "model": "big", "outcome": "pushed"}),
+		step("05:13", "stage_findings", map[string]any{"stage": "review", "to": "card", "findings": []any{"the README lacks a link"}}),
+		step("05:14", "stage_findings", map[string]any{"stage": "policy", "to": "agent", "findings": []any{"x_test.go:3 removes TestGone", "x_test.go:9 removes TestOld"}}),
+		step("05:15", "stage_findings", map[string]any{"stage": "session", "to": "agent", "findings": []any{"no push"}}),
+		step("05:20", "session_start", map[string]any{"attempt": 2.0, "model": "big"}),
+	}
+	runs := runsOf(kernel.Task{ID: "t1"}, nil, steps, nil, time.Date(2026, 12, 31, 10, 16, 0, 0, time.UTC))
+	want := []string{"attempt 1, big, pushed", "sent back to a session by the stage policy: x_test.go:3 removes TestGone (and 1 more)"}
+	if len(runs) != 2 || !slices.Equal(runs[0].Notes, want) || len(runs[1].Notes) != 0 {
+		t.Fatalf("runs = %+v, want the first with the notes %q and the second with none", runs, want)
+	}
+}

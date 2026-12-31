@@ -26,7 +26,12 @@ activities, each with a timeline step and a comment on the pull request:
    constraint added to a test file that ran on every build, a test file
    renamed out of the suite, and a removed test the diff neither adds again
    nor names in a comment it adds; the review reads the tests the change
-   loses and judges whether the card calls for the removal. No gate
+   loses and judges whether the card calls for the removal. A session's
+   hand-in asks the same question first (`wipServe.handIn`), so the
+   session answers it while it holds its context. The gate finds something
+   only on a head that no hand-in passed: a pull request that no session
+   made, a stage's merge into main, the push of a session that was
+   stopped, and a session that ended against the refusal. No gate
    reads a longer diff: the gate requires a human's approval, and its
    comment, its timeline step (`unread`) and the approval card name the
    changed lines and the bound.
