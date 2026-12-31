@@ -755,7 +755,7 @@ func TestAWakeOnSeveralHumanCardsOffersTheirChoices(t *testing.T) {
 		says   string
 	}{
 		{[]int64{1, 2}, []string{"noted"}, false, "Answer the question of a human card's case with one of its choices and your note."},
-		{[]int64{2}, nil, false, "Only a human can take the choices of the cases you hold. Call `hand_up` for each case, with its `case_id` and the choice you recommend."},
+		{[]int64{2}, nil, false, "Only a human can take the choices of the cases you hold, and the human needs your recommendation with its reason. Call `hand_up` for each case, with its `case_id`. In `found`, say what you learned. In `recommendation`, say what you recommend and why. If you recommend one of the choices, give its value in `recommended.answer`."},
 		{[]int64{1, 3}, nil, true, tool.def(false).Description},
 	} {
 		wake := &turn{c: r.c, r: httptest.NewRequest(http.MethodGet, "/", nil), p: kernel.Project{Name: "linkshort", Repository: raRepo}, wakeCases: tc.cases,
