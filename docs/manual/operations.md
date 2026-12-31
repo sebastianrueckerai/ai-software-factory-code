@@ -1916,10 +1916,11 @@ count). It also watches the alerts of the factory namespace first raised in
 those 10 minutes (the alert row's `raised_at`) whose rule carries neither the
 label `provider: "true"` nor the label `no_change: "true"`. An alert already open before the rollout never counts,
 however often it fires again. A provider's alert, such as a model provider's
-failures, tells without judging the roll. factoryd sets `no_change` on an
-alert of its own whose cause no release brings: no room for the CI runner
-pods, a runner that factoryd did not register, a build input that the store
-cannot copy, and a project that was not removed. A warning of any other rule, such as
+failures, tells without judging the roll. factoryd sets `no_change` on each
+alert of its own whose cause no release brings. There are four such causes. The
+CI runner pods have no room, or a runner exists that factoryd did not register.
+The store cannot copy a build input, or a project was not removed. A warning of
+any other rule, such as
 a Job that failed, counts. A firing the alert intake holds for a rollout's
 window counts once the intake files it and never once it judges it the
 rollout's noise. The watch waits past its 10 minutes for that judgment, until

@@ -1672,8 +1672,10 @@ the spawner no longer sees resolves once a runner pod runs or no job
 waits, and its untouched card closes as a cleared alert's. The pod stays:
 the scheduler and the provisioner retry it themselves.
 
-A project whose file left the configuration keeps its row. So its logins and
-secrets stay valid until `factoryd remove-project` ran. The reconcile of all
+Each project has a row in the table `projects`, which holds the tokens that its
+registration minted. A project whose file left the configuration keeps its row.
+So its logins and secrets stay valid until `factoryd remove-project` ran. The
+reconcile of all
 projects runs hourly and at each new configuration version. For such a row it
 raises the alert `Project <name> left the configuration and was not removed`
 once the file is gone for an hour. The hour counts from the time the first

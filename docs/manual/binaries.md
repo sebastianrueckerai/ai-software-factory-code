@@ -154,32 +154,8 @@
   the call; any other cut ends the turn as opencode ends it; after opencode
   compacted the context of a step with item writers, the session's
   next message says the draft keeps every stored item and `plan_list`
-  shows it; at each idle of a session the worker asks its hand-in:
-  factoryd's refusal (the gateway's `GET /worker/hand-in`, factoryd's
-  `POST /internal/hand-in`) names each open review finding of the card
-  that has no `finding_answer` since the review that raised it, by its
-  id, and the call `answer_finding`; the worker stages the work as an
-  interim push would and, when the sync with main refuses it or
-  `git merge-tree --write-tree` finds it in conflict with main at the
-  session's start, adds the refusal, the conflicting files and the
-  merge queue's way on (`worker.MergeMainAction`), and on work that merges
-  the refusal of a change that skips, removes or excludes a Go test
-  (`worker.Cheats`), read from the diff that the pull request will show; when
-  neither refuses, or the refusal is the one of the idle before,
-  and a file `check` sits at the clone's root, the worker runs `bash check
-  fix`, where the script's `# modes:` line names `fix`, and then `bash
-  check changed`, 840 s for both: a failure's output, at most 2000 lines
-  and 51200 bytes of it, is the refusal, with "The repository's check
-  failed (exit N after Ns). Fix the cause and end again.", a check at its
-  limit refuses nothing, and a work tree that the last check left as it is
-  runs no check again; the run is a `tool_running` and a `command` event
-  of the tool `check`; a refusal is the
-  session's next message, so the session answers and merges main while
-  its context holds the work, and no refusal, or the same refusal as at
-  the idle before, lets the session end (a factoryd that does not answer
-  within 30 s refuses nothing); the hand-in runs beside the event stream,
-  and a message that reaches the session meanwhile ends it: the agent has
-  its turn, and its next idle asks the hand-in again; `buildOpencodeConfig`, its golden file and
+  shows it; at each idle of a session the worker runs the hand-in, described
+  below; `buildOpencodeConfig`, its golden file and
   the fixture `TestRecordOpencodeFixture` records from the pinned binary
   with `OPENCODE_RECORD_BIN` set, on every version bump), kills
   and reaps every other process when the agent is done, then fetches
@@ -268,6 +244,33 @@
   sandbox more open than its policy, or on another uid, ends the start
   at step `egress probe` with an escalation that names the probe and
   what answered.
+
+  The hand-in is the check of the work before a session may end. The worker
+  runs it at each idle of the session. It asks factoryd first, through the
+  gateway's `GET /worker/hand-in` and factoryd's `POST /internal/hand-in`.
+  factoryd's refusal names each open review finding of the card that has no
+  `finding_answer` since the review that raised it, by its id, and the call
+  `answer_finding`. The worker then stages the work as an interim push would.
+  The sync with main can refuse the work, or `git merge-tree --write-tree` can
+  find it in conflict with main at the session's start. Then the worker adds
+  the refusal, the conflicting files and the merge queue's way on. On work that
+  merges it reads the diff that the pull request will show, over all files, and
+  refuses a change that skips, removes or excludes a Go test. The repository's
+  check comes last, when a file `check` sits at the clone's root. It runs when
+  nothing before it refuses, and also when the refusal is the one of the idle
+  before. The worker runs `bash check fix`, where the script's `# modes:` line
+  names `fix`, and then `bash check changed`, 840 s for both. A failure's
+  output, at most 2000 lines and 51200 bytes of it, is
+  the refusal, with "The repository's check failed (exit N after Ns). Fix the
+  cause and end again.". A check at its limit refuses nothing, and a work tree
+  that the last check left as it is runs no check again. The run is a
+  `tool_running` and a `command` event of the tool `check`. A refusal is the
+  session's next message, so the session answers and merges main while its
+  context holds the work. No refusal, or the same refusal as at the idle
+  before, lets the session end. A factoryd that does not answer within 30 s
+  refuses nothing. The hand-in runs beside the event stream, and a message that
+  reaches the session meanwhile ends it: the agent has its turn, and its next
+  idle asks the hand-in again.
 
 `internal/` holds the packages behind them, `k8s/` the manifests Flux
 applies from this repository (namespace `factory`).

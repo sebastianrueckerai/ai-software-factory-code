@@ -21,18 +21,19 @@ activities, each with a timeline step and a comment on the pull request:
    built around by nothing, while the session asks a human with
    `escalate` whether to land it. A forbidden class fails the
    task with the paths, which closes the pull request. The gate reads the
-   diff whole for the anti-cheat scan, up to 8 MiB in a minute. The scan
-   sends back to the agent an unconditional skip added to a test, a build
-   constraint added to a test file that ran on every build, a test file
-   renamed out of the suite, and a removed test the diff neither adds again
-   nor names in a comment it adds; the review reads the tests the change
-   loses and judges whether the card calls for the removal. A session's
-   hand-in asks the same question first (`wipServe.handIn`), so the
-   session answers it while it holds its context. The gate asks it of every
-   head, since not each one passed a hand-in: a pull request that no session
-   made, a stage's merge into main, the push of a session that was
-   stopped or that ended against the refusal, and a hand-in that could not
-   read the diff. No gate
+   diff whole for the anti-cheat scan, up to 8 MiB in a minute. The scan sends
+   four things back to the agent. They are an unconditional skip added to a
+   test, a build constraint added to a test file that ran on every build, a
+   test file renamed out of the suite, and a removed test. A removed test
+   passes the scan when the diff adds it again or names it in a comment it
+   adds. The review reads the tests the change loses and judges whether the
+   card calls for the removal. The hand-in is the check of the work when a
+   session ends. It runs the same scan first, so the session answers a finding
+   while it holds its context. The gate runs the scan on every head, since not
+   every head passed a hand-in. Such a head comes from a pull request that no
+   session made, a stage's merge into main, or the push of a session that was
+   stopped or that ended against the refusal. It also comes from a hand-in that
+   could not read the diff. No gate
    reads a longer diff: the gate requires a human's approval, and its
    comment, its timeline step (`unread`) and the approval card name the
    changed lines and the bound.

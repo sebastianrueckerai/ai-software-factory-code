@@ -72,7 +72,7 @@ func Cheats(files []forge.FileDiff) []string {
 			m := testFunc.FindStringSubmatch(s)
 			switch {
 			case kind == '+' && test && unconditionalSkip.MatchString(s):
-				out = append(out, fmt.Sprintf("anti-cheat: %s:%d adds a skip to a test: %s. Make the test pass; do not skip it.", f.Path, line, strings.TrimSpace(s)))
+				out = append(out, fmt.Sprintf("anti-cheat: %s:%d adds a skip to a test: %s. Remove the skip. Make the test pass.", f.Path, line, strings.TrimSpace(s)))
 			case kind == '+' && test && !isNew && buildConstraint.MatchString(s):
 				out = append(out, fmt.Sprintf("anti-cheat: %s:%d adds a build constraint to a test file that ran on every build: %s. Keep the test in the build.", f.Path, line, strings.TrimSpace(s)))
 			case kind == '+' && m != nil:
