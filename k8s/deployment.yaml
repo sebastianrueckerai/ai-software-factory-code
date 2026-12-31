@@ -26,7 +26,7 @@ spec:
       - name: forgejo-registry
       containers:
       - name: gateway
-        image: git.aisoftwarefactory.world/sf/factory-gateway@sha256:f423a12c0d95a69b4ab866991819d209a1ebe101e08aa8df4f9bcd3dc15f9108
+        image: git.aisoftwarefactory.world/sf/factory-gateway@sha256:4804f4f1b1c0b6512aea486a8acfa45b7b1c9f3a079974b8bafd1b854ec12489
         ports: [{name: http, containerPort: 8081}]
         env:
         - name: LITELLM_URL
