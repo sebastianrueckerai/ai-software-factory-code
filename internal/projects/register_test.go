@@ -251,13 +251,13 @@ func TestStagingSecretsMaskEachValue(t *testing.T) {
 		r.kube.Put("/api/v1/namespaces/demo-staging/secrets/"+name, `{"type":"Opaque","metadata":{"name":"`+name+`","labels":{"kustomize.toolkit.fluxcd.io/name":"demo-app","kustomize.toolkit.fluxcd.io/namespace":"demo-staging"}},"data":{"`+key+`":"`+base64.StdEncoding.EncodeToString([]byte(value))+`"}}`)
 	}
 	flux("a", "QUOTED", "it's 5%")
-	flux("b", "PEM", "{\nline one\r\nline two\n}\n")
+	flux("b", "PEM", "{\nline one\r\nline two\rline %0D\n}\n")
 	lines, masks, err := r.reg.StagingSecrets(t.Context(), "demo-app")
 	if err != nil {
 		t.Fatal(err)
 	}
 	token := r.secret(t, "demo-staging", "demo-write-token")["token"]
-	if want := "::add-mask::" + token + "\n::add-mask::it's 5%25\n::add-mask::line one\n::add-mask::line two\n"; masks != want {
+	if want := "::add-mask::" + token + "\n::add-mask::it's 5%\n::add-mask::line one\n::add-mask::line two\n::add-mask::line %0D\n"; masks != want {
 		t.Errorf("masks %q, want %q", masks, want)
 	}
 	if !strings.Contains(lines, "QUOTED='it'\\''s 5%'\n") {
