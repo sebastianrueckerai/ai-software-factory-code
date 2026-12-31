@@ -80,7 +80,7 @@ var (
 )
 
 // ProjectAlertsHandler serves GET /projects/{name}/alerts?namespace=&digest=:
-// the bearer is the project's FACTORY_READ_TOKEN (401 otherwise, an unknown
+// the bearer is one that factoryd.MayAsk admits (401 otherwise, an unknown
 // project too), the namespace one of the project's (403 otherwise). The
 // alerts that fire are read from their alerts rows, the one record of
 // SigNoz's alerts and factoryd's alike: each fingerprint's newest row while
@@ -93,7 +93,7 @@ var (
 // not mean the new pod is up. The answer is a JSON array, [] when nothing
 // fires, cached 30 s per project, namespace and digest; a source that
 // cannot be read answers 502, never [].
-func ProjectAlertsHandler(projects factoryd.ProjectReader, alerts factoryd.AlertRowReader, deploys DeploymentLister, rolls ProjectRollRecorder) http.Handler {
+func ProjectAlertsHandler(projects factoryd.ProjectReader, logins factoryd.SecretData, alerts factoryd.AlertRowReader, deploys DeploymentLister, rolls ProjectRollRecorder) http.Handler {
 	type entry struct {
 		at   time.Time
 		body []byte
@@ -103,14 +103,18 @@ func ProjectAlertsHandler(projects factoryd.ProjectReader, alerts factoryd.Alert
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name, ns := r.PathValue("name"), r.URL.Query().Get("namespace")
 		digest := r.URL.Query().Get("digest")
-		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		p, ok, err := projects.Project(r.Context(), name)
+		status := http.StatusInternalServerError
+		if err == nil && ok {
+			ok, err = factoryd.MayAsk(r, logins, p)
+			status = http.StatusBadGateway
+		}
 		if err != nil {
 			log.Printf("project %q alerts: %v", name, err) // #nosec G706 -- %q escapes every control character
-			http.Error(w, "cannot read the project", http.StatusInternalServerError)
+			http.Error(w, "cannot read the project", status)
 			return
 		}
-		if !ok || !p.ReadTokenMatches(token) {
+		if !ok {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
@@ -157,7 +161,7 @@ func ProjectAlertsHandler(projects factoryd.ProjectReader, alerts factoryd.Alert
 // Routes are the intake's routes: a project's read of what fires in its
 // namespaces, which carries its own read token.
 func Routes(store *factoryd.PGStore, kube *kube.InClusterKube) []factoryd.Route {
-	return []factoryd.Route{{Pattern: "GET /projects/{name}/alerts", Bearer: factoryd.BearerNone, Handler: ProjectAlertsHandler(store, store, kube, store)}}
+	return []factoryd.Route{{Pattern: "GET /projects/{name}/alerts", Bearer: factoryd.BearerNone, Handler: ProjectAlertsHandler(store, kube, store, kube, store)}}
 }
 
 func namespaceAlerts(ctx context.Context, reader factoryd.AlertRowReader, deploys DeploymentLister, ns, digest string) (list []ProjectAlert, confirmed bool, err error) {

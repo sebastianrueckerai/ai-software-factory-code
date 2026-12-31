@@ -726,6 +726,18 @@ func (f *Forgejo) routeRepos() {
 		}
 		w.WriteHeader(http.StatusCreated)
 	})
+	m.HandleFunc("DELETE /api/v1/repos/{owner}/{repo}/actions/secrets/{name}", func(w http.ResponseWriter, r *http.Request) {
+		repo := f.repo(w, r, "admin")
+		if repo == nil {
+			return
+		}
+		if _, ok := repo.Secrets[r.PathValue("name")]; !ok {
+			apiError(w, http.StatusNotFound, "secret does not exist")
+			return
+		}
+		delete(repo.Secrets, r.PathValue("name"))
+		w.WriteHeader(http.StatusNoContent)
+	})
 	m.HandleFunc("GET /api/v1/repos/{owner}/{repo}/keys", func(w http.ResponseWriter, r *http.Request) {
 		if repo := f.repo(w, r, "admin"); repo != nil {
 			page(f, w, r, repo.Keys)

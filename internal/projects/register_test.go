@@ -1,6 +1,7 @@
 package projects_test
 
 import (
+	"encoding/base64"
 	"fmt"
 	"reflect"
 	"slices"
@@ -103,13 +104,13 @@ func TestRegisterMakesTheProjectAndSettles(t *testing.T) {
 		t.Fatalf("branches = %v before main's first commit", got)
 	}
 
-	sha := r.forge.Commit(registerRepo, "main", "first", map[string]string{"README.md": "demo\n"})
+	sha := r.forge.Commit(registerRepo, "main", "first", map[string]string{".forgejo/workflows/ci.yml": readsRegistry})
 	r.log.Reset()
 	r.register(t)
 	deploy := r.forge.Repo(registerRepo).Protections["deploy"]
-	if r.forge.Branch(registerRepo, "deploy") != sha || deploy["push_whitelist_deploy_keys"] != true || deploy["enable_push_whitelist"] != true ||
+	if r.forge.Branch(registerRepo, "deploy") != sha || deploy["push_whitelist_deploy_keys"] != true || !reflect.DeepEqual(deploy["push_whitelist_usernames"], []any{projectsUser}) || deploy["enable_push_whitelist"] != true ||
 		deploy["apply_to_admins"] != true || deploy["protected_file_patterns"] != projects.ProtectedWorkflows {
-		t.Errorf("deploy = %q, protection %v: want main's commit, pushable by the deploy key, workflows protected", r.forge.Branch(registerRepo, "deploy"), deploy)
+		t.Errorf("deploy = %q, protection %v: want main's commit, pushable by factoryd and the deploy key, workflows protected", r.forge.Branch(registerRepo, "deploy"), deploy)
 	}
 
 	calls, stored := len(r.forge.Calls()), r.row(t)
@@ -121,6 +122,146 @@ func TestRegisterMakesTheProjectAndSettles(t *testing.T) {
 	}
 	if !reflect.DeepEqual(r.row(t), stored) {
 		t.Error("a third run changed the row")
+	}
+}
+
+// readsRegistry is a workflow from before the logins of one run.
+const readsRegistry = "env:\n  PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}\n"
+
+// Once no workflow on main reads the Actions secrets that registration made,
+// the reconcile deletes them with the roll's key and the store's token, reads
+// back that none is left, and settles. A secret of the project's own stays.
+// While a run of an earlier commit is not over, all of them stay.
+func TestTheStaticLoginsGoWithTheLastWorkflowThatReadsThem(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.existing(map[string]string{".forgejo/workflows/ci.yml": readsRegistry})
+	r.register(t)
+	all := []string{"DEPLOY_KEY", "FACTORY_READ_TOKEN", "FACTORY_SSH_HOST_KEY", "MINE", "REGISTRY_PASSWORD", "REGISTRY_USER", "STAGING_SECRETS", "STAGING_URL"}
+	repo := r.forge.Repo(registerRepo)
+	r.forge.Edit(func() { repo.Secrets["MINE"] = "x" })
+	if got := registerSecretNames(r); !slices.Equal(got, all) {
+		t.Fatalf("Actions secrets %v, want %v", got, all)
+	}
+	old := r.forge.Branch(registerRepo, "main")
+	run := r.forge.AddRun(registerRepo, forgetest.Run{Event: "push", TriggerEvent: "push", CommitSHA: old, Status: "running", EventPayload: `{"ref":"refs/heads/main"}`})
+	r.forge.Commit(registerRepo, "main", "Template update", map[string]string{".forgejo/workflows/ci.yml": "env:\n  OWN: ${{ secrets.MINE }}\n"})
+	if err := r.reconcile(t); err != nil {
+		t.Fatal(err)
+	}
+	if got := registerSecretNames(r); !slices.Equal(got, all) {
+		t.Errorf("while the run of an earlier commit runs: %v, want all", got)
+	}
+	r.forge.Edit(func() { run.Status = "success" })
+	if left, read, err := r.reg.StaticLogins(t.Context()); err != nil || read != 1 || !slices.Equal(left, []string{
+		"project demo-app: Forgejo holds DEPLOY_KEY, FACTORY_READ_TOKEN, FACTORY_SSH_HOST_KEY, REGISTRY_PASSWORD, REGISTRY_USER, STAGING_SECRETS, STAGING_URL, the deploy key factory-roll, the token registry"}) {
+		t.Errorf("before the removal: %q of %d projects, %v", left, read, err)
+	}
+	r.forge.Edit(func() { delete(repo.Secrets, "REGISTRY_PASSWORD") }) // by hand: its token goes all the same
+	r.log.Reset()
+	if err := r.reconcile(t); err != nil {
+		t.Fatal(err)
+	}
+	if left, read, err := r.reg.StaticLogins(t.Context()); err != nil || read != 1 || len(left) != 0 {
+		t.Errorf("after the removal: %q of %d projects, %v", left, read, err)
+	}
+	if got := registerSecretNames(r); !slices.Equal(got, []string{"MINE"}) {
+		t.Errorf("Actions secrets %v, want the project's own alone", got)
+	}
+	for _, k := range r.forge.Repo(registerRepo).Keys {
+		if k.Title == "factory-roll" {
+			t.Error("the roll's deploy key is still there")
+		}
+	}
+	for _, tok := range r.forge.Tokens("ci-demo-app") {
+		if tok.Name != "pull" {
+			t.Errorf("the CI user holds the token %s, want pull alone", tok.Name)
+		}
+	}
+	if p := r.row(t); p.ReadTokenHash != "" || p.PullToken == "" {
+		t.Errorf("the row's read token hash %q, pull token set %v", p.ReadTokenHash, p.PullToken != "")
+	}
+	r.log.Reset()
+	if err := r.reconcile(t); err != nil {
+		t.Fatal(err)
+	}
+	r.wantSettled(t)
+
+	// the way back: a workflow that reads them again gets them all again
+	r.forge.Commit(registerRepo, "main", "Template update", map[string]string{".forgejo/workflows/ci.yml": readsRegistry})
+	if err := r.reconcile(t); err != nil {
+		t.Fatal(err)
+	}
+	if got := registerSecretNames(r); !slices.Equal(got, all) {
+		t.Errorf("Actions secrets %v, want %v again", got, all)
+	}
+	if left, _, err := r.reg.StaticLogins(t.Context()); err != nil || len(left) != 2 ||
+		left[0] != "project demo-app: a workflow on main reads them: merge its card Template update, or correct the workflow" {
+		t.Errorf("on the way back: %q, %v", left, err)
+	}
+}
+
+// A run of an earlier commit counts on whatever page Forgejo lists it.
+func TestAStuckRunOnALaterPageKeepsTheStaticLogins(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.existing(map[string]string{".forgejo/workflows/ci.yml": readsRegistry})
+	r.register(t)
+	push := forgetest.Run{Event: "push", TriggerEvent: "push", EventPayload: `{"ref":"refs/heads/main"}`, CommitSHA: r.forge.Branch(registerRepo, "main"), Status: "running"}
+	r.forge.AddRun(registerRepo, push)
+	push.Status = "success"
+	for range 25 {
+		r.forge.AddRun(registerRepo, push)
+	}
+	r.forge.Commit(registerRepo, "main", "Template update", map[string]string{".forgejo/workflows/ci.yml": "on: push\n"})
+	if err := r.reconcile(t); err != nil {
+		t.Fatal(err)
+	}
+	if got := registerSecretNames(r); len(got) != 7 {
+		t.Errorf("Actions secrets %v, want all seven while the run goes on", got)
+	}
+}
+
+// Each pass names the Actions secrets that a human set, on one line and without
+// a value.
+func TestEachReconcileNamesAHumansActionsSecrets(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.register(t)
+	repo := r.forge.Repo(registerRepo)
+	r.forge.Edit(func() { repo.Secrets["MINE"], repo.Secrets["OTHER"] = "value-one", "value-two" })
+	for range 2 {
+		r.log.Reset()
+		if err := r.reconcile(t); err != nil {
+			t.Fatal(err)
+		}
+		const want = "actions secrets MINE, OTHER, which the factory does not set and a workflow on any branch can read: no change"
+		if n := strings.Count(r.log.String(), " which the factory does not set"); n != 1 || !slices.Contains(r.lines(), want) {
+			t.Errorf("%d such lines, want one %q:\n%s", n, want, r.log)
+		}
+		if strings.Contains(r.log.String(), "value-") {
+			t.Errorf("a value was logged:\n%s", r.log)
+		}
+	}
+}
+
+// The smoke test's masks cover a value with a quote, a percent sign or line
+// breaks, whose short lines stay readable.
+func TestStagingSecretsMaskEachValue(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.register(t)
+	flux := func(name, key, value string) {
+		r.kube.Put("/api/v1/namespaces/demo-staging/secrets/"+name, `{"type":"Opaque","metadata":{"name":"`+name+`","labels":{"kustomize.toolkit.fluxcd.io/name":"demo-app","kustomize.toolkit.fluxcd.io/namespace":"demo-staging"}},"data":{"`+key+`":"`+base64.StdEncoding.EncodeToString([]byte(value))+`"}}`)
+	}
+	flux("a", "QUOTED", "it's 5%")
+	flux("b", "PEM", "{\nline one\r\nline two\n}\n")
+	lines, masks, err := r.reg.StagingSecrets(t.Context(), "demo-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := r.secret(t, "demo-staging", "demo-write-token")["token"]
+	if want := "::add-mask::" + token + "\n::add-mask::it's 5%25\n::add-mask::line one\n::add-mask::line two\n"; masks != want {
+		t.Errorf("masks %q, want %q", masks, want)
+	}
+	if !strings.Contains(lines, "QUOTED='it'\\''s 5%'\n") {
+		t.Errorf("lines %q", lines)
 	}
 }
 

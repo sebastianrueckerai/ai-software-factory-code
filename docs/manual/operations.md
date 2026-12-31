@@ -914,6 +914,30 @@ The pod's init container
 `factoryd` has the image that the Deployment `factoryd` names, and copies the
 program to `/var/run/factoryd`, so the job itself needs no right on that image.
 
+A project's main jobs get their logins in the same way, by the job's name and
+not by a label of its own. The project has a staging environment, and Forgejo
+records that a push to its `main` started the run of `ci.yml`. Then the
+job's pod has the Secret `run-logins`, mounted read-only at the path in
+`RUN_LOGINS`:
+
+- **`image`**: `config.json`, a token of the store that belongs to
+  `ci-<project>`, which writes the packages of the project's organisation alone.
+  Name, scope, sweep and the 24 hours are those of `images`.
+- **`staging`, `promote`, `revert`**: `factory-token`, with which the job asks
+  factoryd to roll or revert the project's environments and reads its alerts and
+  its hold ([console.md](console.md)). The token lies in this Secret alone. factoryd
+  reads it there at each request, so it ends with the namespace.
+- **`smoke`**: `staging-secrets`, the values of staging's secrets as shell lines,
+  read when the pod is made, and `staging-masks`, the commands that hide each
+  value in the job's log. Of a value of several lines, a line of up to three
+  characters stays readable. This pod alone has the label that the staging
+  namespace admits, and the way to staging in its own policy.
+
+While a login cannot be made, or the run cannot be read, the job waits and no
+pod is made without it. After 10 minutes the alert above comes. The same job in
+a pull request, on another branch or in another workflow file gets an ordinary
+pod.
+
 The spawner makes its own tokens with the site admin's login from OpenBao
 (`internal/chain/chain_logins.go`). Forgejo shows a repository's jobs to an
 owner alone, so the tokens belong to `factory-ci` for this and the infra

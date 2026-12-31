@@ -54,6 +54,13 @@ type CIConfig struct {
 	// token.
 	OpenBao forge.SecretReader
 	Signer  *openbao.Client
+	// StagingSecrets are the KEY='value' lines of a project's staging secrets,
+	// which its smoke test sources, and the runner's commands that mask their
+	// values in its log.
+	StagingSecrets func(ctx context.Context, project string) (lines, masks string, err error)
+	// CIUsers are the accounts whose store tokens of ended runs are revoked,
+	// one for each project that is registered.
+	CIUsers func(ctx context.Context) ([]string, error)
 	// Infra is the infra repository, whose files main's check reads and whose
 	// own check of main the spawner serves.
 	Infra *forge.ConfigTree
@@ -96,7 +103,7 @@ type CIConfig struct {
 
 func (c *CIConfig) setDefaults() {
 	if c.NamespacePrefix == "" {
-		c.NamespacePrefix = "factory-agents-ci-"
+		c.NamespacePrefix = factoryd.CINamespacePrefix
 	}
 	if c.Label == "" {
 		c.Label = "pr-untrusted"
@@ -154,6 +161,26 @@ func CIReposOf(projects interface {
 	}
 }
 
+// CIUsersOf are the CI users of every registered project, also of one that
+// lost its staging, its agents or its file.
+func CIUsersOf(projects interface {
+	Projects(ctx context.Context) ([]kernel.Project, error)
+}) func(ctx context.Context) ([]string, error) {
+	return func(ctx context.Context) ([]string, error) {
+		ps, err := projects.Projects(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var out []string
+		for _, p := range ps {
+			if p.Minted() {
+				out = append(out, p.CIUser())
+			}
+		}
+		return out, nil
+	}
+}
+
 // CISpawner polls Forgejo for Actions jobs waiting on cfg.Label,
 // cfg.BuildLabel, a label of mainJobs or a staging project's smokeLabel and, for each one not yet
 // served, registers an ephemeral runner and spawns a namespace holding one
@@ -195,14 +222,9 @@ type CISpawner struct {
 	// pullSeen is when the spawner first saw each namespace's pod fail its
 	// pull, while it still does.
 	pullSeen map[string]time.Time
-	// smokeDone maps each smoke job decided (staging opened, the runner
-	// torn down, or never served) to the handle of the attempt decided,
-	// while Forgejo still lists the job: a re-run is a new attempt. A job
-	// of any label listed waiting with no handle is in it with "", logged
-	// once: no runner can be bound to it.
-	// smokeMissed maps a job to the attempt whose task was not yet listed,
-	// logged once.
-	smokeDone, smokeMissed map[int64]string
+	// handleless holds each job listed waiting with no handle, logged once
+	// while Forgejo lists it: no runner can be bound to it.
+	handleless map[int64]bool
 	// tokensDue is when the tokens are swept next (sweepTokens)
 	tokensDue time.Time
 	// readers are the tokens that read the repositories, by repository
@@ -454,13 +476,13 @@ var infraPaths = []string{"factory/", "k8s/platform/node-update/", "k8s/platform
 
 func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *BuildVMs) (*CISpawner, error) {
 	cfg.setDefaults()
-	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" || cfg.Infra == nil || cfg.OpenBao == nil || cfg.Signer == nil {
-		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL, Infra, OpenBao, Signer are required")
+	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" || cfg.Infra == nil || cfg.OpenBao == nil || cfg.Signer == nil || cfg.StagingSecrets == nil || cfg.CIUsers == nil {
+		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL, Infra, OpenBao, Signer, StagingSecrets, CIUsers are required")
 	}
 	if cfg.Placer == nil {
 		return nil, fmt.Errorf("ci spawner: the placer is required")
 	}
-	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: factoryd.DeathReader{Kube: kube, Cluster: cfg.Cluster, Kernel: cfg.Kernel, Margin: ciDeathMargin, Scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, placed: map[string]placedRunner{}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, unmade: map[int64]failedSpawn{}, readers: map[string]heldToken{}, blind: map[string]failedSpawn{}, pullSeen: map[string]time.Time{}, smokeDone: map[int64]string{}, smokeMissed: map[int64]string{}}, nil
+	return &CISpawner{cfg: cfg, kube: kube, forgejo: forgejo, builds: builds, deaths: factoryd.DeathReader{Kube: kube, Cluster: cfg.Cluster, Kernel: cfg.Kernel, Margin: ciDeathMargin, Scrub: cfg.Scrub}, deathBound: ciDeathBound, now: time.Now, tornDown: map[int64]time.Time{}, placed: map[string]placedRunner{}, vmTries: map[int64]int{}, pullFails: map[int64]pullFail{}, unmade: map[int64]failedSpawn{}, readers: map[string]heldToken{}, blind: map[string]failedSpawn{}, pullSeen: map[string]time.Time{}, handleless: map[int64]bool{}}, nil
 }
 
 // Run polls until ctx ends. A poll failure logs and waits for the next
@@ -494,7 +516,12 @@ type ciJobKind struct {
 	// hold the logins of giveLogins. projectImage and each job of the infra
 	// repository, a pull request's too, run the program of factoryd, the image
 	// that the live factoryd runs.
-	main     string
+	main string
+	// login names the job of projectLogins that the pod is for (loginOf), ""
+	// for any other job; commit is its run's. smoke is its job smoke, whose
+	// pod staging admits.
+	login    string
+	commit   string
 	infra    map[string]string
 	factoryd string
 	handle   string
@@ -535,7 +562,6 @@ func (s *CISpawner) poll(ctx context.Context) {
 	var starts runnerStarts
 	slots := s.cfg.MaxConcurrent - s.reconcile(ctx, repos, &starts)
 	defer func() { s.cfg.Queue.SetRoomless(starts.roomless) }()
-	s.serveSmoke(ctx, repos, &slots, &starts, waiting, listed, unread)
 	s.raiseUnserved(ctx, repos, &starts, unread)
 	defer s.raiseStarts(ctx, &starts, waiting, unread)
 	type queued struct {
@@ -543,13 +569,21 @@ func (s *CISpawner) poll(ctx context.Context) {
 		repoJob
 	}
 	var queue []queued
-	for _, kind := range s.jobKinds() {
+	list := func(repos []factoryd.CIRepo, kind ciJobKind) {
 		for _, rj := range s.jobs(ctx, repos, kind.label, unread) {
 			listed[rj.job.ID] = true
 			if rj.job.Status == "waiting" {
 				waiting[rj.job.ID] = true
 				queue = append(queue, queued{kind, rj})
 			}
+		}
+	}
+	for _, kind := range s.jobKinds() {
+		list(repos, kind)
+	}
+	for _, r := range repos {
+		if r.Staging != "" {
+			list([]factoryd.CIRepo{r}, ciJobKind{label: smokeLabel(r.Project)})
 		}
 	}
 	// main's images go first, since every roll waits for the one build machine
@@ -572,7 +606,7 @@ func (s *CISpawner) poll(ctx context.Context) {
 		}
 		run, err := s.forgejo.ActionRunByID(ctx, rj.repo.Token, rj.repo.Repo.Owner, rj.repo.Repo.Name, job.RunID)
 		switch {
-		case err != nil && kind.main != "":
+		case err != nil && (kind.main != "" || rj.repo.Staging != "" && slices.Contains(projectLogins, job.Name)):
 			s.failed(job.ID, kind.label, fmt.Errorf("its run %d cannot be read: %w", job.RunID, err))
 			continue
 		case err != nil:
@@ -589,6 +623,10 @@ func (s *CISpawner) poll(ctx context.Context) {
 				s.noRoom(ctx, job.ID, kind.label, fmt.Sprintf("%d runners live, the cap", s.cfg.MaxConcurrent), true, true, &starts)
 			}
 			continue
+		}
+		if err == nil {
+			kind.login, kind.commit = loginOf(rj.repo, job, run), run.CommitSHA
+			kind.smoke = kind.login == projectSmoke
 		}
 		if kind.signs() {
 			if s.builds == nil {
@@ -623,9 +661,7 @@ func (s *CISpawner) poll(ctx context.Context) {
 		}
 	}
 	if len(unread) == 0 {
-		for _, m := range []map[int64]string{s.smokeDone, s.smokeMissed} {
-			maps.DeleteFunc(m, func(id int64, _ string) bool { return !listed[id] })
-		}
+		maps.DeleteFunc(s.handleless, func(id int64, _ bool) bool { return !listed[id] })
 		s.sweepUnlisted(ctx, repos, listed)
 	}
 }
@@ -698,9 +734,9 @@ func (s *CISpawner) sweepUnlisted(ctx context.Context, repos []factoryd.CIRepo, 
 // cancelled and re-run) waits on a dead attempt and is torn down.
 func (s *CISpawner) unserved(ctx context.Context, job forge.CIJob, label string, repos []factoryd.CIRepo) bool {
 	if job.Handle == "" {
-		if _, ok := s.smokeDone[job.ID]; !ok {
+		if !s.handleless[job.ID] {
 			log.Printf("ci spawner: job %d (%s) names no handle to bind a runner to: not served", job.ID, label)
-			s.smokeDone[job.ID] = ""
+			s.handleless[job.ID] = true
 		}
 		return false
 	}
@@ -917,99 +953,9 @@ func labelValue(name string) string {
 	return strings.Trim(v[:min(len(v), 63)], "._-")
 }
 
-// smokeLabel is the runner label of a project's smoke job, the one job
-// that reaches its staging (the template's ci.yml).
+// smokeLabel is the runner label of a project's smoke job (the template's
+// ci.yml).
 func smokeLabel(project string) string { return project + "-smoke" }
-
-// serveSmoke serves each staging project's smokeLabel jobs (roadmap 162),
-// and marks its jobs in listed, its waiting ones in waiting and a
-// repository whose list failed in unread. Forgejo 15 lists a waiting job
-// without its run, so a smoke runner starts without staging; once it took
-// the job, admitSmoke reads the job's run.
-func (s *CISpawner) serveSmoke(ctx context.Context, repos []factoryd.CIRepo, slots *int, starts *runnerStarts, waiting, listed map[int64]bool, unread map[string]error) {
-	for _, r := range repos {
-		if r.Staging == "" {
-			continue
-		}
-		label := smokeLabel(r.Project)
-		jobs, err := s.forgejo.RunJobs(ctx, r.Repo, r.Token, label)
-		if err != nil {
-			log.Printf("ci spawner: jobs of %s (%s): %v", r.Repo, label, err)
-			s.unreadable(r.Repo, err, unread)
-			continue
-		}
-		s.cfg.Queue.Observe(ctx, label, jobs)
-		for _, job := range jobs {
-			listed[job.ID] = true
-			waiting[job.ID] = waiting[job.ID] || job.Status == "waiting"
-			if h, ok := s.smokeDone[job.ID]; ok && h == job.Handle {
-				continue
-			}
-			switch {
-			case job.Status == "waiting":
-				switch {
-				case s.pullHeld(job.ID, label, r) || !s.unserved(ctx, job, label, repos):
-				case *slots <= 0:
-					log.Printf("ci spawner: job %d (%s) stays queued: %d runners live, the cap", job.ID, label, s.cfg.MaxConcurrent)
-				case s.spawnPlaced(ctx, r, job.ID, ciJobKind{label: label, smoke: true, handle: job.Handle, job: job.Name}, starts):
-					*slots--
-				}
-			case job.TaskID != 0:
-				s.admitSmoke(ctx, r, job, repos)
-			}
-		}
-	}
-}
-
-// admitSmoke decides a smoke job its runner took: a run that is a push to
-// main opens staging's egress to the runner, any other run tears it down.
-// Only a runner bound to the attempt that runs is decided on.
-func (s *CISpawner) admitSmoke(ctx context.Context, r factoryd.CIRepo, job forge.CIJob, repos []factoryd.CIRepo) {
-	nss, err := s.kube.ListNamespacesByLabel(ctx, "factory.ai/task", jobLabel(job.ID))
-	if err != nil {
-		log.Printf("ci spawner: check job %d served: %v", job.ID, err)
-		return
-	}
-	if len(nss) == 0 || nss[0].Terminating || nss[0].Labels[CIHandleLabel] != job.Handle {
-		return
-	}
-	tasks, err := s.forgejo.ActionTasks(ctx, r.Token, r.Repo.Owner, r.Repo.Name, 1)
-	if err != nil {
-		log.Printf("ci spawner: job %d: tasks of %s: %v", job.ID, r.Repo, err)
-		return
-	}
-	i := slices.IndexFunc(tasks, func(t forge.ActionTask) bool { return t.ID == job.TaskID })
-	if i < 0 {
-		if s.smokeMissed[job.ID] != job.Handle {
-			log.Printf("ci spawner: job %d: its task %d is not among %s's newest tasks", job.ID, job.TaskID, r.Repo)
-			s.smokeMissed[job.ID] = job.Handle
-		}
-		return
-	}
-	run := tasks[i].RunNumber
-	// the filters only narrow the answer: a Forgejo that drops one answers
-	// the newest runs, so the run's own fields decide
-	runs, err := s.forgejo.ActionRuns(ctx, r.Token, r.Repo.Owner, r.Repo.Name,
-		url.Values{"run_number": {strconv.FormatInt(run, 10)}, "event": {"push"}, "ref": {"refs/heads/main"}})
-	if err != nil {
-		log.Printf("ci spawner: job %d: run %d of %s: %v", job.ID, run, r.Repo, err)
-		return
-	}
-	ns := s.namespaceFor(job.ID)
-	if !slices.ContainsFunc(runs, func(x forge.ActionRun) bool {
-		return x.Index == run && x.Event == "push" && x.PushedRef() == "refs/heads/main"
-	}) {
-		log.Printf("ci spawner: job %d (%s) is in run %d, no push to main: no staging, its runner torn down", job.ID, smokeLabel(r.Project), run)
-		s.smokeDone[job.ID] = job.Handle
-		s.teardown(ctx, ns, repos)
-		return
-	}
-	if err := s.kube.ApplyCiliumNetworkPolicy(ctx, ns, "ci-egress", s.ciEgressSpec(nil, r, ciJobKind{job: job.Name}, r.Staging)); err != nil {
-		log.Printf("ci spawner: job %d: open %s to %s: %v", job.ID, ns, r.Staging, err)
-		return
-	}
-	s.smokeDone[job.ID] = job.Handle
-}
 
 type repoJob struct {
 	repo factoryd.CIRepo
@@ -1124,6 +1070,11 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 			return fmt.Errorf("the logins of the job %s: %w", kind.main, err)
 		}
 	}
+	if kind.login != "" {
+		if err := s.giveProjectLogins(ctx, ns, jobID, repo, kind); err != nil {
+			return fmt.Errorf("the logins of the job %s: %w", kind.login, err)
+		}
+	}
 	// The VM comes after the namespace: the collector reads a missing
 	// namespace as a finished job and would delete a VM made before it. A
 	// failure from here on leaves the namespace podless for the next
@@ -1162,7 +1113,7 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 			return s.kube.CreateServiceAccount(ctx, ns, "ci-runner")
 		}},
 		{"egress policy", func() error {
-			return s.kube.CreateCiliumNetworkPolicy(ctx, ns, "ci-egress", s.ciEgressSpec(vm, repo, kind, ""))
+			return s.kube.CreateCiliumNetworkPolicy(ctx, ns, "ci-egress", s.ciEgressSpec(vm, repo, kind))
 		}},
 		{"runner registration secret", func() error {
 			// forgejo-runner reads its token from a file (--token-url
@@ -1910,6 +1861,11 @@ func (s *CISpawner) runnerPodSpec(kind ciJobKind, repo factoryd.CIRepo, vm *Buil
 		mounts = append(mounts, map[string]any{"name": loginsSecret, "mountPath": loginsDir, "readOnly": true})
 		volumes = append(volumes, map[string]any{"name": loginsSecret, "secret": map[string]any{"secretName": loginsSecret}})
 	}
+	if kind.login != "" {
+		env = append(env, map[string]any{"name": "RUN_LOGINS", "value": runLoginsDir})
+		mounts = append(mounts, map[string]any{"name": factoryd.RunLoginsSecret, "mountPath": runLoginsDir, "readOnly": true})
+		volumes = append(volumes, map[string]any{"name": factoryd.RunLoginsSecret, "secret": map[string]any{"secretName": factoryd.RunLoginsSecret}})
+	}
 	securityContext := CISecurityContext()
 	resources := map[string]any{"requests": map[string]any{"cpu": size.CPU, "memory": size.Memory, "ephemeral-storage": storage}, "limits": ciLimits(kind)}
 	initContainers := []any{}
@@ -2031,7 +1987,8 @@ const (
 	factorydHost   = "factoryd.factory.svc.cluster.local"
 	// CIProjectLabel marks a CI namespace running a project's job.
 	CIProjectLabel = "factory.ai/ci-project"
-	// CIRoleLabel marks a smoke runner's namespace and pod: staging admits
+	// CIRoleLabel marks the namespace and the pod of a project's smoke job of
+	// a push to main: staging admits
 	// on 8080 only such pods of its own project.
 	CIRoleLabel = "factory.ai/ci-role"
 	// CIRoleSmoke is the CIRoleLabel value of a smoke runner.
@@ -2070,10 +2027,13 @@ const (
 // and need neither npm nor Docker Hub. In-cluster DNS answers the
 // store's public host with the edge gateway, whose envoy enforces this
 // policy and answers 403 to a destination the policy names by its FQDN:
-// the gateway is entity ingress, admitted on 443. With staging, the runner
-// reaches that namespace's Services: admitSmoke grants it a smoke runner
-// whose run is a push to main.
-func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, kind ciJobKind, staging string) map[string]any {
+// the gateway is entity ingress, admitted on 443. A project's smoke job of a
+// push to main reaches the Services of its staging namespace.
+func (s *CISpawner) ciEgressSpec(vm *BuildVM, repo factoryd.CIRepo, kind ciJobKind) map[string]any {
+	staging := ""
+	if kind.smoke {
+		staging = repo.Staging
+	}
 	project, outside := repo.Project != "", kind.main == "" || kind.main == mainCheck
 	readsCache := kind.main != projectImage && (vm != nil || !project && kind.job == "check")
 	store := vm != nil || kind.main == configCheck

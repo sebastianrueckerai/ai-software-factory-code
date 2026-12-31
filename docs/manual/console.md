@@ -1195,10 +1195,7 @@ admin's login, read from OpenBao's kv-v2 `factory/forgejo-admin` (role
 `factoryd`, the projected token of audience `openbao`) into memory for that
 run and never logged or stored, it does what only the admin can: the organisation, the repository
 (private, `main`), the user `ci-<name>` (random password, discarded) in the
-team, and the tokens, each minted with `?sudo=`: `ci-<name>`'s
-`write:package` (`registry`) straight into the Actions secrets
-`REGISTRY_USER`/`REGISTRY_PASSWORD` (the project pushes its own packages and
-no one else's), `ci-<name>`'s `read:package` (`pull`, row `pull_token`, the
+team, and the tokens, each minted with `?sudo=`: `ci-<name>`'s `read:package` (`pull`, row `pull_token`, the
 namespaces' image pull secret), `factory-projects`' `read:repository` limited
 to the repository (`git-<name>`, row `git_token`, Flux's source),
 `factory-merge`'s `write:repository` limited to it (`project-<name>`, row
@@ -1244,39 +1241,41 @@ ready"), which nothing clears; for a factory project:
   stale approvals dismissed, rejected reviews block), `required_approvals` 0
   on `auto` (1 on `human`), no deploy key and no protected file pattern, so
   humans change workflows on main like any file; the branch
-  `deploy`, the project's rolled state and what Flux reads, made from `main`
-  once main has a commit (the repository starts empty; until then the line
-  says `waiting: main has no commit yet`; a push to main while `deploy` is
-  missing runs the project's reconcile from intake, so the first push makes it) and then protected: only the deploy key may push, no
-  approvals, apply to admins, and the protected file patterns
-  `.forgejo/**;.gitea/**;.github/**`, since every non-fork job holds
-  `DEPLOY_KEY`: `deploy` keeps the workflows it was made with, and a roll
-  commit that merges main into it must leave them alone (Forgejo refuses to
-  create a branch its protection covers, so the protection follows the
-  branch); a write deploy key `factory-roll` whose private half lives only in
-  the Actions secret `DEPLOY_KEY` (the project's main workflow pushes its roll
-  commits with it; Forgejo admits no Actions job token to a whitelist; a key
-  or secret gone missing makes both anew); `FACTORY_READ_TOKEN` (random, its
-  sha256 in `read_token_hash`; of two reconciles racing only the one that
-  stores its hash sets the secret); `FACTORY_SSH_HOST_KEY`, Forgejo's
-  SSH host key, ed25519 when offered (the built-in server offers RSA only
-  unless configured otherwise), type and key as factoryd's own handshake with
-  `forgejo-ssh.forgejo:22` finds it at every reconcile, its sha256 in
-  `host_key_hash`, so a rebuild that makes new host keys updates every project
-  and no workflow pins one (factoryd's egress admits Forgejo's
-  2222); with a `deploy/staging` environment, after the cluster objects,
-  `STAGING_URL` (`http://<name>.<namespace>.svc.cluster.local:8080`, the
-  template's Service) and `STAGING_SECRETS`, one `KEY='value'` line per
-  `secrets` entry with the staging namespace's value single-quoted, since the
-  template's smoke test sources it as shell, then one per key of each Opaque
-  Secret in the staging namespace that the project's staging Kustomization
-  applied (Flux's labels `kustomize.toolkit.fluxcd.io/name` and
-  `/namespace`), by Secret name and key, a key already written left out, so
-  the file's entry wins (a key that is no shell variable name gets a comment
-  line and no value; with no line at all, one comment line, since Forgejo
-  refuses an empty secret), written again when the sha256 of both in
-  `staging_hash` changes, at the reconcile and, for a ready project, at
-  every one-minute poll between; no value is logged. As the bot: its private fork
+  `deploy`, the project's rolled state and what Flux reads. factoryd makes it once
+  main has a commit (until then the line says `waiting: main has no commit yet`;
+  a push to main while `deploy` is missing runs the project's reconcile, and so
+  does a roll). Its protection comes first: only `factory-projects` may push, as
+  which factoryd commits each roll, and the deploy key of the static logins; no
+  approvals; it applies to admins; the protected file patterns
+  `.forgejo/**;.gitea/**;.github/**` follow once the branch is there, since
+  Forgejo holds every file of a new branch against them. `deploy` starts from
+  main without the folder `deploy/`, so Flux applies nothing before an
+  environment's first roll. After a lost branch what runs therefore stays as it
+  is until the next roll: run main's newest run again, and prod follows with its
+  job `promote`.
+  The logins of the project's main jobs are no object of the reconcile: the CI
+  spawner makes them for one run ([operations.md](operations.md)). The
+  **static logins** are what a workflow from before them reads: the Actions
+  secrets `REGISTRY_USER`, `REGISTRY_PASSWORD`, `DEPLOY_KEY` (the private half
+  of the write deploy key `factory-roll`), `FACTORY_SSH_HOST_KEY`,
+  `FACTORY_READ_TOKEN` (its sha256 in `read_token_hash`), `STAGING_URL` and
+  `STAGING_SECRETS`. While a workflow on the project's main names one of them,
+  the reconcile keeps them all. Once none does, and no run of an earlier commit
+  is still going, it ends the token `registry` and the deploy key, deletes the
+  secrets and reads back that none is left. Its log line is `static logins`:
+  `updated (removed ...)`, then `no change`. The reconcile finds
+  `secrets.NAME` and `secrets['NAME']`; it does not see `toJSON(secrets)`, nor
+  an action's file outside the workflow folders. When the template no longer
+  names them and main still does, the reconcile fails with that reason, which
+  the project's page shows, until the card `Template update` merges.
+  `kubectl -n factory exec deploy/factoryd -- factoryd static-logins` reads
+  every registered project and fails while one of them is left anywhere. The
+  release after which factoryd no longer serves them lands only when it passes:
+  a project without that card's change could no longer deploy, and its secrets
+  would stay for ever. To go back to a factoryd from before the logins of one
+  run, go back with the template first: revert it in the infra repository, merge
+  the cards, wait until `static-logins` shows the secrets again, then revert the
+  roll. As the bot: its private fork
   `factory-agent/<name>` and the boot labels. A project whose registration
   failed waits here.
 - The cluster, per namespace: the namespace with `factory/project=<name>` and
@@ -1484,9 +1483,9 @@ export row's last sync. At most every 5 minutes the poll deletes the fork's
 `github/sync-*` branches whose pull request is no longer open.
 
 `GET /projects/{name}/alerts?namespace=<ns>` on factoryd's port 8080
-(`http://factoryd.factory.svc.cluster.local:8080`): bearer the project's
-`FACTORY_READ_TOKEN` (compared by hash in constant time; 401 otherwise, an
-unknown project too), the namespace one of the project's (403 otherwise).
+(`http://factoryd.factory.svc.cluster.local:8080`): bearer the token of
+a live run of the project's main, or its `FACTORY_READ_TOKEN` while it has static
+logins (401 otherwise, an unknown project too), the namespace one of the project's (403 otherwise).
 It answers a JSON array: the alerts firing in the namespace, read from
 their alerts rows, the one record of SigNoz's alerts (`source` `signoz`,
 taken in by the [webhook intake](tasks.md#webhook-intake-task-42)) and of factoryd's own alert of a
@@ -1499,9 +1498,8 @@ plus one
 left, every updated one available); `[]` when none. Cached 30 s per
 project and namespace; a source it cannot read answers 502, never `[]`.
 
-`GET /projects/{name}/release?commit=<sha>` on 8080: bearer the project's
-`FACTORY_READ_TOKEN`, as the alerts endpoint takes it (401 otherwise, an
-unknown project too). `commit` is the run's commit sha, 7 to 40 lower-case
+`GET /projects/{name}/release?commit=<sha>` on 8080: bearer as the
+alerts endpoint takes it (401 otherwise, an unknown project too). `commit` is the run's commit sha, 7 to 40 lower-case
 hex digits (400 otherwise). It answers `{"held":false}` while no plan's group
 is open on the project's repository, or when an approver's Deploy now
 released this commit. Otherwise it answers `{"held":true,"reason":"plan #12
@@ -1510,6 +1508,23 @@ ask is recorded in the project's `releases` row, which makes the project one
 factoryd holds. The promote job of the ts-go template is to ask it before its 15
 minutes on staging. Until the template does so, no project's CI asks, and only the
 factory's own production is held.
+
+`POST /projects/{name}/deploy` on 8080 rolls or reverts an environment of the
+project: factoryd commits it on the branch `deploy`, as `factory-projects`, and
+Flux applies it. The form fields are `env` (`staging`, `prod`), `digest`, `note`
+and `revert`. The bearer is the token of a live run of the project's main (401
+otherwise). factoryd takes the commit and the job from its own record of the run,
+never from the request: the job `staging` rolls staging, `promote` rolls prod,
+`revert` reverts either, and any other ask answers 403. A roll of staging whose
+commit is no longer main's head answers `"superseded":true` and changes nothing.
+prod rolls only to the digest that staging runs. While production is held (see
+`/release` above), a roll of prod answers `"held":true` and records the ask, so
+the factory runs the job again once the hold ends. A revert takes back only the
+roll that the asking run made: it restores the files of the commit before. The
+same ask again gets the same answer and makes no second commit. 409 says that
+asking again does not help: the project's `kustomization.yaml` lacks a line, a
+symlink lies in `deploy/`, or a first roll has nothing to return to. The
+template's `roll.sh` asks again on a 5xx answer and on a broken connection.
 
 `POST /webhooks/signoz` on 8080 is SigNoz's webhook channel `factoryd`
 (written by the infra's `signoz-objects` job, basic auth user `signoz` with

@@ -133,7 +133,11 @@ func newCIRig(t *testing.T) *ciRig {
 		Infra:        &forge.ConfigTree{Forgejo: r.forgejo, Token: "ci-config-tok", Repo: kernel.Repo{Owner: "sf", Name: "infra"}, Branch: "main", Dir: "factory"},
 		OpenBao:      r.bao.client("factoryd"),
 		Signer:       r.bao.client("factoryd-images"),
-		PollInterval: time.Minute}
+		PollInterval: time.Minute,
+		CIUsers:      func(context.Context) ([]string, error) { return []string{"ci-demo", "ci-gone"}, nil },
+		StagingSecrets: func(_ context.Context, project string) (string, string, error) {
+			return "KEY='of " + project + "'\n", "::add-mask::of " + project + "\n", nil
+		}}
 
 	prev := log.Writer()
 	log.SetOutput(r.logs)
@@ -260,7 +264,7 @@ func (r *ciRig) wait(d time.Duration) {
 
 // inNamespace are the paths of every object the spawner creates in a CI
 // namespace.
-var inNamespace = []string{"pods/ci-runner", "secrets/ci-runner-registration", "secrets/forgejo-registry", "secrets/buildkit-client", "secrets/infra-files", "secrets/main-images",
+var inNamespace = []string{"pods/ci-runner", "secrets/ci-runner-registration", "secrets/forgejo-registry", "secrets/buildkit-client", "secrets/infra-files", "secrets/main-images", "secrets/run-logins",
 	"serviceaccounts/ci-runner", "resourcequotas/ci", "limitranges/ci"}
 
 // apiServer does what the API server does beyond the fake once a request

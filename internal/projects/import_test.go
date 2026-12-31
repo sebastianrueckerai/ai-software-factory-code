@@ -38,8 +38,8 @@ func TestRegisterImportsFromGitHub(t *testing.T) {
 	if _, err := r.reg.Register(t.Context(), "demo-app", true); err != nil {
 		t.Fatalf("%v\n%s", err, r.log)
 	}
-	if r.count(migrateCall) != 1 || r.count(contentsCall) != 1 {
-		t.Fatalf("a second registration migrated %d and seeded %d times", r.count(migrateCall), r.count(contentsCall))
+	if r.count(migrateCall) != 1 || r.count(contentsCall) != 2 {
+		t.Fatalf("a second registration migrated %d and committed %d times, want no more than the first", r.count(migrateCall), r.count(contentsCall))
 	}
 }
 
