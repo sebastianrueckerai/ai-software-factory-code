@@ -24,11 +24,12 @@ import (
 
 // DeployAsk is what a job of a project's main run asks of DeployBranch: roll
 // environment Env (staging, prod) to the image Digest, built from Commit, or
-// with Revert take back the roll that brought Digest there. Note ends the
-// commit's message.
+// with Revert take back the roll that brought Digest there, or with Judged
+// record that the watch after that roll found no fault. A judged roll is never
+// taken back. Note ends the commit's message.
 type DeployAsk struct {
 	Commit, Env, Digest, Note string
-	Revert                    bool
+	Revert, Judged            bool
 }
 
 // DeployAnswer is what became of a DeployAsk. Superseded: main moved past the
@@ -38,6 +39,8 @@ type DeployAnswer struct {
 	Outcome    string `json:"outcome"`
 	Superseded bool   `json:"superseded"`
 	Held       bool   `json:"held"`
+	// Returned is the digest that a revert brought the environment back to.
+	Returned string `json:"returned,omitempty"`
 }
 
 // errUndeployable is a DeployAsk that no second try can meet.
@@ -52,6 +55,9 @@ var (
 const (
 	kustomizationFile = "/kustomization.yaml"
 	rollBase          = "deploy/base"
+	// judgedFile in an environment's directory names the digest that its watch
+	// judged good. Flux reads it not, and the next roll drops it.
+	judgedFile = "/judged"
 )
 
 // Deploy commits a to p's DeployBranch, which Flux applies. The branch holds
@@ -85,17 +91,33 @@ func (r *Registrar) Deploy(ctx context.Context, p kernel.Project, a DeployAsk) (
 	}
 	rollSubject := fmt.Sprintf("Roll %s to %s", a.Env, textutil.ShortSHA(a.Commit))
 	revertSubject := fmt.Sprintf("Revert the roll of %s to %s", a.Env, textutil.ShortSHA(a.Commit))
-	mine := subject == rollSubject && digestIn(have, a.Env) == a.Digest
+	judgedSubject := fmt.Sprintf("Keep %s at %s", a.Env, textutil.ShortSHA(a.Commit))
+	holds := digestIn(have, a.Env) == a.Digest
+	mine, judged := subject == rollSubject && holds, subject == judgedSubject && holds
 	rolled := DeployAnswer{Outcome: a.Env + " runs " + a.Digest + " on " + DeployBranch}
-	returned := DeployAnswer{Outcome: a.Env + " returned from " + a.Digest + " on " + DeployBranch}
+	returned := func(to string, err error) (DeployAnswer, error) {
+		return DeployAnswer{Outcome: a.Env + " returned from " + a.Digest + " on " + DeployBranch, Returned: to}, err
+	}
 	switch {
+	case a.Judged && !mine && !judged:
+		return DeployAnswer{Outcome: a.Env + "'s newest roll is not this run's; nothing to record"}, nil
+	case a.Judged:
+		kept := DeployAnswer{Outcome: a.Env + " keeps " + a.Digest + " on " + DeployBranch}
+		if judged {
+			return kept, nil
+		}
+		want := maps.Clone(have)
+		want[dir+judgedFile] = []byte(a.Digest + "\n")
+		return kept, d.commit(ctx, dir, d.message(judgedSubject, dir, a), have, want)
 	case a.Revert && subject == revertSubject:
-		return returned, nil
+		return returned(digestIn(have, a.Env), nil)
+	case a.Revert && judged:
+		return DeployAnswer{Outcome: a.Env + " keeps " + a.Digest + ": the watch after this run's roll found no fault; nothing to revert"}, nil
 	case a.Revert && !mine:
 		return DeployAnswer{Outcome: a.Env + "'s newest roll is not this run's; nothing to revert"}, nil
 	case a.Revert:
-		return returned, d.revert(ctx, a, revertSubject, head, have)
-	case mine:
+		return returned(d.revert(ctx, a, revertSubject, head, have))
+	case mine || judged:
 		return rolled, nil
 	case a.Env == "staging" || digestIn(have, "staging") != a.Digest:
 		main, err := d.f.BranchHeadSHA(ctx, d.repo.Owner, d.repo.Name, "main")
@@ -171,28 +193,34 @@ func (d deployBranch) roll(ctx context.Context, a DeployAsk, subject string, hav
 	}
 	k = baseLineRe.ReplaceAll(k, []byte("resources: [base]"))
 	want[dir+kustomizationFile] = digestLineRe.ReplaceAll(k, []byte("${1}"+a.Digest))
+	return d.commit(ctx, dir, d.message(subject, dir, a), have, want)
+}
+
+func (d deployBranch) message(subject, dir string, a DeployAsk) string {
 	msg := fmt.Sprintf("%s\n\n%s of main %s; %s@%s", subject, dir, a.Commit, d.repo, a.Digest)
 	if a.Note != "" {
 		msg += ", " + a.Note
 	}
-	return d.commit(ctx, dir, msg, have, want)
+	return msg
 }
 
-// revert brings a.Env back to the files before its newest roll.
-func (d deployBranch) revert(ctx context.Context, a DeployAsk, subject, head string, have map[string][]byte) error {
+// revert brings a.Env back to the files before its newest roll and answers the
+// digest they hold.
+func (d deployBranch) revert(ctx context.Context, a DeployAsk, subject, head string, have map[string][]byte) (string, error) {
 	dir := "deploy/" + a.Env
 	_, parent, err := d.f.LatestCommit(ctx, d.repo.Owner, d.repo.Name, head, dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	var before map[string][]byte
 	if parent != "" {
 		if before, err = d.files(ctx, parent); err != nil {
-			return err
+			return "", err
 		}
 	}
-	if digestIn(before, a.Env) == "" {
-		return fmt.Errorf("the roll of %s to %s is its first on %s, so there is no earlier digest to return to: %w", a.Env, a.Digest, DeployBranch, errUndeployable)
+	to := digestIn(before, a.Env)
+	if to == "" {
+		return "", fmt.Errorf("the roll of %s to %s is its first on %s, so there is no earlier digest to return to: %w", a.Env, a.Digest, DeployBranch, errUndeployable)
 	}
 	want := map[string][]byte{}
 	for name, b := range before {
@@ -205,7 +233,7 @@ func (d deployBranch) revert(ctx context.Context, a DeployAsk, subject, head str
 	if a.Note != "" {
 		msg += ": " + a.Note
 	}
-	return d.commit(ctx, dir, msg+fmt.Sprintf("; %s@%s runs no more", d.repo, a.Digest), have, want)
+	return to, d.commit(ctx, dir, msg+fmt.Sprintf("; %s@%s runs no more", d.repo, a.Digest), have, want)
 }
 
 // commit brings dir of DeployBranch, which holds have, to the files of want
@@ -292,16 +320,28 @@ func (r *Registrar) cutDeployBranch(ctx context.Context, repo kernel.Repo) error
 	return err
 }
 
-// deployJobs are the environments each job of a project's main run may roll
-// (false) and revert (true).
-var deployJobs = map[string]map[bool][]string{
-	factoryd.JobStaging: {false: {"staging"}},
-	factoryd.JobPromote: {false: {"prod"}},
-	factoryd.JobRevert:  {true: {"staging", "prod"}},
+// deployJobs are the environments each job of a project's main run may roll,
+// revert and call judged.
+var deployJobs = map[string]map[string][]string{
+	factoryd.JobStaging: {"roll": {"staging"}},
+	factoryd.JobPromote: {"roll": {"prod"}, "judged": {"prod"}},
+	factoryd.JobRevert:  {"revert": {"staging", "prod"}},
+}
+
+func (a DeployAsk) kind() string {
+	switch {
+	case a.Revert && a.Judged:
+		return ""
+	case a.Revert:
+		return "revert"
+	case a.Judged:
+		return "judged"
+	}
+	return "roll"
 }
 
 // DeployRoute serves POST /projects/{name}/deploy with the form fields env,
-// digest, note and revert. The bearer is the token of a live run of the
+// digest, note, revert and judged. The bearer is the token of a live run of the
 // project's main (factoryd.ReadRunLogin; 401 otherwise), whose commit and job
 // decide what it may ask (403 otherwise). 409: asking again does not help. 502:
 // ask again.
@@ -325,12 +365,12 @@ func (r *Registrar) DeployRoute(logins factoryd.SecretData) factoryd.Route {
 		}
 		req.Body = http.MaxBytesReader(w, req.Body, 4<<10)
 		a := DeployAsk{Commit: login.Commit, Env: req.PostFormValue("env"), Digest: req.PostFormValue("digest"),
-			Note: strings.Join(strings.Fields(req.PostFormValue("note")), " "), Revert: req.PostFormValue("revert") == "true"}
+			Note: strings.Join(strings.Fields(req.PostFormValue("note")), " "), Revert: req.PostFormValue("revert") == "true", Judged: req.PostFormValue("judged") == "true"}
 		if !imageDigestRe.MatchString(a.Digest) {
 			http.Error(w, "digest must be sha256: and 64 hex digits", http.StatusBadRequest)
 			return
 		}
-		if !slices.Contains(deployJobs[login.Job][a.Revert], a.Env) || !slices.ContainsFunc(p.Environments, func(e kernel.Environment) bool { return e.Path == "deploy/"+a.Env }) {
+		if !slices.Contains(deployJobs[login.Job][a.kind()], a.Env) || !slices.ContainsFunc(p.Environments, func(e kernel.Environment) bool { return e.Path == "deploy/"+a.Env }) {
 			http.Error(w, fmt.Sprintf("the job %s may not ask this of environment %q", login.Job, a.Env), http.StatusForbidden)
 			return
 		}
