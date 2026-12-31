@@ -785,7 +785,7 @@ func Protection(mergeRule string, approvers []string) forge.BranchProtection {
 
 // DeployBranch holds a project's rolled state, which Deploy commits at the ask
 // of the project's main run. Flux reads it.
-const DeployBranch = "deploy"
+const DeployBranch = factoryd.DeployBranch
 
 // DeployProtection lets projectsUser alone, as which Deploy commits, push to
 // DeployBranch, and no push there may touch ProtectedWorkflows.

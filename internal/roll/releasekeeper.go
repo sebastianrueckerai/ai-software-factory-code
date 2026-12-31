@@ -417,7 +417,8 @@ func hours(d time.Duration) string { return textutil.Plural(int(d/time.Hour), "h
 // wherever main moved since. Once the hold ended, only main's newest run's
 // does: a newer commit clears told, since its own run asks, and an empty
 // told is unknown, so the newest run's job runs. A told commit with no run
-// is cleared. Forgejo without a re-run, or refusing it for good, is logged
+// is cleared, and so is one whose run is not promotable: a repair or the next
+// commit asks for itself. Forgejo without a re-run, or refusing it for good, is logged
 // and clears told; another failure keeps it for the next pass.
 func (k *ReleaseKeeper) promoteAgain(ctx context.Context, repository, told string, held bool) error {
 	p, runs, err := k.pushRuns(ctx, repository)
@@ -434,7 +435,15 @@ func (k *ReleaseKeeper) promoteAgain(ctx context.Context, repository, told strin
 	case run == nil || !run.Finished():
 		return nil
 	}
-	err = k.rerunPromote(ctx, p, *run)
+	may, err := k.promotable(ctx, p, *run)
+	if err != nil {
+		return err
+	}
+	if may {
+		err = k.rerunPromote(ctx, p, *run)
+	} else {
+		log.Printf("release keeper: %s: run %d is red or its roll of prod was taken back: production waits for main's next run", repository, run.ID)
+	}
 	if errors.Is(err, forge.ErrNoRerun) || errors.Is(err, kube.ErrRefused) {
 		log.Printf("release keeper: %s: %v: production waits for main's next run", repository, err)
 	} else if err != nil {
@@ -444,6 +453,21 @@ func (k *ReleaseKeeper) promoteAgain(ctx context.Context, repository, told strin
 		return nil
 	}
 	return k.Store.ClearToldHeld(ctx, repository, told)
+}
+
+// promotable reports whether finished run may still go to prod: it is green, and
+// the branch deploy does not say that its roll of prod was taken back. A run that
+// a newer one overtook ends green after such a revert.
+func (k *ReleaseKeeper) promotable(ctx context.Context, p kernel.Project, run forge.ActionRun) (bool, error) {
+	if run.Status != "success" {
+		return false, nil
+	}
+	repo := p.Repo()
+	_, subject, err := k.Forgejo.LatestCommitSubject(ctx, repo.Owner, repo.Name, factoryd.DeployBranch, "deploy/prod")
+	if errors.Is(err, kernel.ErrNotFound) { // prod was never rolled
+		return true, nil
+	}
+	return err == nil && subject != factoryd.RevertedSubject("prod", run.CommitSHA), err
 }
 
 // rerunPromote re-runs run's promote job, and no other. A job list Forgejo

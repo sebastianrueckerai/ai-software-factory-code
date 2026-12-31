@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
 const (
@@ -31,6 +32,16 @@ const (
 	JobPromote = "promote"
 	JobRevert  = "revert"
 )
+
+// DeployBranch holds what each environment of a project runs: its commits are the
+// record of the rolls, their judgements and their reverts.
+const DeployBranch = "deploy"
+
+// RevertedSubject is the subject of the commit on DeployBranch that takes the
+// roll of env to commit back.
+func RevertedSubject(env, commit string) string {
+	return fmt.Sprintf("Revert the roll of %s to %s", env, textutil.ShortSHA(commit))
+}
 
 // JobSmoke is the job of a project's main run that tests staging. It asks
 // factoryd nothing.
