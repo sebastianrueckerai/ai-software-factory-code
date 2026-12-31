@@ -99,7 +99,8 @@ type Dispatch struct {
 }
 
 // AddRun adds a run with its jobs to full and answers it; ids and
-// indexes left zero are given.
+// indexes left zero are given, and a push run without a payload is one of the
+// branch PrettyRef.
 func (f *Forgejo) AddRun(full string, run Run, jobs ...Job) *Run {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -109,6 +110,9 @@ func (f *Forgejo) AddRun(full string, run Run, jobs ...Job) *Run {
 	}
 	if run.Index == 0 {
 		run.Index = int64(len(r.Actions.Runs) + 1)
+	}
+	if run.EventPayload == "" && run.Event == "push" && run.PrettyRef != "" {
+		run.EventPayload = `{"ref":"refs/heads/` + run.PrettyRef + `"}`
 	}
 	for _, j := range jobs {
 		if j.ID == 0 {

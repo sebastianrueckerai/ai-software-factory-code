@@ -1064,7 +1064,7 @@ func (run *reconcileRun) earlierRun(ctx context.Context) (int64, error) {
 			return 0, err
 		}
 		for _, r := range runs {
-			if !r.Finished() && r.PushedRef() == "refs/heads/main" && r.CommitSHA != head {
+			if !r.Finished() && r.OnMain() && r.CommitSHA != head {
 				return r.Index, nil
 			}
 		}

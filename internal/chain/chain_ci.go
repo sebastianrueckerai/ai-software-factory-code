@@ -791,7 +791,7 @@ func (s *CISpawner) stale(ctx context.Context, repo factoryd.CIRepo, job forge.C
 // ofMain reports whether job in run is the job name of mainJobs, as Forgejo
 // records the run. The code and the infra repository are no project's.
 func (s *CISpawner) ofMain(repo factoryd.CIRepo, job forge.CIJob, run forge.ActionRun, name string) bool {
-	return repo.Project == "" && run.PushedRef() == "refs/heads/main" && slices.ContainsFunc(mainJobs, func(m mainJob) bool {
+	return repo.Project == "" && run.OnMain() && slices.ContainsFunc(mainJobs, func(m mainJob) bool {
 		return m.name == name && job.Name == name && run.WorkflowID == m.workflow && run.TriggerEvent == m.event &&
 			m.infra == (repo.Repo == s.cfg.Infra.Repo)
 	})
@@ -800,7 +800,7 @@ func (s *CISpawner) ofMain(repo factoryd.CIRepo, job forge.CIJob, run forge.Acti
 // firstInLine reports whether run is a push to main of the code repository:
 // every merge and every roll waits for each of its jobs.
 func (s *CISpawner) firstInLine(repo factoryd.CIRepo, run forge.ActionRun) bool {
-	return repo.Project == "" && repo.Repo != s.cfg.Infra.Repo && run.TriggerEvent == "push" && run.PushedRef() == "refs/heads/main"
+	return repo.Project == "" && repo.Repo != s.cfg.Infra.Repo && run.TriggerEvent == "push" && run.OnMain()
 }
 
 // failedSpawn is a waiting job whose runner pod factoryd fails to make: since

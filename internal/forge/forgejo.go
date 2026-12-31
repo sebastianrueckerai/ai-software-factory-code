@@ -571,7 +571,7 @@ type ActionRun struct {
 	// WorkflowID is the workflow's file name, such as ci.yml
 	WorkflowID string `json:"workflow_id"`
 	CommitSHA  string `json:"commit_sha"`
-	PrettyRef  string `json:"prettyref"` // the branch of a push run
+	PrettyRef  string `json:"prettyref"` // the short name of a push run's branch or tag
 	Event      string `json:"event"`
 	// TriggerEvent is what started the run, always set. Event is not it:
 	// Forgejo 17 leaves Event empty for a dispatched run, and a scheduled run reads push
@@ -619,17 +619,13 @@ func (f *Forgejo) CancelActionRun(ctx context.Context, token, owner, repo string
 	return err
 }
 
-// PushedRef is a push run's full ref from its payload, "" when it names
-// none: unlike PrettyRef, which reads "main" for a tag named main too, it
-// tells a branch from a tag.
-func (r ActionRun) PushedRef() string {
+// OnMain reports whether the run's payload names the branch main. PrettyRef
+// reads "main" for a tag named main too.
+func (r ActionRun) OnMain() bool {
 	var p struct {
 		Ref string `json:"ref"`
 	}
-	if err := json.Unmarshal([]byte(r.EventPayload), &p); err != nil {
-		return ""
-	}
-	return p.Ref
+	return json.Unmarshal([]byte(r.EventPayload), &p) == nil && p.Ref == "refs/heads/"+kernel.MainBranch
 }
 
 // RunsPage is how many runs one read of the runs list asks for: a run

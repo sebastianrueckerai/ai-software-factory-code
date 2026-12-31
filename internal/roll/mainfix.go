@@ -273,7 +273,7 @@ func (r mainOf) stillRed(ctx context.Context, pause cases.QueuePause, run forge.
 			if commit, err = r.Forgejo.TestedCommit(ctx, r.Repo, commit); err != nil {
 				return err
 			}
-			if !slices.ContainsFunc(runs, func(x forge.ActionRun) bool { return x.PrettyRef == kernel.MainBranch && x.CommitSHA == commit }) {
+			if !slices.ContainsFunc(runs, func(x forge.ActionRun) bool { return x.OnMain() && x.CommitSHA == commit }) {
 				return nil
 			}
 		}
@@ -354,7 +354,7 @@ func (r mainOf) runLink(run forge.ActionRun) string {
 func newestMain(runs []forge.ActionRun) *forge.ActionRun {
 	var newest *forge.ActionRun
 	for i := range runs {
-		if x := &runs[i]; x.PrettyRef == kernel.MainBranch && (newest == nil || x.ID > newest.ID) {
+		if x := &runs[i]; x.OnMain() && (newest == nil || x.ID > newest.ID) {
 			newest = x
 		}
 	}
@@ -378,7 +378,7 @@ func redMain(runs []forge.ActionRun, head string) *forge.ActionRun {
 func redRuns(runs []forge.ActionRun, head string) (reds []forge.ActionRun) {
 	newest := newestMain(runs)
 	for _, x := range runs {
-		if x.PrettyRef == kernel.MainBranch && x.CommitSHA == newest.CommitSHA && (x.Status == "failure" || x.Status == "cancelled" && x.CommitSHA == head) {
+		if x.OnMain() && x.CommitSHA == newest.CommitSHA && (x.Status == "failure" || x.Status == "cancelled" && x.CommitSHA == head) {
 			reds = append(reds, x)
 		}
 	}
@@ -391,8 +391,8 @@ func redRuns(runs []forge.ActionRun, head string) (reds []forge.ActionRun) {
 func (r mainOf) greenMain(ctx context.Context, runs []forge.ActionRun) (*forge.ActionRun, error) {
 	_, cfg, _ := r.Policy().ProjectOf(r.Project.Repository)
 	greens := slices.DeleteFunc(slices.Clone(runs), func(x forge.ActionRun) bool {
-		return x.PrettyRef != kernel.MainBranch || x.Status != "success" || slices.ContainsFunc(runs, func(y forge.ActionRun) bool {
-			return y.PrettyRef == kernel.MainBranch && y.CommitSHA == x.CommitSHA && y.Status != "success" && y.Status != "skipped"
+		return !x.OnMain() || x.Status != "success" || slices.ContainsFunc(runs, func(y forge.ActionRun) bool {
+			return y.OnMain() && y.CommitSHA == x.CommitSHA && y.Status != "success" && y.Status != "skipped"
 		})
 	})
 	slices.SortFunc(greens, func(a, b forge.ActionRun) int { return cmp.Compare(b.ID, a.ID) })
@@ -416,7 +416,7 @@ func (r mainOf) greenMain(ctx context.Context, runs []forge.ActionRun) (*forge.A
 func (r mainOf) stalledMain(ctx context.Context, runs []forge.ActionRun) *forge.ActionRun {
 	var oldest *forge.ActionRun
 	for i := range runs {
-		if x := &runs[i]; x.PrettyRef == kernel.MainBranch && x.Status == "blocked" && (oldest == nil || x.ID < oldest.ID) {
+		if x := &runs[i]; x.OnMain() && x.Status == "blocked" && (oldest == nil || x.ID < oldest.ID) {
 			oldest = x
 		}
 	}

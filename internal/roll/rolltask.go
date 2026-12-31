@@ -267,7 +267,7 @@ func (r *Roller) poll(ctx context.Context) error {
 	}
 	var green []forge.ActionRun
 	for _, run := range runs {
-		if run.PrettyRef != kernel.MainBranch || len(run.CommitSHA) < 7 {
+		if !run.OnMain() || len(run.CommitSHA) < 7 {
 			continue
 		}
 		if held && run.CommitSHA != deploy {
@@ -469,7 +469,7 @@ func (r *Roller) fluxApplied(ctx context.Context, runs []forge.ActionRun, run fo
 	}
 	r.fluxReadErr = ""
 	return slices.ContainsFunc(runs, func(x forge.ActionRun) bool {
-		return x.PrettyRef == kernel.MainBranch && x.ID >= run.ID && len(x.CommitSHA) >= 7 && strings.HasSuffix(state.Applied, x.CommitSHA)
+		return x.OnMain() && x.ID >= run.ID && len(x.CommitSHA) >= 7 && strings.HasSuffix(state.Applied, x.CommitSHA)
 	})
 }
 

@@ -42,6 +42,20 @@ func actionRunIDs(runs []forge.ActionRun) []int64 {
 	return ids
 }
 
+func TestOnlyTheBranchMainIsMain(t *testing.T) {
+	for payload, want := range map[string]bool{
+		`{"ref":"refs/heads/main"}`:   true,
+		`{"ref":"refs/tags/main"}`:    false,
+		`{"ref":"refs/heads/x/main"}`: false,
+		`{"action":"opened"}`:         false,
+		``:                            false,
+	} {
+		if got := (forge.ActionRun{PrettyRef: "main", EventPayload: payload}).OnMain(); got != want {
+			t.Errorf("payload %q: on main %v, want %v", payload, got, want)
+		}
+	}
+}
+
 func TestActionRunsForAnEventDropRunsAnotherTriggerStarted(t *testing.T) {
 	f, c := actionsForge(t)
 	f.AddRun(actionsFull, forgetest.Run{ID: 1, Event: "push", Status: "success"})
