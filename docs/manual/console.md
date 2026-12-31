@@ -1267,7 +1267,8 @@ ready"), which nothing clears; for a factory project:
   `secrets.NAME` and `secrets['NAME']`; it does not see `toJSON(secrets)`, nor
   an action's file outside the workflow folders. When the template no longer
   names them and main still does, the reconcile fails with that reason, which
-  the project's page shows, until the card `Template update` merges.
+  the project's page shows, until the card `Template update` merges. That merge
+  starts the project's reconcile at once and deletes the card's branch.
   `kubectl -n factory exec deploy/factoryd -- factoryd static-logins` reads
   every registered project and fails while one of them is left anywhere. The
   release after which factoryd no longer serves them lands only when it passes:

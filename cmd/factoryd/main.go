@@ -462,7 +462,7 @@ func main() {
 	// files its cards through Cards
 	registrar.Tasks = projectsStore
 	registrar.Workflows, registrar.Timeline = workflows, runner.Timeline()
-	webhookIntake.MainPushed = registrar.MainPushed
+	webhookIntake.MainPushed, webhookIntake.PullMerged = registrar.MainPushed, registrar.PullMerged
 	// the routines' clocks are Temporal schedules, their merge counters and
 	// runs store rows (roadmap 267)
 	upkeepStore := &upkeep.Store{PGStore: store}
