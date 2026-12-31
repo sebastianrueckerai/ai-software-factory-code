@@ -807,7 +807,9 @@ rolls the same image, and the other three follow. The attempt of `staging` alone
 says whether that re-run is spent, so a run that was held and released gets it too.
 A move of the cluster gives such a run no other re-run.
 A runner that dies in silence leaves its run blocked. The factory takes such a run
-as red after 1 minute, and re-runs it once also when the pause has a card already.
+as red after 1 minute. It re-runs this run once also while a card or a plan's revert
+already holds the pause. The same holds for a red run whose image stands in prod with
+no judgement and no revert.
 
 A companion repository is one that the project's file lists under `companions`. A
 fault in it can turn the project's main red too. So the factory notes the

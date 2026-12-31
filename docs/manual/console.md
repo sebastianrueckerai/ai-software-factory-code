@@ -1510,8 +1510,8 @@ commit is no longer main's head answers `"superseded":true` and changes nothing.
 prod rolls only to the digest that staging holds. Any other digest answers
 `"superseded":true` when main moved past the commit, and else 409. While production is held (see
 `/release` above), a roll of prod answers `"held":true` and records the ask, so
-the factory runs the job again once the hold ends, unless the run is red by then or
-its roll of prod was taken back. A revert takes back only the
+the factory runs the job again once the hold ends, unless the run is red by then.
+A revert takes back only the
 roll that the asking run made: it restores the files of the commit before, and
 answers their digest in `returned`. The
 same ask again gets the same answer and makes no second commit. 409 says that

@@ -93,8 +93,8 @@ func (r *Registrar) Deploy(ctx context.Context, p kernel.Project, a DeployAsk) (
 			return DeployAnswer{}, err
 		}
 	}
-	rollSubject := fmt.Sprintf("Roll %s to %s", a.Env, textutil.ShortSHA(a.Commit))
-	revertSubject := factoryd.RevertedSubject(a.Env, a.Commit)
+	rollSubject := factoryd.RollSubject(a.Env, a.Commit)
+	revertSubject := fmt.Sprintf("Revert the roll of %s to %s", a.Env, textutil.ShortSHA(a.Commit))
 	judgedSubject := fmt.Sprintf("Keep %s at %s", a.Env, textutil.ShortSHA(a.Commit))
 	holds := digestIn(have, a.Env) == a.Digest
 	mine, judged := subject == rollSubject && holds, subject == judgedSubject && holds

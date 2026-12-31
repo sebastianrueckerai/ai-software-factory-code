@@ -37,10 +37,11 @@ const (
 // record of the rolls, their judgements and their reverts.
 const DeployBranch = "deploy"
 
-// RevertedSubject is the subject of the commit on DeployBranch that takes the
-// roll of env to commit back.
-func RevertedSubject(env, commit string) string {
-	return fmt.Sprintf("Revert the roll of %s to %s", env, textutil.ShortSHA(commit))
+// RollSubject is the subject of the commit on DeployBranch that rolls env to
+// commit. While it is the newest of env, nobody has judged that roll or taken it
+// back.
+func RollSubject(env, commit string) string {
+	return fmt.Sprintf("Roll %s to %s", env, textutil.ShortSHA(commit))
 }
 
 // JobSmoke is the job of a project's main run that tests staging. It asks

@@ -105,17 +105,21 @@ func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.Acti
 	if err != nil {
 		return err
 	}
+	if stalled != nil {
+		red = stalled
+	}
 	if pause.Plan != "" {
-		return nil
+		// the plan's revert answers for main, but not for what the red run left
+		if red != nil {
+			_, err = r.runAgainAnyway(ctx, *red)
+		}
+		return err
 	}
 	if paused && green != nil && green.ID >= pause.RunID {
 		return r.end(ctx, pause, fmt.Sprintf("CI run %d on main, at commit %s, is green (%s)", green.Index, textutil.ShortSHA(green.CommitSHA), r.runLink(*green)))
 	}
 	if !paused {
 		pause.Since = time.Now()
-	}
-	if stalled != nil {
-		red = stalled
 	}
 	if red == nil {
 		return nil
@@ -451,26 +455,44 @@ func (r mainOf) stalledMain(ctx context.Context, runs []forge.ActionRun) *forge.
 // (runAgain), then a card. The pause goes first, with no card: a plan's revert
 // that paused the queue since Judge read it keeps the queue, and the red files
 // nothing. A crash before the re-run leaves a pause the next poll re-runs from.
-// Once the pause has a card, that card answers for each red but the one of a dead
-// runner: its run stays blocked, and can leave an unjudged image in prod.
+// Once the pause has a card, that card answers for each red but the ones of
+// runAgainAnyway.
 func (r mainOf) follow(ctx context.Context, pause cases.QueuePause, run forge.ActionRun, runs []forge.ActionRun, green *forge.ActionRun, stands func(context.Context, forge.ActionRun) bool) error {
-	carded := pause.FixTask != ""
-	if !carded {
-		if wrote, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: r.Project.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: pause.Since, Companions: pause.Companions}); err != nil || !wrote || stands(ctx, run) {
+	if pause.FixTask != "" {
+		if goes, err := r.runAgainAnyway(ctx, run); err != nil || goes {
 			return err
 		}
-	}
-	var spent spentRun
-	if !carded || run.Status == "blocked" {
-		var goes bool
-		if goes, spent = r.runAgain(ctx, run); goes {
-			return nil
-		}
-	}
-	if carded {
 		return r.stillRed(ctx, pause, run, runs, stands)
 	}
+	if wrote, err := r.Store.PauseQueue(ctx, cases.QueuePause{Project: r.Project.Repository, RunID: run.ID, SHA: run.CommitSHA, Since: pause.Since, Companions: pause.Companions}); err != nil || !wrote || stands(ctx, run) {
+		return err
+	}
+	goes, spent := r.runAgain(ctx, run)
+	if goes {
+		return nil
+	}
 	return r.fileCard(ctx, run, spent, green)
+}
+
+// runAgainAnyway gives red run its one re-run where it cannot wait for the card or
+// the plan's revert that answers for main, and reports whether it goes: a run that
+// a dead runner left blocked, and one whose image stands in prod with no judgement
+// and no revert, since the runner of the job revert died or factoryd refused it.
+func (r mainOf) runAgainAnyway(ctx context.Context, run forge.ActionRun) (goes bool, err error) {
+	if run.Status != "blocked" {
+		if !slices.ContainsFunc(r.Project.Environments, func(e kernel.Environment) bool { return e.Path == "deploy/prod" }) {
+			return false, nil
+		}
+		_, newest, err := r.Forgejo.LatestCommitSubject(ctx, r.Repo.Owner, r.Repo.Name, factoryd.DeployBranch, "deploy/prod")
+		if errors.Is(err, kernel.ErrNotFound) { // prod was never rolled
+			return false, nil
+		}
+		if err != nil || newest != factoryd.RollSubject("prod", run.CommitSHA) {
+			return false, err
+		}
+	}
+	goes, _ = r.runAgain(ctx, run)
+	return goes, nil
 }
 
 // spentRun is a red run that runAgain did not start again: its red jobs, or why
@@ -503,7 +525,7 @@ func (r mainOf) runAgain(ctx context.Context, run forge.ActionRun) (goes bool, s
 	spent.red = forge.RedJobs(jobs)
 	goes, spent.refused = r.Forgejo.RerunRedOnce(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID, fromTheRoll(jobs, spent.red))
 	if goes {
-		log.Printf("red main: main is red at %s (run %d): the merge queue of %s pauses while factoryd re-runs its failed jobs once", run.CommitSHA, run.ID, r.Project.Repository)
+		log.Printf("red main: main is red at %s (run %d): factoryd re-runs its failed jobs once in %s", run.CommitSHA, run.ID, r.Project.Repository)
 	} else if spent.refused != nil {
 		log.Printf("red main: main's run %d: %v: no re-run", run.ID, spent.refused)
 	}

@@ -70,29 +70,30 @@ func TestAHoldEndsAndTheToldPromoteJobRunsAgain(t *testing.T) {
 	}
 }
 
-// The end of a hold promotes no run that is red, which a repair or main's next
-// commit answers, and none whose roll of prod was taken back, though it is green:
-// a newer run overtook it. A roll that another run had taken back says nothing.
-// The hold ends all the same, and nothing is left told.
-func TestTheEndOfAHoldPromotesOnlyARunThatMayStillGoToProd(t *testing.T) {
+// The end of a hold promotes no red run, which a repair or main's next commit
+// answers. It promotes a green one, also one whose image was taken back from prod
+// before: its re-run found nothing against the image and was held. The hold ends in
+// each case, and nothing is left told.
+func TestTheEndOfAHoldPromotesOnlyAGreenRun(t *testing.T) {
 	short := rkCommit[:7]
 	for name, tc := range map[string]struct {
-		status, deploy string
-		want           []int64
+		status string
+		deploy []string // the commits of the branch on prod, the oldest first
+		want   []int64
 	}{
-		"a red run":                       {"failure", "Revert the roll of prod to " + short, nil},
-		"a red run that never rolled":     {"failure", "", nil},
-		"a green run that was taken back": {"success", "Revert the roll of prod to " + short, nil},
-		"another run was taken back":      {"success", "Revert the roll of prod to 1234567", []int64{212}},
-		"prod runs an earlier commit":     {"success", "Keep prod at 1234567", []int64{212}},
+		"red, prod taken back":               {"failure", []string{"Roll prod to " + short, "Revert the roll of prod to " + short}, nil},
+		"red, never rolled":                  {"failure", nil, nil},
+		"green at its re-run after a revert": {"success", []string{"Roll prod to " + short, "Revert the roll of prod to " + short}, []int64{212}},
+		"green, prod never rolled":           {"success", nil, []int64{212}},
 	} {
 		for _, told := range []string{rkCommit, ""} {
 			t.Run(name+", told "+told, func(t *testing.T) {
 				r := newRkRig(t)
 				r.endedHold(told)
 				r.pushRun(rkDemo, 21, rkCommit, tc.status, rkJobs(21)...)
-				if tc.deploy != "" {
-					r.f.Commit(rkDemo, "deploy", tc.deploy, map[string]string{"deploy/prod/kustomization.yaml": "digest: x\n"})
+				r.f.Commit(rkDemo, "deploy", "Roll staging to "+short, map[string]string{"deploy/staging/kustomization.yaml": "digest: x\n"})
+				for _, subject := range tc.deploy {
+					r.f.Commit(rkDemo, "deploy", subject, map[string]string{"deploy/prod/kustomization.yaml": subject})
 				}
 				r.pass()
 				if got := r.reruns(rkDemo); !slices.Equal(got, tc.want) {
@@ -103,5 +104,20 @@ func TestTheEndOfAHoldPromotesOnlyARunThatMayStillGoToProd(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Deploy now sends a held green run to prod though its image was taken back from
+// there before.
+func TestDeployNowPromotesAGreenRunThatWasTakenBack(t *testing.T) {
+	r, _ := heldRig(t)
+	r.f.Commit(rkDemo, "deploy", "Revert the roll of prod to "+rkCommit[:7], map[string]string{"deploy/prod/kustomization.yaml": "digest: x\n"})
+	if _, err := r.k.DeployNow(context.Background(), rkDemo, "sebastian", kernel.ViaButton, "member"); err != nil {
+		t.Fatal(err)
+	}
+	r.at(12, 1)
+	r.pass()
+	if got := r.reruns(rkDemo); !slices.Equal(got, []int64{212}) {
+		t.Errorf("job re-runs %v, want run 21's promote", got)
 	}
 }
