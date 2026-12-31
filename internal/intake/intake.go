@@ -75,6 +75,8 @@ type Intake struct {
 	Scrub *redact.Scrubber
 	// MainPushed is told of every push to a repository's main.
 	MainPushed func(ctx context.Context, repository string) error
+	// PullMerged is told of every merged pull request, once its card is.
+	PullMerged func(ctx context.Context, repository, headRepo, branch string) error
 	// Nudge is told of every workflow-run event with the run's
 	// repository: the chain poller's Nudge.
 	Nudge func(repository string)
@@ -1205,6 +1207,15 @@ func (in *Intake) handlePullRequest(ctx context.Context, body []byte) error {
 	if err := json.Unmarshal(body, &p); err != nil {
 		return fmt.Errorf("decode pull_request: %w", err)
 	}
+	err := in.pullRequestEvent(ctx, p)
+	if p.Action == "closed" && p.PullRequest.Merged && in.PullMerged != nil {
+		// Forgejo gives up on a delivery long before a reconcile ends
+		err = errors.Join(err, in.PullMerged(context.WithoutCancel(ctx), p.Repository.FullName, p.PullRequest.Head.Repo.FullName, p.PullRequest.Head.Ref))
+	}
+	return err
+}
+
+func (in *Intake) pullRequestEvent(ctx context.Context, p pullRequestPayload) error {
 	// the bot's own close (Finish, a .forgejo refusal) lands on a workflow
 	// that already knows; Reconcile reads the state for a resumed one
 	if p.Action == "synchronized" {

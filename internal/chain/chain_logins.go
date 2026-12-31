@@ -63,7 +63,7 @@ var projectLogins = []string{projectAppImage, factoryd.JobStaging, projectSmoke,
 // "" for any other job.
 func loginOf(repo factoryd.CIRepo, job forge.CIJob, run forge.ActionRun) string {
 	if repo.Staging == "" || !slices.Contains(projectLogins, job.Name) || run.WorkflowID != "ci.yml" ||
-		run.TriggerEvent != "push" || run.PushedRef() != "refs/heads/main" {
+		run.TriggerEvent != "push" || !run.OnMain() {
 		return ""
 	}
 	return job.Name

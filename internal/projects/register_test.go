@@ -200,6 +200,60 @@ func TestTheStaticLoginsGoWithTheLastWorkflowThatReadsThem(t *testing.T) {
 	}
 }
 
+// The merge of the card Template update ends the static logins and clears the
+// way for the template's next change, whose pull request the next pass opens.
+// Any other merge does neither.
+func TestTheMergeOfATemplateUpdateReconcilesTheProject(t *testing.T) {
+	r := newRegisterRig(t, registerDemoFile(""))
+	r.existing(map[string]string{".forgejo/workflows/ci.yml": readsRegistry})
+	r.register(t)
+	r.reg.Cards = nil
+	r.record(t, registerDemoFile("template: mini\n"))
+	fork := projectsUser + "/demo-app"
+	pass := func() {
+		t.Helper()
+		if _, err := r.reg.TemplateUpdates(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	merged := func(headRepo, branch string) {
+		t.Helper()
+		if err := r.reg.PullMerged(t.Context(), registerRepo, headRepo, branch); err != nil {
+			t.Fatalf("%v\n%s", err, r.log)
+		}
+	}
+	pass()
+	pr := r.forge.Issue(registerRepo, 1)
+	if pr == nil || pr.Pull == nil {
+		t.Fatalf("no template update:\n%s", r.log)
+	}
+	ci, _ := r.forge.File(fork, projects.TemplateUpdateBranch, ".forgejo/workflows/ci.yml")
+	r.forge.Commit(registerRepo, "main", "Template update", map[string]string{".forgejo/workflows/ci.yml": ci})
+	r.forge.Edit(func() { pr.State, pr.Pull.Merged = "closed", true })
+
+	merged(fork, "factory/other")
+	merged("mallory/demo-app", projects.TemplateUpdateBranch)
+	if got := registerSecretNames(r); len(got) != 7 || r.forge.Branch(fork, projects.TemplateUpdateBranch) == "" {
+		t.Fatalf("after other merges: Actions secrets %v, want all seven, and the branch", got)
+	}
+	merged(fork, projects.TemplateUpdateBranch)
+	if got := registerSecretNames(r); len(got) != 0 || r.forge.Branch(fork, projects.TemplateUpdateBranch) != "" {
+		t.Fatalf("Actions secrets %v, want none, and no branch", got)
+	}
+
+	r.files["templates/mini/.forgejo/roll.sh"] = []byte("#!/bin/sh\nexit 0\n")
+	r.record(t, registerDemoFile("template: mini\n"))
+	pass()
+	if next := r.forge.Issue(registerRepo, 2); next == nil || next.State != "open" {
+		t.Fatalf("the template's next change waits for another pass:\n%s", r.log)
+	}
+	// the merge's webhook sent again
+	merged(fork, projects.TemplateUpdateBranch)
+	if r.forge.Branch(fork, projects.TemplateUpdateBranch) == "" {
+		t.Error("the open pull request lost its branch")
+	}
+}
+
 // A run of an earlier commit counts on whatever page Forgejo lists it.
 func TestAStuckRunOnALaterPageKeepsTheStaticLogins(t *testing.T) {
 	r := newRegisterRig(t, registerDemoFile(""))
@@ -251,13 +305,13 @@ func TestStagingSecretsMaskEachValue(t *testing.T) {
 		r.kube.Put("/api/v1/namespaces/demo-staging/secrets/"+name, `{"type":"Opaque","metadata":{"name":"`+name+`","labels":{"kustomize.toolkit.fluxcd.io/name":"demo-app","kustomize.toolkit.fluxcd.io/namespace":"demo-staging"}},"data":{"`+key+`":"`+base64.StdEncoding.EncodeToString([]byte(value))+`"}}`)
 	}
 	flux("a", "QUOTED", "it's 5%")
-	flux("b", "PEM", "{\nline one\r\nline two\n}\n")
+	flux("b", "PEM", "{\nline one\r\nline two\rline %0D\n}\n")
 	lines, masks, err := r.reg.StagingSecrets(t.Context(), "demo-app")
 	if err != nil {
 		t.Fatal(err)
 	}
 	token := r.secret(t, "demo-staging", "demo-write-token")["token"]
-	if want := "::add-mask::" + token + "\n::add-mask::it's 5%25\n::add-mask::line one\n::add-mask::line two\n"; masks != want {
+	if want := "::add-mask::" + token + "\n::add-mask::it's 5%\n::add-mask::line one\n::add-mask::line two\n::add-mask::line %0D\n"; masks != want {
 		t.Errorf("masks %q, want %q", masks, want)
 	}
 	if !strings.Contains(lines, "QUOTED='it'\\''s 5%'\n") {

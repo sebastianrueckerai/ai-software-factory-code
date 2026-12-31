@@ -6,7 +6,7 @@ The chain watches main after a merge and runs the checks of every pull request: 
 
 | Entry point | Behaviour | Damage | Test |
 |---|---|---|---|
-| poll | only push runs on main are the chain; a later run carries the cards merged since the run before it; a card merged under k8s/ alone rides the run of the commit below it | 2 | carry_test.go, late_test.go |
+| poll | only push runs on main are the chain, and a tag named main is none; a later run carries the cards merged since the run before it; a card merged under k8s/ alone rides the run of the commit below it | 2 | carry_test.go, late_test.go |
 | poll | the head is the AND of every run on its commit; a skipped run, or one not ended, holds it pending; a run cancelled on main's head fails it as a failed run does; a required context missing or pending holds it, failure and error fail it; an older run never unseats the newest verdict | 1 | carry_test.go, verdicts_test.go, headrow_test.go |
 | poll | a run whose test the workflow skipped for a newer head takes the next tested run's verdict; a run that tested its own commit keeps it; a run cancelled on a commit main has left, by main's head read after the run list, files no repair card, runs nothing again and leaves its cards to the next run's verdict | 1 | superseded_test.go, platformcancel_test.go |
 | poll | a merged card ends only once a green run at or after its carrying run covers it; a green run of a commit with a pending required context covers nothing; every tick ends the covered cards, a failed end stopping no other | 1 | coverage_test.go, ends_test.go, verdicts_test.go |

@@ -1143,7 +1143,7 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c cases.Case, i
 	offers := cases.AskOffers(ask.Detail)
 	offered := slices.ContainsFunc(offers, func(o cases.QuestionChoice) bool { return o.Value == in.Res.Action })
 	if in.Rung == 2 && (offered || in.Res.Action == cases.ActClose) {
-		if why := r.rungTwoChoiceRefusal(ctx, t, c.ID, in.Res.Action, in.Chat); why != "" {
+		if why := r.rungTwoChoiceRefusal(ctx, t, c, in.Res.Action, in.Chat); why != "" {
 			return "", agentRefused(why)
 		}
 	}
@@ -1154,7 +1154,7 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c cases.Case, i
 	case len(offers) == 0:
 		return fmt.Sprintf("card %s asks no question with choices: answer it with a note", cases.ShownName(t)), nil
 	case !offered:
-		return "", r.choiceRefusal(ctx, t, in, offers)
+		return "", r.choiceRefusal(ctx, t, c, in, offers)
 	case in.Res.Action != cases.AnswerDone:
 		return "", nil
 	}
@@ -1201,6 +1201,27 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c cases.Case, i
 // card the case's answer closes: done or closed (humanEnd).
 const EndsFact = "ends"
 
+// EarlierNoteFact is the fact of an alert's case whose alert returned after a
+// note closed an earlier case of it: that note's time, at, and its text,
+// reason.
+const EarlierNoteFact = "earlier_note"
+
+// ReturnedAlert opens the line of a statement whose case carries an
+// EarlierNoteFact.
+const ReturnedAlert = "The alert of this card returned."
+
+// earlierNote is case c's EarlierNoteFact, its time in words; "" for none.
+func earlierNote(c cases.Case) (at, reason string) {
+	note, _ := c.Facts[EarlierNoteFact].(map[string]any)
+	stamp, _ := note["at"].(string)
+	reason, _ = note["reason"].(string)
+	noted, err := time.Parse(time.RFC3339, stamp)
+	if err != nil {
+		return "", ""
+	}
+	return noted.UTC().Format(kernel.LayoutWords) + " UTC", reason
+}
+
 // humanEnd is how the issue's close ends a human card after answer action:
 // End the card ends it closed, so the cards after it ask first; every other
 // answer, "I did it" among them, ends it done.
@@ -1219,17 +1240,18 @@ var heldEnds = []string{AnswerClose, cases.AnswerCheckAgain, AnswerHoldWait, cas
 // "" when it may: the one place that says which choices stay with a human.
 // They are the merge of the factory's own pull request and the end of its
 // card, the human's word that work the factory does not check is done, the
-// end of a plan's work card and its return to the planner, and work that
-// comes off main. On a card that waits
+// end of a plan's work card and its return to the planner, work that comes
+// off main, and a note on an alert that returned after one. On a card that waits
 // out of sight for its face they are also a choice that leaves it there,
 // a hand-over its filer kept from an agent, and an end while factoryd
 // finds the card's condition standing, or has no check of it.
-func (r *ladder) rungTwoChoiceRefusal(ctx context.Context, t kernel.Task, caseID int64, choice string, chat bool) string {
+func (r *ladder) rungTwoChoiceRefusal(ctx context.Context, t kernel.Task, c cases.Case, choice string, chat bool) string {
 	card := cases.ShownName(t)
-	up := fmt.Sprintf(" Call `hand_up` with `case_id` %d and `%s` as the recommended answer.", caseID, choice)
+	up := fmt.Sprintf(" Call `hand_up` with `case_id` %d and `%s` as the recommended answer.", c.ID, choice)
 	if chat {
-		up = fmt.Sprintf(" Call `ask` to offer it to the human. Set `tool` to `answer`, and in `args` set `task_id` to %s, `case_id` to %d and `choice` to `%s`. In the `choice` of `ask`, name the answer whose press runs it.", t.ID, caseID, choice)
+		up = fmt.Sprintf(" Call `ask` to offer it to the human. Set `tool` to `answer`, and in `args` set `task_id` to %s, `case_id` to %d and `choice` to `%s`. In the `choice` of `ask`, name the answer whose press runs it.", t.ID, c.ID, choice)
 	}
+	notedAt, _ := earlierNote(c)
 	factoryPR := t.PRNumber != 0 && slices.Contains([]string{cases.ActApproveMerge, cases.ActDenyMerge, cases.ActClose}, choice)
 	switch {
 	case factoryPR:
@@ -1242,6 +1264,12 @@ func (r *ladder) rungTwoChoiceRefusal(ctx context.Context, t kernel.Task, caseID
 		return fmt.Sprintf("Card %s is work for a human. Only a human can return it to its planner.", card) + up
 	case strings.HasPrefix(choice, AnswerTakeOffMain+":"):
 		return fmt.Sprintf("The choice `%s` of card %s takes merged work off main. Only a human can take it.", choice, card) + up
+	case choice == cases.AnswerNoted && notedAt != "":
+		why := fmt.Sprintf("The alert of card %s returned after a note closed an earlier case of it on %s. A change that removes the cause ends the alert, and another note does not.", card, notedAt)
+		if chat {
+			return why + " Call `ask` and put the cause and that change to the human."
+		}
+		return why + fmt.Sprintf(" Call `hand_up` with `case_id` %d. Put the cause and that change in `found`, and recommend no choice.", c.ID)
 	case t.Status != "waiting-agent":
 		return ""
 	case choice == cases.AnswerPark || choice == AnswerKeepWaiting:
@@ -1261,11 +1289,11 @@ func (r *ladder) rungTwoChoiceRefusal(ctx context.Context, t kernel.Task, caseID
 	return ""
 }
 
-// splitChoices are those of offers, human card t's on case caseID, that rung 2 may take
+// splitChoices are those of offers, human card t's on case c, that rung 2 may take
 // and those a human alone takes (rungTwoChoiceRefusal).
-func (r *ladder) splitChoices(ctx context.Context, t kernel.Task, caseID int64, offers []cases.QuestionChoice) (takes, humans []cases.QuestionChoice) {
+func (r *ladder) splitChoices(ctx context.Context, t kernel.Task, c cases.Case, offers []cases.QuestionChoice) (takes, humans []cases.QuestionChoice) {
 	for _, o := range offers {
-		if r.rungTwoChoiceRefusal(ctx, t, caseID, o.Value, false) == "" {
+		if r.rungTwoChoiceRefusal(ctx, t, c, o.Value, false) == "" {
 			takes = append(takes, o)
 		} else {
 			humans = append(humans, o)
@@ -1286,7 +1314,7 @@ func (r *ladder) RungTwoChoices(ctx context.Context, id int64) (takes, humans []
 		return nil, nil, err
 	}
 	ask, _ := r.CaseAsk(ctx, c)
-	takes, humans = r.splitChoices(ctx, t, c.ID, cases.AskOffers(ask.Detail))
+	takes, humans = r.splitChoices(ctx, t, c, cases.AskOffers(ask.Detail))
 	return takes, humans, nil
 }
 
@@ -1358,9 +1386,9 @@ func FiringSince(a alerts.Alert) (time.Time, bool) {
 
 // choiceRefusal says card t takes one of offers, with a note beside it; the
 // project agent reads the calls that do it (choiceCalls).
-func (r *ladder) choiceRefusal(ctx context.Context, t kernel.Task, in ActInput, offers []cases.QuestionChoice) error {
+func (r *ladder) choiceRefusal(ctx context.Context, t kernel.Task, c cases.Case, in ActInput, offers []cases.QuestionChoice) error {
 	if in.Rung == 2 && in.CaseID != 0 {
-		return agentRefused(r.choiceCalls(ctx, t, in, offers))
+		return agentRefused(r.choiceCalls(ctx, t, c, in, offers))
 	}
 	return ErrActRefused(fmt.Sprintf("answer card %s with one of its choices, with your note beside it: %s", cases.ShownName(t), choiceList(offers)))
 }
@@ -1376,8 +1404,8 @@ func choiceList(offers []cases.QuestionChoice) string {
 
 // choiceCalls names the call that answers the case of in with those of
 // offers rung 2 may take, and the one that brings the others to a human.
-func (r *ladder) choiceCalls(ctx context.Context, t kernel.Task, in ActInput, offers []cases.QuestionChoice) string {
-	takes, humans := r.splitChoices(ctx, t, in.CaseID, offers)
+func (r *ladder) choiceCalls(ctx context.Context, t kernel.Task, c cases.Case, in ActInput, offers []cases.QuestionChoice) string {
+	takes, humans := r.splitChoices(ctx, t, c, offers)
 	say := fmt.Sprintf("the question of card %s takes one of its choices, and no action.", cases.ShownName(t))
 	if len(takes) > 0 {
 		say += fmt.Sprintf(" Call `answer` with `task_id` %s and `case_id` %d. Set `choice` to one of these values: %s. Put your note in `text`.", t.ID, in.CaseID, ChoiceValues(takes))
@@ -1411,7 +1439,7 @@ func (r *ladder) wordsRefusal(ctx context.Context, t kernel.Task, c cases.Case, 
 	if len(offers) == 0 {
 		return nil
 	}
-	return r.choiceRefusal(ctx, t, in, offers)
+	return r.choiceRefusal(ctx, t, c, in, offers)
 }
 
 // endFreeze ends the provider freeze that holds the card through the

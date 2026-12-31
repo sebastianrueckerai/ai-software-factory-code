@@ -1064,7 +1064,7 @@ func (run *reconcileRun) earlierRun(ctx context.Context) (int64, error) {
 			return 0, err
 		}
 		for _, r := range runs {
-			if !r.Finished() && r.PushedRef() == "refs/heads/main" && r.CommitSHA != head {
+			if !r.Finished() && r.OnMain() && r.CommitSHA != head {
 				return r.Index, nil
 			}
 		}
@@ -1220,15 +1220,16 @@ func (r *Registrar) StagingSecrets(ctx context.Context, name string) (lines, mas
 	return lines, b.String(), err
 }
 
-// maskCommands are the runner's commands that mask v in a job's log. The log is
-// masked line by line, so a value of several lines is several masks; its lines
-// of up to three characters, such as a brace, would mask half the log.
+// maskCommands are the runner's commands that mask v in a job's log. The runner
+// masks the text of a command as it stands and decodes no escape in it. The log
+// is masked line by line, so a value of several lines is several masks; its
+// lines of up to three characters, such as a brace, would mask half the log.
 func maskCommands(v string) string {
 	var b strings.Builder
-	lines := strings.Split(strings.ReplaceAll(v, "\r\n", "\n"), "\n")
+	lines := strings.FieldsFunc(v, func(r rune) bool { return r == '\n' || r == '\r' })
 	for _, l := range lines {
-		if l != "" && (len(lines) == 1 || len(l) > 3) {
-			b.WriteString("::add-mask::" + strings.NewReplacer("%", "%25", "\r", "%0D").Replace(l) + "\n")
+		if len(lines) == 1 || len(l) > 3 {
+			b.WriteString("::add-mask::" + l + "\n")
 		}
 	}
 	return b.String()

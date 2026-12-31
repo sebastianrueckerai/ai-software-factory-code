@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -185,19 +186,23 @@ func TestACaseWakeStatesItsTurnsTime(t *testing.T) {
 // with no choice gets the common end.
 func TestTheWakeSaysHowACardsChoiceIsAnswered(t *testing.T) {
 	noted, park := cases.QuestionChoice{Value: "noted", Label: "Noted"}, cases.QuestionChoice{Value: "park", Label: "Not now"}
+	const returned = "An alert fires\n" + factoryd.ReturnedAlert + " A note closed an earlier case of it on 29 December at 03:12 UTC: Noted."
 	for name, tc := range map[string]struct {
 		takes, humans []cases.QuestionChoice
 		end           string
+		statement     string
 	}{
+		"an alert that returned after a note": {nil, []cases.QuestionChoice{noted, park},
+			"End case %d with one call: `hand_up` with `case_id` %d. Put the cause of the alert and the change that removes it in `found`, and recommend no choice.\n", returned},
 		"both": {[]cases.QuestionChoice{noted}, []cases.QuestionChoice{park},
-			"End case %d in one of two ways. Call `answer` with `case_id` %d, a choice's value as `choice` and your note as `text`. Or call `hand_up` with `case_id` %d and a choice's value as the recommended answer. Only a human takes these choices: `park` (Not now).\n"},
+			"End case %d in one of two ways. Call `answer` with `case_id` %d, a choice's value as `choice` and your note as `text`. Or call `hand_up` with `case_id` %d and a choice's value as the recommended answer. Only a human takes these choices: `park` (Not now).\n", "An alert fires"},
 		"a human's alone": {nil, []cases.QuestionChoice{park},
-			"End case %d with one call: `hand_up` with `case_id` %d and a choice's value as the recommended answer. Only a human takes these choices: `park` (Not now).\n"},
-		"no choice": {nil, nil, "End case %d with answer and its case_id, or with hand_up, its case_id and the recommended action.\n"},
+			"End case %d with one call: `hand_up` with `case_id` %d and a choice's value as the recommended answer. Only a human takes these choices: `park` (Not now).\n", "An alert fires"},
+		"no choice": {nil, nil, "End case %d with answer and its case_id, or with hand_up, its case_id and the recommended action.\n", "An alert fires"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := wakeNewRig(t, nil)
-			r.w.Statement = func(context.Context, int64) (string, error) { return "An alert fires", nil }
+			r.w.Statement = func(context.Context, int64) (string, error) { return tc.statement, nil }
 			r.w.Choices = func(context.Context, int64) (takes, humans []cases.QuestionChoice, err error) {
 				return tc.takes, tc.humans, nil
 			}

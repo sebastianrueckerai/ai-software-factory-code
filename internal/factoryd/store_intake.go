@@ -255,6 +255,14 @@ func (s *intakeStore) CountFiring(ctx context.Context, taskID, at string) (int, 
 	return n, err
 }
 
+// NotedAlertCases are the cases of repository's alert cards that a note
+// closed at since or later, newest first.
+func (s *intakeStore) NotedAlertCases(ctx context.Context, repository string, since time.Time) ([]cases.Case, error) {
+	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE repository = $1 AND status = $2 AND resolution->>'action' = $3 AND resolved_at >= $4
+		AND task_id IN (SELECT id FROM tasks WHERE source = $5) ORDER BY resolved_at DESC, id DESC`,
+		repository, cases.CaseResolved, cases.AnswerNoted, since, kernel.SourceAlert)
+}
+
 // SetAlertTask links alert id to the task filed for it, detail merged in.
 func (s *intakeStore) SetAlertTask(ctx context.Context, id int64, taskID string, detail map[string]any) error {
 	b, err := detailJSON(detail)

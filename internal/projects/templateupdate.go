@@ -258,6 +258,33 @@ func (r *Registrar) fileDueCard(ctx context.Context, p kernel.Project, number in
 	return factoryd.CloseIssueAsFactory(ctx, r.Cards, r.Forgejo, *failed, fmt.Sprintf("Filed again as %s.", cases.ShownName(card)))
 }
 
+// PullMerged is told of every merged pull request, by its head's repository and
+// branch. After a merged template update it deletes the branch, so the next pass
+// finds none in its way, and reconciles the project, whose static logins may end
+// now. A new pull request on the branch keeps it.
+func (r *Registrar) PullMerged(ctx context.Context, repository, headRepo, branch string) error {
+	f := r.Forgejo.As(r.ProjectsUser, r.Forgejo.ProjectsToken)
+	p, ok, err := factoryd.FindProject(ctx, r.Store, func(p kernel.Project) bool {
+		return p.File && p.Objects == policy.ObjectsFactory && strings.EqualFold(p.Repository, repository)
+	})
+	if err != nil || !ok || branch != TemplateUpdateBranch || !strings.EqualFold(headRepo, f.Fork(p.Repo()).String()) {
+		return err
+	}
+	log.Printf("project %s: its template update merged: reconcile", p.Name)
+	return errors.Join(r.dropMergedBranch(ctx, f, p.Repo()), r.Reconcile(ctx, p))
+}
+
+func (r *Registrar) dropMergedBranch(ctx context.Context, f *forge.Forgejo, repo kernel.Repo) error {
+	r.templateMu.Lock()
+	defer r.templateMu.Unlock()
+	fork := f.Fork(repo)
+	pr, err := f.FindOpenPullRequestForBranch(ctx, repo.Owner, repo.Name, fork, TemplateUpdateBranch)
+	if err != nil || pr != nil {
+		return err
+	}
+	return f.DeleteBranch(ctx, fork.Owner, fork.Name, TemplateUpdateBranch)
+}
+
 // leftBranch keeps the branch a closed pull request left when a person
 // closed it unmerged and it still holds want: the close stands
 // until the render changes. A close by its card's failure of factoryd's

@@ -40,6 +40,10 @@ import (
 // the same start is filed once more: the merged fix did not fix it.
 const refileAfter = 30 * time.Minute
 
+// notedWithin is how long after a note closed a case of an alert the
+// alert's next case carries that note.
+const notedWithin = 7 * 24 * time.Hour
+
 // eventLabel, "true" on a rule, marks its firing as an event that
 // happened, a Job's failure, not a state that holds: SigNoz's resolve only
 // says the rule's window moved on, so it neither comments on nor ends the
@@ -169,6 +173,9 @@ type AlertBook interface {
 	// case of card taskID, whatever its status, and answers the firings
 	// counted, its first included; 0 for a card with no such case.
 	CountFiring(ctx context.Context, taskID, at string) (int, error)
+	// NotedAlertCases are the cases of repository's alert cards that a note
+	// closed at since or later, newest first.
+	NotedAlertCases(ctx context.Context, repository string, since time.Time) ([]cases.Case, error)
 	// MovingPart is the part's move whose window holds at, the zero value for
 	// none.
 	MovingPart(ctx context.Context, at time.Time) (factoryd.PartMoving, error)
@@ -1375,8 +1382,7 @@ func (in *AlertIntake) join(ctx context.Context, a SigNozAlert, p kernel.Project
 	if err != nil {
 		return false, err
 	}
-	name := textutil.OneLine(a.Labels["alertname"])
-	joins := !slices.ContainsFunc(series, func(s alerts.Alert) bool { return maps.Equal(cause(name, rowLabels(s)), cause(name, a.Labels)) })
+	joins := !holdsCause(series, a)
 	row.TaskID = t.ID
 	row.Detail["issue"] = t.IssueNumber
 	if kernel.Final(t.Status) {
@@ -1402,6 +1408,32 @@ func cause(name string, labels map[string]string) map[string]string {
 		out["k8s.object.name"] = cron
 	}
 	return out
+}
+
+// holdsCause reports whether one of series fired from alert a's cause.
+func holdsCause(series []alerts.Alert, a SigNozAlert) bool {
+	name := textutil.OneLine(a.Labels["alertname"])
+	return slices.ContainsFunc(series, func(s alerts.Alert) bool { return maps.Equal(cause(name, rowLabels(s)), cause(name, a.Labels)) })
+}
+
+// earlierNote is the fact (factoryd.EarlierNoteFact) of the newest note that
+// closed a case of alert a's cause on project p within notedWithin; nil for
+// none.
+func (in *AlertIntake) earlierNote(ctx context.Context, a SigNozAlert, p kernel.Project) (map[string]any, error) {
+	noted, err := in.Store.NotedAlertCases(ctx, p.Repository, time.Now().Add(-notedWithin))
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range noted {
+		series, err := in.Store.CardAlerts(ctx, c.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if holdsCause(series, a) {
+			return map[string]any{factoryd.EarlierNoteFact: map[string]any{"at": alerts.Stamp(*c.ResolvedAt), "reason": c.Resolution.Reason}}, nil
+		}
+	}
+	return nil, nil
 }
 
 // standing is the card of the newest alerts row of alert a's rule in
@@ -1572,7 +1604,13 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p kernel.Pro
 	if why := AlertHumanWhy(p, a); why != "" {
 		q := AlertQuestion(a, p.Name, ns, why, body)
 		q.Ask, q.Why = sanitize.Outbound(q.Ask, in.hostsFor(p)), sanitize.Outbound(q.Why, in.hostsFor(p))
-		t, err = factoryd.EscalateToHuman(ctx, in.Store, in.Forgejo, repo, q, "factoryd", t, "bug")
+		facts, err := in.earlierNote(ctx, a, p)
+		if err != nil {
+			return fmt.Errorf("the earlier note: %w", err)
+		}
+		if t, err = factoryd.EscalateToHumanWith(ctx, in.Store, in.Forgejo, repo, q, "factoryd", t, facts, "bug"); err != nil {
+			return err
+		}
 	} else {
 		t, _, err = factoryd.FileAgentTask(ctx, in.Store, in.Forgejo, in.Workflows, in.Timeline, p, b, []string{"bug"}, t)
 	}

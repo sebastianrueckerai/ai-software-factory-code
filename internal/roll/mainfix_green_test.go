@@ -21,6 +21,29 @@ func TestAScheduledRunIsNotMainsCI(t *testing.T) {
 	}
 }
 
+// The newest run is a tag's that is named main: its red pauses nothing, and
+// under its green main stays red.
+func TestARunOfATagNamedMainIsNotMainsCI(t *testing.T) {
+	w := mfNewWorld(t)
+	c1 := w.Commit("one")
+	w.Run("success", c1, mfJob("check", "success", 1, "ok"))
+	tag := func(status string) {
+		run := w.Run(status, c1, mfJob("check", status, 1, "tag"))
+		w.F.Edit(func() { run.EventPayload = `{"ref":"refs/tags/main"}` })
+	}
+	tag("failure")
+	w.Polls(2)
+	if p, ok := w.Pause(); ok {
+		t.Fatalf("pause %+v for the tag's red run, want none", p)
+	}
+	red := w.Run("failure", w.Commit("two"), mfJob("check", "failure", 1, "boom"))
+	tag("success")
+	w.Polls(1)
+	if p, ok := w.Pause(); !ok || p.RunID != red.ID {
+		t.Fatalf("pause %+v (%v), want main's red run %d under the tag's green one", p, ok, red.ID)
+	}
+}
+
 func TestAGreenRunEndsTheRedMainCard(t *testing.T) {
 	w := mfNewWorld(t)
 	bad := w.Commit("bad")

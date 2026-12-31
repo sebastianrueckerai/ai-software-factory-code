@@ -66,6 +66,34 @@ func TestTheWebhookBoundsTheBody(t *testing.T) {
 	}
 }
 
+// Every merge reaches PullMerged once, the bot's own too; a close without a
+// merge does not. A failure fails the delivery, so Forgejo can send it again.
+func TestAMergedPullRequestReachesPullMerged(t *testing.T) {
+	r := newRig(t)
+	var got []string
+	var fail error
+	r.in.PullMerged = func(_ context.Context, repository, headRepo, branch string) error {
+		got = append(got, repository+" "+headRepo+" "+branch)
+		return fail
+	}
+	closed := func(sender string, merged bool) int {
+		return r.post("pull_request", eventsClosedPull(5, "factory-projects/demo", "factory/template-update", sender, merged)).Code
+	}
+	for _, c := range []int{closed(writer, false), closed(writer, true), closed(r.in.BotUser, true)} {
+		if c != http.StatusOK {
+			t.Fatalf("status %d", c)
+		}
+	}
+	fail = errors.New("forgejo down")
+	if c := closed(writer, true); c != http.StatusInternalServerError {
+		t.Fatalf("a failed reconcile: status %d, want 500", c)
+	}
+	merged := codeRepo + " factory-projects/demo factory/template-update"
+	if !slices.Equal(got, []string{merged, merged, merged}) {
+		t.Fatalf("PullMerged got %q, want the three merges", got)
+	}
+}
+
 // A push to main reaches MainPushed with the repository, a push to another
 // branch does not, and MainPushed's failure fails the delivery. Without
 // MainPushed a push is a 200 that files nothing.

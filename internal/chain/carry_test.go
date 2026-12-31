@@ -51,13 +51,14 @@ func TestTheRunOnAStagesMergeCarriesEveryCardOfTheStage(t *testing.T) {
 		row{13, c1, run.ID, run.Index, "success"})
 }
 
-// Only push runs on main are the chain: a run of another branch and a
-// run without a commit are not read.
+// Only push runs on main are the chain: a run of another branch, one of a tag
+// named main and one without a commit are not read.
 func TestOnlyPushRunsOnMainAreTheChain(t *testing.T) {
 	r := newPollRig(t)
 	c1 := r.merge(pollCode, "a.go")
 	run := r.push(pollCode, c1, "success")
 	r.forge.AddRun(pollCode, forgetest.Run{CommitSHA: c1, Event: "push", PrettyRef: "feature", Status: "failure"})
+	r.forge.AddRun(pollCode, forgetest.Run{CommitSHA: c1, Event: "push", PrettyRef: "main", EventPayload: `{"ref":"refs/tags/main"}`, Status: "failure"})
 	r.forge.AddRun(pollCode, forgetest.Run{CommitSHA: "", Event: "push", PrettyRef: "main", Status: "failure"})
 
 	r.tick()

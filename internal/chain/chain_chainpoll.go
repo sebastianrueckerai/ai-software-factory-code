@@ -737,7 +737,7 @@ func (p *ChainPoller) mainRuns(ctx context.Context, proj kernel.Project) (seen [
 		return nil, "", err
 	}
 	for i := len(runs) - 1; i >= 0; i-- {
-		if runs[i].PrettyRef == kernel.MainBranch && len(runs[i].CommitSHA) >= 7 {
+		if runs[i].OnMain() && len(runs[i].CommitSHA) >= 7 {
 			seen = append(seen, runs[i])
 		}
 	}
