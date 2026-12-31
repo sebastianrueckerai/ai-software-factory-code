@@ -1938,8 +1938,8 @@ roll ends failed in words that name the failure and the revert's pull request.
 A revert that conflicts with `main`, is refused or does not run leaves the roll
 waiting on a human's `roll_revert` case. The case names the failure and the
 revert's pull request and offers two answers. Merge the revert makes and merges
-the revert once more. Keep the roll closes the revert's pull request and ends
-the roll done, its images live by a human's choice. No rung of the ladder
+the revert once more. Keep the roll closes the revert's pull request, deletes its
+branch and ends the roll done, its images live by a human's choice. No rung of the ladder
 answers it. A retried roll, a commit whose roll failed and whose pins `main`
 already holds, is judged live only once the Deployments run those pins. A
 failed roll is not retried: any new green commit on `main`, a no-op commit

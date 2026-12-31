@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/mock"
+	"go.temporal.io/sdk/activity"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
@@ -68,6 +69,25 @@ func (h *rig) answerRevertAfter(d time.Duration, caseID int64, action string) {
 		h.env.SignalWorkflow(stepnames.SignalCaseResolved, activityio.TaskSignal{Author: "sebastian", At: h.env.Now(),
 			Case: &activityio.CaseSignal{CaseID: caseID, Rung: 3, By: "sebastian", Res: cases.Resolution{Action: action}}})
 	}, d)
+}
+
+// A factoryd that dies in a revert misses its beats, and the next one lands
+// the revert after a minute, not after the whole bound.
+func TestARevertBeatsEachMinute(t *testing.T) {
+	var beats time.Duration
+	h := newRig(t, func(h *rig) {
+		h.state.Roll = true
+		h.rolloutResults = []cases.RolloutResult{{Confirmed: false}, {Confirmed: true}}
+	})
+	h.env.OnActivity(stepnames.ActivityRevertRoll, mock.Anything, "t1", int64(9), mock.Anything).Return(
+		func(ctx context.Context, _ string, _ int64, _ string) (cases.RollReverted, error) {
+			beats = activity.GetInfo(ctx).HeartbeatTimeout
+			return cases.RollReverted{PR: 77}, nil
+		})
+	h.signalAfter(2*time.Hour, stepnames.SignalApproved, activityio.TaskSignal{Author: "sebastian", PR: 9})
+	if final := h.run(); final != "failed" || beats != time.Minute {
+		t.Fatalf("final = %q, the revert's heartbeat timeout %s; want failed after a revert with 1m0s", final, beats)
+	}
 }
 
 // A revert that does not merge leaves the roll waiting on a human's case

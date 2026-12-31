@@ -41,8 +41,8 @@ func Away(err error) bool { return errors.As(err, new(awayError)) }
 // pull request, once Forgejo refused to merge it again.
 const landSettle = 2 * time.Minute
 
-// untilBack runs ask again while Forgejo is away, for AwayBound.
-func untilBack(ctx context.Context, ask func() error) error {
+// UntilBack runs ask again while Forgejo is away, for AwayBound.
+func UntilBack(ctx context.Context, ask func() error) error {
 	return retry.Do(ctx, retry.Waits{By: time.Now().Add(AwayBound), First: time.Second, Most: landChecksPoll}, Away, ask)
 }
 
@@ -60,13 +60,13 @@ func (f *Forgejo) LandPullRequest(ctx context.Context, repo kernel.Repo, number 
 		pr, err = f.PullRequestState(ctx, repo.Owner, repo.Name, number)
 		return err
 	}
-	err := untilBack(ctx, read)
+	err := UntilBack(ctx, read)
 	for waits := 0; err == nil && pr.State == "open" && !pr.Mergeable && waits < MaxMergeWaits; waits++ {
 		select {
 		case <-ctx.Done():
 			err = ctx.Err()
 		case <-time.After(MergeWaitBound / MaxMergeWaits):
-			err = untilBack(ctx, read)
+			err = UntilBack(ctx, read)
 		}
 	}
 	switch {
@@ -87,7 +87,7 @@ func (f *Forgejo) LandPullRequest(ctx context.Context, repo kernel.Repo, number 
 		return why
 	}
 	head, lost := pr.HeadSHA, false // lost: a try with no answer may have merged, or still merges
-	err = untilBack(ctx, func() error {
+	err = UntilBack(ctx, func() error {
 		if lost {
 			if err := read(); err != nil || pr.State != "open" {
 				return err

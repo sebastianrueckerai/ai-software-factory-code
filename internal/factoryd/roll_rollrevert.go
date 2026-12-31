@@ -129,6 +129,7 @@ func (r *roll) gatewayHealthy(ctx context.Context) string {
 // factory-merge, which merged the roll. why, the roll's failure, is its
 // text.
 func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why string) (cases.RollReverted, error) {
+	defer beatUntilDone(ctx, "revert")()
 	_, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return cases.RollReverted{}, err
@@ -150,23 +151,44 @@ func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why stri
 	}
 	title := fmt.Sprintf("Revert the roll of pull request #%d", pr)
 	body := fmt.Sprintf("The roll's merge %s did not hold: %s. This pull request reverts it, so main pins the previous images again.", textutil.ShortSHA(rolled.MergeCommit), why)
-	state, stuck, err := LandRevert(ctx, r.forgejo, r.forgejo.As(gateresults.MergeUser, token), r.store, repo, rolled.MergeCommit, "factory/roll-revert-"+textutil.ShortSHA(rolled.MergeCommit), title, body, "roll", func(int64) {})
+	state, stuck, err := LandRevert(ctx, r.forgejo, r.forgejo.As(gateresults.MergeUser, token), r.store, repo, rolled.MergeCommit, rollRevertBranch(rolled.MergeCommit), title, body, "roll", func(int64) {})
 	if err != nil {
 		return cases.RollReverted{}, err
 	}
 	return cases.RollReverted{PR: state.Number, Why: stuck}, nil
 }
 
-// KeepRoll closes pull request pr, the revert of the roll task's merge, as
-// a human chose to keep the roll; pr 0 has none. Why says what stands in
-// the way, "" once the roll is kept.
+// rollRevertBranch is the fork's branch of the revert of a roll's merge.
+func rollRevertBranch(merge string) string {
+	return "factory/roll-revert-" + textutil.ShortSHA(merge)
+}
+
+// KeepRoll closes pull request pr, the revert of the roll task's merge, and
+// deletes its branch, as a human chose to keep the roll. pr is 0 when the
+// revert opened none or broke off before it could name it, so a roll's is
+// looked up by its branch. Why says what stands in the way, "" once the roll
+// is kept.
 func (r *roll) KeepRoll(ctx context.Context, taskID string, pr int64) (string, error) {
-	if pr == 0 {
-		return "", nil
-	}
-	_, repo, err := r.Task(ctx, taskID)
+	t, repo, err := r.Task(ctx, taskID)
 	if err != nil {
 		return "", err
+	}
+	fork := r.forgejo.Fork(repo)
+	if pr == 0 && t.Source == kernel.SourceRoll && t.PRNumber != 0 {
+		rolled, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, t.PRNumber)
+		if err != nil {
+			return "", err
+		}
+		revert, err := r.forgejo.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork, rollRevertBranch(rolled.MergeCommit))
+		if err != nil {
+			return "", err
+		}
+		if revert != nil {
+			pr = revert.Number
+		}
+	}
+	if pr == 0 {
+		return "", nil
 	}
 	state, err := r.forgejo.PullRequestState(ctx, repo.Owner, repo.Name, pr)
 	switch {
@@ -174,17 +196,19 @@ func (r *roll) KeepRoll(ctx context.Context, taskID string, pr int64) (string, e
 		return "", err
 	case state.Merged:
 		return fmt.Sprintf("pull request #%d merged meanwhile, so main pins the previous images again: Merge the revert waits for them to run", pr), nil
-	case state.State != "open":
+	case state.State == "open":
+		if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, pr, "A human kept the change, so this revert closes without a merge."); err != nil {
+			return "", err
+		}
+		if err := r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, pr); err != nil {
+			return "", err
+		}
+		r.stopClosedPullRequest(ctx, repo, taskID, state)
+	}
+	if state.HeadRepo != fork.String() {
 		return "", nil
 	}
-	if err := r.forgejo.CommentOnce(ctx, repo.Owner, repo.Name, pr, "A human kept the change, so this revert closes without a merge."); err != nil {
-		return "", err
-	}
-	if err := r.forgejo.ClosePullRequest(ctx, repo.Owner, repo.Name, pr); err != nil {
-		return "", err
-	}
-	r.stopClosedPullRequest(ctx, repo, taskID, state)
-	return "", nil
+	return "", r.forgejo.DeleteBranch(ctx, fork.Owner, fork.Name, state.Head)
 }
 
 // AlertRowReader reads the newest alerts row of kind of each fingerprint
@@ -311,7 +335,10 @@ func LandRevert(ctx context.Context, f, merger *forge.Forgejo, projects interfac
 		return forge.PullRequestRef{}, "", err
 	}
 	if conflict != "" {
-		return forge.PullRequestRef{}, "the revert of " + textutil.ShortSHA(conflict) + " conflicts with main, which moved on since the merge", nil
+		if pr == nil {
+			pr = &forge.PullRequestRef{}
+		}
+		return *pr, "the revert of " + textutil.ShortSHA(conflict) + " conflicts with main, which moved on since the merge", nil
 	}
 	head, err := f.BranchHeadSHA(ctx, fork.Owner, fork.Name, branch)
 	if err != nil {
@@ -366,7 +393,12 @@ func approveRevert(ctx context.Context, f *forge.Forgejo, projects interface {
 		return fmt.Sprintf("the factory holds no gate token for %s, so pull request #%d cannot be approved: its project file names none, or its registration has not run. Approve and merge it by hand", repo, pr.Number), nil
 	}
 	body := "The factory's own revert: " + subject
-	if err := f.ApprovePullRequest(ctx, gate, repo.Owner, repo.Name, pr.Number, pr.HeadSHA, body); forge.Away(err) {
+	// Forgejo copies a push to the fork into repo a moment later and answers 500
+	// until then. Another attempt pushes a new head, so the wait is here.
+	err = forge.UntilBack(ctx, func() error {
+		return f.ApprovePullRequest(ctx, gate, repo.Owner, repo.Name, pr.Number, pr.HeadSHA, body)
+	})
+	if forge.Away(err) {
 		return "", err
 	} else if err != nil {
 		return fmt.Sprintf("the gate's approval of pull request #%d as %s failed: %s. Approve and merge it by hand", pr.Number, GateUser, err.Error()), nil

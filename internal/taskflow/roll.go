@@ -106,7 +106,7 @@ func (t *taskRun) revertRoll(reason, why string) (string, string) {
 	for {
 		var rev cases.RollReverted
 		var stuck, byHand string
-		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, waitOptions(landTimeout(), 0)), stepnames.ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
+		if err := workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, waitOptions(landTimeout(), time.Minute)), stepnames.ActivityRevertRoll, t.taskID, t.pr.Number, why).Get(t.ctx, &rev); err != nil {
 			stuck, byHand = "the revert did not run: "+FailureWords(err), "Revert the roll's merge on main by hand."
 		} else if rev.Why != "" && rev.PR != 0 {
 			stuck, byHand = fmt.Sprintf("pull request #%d reverts it and did not merge: %s", rev.PR, rev.Why), "Merge it once it can, or revert the roll's merge on main by hand."

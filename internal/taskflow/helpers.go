@@ -28,10 +28,10 @@ func FinishOptions() workflow.ActivityOptions {
 }
 
 // landTimeout is the timeout of the checks' read and of the merge:
-// the checks' wait, the merge's, a Forgejo that is away at the first read and
-// again at the merge, and 5 minutes.
+// the checks' wait, the merge's, a Forgejo that is away at a revert's approval,
+// at the first read and again at the merge, and 5 minutes.
 func landTimeout() time.Duration {
-	return forge.LandChecksBound + forge.MergeWaitBound + 2*forge.AwayBound + 5*time.Minute
+	return forge.LandChecksBound + forge.MergeWaitBound + 3*forge.AwayBound + 5*time.Minute
 }
 
 // awayWaits is the sum of awayRetry's waits, 30 s, 1, 2 and 4 minutes: an
