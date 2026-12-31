@@ -418,16 +418,25 @@ func TestARunnerAlertSaysTheActionOfItsCause(t *testing.T) {
 	}
 }
 
-// Two projects left the configuration and their rows stay: each files one
-// human card in the factory's namespace, with its removal job, and an hour
-// later files no second one. Once one row is gone, its card closes and the
-// other's stays.
+// Two projects left the configuration at 13:00 and their rows stay. At 13:59
+// neither has an alert. At 14:00 each files one human card in the factory's
+// namespace, with its removal job, and an hour later no second one. Once one
+// row is gone, its card closes and the other's stays. No such alert counts
+// against a roll that went live before it, and one on the pods that factoryd
+// cannot make does.
 func TestAProjectWithoutAFileHoldsOneCardUntilItsRowIsGone(t *testing.T) {
 	r := newAlertRig(t)
-	for _, at := range []string{"2026-12-22T14:00:00Z", "2026-12-22T15:00:00Z"} {
-		if err := r.alerts.ProjectPass(t.Context(), []string{"old-a", "old-b"}, alertsAt(at)); err != nil {
+	live, left := time.Now(), alertsAt("2026-12-22T13:00:00Z")
+	for _, at := range []string{"2026-12-22T13:59:00Z", "2026-12-22T14:00:00Z", "2026-12-22T15:00:00Z"} {
+		if err := r.alerts.ProjectPass(t.Context(), map[string]time.Time{"old-a": left, "old-b": left}, alertsAt(at)); err != nil {
 			t.Fatal(err)
 		}
+		if n := len(alertsTasks(r)); at == "2026-12-22T13:59:00Z" && n != 0 {
+			t.Fatalf("%d cards 59 minutes after the files left, want none", n)
+		}
+	}
+	if counted, err := factoryd.PlatformAlertsSince(t.Context(), r.pg, []string{factoryNamespace}, live.Add(-time.Minute), live.Add(time.Hour)); err != nil || len(counted) != 0 {
+		t.Fatalf("the roll's watch counts %+v, %v; want none", counted, err)
 	}
 	cards := map[string]string{}
 	for _, row := range alertsRows(r) {
@@ -443,10 +452,17 @@ func TestAProjectWithoutAFileHoldsOneCardUntilItsRowIsGone(t *testing.T) {
 			t.Errorf("%s's card %s on %s says:\n%s\nwant a human card on %s that names the state and the job", name, card.Kind, card.Repository, card.Objective, codeRepo)
 		}
 	}
-	if err := r.alerts.ProjectPass(t.Context(), []string{"old-b"}, alertsAt("2026-12-22T16:00:00Z")); err != nil {
+	if err := r.alerts.ProjectPass(t.Context(), map[string]time.Time{"old-b": left}, alertsAt("2026-12-22T16:00:00Z")); err != nil {
 		t.Fatal(err)
 	}
 	if a, b := alertsTask(r, cards["project/old-a"]), alertsTask(r, cards["project/old-b"]); a.Status != "closed" || kernel.Final(b.Status) {
 		t.Fatalf("old-a's card %s, old-b's %s; want the removed project's closed and the other open", a.Status, b.Status)
+	}
+	unmade := chain.RunnerHold{Key: "unmade", Words: "factoryd cannot make the pods", At: live, Lines: []string{"job 7"}}
+	if err := r.alerts.RunnerPass(t.Context(), []chain.RunnerHold{unmade}, false, live); err != nil {
+		t.Fatal(err)
+	}
+	if counted, err := factoryd.PlatformAlertsSince(t.Context(), r.pg, []string{factoryNamespace}, live.Add(-time.Minute), live.Add(time.Hour)); err != nil || len(counted) != 1 || counted[0].Fingerprint != "ci/unmade" {
+		t.Fatalf("the roll's watch counts %+v, %v; want the pods that factoryd cannot make", counted, err)
 	}
 }

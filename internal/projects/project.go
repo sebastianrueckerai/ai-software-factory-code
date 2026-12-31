@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -55,6 +56,9 @@ type ProjectStore interface {
 	// EnsureProjectRows inserts a row for each name that has none and
 	// returns the names it inserted.
 	EnsureProjectRows(ctx context.Context, names []string) ([]string, error)
+	// FileGoneSince is when the configuration in force lost name's file; false
+	// while no configuration was ever in force.
+	FileGoneSince(ctx context.Context, name string) (time.Time, bool, error)
 	SetProjectTokens(ctx context.Context, name string, t factoryd.ProjectTokens) error
 	// SetProjectReady sets ready_at unless it is set.
 	SetProjectReady(ctx context.Context, name string) error

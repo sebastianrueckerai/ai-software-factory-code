@@ -1143,18 +1143,26 @@ func (in *AlertIntake) CopyPass(ctx context.Context, holds []chain.RunnerHold, s
 	return in.holdPass(ctx, copyPrefix, holds, started, now)
 }
 
-// ProjectPass is RunnerPass for the projects gone, whose files left the
-// configuration and whose rows stay: one alert each, which resolves once the
-// project's row is gone or its file is back.
-func (in *AlertIntake) ProjectPass(ctx context.Context, gone []string, now time.Time) error {
-	holds := make([]chain.RunnerHold, len(gone))
-	for i, name := range gone {
+// removalTime is how long a project may stand without its file before its
+// alert: a removal takes the file away first and runs its job after.
+const removalTime = time.Hour
+
+// ProjectPass is RunnerPass for the projects gone, whose rows stay since their
+// files left the configuration at the times given: one alert each after
+// removalTime, which resolves once the project's row is gone or its file is
+// back.
+func (in *AlertIntake) ProjectPass(ctx context.Context, gone map[string]time.Time, now time.Time) error {
+	var holds []chain.RunnerHold
+	for _, name := range slices.Sorted(maps.Keys(gone)) {
+		if now.Sub(gone[name]) < removalTime {
+			continue
+		}
 		file := policy.ProjectFile(name)
-		holds[i] = chain.RunnerHold{Key: name, Alert: "Project " + name + " left the configuration and was not removed", At: now,
+		holds = append(holds, chain.RunnerHold{Key: name, Alert: "Project " + name + " left the configuration and was not removed", At: gone[name], NoChange: true,
 			Lines: []string{"the configuration has no file " + file + ", but the factory still keeps the project's row, so the project's logins and secrets stay valid"},
 			Action: "Decide first whether the project goes or stays. When it goes, run its removal job, `factoryd remove-project " + name + "`. " +
 				"The section on this command in docs/manual/console.md gives the lines to run. They start with a dry run, which deletes nothing. The job itself deletes the project's repository, logins and secrets. " +
-				"When the project stays, put " + file + " back into the configuration. The factory checks each hour and ends the alert once the job is done or the file is back."}
+				"When the project stays, put " + file + " back into the configuration. The factory checks each hour and ends the alert once the job is done or the file is back."})
 	}
 	return in.holdPass(ctx, projectPrefix, holds, true, now)
 }
@@ -1188,6 +1196,9 @@ func (in *AlertIntake) holdPass(ctx context.Context, prefix string, holds []chai
 			Labels: map[string]string{"alertname": cmp.Or(h.Alert, "CI runner pods do not start: "+h.Words), "namespace": in.Namespace},
 			Annotations: map[string]string{"value": value,
 				"action": cmp.Or(h.Action, "fix what the runner pods wait on, in the cluster or its configuration. The alert clears once runner pods start again and none waits on its cause.")}}
+		if h.NoChange {
+			a.Labels[alerts.NoChangeLabel] = "true"
+		}
 		if err := in.take(ctx, a, now); err != nil {
 			errs = append(errs, fmt.Errorf("alert %s: %w", fp, err))
 		}

@@ -195,7 +195,7 @@ type AlertRowReader interface {
 
 // PlatformAlertsSince are the alerts of namespaces first raised from since
 // until before until that no one judged noise, firing now or resolved
-// since, but a provider's (alerts.ProviderLabel): an alert raised before
+// since, but one that judges no change (alerts.Alert.JudgesNoChange): an alert raised before
 // since fired before the change judged, and a later firing of it never
 // counts against it. An event that the alert intake put on the card of one
 // raised before since, as the next failed run of the same CronJob, is such a
@@ -217,7 +217,7 @@ func PlatformAlertsSince(ctx context.Context, rows AlertRowReader, namespaces []
 			continue
 		}
 		ns, _ := a.Detail["namespace"].(string)
-		if slices.Contains(namespaces, ns) && !a.RaisedAt.Before(since) && a.RaisedAt.Before(until) && a.Verdict != alerts.VerdictNoise && !a.OfProvider() {
+		if slices.Contains(namespaces, ns) && !a.RaisedAt.Before(since) && a.RaisedAt.Before(until) && a.Verdict != alerts.VerdictNoise && !a.JudgesNoChange() {
 			out = append(out, a)
 		}
 	}

@@ -107,11 +107,17 @@ func (a Alert) Event() bool { return a.Detail["event"] == true }
 // judges no change, so it never counts against a roll or a part's move.
 const ProviderLabel = "provider"
 
-// OfProvider reports whether a fired from a rule that measures a
-// provider's failures (ProviderLabel), as the firing carried its labels.
-func (a Alert) OfProvider() bool {
+// NoChangeLabel, "true" on an alert that factoryd raises itself, marks a cause
+// that no release and no part's move brings: the nodes are full, or a project
+// was not removed.
+const NoChangeLabel = "no_change"
+
+// JudgesNoChange reports whether a, as the firing carried its labels, says
+// nothing about a change that went live before it (ProviderLabel,
+// NoChangeLabel).
+func (a Alert) JudgesNoChange() bool {
 	l, _ := a.Detail["labels"].(map[string]any)
-	return l[ProviderLabel] == "true"
+	return l[ProviderLabel] == "true" || l[NoChangeLabel] == "true"
 }
 
 // TripVerdict is a supervisor decision as an alert verdict: a continue or

@@ -1465,7 +1465,8 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    its own rule, for a CronJob once a run on the old version completed. The time counts from the merge, for a part with `node_job` from the end of the
    job.
    An alert that was open before does not count, and neither does a dependency
-   that did not answer just before the merge, nor an alert with the label `provider: "true"`.
+   that did not answer just before the merge, nor an alert with the label `provider: "true"`
+   or `no_change: "true"`.
 8. When anything fails after the merge, the factory puts the old versions back. It has
    `part-guard` restore the backup if it made one, before it reads Forgejo, which may be the
    broken part. Then it reverts the merge on main, waits until `part-guard` has let Flux go

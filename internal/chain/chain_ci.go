@@ -265,6 +265,8 @@ type RunnerHold struct {
 	Alert, Action string
 	At            time.Time
 	Lines         []string
+	// NoChange marks a cause that no release brings (alerts.NoChangeLabel).
+	NoChange bool
 }
 
 // runnerStarts is what one poll saw of the runner pods' starts: the
@@ -285,7 +287,8 @@ type runnerStarts struct {
 func (st *runnerStarts) add(key, words string, at time.Time, line string) {
 	i := slices.IndexFunc(st.holds, func(h RunnerHold) bool { return h.Key == key })
 	if i < 0 {
-		st.holds = append(st.holds, RunnerHold{Key: key, Words: words, At: at, Action: holdActions[key]})
+		st.holds = append(st.holds, RunnerHold{Key: key, Words: words, At: at, Action: holdActions[key],
+			NoChange: key == noRoomKey || key == mainRoomKey || key == mainQueueKey})
 		i = len(st.holds) - 1
 	}
 	h := &st.holds[i]
@@ -1595,7 +1598,7 @@ func (s *CISpawner) foreign(repo kernel.Repo, r forge.CIRunnerRef, st *runnerSta
 	line := fmt.Sprintf("runner %d (%s) of %s", r.ID, r.Name, of)
 	i := slices.IndexFunc(st.holds, func(h RunnerHold) bool { return h.Key == foreignKey })
 	if i < 0 {
-		st.holds = append(st.holds, RunnerHold{Key: foreignKey, At: s.now(), Lines: []string{line},
+		st.holds = append(st.holds, RunnerHold{Key: foreignKey, NoChange: true, At: s.now(), Lines: []string{line},
 			Alert:  "A runner that factoryd did not register can take CI jobs",
 			Action: "delete it in Forgejo's settings of Actions, find who registered it, and run scripts/seed-secrets.sh of the infra repository, which ends every registration token."})
 	} else if !slices.Contains(st.holds[i].Lines, line) {

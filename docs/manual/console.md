@@ -1668,8 +1668,11 @@ the scheduler and the provisioner retry it themselves.
 A project whose file left the configuration keeps its row. So its logins and
 secrets stay valid until `factoryd remove-project` ran. The reconcile of all
 projects runs hourly and at each new configuration version. For such a row it
-raises the alert `Project <name> left the configuration and was not removed`,
-one alert and one human card for each project. The alert ends once the row is
+raises the alert `Project <name> left the configuration and was not removed`
+once the file is gone for an hour. The hour counts from the time the first
+configuration without the file became active, so a removal has the time to run
+its job. It is one alert and one human card for each project. The alert ends
+once the row is
 gone or the file is back.
 
 The factory's own rules are `k8s/alerts/*.json`, ConfigMap `signoz-rules` in
