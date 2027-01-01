@@ -446,13 +446,8 @@ func (r *flow) parkWaits(ctx context.Context, t kernel.Task, p activityio.ImageP
 	}
 	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-image")
 	PullQueued(ctx, r.store, r.cfg.Workflows)
-	parked := p.CreatedAt.UTC().Format(time.RFC3339Nano)
-	defer r.timeline.lock(t.ID)()
-	if _, err := r.timeline.append(ctx, t.ID, "image_park",
-		map[string]any{"image": p.Target, "tool": p.Tool, "need": p.Need, "tool_card": p.ToolTask, "issue": p.ToolIssue, "parked": parked},
-		func(prev []byte) bool { return alerts.LastStep(prev, "image_park")["parked"] == parked }); err != nil {
-		log.Printf("task %s: timeline image_park: %v", t.ID, err)
-	}
+	r.timeline.AppendNew(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": p.Tool, "need": p.Need, "tool_card": p.ToolTask, "issue": p.ToolIssue,
+		"parked": p.CreatedAt.UTC().Format(time.RFC3339Nano)}, "parked")
 	return activityio.ToolPark{Park: p}, nil
 }
 

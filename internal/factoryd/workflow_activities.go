@@ -1872,11 +1872,11 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 		} else if ok {
 			notify = p.NotifyOrApprovers(notify)
 		}
-		id, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, infoRequestComment(t, r.untrusted(t, reason), notify))
+		id, err := r.forgejo.CommentMarked(ctx, repo.Owner, repo.Name, t.IssueNumber, infoRequestComment(t, r.untrusted(t, reason), notify), mark)
 		if err != nil {
 			return 0, err
 		}
-		r.record(ctx, taskID, "info_requested", map[string]any{"reason": reason, "comment": id, "notify": notify})
+		r.timeline.AppendNew(ctx, taskID, "info_requested", map[string]any{"reason": reason, "comment": id, "notify": notify}, "comment")
 		// the durable anchor Reconcile rebuilds the wait from and the
 		// board's ask is written from
 		a = &kernel.IntakeEvent{TaskID: taskID, Kind: IntakeInfoRequest, Author: "factoryd", Body: reason, CommentID: id, DeliveryID: mark, CreatedAt: time.Now(), Asked: asked}

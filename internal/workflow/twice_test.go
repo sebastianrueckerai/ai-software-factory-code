@@ -2,6 +2,8 @@ package workflow_test
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -143,5 +145,48 @@ func TestANewParkWithNoSessionBetweenHasItsOwnRow(t *testing.T) {
 	}
 	if rows := bytes.Count(timeline, []byte(`"step":"image_park"`)); rows != 2 || second.Park.CreatedAt.Equal(first.Park.CreatedAt) || !again.Park.CreatedAt.Equal(second.Park.CreatedAt) {
 		t.Errorf("%d rows for parks %+v, %+v and the retry's %+v; want two parks and a row for each", rows, first.Park, second.Park, again.Park)
+	}
+}
+
+// diesAtAnchor is a store whose first intake event is never written, as for
+// an attempt that died before it.
+type diesAtAnchor struct {
+	*factoryd.PGStore
+	died bool
+}
+
+func (s *diesAtAnchor) InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error) {
+	if !s.died {
+		s.died = true
+		return 0, errors.New("the attempt died")
+	}
+	return s.PGStore.InsertIntakeEvent(ctx, e)
+}
+
+// An information request that died between its comment and the comment's
+// anchor is followed by one that takes that comment: one comment, one line,
+// one anchor.
+func TestRequestInfoThatDiedAfterItsCommentPostsNoSecondOne(t *testing.T) {
+	g := newLabelledCard(t)
+	r, err := factoryd.NewRunner(g.config(), &diesAtAnchor{PGStore: g.pg}, kubeFake{}, g.f, nil, g.objects, &factoryd.SupervisorModel{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.WaitRungs)
+	g.r = r
+	if _, err := g.actEnv().ExecuteActivity(stepnames.ActivityRequestInfo, cardID, "Which version do you use?"); err == nil {
+		t.Fatal("the first attempt ended well, want it dead before the anchor")
+	}
+	var id int64
+	actOut(t, g.actEnv(), stepnames.ActivityRequestInfo, &id, cardID, "Which version do you use?")
+	g.wantWait("waiting-poster")
+	timeline, err := g.objects.Get(t.Context(), "sessions/"+cardID+"/timeline.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := g.fj.Issue("sf/app", 1).Comments
+	lines, anchors := bytes.Count(timeline, []byte(`"step":"info_requested"`)), g.count(`SELECT count(*) FROM intake_events WHERE task_id = $1 AND kind = $2 AND comment_id = $3`, cardID, factoryd.IntakeInfoRequest, id)
+	if len(said) != 1 || said[0].ID != id || lines != 1 || anchors != 1 {
+		t.Errorf("comment %d of %d, %d lines, %d anchors; want one of each", id, len(said), lines, anchors)
 	}
 }

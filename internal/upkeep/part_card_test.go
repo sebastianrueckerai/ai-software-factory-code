@@ -115,11 +115,13 @@ func (c *cardRun) stop() cases.Case {
 	return open[0]
 }
 
-// said is what the human reads on the card's issue about the case that waits.
+// said is what the human reads on the card's issue about the case that waits,
+// without the comment's hidden last line.
 func (c *cardRun) said() string {
 	c.t.Helper()
 	all := c.issue().Comments
-	return all[len(all)-1].Body
+	body, _, _ := strings.Cut(all[len(all)-1].Body, "\n\n<!-- factoryd ")
+	return body
 }
 
 func (c *cardRun) issue() *forgetest.Issue {

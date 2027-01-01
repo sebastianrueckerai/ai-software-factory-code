@@ -1655,7 +1655,7 @@ func (r *ladder) retriedTrip(ctx context.Context, t kernel.Task, ofCard []cases.
 	case c.Status == cases.CaseResolved && c.Resolution != nil && c.Resolution.Rung == 0:
 		return cases.TripOutcome{CaseID: c.ID, Resolution: &cases.Resolution{Action: c.Resolution.Action, Args: c.Resolution.Args, Note: c.Resolution.Reason}}, true, nil
 	case c.Status == cases.CaseAtHuman:
-		return cases.TripOutcome{CaseID: c.ID, Comment: c.CommentID, Rung: 3}, true, r.waitOnHuman(ctx, t)
+		return cases.TripOutcome{CaseID: c.ID, Comment: c.CommentID, Rung: 3}, true, r.waitOnCase(ctx, t, c, c.CommentID)
 	case c.Status == cases.CaseOpen:
 		rung, err := r.rungWorks(ctx, c)
 		return cases.TripOutcome{CaseID: c.ID, Rung: rung}, rung != 0, err
@@ -1686,10 +1686,7 @@ func (r *ladder) waitsAtHuman(ctx context.Context, t kernel.Task, c cases.Case, 
 	if err := r.tripStep(ctx, c.ID, found); err != nil {
 		return cases.TripOutcome{}, err
 	}
-	if caseBesideRun(c, t) {
-		return cases.TripOutcome{CaseID: c.ID, Comment: c.CommentID, Rung: 3}, nil
-	}
-	if err := r.waitOnHuman(ctx, t); err != nil {
+	if err := r.waitOnCase(ctx, t, c, c.CommentID); err != nil {
 		return cases.TripOutcome{}, err
 	}
 	return cases.TripOutcome{CaseID: c.ID, Comment: c.CommentID, Rung: 3}, nil
@@ -2082,7 +2079,6 @@ func OutlivesCard(c cases.Case, t kernel.Task) bool {
 // face it had (repeatFace); its row names how it asks again. It returns the
 // comment's id: only later comments answer it.
 func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c cases.Case, reason, again, next string, choices []string, up *HandUp) (int64, error) {
-	beside := caseBesideRun(c, t)
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err != nil {
 		return 0, activityio.TerminalError("%v", err)
@@ -2183,17 +2179,13 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c cases.Case, reas
 			return 0, err
 		}
 	case facesByComment(t, c):
-		if id, err = r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, body); err != nil {
+		// rung 2 may face a case again: the comment before this one tells
+		// its faces apart
+		if id, err = r.forgejo.CommentMarked(ctx, repo.Owner, repo.Name, t.IssueNumber, body, fmt.Sprintf("ask %s case %d after %d", t.ID, c.ID, c.CommentID)); err != nil {
 			return 0, err
 		}
 	}
-	// a clicked choice is posted as the human's comment: agent text,
-	// sanitised like the reason
-	choices = slices.Clone(choices)
-	for i, c := range choices {
-		choices[i] = r.untrusted(t, c)
-	}
-	step := map[string]any{"reason": reason, "comment": id}
+	choices = r.untrustedChoices(t, choices)
 	if again != "" {
 		// the sentence asks nothing: the row names the question it asks again
 		asks, err := r.store.AskAnchors(ctx, t.ID)
@@ -2203,9 +2195,6 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c cases.Case, reas
 		if len(asks) > 0 {
 			question = cmp.Or(asks[len(asks)-1].Question, question)
 		}
-	}
-	if len(choices) > 0 {
-		step["choices"] = choices
 	}
 	asked := AskRow(c, t, reason, question, id, face, choices, up, r.Scrub.String)
 	if again != "" {
@@ -2221,7 +2210,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c cases.Case, reas
 		if id, err = r.planFaceComment(ctx, t, repo, c, asked, next); err != nil {
 			return 0, err
 		}
-		asked["comment"], step["comment"] = id, id
+		asked["comment"] = id
 	}
 	if !whole {
 		r.repeatFace(ctx, t, c, asked)
@@ -2231,13 +2220,36 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c cases.Case, reas
 	if err := r.timeline.WriteRow(ctx, t.ID, kernel.EventQuestionAsked, kernel.FactoryDecider, kernel.ViaFactoryd, asked); err != nil {
 		return 0, err
 	}
-	if !beside {
-		if err := r.waitOnHuman(ctx, t); err != nil {
-			return 0, err
-		}
-		r.record(ctx, t.ID, "escalated", step)
+	return id, r.waitOnCase(ctx, t, c, id)
+}
+
+// untrustedChoices are choices sanitised as the reason is: a clicked one,
+// agent text, is posted as the human's comment.
+func (r *ladder) untrustedChoices(t kernel.Task, choices []string) []string {
+	choices = slices.Clone(choices)
+	for i, c := range choices {
+		choices[i] = r.untrusted(t, c)
 	}
-	return id, nil
+	return choices
+}
+
+// waitOnCase has card t wait on the human at case c, asked with comment,
+// and writes the face's escalated line once; a case beside the run moves
+// no card and has no line.
+func (r *ladder) waitOnCase(ctx context.Context, t kernel.Task, c cases.Case, comment int64) error {
+	if caseBesideRun(c, t) {
+		return nil
+	}
+	if err := r.waitOnHuman(ctx, t); err != nil {
+		return err
+	}
+	reason, choices := cases.FaceOf(c)
+	step := map[string]any{"reason": reason, "case": c.ID, "comment": comment}
+	if len(choices) > 0 {
+		step["choices"] = r.untrustedChoices(t, choices)
+	}
+	r.timeline.AppendNew(ctx, t.ID, "escalated", step, "case", "comment")
+	return nil
 }
 
 // AskRow is the question_asked row of case c on card t: the comment id

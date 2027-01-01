@@ -260,8 +260,16 @@ func (r *gates) WithdrawQuestion(ctx context.Context, taskID, reason string, com
 // the question_withdrawn row names the case, which the events writer
 // withdraws with it and the inbox settles by. A card that holds another
 // live ask an answer on the card ends still waits on it and stays where
-// it is; a flag beside it holds no card.
+// it is; a flag beside it holds no card. The case's row comes last, so a
+// run that finds it adds nothing.
 func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int64, why string, said kernel.Moments, c cases.Case) (int64, error) {
+	rows, err := r.store.TaskEventsOfKind(ctx, taskID, kernel.EventQuestionWithdrawn, 50)
+	if err != nil {
+		return 0, err
+	}
+	if row, ok := byCase(rows)[c.ID]; ok {
+		return withdrawalComment(row), nil
+	}
 	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
@@ -270,9 +278,11 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 	if err != nil {
 		return 0, err
 	}
-	if t.Status == "waiting-human" && !slices.ContainsFunc(live, func(o cases.Case) bool { return o.ID != c.ID && cases.AnsweredOnCard(o.Kind) }) {
-		if err := r.store.TransitionTask(ctx, taskID, []string{"waiting-human"}, "in-review"); err != nil {
-			return 0, err
+	if (t.Status == "waiting-human" || t.Status == "in-review") && !slices.ContainsFunc(live, func(o cases.Case) bool { return o.ID != c.ID && cases.AnsweredOnCard(o.Kind) }) {
+		if t.Status == "waiting-human" {
+			if err := r.store.TransitionTask(ctx, taskID, []string{"waiting-human", "in-review"}, "in-review"); err != nil {
+				return 0, err
+			}
 		}
 		forge.MirrorTaskState(ctx, r.forgejo, t, "in-review")
 	}
@@ -285,9 +295,8 @@ func (r *gates) withdrawQuestion(ctx context.Context, taskID string, comment int
 	if id != 0 {
 		detail["withdrawal"] = id
 	}
-	r.record(ctx, taskID, "question_withdrawn", detail)
-	r.timeline.RecordRow(ctx, taskID, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
-	return id, nil
+	r.timeline.AppendNew(ctx, taskID, "question_withdrawn", detail, "case_id")
+	return id, r.timeline.WriteRow(ctx, taskID, kernel.EventQuestionWithdrawn, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
 }
 
 // PostWithdrawal posts on card t's issue the comment that withdraws case
@@ -303,8 +312,8 @@ func (r *gates) PostWithdrawal(ctx context.Context, t kernel.Task, c cases.Case,
 	if err != nil {
 		return 0, err
 	}
-	return r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber,
-		fmt.Sprintf("This card withdraws its question above because %s. It needs no answer.", why))
+	return r.forgejo.CommentMarked(ctx, repo.Owner, repo.Name, t.IssueNumber,
+		fmt.Sprintf("This card withdraws its question above because %s. It needs no answer.", why), fmt.Sprintf("withdrawal %s case %d", t.ID, c.ID))
 }
 
 // gateBundle reads what the supervisor needs for the activity, and the
