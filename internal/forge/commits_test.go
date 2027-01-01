@@ -47,7 +47,7 @@ func TestHoldsIsWhetherHeadHasShaInItsHistory(t *testing.T) {
 type k8sCommit struct {
 	files  []string
 	parent string
-	status bool
+	status string
 }
 
 func k8sHistory(t *testing.T, commits map[string]k8sCommit) (*forge.Forgejo, *[]string) {
@@ -75,8 +75,8 @@ func k8sHistory(t *testing.T, commits map[string]k8sCommit) (*forge.Forgejo, *[]
 		sha := shaOf(r, "/commits/")
 		reads = append(reads, "status "+sha)
 		var statuses []map[string]string
-		if commits[sha].status {
-			statuses = append(statuses, map[string]string{"status": "success", "context": "ci / check (push)"})
+		if commits[sha].status != "" {
+			statuses = append(statuses, map[string]string{"status": "success", "context": commits[sha].status})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"state": "success", "statuses": statuses})
 	})
@@ -86,9 +86,10 @@ func k8sHistory(t *testing.T, commits map[string]k8sCommit) (*forge.Forgejo, *[]
 func TestTestedCommitWalksPastPushesUnderK8sOnly(t *testing.T) {
 	history := map[string]k8sCommit{
 		"root":   {},
-		"code":   {files: []string{"internal/x.go", "k8s/factoryd.yaml"}, parent: "root", status: true},
+		"code":   {files: []string{"internal/x.go", "k8s/factoryd.yaml"}, parent: "root", status: "ci / check (push)"},
 		"roll":   {files: []string{"k8s/factoryd.yaml", "k8s/gateway.yaml"}, parent: "code"},
-		"tested": {files: []string{"k8s/app.yaml"}, parent: "code", status: true},
+		"tested": {files: []string{"k8s/app.yaml"}, parent: "code", status: "ci / check (push)"},
+		"copied": {files: []string{"k8s/factoryd.yaml"}, parent: "code", status: "factory/upstream"},
 	}
 	for _, tc := range []struct {
 		head, want string
@@ -97,6 +98,7 @@ func TestTestedCommitWalksPastPushesUnderK8sOnly(t *testing.T) {
 		{"code", "code", []string{"code"}},
 		{"roll", "code", []string{"roll", "status roll", "code"}},
 		{"tested", "tested", []string{"tested", "status tested"}},
+		{"copied", "code", []string{"copied", "status copied", "code"}},
 	} {
 		t.Run(tc.head, func(t *testing.T) {
 			c, reads := k8sHistory(t, history)
