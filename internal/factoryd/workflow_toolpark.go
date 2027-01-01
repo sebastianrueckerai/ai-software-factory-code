@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -434,16 +435,24 @@ func (r *flow) putOnToolCard(ctx context.Context, a toolAsker, repo kernel.Repo,
 	return card, false, nil
 }
 
-// parkWaits moves card t, recorded as parked on p, to waiting-image.
+// parkWaits moves card t, recorded as parked on p, to waiting-image. Each
+// step is safe to repeat: the row names its park by parked, and a park has
+// one row.
 func (r *flow) parkWaits(ctx context.Context, t kernel.Task, p activityio.ImagePark) (activityio.ToolPark, error) {
 	if t.Status != "waiting-image" {
-		if err := r.store.TransitionTask(ctx, t.ID, []string{"running"}, "waiting-image"); err != nil {
+		if err := r.store.TransitionTask(ctx, t.ID, []string{"running", "waiting-image"}, "waiting-image"); err != nil {
 			return activityio.ToolPark{}, activityio.TerminalError("task %s is %s, cannot wait for an image: %v", t.ID, t.Status, err)
 		}
-		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-image")
-		PullQueued(ctx, r.store, r.cfg.Workflows)
 	}
-	r.record(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": p.Tool, "need": p.Need, "tool_card": p.ToolTask, "issue": p.ToolIssue})
+	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-image")
+	PullQueued(ctx, r.store, r.cfg.Workflows)
+	parked := p.CreatedAt.UTC().Format(time.RFC3339Nano)
+	defer r.timeline.lock(t.ID)()
+	if _, err := r.timeline.append(ctx, t.ID, "image_park",
+		map[string]any{"image": p.Target, "tool": p.Tool, "need": p.Need, "tool_card": p.ToolTask, "issue": p.ToolIssue, "parked": parked},
+		func(prev []byte) bool { return alerts.LastStep(prev, "image_park")["parked"] == parked }); err != nil {
+		log.Printf("task %s: timeline image_park: %v", t.ID, err)
+	}
 	return activityio.ToolPark{Park: p}, nil
 }
 

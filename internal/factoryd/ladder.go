@@ -2460,19 +2460,20 @@ func (r *ladder) repeatFace(ctx context.Context, t kernel.Task, c cases.Case, as
 	}
 }
 
-// waitOnHuman moves card t to waiting-human, mirrored on its issue, unless
-// it waits there already.
+// waitOnHuman has card t wait in waiting-human, mirrored on its issue: a
+// card there already stays, its mirror finished for an attempt that died
+// after the move.
 func (r *ladder) waitOnHuman(ctx context.Context, t kernel.Task) error {
-	if t.Status == "waiting-human" {
-		return nil
-	}
 	// queued: the screening stage's suspect verdict, before any session;
 	// waiting-deps: a dependency ended failed or closed; waiting-poster:
 	// the author's answer screened suspect, or a cap reached on it;
 	// waiting-image: the image did not come within imageWait;
-	// waiting-agent: factoryd's own human card at its face
-	if err := r.store.TransitionTask(ctx, t.ID, []string{"queued", "waiting-deps", "running", "in-review", "waiting-poster", "waiting-image", "waiting-agent"}, "waiting-human"); err != nil {
-		return activityio.TerminalError("task %s is %s, cannot wait for a human: %v", t.ID, t.Status, err)
+	// waiting-agent: factoryd's own human card at its face;
+	// waiting-human: an attempt beside this one moved it after t was read
+	if t.Status != "waiting-human" {
+		if err := r.store.TransitionTask(ctx, t.ID, []string{"queued", "waiting-deps", "running", "in-review", "waiting-poster", "waiting-image", "waiting-agent", "waiting-human"}, "waiting-human"); err != nil {
+			return activityio.TerminalError("task %s is %s, cannot wait for a human: %v", t.ID, t.Status, err)
+		}
 	}
 	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-human")
 	if t.Kind != "human" {
