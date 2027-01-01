@@ -21,6 +21,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -101,6 +102,16 @@ func (r *flow) ParkForTool(ctx context.Context, taskID, tool, need string) (acti
 	if err != nil {
 		return activityio.ToolPark{}, err
 	}
+	// the ask an attempt before this one put, whose park may be spent
+	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
+	if err != nil {
+		return activityio.ToolPark{}, err
+	}
+	if last := alerts.LastStep(tl, "image_park"); last["asked_by"] == requestMark(ctx) {
+		if ask, _ := last["ask"].(string); ask != "" {
+			return r.askAgain(ctx, t, p, ask, prev.Refused != "")
+		}
+	}
 	retry := had && prev.WokenAt == nil && prev.Target == p.Target && prev.Tool == tool && prev.Need == need
 	switch {
 	case retry && prev.ToolTask == "":
@@ -133,7 +144,7 @@ func (r *flow) ParkForTool(ctx context.Context, taskID, tool, need string) (acti
 		return r.onToolCard(ctx, t, repo, prev, c.Images, declared, raw)
 	}
 	if refusal := parkRefusal(policy.CardToolRefusal(t.Source, t.ToolImage, policy.ToolRequestTool), r.configRepo(t.Repository), project, p.Target, c.Images, declared); refusal != "" {
-		r.record(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": tool, "need": need, "refused": refusal})
+		r.timeline.AppendNew(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": tool, "need": need, "refused": refusal, "asked_by": requestMark(ctx)}, "asked_by")
 		return activityio.ToolPark{Park: p, Note: activityio.ToolRefused(tool, refusal)}, nil
 	}
 	if p.ToolTask, _, err = r.toolCardOf(ctx, t.Repository, p.Target, t.ID); err != nil {
@@ -371,15 +382,16 @@ func refusalAdvice(p activityio.ImagePark) string {
 
 // askAgain is ask, card t's question for a human on its ask p; spend
 // records p as the latest park, woken and unrefused, so the ask after the
-// answer is judged afresh.
+// answer is judged afresh. The ask's line comes first and names the run that
+// asks, so a retry puts the same ask.
 func (r *flow) askAgain(ctx context.Context, t kernel.Task, p activityio.ImagePark, ask string, spend bool) (activityio.ToolPark, error) {
+	r.timeline.AppendNew(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": p.Tool, "need": p.Need, "human": true, "ask": ask, "asked_by": requestMark(ctx)}, "asked_by")
 	if spend {
 		var err error
 		if p, err = r.store.ParkImage(ctx, p, false); err != nil {
 			return activityio.ToolPark{}, err
 		}
 	}
-	r.record(ctx, t.ID, "image_park", map[string]any{"image": p.Target, "tool": p.Tool, "need": p.Need, "human": true})
 	return activityio.ToolPark{Park: p, Ask: ask}, nil
 }
 
@@ -545,7 +557,23 @@ func (r *flow) fileToolCard(ctx context.Context, a toolAsker, p activityio.Image
 	if a.card != nil {
 		card.Parent, card.Priority, card.Author = a.card.ID, a.card.Priority, a.card.Author
 	}
-	card, _, err = FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, proj, b, nil, card)
+	// an attempt that died before the card's row left its issue, which
+	// carries the card's id
+	b.Body = forge.Marked(b.Body, "tool card "+card.ID)
+	open, _, err := r.forgejo.SearchOpenIssues(ctx, proj.Repo().Owner, proj.Repo().Name, card.ID)
+	if err != nil {
+		return kernel.Task{}, err
+	}
+	var reuse int64
+	for _, is := range open {
+		if is.Poster.UserName == r.forgejo.BotUser && strings.Contains(is.Body, forge.Marked("", "tool card "+card.ID)) {
+			reuse = is.Index
+		}
+	}
+	if card, err = plans.FileEntry(proj, card); err != nil {
+		return kernel.Task{}, err
+	}
+	card, _, err = fileStarted(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, proj, b, nil, card, reuse)
 	return card, err
 }
 

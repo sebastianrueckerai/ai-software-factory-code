@@ -1995,18 +1995,21 @@ func (f *Forgejo) CommentMarked(ctx context.Context, owner, repo string, issueNu
 	if mark == "" {
 		return f.CreateIssueComment(ctx, owner, repo, issueNumber, body)
 	}
-	line := "<!-- factoryd " + mark + " -->"
+	body = Marked(body, mark)
 	have, err := f.ListIssueComments(ctx, owner, repo, issueNumber)
 	if err != nil {
 		return 0, err
 	}
 	for _, c := range have {
-		if c.Author == f.BotUser && strings.HasSuffix(c.Body, line) {
+		if c.Author == f.BotUser && strings.HasSuffix(c.Body, Marked("", mark)) {
 			return c.ID, nil
 		}
 	}
-	return f.CreateIssueComment(ctx, owner, repo, issueNumber, body+"\n\n"+line)
+	return f.CreateIssueComment(ctx, owner, repo, issueNumber, body)
 }
+
+// Marked is body with mark in the hidden last line CommentMarked reads.
+func Marked(body, mark string) string { return body + "\n\n<!-- factoryd " + mark + " -->" }
 
 // IssueComment is a comment on an issue or pull request as Forgejo lists
 // it.

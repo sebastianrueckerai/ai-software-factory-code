@@ -10,6 +10,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -2172,10 +2173,10 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c cases.Case, reas
 	}
 	var id int64
 	switch {
-	case held != nil && whole && t.IssueNumber == 0:
+	case held != nil && whole && (t.IssueNumber == 0 || c.Status == cases.CaseOpen && cases.FactString(c, factFaceIssue) == strconv.FormatInt(t.IssueNumber, 10)):
 		// factoryd's own human card: its issue is the face, the body asks,
 		// and no comment repeats it
-		if t, err = r.fileFace(ctx, t, repo, held, face); err != nil {
+		if t, err = r.fileFace(ctx, t, c, repo, held, face); err != nil {
 			return 0, err
 		}
 	case facesByComment(t, c):
@@ -2394,14 +2395,18 @@ func (r *ladder) heldAsk(ctx context.Context, t kernel.Task, c cases.Case) map[s
 	return nil
 }
 
+// factFaceIssue is the fact of a case whose face is an issue of its own,
+// the issue's number, stored before the card takes the issue.
+const factFaceIssue = "face_issue"
+
 // fileFace files the issue of factoryd's own human card t, which has none,
 // at its face: the held row's question, the card's own, with the rungs'
 // view under its info, the face's answers by their labels and the face's
 // recommendation, which names one of them, labelled with the row's labels
 // and the wait on a human. A face that failed after its issue
-// was filed takes that issue on again. A routine's run follows its card to
+// was filed takes that issue on again, linked or not. A routine's run follows its card to
 // the issue.
-func (r *ladder) fileFace(ctx context.Context, t kernel.Task, repo kernel.Repo, held, face map[string]any) (kernel.Task, error) {
+func (r *ladder) fileFace(ctx context.Context, t kernel.Task, c cases.Case, repo kernel.Repo, held, face map[string]any) (kernel.Task, error) {
 	q := *cases.QuestionOfAsk(held)
 	str := func(k string) string { s, _ := face[k].(string); return s }
 	q.Info = strings.TrimSpace(q.Info + "\n\n" + str("info"))
@@ -2421,20 +2426,25 @@ func (r *ladder) fileFace(ctx context.Context, t kernel.Task, repo kernel.Repo, 
 			q.Recommendation = "\u201c" + offers[i].Label + "\u201d: " + rec
 		}
 	}
-	b := HumanCardText(q, "", false)
-	reuse, err := strandedIssue(ctx, r.store, r.forgejo, repo, b.Title)
-	if err != nil {
-		return t, err
+	if t.IssueNumber == 0 {
+		b := HumanCardText(q, "", false)
+		reuse, err := strandedIssue(ctx, r.store, r.forgejo, repo, b.Title)
+		if err != nil {
+			return t, err
+		}
+		asking := t
+		asking.Status = "waiting-human"
+		filed, _, err := fileOnIssue(ctx, r.forgejo, repo, b, stringsOf(held["labels"]), asking, reuse, func(f kernel.Task) (kernel.Task, error) {
+			if err := r.store.SetCaseFact(ctx, c.ID, factFaceIssue, strconv.FormatInt(f.IssueNumber, 10)); err != nil {
+				return f, err
+			}
+			return f, r.store.SetTaskIssue(ctx, f.ID, f.IssueNumber)
+		})
+		if err != nil {
+			return t, err
+		}
+		t.IssueNumber = filed.IssueNumber
 	}
-	asking := t
-	asking.Status = "waiting-human"
-	filed, _, err := fileOnIssue(ctx, r.forgejo, repo, b, stringsOf(held["labels"]), asking, reuse, func(f kernel.Task) (kernel.Task, error) {
-		return f, r.store.SetTaskIssue(ctx, f.ID, f.IssueNumber)
-	})
-	if err != nil {
-		return t, err
-	}
-	t.IssueNumber = filed.IssueNumber
 	if RoutineSource(t.Source) {
 		if err := r.store.RepointRoutineRun(ctx, t.ID, t.ID, t.IssueNumber); err != nil {
 			log.Printf("task %s: the routine run's issue #%d: %v", t.ID, t.IssueNumber, err)

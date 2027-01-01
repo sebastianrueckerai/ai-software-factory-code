@@ -1865,13 +1865,13 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 	if err != nil {
 		return 0, err
 	}
+	notify := r.cfg.Policy().ApproversOf(t.Repository)
+	if p, ok, err := r.store.ProjectByRepository(ctx, t.Repository); err != nil {
+		return 0, err
+	} else if ok {
+		notify = p.NotifyOrApprovers(notify)
+	}
 	if a == nil {
-		notify := r.cfg.Policy().ApproversOf(t.Repository)
-		if p, ok, err := r.store.ProjectByRepository(ctx, t.Repository); err != nil {
-			return 0, err
-		} else if ok {
-			notify = p.NotifyOrApprovers(notify)
-		}
 		id, err := r.forgejo.CommentMarked(ctx, repo.Owner, repo.Name, t.IssueNumber, infoRequestComment(t, r.untrusted(t, reason), notify), mark)
 		if err != nil {
 			return 0, err
@@ -1883,14 +1883,18 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 		if _, err := r.store.InsertIntakeEvent(ctx, *a); err != nil {
 			return 0, fmt.Errorf("record information request comment %d: %w", id, err)
 		}
+	}
+	last, _, err := r.taskAlerts.AlertByTask(ctx, alerts.AlertInfoRequest, taskID)
+	if id, _ := sessionfacts.ToInt(last.Detail["comment"]); err == nil && int64(id) != a.CommentID {
 		source := "agent"
 		if thinAsked(reason) {
 			source = "factoryd"
 		}
-		if _, err := r.store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertInfoRequest, Source: source, TaskID: taskID,
-			Detail: map[string]any{"comment": id, "reason": textutil.Truncate(reason, 2000), "notify": notify}}); err != nil {
-			log.Printf("task %s: record the info_request alert: %v", taskID, err)
-		}
+		_, err = r.store.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertInfoRequest, Source: source, TaskID: taskID,
+			Detail: map[string]any{"comment": a.CommentID, "reason": textutil.Truncate(reason, 2000), "notify": notify}})
+	}
+	if err != nil {
+		log.Printf("task %s: record the info_request alert: %v", taskID, err)
 	}
 	// the card waits once its anchor stands, so the minute pass, which
 	// asks a waiting card's newest anchor, never meets an earlier request's
@@ -1903,6 +1907,12 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-poster")
 	PullQueued(ctx, r.store, r.cfg.Workflows)
 	return a.CommentID, r.askRequest(ctx, t, *a)
+}
+
+// taskAlerts reads a card's newest alert of a kind: the store's intake part
+// answers it.
+type taskAlerts interface {
+	AlertByTask(ctx context.Context, kind, taskID string) (alerts.Alert, bool, error)
 }
 
 // requestMark names this request across its activity's retries: its run

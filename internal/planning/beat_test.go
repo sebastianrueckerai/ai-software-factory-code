@@ -1,6 +1,7 @@
 package planning_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -118,5 +119,31 @@ func TestDependenciesHoldWhenAnotherAttemptMovedTheCard(t *testing.T) {
 	}
 	if got := w.task("t-c").Status; got != "waiting-deps" {
 		t.Errorf("card %s, want waiting-deps", got)
+	}
+}
+
+// A plan's request that died between its comment and the record of the
+// comment's id is followed by one that takes that comment and records it.
+func TestRequestPlanThatDiedAfterItsCommentPostsNoSecondOne(t *testing.T) {
+	w := newWorld(t)
+	p := testPlan()
+	p.Questions = questQuestions()
+	first := questRequest(w, p)
+	const key = "sessions/t-plan/timeline.jsonl"
+	tl, err := w.objects.Get(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.SplitAfter(tl, []byte("\n"))
+	lines = slices.DeleteFunc(lines, func(l []byte) bool { return bytes.Contains(l, []byte(`"step":"plan_comment"`)) })
+	if err := w.objects.Put(t.Context(), key, bytes.Join(lines, nil)); err != nil {
+		t.Fatal(err)
+	}
+	second, err := w.requestPlan("t-plan", 1)
+	if n := len(w.f.Issue(repo, 1).Comments); err != nil || first.Comment == 0 || second.Comment != first.Comment || n != 1 {
+		t.Errorf("comment %d (%v), the first's %d, %d on the issue; want the first's alone", second.Comment, err, first.Comment, n)
+	}
+	if got := w.stepsOf("t-plan", "plan_comment"); len(got) != 1 || got[0]["comment"] != float64(first.Comment) {
+		t.Errorf("recorded %v, want comment %d once", got, first.Comment)
 	}
 }

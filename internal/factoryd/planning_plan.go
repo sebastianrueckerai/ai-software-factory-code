@@ -2768,22 +2768,35 @@ const (
 // listing the issue's comments.
 const stepPlanComment = "plan_comment"
 
+// stepPlanCommentPosts says a revision's comment of a kind is about to be
+// posted: with no stepPlanComment after it, the attempt that wrote it may
+// have posted the comment and died.
+const stepPlanCommentPosts = "plan_comment_posts"
+
 // putComment puts text on t's issue, sanitised, as revision's comment of
 // kind: it edits the comment whose id the plan's timeline records
 // (stepPlanComment), or posts one and records its id, also in place of a
-// recorded one Forgejo no longer has. It answers the comment's id.
+// recorded one Forgejo no longer has. Only a run after one that died at its
+// post looks for the comment on the issue, by its mark. It answers the
+// comment's id.
 func (r *planning) putComment(ctx context.Context, t kernel.Task, repo kernel.Repo, revision int, kind, text string) (int64, error) {
 	body := r.Scrub.String(r.untrusted(t, text))
 	tl, err := r.timeline.Objects.Get(ctx, "sessions/"+t.ID+"/timeline.jsonl")
 	if err != nil {
 		return 0, fmt.Errorf("the timeline of %s: %w", t.ID, err)
 	}
-	if id := planCommentOf(tl, revision, kind); id != 0 {
+	id, posts := planCommentOf(tl, revision, kind)
+	if id != 0 {
 		if err := r.forgejo.EditIssueComment(ctx, repo.Owner, repo.Name, id, body); !errors.Is(err, kernel.ErrNotFound) {
 			return id, err
 		}
 	}
-	id, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, body)
+	mark := fmt.Sprintf("plan %s revision %d %s", t.ID, revision, kind)
+	if posts {
+		id, err = r.forgejo.CommentMarked(ctx, repo.Owner, repo.Name, t.IssueNumber, body, mark)
+	} else if err = r.timeline.Append(ctx, t.ID, stepPlanCommentPosts, map[string]any{"revision": revision, "kind": kind}); err == nil {
+		id, err = r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, forge.Marked(body, mark))
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -2791,20 +2804,26 @@ func (r *planning) putComment(ctx context.Context, t kernel.Task, repo kernel.Re
 }
 
 // planCommentOf is the id of revision's comment of kind that timeline tl
-// records last, 0 for none.
-func planCommentOf(tl []byte, revision int, kind string) int64 {
-	var id int64
+// records last, 0 for none; posts says a post of it began since and has no
+// id.
+func planCommentOf(tl []byte, revision int, kind string) (id int64, posts bool) {
 	for line := range bytes.SplitSeq(tl, []byte("\n")) {
 		var m struct {
 			Step, Kind string
 			Revision   int
 			Comment    int64
 		}
-		if json.Unmarshal(line, &m) == nil && m.Step == stepPlanComment && m.Revision == revision && m.Kind == kind {
-			id = m.Comment
+		if json.Unmarshal(line, &m) != nil || m.Revision != revision || m.Kind != kind {
+			continue
+		}
+		switch m.Step {
+		case stepPlanComment:
+			id, posts = m.Comment, false
+		case stepPlanCommentPosts:
+			posts = true
 		}
 	}
-	return id
+	return id, posts
 }
 
 // planFaceComment is the face of plan case c on the plan's issue: one
