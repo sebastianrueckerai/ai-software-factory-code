@@ -86,10 +86,11 @@ func packageDir(t testing.TB) string {
 	return dir
 }
 
-// DSN is database factory_test_<name>_<hash of the package directory>, dropped and created empty at its
-// first use in the test binary, and again when the test of that first use
-// runs once more (go test -count). The test fails without
-// FACTORYD_TEST_DATABASE_URL.
+// DSN is database factory_test_<name>_<hash of the package directory>, or
+// factory_test_<process>_<name>_<hash> while a live run of the same package
+// holds that one. It is dropped and created empty at its first use in the
+// test binary, and again when the test of that first use runs once more (go
+// test -count). The test fails without FACTORYD_TEST_DATABASE_URL.
 func DSN(t testing.TB, name string) string {
 	t.Helper()
 	return create(t, packageDir(t), name, false).dsn
@@ -244,6 +245,13 @@ func create(t testing.TB, dir, name string, migrated bool) taken {
 	}
 	sweep.Do(func() { dropOrphans(t, conn) })
 	dbName, owner := databaseName(dir, name), strconv.Itoa(os.Getpid())
+	var holder string
+	if err := conn.QueryRowContext(ctx, `SELECT coalesce(max(split_part(shobj_description(oid, 'pg_database'), ' ', 1)), '') FROM pg_database WHERE datname = $1`, dbName).Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
+	if holder != "" && !gone(holder) { // another run of this package goes on beside this one
+		dbName = databaseName(dir, owner+"_"+name)
+	}
 	if migrated {
 		owner += " " + fromTemplate(t, conn, *u, dbName)
 	} else {
@@ -417,7 +425,8 @@ func migrationsHash(t testing.TB) string {
 }
 
 // dropOrphans drops every test database whose comment names a process that
-// is gone: go test runs one binary per package, and the databases a binary
+// is gone, but for a copy of the template under its folder's name, which the
+// next run keeps: go test runs one binary per package, and the databases a binary
 // made outlive it. Without the sweep a run's databases pile up on the
 // server, 142 of about 11 MB each in a CI pod's /tmp of 4 GiB. A database
 // with no such comment is left alone. create holds Lock.
@@ -428,22 +437,22 @@ func dropOrphans(t testing.TB, conn *sql.Conn) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var gone []string
+	var orphans []string
 	for rows.Next() {
 		var name, owner string
 		if err := rows.Scan(&name, &owner); err != nil {
 			t.Fatal(err)
 		}
-		pid, err := strconv.Atoi(strings.TrimSpace(owner))
-		if err == nil && pid > 0 && syscall.Kill(pid, 0) == syscall.ESRCH {
-			gone = append(gone, name)
+		pid, _, copied := strings.Cut(owner, " ")
+		if gone(pid) && (!copied || strings.HasPrefix(name, dbPrefix+pid+"_")) {
+			orphans = append(orphans, name)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
 	_ = rows.Close() // rows.Err above holds any error of the read
-	for _, name := range gone {
+	for _, name := range orphans {
 		if _, err := conn.ExecContext(ctx, `DROP DATABASE IF EXISTS "`+name+`" WITH (FORCE)`); err != nil {
 			t.Fatal(err)
 		}

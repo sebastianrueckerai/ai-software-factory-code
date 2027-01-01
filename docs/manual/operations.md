@@ -68,7 +68,8 @@ check`, `ci.yml` and `pr.yml` all run them this one way:
   or in `/usr/lib/postgresql/17/bin`. The runner and sandbox images carry them,
   and main CI installs them. Each package with store tests
   migrates its own database `factory_test_<package>_<hash>`, dropped and
-  created empty at its first test (`internal/schema/schematest`), so the
+  created empty at its first test (`internal/schema/schematest`). A second run
+  beside a live one in the same folder takes databases of its own. So the
   packages run in parallel; that URL's user must be allowed to create
   databases.
 

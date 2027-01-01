@@ -122,11 +122,58 @@ func TestDatabaseNameKeepsThePackageHash(t *testing.T) {
 	}
 	short, long := name("schematest_name"), name(strings.Repeat("n", 100))
 	hash := regexp.MustCompile(`_[0-9a-f]{8}$`)
-	if !strings.HasPrefix(short, "factory_test_schematest_name_") || !hash.MatchString(short) {
+	if !regexp.MustCompile(`^factory_test_([0-9]+_)?schematest_name_[0-9a-f]{8}$`).MatchString(short) {
 		t.Fatalf("name %q is not factory_test_schematest_name_<8 hex>", short)
 	}
 	if len(long) != 63 || !hash.MatchString(long) || long[len(long)-8:] != short[len(short)-8:] {
 		t.Fatalf("long name %q (%d bytes), want 63 bytes ending in the hash of %q", long, len(long), short)
+	}
+}
+
+// A second run of a package beside a live one gets databases of its own and leaves those of the first. They
+// end with it: the next binary's sweep drops them, also the copies of the template.
+func TestASecondRunOfAPackageTakesItsOwnDatabases(t *testing.T) {
+	dsn, copied := schematest.Empty(t, "schematest_copied")
+	plain, err := sql.Open("pgx", schematest.DSN(t, "schematest_plain"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { plain.Close() })
+	if os.Getenv("SCHEMATEST_BESIDE_CHILD") != "" {
+		t.Logf("took %s", dsn)
+		return
+	}
+	for _, db := range []*sql.DB{copied, plain} {
+		if _, err := db.Exec(`CREATE TABLE marks (id int)`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		if _, err := copied.Exec(`DROP TABLE marks`); err != nil {
+			t.Error(err)
+		}
+	})
+	beside := func() (pid int) {
+		child := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1", "-test.v")
+		child.Env = append(os.Environ(), "SCHEMATEST_BESIDE_CHILD=1")
+		out, err := child.CombinedOutput()
+		if name := fmt.Sprintf("/factory_test_%d_schematest_copied_", child.Process.Pid); err != nil || !strings.Contains(string(out), name) {
+			t.Fatalf("%v\n%s\nwant a run that took %s", err, out, name)
+		}
+		return child.Process.Pid
+	}
+	first := beside()
+	beside()
+	for _, db := range []*sql.DB{copied, plain} {
+		var marks bool
+		var left int
+		if err := db.QueryRow(`SELECT to_regclass('marks') IS NOT NULL, (SELECT count(*) FROM pg_database WHERE starts_with(datname, $1))`,
+			fmt.Sprintf("factory_test_%d_", first)).Scan(&marks, &left); err != nil {
+			t.Fatal(err)
+		}
+		if !marks || left != 0 {
+			t.Errorf("after two runs beside this one: its table stands %v, %d databases of the ended run stand; want true and 0", marks, left)
+		}
 	}
 }
 
