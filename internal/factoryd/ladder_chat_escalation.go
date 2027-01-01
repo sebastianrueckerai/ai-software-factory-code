@@ -3,6 +3,7 @@ package factoryd
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -92,16 +93,14 @@ func (r *ladder) waitOnAsk(ctx context.Context, c cases.Case) (bool, error) {
 		if err := r.store.RemoveTaskDeps(ctx, t.ID, []string{h.ID}); err != nil {
 			return false, err
 		}
-		if err := r.store.SetCaseFact(ctx, c.ID, factWaitsOn, ""); err != nil {
-			return false, err
-		}
 		if err := r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, h.IssueNumber, true); err != nil {
 			log.Printf("task %s: issue #%d no longer on #%d: %s", t.ID, t.IssueNumber, h.IssueNumber, MaskedErr(err))
 		}
-		r.record(ctx, t.ID, "dependencies_done", gateresults.GateEnd(t, gateresults.GateDependencies, map[string]any{"case": c.ID}))
+		r.timeline.AppendNew(ctx, t.ID, "dependencies_done", gateresults.GateEnd(t, gateresults.GateDependencies, map[string]any{"case": c.ID}), "case")
 		if _, err := r.Act(ctx, ActInput{TaskID: t.ID, CaseID: c.ID, By: kernel.FactoryDecider, Via: kernel.ViaFactoryd, Rung: 0,
 			Res: cases.Resolution{Action: cases.ActResume, Note: note}}); err != nil {
-			return false, fmt.Errorf("%s, and the factory's resume was refused: %w", note, err)
+			// the case climbs, and waits on that card no more
+			return false, errors.Join(fmt.Errorf("%s, and the factory's resume was refused: %w", note, err), r.store.SetCaseFact(ctx, c.ID, factWaitsOn, ""))
 		}
 		return true, nil
 	}
@@ -121,9 +120,6 @@ func (r *ladder) waitOnAsk(ctx context.Context, c cases.Case) (bool, error) {
 	if err := r.store.AddTaskDeps(ctx, t.ID, []string{h.ID}); err != nil {
 		return false, err
 	}
-	if err := r.store.SetCaseFact(ctx, c.ID, factWaitsOn, h.ID); err != nil {
-		return false, err
-	}
 	if err := r.store.SetGate(ctx, t.ID, gateresults.GateDependencies, time.Now()); err != nil {
 		return false, err
 	}
@@ -131,8 +127,12 @@ func (r *ladder) waitOnAsk(ctx context.Context, c cases.Case) (bool, error) {
 	if err := r.forgejo.SetIssueDependency(ctx, repo, t.IssueNumber, h.IssueNumber, false); err != nil {
 		log.Printf("task %s: issue #%d on #%d: %s", t.ID, t.IssueNumber, h.IssueNumber, MaskedErr(err))
 	}
-	r.record(ctx, t.ID, "dependencies_wait", map[string]any{"on": []int64{h.IssueNumber}, "case": c.ID})
+	r.timeline.AppendNew(ctx, t.ID, "dependencies_wait", map[string]any{"on": []int64{h.IssueNumber}, "case": c.ID}, "case")
 	PullQueued(ctx, r.store, r.cfg.Workflows)
+	// the fact last: a run that finds it takes the wait as whole
+	if err := r.store.SetCaseFact(ctx, c.ID, factWaitsOn, h.ID); err != nil {
+		return false, err
+	}
 	return hold()
 }
 

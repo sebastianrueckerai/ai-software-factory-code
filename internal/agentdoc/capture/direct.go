@@ -1160,6 +1160,11 @@ func (agentDocCardStore) SetGateWait(context.Context, string, string) error { re
 // SetRevisionWait: no captured step waits on a replan's revision, so no card shows that wait.
 func (agentDocCardStore) SetRevisionWait(context.Context, string, string) error { return nil }
 
+// AlertByTask: no captured step asks an issue's author.
+func (agentDocCardStore) AlertByTask(context.Context, string, string) (alerts.Alert, bool, error) {
+	return alerts.Alert{}, false, nil
+}
+
 // SetPauseFix: no captured step repairs a red main.
 func (agentDocCardStore) SetPauseFix(context.Context, string, string) error { return nil }
 

@@ -2,7 +2,10 @@ package workflow_test
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -143,5 +146,126 @@ func TestANewParkWithNoSessionBetweenHasItsOwnRow(t *testing.T) {
 	}
 	if rows := bytes.Count(timeline, []byte(`"step":"image_park"`)); rows != 2 || second.Park.CreatedAt.Equal(first.Park.CreatedAt) || !again.Park.CreatedAt.Equal(second.Park.CreatedAt) {
 		t.Errorf("%d rows for parks %+v, %+v and the retry's %+v; want two parks and a row for each", rows, first.Park, second.Park, again.Park)
+	}
+}
+
+// diesAtAnchor is a store whose first intake event is never written, as for
+// an attempt that died before it.
+type diesAtAnchor struct {
+	*factoryd.PGStore
+	died bool
+}
+
+func (s *diesAtAnchor) InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error) {
+	if !s.died {
+		s.died = true
+		return 0, errors.New("the attempt died")
+	}
+	return s.PGStore.InsertIntakeEvent(ctx, e)
+}
+
+// An information request that died between its comment and the comment's
+// anchor is followed by one that takes that comment: one comment, one line,
+// one anchor.
+func TestRequestInfoThatDiedAfterItsCommentPostsNoSecondOne(t *testing.T) {
+	g := newLabelledCard(t)
+	r, err := factoryd.NewRunner(g.config(), &diesAtAnchor{PGStore: g.pg}, kubeFake{}, g.f, nil, g.objects, &factoryd.SupervisorModel{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.WaitRungs)
+	g.r = r
+	if _, err := g.actEnv().ExecuteActivity(stepnames.ActivityRequestInfo, cardID, "Which version do you use?"); err == nil {
+		t.Fatal("the first attempt ended well, want it dead before the anchor")
+	}
+	var id int64
+	actOut(t, g.actEnv(), stepnames.ActivityRequestInfo, &id, cardID, "Which version do you use?")
+	g.wantWait("waiting-poster")
+	timeline, err := g.objects.Get(t.Context(), "sessions/"+cardID+"/timeline.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := g.fj.Issue("sf/app", 1).Comments
+	lines, anchors := bytes.Count(timeline, []byte(`"step":"info_requested"`)), g.count(`SELECT count(*) FROM intake_events WHERE task_id = $1 AND kind = $2 AND comment_id = $3`, cardID, factoryd.IntakeInfoRequest, id)
+	if len(said) != 1 || said[0].ID != id || lines != 1 || anchors != 1 {
+		t.Errorf("comment %d of %d, %d lines, %d anchors; want one of each", id, len(said), lines, anchors)
+	}
+}
+
+// An information request that died between its anchor and its alert is
+// followed by one that writes the alert, and a third run writes no other.
+func TestRequestInfoThatDiedBeforeItsAlertWritesItOnce(t *testing.T) {
+	g := newLabelledCard(t)
+	var id int64
+	actOut(t, g.actEnv(), stepnames.ActivityRequestInfo, &id, cardID, "Which version do you use?")
+	if _, err := g.pg.DB().ExecContext(t.Context(), `DELETE FROM alerts WHERE task_id = $1`, cardID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		g.runAct(stepnames.ActivityRequestInfo, cardID, "Which version do you use?")
+		all := g.count(`SELECT count(*) FROM alerts WHERE task_id = $1`, cardID)
+		if n := g.count(`SELECT count(*) FROM alerts WHERE task_id = $1 AND kind = 'info_request' AND source = 'agent' AND detail->>'comment' = $2`, cardID, strconv.FormatInt(id, 10)); n != 1 || all != 1 {
+			t.Errorf("%d alerts, %d of comment %d; want its one", all, n, id)
+		}
+	}
+}
+
+// diesAtRow is a store whose first card row is never written.
+type diesAtRow struct {
+	*factoryd.PGStore
+	died bool
+}
+
+func (s *diesAtRow) CreateTask(ctx context.Context, t kernel.Task) error {
+	if !s.died {
+		s.died = true
+		return errors.New("the attempt died")
+	}
+	return s.PGStore.CreateTask(ctx, t)
+}
+
+// A park that died between its tool card's issue and the card's row is
+// followed by one whose tool card takes that issue.
+func TestAParkThatDiedAfterItsToolCardsIssueFilesNoSecondOne(t *testing.T) {
+	g := newLabelledCard(t)
+	r, err := factoryd.NewRunner(g.config(), &diesAtRow{PGStore: g.pg}, kubeFake{}, g.f, nil, g.objects, &factoryd.SupervisorModel{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.WaitRungs)
+	g.r = r
+	// a dead attempt closes nothing
+	const closes = "PATCH /api/v1/repos/sf/app/issues/2"
+	g.fj.Fail(closes, 500, `{"message":"down"}`)
+	if _, err := g.actEnv().ExecuteActivity(stepnames.ActivityParkForTool, cardID, "ffmpeg", "cut a clip"); err == nil {
+		t.Fatal("the first attempt ended well, want it dead before the row")
+	}
+	g.fj.Unhandle(closes)
+	var p activityio.ToolPark
+	actOut(t, g.actEnv(), stepnames.ActivityParkForTool, &p, cardID, "ffmpeg", "cut a clip")
+	if n := len(g.fj.Repo("sf/app").Issues); n != 2 || p.Park.ToolIssue != 2 {
+		t.Errorf("%d issues, the tool card on #%d; want the card's and the tool card's on #2", n, p.Park.ToolIssue)
+	}
+}
+
+// A park that asks a human after a refusal spends the refusal. Its retry puts
+// the same ask and files no tool card.
+func TestAParkThatAsksAHumanPutsTheSameAskOnARetry(t *testing.T) {
+	g := newLabelledCard(t)
+	var p, first, again activityio.ToolPark
+	actOut(t, g.actEnv(), stepnames.ActivityParkForTool, &p, cardID, "ffmpeg", "cut a clip")
+	if err := g.pg.WakeImagePark(t.Context(), cardID, p.Park.CreatedAt, "the build failed", ""); err != nil {
+		t.Fatal(err)
+	}
+	g.runAct(stepnames.ActivitySetState, cardID, "running")
+	actOut(t, g.actEnv(), stepnames.ActivityParkForTool, &first, cardID, "sox", "cut a sound")
+	actOut(t, g.actEnv(), stepnames.ActivityParkForTool, &again, cardID, "sox", "cut a sound")
+	timeline, err := g.objects.Get(t.Context(), "sessions/"+cardID+"/timeline.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asks, filed := bytes.Count(timeline, []byte(`"human":true`)), g.count(`SELECT count(*) FROM tasks WHERE id <> $1`, cardID)
+	if first.Ask == "" || again.Ask != first.Ask || asks != 1 || filed != 1 || cardStatus(t, g) != "running" {
+		t.Errorf("asks %q and %q, %d lines, %d tool cards, card %s; want the one ask twice, one line, the first park's card and the card running", first.Ask, again.Ask, asks, filed, cardStatus(t, g))
 	}
 }

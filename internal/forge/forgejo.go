@@ -1987,6 +1987,30 @@ func (f *Forgejo) CreateIssueComment(ctx context.Context, owner, repo string, is
 	return c.ID, nil
 }
 
+// CommentMarked posts body on issue issueNumber with mark, the id of the
+// event it tells, in a hidden last line, and answers the comment's id. The
+// bot's comment that carries mark already is that comment: an attempt that
+// died before it recorded the id posted it. Mark "" posts always.
+func (f *Forgejo) CommentMarked(ctx context.Context, owner, repo string, issueNumber int64, body, mark string) (int64, error) {
+	if mark == "" {
+		return f.CreateIssueComment(ctx, owner, repo, issueNumber, body)
+	}
+	body = Marked(body, mark)
+	have, err := f.ListIssueComments(ctx, owner, repo, issueNumber)
+	if err != nil {
+		return 0, err
+	}
+	for _, c := range have {
+		if c.Author == f.BotUser && strings.HasSuffix(c.Body, Marked("", mark)) {
+			return c.ID, nil
+		}
+	}
+	return f.CreateIssueComment(ctx, owner, repo, issueNumber, body)
+}
+
+// Marked is body with mark in the hidden last line CommentMarked reads.
+func Marked(body, mark string) string { return body + "\n\n<!-- factoryd " + mark + " -->" }
+
 // IssueComment is a comment on an issue or pull request as Forgejo lists
 // it.
 type IssueComment struct {

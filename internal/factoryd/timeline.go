@@ -100,6 +100,28 @@ func (tl *Timeline) AppendUnlessPending(ctx context.Context, taskID, step string
 	return tl.append(ctx, taskID, step, detail, func(prev []byte) bool { return openStep(prev, step, closers...) != nil })
 }
 
+// AppendNew appends the step unless a line of its name has detail's values
+// at keys, which name the event, the check and the write under one lock. A
+// failed append is logged, never fails the step it describes.
+func (tl *Timeline) AppendNew(ctx context.Context, taskID, step string, detail map[string]any, keys ...string) {
+	defer tl.lock(taskID)()
+	if _, err := tl.append(ctx, taskID, step, detail, func(prev []byte) bool {
+		for line := range bytes.SplitSeq(prev, []byte("\n")) {
+			var m map[string]any
+			if json.Unmarshal(line, &m) == nil && m["step"] == step && !slices.ContainsFunc(keys, func(k string) bool {
+				have, _ := json.Marshal(m[k])
+				want, _ := json.Marshal(detail[k])
+				return !bytes.Equal(have, want)
+			}) {
+				return true
+			}
+		}
+		return false
+	}); err != nil {
+		log.Printf("task %s: timeline %s: %v", taskID, step, err)
+	}
+}
+
 // append writes the step unless skip, given the timeline so far, says no.
 func (tl *Timeline) append(ctx context.Context, taskID, step string, detail map[string]any, skip func(prev []byte) bool) (bool, error) {
 	key := "sessions/" + taskID + "/timeline.jsonl"

@@ -1936,19 +1936,10 @@ func (in *Intake) refused(ctx context.Context, via string, repo kernel.Repo, iss
 	}
 	text := in.refusalText(r)
 	if !slices.ContainsFunc(have, func(h factoryd.IntakeRefusal) bool { return h.Key == r.Key() }) {
-		marker := fmt.Sprintf("<!-- factoryd refusal %s -->", r.Key())
-		comments, err := in.Forgejo.ListIssueComments(ctx, repo.Owner, repo.Name, issue.Index)
-		if err != nil {
+		if _, err := in.Forgejo.CommentMarked(ctx, repo.Owner, repo.Name, issue.Index, text, "refusal "+r.Key()); err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(comments, func(c forge.IssueComment) bool {
-			return c.Author == in.BotUser && strings.HasSuffix(c.Body, marker)
-		}) {
-			if _, err := in.Forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, issue.Index, text+"\n\n"+marker); err != nil {
-				return err
-			}
-			log.Printf("%s: issue #%d on %s: no card: %s", via, issue.Index, full, text)
-		}
+		log.Printf("%s: issue #%d on %s: no card: %s", via, issue.Index, full, text)
 	}
 	if err := in.Store.RecordRefusal(ctx, full, issue.Index, r.Key(), text, IssueSHA(issue.Title, issue.Body)); err != nil {
 		return err
