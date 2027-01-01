@@ -235,6 +235,7 @@ type flow struct {
 	requestLocks sync.Map
 	gateWait     gateWaitLine
 	pauses       pauseCards
+	taskAlerts   taskAlerts
 	// stageMu lets one card's start at a time make its stage's branch or bring
 	// main into it
 	stageMu sync.Mutex
@@ -364,6 +365,7 @@ func assemble(b *runnerBase) *Runner {
 type RunnerStore interface {
 	Store
 	pauseCards
+	taskAlerts
 }
 
 func NewRunner(cfg RunnerConfig, store RunnerStore, kube kube.Kube, forgejo *forge.Forgejo, completion *Completion, objects objects.ObjectStore, supervisor *SupervisorModel) (*Runner, error) {
@@ -454,6 +456,7 @@ func NewRunner(cfg RunnerConfig, store RunnerStore, kube kube.Kube, forgejo *for
 	runner.session.ledger = ledger
 	runner.session.gateWait, runner.flow.gateWait = gateWait, gateWait
 	runner.flow.pauses = store
+	runner.flow.taskAlerts = store
 	runner.planning.revisionWait = revisionWait
 	runner.proofs.rows = rows
 	runner.roll.reverted = reverted

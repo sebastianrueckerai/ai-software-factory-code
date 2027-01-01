@@ -3,22 +3,17 @@ package gateway_test
 import (
 	"context"
 	"database/sql"
-	"os"
 	"reflect"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/gateway"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
 
-// Requires a disposable Postgres: GATEWAY_TEST_DATABASE_URL must point at a
-// database this test may wipe. It fails without one.
 func TestPGStore(t *testing.T) {
-	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Fatal("GATEWAY_TEST_DATABASE_URL not set: run `scripts/pg-test.sh go test ./...` or `make test`")
-	}
+	dsn := schematest.DSN(t, "gateway_store")
 	ctx := context.Background()
 
 	s, err := gateway.OpenStore(ctx, dsn)

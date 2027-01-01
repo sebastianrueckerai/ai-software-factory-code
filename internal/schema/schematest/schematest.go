@@ -50,6 +50,9 @@ var (
 )
 
 const (
+	// Lock names the advisory lock of the server under which a binary makes
+	// and sweeps databases.
+	Lock = "schematest-template"
 	// dbPrefix names every test database.
 	dbPrefix = "factory_test_"
 	// templatePrefix names the migrated templates, one per hash of the
@@ -83,10 +86,11 @@ func packageDir(t testing.TB) string {
 	return dir
 }
 
-// DSN is database factory_test_<name>_<hash of the package directory>, dropped and created empty at its
-// first use in the test binary, and again when the test of that first use
-// runs once more (go test -count). The test fails without
-// FACTORYD_TEST_DATABASE_URL.
+// DSN is database factory_test_<name>_<hash of the package directory>, or
+// factory_test_<process>_<name>_<hash> while a live run of the same package
+// holds that one. It is dropped and created empty at its first use in the
+// test binary, and again when the test of that first use runs once more (go
+// test -count). The test fails without FACTORYD_TEST_DATABASE_URL.
 func DSN(t testing.TB, name string) string {
 	t.Helper()
 	return create(t, packageDir(t), name, false).dsn
@@ -228,13 +232,31 @@ func create(t testing.TB, dir, name string, migrated bool) taken {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	sweep.Do(func() { dropOrphans(t, db) })
+	// One binary at a time sweeps, makes its database and names itself as the owner. A sweep beside that would
+	// read the owner of a run before, which is gone, and drop the database that this binary has just made.
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close() // #nosec G104 -- db.Close then ends the session, and with it the lock
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtext('`+Lock+`'))`); err != nil {
+		t.Fatal(err)
+	}
+	sweep.Do(func() { dropOrphans(t, conn) })
 	dbName, owner := databaseName(dir, name), strconv.Itoa(os.Getpid())
+	var holder string
+	if err := conn.QueryRowContext(ctx, `SELECT coalesce(max(split_part(shobj_description(oid, 'pg_database'), ' ', 1)), '') FROM pg_database WHERE datname = $1`, dbName).Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
+	if holder != "" && !gone(holder) { // another run of this package goes on beside this one
+		dbName = databaseName(dir, owner+"_"+name)
+	}
 	if migrated {
-		owner += " " + fromTemplate(t, db, *u, dbName)
+		owner += " " + fromTemplate(t, conn, *u, dbName)
 	} else {
 		for _, stmt := range []string{`DROP DATABASE IF EXISTS "` + dbName + `" WITH (FORCE)`, `CREATE DATABASE "` + dbName + `"`} {
-			if _, err := db.Exec(stmt); err != nil {
+			if _, err := conn.ExecContext(ctx, stmt); err != nil {
 				t.Fatalf("%s: %v", stmt, err)
 			}
 		}
@@ -244,7 +266,7 @@ func create(t testing.TB, dir, name string, migrated bool) taken {
 		// No test outlives a crash of the server: commits need not wait for the disk.
 		`ALTER DATABASE "` + dbName + `" SET synchronous_commit = off`,
 	} {
-		if _, err := db.Exec(stmt); err != nil {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
 		}
 	}
@@ -271,21 +293,13 @@ var tmpl struct {
 // migrations on disk and answers the template's name. It builds the
 // template when the server lacks it, and keeps a copy that an earlier run
 // left when the copy's process is gone and its schema is the template's:
-// a DROP DATABASE waits for the server's disk. It works under a lock of
-// the server, so the package binaries of a run build the template once,
-// and drops the templates and copies of other migrations that no run used
-// for templateIdle, and the half-built template of a killed run.
-func fromTemplate(t testing.TB, db *sql.DB, server url.URL, name string) string {
+// a DROP DATABASE waits for the server's disk. create holds Lock, so the
+// package binaries of a run build the template once. It also drops the
+// templates and copies of other migrations that no run used for
+// templateIdle, and the half-built template of a killed run.
+func fromTemplate(t testing.TB, conn *sql.Conn, server url.URL, name string) string {
 	t.Helper()
 	ctx := context.Background()
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close() // #nosec G104 -- closing the session also drops its lock
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtext('schematest-template'))`); err != nil {
-		t.Fatal(err)
-	}
 	exec := func(stmt string) {
 		t.Helper()
 		if _, err := conn.ExecContext(ctx, stmt); err != nil {
@@ -411,33 +425,35 @@ func migrationsHash(t testing.TB) string {
 }
 
 // dropOrphans drops every test database whose comment names a process that
-// is gone: go test runs one binary per package, and the databases a binary
+// is gone, but for a copy of the template under its folder's name, which the
+// next run keeps: go test runs one binary per package, and the databases a binary
 // made outlive it. Without the sweep a run's databases pile up on the
 // server, 142 of about 11 MB each in a CI pod's /tmp of 4 GiB. A database
-// with no such comment is left alone.
-func dropOrphans(t testing.TB, db *sql.DB) {
+// with no such comment is left alone. create holds Lock.
+func dropOrphans(t testing.TB, conn *sql.Conn) {
 	t.Helper()
-	rows, err := db.Query(`SELECT datname, coalesce(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE starts_with(datname, $1)`, dbPrefix)
+	ctx := context.Background()
+	rows, err := conn.QueryContext(ctx, `SELECT datname, coalesce(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE starts_with(datname, $1)`, dbPrefix)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var gone []string
+	var orphans []string
 	for rows.Next() {
 		var name, owner string
 		if err := rows.Scan(&name, &owner); err != nil {
 			t.Fatal(err)
 		}
-		pid, err := strconv.Atoi(strings.TrimSpace(owner))
-		if err == nil && pid > 0 && syscall.Kill(pid, 0) == syscall.ESRCH {
-			gone = append(gone, name)
+		pid, _, copied := strings.Cut(owner, " ")
+		if gone(pid) && (!copied || strings.HasPrefix(name, dbPrefix+pid+"_")) {
+			orphans = append(orphans, name)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
 	_ = rows.Close() // rows.Err above holds any error of the read
-	for _, name := range gone {
-		if _, err := db.Exec(`DROP DATABASE IF EXISTS "` + name + `" WITH (FORCE)`); err != nil {
+	for _, name := range orphans {
+		if _, err := conn.ExecContext(ctx, `DROP DATABASE IF EXISTS "`+name+`" WITH (FORCE)`); err != nil {
 			t.Fatal(err)
 		}
 	}

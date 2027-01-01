@@ -2,6 +2,7 @@ package schematest_test
 
 import (
 	"database/sql"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -120,7 +122,7 @@ func TestDatabaseNameKeepsThePackageHash(t *testing.T) {
 	}
 	short, long := name("schematest_name"), name(strings.Repeat("n", 100))
 	hash := regexp.MustCompile(`_[0-9a-f]{8}$`)
-	if !strings.HasPrefix(short, "factory_test_schematest_name_") || !hash.MatchString(short) {
+	if !regexp.MustCompile(`^factory_test_([0-9]+_)?schematest_name_[0-9a-f]{8}$`).MatchString(short) {
 		t.Fatalf("name %q is not factory_test_schematest_name_<8 hex>", short)
 	}
 	if len(long) != 63 || !hash.MatchString(long) || long[len(long)-8:] != short[len(short)-8:] {
@@ -128,12 +130,60 @@ func TestDatabaseNameKeepsThePackageHash(t *testing.T) {
 	}
 }
 
+// A second run of a package beside a live one gets databases of its own and leaves those of the first. They
+// end with it: the next binary's sweep drops them, also the copies of the template.
+func TestASecondRunOfAPackageTakesItsOwnDatabases(t *testing.T) {
+	dsn, copied := schematest.Empty(t, "schematest_copied")
+	plain, err := sql.Open("pgx", schematest.DSN(t, "schematest_plain"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { plain.Close() })
+	if os.Getenv("SCHEMATEST_BESIDE_CHILD") != "" {
+		t.Logf("took %s", dsn)
+		return
+	}
+	for _, db := range []*sql.DB{copied, plain} {
+		if _, err := db.Exec(`CREATE TABLE marks (id int)`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		if _, err := copied.Exec(`DROP TABLE marks`); err != nil {
+			t.Error(err)
+		}
+	})
+	beside := func() (pid int) {
+		child := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1", "-test.v")
+		child.Env = append(os.Environ(), "SCHEMATEST_BESIDE_CHILD=1")
+		out, err := child.CombinedOutput()
+		if name := fmt.Sprintf("/factory_test_%d_schematest_copied_", child.Process.Pid); err != nil || !strings.Contains(string(out), name) {
+			t.Fatalf("%v\n%s\nwant a run that took %s", err, out, name)
+		}
+		return child.Process.Pid
+	}
+	first := beside()
+	beside()
+	for _, db := range []*sql.DB{copied, plain} {
+		var marks bool
+		var left int
+		if err := db.QueryRow(`SELECT to_regclass('marks') IS NOT NULL, (SELECT count(*) FROM pg_database WHERE starts_with(datname, $1))`,
+			fmt.Sprintf("factory_test_%d_", first)).Scan(&marks, &left); err != nil {
+			t.Fatal(err)
+		}
+		if !marks || left != 0 {
+			t.Errorf("after two runs beside this one: its table stands %v, %d databases of the ended run stand; want true and 0", marks, left)
+		}
+	}
+}
+
 // The first DSN of a test binary drops every database whose comment names a process that is
-// gone; one of a live process and one without the comment stay. DSN comments its database
-// with the binary's own process.
+// gone; one of a live process and one without the comment stay. So does one that a live process takes over
+// from a gone one while the sweep waits for its turn. DSN comments its database with the binary's own
+// process. Every name carries this process, as several runs share a server.
 func TestTheSweepDropsOnlyTheDatabasesOfGoneProcesses(t *testing.T) {
 	if os.Getenv("SCHEMATEST_SWEEP_CHILD") != "" {
-		db, err := sql.Open("pgx", schematest.DSN(t, "schematest_sweep"))
+		db, err := sql.Open("pgx", schematest.DSN(t, fmt.Sprintf("schematest_sweep_%d", os.Getpid())))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,16 +206,23 @@ func TestTheSweepDropsOnlyTheDatabasesOfGoneProcesses(t *testing.T) {
 	if err := ended.Run(); err != nil {
 		t.Fatal(err)
 	}
+	turn, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := turn.ExecContext(t.Context(), `SELECT pg_advisory_lock(hashtext('`+schematest.Lock+`'))`); err != nil {
+		t.Fatal(err)
+	}
+	prefix := fmt.Sprintf("factory_test_sweep_%d_", os.Getpid())
 	made := map[string]string{
-		"factory_test_sweep_gone":    strconv.Itoa(ended.Process.Pid),
-		"factory_test_sweep_live":    strconv.Itoa(os.Getpid()),
-		"factory_test_sweep_unowned": "",
+		prefix + "gone":    strconv.Itoa(ended.Process.Pid),
+		prefix + "taken":   strconv.Itoa(ended.Process.Pid),
+		prefix + "live":    strconv.Itoa(os.Getpid()),
+		prefix + "unowned": "",
 	}
 	for name, owner := range made {
-		for _, stmt := range []string{`DROP DATABASE IF EXISTS "` + name + `"`, `CREATE DATABASE "` + name + `"`} {
-			if _, err := db.Exec(stmt); err != nil {
-				t.Fatal(err)
-			}
+		if _, err := db.Exec(`CREATE DATABASE "` + name + `"`); err != nil {
+			t.Fatal(err)
 		}
 		if owner != "" {
 			if _, err := db.Exec(`COMMENT ON DATABASE "` + name + `" IS '` + owner + `'`); err != nil {
@@ -179,11 +236,34 @@ func TestTheSweepDropsOnlyTheDatabasesOfGoneProcesses(t *testing.T) {
 		})
 	}
 	child := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1")
-	child.Env = append(os.Environ(), "SCHEMATEST_SWEEP_CHILD=1")
-	if out, err := child.CombinedOutput(); err != nil {
+	child.Env = append(os.Environ(), "SCHEMATEST_SWEEP_CHILD=1", "PGAPPNAME="+prefix)
+	ends := make(chan error, 1)
+	var out []byte
+	go func() {
+		var err error
+		out, err = child.CombinedOutput()
+		ends <- err
+	}()
+	for waits := false; !waits; time.Sleep(20 * time.Millisecond) {
+		select {
+		case err := <-ends:
+			t.Fatalf("the sweep ran beside a binary that had the turn: %v\n%s", err, out)
+		default:
+		}
+		if err := db.QueryRow(`SELECT EXISTS (SELECT FROM pg_stat_activity WHERE application_name = $1 AND wait_event = 'advisory')`, prefix).Scan(&waits); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`COMMENT ON DATABASE "` + prefix + `taken" IS '` + strconv.Itoa(os.Getpid()) + `'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := turn.ExecContext(t.Context(), `SELECT pg_advisory_unlock_all()`); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ends; err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for name, want := range map[string]bool{"factory_test_sweep_gone": false, "factory_test_sweep_live": true, "factory_test_sweep_unowned": true} {
+	for name, want := range map[string]bool{prefix + "gone": false, prefix + "taken": true, prefix + "live": true, prefix + "unowned": true} {
 		var there bool
 		if err := db.QueryRow(`SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)`, name).Scan(&there); err != nil {
 			t.Fatal(err)
