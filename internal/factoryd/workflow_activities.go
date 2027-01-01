@@ -250,7 +250,8 @@ func (r *flow) BotRefs(ctx context.Context, tree policy.Tree, t kernel.Task) (*B
 }
 
 // EnsureIssue checks the task is mirrored by a Forgejo issue (both intake
-// paths link one before the workflow starts) and opens the timeline.
+// paths link one before the workflow starts), records a filing that died
+// before it did (cardCreated) and opens the timeline.
 func (r *flow) EnsureIssue(ctx context.Context, taskID string) error {
 	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
@@ -259,6 +260,9 @@ func (r *flow) EnsureIssue(ctx context.Context, taskID string) error {
 	// a report task comments on its parent's issue
 	if t.IssueNumber == 0 && !kernel.IsReport(t) {
 		return activityio.TerminalError("task %s has no linked issue", taskID)
+	}
+	if t.IssueNumber != 0 {
+		r.timeline.cardCreated(ctx, t, r.forgejo.BotUser)
 	}
 	return r.timeline.Append(ctx, taskID, "intake", map[string]any{"source": t.Source, "issue": t.IssueNumber, "started": textutil.RFC3339(t.CreatedAt)})
 }

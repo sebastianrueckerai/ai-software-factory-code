@@ -21,7 +21,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
@@ -557,23 +556,7 @@ func (r *flow) fileToolCard(ctx context.Context, a toolAsker, p activityio.Image
 	if a.card != nil {
 		card.Parent, card.Priority, card.Author = a.card.ID, a.card.Priority, a.card.Author
 	}
-	// an attempt that died before the card's row left its issue, which
-	// carries the card's id
-	b.Body = forge.Marked(b.Body, "tool card "+card.ID)
-	open, _, err := r.forgejo.SearchOpenIssues(ctx, proj.Repo().Owner, proj.Repo().Name, card.ID)
-	if err != nil {
-		return kernel.Task{}, err
-	}
-	var reuse int64
-	for _, is := range open {
-		if is.Poster.UserName == r.forgejo.BotUser && strings.Contains(is.Body, forge.Marked("", "tool card "+card.ID)) {
-			reuse = is.Index
-		}
-	}
-	if card, err = plans.FileEntry(proj, card); err != nil {
-		return kernel.Task{}, err
-	}
-	card, _, err = fileStarted(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, proj, b, nil, card, reuse)
+	card, _, err = FileAgentTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, proj, b, nil, card)
 	return card, err
 }
 

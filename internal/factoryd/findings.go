@@ -535,12 +535,6 @@ func lateFindingsID(id string) string {
 	return "t-" + hex.EncodeToString(sum[:6])
 }
 
-// lateFindingsMarker marks the issue of that card, so a filing that stopped
-// between the issue and its row finds it again.
-func lateFindingsMarker(id string) string {
-	return fmt.Sprintf("<!-- factoryd late findings of %s -->", id)
-}
-
 // stepLateFindings opens the timeline of a card of late findings and names
 // the merged card they are of.
 const stepLateFindings = "late_findings"
@@ -604,35 +598,11 @@ func (r *flow) fileLateFindings(ctx context.Context, t kernel.Task) error {
 		return err
 	}
 	b := lateFindingsBrief(t, found)
-	card, err := plans.FileEntry(p, kernel.Task{ID: id, RiskClass: "standard", Source: kernel.SourceRework, Objective: alerts.IssueObjective(b.Title, b.Body),
-		BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, policy.TrackDirect, 0)})
-	if err != nil {
-		return err
-	}
-	marker := lateFindingsMarker(t.ID)
-	all, err := r.forgejo.Issues(ctx, p.Repo().Owner, p.Repo().Name)
-	if err != nil {
-		return fmt.Errorf("search the issues: %w", err)
-	}
-	var stranded int64
-	for _, is := range all {
-		if is.Poster.UserName != r.forgejo.BotUser || !strings.Contains(is.Body, marker) {
-			continue
-		}
-		// a row the store refused closed its issue
-		closed, err := r.forgejo.IssueClosed(ctx, p.Repo().Owner, p.Repo().Name, is.Index)
-		if err != nil {
-			return err
-		}
-		if !closed {
-			stranded = is.Index
-		}
-	}
 	if _, err := r.timeline.AppendOnce(ctx, id, stepLateFindings, map[string]any{"of": t.ID}); err != nil {
 		return fmt.Errorf("record %s: %w", stepLateFindings, err)
 	}
-	b.Body += "\n" + marker
-	_, _, err = fileStarted(brief.WithoutTry(ctx), r.store, r.forgejo, r.cfg.Workflows, r.timeline, p, b, []string{"bug"}, card, stranded)
+	_, _, err = FileAgentTask(brief.WithoutTry(ctx), r.store, r.forgejo, r.cfg.Workflows, r.timeline, p, b, []string{"bug"}, kernel.Task{ID: id, RiskClass: "standard", Source: kernel.SourceRework,
+		Objective: alerts.IssueObjective(b.Title, b.Body), BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, policy.TrackDirect, 0)})
 	return err
 }
 

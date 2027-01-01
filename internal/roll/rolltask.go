@@ -1101,7 +1101,9 @@ func (r *Roller) file(ctx context.Context, req factoryd.RollRequest) error {
 	if !ok {
 		return fmt.Errorf("no project has the repository %s", r.Repo)
 	}
-	req.TaskID = kernel.NewTaskID()
+	if req.TaskID, err = factoryd.FilingID(ctx, r.Store, "roll", r.Repo.String(), req.SHA); err != nil {
+		return err
+	}
 	if err := r.Store.InsertRollRequest(ctx, req); err != nil {
 		return err
 	}

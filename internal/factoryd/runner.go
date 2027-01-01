@@ -291,8 +291,8 @@ type ladder struct {
 type planning struct {
 	*runnerBase
 	// retryLocks holds a *sync.Mutex by task id, so RetryCard files a
-	// failed card's replacement once at a time, however many presses
-	// race it (one factoryd replica)
+	// failed card's replacement, and Go a human card's hand-over, once at a
+	// time, however many presses race it (one factoryd replica)
 	retryLocks sync.Map
 	// Namer names a plan when its first revision files; nil names none.
 	Namer        *Namer

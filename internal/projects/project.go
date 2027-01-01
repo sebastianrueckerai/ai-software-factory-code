@@ -29,7 +29,7 @@ func ResourceQuotaHard(q policy.Quota) map[string]any {
 // PGStore answers to it; a test may give a Registrar both this and
 // ProjectStore in one Store.
 type FactoryPRCardStore interface {
-	CreateTask(ctx context.Context, t kernel.Task) error
+	factoryd.AgentCardStore
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	// TasksByPR are the cards whose rows link pull request number on
 	// repository, newest first; none means the pull request has none yet.

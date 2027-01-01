@@ -1124,8 +1124,12 @@ func (r *ladder) fileArchitectPlan(ctx context.Context, t kernel.Task, c cases.C
 	_, body, _ := strings.Cut(t.Objective, "\n\n")
 	text := ArchitectPlanSpec(spec, c.StateKey, d, brief.CardTitle(t), body)
 	b := brief.Text{Title: title, Body: text}
+	id, err := FilingID(ctx, r.store, "architect plan", strconv.FormatInt(c.ID, 10), t.ID)
+	if err != nil {
+		return err
+	}
 	plan, _, err := FilePlanTask(ctx, r.store, r.forgejo, r.cfg.Workflows, r.timeline, p, b, kernel.Task{
-		ID: kernel.NewTaskID(), RiskClass: "standard", Source: kernel.SourceArchitect, Objective: alerts.IssueObjective(title, text),
+		ID: id, RiskClass: "standard", Source: kernel.SourceArchitect, Objective: alerts.IssueObjective(title, text),
 		BudgetEUR: policy.CardBudget(r.cfg.Policy().Document.Budget, p.Budget, policy.TrackPlan, 0)})
 	if err != nil {
 		return err

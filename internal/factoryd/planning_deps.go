@@ -584,13 +584,18 @@ func (e ErrNoGo) Error() string { return string(e) }
 // holding and the run ends with the card that ran the work. The hand-over is
 // claimed before the filing, the one decider of a second go: of two racing
 // goes only the first files; a filing that fails releases the claim for
-// the retry. The card itself is
+// the retry, and a claim whose filing died before its card's row is taken on
+// under the id it names. The card itself is
 // left as it was: the close that follows records the hand-over. A plan's
 // card's agent card takes its place in the plan (handOver), and the issues
 // show the waits it took over. A card whose
 // every directory is a workflow directory goes to no agent: the worker's
 // push refuses its changes.
 func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
+	// one go at a time, so a claim with no card is a dead one's
+	lock, _ := r.retryLocks.LoadOrStore(taskID, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
 	t, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return 0, err
@@ -658,9 +663,7 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	if t.Author != r.forgejo.BotUser || inPlace || t.Source == kernel.SourceAlert {
 		agent.Author, agent.AuthorWriter = t.Author, t.AuthorWriter
 	}
-	var into interface {
-		CreateTask(ctx context.Context, t kernel.Task) error
-	} = r.store
+	var into AgentCardStore = r.store
 	if inPlace {
 		// a plan's card: the agent card takes its place, as a retry's
 		// replacement does, so the plan and its dependents wait on the work
@@ -675,9 +678,21 @@ func (r *planning) Go(ctx context.Context, taskID, by string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// the claim lost: another hand filed this card's hand-over already
 	if claim == 0 {
-		return 0, ErrNoGo(fmt.Sprintf("Card %s was already handed over.", cases.ShownName(t)))
+		// the claim lost: another hand filed this card's hand-over already,
+		// or died before the row of the card its claim names
+		events, err := r.store.IntakeEvents(ctx, taskID)
+		if err != nil {
+			return 0, err
+		}
+		i := slices.IndexFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind == IntakeHandover })
+		if i < 0 {
+			return 0, fmt.Errorf("the hand-over claim of %s is gone: try again", taskID)
+		}
+		agent.ID = events[i].Body
+		if _, filed, err := r.store.Task(ctx, agent.ID); err != nil || filed {
+			return 0, cmp.Or(err, error(ErrNoGo(fmt.Sprintf("Card %s was already handed over.", cases.ShownName(t)))))
+		}
 	}
 	n, ref, err := FileAgentTask(ctx, into, r.forgejo, r.cfg.Workflows, r.timeline, p, b, labels, agent)
 	if err != nil {
@@ -705,6 +720,10 @@ type handOver struct {
 	s       Store
 	card    kernel.Task
 	process string
+}
+
+func (h handOver) Task(ctx context.Context, id string) (kernel.Task, bool, error) {
+	return h.s.Task(ctx, id)
 }
 
 func (h handOver) CreateTask(ctx context.Context, t kernel.Task) error {

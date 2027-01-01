@@ -90,3 +90,29 @@ func TestGoHandsOverAScanCardOnce(t *testing.T) {
 		t.Fatalf("the scan card's intake %+v (%v), want one hand-over naming agent card %s", events, err, agent)
 	}
 }
+
+// A go that died between its card's issue and the card's row leaves its claim.
+// The next go files the card the claim names on that issue, and a third is
+// refused.
+func TestAGoThatDiedAfterItsIssueFilesNoSecondOne(t *testing.T) {
+	w := newWorld(t)
+	w.depsLabels()
+	is := w.f.AddIssue(repo, "alice", "Check the DNS", "Look at the record.")
+	w.create(kernel.Task{ID: "t-human", Kind: "human", Status: "waiting-human", Track: "direct", Process: "spec", Repository: repo,
+		IssueNumber: is.Number, Author: "alice", Objective: "Check the DNS\n\nLook at the record.", BudgetEUR: 2})
+	if _, err := w.pg.InsertIntakeEvent(t.Context(), kernel.IntakeEvent{TaskID: "t-human", Kind: factoryd.IntakeHandover, Author: "alice", Body: "t-claimed"}); err != nil {
+		t.Fatal(err)
+	}
+	left := w.f.AddIssue(repo, botUser, "Check the DNS", "Look at the record.\n\n<!-- factoryd card t-claimed -->")
+	n, err := w.runner.Go(t.Context(), "t-human", "alice")
+	if err != nil || n != left.Number {
+		t.Fatalf("go = %d, %v; want the dead go's issue #%d", n, err, left.Number)
+	}
+	if card := w.task("t-claimed"); card.Kind != "agent" || card.IssueNumber != left.Number || w.f.Issue(repo, left.Number+1) != nil {
+		t.Errorf("card %+v, a further issue %v; want the claimed card on #%d alone", card, w.f.Issue(repo, left.Number+1), left.Number)
+	}
+	var no factoryd.ErrNoGo
+	if _, err := w.runner.Go(t.Context(), "t-human", "alice"); !errors.As(err, &no) {
+		t.Errorf("the go after it: %v, want it refused", err)
+	}
+}

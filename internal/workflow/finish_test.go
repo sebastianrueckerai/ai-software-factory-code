@@ -159,10 +159,12 @@ func TestAMergedCardFilesItsLateFindings(t *testing.T) {
 			if err := g.objects.Put(t.Context(), "sessions/"+cardID+"/timeline.jsonl", []byte(tc.timeline)); err != nil {
 				t.Fatal(err)
 			}
+			// printf 'late findings t1900' | sha256sum
+			const lateID = "t-015bc9f29f90"
 			left := int64(0)
 			switch tc.name {
 			case "an issue a cut filing left":
-				left = g.fj.AddIssue("sf/app", g.fj.BotUser, "Fix the faults that a later review of #2 found", "## Findings\n\n- "+late1+"\n- "+late2+"\n\n<!-- factoryd late findings of "+cardID+" -->").Number
+				left = g.fj.AddIssue("sf/app", g.fj.BotUser, "Fix the faults that a later review of #2 found", "## Findings\n\n- "+late1+"\n- "+late2+"\n\n<!-- factoryd card "+lateID+" -->").Number
 			case "an issue Forgejo refuses":
 				g.fj.Fail("POST /api/v1/repos/sf/app/issues", http.StatusForbidden, `{"message":"no right to file"}`)
 			}
@@ -215,7 +217,7 @@ func TestAMergedCardFilesItsLateFindings(t *testing.T) {
 			if want := "Fix the faults that a later review of #2 found"; issue.Title != want {
 				t.Errorf("title %q, want %q", issue.Title, want)
 			}
-			if want := "<!-- factoryd late findings of " + cardID + " -->"; !strings.Contains(issue.Body, want) {
+			if want := "<!-- factoryd card " + lateID + " -->"; filed[0].ID != lateID || !strings.HasSuffix(issue.Body, want) {
 				t.Errorf("body\n%s\nlacks the marker %s", issue.Body, want)
 			}
 			if _, err := g.f.EnsureLabels(t.Context(), "sf", "app", factoryd.ProjectIssueLabels(policy.Tracks{})); err != nil {

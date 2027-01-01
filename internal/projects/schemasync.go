@@ -8,6 +8,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,7 +47,7 @@ type SchemaCopier struct {
 	// Store holds the tasks the copier files cards in, their projects and
 	// the unfinished ones it looks a build's card up in.
 	Store interface {
-		CreateTask(ctx context.Context, t kernel.Task) error
+		factoryd.AgentCardStore
 		CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 		InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 		TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
@@ -312,9 +313,14 @@ func (c *SchemaCopier) card(ctx context.Context, ref forge.PullRequestRef, paths
 		log.Printf("schema copies: no project has the repository %s: pull request #%d stays uncarded", repo, ref.Number)
 		return
 	}
+	id, err := factoryd.FilingID(ctx, c.Store, "schema copy", repo, strconv.FormatInt(ref.Number, 10))
+	if err != nil {
+		log.Printf("schema copies: the card of pull request #%d: %v", ref.Number, err)
+		return
+	}
 	b := SchemaCopyCard(ref, repo, c.Build, paths, refusal)
 	if _, _, err := factoryd.FileFactoryPRTask(ctx, c.Store, c.Forgejo, c.Workflows, c.Timeline, c.budget(), p, b, nil,
-		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Objective: alerts.IssueObjective(b.Title, b.Body), SHA: c.Build, Source: kernel.SourceSchemaCopy}, ref.Number, refusal); err != nil {
+		kernel.Task{ID: id, RiskClass: "standard", Objective: alerts.IssueObjective(b.Title, b.Body), SHA: c.Build, Source: kernel.SourceSchemaCopy}, ref.Number, refusal); err != nil {
 		log.Printf("schema copies: file the card of pull request #%d: %v", ref.Number, err)
 	} else {
 		log.Printf("schema copies: filed the card of pull request #%d on %s", ref.Number, repo)

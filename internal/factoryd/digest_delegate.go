@@ -158,8 +158,12 @@ func DelegationHandler(d DelegationDeps) http.HandlerFunc {
 // workflow, which waits in waiting-deps until the parent is merged or done.
 func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, parent kernel.Task, b brief.Text) (kernel.Task, forge.IssueRef, error) {
 	b.Body = cardfaces.DelegationBody(parent, b.Body)
+	id, err := FilingID(ctx, d.Store, "delegation", parent.ID, b.Title, b.Body)
+	if err != nil {
+		return kernel.Task{}, forge.IssueRef{}, err
+	}
 	t, err := plans.FileEntry(p, kernel.Task{
-		ID: kernel.NewTaskID(), Priority: parent.Priority, RiskClass: "standard", BudgetEUR: policy.CardBudget(d.Budget(), p.Budget, policy.TrackDirect, 0),
+		ID: id, Priority: parent.Priority, RiskClass: "standard", BudgetEUR: policy.CardBudget(d.Budget(), p.Budget, policy.TrackDirect, 0),
 		Objective: alerts.IssueObjective(b.Title, b.Body), Repository: parent.Repository, Source: kernel.SourceDelegate, Parent: parent.ID,
 		Rung: alerts.RungCheap, Author: parent.Author, AuthorWriter: true,
 	})
@@ -178,7 +182,7 @@ func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, par
 			log.Printf("task %s: issue dependency on #%d: %v", t.ID, parent.IssueNumber, err)
 		}
 	}
-	d.Timeline.RecordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": d.Forgejo.BotUser, "issue": ref.Number, "parent": parent.ID, "track": t.Track, "budget_eur": t.BudgetEUR})
+	d.Timeline.cardCreated(ctx, t, d.Forgejo.BotUser)
 	if err := d.Workflows.Start(ctx, t.ID); err != nil {
 		log.Printf("task %s: start workflow: %v", t.ID, err)
 	}

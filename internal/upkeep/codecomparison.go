@@ -144,7 +144,7 @@ func (r *Jobs) fileReview(ctx context.Context, rr *routineRun, worse, verdicts [
 	if rr.rt.ReviewCleanup() == policy.CleanupStart {
 		b := RoutineCard(rr.rt, body)
 		b.Title = title
-		t, number, err := r.agentCard(ctx, rr, b)
+		t, number, err := r.agentCard(ctx, rr, "comparison", b)
 		if err != nil {
 			return nil, "", err
 		}
