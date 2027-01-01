@@ -74,8 +74,8 @@ docker.io/gomods/athens:v0.20.0@sha256:c5f8bf703716a603d65c71ec03c426a1466c91c4d
 # a restore after a failed move. Temporal's makers support an upgrade between
 # neighbouring minors alone, so its lines name step
 ghcr.io/berriai/litellm:1.110.4@sha256:9dbbba55062a27a8ea0622477bdd2a6e6a07c3e093dd4da536d8e72d3e693981 group litellm
-docker.io/temporalio/server:1.32.4@sha256:80ee512d7fb2980c57dfdc010bf7fdb5eec26785150a654fc654171c93c82f9f step group temporal
-docker.io/temporalio/admin-tools:1.32.4@sha256:1a72917c6f0f53c56d3911c0f278bba3e48f44bd28a8d68feb0bd5218579b84c step group temporal
+docker.io/temporalio/server:1.33.0@sha256:fdcb7db9dddb7c15f4a43cbd32663817dada015933f26285264efea7b1e09dc7 step group temporal
+docker.io/temporalio/admin-tools:1.33.0@sha256:a73ee0eed0333dd5f350a2362c6abce6938910b1f63891ccd882aa0faf9973d2 step group temporal
 docker.io/temporalio/ui:2.61.0@sha256:0ad2586f10ae26e993d6d05d43ccc8bdfb3b247303c1a704e9774d77149a70a1
 docker.io/signoz/signoz:v0.153.0@sha256:31518f1211a883beae4c61646522ed3549a177e26303bd9b375949f9bcc9a9c4
 docker.io/signoz/signoz-otel-collector:v0.166.0@sha256:2167d66eeb629ecf469c9f8d2be2551328e32f030ecd61619965b4faa36bcdc9
