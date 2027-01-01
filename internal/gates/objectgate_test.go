@@ -3,6 +3,8 @@ package gates_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/render/facts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
 // objectRig is the rig on the repository that describes the cluster. Its
@@ -34,8 +37,9 @@ func newObjectRig(t *testing.T) *objectRig {
 			{Name: policy.ClassHigh, Outcome: policy.OutcomeRequiresApproval},
 			{Name: policy.ClassNormal, Outcome: policy.OutcomeAuto},
 		}
-		d.Rules = []policy.RiskRule{{Class: "forbidden", Paths: []string{".forgejo/**"}}, {Class: policy.ClassHigh, Repository: repoFull, Paths: []string{"k8s/**"}}}
+		d.Rules = []policy.RiskRule{{Class: "forbidden", Paths: []string{".forgejo/**"}}}
 		d.Objects = &policy.RiskObjects{Repository: repoFull, Root: "clusters/sf", Store: "store.example",
+			Rules: []policy.RiskRule{{Class: "forbidden", Paths: []string{".forgejo/**"}}, {Class: policy.ClassHigh, Paths: []string{"k8s/**"}}},
 			Human: []string{"a/ConfigMap/m"}, Base: []string{"b/*/*"}, Alerts: []string{"a/ConfigMap/r"}}
 	})}
 	read := func(dir string) map[string]string {
@@ -140,4 +144,34 @@ func TestABuilderWithNoAnswerFailsTheGate(t *testing.T) {
 	if g, err := g1Policy(r.rig); err == nil {
 		t.Fatalf("gate = %+v, want an error", g)
 	}
+}
+
+// The facts are those of the commit whose checks passed. The pull request's
+// state here still names that commit, while its branch holds another one.
+func TestAHeadThatMovesBeforeTheBuildIsAMovedHead(t *testing.T) {
+	r := newObjectRig(t)
+	g1Pull(r.rig, map[string]string{"k8s/a.yaml": "a: 1\n"})
+	path := fmt.Sprintf("/api/v1/repos/%s/pulls/%d", repoFull, r.pr)
+	old, err := r.f.Call(t.Context(), http.MethodGet, path, nil, http.StatusOK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.fj.Commit(repoFull, "g1-branch", "one more", map[string]string{"k8s/a.yaml": "a: 2\n"})
+	r.fj.Handle("GET "+path, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(old) })
+	g, err := g1Policy(r.rig)
+	if !activityio.IsHeadMoved(err) || r.after != nil {
+		t.Fatalf("gate = %+v, error %v, want a moved head and no build", g, err)
+	}
+}
+
+// A gate that ran again after it posted its comment posts no second one.
+func TestAPolicyGateThatRunsAgainPostsOneComment(t *testing.T) {
+	r := newObjectRig(t)
+	g1Pull(r.rig, map[string]string{"k8s/a.yaml": "a: 1\n"})
+	for range 2 {
+		if _, err := g1Policy(r.rig); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g1PolicyComment(t, r.rig)
 }

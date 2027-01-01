@@ -29,7 +29,6 @@ const storeHost = "store.example"
 
 // risk has the classes of the factory's policy and small lists of objects.
 func risk() policy.Risk {
-	programs := []string{"*/Deployment/*", "*/StatefulSet/*", "*/CronJob/*", "*/ClickHouseInstallation/*"}
 	return policy.Risk{
 		Classes: []policy.RiskClass{
 			{Name: "forbidden", Outcome: policy.OutcomeForbidden},
@@ -38,29 +37,25 @@ func risk() policy.Risk {
 			{Name: policy.ClassHigh, Outcome: policy.OutcomeRequiresApproval},
 			{Name: policy.ClassNormal, Outcome: policy.OutcomeAuto},
 		},
-		Rules: []policy.RiskRule{
-			{Class: policy.ClassPolicy, Paths: []string{"factory/**"}},
-			{Class: policy.ClassNormal, Paths: []string{"LICENSE"}},
-			{Class: policy.ClassHigh, Paths: []string{"k8s/**", "clusters/sf/**"}},
-			{Class: "cluster", Paths: []string{"**"}},
-		},
 		Default: policy.ClassNormal,
 		Objects: &policy.RiskObjects{
 			Repository: "sf/infra", Root: "clusters/sf", Store: storeHost,
-			Human:  []string{"platform/ConfigMap/models"},
-			Base:   []string{"/Namespace/*", "flux-system/Kustomization/*", "base/Deployment/web", "base/HelmRelease/*"},
-			Alerts: []string{"platform/ConfigMap/alerts"},
+			Rules: []policy.RiskRule{
+				{Class: policy.ClassPolicy, Paths: []string{"factory/**"}},
+				{Class: policy.ClassNormal, Paths: []string{"LICENSE"}},
+				{Class: policy.ClassHigh, Paths: []string{"k8s/**", "clusters/sf/**"}},
+				{Class: "cluster", Paths: []string{"**"}},
+			},
+			Human:     []string{"platform/ConfigMap/models"},
+			Base:      []string{"/Namespace/*", "flux-system/Kustomization/*", "base/Deployment/web", "base/HelmRelease/*"},
+			BaseFiles: []string{"k8s/platform/base/**", "k8s/platform/namespace.yaml"},
+			Alerts:    []string{"platform/ConfigMap/alerts"},
 			Harmless: []policy.HarmlessChange{
-				{Objects: programs, Fields: []string{"**/containers/*/resources/*/memory", "**/containers/*/resources/*/cpu"}, When: policy.WhenAmount},
-				{Objects: []string{"*/Deployment/*", "*/StatefulSet/*"}, Fields: []string{"spec/replicas"}, When: policy.WhenCopies},
-				{Objects: programs, Fields: []string{"**/containers/*/*Probe/*Seconds", "**/spec/terminationGracePeriodSeconds"}, When: policy.WhenNumber},
-				{Objects: []string{"*/CronJob/*"}, Fields: []string{"spec/schedule"}, When: policy.WhenWeekly},
-				{Objects: []string{"*/CronJob/*"}, Fields: []string{"spec/jobTemplate/spec/backoffLimit", "spec/*JobsHistoryLimit"}, When: policy.WhenNumber},
-				{Objects: []string{"*/HelmRelease/*"}, Fields: []string{"spec/interval"}, When: policy.WhenDuration},
-				{Objects: []string{"platform/ConfigMap/alerts"}, Fields: []string{"data/*"}, When: policy.WhenNew},
+				{Objects: []string{"*/Deployment/*", "*/CronJob/*"}, Fields: []string{"**/containers/*/resources/*/memory", "**/containers/*/resources/*/cpu"}, When: policy.WhenAmount},
+				{Objects: []string{"*/Deployment/*"}, Fields: []string{"**/containers/*/readinessProbe/periodSeconds", "**/containers/*/readinessProbe/timeoutSeconds"}, When: policy.WhenSeconds},
 			},
 		},
-	}
+	}.For("sf/infra")
 }
 
 const fluxParts = `apiVersion: source.toolkit.fluxcd.io/v1

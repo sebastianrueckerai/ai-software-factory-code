@@ -54,6 +54,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/render/child"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
@@ -245,7 +246,7 @@ func main() {
 		GitBaseURL:           gitBase,
 		WorkerPort:           harness.MessagePort,
 		Models:               ladder,
-		ObjectFacts:          objectFacts,
+		ObjectFacts:          child.Facts(daemonURL("FORGEJO_URL")),
 		Bus:                  eventBus,
 		Health:               codehealth.NewStore(store.DB()),
 		AnswerTokens:         envInt("ANSWER_TOKENS", sandbox.LoopBudget.AnswerTokens),

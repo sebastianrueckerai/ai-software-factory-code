@@ -232,6 +232,9 @@ func checkOutputLimits(d Document) error {
 // routines that run for it.
 func (t Tree) checkLinks() error {
 	var errs []error
+	if o := t.Document.Risk.Objects; o != nil && !slices.ContainsFunc(slices.Collect(maps.Values(t.Projects)), func(p ProjectConfig) bool { return p.Repository == o.Repository }) {
+		errs = append(errs, fmt.Errorf("%s: risk.objects.repository %s is the repository of no file in %s/", FilePolicy, o.Repository, DirProjects))
+	}
 	classes := slices.Sorted(maps.Keys(t.Document.Classes))
 	for _, pname := range slices.Sorted(maps.Keys(t.Processes)) {
 		p := t.Processes[pname]

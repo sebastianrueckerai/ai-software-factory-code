@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/render/child"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
@@ -67,7 +68,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case len(args) >= 1 && args[0] == "follow":
 		return runFollow(args[1:], stdout, stderr)
 	case len(args) >= 1 && args[0] == "objects":
-		return runObjects(args[1:], os.Stdin, stdout, stderr)
+		return child.Run(args[1:], daemonURL("FORGEJO_URL"), child.Time, os.Stdin, stdout, stderr)
 	case len(args) >= 1 && args[0] == "manual":
 		fs := flag.NewFlagSet("manual", flag.ContinueOnError)
 		fs.SetOutput(stderr)

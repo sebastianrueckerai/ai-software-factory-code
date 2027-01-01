@@ -152,6 +152,11 @@ func TestParseTreeRejects(t *testing.T) {
 			`policy.yaml: classes.coder: session_model "big": a code session runs on factoryd's ladder, only a plan or report class names its model`},
 		"a session model the class may not call": {edit("policy.yaml", "    session: plan\n", "    session: plan\n    session_model: premium\n"),
 			`policy.yaml: classes.planner: session_model "premium" is not one of its models [small big]`},
+		"objects of a repository that no project has": {func(f map[string][]byte) {
+			s := string(f["policy.yaml"])
+			block := strings.ReplaceAll(infraRisk, "sf/ai-software-factory-infra", "sf/ai-software-factory-infar")
+			f["policy.yaml"] = []byte(s[:strings.Index(s, "risk:")] + block + s[strings.Index(s, "envelope_default:"):])
+		}, "policy.yaml: risk.objects.repository sf/ai-software-factory-infar is the repository of no file in projects/"},
 		"limit not a duration":        {edit("policy.yaml", "agent_time: 20m", "agent_time: twenty"), "policy.yaml: yaml:"},
 		"supervisor timeout too long": {edit("policy.yaml", "supervisor_timeout: 6m", "supervisor_timeout: 20m"), "limits.supervisor_timeout must lie between 30s and 15m0s"},
 		"no header":                   {edit("policy.yaml", "# yaml-language-server: $schema=schema/policy.schema.json\n", ""), "policy.yaml: the first line must be # yaml-language-server: $schema=schema/policy.schema.json"},

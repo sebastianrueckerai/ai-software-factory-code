@@ -139,35 +139,68 @@ func (s sorter) compare(a, b *build) []facts.Fact {
 	keys := maps.Clone(a.objects)
 	maps.Copy(keys, b.objects)
 	var out []facts.Fact
-	moved := map[string]bool{} // the releases whose chart builds another object now
+	shown := map[string]map[[2]string]bool{} // by release, the two values of each change in the objects of its chart
 	for _, key := range slices.Sorted(maps.Keys(keys)) {
 		was, had := a.objects[key]
 		is, has := b.objects[key]
-		if had && has && reflect.DeepEqual(was.body, is.body) {
-			continue
+		if had && has {
+			if by, now := was.part+was.from, is.part+is.from; by != now {
+				// the old part deletes what it no longer holds
+				t := facts.ChangesDelivery
+				if holdsData(was) {
+					t = facts.RemovesData
+				}
+				out = append(out, s.fact(was, is, leaf{[]string{"(applied by)"}, by, now}, t))
+			}
+			if reflect.DeepEqual(was.body, is.body) {
+				continue
+			}
 		}
-		found := s.object(was, is, had, has)
-		out = append(out, found...)
-		if had && !has || !had && has || len(differences(was, is)) > 0 {
-			moved[was.from], moved[is.from] = true, true
+		out = append(out, s.object(was, is, had, has)...)
+		if has && is.from != "" {
+			if shown[is.from] == nil {
+				shown[is.from] = map[[2]string]bool{}
+			}
+			for _, l := range differences(was, is) {
+				shown[is.from][[2]string{plainText(l.before), plainText(l.after)}] = true
+			}
 		}
 	}
-	// what a chart does with its values shows in its objects. Values that
-	// change none of them may still do something in the cluster
+	// what a chart does with a value shows in its objects, as the same two
+	// values. Any other changed value may still do something in the cluster
 	for _, key := range slices.Sorted(maps.Keys(keys)) {
-		was, had := a.objects[key]
-		is, has := b.objects[key]
-		if !had || !has || !was.charted || !is.charted || moved[is.id] {
+		was, is := a.objects[key], b.objects[key]
+		if !was.charted || !is.charted {
 			continue
 		}
+		var found []facts.Fact
 		before, after := child(was.body, "spec"), child(is.body, "spec")
 		for _, field := range chartFields {
 			differ([]string{"spec", field}, before[field], after[field], func(l leaf) {
-				out = append(out, s.fact(is, is, l, facts.ChangesDelivery))
+				if !shown[is.id][[2]string{plainText(l.before), plainText(l.after)}] {
+					found = append(found, s.fact(was, is, l, facts.ChangesDelivery))
+				}
 			})
 		}
+		out = append(out, s.fold(found)...)
 	}
 	return out
+}
+
+// plainText is v as a chart writes it into an object, whole: a text without
+// quotes, and anything else as JSON.
+func plainText(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	if v == nil {
+		return "(absent)"
+	}
+	j, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(j)
 }
 
 // chartFields are the fields of a Helm release whose effect the objects of its
@@ -205,7 +238,7 @@ func (s sorter) object(was, is object, had, has bool) []facts.Fact {
 // plain are the types that say nothing about an object that is new as a whole.
 var plain = map[facts.Type]bool{facts.ChangesField: true, facts.ChangesSetting: true, facts.ChangesConfig: true, facts.ChangesLabel: true,
 	facts.ChangesResources: true, facts.ChangesCopies: true, facts.ChangesHealthCheck: true, facts.ChangesRun: true,
-	facts.ChangesStorage: true, facts.ChangesDelivery: true, facts.AddsAlert: true}
+	facts.ChangesStorage: true, facts.ChangesDelivery: true}
 
 // differences are those of two versions of one object.
 func differences(was, is object) []leaf {

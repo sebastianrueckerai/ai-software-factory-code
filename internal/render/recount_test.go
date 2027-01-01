@@ -18,6 +18,27 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/render/facts"
 )
 
+const infraRepository = "sf/ai-software-factory-infra"
+
+// infraRisk is the risk of the infra repository at root, by its own policy
+// file.
+func infraRisk(t *testing.T, root string) policy.Risk {
+	t.Helper()
+	files, err := policy.ReadDir(filepath.Join(root, "factory"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := policy.ParseTree(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := tree.Document.Risk.For(infraRepository)
+	if r.Objects == nil {
+		t.Skip("the infra repository has no risk.objects yet")
+	}
+	return r
+}
+
 // history sorts commits of the infra repository by the lists of a checkout:
 // INFRA_HISTORY is a clone with the history, INFRA_FACTORY_DIR the folder
 // factory/ that holds the lists, and FORGEJO_URL the store. The tests that use
@@ -100,10 +121,11 @@ func TestNamedCommitsGetTheirClassAndTheirFacts(t *testing.T) {
 	}{
 		{"858f85a", "a comment of a storage class", "high", nil},
 		{"d0a76ae", "a comment of a Helm release", "high", nil},
-		{"c1b4808", "ClickHouse's memory", "high", nil},
 		{"46e3d1d", "the times of a health check", "high", nil},
+		{"c1b4808", "less memory for ClickHouse", "cluster", []string{"changes-resources platform/ClickHouseInstallation/signoz-clickhouse"}},
+		{"a412115", "less memory for the runner", "cluster", []string{"changes-resources forgejo/Deployment/forgejo-runner"}},
 		// its rule file lay in the tree, and no build read it: the commit adds it
-		{"2327398", "a new alert rule", "high", nil},
+		{"2327398", "a new alert rule", "cluster", []string{"adds-alert platform/ConfigMap/signoz-alerts"}},
 		{"0e404ef", "a capability of the log agent", "cluster", []string{"changes-host-access k8s-infra/DaemonSet/k8s-infra-otel-agent"}},
 		{"fcd6833", "a network rule", "cluster", []string{"changes-network-rule platform/CiliumNetworkPolicy/athens"}},
 		{"0ae0cf8", "a variable of a job", "cluster", []string{"changes-setting forgejo/CronJob/forgejo-buckets"}},
@@ -111,7 +133,7 @@ func TestNamedCommitsGetTheirClassAndTheirFacts(t *testing.T) {
 		{"74efc61", "the path of a health check", "cluster", []string{"changes-health-check platform/Deployment/athens"}},
 		{"4616e3b", "an annotation that keeps an object", "cluster", []string{"changes-label factory/ConfigMap/cluster-facts"}},
 		{"5e53088", "a network rule and the README", "cluster", []string{"changes-file README.md", "changes-network-rule forgejo/CiliumNetworkPolicy/build-cache-ingress"}},
-		{"f9acb03", "a second copy, with a rule that spreads them", "cluster", []string{"adds-object platform/PodDisruptionBudget/athens", "changes-config platform/ConfigMap/athens", "changes-file README.md", "changes-label platform/Deployment/athens"}},
+		{"f9acb03", "a second copy, with a rule that spreads them", "cluster", []string{"adds-object platform/PodDisruptionBudget/athens", "changes-config platform/ConfigMap/athens", "changes-copies platform/Deployment/athens", "changes-file README.md", "changes-label platform/Deployment/athens"}},
 		{"590bd1e", "a rule file that no build reads", "cluster", []string{"changes-file README.md", "changes-file k8s/platform/signoz/alerts/node-gone.json"}},
 		{"f85860c", "the README", "cluster", []string{"changes-file README.md"}},
 		{"0f73846", "a runbook", "cluster", []string{"changes-file docs/reseed-runbook.md"}},
@@ -119,7 +141,8 @@ func TestNamedCommitsGetTheirClassAndTheirFacts(t *testing.T) {
 		{"d38d4de", "the database's memory", "cluster", []string{"changes-resources platform/Cluster/sf-cluster (base)"}},
 		{"e86b026", "the database's backup folder", "cluster", []string{"changes-field platform/Cluster/sf-cluster (base)"}},
 		{"80f57a1", "a priority class and a patch of Flux", "cluster", []string{"adds-object /PriorityClass/factory-ci-main (base)", "changes-delivery flux-system/Kustomization/factory (base)", "changes-guard /PriorityClass/factory-ci-main (base)"}},
-		{"b5a3974", "LiteLLM's model settings", "policy", []string{"changes-config platform/ConfigMap/litellm-config (human)", "changes-label platform/Deployment/litellm", "changes-label platform/Job/litellm-migrations"}},
+		{"b5a3974", "LiteLLM's model settings", "policy", []string{"changes-config platform/ConfigMap/litellm-config (human)", "changes-label platform/Deployment/litellm (human)", "changes-label platform/Job/litellm-migrations"}},
+		{"e8e41b9", "LiteLLM's variable and its stop time", "policy", []string{"changes-delivery platform/HelmRelease/litellm", "changes-health-check platform/Deployment/litellm (human)", "changes-label platform/Job/litellm-migrations", "changes-setting platform/Deployment/litellm (human)", "changes-setting platform/Job/litellm-migrations"}},
 		{"6d132a3", "a project file", "policy", nil},
 		{"359c5a9", "a script of a local session", "local", nil},
 		{"b101e93", "the local base and its README", "local", []string{"changes-file bases/local/README.md"}},
@@ -147,52 +170,5 @@ func TestNamedCommitsGetTheirClassAndTheirFacts(t *testing.T) {
 				t.Errorf("%s: class %s with the facts\n  %s\nwant class %s with\n  %s", c.what, class, strings.Join(got, "\n  "), c.class, strings.Join(c.facts, "\n  "))
 			}
 		})
-	}
-}
-
-// TestRecount prints the class of each commit of a range and the count of each
-// class: RECOUNT holds the arguments of git log, such as
-// "--since=2026-12-01 --until=2027-01-01 origin/main".
-func TestRecount(t *testing.T) {
-	h := newHistory(t)
-	args := strings.Fields(os.Getenv("RECOUNT"))
-	if len(args) == 0 {
-		t.Skip("RECOUNT unset")
-	}
-	count := map[string]int{}
-	for line := range strings.Lines(string(h.git(append([]string{"log", "--first-parent", "--format=%h %an"}, args...)...))) {
-		commit, author, _ := strings.Cut(strings.TrimSpace(line), " ")
-		if author == "factory-agent" {
-			count["the factory"]++
-			continue
-		}
-		class, found, err := h.sort(commit)
-		if err != nil {
-			class = "error: " + err.Error()
-		}
-		base := slices.ContainsFunc(found, func(f facts.Fact) bool { return f.Base })
-		object := slices.ContainsFunc(found, func(f facts.Fact) bool { return f.Type != facts.ChangesFile })
-		if class == "cluster" {
-			switch {
-			case base:
-				class += ", base layer"
-			case object:
-				class += ", another object"
-			default:
-				class += ", a file alone"
-			}
-		}
-		count[class]++
-		t.Logf("%s %s: %d facts", commit, class, len(found))
-		for i, f := range found {
-			if i == 6 {
-				t.Logf("    and %d more", len(found)-i)
-				break
-			}
-			t.Logf("    %.200s", f)
-		}
-	}
-	for _, class := range slices.Sorted(maps.Keys(count)) {
-		t.Logf("%4d %s", count[class], class)
 	}
 }

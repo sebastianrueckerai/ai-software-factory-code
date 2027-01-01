@@ -23,7 +23,7 @@ func TestAHandUpForAHumansApprovalNeedsAPathThePolicyReserves(t *testing.T) {
 	}{
 		{"a workflow file", ".forgejo/workflows/ci.yml", "", ""},
 		{"a path of this repository's own rule", "reserved/a.go", "", ""},
-		{"a path of another repository's rule", "elsewhere/a.go", "", "touches no path of a class the policy reserves for a human"},
+		{"a path of a rule for the other repositories", "elsewhere/a.go", "", "touches no path of a class the policy reserves for a human"},
 		{"a migration", "internal/x/migrations/001_a.sql", "", "touches no path of a class the policy reserves for a human"},
 		{"a change of an ordinary class", "internal/console/x.go", "", "touches no path of a class the policy reserves for a human"},
 		{"a change code cannot read", "", "the clone holds no main", "could not be checked: "},

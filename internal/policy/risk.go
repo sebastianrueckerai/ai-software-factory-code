@@ -61,9 +61,6 @@ type RiskRule struct {
 	Paths []string `yaml:"paths" json:"paths"`
 	// Class is the risk class of a matching path.
 	Class string `yaml:"class" json:"class"`
-	// Repository, owner/name, limits the rule to that repository. Absent:
-	// the rule holds in every repository.
-	Repository string `yaml:"repository,omitempty" json:"repository"`
 }
 
 // RiskObjects sorts a change of Repository by the objects of the cluster
@@ -73,6 +70,9 @@ type RiskRule struct {
 type RiskObjects struct {
 	// Repository is the repository, owner/name, that describes the cluster.
 	Repository string `yaml:"repository" json:"repository"`
+	// Rules are the repository's own path rules, in place of the rules above:
+	// a path takes the class of the first match.
+	Rules []RiskRule `yaml:"rules" json:"rules"`
 	// Root is the directory that Flux applies first. Its Flux parts name the
 	// other directories.
 	Root string `yaml:"root" json:"root"`
@@ -83,6 +83,9 @@ type RiskObjects struct {
 	// Base are the objects of the base layer. None of their changes is
 	// harmless. An entry for a Helm release covers all that its chart builds.
 	Base []string `yaml:"base" json:"base"`
+	// BaseFiles are globs of the files that build the base layer. Each object
+	// that one of them holds must be in Base.
+	BaseFiles []string `yaml:"base_files" json:"base_files"`
 	// Alerts are the ConfigMaps whose keys each hold one alert rule or one
 	// dashboard.
 	Alerts []string `yaml:"alerts" json:"alerts"`
@@ -102,24 +105,19 @@ type HarmlessChange struct {
 	// Fields are globs of a field's path, "/" separated. "**" matches any
 	// number of parts. An entry of a list that has a name stands under it.
 	Fields []string `yaml:"fields" json:"fields"`
-	// When: amount is a quantity above 0 before and after, number a whole
-	// number from 0 up or none, which is Kubernetes' default, duration a time span above 0, copies a number from 1
-	// up of a program without a disk, weekly a schedule that runs at least
-	// once in every 7 days, new a field that was not there before.
+	// When: amount is a quantity from the old value up to 4 times the old
+	// value. seconds is a whole number of seconds from the old value up to 60.
+	// An absent old value counts as Kubernetes' default of that field.
 	When string `yaml:"when" json:"when"`
 }
 
 // The conditions of a harmless change.
 const (
-	WhenAmount   = "amount"
-	WhenNumber   = "number"
-	WhenDuration = "duration"
-	WhenCopies   = "copies"
-	WhenWeekly   = "weekly"
-	WhenNew      = "new"
+	WhenAmount  = "amount"
+	WhenSeconds = "seconds"
 )
 
-var whens = []string{WhenAmount, WhenNumber, WhenDuration, WhenCopies, WhenWeekly, WhenNew}
+var whens = []string{WhenAmount, WhenSeconds}
 
 // Risk outcomes.
 const (
@@ -155,22 +153,14 @@ func (r Risk) HumanClasses() []string {
 	return out
 }
 
-// For is the risk of a change of repository: the rules that hold there, in
-// their order. Without it a rule that names a repository matches nothing.
+// For is the risk of a change of repository. The repository that Objects names
+// has the rules of Objects, and every other one those of Risk and no Objects.
 func (r Risk) For(repository string) Risk {
-	rules := make([]RiskRule, 0, len(r.Rules))
-	for _, rule := range r.Rules {
-		if rule.Repository == repository {
-			rule.Repository = ""
-		}
-		if rule.Repository == "" {
-			rules = append(rules, rule)
-		}
-	}
-	r.Rules = rules
-	if r.Objects != nil && r.Objects.Repository != repository {
+	if r.Objects == nil || r.Objects.Repository != repository {
 		r.Objects = nil
+		return r
 	}
+	r.Rules = r.Objects.Rules
 	return r
 }
 
@@ -282,12 +272,13 @@ func (r Risk) validate() error {
 	if r.isArchitect(r.Default) {
 		return fmt.Errorf("policy: risk.default %q has outcome %s: a default class must take every other path", r.Default, OutcomeArchitect)
 	}
-	for i, rule := range r.Rules {
+	rules := r.Rules
+	if r.Objects != nil {
+		rules = slices.Concat(rules, r.Objects.Rules)
+	}
+	for i, rule := range rules {
 		if !slices.Contains(names, rule.Class) {
 			return fmt.Errorf("policy: risk rule %d names unknown class %q", i+1, rule.Class)
-		}
-		if rule.Repository != "" && !repositoryName.MatchString(rule.Repository) {
-			return fmt.Errorf("policy: risk rule %d repository %q: want owner/name", i+1, rule.Repository)
 		}
 		if len(rule.Paths) == 0 {
 			return fmt.Errorf("policy: risk rule %d has no paths", i+1)
@@ -337,10 +328,16 @@ func (r Risk) validateObjects() error {
 		}
 		return nil
 	}
+	if len(o.Rules) == 0 {
+		return errors.New("policy: risk.objects.rules is empty: the repository would have no class but the default")
+	}
 	for key, list := range map[string][]string{"human": o.Human, "base": o.Base, "alerts": o.Alerts} {
 		if err := globs(key, list, 3); err != nil {
 			return err
 		}
+	}
+	if err := globs("base_files", o.BaseFiles, 0); err != nil {
+		return err
 	}
 	for i, h := range o.Harmless {
 		key := fmt.Sprintf("harmless entry %d", i+1)
@@ -402,9 +399,6 @@ func (r Risk) isArchitect(class string) bool {
 func (r Risk) classOf(p string) string {
 	name := strings.Split(p, "/")
 	for _, rule := range r.Rules {
-		if rule.Repository != "" {
-			continue
-		}
 		for _, g := range rule.Paths {
 			if globMatch(strings.Split(g, "/"), name) {
 				return rule.Class

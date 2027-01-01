@@ -835,7 +835,7 @@ func checksLine(f cases.Facts) string {
 
 // classWords say what a change of each risk class is, in plain words.
 var classWords = map[string]string{policy.ClassNormal: "The change is of normal risk", policy.ClassHigh: "The change is high risk",
-	"cluster": "The change alters the cluster that runs the factory", "migration": "The change alters the database", "removal": "The change takes data out of the database", policy.ClassRunner: "The change touches files the factory's own runner reads"}
+	"cluster": "The change touches the repository that describes the factory's cluster", "migration": "The change alters the database", "removal": "The change takes data out of the database", policy.ClassRunner: "The change touches files the factory's own runner reads"}
 
 // PromisedLine is the story's line of what the plan promised; a promise in
 // a plan's own words too long for it stands whole in a fold of its own on

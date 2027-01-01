@@ -322,7 +322,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	}
 	risk := v.Document.Risk.For(t.Repository)
 	c := risk.Classify(paths)
-	found, refused, err := r.objectFacts(ctx, risk, repo, pr)
+	found, refused, err := r.objectFacts(ctx, risk, repo, pr, commit)
 	if err != nil {
 		return gateresults.PolicyGate{}, err
 	}
@@ -440,7 +440,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	for _, why := range g.Kept {
 		msg += "\n- " + textutil.Capitalize(why) + "."
 	}
-	if _, err := r.forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, pr, msg); err != nil {
+	if _, err := r.forgejo.CommentMarked(ctx, repo.Owner, repo.Name, pr, msg, activityMark(ctx, "gate-policy")); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
 	detail := map[string]any{"pr": pr, "class": g.Class, "outcome": g.Outcome,
@@ -475,8 +475,8 @@ func listFacts(fs []facts.Fact) string {
 // objectFacts are what pull request pr does to the cluster's objects, when repo
 // describes the cluster: risk then holds objects. It compares main with main
 // and the pull request together. refused is why the objects do not build, for
-// the pull request's writer.
-func (r *gates) objectFacts(ctx context.Context, risk policy.Risk, repo kernel.Repo, pr int64) (found []facts.Fact, refused string, err error) {
+// the pull request's writer. A head other than commit is a moved head.
+func (r *gates) objectFacts(ctx context.Context, risk policy.Risk, repo kernel.Repo, pr int64, commit string) (found []facts.Fact, refused string, err error) {
 	if risk.Objects == nil {
 		return nil, "", nil
 	}
@@ -497,6 +497,13 @@ func (r *gates) objectFacts(ctx context.Context, risk policy.Risk, repo kernel.R
 	if _, err := git(forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), "fetch", "-q", "origin", fmt.Sprintf("refs/pull/%d/head:%s", pr, head)); err != nil {
 		return nil, "", err
 	}
+	got, err := git("", "rev-parse", head)
+	if err != nil {
+		return nil, "", err
+	}
+	if commit != "" && got != commit {
+		return nil, "", headMovedError("pull request #%d's head moved to %s after its checks passed on %s", pr, got, commit)
+	}
 	if _, err := git("", "-c", "user.name="+r.forgejo.BotUser, "-c", "user.email="+r.forgejo.BotUser+"@factory", "merge", "-q", "--no-commit", "--no-ff", head); err != nil {
 		if conflicts, derr := git("", "diff", "--name-only", "--diff-filter=U"); derr != nil || conflicts == "" {
 			return nil, "", err
@@ -506,7 +513,7 @@ func (r *gates) objectFacts(ctx context.Context, risk policy.Risk, repo kernel.R
 	found, err = r.cfg.ObjectFacts(ctx, risk, before, after)
 	var no facts.Refused
 	if errors.As(err, &no) {
-		return nil, "The factory cannot build the cluster's objects from this change: " + no.Error() + ". Correct the change, so that Flux can apply it.", nil
+		return nil, "The factory cannot build the cluster's objects from this change: " + no.Error() + ".", nil
 	}
 	return found, "", err
 }

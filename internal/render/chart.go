@@ -72,7 +72,7 @@ func (b *builder) release(out *build, o object) error {
 	}
 	o.charted = true
 	out.objects[fluxHelm+" "+o.id] = o
-	return out.add(docs, o.id, opaque)
+	return out.add(docs, object{from: o.id, opaque: opaque})
 }
 
 // chart is the files of the chart that a release's spec names.
@@ -109,7 +109,7 @@ func (b *builder) chart(out *build, spec map[string]any, home string) ([]*archiv
 	}
 	of := child(spec, "chart", "spec")
 	if of["valuesFiles"] != nil {
-		return nil, errors.New("its field spec.chart.spec.valuesFiles is not built by this check: write the values under spec.values")
+		return nil, unbuilt("spec.chart.spec.valuesFiles")
 	}
 	src, err := source(child(of, "sourceRef"))
 	if err != nil {
@@ -134,16 +134,18 @@ func (b *builder) chart(out *build, spec map[string]any, home string) ([]*archiv
 	return nil, fmt.Errorf("the chart's source %s is not one that this check builds from", src.id)
 }
 
-// chartFiles are the files of the chart at dir of the tree.
+// chartFiles are the files of the chart at dir of the tree. Only those that a
+// build can show in the objects count as read: a changed schema of the values,
+// which this build skips, can stop the release.
 func (t *tree) chartFiles(dir string) ([]*archive.BufferedFile, error) {
 	var out []*archive.BufferedFile
 	for _, name := range slices.Sorted(maps.Keys(t.files)) {
 		if rel, ok := strings.CutPrefix(name, dir+"/"); ok {
-			b, err := t.ReadFile("/" + name)
-			if err != nil {
-				return nil, err
+			top, _, _ := strings.Cut(rel, "/")
+			if path.Base(rel) != "values.schema.json" && slices.Contains([]string{"Chart.yaml", "values.yaml", "templates", "crds", "charts"}, top) {
+				t.read[name] = true
 			}
-			out = append(out, &archive.BufferedFile{Name: rel, Data: b})
+			out = append(out, &archive.BufferedFile{Name: rel, Data: t.files[name]})
 		}
 	}
 	if len(out) == 0 {
@@ -211,19 +213,19 @@ func postRender(spec map[string]any) (map[string]any, error) {
 	out := map[string]any{"resources": []any{"objects.yaml"}}
 	steps, _ := spec["postRenderers"].([]any)
 	if len(steps) > 1 {
-		return nil, errors.New("this check builds one entry of postRenderers: join them")
+		return nil, errors.New("its field spec.postRenderers has more than one entry, and this check builds one: join them")
 	}
 	for _, s := range steps {
 		step, _ := s.(map[string]any)
 		for field, v := range child(step, "kustomize") {
 			if field != "patches" && field != "images" {
-				return nil, fmt.Errorf("its field postRenderers.kustomize.%s is not built by this check", field)
+				return nil, unbuilt("spec.postRenderers.kustomize." + field)
 			}
 			out[field] = v
 		}
 	}
 	if spec["commonMetadata"] != nil {
-		return nil, errors.New("its field spec.commonMetadata is not built by this check")
+		return nil, unbuilt("spec.commonMetadata")
 	}
 	return out, nil
 }
@@ -338,7 +340,9 @@ func chartManifest(c *chart.Chart, values map[string]any, opts common.ReleaseOpt
 	if err := chartutil.ProcessDependencies(c, values); err != nil {
 		return nil, err
 	}
-	all, err := util.ToRenderValues(c, values, opts, caps)
+	// without the schema: Helm's check opens the files and asks the machines that
+	// a $ref of the schema names
+	all, err := util.ToRenderValuesWithSchemaValidation(c, values, opts, caps, true)
 	if err != nil {
 		return nil, err
 	}

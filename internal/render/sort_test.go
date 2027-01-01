@@ -1,12 +1,14 @@
 package render_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/render"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/render/facts"
 )
@@ -24,15 +26,10 @@ func TestAHarmlessChangeGivesNoFact(t *testing.T) {
 	for name, c := range map[string][3]string{
 		"a comment":            {web, "  replicas: 2\n", "  # two\n  replicas: 2\n"},
 		"a memory request":     {web, "memory: 128Mi", "memory: 256Mi"},
-		"a memory limit":       {web, "memory: 1Gi", "memory: 512Mi"},
-		"a CPU request":        {web, "cpu: 50m", "cpu: 1"},
-		"fewer copies":         {web, "replicas: 2", "replicas: 1"},
-		"a check's time":       {web, "periodSeconds: 10", "periodSeconds: 20"},
+		"4 times the memory":   {web, "memory: 1Gi", "memory: 4096Mi"},
+		"a CPU request":        {web, "cpu: 50m", "cpu: 200m"},
+		"a check's time":       {web, "periodSeconds: 10", "periodSeconds: 60"},
 		"a check's first time": {web, "periodSeconds: 10", "periodSeconds: 10, timeoutSeconds: 5"},
-		"the stop time":        {web, "terminationGracePeriodSeconds: 30", "terminationGracePeriodSeconds: 60"},
-		"a schedule":           {sweep, "15 3 * * *", "15 3 * * 1"},
-		"the retries":          {sweep, "backoffLimit: 0", "backoffLimit: 2"},
-		"the kept runs":        {sweep, "failedJobsHistoryLimit: 3", "failedJobsHistoryLimit: 1"},
 		"a plain document":     {"LICENSE", "free", "free as well"},
 		"a path of a class":    {"factory/policy.yaml", "1", "2"},
 	} {
@@ -59,10 +56,16 @@ func TestEveryOtherChangeIsAFact(t *testing.T) {
 	}{
 		"a limit goes":       {web, ", limits: {memory: 1Gi}", "", []facts.Fact{fact(facts.ChangesResources, dep, box+"resources/limits/memory", "1Gi", "")}},
 		"a limit of 0":       {web, "memory: 1Gi", `memory: "0"`, []facts.Fact{fact(facts.ChangesResources, dep, box+"resources/limits/memory", "1Gi", "0")}},
+		"less memory":        {web, "memory: 1Gi", "memory: 512Mi", []facts.Fact{fact(facts.ChangesResources, dep, box+"resources/limits/memory", "1Gi", "512Mi")}},
+		"too much memory":    {web, "memory: 1Gi", "memory: 4097Mi", []facts.Fact{fact(facts.ChangesResources, dep, box+"resources/limits/memory", "1Gi", "4097Mi")}},
+		"a shorter check":    {web, "periodSeconds: 10", "periodSeconds: 9", []facts.Fact{fact(facts.ChangesHealthCheck, dep, box+"readinessProbe/periodSeconds", "10", "9")}},
+		"a check that waits": {web, "periodSeconds: 10", "periodSeconds: 61", []facts.Fact{fact(facts.ChangesHealthCheck, dep, box+"readinessProbe/periodSeconds", "10", "61")}},
+		"a first time of 0":  {web, "periodSeconds: 10", "periodSeconds: 10, timeoutSeconds: 0", []facts.Fact{fact(facts.ChangesHealthCheck, dep, box+"readinessProbe/timeoutSeconds", "", "0")}},
+		"the stop time":      {web, "terminationGracePeriodSeconds: 30", "terminationGracePeriodSeconds: 60", []facts.Fact{fact(facts.ChangesHealthCheck, dep, spec+"terminationGracePeriodSeconds", "30", "60")}},
+		"the retries":        {sweep, "backoffLimit: 0", "backoffLimit: 2", []facts.Fact{fact(facts.ChangesRun, cron, "spec/jobTemplate/spec/backoffLimit", "0", "2")}},
 		"copies to 0":        {web, "replicas: 2", "replicas: 0", []facts.Fact{fact(facts.ChangesCopies, dep, "spec/replicas", "2", "0")}},
 		"copies on one disk": {"k8s/platform/store.yaml", "replicas: 2", "replicas: 3", []facts.Fact{fact(facts.ChangesCopies, "platform/Deployment/store", "spec/replicas", "2", "3")}},
-		"a yearly schedule":  {sweep, "15 3 * * *", "15 3 1 1 *", []facts.Fact{fact(facts.ChangesRun, cron, "spec/schedule", "15 3 * * *", "15 3 1 1 *")}},
-		"no such day":        {sweep, "15 3 * * *", "15 3 31 2 *", []facts.Fact{fact(facts.ChangesRun, cron, "spec/schedule", "15 3 * * *", "15 3 31 2 *")}},
+		"a schedule":         {sweep, "15 3 * * *", "15 4 * * *", []facts.Fact{fact(facts.ChangesRun, cron, "spec/schedule", "15 3 * * *", "15 4 * * *")}},
 		"a time limit":       {sweep, "activeDeadlineSeconds: 300", "activeDeadlineSeconds: 1", []facts.Fact{fact(facts.ChangesRun, cron, "spec/jobTemplate/spec/activeDeadlineSeconds", "300", "1")}},
 		"a stopped job":      {sweep, "  failedJobsHistoryLimit: 3\n", "  failedJobsHistoryLimit: 3\n  suspend: true\n", []facts.Fact{fact(facts.ChangesRun, cron, "spec/suspend", "", "true")}},
 		"a pod's label":      {web, "metadata: {labels: {app: web}}", "metadata: {labels: {app: web2}}", []facts.Fact{fact(facts.ChangesLabel, dep, "spec/template/metadata/labels/app", "web", "web2")}},
@@ -142,14 +145,74 @@ func TestANewAndARemovedObject(t *testing.T) {
 	same(t, got, []facts.Fact{{Type: facts.RemovesData, Object: "platform/PersistentVolumeClaim/cache"}})
 }
 
-func TestANewAlertIsHarmless(t *testing.T) {
+// A new key of an alert ConfigMap can take the place of a stored rule, by the
+// title inside it.
+func TestANewAlertIsAFact(t *testing.T) {
 	after := edit(t, "k8s/platform/kustomization.yaml", "node.json]", "node.json, cpu.json]")
 	after["k8s/platform/cpu.json"] = `{"alert": "cpu", "over": 90}`
 	got, err := sorted(t, files(), after, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, got, nil)
+	same(t, got, []facts.Fact{{Type: facts.AddsAlert, Object: "platform/ConfigMap/alerts", Field: "data/cpu.json", After: `{"alert": "cpu", "over": 90}`}})
+}
+
+// An object that another Flux part applies from now on is a fact, though the
+// object itself is the same: the old part deletes it.
+func TestAnObjectThatChangesItsPartIsAFact(t *testing.T) {
+	moved := edit(t, "k8s/platform/kustomization.yaml", "rules.yaml, base]", "rules.yaml]")
+	moved["clusters/sf/flux.yaml"] += "---\napiVersion: kustomize.toolkit.fluxcd.io/v1\nkind: Kustomization\nmetadata: {name: other, namespace: flux-system}\n" +
+		"spec: {path: ./k8s/platform/base, interval: 10m, prune: true, sourceRef: {kind: GitRepository, name: flux-system}}\n"
+	got, err := sorted(t, files(), moved, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := facts.Fact{Type: facts.ChangesDelivery, Object: "base/Deployment/web", Base: true, Field: "(applied by)", Before: "flux-system/Kustomization/platform", After: "flux-system/Kustomization/other"}
+	same(t, got, []facts.Fact{by, {Type: facts.AddsObject, Object: "flux-system/Kustomization/other", Base: true}})
+
+	const claim = "---\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: cache, namespace: platform}\nspec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 10Gi}}}\n"
+	away := edit(t, other, claim, "")
+	away["clusters/sf/kustomization.yaml"] = "resources: [flux.yaml, claim.yaml]\n"
+	away["clusters/sf/claim.yaml"] = strings.TrimPrefix(claim, "---\n")
+	if got, err = sorted(t, files(), away, nil); err != nil {
+		t.Fatal(err)
+	}
+	same(t, got, []facts.Fact{{Type: facts.RemovesData, Object: "platform/PersistentVolumeClaim/cache", Field: "(applied by)", Before: "flux-system/Kustomization/platform", After: "clusters/sf"}})
+}
+
+// The program that reads the model settings is a human's as a whole: each
+// variable and each argument decides where a key goes.
+func TestAVariableAndAnArgumentOfAHumansProgramAreAHumans(t *testing.T) {
+	r := risk()
+	r.Objects.Human = append(r.Objects.Human, "platform/Deployment/web")
+	for old, now := range map[string]string{"{name: MODE, value: fast}": "{name: MODE, value: fast}\n            - {name: BASE_URL, value: x}", "--serve, ": "--serve, --config=/tmp/x, "} {
+		found, err := render.Sort(r, write(t, files()), write(t, edit(t, web, old, now)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := facts.Classify(r, r.Classify([]string{web}), found); c.Class.Name != policy.ClassPolicy {
+			t.Errorf("%s: class %s with %v, want %s", now, c.Class.Name, found, policy.ClassPolicy)
+		}
+	}
+}
+
+// A change with more facts than one answer holds names the ones on a human's
+// object first, and counts the rest.
+func TestManyFactsAreCut(t *testing.T) {
+	after := edit(t, other, "model: small", "model: big")
+	var many strings.Builder
+	for i := range 300 {
+		fmt.Fprintf(&many, "---\napiVersion: v1\nkind: ConfigMap\nmetadata: {name: m%d, namespace: platform}\n", i)
+	}
+	after[web] += many.String()
+	got, err := sorted(t, files(), after, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 300 new objects and the human's make 301: 199 stand, the last counts 102
+	if last := got[len(got)-1]; len(got) != 200 || !got[0].Human || last.Type != facts.AndMore || last.Object != "102 more" || last.Human || last.Base {
+		t.Fatalf("%d facts, the first %v, the last %v", len(got), got[0], got[len(got)-1])
+	}
 }
 
 // A file that moves changes nothing, and its object stays in the base layer.
@@ -256,18 +319,50 @@ func TestAPartsPatchesApply(t *testing.T) {
 
 func TestTheListsNameWhatTheTreeBuilds(t *testing.T) {
 	r := risk()
-	r.Objects.Base = []string{"/Namespace/*", "base/Deployment/web"}
+	r.Objects.Base = []string{"/Namespace/*", "flux-system/Kustomization/*", "base/Deployment/web"}
 	r.Objects.Programs = map[string][]string{"base": {"web"}}
 	store := render.NewStore(storeHost, "http://127.0.0.1:0")
 	if _, err := render.Check(r, write(t, files()), store); err != nil {
 		t.Fatalf("the lists of the tree: %v", err)
 	}
-	r.Objects.Base = append(r.Objects.Base, "base/Deployment/gone")
+	r.Objects.Base = []string{"/Namespace/*", "base/Deployment/gone"}
+	r.Objects.BaseFiles = append(r.Objects.BaseFiles, "k8s/platform/kustomization.yaml", "k8s/gone/**")
 	r.Objects.Programs["base"] = []string{"db"}
 	_, err := render.Check(r, write(t, files()), store)
-	for _, want := range []string{"risk.objects.base names base/Deployment/gone", "base/Deployment/web is no program"} {
+	for _, want := range []string{"risk.objects.base names base/Deployment/gone", "base/Deployment/web is no program",
+		"k8s/platform/base/web.yaml builds base/Deployment/web, and risk.objects.base does not hold it",
+		"k8s/platform/kustomization.yaml builds platform/ConfigMap/sweep-script, and risk.objects.base does not hold it",
+		"risk.objects.base_files names k8s/gone/**"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v, want one that says %q", err, want)
 		}
+	}
+}
+
+// A manifest under k8s/ that no kustomization names never reaches the cluster:
+// a file that somebody added, a folder that nothing names, and a file that left
+// the list.
+func TestAManifestThatNoBuildReadsIsRefused(t *testing.T) {
+	r := risk()
+	r.Objects.Base = []string{"/Namespace/*", "base/Deployment/web"}
+	const manifest = "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: x, namespace: platform}\n"
+	with := func(name string) map[string]string {
+		out := files()
+		out[name] = manifest
+		return out
+	}
+	for name, tree := range map[string]map[string]string{
+		"k8s/platform/unlisted.yaml":          with("k8s/platform/unlisted.yaml"),
+		"k8s/platform/other.yml":              with("k8s/platform/other.yml"),
+		"k8s/platform/new/kustomization.yaml": with("k8s/platform/new/kustomization.yaml"),
+		"k8s/platform/store.yaml":             edit(t, "k8s/platform/kustomization.yaml", "store.yaml, ", ""),
+	} {
+		_, err := render.Check(r, write(t, tree), nil)
+		if want := "no build reads " + name + ","; err == nil || !strings.Contains(err.Error(), want) || strings.Count(err.Error(), "no build reads") != 1 {
+			t.Errorf("error %v, want one that says %q", err, want)
+		}
+	}
+	if _, err := render.Check(r, write(t, with("README.yaml")), nil); err != nil {
+		t.Errorf("a YAML file that Flux does not build: %v", err)
 	}
 }

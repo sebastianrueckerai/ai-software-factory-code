@@ -94,16 +94,6 @@ const infraRisk = `risk:
   rules:
     - {class: architecture, paths: [".forgejo/layers/**"]}
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
-    - class: forbidden
-      repository: sf/ai-software-factory-infra
-      paths: ["factory/templates/**/.forgejo/**", "factory/templates/**/.gitea/**", "factory/templates/**/.github/**"]
-    - class: policy
-      repository: sf/ai-software-factory-infra
-      paths: ["check", "scripts/config-check", "scripts/check-tools", "scripts/helmrelease-check", "scripts/cronjob-check", "scripts/manifest-check", "scripts/budget-backstop-check", "scripts/upstream-images-test/**", ".hadolint.yaml", ".kube-linter.yaml", ".shellcheckrc", ".yamlfmt", "pyrightconfig.json", "ruff.toml"]
-    - {class: cluster, repository: sf/ai-software-factory-infra, paths: ["bases/**/README.md"]}
-    - class: local
-      repository: sf/ai-software-factory-infra
-      paths: ["bases/**", "talos/**", "clusters/trial/**", "scripts/**", ".githooks/**", ".gitignore", "*.tf", ".terraform.lock.hcl", "terraform.tfvars.example", "tool-versions"]
     - {class: removal, paths: ["**/migrations/**/*_removal.sql"]}
     - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
     - class: runner
@@ -112,17 +102,24 @@ const infraRisk = `risk:
     - {class: policy, paths: ["internal/render/**"]}
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
     - {class: architecture, paths: ["architecture/**"]}
-    - {class: normal, repository: sf/ai-software-factory-infra, paths: ["SECURITY.md", "LICENSE"]}
-    - {class: high, repository: sf/ai-software-factory-infra, paths: ["k8s/**", "clusters/sf/**"]}
-    - {class: cluster, repository: sf/ai-software-factory-infra, paths: ["**"]}
     - class: high
       paths: ["k8s/**", "deploy/**", "**/Dockerfile*", "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum", "**/package.json", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml", "**/Cargo.toml", "**/Cargo.lock", "**/bun.lock", "**/bun.lockb", "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock", "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile", "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock", "**/CODEOWNERS", ".*/**"]
   default: normal
   objects:
     repository: sf/ai-software-factory-infra
+    rules:
+      - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**", "factory/templates/**/.forgejo/**", "factory/templates/**/.gitea/**", "factory/templates/**/.github/**"]}
+      - class: policy
+        paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc", "**/.claude/**", "**/.opencode/**", "**/SKILL.md", "check", "scripts/config-check", "scripts/check-tools", "scripts/helmrelease-check", "scripts/cronjob-check", "scripts/budget-backstop-check", "scripts/upstream-images-test/**", ".hadolint.yaml", ".kube-linter.yaml", ".shellcheckrc", ".yamlfmt", "pyrightconfig.json", "ruff.toml"]
+      - {class: cluster, paths: ["bases/**/README.md"]}
+      - class: local
+        paths: ["bases/**", "talos/**", "clusters/trial/**", "scripts/**", ".githooks/**", ".gitignore", "*.tf", ".terraform.lock.hcl", "terraform.tfvars.example", "tool-versions"]
+      - {class: normal, paths: ["SECURITY.md", "LICENSE"]}
+      - {class: high, paths: ["k8s/**", "clusters/sf/**"]}
+      - {class: cluster, paths: ["**"]}
     root: clusters/sf
     store: git.aisoftwarefactory.world
-    human: [platform/ConfigMap/litellm-config]
+    human: [platform/ConfigMap/litellm-config, platform/Deployment/litellm]
     base:
       - /CiliumClusterwideNetworkPolicy/*
       - /ClusterIssuer/*
@@ -213,34 +210,40 @@ const infraRisk = `risk:
       - platform/ScheduledBackup/*
       - platform/ServiceAccount/openbao-config
       - platform/ServiceAccount/sf-cluster
+    base_files:
+      - clusters/sf/**
+      - k8s/flux-rolled/**
+      - k8s/platform/cert-manager/**
+      - k8s/platform/charts.yaml
+      - k8s/platform/cilium/**
+      - k8s/platform/cnpg/**
+      - k8s/platform/coredns.yaml
+      - k8s/platform/cronjobs/cnpg-backups.yaml
+      - k8s/platform/cronjobs/forgejo-dump.yaml
+      - k8s/platform/factoryd-reader.yaml
+      - k8s/platform/flux-probe/*.yaml
+      - k8s/platform/forgejo/**
+      - k8s/platform/gateway-api/**
+      - k8s/platform/gvisor-runtimeclass.yaml
+      - k8s/platform/local-path/**
+      - k8s/platform/namespaces.yaml
+      - k8s/platform/node-update/**
+      - k8s/platform/openbao/**
+      - k8s/platform/part-guard/**
+      - k8s/platform/priority-classes.yaml
+      - k8s/platform/shared-maps.yaml
+      - k8s/platform/temporal/**
+      - k8s/platform/workloads-roll.yaml
     alerts: [platform/ConfigMap/signoz-alerts, platform/ConfigMap/signoz-dashboards, "*/ConfigMap/signoz-rules"]
     programs:
       flux-system: [helm-controller, kustomize-controller, notification-controller, source-controller]
     harmless:
-      - objects: ["*/CronJob/*", "*/DaemonSet/*", "*/Deployment/*", "*/Job/*", "*/StatefulSet/*", "*/ClickHouseInstallation/*"]
-        fields: ["**/containers/*/resources/*/memory", "**/containers/*/resources/*/cpu", "**/containers/*/resources/*/ephemeral-storage", "**/initContainers/*/resources/*/memory", "**/initContainers/*/resources/*/cpu", "**/initContainers/*/resources/*/ephemeral-storage"]
+      - objects: ["*/CronJob/*", "*/DaemonSet/*", "*/Deployment/*", "*/StatefulSet/*", "*/ClickHouseInstallation/*"]
+        fields: ["**/containers/*/resources/*/memory", "**/containers/*/resources/*/cpu", "**/initContainers/*/resources/*/memory", "**/initContainers/*/resources/*/cpu"]
         when: amount
       - objects: ["*/Deployment/*"]
-        fields: [spec/replicas]
-        when: copies
-      - objects: ["*/CronJob/*", "*/DaemonSet/*", "*/Deployment/*", "*/Job/*", "*/StatefulSet/*", "*/ClickHouseInstallation/*"]
-        fields: ["**/containers/*/*Probe/*Seconds", "**/initContainers/*/*Probe/*Seconds", "**/spec/terminationGracePeriodSeconds"]
-        when: number
-      - objects: ["*/CronJob/*"]
-        fields: [spec/schedule]
-        when: weekly
-      - objects: ["*/CronJob/*"]
-        fields: [spec/jobTemplate/spec/backoffLimit, spec/successfulJobsHistoryLimit, spec/failedJobsHistoryLimit]
-        when: number
-      - objects: ["*/Job/*"]
-        fields: [spec/backoffLimit]
-        when: number
-      - objects: ["*/HelmRelease/*"]
-        fields: [spec/interval]
-        when: duration
-      - objects: [platform/ConfigMap/signoz-alerts, platform/ConfigMap/signoz-dashboards, "*/ConfigMap/signoz-rules"]
-        fields: [data/*]
-        when: new
+        fields: ["**/containers/*/readinessProbe/periodSeconds", "**/containers/*/readinessProbe/timeoutSeconds"]
+        when: seconds
 `
 
 // The copy above is the infra repository's block: with INFRA_FACTORY_DIR
@@ -272,6 +275,21 @@ func TestInfraRiskIsTheCopy(t *testing.T) {
 	}
 }
 
+// Where a key goes and which model answers is a human's choice: the settings of
+// LiteLLM, and its program with each variable and argument.
+func TestInfraRiskKeepsAHumanOnLiteLLM(t *testing.T) {
+	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
+	d, err := Parse([]byte(base + infraRisk + rest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"platform/ConfigMap/litellm-config", "platform/Deployment/litellm"} {
+		if !slices.ContainsFunc(d.Risk.Objects.Human, func(g string) bool { return policy.GlobMatch(g, id) }) {
+			t.Errorf("risk.objects.human does not hold %s", id)
+		}
+	}
+}
+
 // The block objects is refused when a list could not work as written.
 func TestRiskObjectsRefusals(t *testing.T) {
 	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
@@ -280,7 +298,8 @@ func TestRiskObjectsRefusals(t *testing.T) {
 		"no second audit":     {"human: true, second_audit: true}", "human: true}", "risk.objects needs a class with second_audit: true"},
 		"two second audits":   {"{name: high, outcome: requires_approval}", "{name: high, outcome: requires_approval, second_audit: true}", "second_audit is for one class"},
 		"a base of two parts": {"- /Namespace/*", "- Namespace/*", "want <namespace>/<kind>/<name>"},
-		"an unknown measure":  {"when: weekly", "when: often", "often"},
+		"an unknown measure":  {"when: seconds", "when: often", "often"},
+		"no rules":            {infraRisk[strings.Index(infraRisk, "    rules:\n"):strings.Index(infraRisk, "    root:")], "    rules: []\n", "rules is empty"},
 		"a store with a path": {"store: git.aisoftwarefactory.world", "store: https://git.aisoftwarefactory.world", "store as a host"},
 		"a broken repository": {"  objects:\n    repository: sf/ai-software-factory-infra", "  objects:\n    repository: infra", "repository as owner/name"},
 	} {
@@ -317,6 +336,7 @@ func TestTheClassOfEachPathOfTheInfraRepository(t *testing.T) {
 		"clusters/trial/kustomization.yaml":                    "local",
 		"scripts/seed-secrets.sh":                              "local",
 		"scripts/openbao-parts":                                "local",
+		"scripts/flux-logins":                                  "local",
 		"scripts/a-new-script":                                 "local",
 		".githooks/pre-push":                                   "local",
 		".gitignore":                                           "local",
@@ -329,7 +349,7 @@ func TestTheClassOfEachPathOfTheInfraRepository(t *testing.T) {
 		"scripts/check-tools":                                  "policy",
 		"scripts/helmrelease-check":                            "policy",
 		"scripts/cronjob-check":                                "policy",
-		"scripts/manifest-check":                               "policy",
+		"scripts/manifest-check":                               "local",
 		"scripts/budget-backstop-check":                        "policy",
 		"scripts/upstream-images-test/test.sh":                 "policy",
 		".shellcheckrc":                                        "policy",
@@ -361,9 +381,10 @@ func TestTheClassOfEachPathOfTheInfraRepository(t *testing.T) {
 	}
 }
 
-// A rule that names a repository holds there alone, and the lists of objects
-// too.
-func TestARuleOfOneRepositoryHoldsThereAlone(t *testing.T) {
+// The rules and the lists of objects hold in the repository that they name
+// alone. JSON without the key objects is what a factoryd reads that does not
+// know it: no rule of that repository is left in it.
+func TestTheRulesOfOneRepositoryHoldThereAlone(t *testing.T) {
 	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
 	d, err := Parse([]byte(base + infraRisk + rest))
 	if err != nil {
@@ -377,6 +398,11 @@ func TestARuleOfOneRepositoryHoldsThereAlone(t *testing.T) {
 		}
 		if c := d.Risk.Classify([]string{p}); c.Class.Name != class {
 			t.Errorf("no repository: Classify(%s) = %s, want %s", p, c.Class.Name, class)
+		}
+	}
+	for _, rule := range d.Risk.Rules {
+		if rule.Class == "local" || rule.Class == "cluster" {
+			t.Errorf("the rule %v stands among those of every repository", rule)
 		}
 	}
 	if code.Objects != nil || d.Risk.For("sf/ai-software-factory-infra").Objects == nil {

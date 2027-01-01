@@ -29,8 +29,9 @@ const (
 type object struct {
 	// id is <namespace>/<kind>/<name>, group the API group beside it.
 	id, group string
-	// from is the id of the Helm release whose chart built the object.
-	from string
+	// from is the id of the Helm release whose chart built the object, and part
+	// the id of the Flux part that applies an object of a file.
+	from, part string
 	// opaque: Flux fills in values of the object after the build.
 	opaque bool
 	// charted: the object is a Helm release, and its chart's objects are built.
@@ -46,8 +47,8 @@ type build struct {
 	objects map[string]object
 }
 
-// builder builds trees with the charts of store, and without any chart when
-// store is nil. releases holds the charts' objects of the trees before, by all
+// builder builds trees with the charts of store, and with the charts of the tree
+// alone when store is nil. releases holds the charts' objects of the trees before, by all
 // that they are built from.
 type builder struct {
 	lists    policy.RiskObjects
@@ -68,7 +69,7 @@ func (b *builder) build(t *tree) (*build, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := out.add(docs, "", false); err != nil {
+	if err := out.add(docs, object{part: b.lists.Root}); err != nil {
 		return nil, err
 	}
 	for {
@@ -80,14 +81,14 @@ func (b *builder) build(t *tree) (*build, error) {
 			return nil, fmt.Errorf("the Flux part %s: %w", next.id, err)
 		}
 	}
-	if b.store == nil {
-		return out, nil
-	}
 	done := map[string]bool{}
 	for {
 		next, ok := out.first(fluxHelm, "HelmRelease", done)
 		if !ok {
 			break
+		}
+		if b.store == nil && text(next.body, "spec", "chart", "spec", "sourceRef", "kind") != "GitRepository" {
+			continue
 		}
 		if err := b.release(out, next); err != nil {
 			return nil, fmt.Errorf("the Helm release %s: %w", next.id, err)
@@ -115,7 +116,8 @@ func (b *build) find(group, kind, namespace, name string) (object, bool) {
 	return o, ok
 }
 
-func (b *build) add(docs []map[string]any, from string, opaque bool) error {
+// add adds docs as objects that are like kin.
+func (b *build) add(docs []map[string]any, kin object) error {
 	for _, d := range docs {
 		version, kind, namespace, name := text(d, "apiVersion"), text(d, "kind"), text(d, "metadata", "namespace"), text(d, "metadata", "name")
 		if version == "" || kind == "" || name == "" {
@@ -129,7 +131,7 @@ func (b *build) add(docs []map[string]any, from string, opaque bool) error {
 		if _, twice := b.objects[group+" "+id]; twice {
 			return fmt.Errorf("two parts build %s: keep one", id)
 		}
-		b.objects[group+" "+id] = object{id: id, group: group, from: from, opaque: opaque, body: d}
+		b.objects[group+" "+id] = object{id: id, group: group, from: kin.from, part: kin.part, opaque: kin.opaque, body: d}
 	}
 	return nil
 }
@@ -159,7 +161,7 @@ func (b *builder) part(out *build, o object) error {
 		case slices.Contains(partUnseen, field):
 			opaque = true
 		default:
-			return fmt.Errorf("its field spec.%s is not built by this check", field)
+			return unbuilt("spec." + field)
 		}
 	}
 	dir := strings.TrimPrefix(path.Clean("/"+text(spec, "path")), "/")
@@ -179,7 +181,12 @@ func (b *builder) part(out *build, o object) error {
 	if err != nil {
 		return err
 	}
-	return out.add(docs, "", opaque)
+	return out.add(docs, object{part: o.id, opaque: opaque})
+}
+
+// unbuilt refuses a field whose effect the build leaves out.
+func unbuilt(field string) error {
+	return fmt.Errorf("its field %s is not built by this check: write the change without it, or call `escalate`", field)
 }
 
 // ownSource tells whether ref names the repository that the lists sort.

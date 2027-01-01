@@ -43,6 +43,7 @@ const (
 	ChangesField       Type = "changes-field"
 	ChangesUnseen      Type = "changes-unseen"
 	ChangesFile        Type = "changes-file"
+	AndMore            Type = "and-more"
 )
 
 // Types are the types of a fact and what each one says.
@@ -52,7 +53,7 @@ var Types = []struct {
 }{
 	{AddsObject, "the cluster gets an object that it did not have"},
 	{RemovesObject, "the cluster loses an object"},
-	{RemovesData, "the cluster loses an object that holds data, or that other data needs"},
+	{RemovesData, "the cluster loses an object that holds data, or that other data needs. That holds too when another Flux part takes the object over, since the old part can delete it first"},
 	{ChangesRight, "a role gives a right that it did not give, or no longer gives one"},
 	{ChangesBinding, "an account gets a role or loses it"},
 	{ChangesAccount, "a program runs under another account, or gets that account's token"},
@@ -80,6 +81,7 @@ var Types = []struct {
 	{ChangesField, "another field of an object changes"},
 	{ChangesUnseen, "the place of a value changes that code may not see: Helm takes it from a Secret or a ConfigMap, or Flux fills it in later"},
 	{ChangesFile, "a file changes that builds no object, such as a runbook"},
+	{AndMore, "the change has more facts than this list holds"},
 }
 
 // Refused is why the objects of a tree could not be built, for its writer.

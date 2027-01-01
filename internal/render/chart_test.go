@@ -11,8 +11,10 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/render"
@@ -133,6 +135,9 @@ func releasedWith(t *testing.T, old, now string) map[string]string {
 	return out
 }
 
+// postRenderer is the release's one entry of postRenderers, as JSON.
+const postRenderer = `{"kustomize":{"patches":[{"patch":"[{\"op\": \"add\", \"path\": \"/spec/template/spec/priorityClassName\", \"value\": \"%s\"}]","target":{"kind":"Deployment","name":"app"}}]}}`
+
 func TestAChangeOfAReleaseShowsInItsObjects(t *testing.T) {
 	const dep, rel = "platform/Deployment/app", "platform/HelmRelease/app"
 	const app = spec + "containers/[app]/"
@@ -140,11 +145,13 @@ func TestAChangeOfAReleaseShowsInItsObjects(t *testing.T) {
 		old, now string
 		want     []facts.Fact
 	}{
-		"the memory is harmless":     {"values: {memory: 2Gi}", "values: {memory: 3Gi}", nil},
-		"the interval is harmless":   {"interval: 10m", "interval: 20m", nil},
-		"a value over the file's":    {"values: {memory: 2Gi}", "values: {memory: 2Gi, mode: odd}", []facts.Fact{{Type: facts.ChangesSetting, Object: dep, Field: app + "env/[MODE]/value", Before: "slow", After: "odd"}}},
-		"the file's value":           {"mode: slow", "mode: odd", []facts.Fact{{Type: facts.ChangesSetting, Object: dep, Field: app + "env/[MODE]/value", Before: "slow", After: "odd"}, {Type: facts.ChangesConfig, Object: "platform/ConfigMap/app-values", Field: "data/values.yaml/mode", Before: "slow", After: "odd"}}},
-		"a patch after the chart":    {`"value": "high"`, `"value": "low"`, []facts.Fact{{Type: facts.ChangesField, Object: dep, Field: spec + "priorityClassName", Before: "high", After: "low"}}},
+		"the memory is harmless":    {"values: {memory: 2Gi}", "values: {memory: 3Gi}", nil},
+		"the interval":              {"interval: 10m", "interval: 20m", []facts.Fact{{Type: facts.ChangesDelivery, Object: rel, Field: "spec/interval", Before: "10m", After: "20m"}}},
+		"a value beside the memory": {"values: {memory: 2Gi}", "values: {memory: 3Gi, hidden: 1}", []facts.Fact{{Type: facts.ChangesDelivery, Object: rel, Field: "spec/values/hidden", After: "1"}}},
+		"a value over the file's":   {"values: {memory: 2Gi}", "values: {memory: 2Gi, mode: odd}", []facts.Fact{{Type: facts.ChangesSetting, Object: dep, Field: app + "env/[MODE]/value", Before: "slow", After: "odd"}, {Type: facts.ChangesDelivery, Object: rel, Field: "spec/values/mode", After: "odd"}}},
+		"the file's value":          {"mode: slow", "mode: odd", []facts.Fact{{Type: facts.ChangesSetting, Object: dep, Field: app + "env/[MODE]/value", Before: "slow", After: "odd"}, {Type: facts.ChangesConfig, Object: "platform/ConfigMap/app-values", Field: "data/values.yaml/mode", Before: "slow", After: "odd"}}},
+		"a patch after the chart": {`"value": "high"`, `"value": "low"`, []facts.Fact{{Type: facts.ChangesField, Object: dep, Field: spec + "priorityClassName", Before: "high", After: "low"},
+			{Type: facts.ChangesDelivery, Object: rel, Field: "spec/postRenderers/[]", Before: fmt.Sprintf(postRenderer, "high")}, {Type: facts.ChangesDelivery, Object: rel, Field: "spec/postRenderers/[]", After: fmt.Sprintf(postRenderer, "low")}}},
 		"a value that shows nowhere": {"values: {memory: 2Gi}", "values: {memory: 2Gi, hidden: 1}", []facts.Fact{{Type: facts.ChangesDelivery, Object: rel, Field: "spec/values/hidden", After: "1"}}},
 		"another key of the Secret":  {"valuesKey: password", "valuesKey: admin", []facts.Fact{{Type: facts.ChangesUnseen, Object: rel, Field: "spec/valuesFrom/[app]/valuesKey", Before: "password", After: "admin"}}},
 		"another version": {"version: 1.0.0", "version: 1.1.0", []facts.Fact{
@@ -211,6 +218,44 @@ func TestAChartThatDoesNotBuildIsAnError(t *testing.T) {
 				t.Fatalf("facts %v, error %v, want an error that says %q and no fault of the store", got, err, c.want)
 			}
 		})
+	}
+}
+
+// The schema of a chart's values can name a file of this machine or another
+// machine. The build opens neither, and a changed schema is a fact, since it can
+// stop the release in the cluster.
+func TestTheSchemaOfAChartReachesNothing(t *testing.T) {
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer srv.Close()
+	own := func(schema string) map[string]string {
+		out := releasedWith(t, "chart: {spec: {chart: app, version: 1.0.0, sourceRef: {kind: HelmRepository, name: charts, namespace: flux-system}}}", "chart: {spec: {chart: ./k8s/platform/app, sourceRef: {kind: GitRepository, name: flux-system, namespace: flux-system}}}")
+		out["k8s/platform/app/Chart.yaml"] = "apiVersion: v2\nname: app\nversion: 1.0.0\n"
+		out["k8s/platform/app/templates/app.yaml"] = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: app}\nspec: {template: {spec: {restartPolicy: Always}}}\n"
+		out["k8s/platform/app/charts/sub/Chart.yaml"] = "apiVersion: v2\nname: sub\nversion: 1.0.0\n"
+		if schema != "" {
+			out["k8s/platform/app/values.schema.json"] = schema
+			out["k8s/platform/app/charts/sub/values.schema.json"] = schema
+		}
+		return out
+	}
+	// a file that is no JSON: a build that opened it would end with an error
+	secret := filepath.Join(write(t, map[string]string{"secret": "not JSON"}), "secret")
+	for _, ref := range []string{srv.URL + "/schema.json", "file://" + secret} {
+		schema := `{"$ref": "` + ref + `"}`
+		got, err := sorted(t, own(""), own(schema), nil)
+		if err != nil {
+			t.Fatalf("%s: %v", ref, err)
+		}
+		size := fmt.Sprintf("%d bytes", len(schema))
+		same(t, got, []facts.Fact{{Type: facts.ChangesFile, Object: "k8s/platform/app/values.schema.json", After: size},
+			{Type: facts.ChangesFile, Object: "k8s/platform/app/charts/sub/values.schema.json", After: size}})
+	}
+	if n := asked.Load(); n > 0 {
+		t.Errorf("the build asked the other machine %d times", n)
 	}
 }
 
