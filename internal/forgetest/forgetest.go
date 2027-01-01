@@ -56,6 +56,7 @@ type Forgejo struct {
 	sessions map[string]string    // web session cookie -> login
 	attach   map[string][]byte
 	nextID   int64
+	nextUser int64
 	hooks    *http.ServeMux // what Before set, by pattern
 	afters   *http.ServeMux // what After set, by pattern
 	afterOf  map[string]*after
@@ -66,7 +67,9 @@ type Forgejo struct {
 
 // User is a Forgejo account.
 type User struct {
+	ID                     int64 // never used again after a purge
 	Login, Email, Password string
+	FullName               string
 	Admin                  bool
 	MustChangePassword     bool
 	Visibility             string
@@ -131,8 +134,8 @@ func New(t testing.TB) *Forgejo {
 		users: map[string]*User{}, tokens: map[string]*Token{}, repos: map[string]*Repo{}, orgs: map[string]*Org{},
 		teams: map[int64]*Team{}, sessions: map[string]string{}, attach: map[string][]byte{},
 		clock: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	f.users[f.BotUser] = &User{Login: f.BotUser, Email: f.BotUser + "@factory.local", Password: f.BotPassword}
-	f.users[f.AdminUser] = &User{Login: f.AdminUser, Email: f.AdminUser + "@factory.local", Password: f.AdminPassword, Admin: true}
+	f.users[f.BotUser] = &User{ID: f.userID(), Login: f.BotUser, Email: f.BotUser + "@factory.local", Password: f.BotPassword}
+	f.users[f.AdminUser] = &User{ID: f.userID(), Login: f.AdminUser, Email: f.AdminUser + "@factory.local", Password: f.AdminPassword, Admin: true}
 	f.route()
 	srv := httptest.NewUnstartedServer(f)
 	// No keep-alives: a session in a synctest bubble cannot carry a
@@ -230,7 +233,7 @@ func (f *Forgejo) Reset() {
 func (f *Forgejo) AddUser(login, password string) *User {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	u := &User{Login: login, Email: login + "@factory.local", Password: password}
+	u := &User{ID: f.userID(), Login: login, Email: login + "@factory.local", Password: password}
 	f.users[login] = u
 	return u
 }
@@ -262,6 +265,20 @@ func (f *Forgejo) User(login string) *User {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.users[login]
+}
+
+// Logins are the users whose login begins with prefix, sorted.
+func (f *Forgejo) Logins(prefix string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for login := range f.users {
+		if strings.HasPrefix(login, prefix) {
+			out = append(out, login)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // AddOrg creates an organization owned by owner.
@@ -407,6 +424,11 @@ func (f *Forgejo) caller(r *http.Request) string {
 func (f *Forgejo) id() int64 {
 	f.nextID++
 	return f.nextID
+}
+
+func (f *Forgejo) userID() int64 {
+	f.nextUser++
+	return f.nextUser
 }
 
 // now is the fake's clock: each reading is a minute after the last, so

@@ -176,7 +176,6 @@ const (
 	DeployerRole      = "factory-project-deployer"
 	ProjectReaderRole = "factoryd-project"
 	projectObject     = "project"
-	ciTeam            = "ci"
 	// Flux's kustomize-controller labels every object it applies with its
 	// Kustomization's name and namespace.
 	fluxNameLabel      = "kustomize.toolkit.fluxcd.io/name"
@@ -1239,8 +1238,8 @@ func (r *Registrar) admin(ctx context.Context, p *kernel.Project, rotate bool) e
 	if err := logged("user "+ci, c, err); err != nil {
 		return err
 	}
-	c, err = f.AdminEnsurePackageTeam(ctx, a, org, ciTeam, ci)
-	if err := logged("team "+ciTeam, c, err); err != nil {
+	c, err = f.AdminEnsurePackageTeam(ctx, a, org, kernel.CITeam, ci)
+	if err := logged("team "+kernel.CITeam, c, err); err != nil {
 		return err
 	}
 	// a repository-limited token needs its user to see the repository

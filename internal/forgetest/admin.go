@@ -3,6 +3,7 @@ package forgetest
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -36,7 +37,75 @@ func (f *Forgejo) routeAdmin() {
 			apiError(w, http.StatusNotFound, "user redirect does not exist [name: "+r.PathValue("user")+"]")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"id": len(u.Login), "login": u.Login, "email": u.Email, "is_admin": u.Admin, "visibility": u.Visibility})
+		writeJSON(w, http.StatusOK, accountJSON(u))
+	})
+	m.HandleFunc("GET /api/v1/admin/users", func(w http.ResponseWriter, r *http.Request) {
+		if !f.admin(w, r) {
+			return
+		}
+		var out []map[string]any
+		for _, login := range slices.Sorted(maps.Keys(f.users)) {
+			out = append(out, accountJSON(f.users[login]))
+		}
+		page(f, w, r, out)
+	})
+	// Without purge Forgejo refuses a user that owns a repository or a package
+	// or is in an organisation. A purge deletes what the user owns, and each
+	// organisation whose last owner it is.
+	m.HandleFunc("DELETE /api/v1/admin/users/{user}", func(w http.ResponseWriter, r *http.Request) {
+		if !f.admin(w, r) {
+			return
+		}
+		login := r.PathValue("user")
+		u := f.users[login]
+		if u == nil {
+			apiError(w, http.StatusNotFound, "user redirect does not exist [name: "+login+"]")
+			return
+		}
+		if r.URL.Query().Get("purge") == "true" {
+			maps.DeleteFunc(f.repos, func(full string, _ *Repo) bool { return strings.HasPrefix(full, login+"/") })
+			for _, o := range f.orgsOf(login) {
+				if o.Owner == login {
+					delete(f.orgs, o.Name)
+					maps.DeleteFunc(f.repos, func(full string, _ *Repo) bool { return strings.HasPrefix(full, o.Name+"/") })
+					maps.DeleteFunc(f.teams, func(_ int64, t *Team) bool { return t.Org == o.Name })
+				}
+			}
+			for _, t := range f.teams {
+				t.Members = slices.DeleteFunc(t.Members, func(m string) bool { return m == login })
+			}
+			delete(f.packages, login)
+		}
+		refused := ""
+		switch {
+		case f.ownsRepos(login):
+			refused = "user still has ownership of repositories"
+		case len(f.orgsOf(login)) > 0:
+			refused = "user still has membership of organizations"
+		case len(f.packages[login]) > 0:
+			refused = "user still has ownership of packages"
+		}
+		if refused != "" {
+			apiError(w, http.StatusUnprocessableEntity, refused+" [uid: "+itoa(u.ID)+"]")
+			return
+		}
+		maps.DeleteFunc(f.tokens, func(_ string, t *Token) bool { return t.User == login })
+		delete(f.users, login)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	m.HandleFunc("GET /api/v1/users/{user}/orgs", func(w http.ResponseWriter, r *http.Request) {
+		if f.users[r.PathValue("user")] == nil {
+			apiError(w, http.StatusNotFound, "user redirect does not exist [name: "+r.PathValue("user")+"]")
+			return
+		}
+		caller := f.users[f.caller(r)]
+		var out []map[string]any
+		for _, o := range f.orgsOf(r.PathValue("user")) {
+			if o.Visibility == "public" || caller != nil && (caller.Admin || caller.Login == r.PathValue("user")) {
+				out = append(out, map[string]any{"name": o.Name, "username": o.Name, "visibility": o.Visibility})
+			}
+		}
+		page(f, w, r, out)
 	})
 	m.HandleFunc("POST /api/v1/admin/users", func(w http.ResponseWriter, r *http.Request) {
 		if !f.admin(w, r) {
@@ -46,6 +115,7 @@ func (f *Forgejo) routeAdmin() {
 			Username           string `json:"username"`
 			Email              string `json:"email"`
 			Password           string `json:"password"`
+			FullName           string `json:"full_name"`
 			MustChangePassword *bool  `json:"must_change_password"`
 			Visibility         string `json:"visibility"`
 		}
@@ -57,10 +127,10 @@ func (f *Forgejo) routeAdmin() {
 			apiError(w, http.StatusUnprocessableEntity, "user already exists [name: "+opt.Username+"]")
 			return
 		}
-		u := &User{Login: opt.Username, Email: opt.Email, Password: opt.Password, MustChangePassword: opt.MustChangePassword == nil || *opt.MustChangePassword,
+		u := &User{ID: f.userID(), FullName: opt.FullName, Login: opt.Username, Email: opt.Email, Password: opt.Password, MustChangePassword: opt.MustChangePassword == nil || *opt.MustChangePassword,
 			Visibility: cmpOr(opt.Visibility, "public")}
 		f.users[u.Login] = u
-		writeJSON(w, http.StatusCreated, map[string]any{"login": u.Login, "email": u.Email})
+		writeJSON(w, http.StatusCreated, accountJSON(u))
 	})
 	m.HandleFunc("POST /api/v1/admin/users/{user}/orgs", func(w http.ResponseWriter, r *http.Request) {
 		if !f.admin(w, r) {
@@ -99,8 +169,12 @@ func (f *Forgejo) routeAdmin() {
 			apiError(w, http.StatusNotFound, "org does not exist")
 			return
 		}
-		owner := o.Owner == r.PathValue("user")
-		writeJSON(w, http.StatusOK, map[string]bool{"is_owner": owner, "is_admin": owner, "can_read": true, "can_write": owner, "can_create_repository": owner})
+		owner, member := o.Owner == r.PathValue("user"), slices.Contains(f.orgsOf(r.PathValue("user")), o)
+		if !member && o.Visibility != "public" {
+			apiError(w, http.StatusNotFound, "The target couldn't be found.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"is_owner": owner, "is_admin": owner, "can_read": true, "can_write": member, "can_create_repository": owner})
 	})
 	m.HandleFunc("GET /api/v1/orgs/{org}/teams", func(w http.ResponseWriter, r *http.Request) {
 		if f.orgs[r.PathValue("org")] == nil {
@@ -256,6 +330,25 @@ func (f *Forgejo) routeAdmin() {
 		}
 		apiError(w, http.StatusNotFound, "access token does not exist")
 	})
+}
+
+func accountJSON(u *User) map[string]any {
+	return map[string]any{"id": u.ID, "login": u.Login, "full_name": u.FullName, "email": u.Email, "is_admin": u.Admin, "visibility": u.Visibility}
+}
+
+// orgsOf are the organisations that login owns or is in a team of, by name.
+func (f *Forgejo) orgsOf(login string) []*Org {
+	var out []*Org
+	for _, name := range slices.Sorted(maps.Keys(f.orgs)) {
+		in := f.orgs[name].Owner == login
+		for _, t := range f.teams {
+			in = in || t.Org == name && slices.Contains(t.Members, login)
+		}
+		if in {
+			out = append(out, f.orgs[name])
+		}
+	}
+	return out
 }
 
 func (f *Forgejo) tokensOf(login string) []*Token {

@@ -77,6 +77,8 @@ type ciRig struct {
 	noMachines bool
 	// metrics are the build VMs' meter; nil is the no-op one
 	metrics *telemetry.Metrics
+	// raiseAccounts takes what the sweeps of the store accounts left (onAccounts)
+	raiseAccounts func(ctx context.Context, holds []chain.RunnerHold, clean bool, now time.Time) error
 	// before runs on the spawner before Run starts
 	before []func(s *chain.CISpawner)
 	// placer, when set, completes the spawner's placer before Run starts
@@ -112,7 +114,7 @@ func newCIRig(t *testing.T) *ciRig {
 	r.fj.AddRepo(ciCode, map[string]string{"README.md": "x\n"})
 	r.fj.AddUser("ci-code", "pw")
 	r.fj.Grant(ciCode, "ci-code", "write")
-	r.fj.AddUser(ciPackageUser, "pw")
+	r.fj.AddOrg("sf", r.fj.AdminUser)
 	r.fj.AddRepo(ciInfra, map[string]string{"README.md": "x\n"})
 	r.fj.AddUser("ci-config", "pw")
 	r.fj.AddToken("ci-config-tok", "ci-config")
@@ -134,7 +136,6 @@ func newCIRig(t *testing.T) *ciRig {
 		OpenBao:      r.bao.client("factoryd"),
 		Signer:       r.bao.client("factoryd-images"),
 		PollInterval: time.Minute,
-		CIUsers:      func(context.Context) ([]string, error) { return []string{"ci-demo", "ci-gone"}, nil },
 		StagingSecrets: func(_ context.Context, project string) (string, string, error) {
 			return "KEY='of " + project + "'\n", "::add-mask::of " + project + "\n", nil
 		}}
@@ -216,6 +217,7 @@ func (r *ciRig) start() {
 	}
 	cfg := r.cfg
 	cfg.Repos = r.reposNow
+	cfg.Accounts = &chain.RunAccounts{Forgejo: r.forgejo, OpenBao: cfg.OpenBao, Kube: r.kube, Raise: r.raiseAccounts}
 	cfg.Placer = &factoryd.Placer{Kube: r.kube, Repos: cfg.Repos}
 	if r.placer != nil {
 		r.placer(cfg.Placer)

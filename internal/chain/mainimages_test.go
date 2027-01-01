@@ -22,8 +22,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 )
 
-const ciPackageUser = "factory-package-push"
-
 // ciBao is OpenBao as the spawner uses it: role factoryd reads the Forgejo
 // site admin's login, role factoryd-images makes signing tokens, and a token
 // may end itself. Any other request answers 403.
@@ -97,18 +95,9 @@ func (r *ciRig) mainImages(full string, id int64, run forgetest.Run, name string
 		forgetest.Job{ID: id, Name: name, Status: "waiting", RunsOn: []string{"main-images"}, Handle: fmt.Sprintf("h-%d", id)}).Jobs[0]
 }
 
-// storeTokens are the names of the package user's tokens.
-func (r *ciRig) storeTokens() []string {
-	var out []string
-	for _, t := range r.fj.Tokens(ciPackageUser) {
-		out = append(out, t.Name)
-	}
-	return out
-}
-
 // The job images of a push to the code repository's main gets a build VM and
-// two logins of its own as files: a store token of the account that writes
-// sf's packages, named after the job, and a signing token. Its namespace may
+// two logins of its own as files: the one of a store account that writes sf's
+// packages, which its namespace names, and a signing token. Its namespace may
 // write the caches. It reaches Forgejo, the module proxy, its VM, the store,
 // OpenBao and the cache, and no outside host. Both logins end with the pod.
 func TestMainsImagesGetAVMAndTheLoginsOfTheirRun(t *testing.T) {
@@ -122,12 +111,11 @@ func TestMainsImagesGetAVMAndTheLoginsOfTheirRun(t *testing.T) {
 			t.Errorf("the pod of main's images has the priority class %v", got)
 		}
 		sameJSON(t, "namespace labels", r.namespace(1)["metadata"].(map[string]any)["labels"],
-			`{"factory.ai/task":"ci-1","factory.ai/ci":"true","factory.ai/ci-main":"true","factory.ai/build-machine":"true","pod-security.kubernetes.io/enforce":"restricted","factory.ai/ci-handle":"h-1"}`)
-		tokens := r.fj.Tokens(ciPackageUser)
-		// 946684800 is 2000-01-01T00:00:00Z, the first poll
-		if len(tokens) != 1 || tokens[0].Name != "main-images-1-946684800" || !slices.Equal(tokens[0].Scopes, []string{"write:package"}) {
-			t.Fatalf("store tokens %+v, want one of the job with the scope write:package", tokens)
+			`{"factory.ai/task":"ci-1","factory.ai/ci":"true","factory.ai/ci-main":"true","factory.ai/build-machine":"true","pod-security.kubernetes.io/enforce":"restricted","factory.ai/ci-handle":"h-1","factory.ai/store-account":"`+r.accountOf(1)+`"}`)
+		if got := r.storeAccounts(); !slices.Equal(got, []string{ns(1) + ": sf/factory-package-push write:package"}) {
+			t.Fatalf("store accounts %q, want the job's alone", got)
 		}
+		tokens := r.fj.Tokens(r.accountOf(1))
 		logins := r.secretData(ns(1), "main-images")
 		var config struct {
 			Auths map[string]struct{ Auth []byte }
@@ -135,7 +123,7 @@ func TestMainsImagesGetAVMAndTheLoginsOfTheirRun(t *testing.T) {
 		if err := json.Unmarshal([]byte(logins["config.json"]), &config); err != nil {
 			t.Fatal(err)
 		}
-		if got := string(config.Auths["git.aisoftwarefactory.world"].Auth); len(config.Auths) != 1 || got != ciPackageUser+":"+tokens[0].Secret {
+		if got := string(config.Auths["git.aisoftwarefactory.world"].Auth); len(config.Auths) != 1 || got != r.accountOf(1)+":"+tokens[0].Secret {
 			t.Errorf("config.json holds %d logins, the store's not the run's token", len(config.Auths))
 		}
 		if len(logins) != 2 || logins["vault-token"] != "sign-main-images-1" {
@@ -178,14 +166,15 @@ func TestMainsImagesGetAVMAndTheLoginsOfTheirRun(t *testing.T) {
 		r.setPod(1, `{"phase":"Running"}`)
 		r.setJob(j, "running", 701)
 		r.wait(20 * time.Minute)
-		if _, live := r.bao.signing(); live != 1 || len(r.storeTokens()) != 1 {
-			t.Fatalf("while the job runs: %d signing tokens, store tokens %v; want one each", live, r.storeTokens())
+		if _, live := r.bao.signing(); live != 1 || len(r.storeAccounts()) != 1 {
+			t.Fatalf("while the job runs: %d signing tokens, store accounts %q; want one each", live, r.storeAccounts())
 		}
 		r.setPod(1, `{"phase":"Succeeded"}`)
 		r.setJob(j, "success", 701)
-		r.poll()
-		if made, live := r.bao.signing(); made != 1 || live != 0 || len(r.storeTokens()) != 0 {
-			t.Errorf("after the pod: %d of %d signing tokens live, store tokens %v; want none", live, made, r.storeTokens())
+		r.poll() // takes the namespace
+		r.poll() // takes the account
+		if made, live := r.bao.signing(); made != 1 || live != 0 || len(r.storeAccounts()) != 0 {
+			t.Errorf("after the pod: %d of %d signing tokens live, store accounts %q; want none", live, made, r.storeAccounts())
 		}
 		if r.namespace(1) != nil || len(r.cloud.Servers()) != 0 {
 			t.Errorf("after the pod: namespaces %v, servers %v", r.namespaces(), r.cloud.Servers())
@@ -222,29 +211,12 @@ func TestAnotherJobThatNamesTheImagesLabelGetsNoLogin(t *testing.T) {
 					want.Replace(mustString(t, r.namespace(2)["metadata"].(map[string]any)["labels"])))
 				sameJSON(t, "egress", r.egressOf(1), mustString(t, r.egressOf(2)))
 				made, _ := r.bao.signing()
-				if r.secretData(ns(1), "main-images") != nil || made != 0 || len(r.storeTokens()) != 0 || r.creates() != 0 {
-					t.Errorf("signing tokens %d, store tokens %v, servers %d; want none", made, r.storeTokens(), r.creates())
+				if r.secretData(ns(1), "main-images") != nil || made != 0 || len(r.storeAccounts()) != 0 || r.creates() != 0 {
+					t.Errorf("signing tokens %d, store accounts %q, servers %d; want none", made, r.storeAccounts(), r.creates())
 				}
 			})
 		})
 	}
-}
-
-// What a crash of factoryd left goes at the next start: a store token of a
-// run whose namespace is gone. The account's other tokens stay.
-func TestTheStoreTokenOfAGoneRunIsRevoked(t *testing.T) {
-	r := newCIRig(t)
-	admin := forge.AdminAuth{User: r.fj.AdminUser, Password: r.fj.AdminPassword}
-	for _, name := range []string{"main-ci", "main-images-7-946684000"} {
-		if _, err := r.forgejo.AdminMintToken(context.Background(), admin, ciPackageUser, name, []string{"write:package"}, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r.run(func() {
-		if got := r.storeTokens(); !slices.Equal(got, []string{"main-ci"}) {
-			t.Errorf("store tokens %v, want main-ci alone", got)
-		}
-	})
 }
 
 // While a login cannot be made, or on a base without build machines, main's
@@ -336,8 +308,8 @@ func TestMainsImagesWhoseMachineIsGoneEndAtOnce(t *testing.T) {
 			t.Errorf("run cancels %d, job %s; want the run cancelled once", cancels, status)
 		}
 		r.poll()
-		if _, live := r.bao.signing(); live != 0 || len(r.storeTokens()) != 0 {
-			t.Errorf("%d signing tokens live, store tokens %v; want none", live, r.storeTokens())
+		if _, live := r.bao.signing(); live != 0 || len(r.storeAccounts()) != 0 {
+			t.Errorf("%d signing tokens live, store accounts %q; want none", live, r.storeAccounts())
 		}
 	})
 }
@@ -349,14 +321,14 @@ func TestRevokeRunTokensLeavesTheLiveRunsTokens(t *testing.T) {
 	admin := forge.AdminAuth{User: r.fj.AdminUser, Password: r.fj.AdminPassword}
 	names := []string{"run-1", "run-2", "other-2"}
 	for _, name := range names {
-		if _, err := r.forgejo.AdminMintToken(context.Background(), admin, ciPackageUser, name, nil, nil); err != nil {
+		if _, err := r.forgejo.AdminMintToken(context.Background(), admin, "factory-ci", name, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := chain.RevokeRunTokens(context.Background(), r.forgejo, admin, ciPackageUser, "run-", names, func(suffix string) bool { return suffix == "1" }); err != nil {
+	if err := chain.RevokeRunTokens(context.Background(), r.forgejo, admin, "factory-ci", "run-", names, func(suffix string) bool { return suffix == "1" }); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.storeTokens(); !slices.Equal(got, []string{"run-1", "other-2"}) {
+	if got, err := r.forgejo.AdminTokenNames(context.Background(), admin, "factory-ci"); err != nil || !slices.Equal(got, []string{"run-1", "other-2"}) {
 		t.Errorf("tokens %v, want run-1 and other-2", got)
 	}
 }

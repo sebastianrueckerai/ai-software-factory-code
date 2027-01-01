@@ -49,18 +49,17 @@ type CIConfig struct {
 	// build machines the pod alone.
 	BuildLabel string // "pr-untrusted-build"
 	// OpenBao holds the Forgejo site admin's login, which makes and revokes the
-	// tokens that read the repositories, the ones that register a runner, and
-	// the store's token of each run that signs images; Signer makes its signing
-	// token.
+	// tokens that read the repositories and the ones that register a runner, and
+	// makes the store accounts; Signer makes the signing tokens.
 	OpenBao forge.SecretReader
 	Signer  *openbao.Client
 	// StagingSecrets are the KEY='value' lines of a project's staging secrets,
 	// which its smoke test sources, and the runner's commands that mask their
 	// values in its log.
 	StagingSecrets func(ctx context.Context, project string) (lines, masks string, err error)
-	// CIUsers are the accounts whose store tokens of ended runs are revoked,
-	// one for each project that is registered.
-	CIUsers func(ctx context.Context) ([]string, error)
+	// Accounts are the store accounts of every run, the ones of upkeep's pods
+	// too: each poll sweeps them first.
+	Accounts *RunAccounts
 	// Infra is the infra repository, whose files main's check reads and whose
 	// own check of main the spawner serves.
 	Infra *forge.ConfigTree
@@ -156,26 +155,6 @@ func CIReposOf(projects interface {
 				}
 			}
 			out = append(out, r)
-		}
-		return out, nil
-	}
-}
-
-// CIUsersOf are the CI users of every registered project, also of one that
-// lost its staging, its agents or its file.
-func CIUsersOf(projects interface {
-	Projects(ctx context.Context) ([]kernel.Project, error)
-}) func(ctx context.Context) ([]string, error) {
-	return func(ctx context.Context) ([]string, error) {
-		ps, err := projects.Projects(ctx)
-		if err != nil {
-			return nil, err
-		}
-		var out []string
-		for _, p := range ps {
-			if p.Minted() {
-				out = append(out, p.CIUser())
-			}
 		}
 		return out, nil
 	}
@@ -479,8 +458,8 @@ var infraPaths = []string{"factory/", "k8s/platform/node-update/", "k8s/platform
 
 func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *BuildVMs) (*CISpawner, error) {
 	cfg.setDefaults()
-	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" || cfg.Infra == nil || cfg.OpenBao == nil || cfg.Signer == nil || cfg.StagingSecrets == nil || cfg.CIUsers == nil {
-		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL, Infra, OpenBao, Signer, StagingSecrets, CIUsers are required")
+	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" || cfg.Infra == nil || cfg.OpenBao == nil || cfg.Signer == nil || cfg.StagingSecrets == nil || cfg.Accounts == nil {
+		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL, Infra, OpenBao, Signer, StagingSecrets, Accounts are required")
 	}
 	if cfg.Placer == nil {
 		return nil, fmt.Errorf("ci spawner: the placer is required")
@@ -527,8 +506,10 @@ type ciJobKind struct {
 	commit   string
 	infra    map[string]string
 	factoryd string
-	handle   string
-	job      string
+	// account is the run's store account, "" for a job that writes no package
+	account string
+	handle  string
+	job     string
 	// first: the pod stands before every card in the line for room (firstInLine)
 	first bool
 	// node is the node the placer chose for the pod: the pod is pinned to
@@ -551,6 +532,7 @@ func (s *CISpawner) jobKinds() []ciJobKind {
 }
 
 func (s *CISpawner) poll(ctx context.Context) {
+	s.cfg.Accounts.Sweep(ctx) // before anything that can fail
 	repos, err := s.cfg.Repos(ctx)
 	if err != nil {
 		log.Printf("ci spawner: repositories: %v", err)
@@ -1051,12 +1033,16 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 	if kind.main != "" {
 		labels[CIMainLabel] = "true"
 	}
+	if kind.signs() || kind.login == projectAppImage {
+		kind.account = NewRunAccount()
+		labels[StoreAccountLabel] = kind.account
+	}
 	if err := CreateFactorydNamespace(ctx, s.kube, s.cfg.FactoryNamespace, ns, labels); err != nil {
 		return err
 	}
 	if kind.signs() {
 		// before the VM, so an OpenBao or a Forgejo that is down costs none
-		if err := s.giveLogins(ctx, ns, jobID, kind.main); err != nil {
+		if err := s.giveLogins(ctx, ns, repo, kind); err != nil {
 			return fmt.Errorf("the logins of the job %s: %w", kind.main, err)
 		}
 	}
@@ -1548,7 +1534,7 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []factoryd.CI
 		log.Printf("ci spawner: read registration secret for %s: %v", ns, err)
 		return
 	}
-	s.endLogins(ctx, ns)
+	s.endSigning(ctx, ns)
 	if jobID, err := strconv.ParseInt(strings.TrimPrefix(ns, s.cfg.NamespacePrefix), 10, 64); err == nil && s.builds != nil {
 		if err := s.builds.Release(ctx, jobID); err != nil {
 			log.Printf("ci spawner: release build vm of %s: %v", ns, err)
@@ -1561,6 +1547,7 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []factoryd.CI
 	if err := s.kube.DeleteNamespace(ctx, ns); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		log.Printf("ci spawner: delete namespace %s: %v", ns, err)
 	}
+	s.cfg.Accounts.SweepSoon()
 	kube.DeleteReleasedCaches(ctx, s.kube)
 }
 

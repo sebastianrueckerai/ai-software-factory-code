@@ -466,3 +466,51 @@ func TestAProjectWithoutAFileHoldsOneCardUntilItsRowIsGone(t *testing.T) {
 		t.Fatalf("the roll's watch counts %+v, %v; want the pods that factoryd cannot make", counted, err)
 	}
 }
+
+// adminKV answers the Forgejo site admin's login.
+type adminKV map[string]string
+
+func (kv adminKV) KV(context.Context, string) (map[string]string, error) { return kv, nil }
+
+// The alert on a store account fires. A new factoryd on the same rows cannot
+// delete the account either: the row stays firing, also when the runner pods'
+// pass ends every alert of its own. Once the delete passes, the row ends and its
+// card closes, though no runner pod runs and a job waits.
+func TestOnlyACleanSweepEndsTheAlertOnAStoreAccount(t *testing.T) {
+	const account = "run-1767225600-0123abcd"
+	r := newAlertRig(t)
+	ctx := t.Context()
+	r.fj.AddUser(account, "pw")
+	r.fj.Fail("DELETE /api/v1/admin/users/{user}", 500, `{"message":"down"}`)
+	start := time.Now()
+	hold := chain.RunnerHold{Key: "left", Alert: "factoryd cannot delete a store account", Action: "Read the value.", At: start, Lines: []string{account + ": 500"}}
+	if err := r.alerts.AccountPass(ctx, []chain.RunnerHold{hold}, false, start); err != nil {
+		t.Fatal(err)
+	}
+	rows := alertsRows(r)
+	if len(rows) != 1 || rows[0].Source != "factoryd cannot delete a store account" || alertsTask(r, rows[0].TaskID).Kind != "human" {
+		t.Fatalf("rows %+v, want one with a human card", rows)
+	}
+	firing := func() bool {
+		_, ok := factoryd.FiringSince(alertsRows(r)[0])
+		return ok
+	}
+	next := &chain.RunAccounts{Forgejo: r.f, OpenBao: adminKV{"username": r.fj.AdminUser, "password": r.fj.AdminPassword}, Kube: r.kube, Raise: r.alerts.AccountPass}
+	next.Sweep(ctx)
+	if err := r.alerts.RunnerPass(ctx, nil, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !firing() || r.fj.User(account) == nil {
+		t.Fatalf("after the restart: firing %v, account %v; want both", firing(), r.fj.User(account))
+	}
+	r.fj.Unhandle("DELETE /api/v1/admin/users/{user}")
+	waits := chain.RunnerHold{Key: "no-room", Words: "no node has room for them", At: start, Lines: []string{"job 7 gets no runner pod"}}
+	if err := r.alerts.RunnerPass(ctx, []chain.RunnerHold{waits}, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	next.SweepSoon()
+	next.Sweep(ctx)
+	if card := alertsTask(r, rows[0].TaskID); firing() || r.fj.User(account) != nil || card.Status != "closed" {
+		t.Errorf("after the delete: firing %v, account %v, card %s; want the row ended and the card closed", firing(), r.fj.User(account), card.Status)
+	}
+}

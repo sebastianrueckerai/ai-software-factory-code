@@ -2,6 +2,7 @@ package upkeep_test
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -104,5 +105,28 @@ func TestScanTellsOsvScannerTheAcceptedVulnerabilities(t *testing.T) {
 	const line = `{ echo 'ScanGoModVersion = true'; cat "$in/accepted"; } > osv-scanner.toml` + "\n"
 	if program := pod.container()["command"].([]any)[2].(string); !strings.Contains(program, line) {
 		t.Errorf("the program %s\nwant it to hold %s", program, line)
+	}
+}
+
+// The database pod writes the store with an account of its own in the team of
+// the copies, which goes after the run.
+func TestTheDatabasePodWritesWithTheStoreAccountOfItsRun(t *testing.T) {
+	r := newScanRig(t)
+	r.Pod.Accounts.Sweep(t.Context()) // the next one is due in 10 minutes, unless a run ends
+	var during []string
+	var login map[string]string
+	r.Run(func(p scanPod) (string, int32) {
+		during, login = storeAccounts(r.Forge), p.secret
+		return "copied Go\n", 0
+	})
+	if _, err := r.Pod.CopyDatabase(t.Context(), "20261208", []string{"Go"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{login["user"] + " upstream/upstream-copy write:package " + r.Pods()[0].ns}; login["password"] == "" || !slices.Equal(during, want) {
+		t.Errorf("store accounts while the pod ran: %q, want %q", during, want)
+	}
+	r.Pod.Accounts.Sweep(t.Context())
+	if left := storeAccounts(r.Forge); len(left) != 0 {
+		t.Errorf("store accounts after the run: %q", left)
 	}
 }

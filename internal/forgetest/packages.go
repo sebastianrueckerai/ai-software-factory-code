@@ -203,25 +203,4 @@ func (f *Forgejo) routeRemoval() {
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})
-	m.HandleFunc("DELETE /api/v1/admin/users/{user}", func(w http.ResponseWriter, r *http.Request) {
-		if !f.admin(w, r) {
-			return
-		}
-		user := r.PathValue("user")
-		switch {
-		case f.users[user] == nil:
-			apiError(w, http.StatusNotFound, "user does not exist")
-		case f.ownsRepos(user):
-			apiError(w, http.StatusUnprocessableEntity, "the user still owns one or more repositories")
-		default:
-			delete(f.users, user)
-			delete(f.packages, user)
-			for secret, t := range f.tokens {
-				if t.User == user {
-					delete(f.tokens, secret)
-				}
-			}
-			w.WriteHeader(http.StatusNoContent)
-		}
-	})
 }

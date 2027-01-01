@@ -7,10 +7,12 @@ import (
 	"errors"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
@@ -59,13 +61,37 @@ type upstreamRig struct {
 	pod   *upkeep.UpstreamPod
 }
 
+// runAccounts are the store accounts of pod u, over its own clients.
+func runAccounts(u *upkeep.UpstreamPod) *chain.RunAccounts {
+	return &chain.RunAccounts{Forgejo: u.Forgejo, OpenBao: u.OpenBao, Kube: u.Kube}
+}
+
+// storeAccounts are the store accounts in f: the name, "<org>/<team>" for each
+// team, each token's scopes, and the namespace.
+func storeAccounts(f *forgetest.Forgejo) []string {
+	var out []string
+	for _, login := range f.Logins("run-") {
+		line := login
+		for _, team := range f.Teams("upstream") {
+			if slices.Contains(team.Members, login) {
+				line += " upstream/" + team.Name
+			}
+		}
+		for _, tok := range f.Tokens(login) {
+			line += " " + strings.Join(tok.Scopes, ",")
+		}
+		out = append(out, line+" "+f.User(login).FullName)
+	}
+	return out
+}
+
 func newUpstreamRig(t *testing.T) *upstreamRig {
 	t.Helper()
 	kube := kubetest.New(t)
 	fake := forgetest.New(t)
 	fake.AddOrg("upstream", fake.AdminUser)
 	kube.Put("/api/v1/namespaces/factory/secrets/forgejo-registry", `{"data":{".dockerconfigjson":"`+base64.StdEncoding.EncodeToString([]byte("{}"))+`"}}`)
-	return &upstreamRig{t: t, kube: kube, forge: fake, pod: &upkeep.UpstreamPod{
+	r := &upstreamRig{t: t, kube: kube, forge: fake, pod: &upkeep.UpstreamPod{
 		Kube:        upstreamKube(t, kube),
 		Forgejo:     &forge.Forgejo{BaseURL: fake.URL, BotUser: fake.BotUser, BotPassword: fake.BotPassword},
 		OpenBao:     upstreamBao{kv: map[string]string{"username": fake.AdminUser, "password": fake.AdminPassword}},
@@ -77,6 +103,8 @@ func newUpstreamRig(t *testing.T) *upstreamRig {
 		StoreHost:   upstreamStoreHost,
 		Poll:        time.Millisecond,
 	}}
+	r.pod.Accounts = runAccounts(r.pod)
+	return r
 }
 
 func upstreamKube(t *testing.T, s *kubetest.Server) *kube.InClusterKube {
@@ -244,18 +272,10 @@ func upstreamAdmin(r *upstreamRig) forge.AdminAuth {
 	return forge.AdminAuth{User: r.forge.AdminUser, Password: r.forge.AdminPassword}
 }
 
-// upstreamEnsureUsers makes the copy's user, as the first run does.
-func upstreamEnsureUsers(t *testing.T, r *upstreamRig) {
-	t.Helper()
-	if _, err := r.pod.Forgejo.AdminEnsureUser(context.Background(), upstreamAdmin(r), upkeep.UpstreamUser); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // upstreamMint leaves a token of user, as a run that died did.
 func upstreamMint(t *testing.T, r *upstreamRig, user, name string) {
 	t.Helper()
-	if _, err := r.pod.Forgejo.AdminMintToken(context.Background(), upstreamAdmin(r), user, name, []string{"write:package"}, nil); err != nil {
+	if _, err := r.pod.Forgejo.AdminMintToken(context.Background(), upstreamAdmin(r), user, name, []string{"read:repository"}, nil); err != nil {
 		t.Fatal(err)
 	}
 }

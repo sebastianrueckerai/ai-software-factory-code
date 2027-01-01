@@ -58,16 +58,21 @@ func TestWiringBuildsThePollerAsMainDoes(t *testing.T) {
 }
 
 // The CI spawner hands what its runner pods wait on to the alert intake
-// before it runs: without it, runner pods that never start reach no human.
+// before it runs, and the store accounts what their sweeps left: without it,
+// runner pods that never start and accounts that stay reach no human.
 func TestMainWiresTheRunnerStartAlerts(t *testing.T) {
 	mainGo, err := os.ReadFile("main.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	raise := regexp.MustCompile(`ciSpawner\.RaiseStarts\(alertIntake\.RunnerPass\)`).FindIndex(mainGo)
+	accounts := regexp.MustCompile(`storeAccounts\.Raise = alertIntake\.AccountPass`).FindIndex(mainGo)
 	run := regexp.MustCompile(`ciSpawner\.Run\(`).FindIndex(mainGo)
 	if raise == nil || run == nil || raise[0] > run[0] {
 		t.Errorf("main.go does not hand the runner pods' starts to alertIntake.RunnerPass before ciSpawner.Run")
+	}
+	if accounts == nil || run == nil || accounts[0] > run[0] {
+		t.Errorf("main.go does not hand the store accounts' sweeps to alertIntake.AccountPass before ciSpawner.Run")
 	}
 }
 

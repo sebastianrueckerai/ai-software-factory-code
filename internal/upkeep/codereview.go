@@ -142,7 +142,7 @@ func (u *UpstreamPod) reviewPod(ctx context.Context, pod, tokenPrefix, program s
 	}
 	var raw []byte
 	job := podRun{pod: pod, container: pod, image: image, imageEnv: "the project's default image", program: program, home: updateHome,
-		login:  &podLogin{user: u.Forgejo.BotUser, prefix: tokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{repo}},
+		login:  &podLogin{prefix: tokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{repo}},
 		egress: proxyEgressSpec(pod, git.Hostname()),
 		env: slices.Concat([]any{map[string]any{"name": "HOME", "value": updateHome}}, proxyEnv(),
 			[]any{map[string]any{"name": "REPO_URL", "value": cloneURL}}, env),

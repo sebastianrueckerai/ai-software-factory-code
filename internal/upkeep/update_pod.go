@@ -164,7 +164,7 @@ func (u *UpstreamPod) Update(ctx context.Context, run UpdateRun) (UpdateResult, 
 	var raw []byte
 	job := podRun{pod: updatePodName, container: "update", image: run.Image, imageEnv: "the project's default image", program: updateProgram, home: updateHome,
 		files:  files,
-		login:  &podLogin{user: u.Forgejo.BotUser, prefix: updateTokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{run.Repo}},
+		login:  &podLogin{prefix: updateTokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{run.Repo}},
 		egress: updateEgressSpec(git.Hostname(), run.File.Egress),
 		env: slices.Concat([]any{map[string]any{"name": "HOME", "value": updateHome}}, proxyEnv(),
 			[]any{

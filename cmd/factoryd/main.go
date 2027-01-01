@@ -371,6 +371,7 @@ func main() {
 	signer := openBao("factoryd-images")
 	mainPriority := os.Getenv("CI_MAIN_PRIORITY_CLASS")
 	registrar := newRegistrar(projectsStore, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
+	storeAccounts := &chain.RunAccounts{Forgejo: forgejo, OpenBao: openBao("factoryd"), Kube: kubeClient, Scrub: scrub}
 	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
 		FactoryNamespace: kubeClient.Namespace(),
 		Repos:            chain.CIReposOf(store),
@@ -386,7 +387,7 @@ func main() {
 		OpenBao:        openBao("factoryd"),
 		Signer:         signer,
 		StagingSecrets: registrar.StagingSecrets,
-		CIUsers:        chain.CIUsersOf(store),
+		Accounts:       storeAccounts,
 		RegistryHost:   registryHost,
 		MaxConcurrent:  envInt("CI_MAX_CONCURRENT", 8),
 		JobTimeout:     ciJobTimeout,
@@ -487,6 +488,7 @@ func main() {
 	registrar.FluxAlerts, registrar.GoneAlerts = alertIntake.FluxPass, alertIntake.ProjectPass
 	// runner pods that do not start raise their causes as alerts
 	ciSpawner.RaiseStarts(alertIntake.RunnerPass)
+	storeAccounts.Raise = alertIntake.AccountPass
 	begin.Loop(ctx, func(ctx context.Context) {
 		registrar.ReconcileLoop(ctx, func() int64 { return policyLoader.Current().ID }, time.Minute, time.Hour)
 	})
@@ -496,7 +498,7 @@ func main() {
 	// what a pushed head adds to the build inputs, and the files of a project's
 	// image, reach the store before a check or a build reads them, copied by a
 	// pod of their own in the CI runner image: factoryd reaches no upstream
-	upstream := &upkeep.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kubeClient.Namespace(),
+	upstream := &upkeep.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Accounts: storeAccounts, Namespace: kubeClient.Namespace(),
 		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
 		StoreHost: registryHost, Scrub: runner.Scrub, Begin: placer.Begin, MainPriority: mainPriority}
 	// the projects' sandbox images: factory-ci's registrar token dispatches
