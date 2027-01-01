@@ -97,7 +97,7 @@ quay.io/jetstack/charts/cert-manager:v1.22.0@sha256:dbc23aaa355e78f3c7e0d4d0fdeb
 ghcr.io/openbao/charts/openbao:0.30.9@sha256:f8a78f055decfc97b53b7a1fa791ba7126b32024bc6b6ad252f5cb0ac72ba63e
 ghcr.io/berriai/litellm-helm:1.110.4@sha256:c7ee4285b59c6bb9f9c4a26d7ac9e663417bdbd1487a3c36d0cf4593eece233a group litellm
 code.forgejo.org/forgejo-helm/forgejo:17.3.5@sha256:14f3dbbda6c1a810a0f6245d75f16f8339dbc689e6988f904ec0868842bd133b major
-https://github.com/temporalio/helm-charts/releases/download/temporal-1.9.0/temporal-1.9.0.tgz@sha256:040c3128f023ec1c9c81aa18cceed00a6ca039a74c0b7112a451b041905d0f0d helm step
+https://github.com/temporalio/helm-charts/releases/download/temporal-1.10.0/temporal-1.10.0.tgz@sha256:e384688040856592b76f52a7d35f1ea19de1ca3e1ceb7faba734e1054872b6b7 helm step
 https://github.com/SigNoz/charts/releases/download/signoz-0.151.0/signoz-0.151.0.tgz@sha256:c09021f5c095eba3d273b3484a154ebc8ddf668f07a775ba4f357ba93ea87004 helm
 https://github.com/SigNoz/charts/releases/download/k8s-infra-0.18.0/k8s-infra-0.18.0.tgz@sha256:41beb5c191636c6de06514c7019436a31398b932bf28f5dd9457ff8872249b23 helm
 
