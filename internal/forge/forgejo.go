@@ -2361,6 +2361,9 @@ func (f *Forgejo) PullRequestFileDiffs(ctx context.Context, owner, repo string, 
 // approval of an account on main's approvals whitelist, where main requires
 // one.
 func (f *Forgejo) MergePullRequest(ctx context.Context, token, owner, repo string, number int64, head string, a Attribution, subject string) error {
+	if head == "" { // Forgejo would merge whatever head it has
+		return refusedError(fmt.Sprintf("the merge of pull request #%d names no head", number))
+	}
 	payload, err := json.Marshal(map[string]any{"Do": "merge", "head_commit_id": head, "MergeMessageField": a.Message(subject)})
 	if err != nil {
 		return err

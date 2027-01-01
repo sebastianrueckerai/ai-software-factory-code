@@ -24,6 +24,8 @@ type Pull struct {
 // Review is a submitted review.
 type Review struct {
 	User, State, CommitID, Body string
+	// Dismissed: a push came after the approval, and the rule dismisses those
+	Dismissed bool
 }
 
 // AddPull opens a pull request on full from branch head of headRepo
@@ -82,6 +84,11 @@ func (f *Forgejo) refreshPull(r *Repo, is *Issue) {
 			f.fatalf("%v", err)
 		}
 		p.HeadSHA = head
+		if r.Protections[p.Base]["dismiss_stale_approvals"] == true {
+			for i := range p.Reviews {
+				p.Reviews[i].Dismissed = p.Reviews[i].State == "APPROVED"
+			}
+		}
 	}
 	base := f.git.branch(r.Full(), p.Base)
 	if key := head + " " + base; key != p.checked {
@@ -295,15 +302,18 @@ func (f *Forgejo) routePulls() {
 		case is.State != "open":
 			apiError(w, http.StatusMethodNotAllowed, "The PR is closed")
 			return
-		case opt.HeadCommitID != "" && opt.HeadCommitID != p.HeadSHA:
-			apiError(w, http.StatusConflict, "head out of date")
-			return
 		case !p.Mergeable:
 			apiError(w, http.StatusMethodNotAllowed, "Please try again later")
 			return
 		}
 		if why := f.protected(repo, is, login); why != "" {
 			apiError(w, http.StatusMethodNotAllowed, why)
+			return
+		}
+		// Forgejo judges the protection before the head, and an empty head
+		// fits every head
+		if opt.HeadCommitID != "" && opt.HeadCommitID != p.HeadSHA {
+			apiError(w, http.StatusConflict, "head out of date")
 			return
 		}
 		if status, why := f.mergePull(repo, is, login, opt.Title, opt.Message); status != http.StatusOK {
@@ -350,7 +360,8 @@ func (f *Forgejo) ProtectMain(full string) {
 	repo := f.Repo(full)
 	f.Edit(func() {
 		repo.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{"factory-merge"},
-			"enable_approvals_whitelist": true, "approvals_whitelist_username": []any{"factory-gate"}, "required_approvals": float64(1), "dismiss_stale_approvals": true}
+			"enable_approvals_whitelist": true, "approvals_whitelist_username": []any{"factory-gate"}, "required_approvals": float64(1),
+			"dismiss_stale_approvals": true, "ignore_stale_approvals": true}
 	})
 }
 
@@ -411,7 +422,9 @@ func (f *Forgejo) protected(r *Repo, is *Issue, login string) string {
 			if rule["enable_approvals_whitelist"] == true && !slices.Contains(anyStrings(rule["approvals_whitelist_username"]), rv.User) {
 				continue
 			}
-			if rv.State == "APPROVED" && (rule["dismiss_stale_approvals"] != true || rv.CommitID == is.Pull.HeadSHA) {
+			// an approval of an older head that came after the push counts, unless
+			// the rule ignores stale ones
+			if rv.State == "APPROVED" && !rv.Dismissed && (rule["ignore_stale_approvals"] != true || rv.CommitID == is.Pull.HeadSHA) {
 				got++
 			}
 		}

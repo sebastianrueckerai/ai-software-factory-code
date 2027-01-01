@@ -68,6 +68,7 @@ type AcceptanceRig struct {
 	infra    map[string]string
 	branches map[string][]AccFileChange
 	prBranch map[int64]string
+	approved map[int64]string // the head of each pull request that the gate approved
 	commits  []AccInfraCommit
 	pulls    []AccInfraPull
 	merges   []AccInfraMerge
@@ -122,7 +123,7 @@ func NewMetricsRig(t *testing.T, store *factoryd.PGStore, db *sql.DB) (*Acceptan
 // configuration before it is built.
 func newAcceptanceRig(t *testing.T, store *factoryd.PGStore, db *sql.DB, steer bool, ports func(*console.Config)) (*AcceptanceRig, string) {
 	t.Helper()
-	a := &AcceptanceRig{t: t, store: store, db: db, prNext: 100, // the counted pull numbers, 101 first
+	a := &AcceptanceRig{t: t, store: store, db: db, approved: map[int64]string{}, prNext: 100, // the counted pull numbers, 101 first
 		user: "sebastian", writers: map[string][]string{"sf/code": {"sebastian", "anna"}},
 		mergeRule: policy.MergeHuman}
 	fg := httptest.NewServer(http.HandlerFunc(a.serveForgejo))
@@ -151,6 +152,12 @@ func newAcceptanceRig(t *testing.T, store *factoryd.PGStore, db *sql.DB, steer b
 		ChatToken: func(kernel.Project) string { return "chat-token" },
 		Operator:  &factoryd.OperatorModel{GatewayURL: gw.URL, Token: "gw-token"},
 		InfraRepo: kernel.Repo{Owner: "sf", Name: "infra"}, InfraToken: "config-token",
+		ApproveInfra: func(_ context.Context, number int64, head, _ string) error {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			a.approved[number] = head
+			return nil
+		},
 		ConfigRepo: "https://git.example/sf/infra", ConfigDir: "factory",
 		CheckChange: func(context.Context, map[string][]byte) ([]string, error) { return nil, nil },
 		PolicyReload: func(context.Context) error {

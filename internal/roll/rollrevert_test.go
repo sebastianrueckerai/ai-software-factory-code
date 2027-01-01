@@ -233,7 +233,7 @@ func TestKeepClosesTheRevertOfAPartsMoveThatBrokeOff(t *testing.T) {
 	w.rtProtectMain()
 	delete(w.fj.Seeded, policy.SecretGate) // so the revert stays open
 	merge := w.f.Issue(rtCode, pr).Pull.MergeCommit
-	opened, why, err := factoryd.LandRevert(t.Context(), w.fj, w.fj, w.store, kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"}, merge,
+	opened, why, err := factoryd.LandRevert(t.Context(), w.fj, kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"}, merge,
 		"factory/part-return-"+textutil.ShortSHA(merge), "Return the part", "b", "routine", func(int64) {})
 	if err != nil || opened.Number == 0 || why == "" {
 		t.Fatalf("LandRevert = %+v, %q, %v; want its pull request open", opened, why, err)

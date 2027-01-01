@@ -147,3 +147,36 @@ func TestMergeWithATokenNeedsTheApprovalOfTheHead(t *testing.T) {
 		t.Fatalf("state %+v, want merged by factory-merge", s)
 	}
 }
+
+// Forgejo counts an approval of an older head that comes after the push, unless
+// main ignores stale approvals. It judges the approvals before the head.
+func TestAStaleApprovalCountsUnlessMainIgnoresIt(t *testing.T) {
+	for _, ignores := range []bool{false, true} {
+		f, c, head, n := landRig(t, nil)
+		repo := f.Repo("sf/r")
+		f.Edit(func() { repo.Protections["main"]["ignore_stale_approvals"] = ignores })
+		moved := f.Commit("sf/r", "factory/t1", "moves", map[string]string{"b.txt": "b2\n"})
+		if err := c.ApprovePullRequest(t.Context(), "gate-tok", "sf", "r", n, head, "late"); err != nil {
+			t.Fatal(err)
+		}
+		want := "head out of date"
+		if ignores {
+			want = "Does not have enough approvals"
+		}
+		if err := c.MergePullRequest(t.Context(), "merge-tok", "sf", "r", n, head, forge.Attribution{}, "s"); !errors.Is(err, kube.ErrRefused) || !strings.Contains(err.Error(), want) {
+			t.Errorf("ignores %v, the old head: %v, want %q", ignores, err, want)
+		}
+		if err := c.MergePullRequest(t.Context(), "merge-tok", "sf", "r", n, moved, forge.Attribution{}, "s"); (err == nil) == ignores {
+			t.Errorf("ignores %v, the new head: %v", ignores, err)
+		}
+	}
+}
+
+// Forgejo takes a merge that names no head for a merge of any head, so none is
+// sent.
+func TestAMergeNamesItsHead(t *testing.T) {
+	f, c, _, n := landRig(t, nil)
+	if err := c.MergePullRequest(t.Context(), "merge-tok", "sf", "r", n, "", forge.Attribution{}, "s"); !errors.Is(err, kube.ErrRefused) || len(mergeCalls(f)) != 0 {
+		t.Fatalf("err = %v, merges %v; want it refused and none sent", err, mergeCalls(f))
+	}
+}

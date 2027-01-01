@@ -436,14 +436,16 @@ func TestAFilingWithoutTheGatesApprovalIsUndone(t *testing.T) {
 
 // Forgejo refuses a merge with no approval. The human's press approves a pull
 // request that another account opened and merges it. Forgejo takes no approval of
-// the human's own, so that one stays refused.
+// the human's own, so that one stays refused. A head that moved after the human
+// read it gets no approval, and a merge names its head.
 func TestAHumansMergeApprovesWhatAnotherAccountOpened(t *testing.T) {
 	r := newRig(t)
 	infra := withInfra(t, r)
 	_, s := r.loggedIn(t)
+	head := "c0ffee1"
 	merge := func(author string, statuses ...int) error {
 		infra.merges, infra.reviews, infra.mergeStatuses = nil, nil, statuses
-		infra.pull = map[string]any{"number": 12, "user": map[string]string{"login": author}}
+		infra.pull = map[string]any{"number": 12, "user": map[string]string{"login": author}, "head": map[string]string{"sha": head}}
 		return r.c.mergePull(t.Context(), s, r.c.cfg.InfraRepo, 12, "c0ffee1")
 	}
 	if err := merge("factory-agent", 405, 200); err != nil {
@@ -455,6 +457,14 @@ func TestAHumansMergeApprovesWhatAnotherAccountOpened(t *testing.T) {
 	}
 	if err := merge("sebastian", 405, 405, 405, 405); apiStatus(err) != 405 || len(infra.reviews) != 0 {
 		t.Fatalf("the own pull request: %v, reviews %+v; want it refused with none", err, infra.reviews)
+	}
+	head = "c0ffee2"
+	if err := merge("factory-agent", 405, 409); apiStatus(err) != 409 || len(infra.reviews) != 0 {
+		t.Fatalf("a head that moved: %v, reviews %+v; want 409 and no approval of the human", err, infra.reviews)
+	}
+	infra.merges = nil
+	if err := r.c.mergePull(t.Context(), s, r.c.cfg.InfraRepo, 12, ""); err == nil || len(infra.merges) != 0 {
+		t.Fatalf("no head: %v, merges %+v; want an error and no merge sent", err, infra.merges)
 	}
 }
 

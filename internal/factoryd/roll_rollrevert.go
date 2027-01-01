@@ -143,7 +143,7 @@ func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why stri
 	}
 	title := fmt.Sprintf("Revert the roll of pull request #%d", pr)
 	body := fmt.Sprintf("The roll's merge %s did not hold: %s. This pull request reverts it, so main pins the previous images again.", textutil.ShortSHA(rolled.MergeCommit), why)
-	state, stuck, err := LandRevert(ctx, r.forgejo, r.forgejo, r.store, repo, rolled.MergeCommit, RevertBranch(kernel.SourceRoll, rolled.MergeCommit), title, body, "roll", func(int64) {})
+	state, stuck, err := LandRevert(ctx, r.forgejo, repo, rolled.MergeCommit, RevertBranch(kernel.SourceRoll, rolled.MergeCommit), title, body, "roll", func(int64) {})
 	if err != nil {
 		return cases.RollReverted{}, err
 	}
@@ -309,9 +309,7 @@ func AwaitAlertJudgment(ctx context.Context, rows AlertRowReader, namespaces []s
 // answers the merged pull request.
 // A revert already on a pull request of that branch is not made again. Why
 // says what stands in the way when the pull request did not merge.
-func LandRevert(ctx context.Context, f, _ *forge.Forgejo, _ interface {
-	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
-}, repo kernel.Repo, commit, branch, title, body, role string, opened func(number int64)) (forge.PullRequestRef, string, error) {
+func LandRevert(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, commit, branch, title, body, role string, opened func(number int64)) (forge.PullRequestRef, string, error) {
 	fork := f.Fork(repo)
 	pr, err := f.FindPullRequestByHead(ctx, repo.Owner, repo.Name, kernel.MainBranch, fork, branch)
 	if err != nil {
@@ -373,10 +371,5 @@ func LandRevert(ctx context.Context, f, _ *forge.Forgejo, _ interface {
 // HeadVet refuses a pull request whose head is not the commit the pass
 // pushed: a push to the branch after the checks ran would ride in with them.
 func HeadVet(want string) func(forge.PullRequestRef) string {
-	return func(pr forge.PullRequestRef) string {
-		if pr.HeadSHA != want {
-			return fmt.Sprintf("the head of pull request #%d is %s, and the pass pushed %s: a push since then is not checked", pr.Number, textutil.ShortSHA(pr.HeadSHA), textutil.ShortSHA(want))
-		}
-		return ""
-	}
+	return func(pr forge.PullRequestRef) string { return forge.HeadMoved(pr.Number, pr.HeadSHA, want) }
 }

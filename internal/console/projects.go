@@ -877,6 +877,9 @@ func (c *Console) carryCheck(ctx context.Context, s *session, repo kernel.Repo, 
 // may not, as on the bot's fork, whose card branches the bot deletes itself: a
 // pull request that reads merged after a failed answer is a merge that worked.
 func (c *Console) mergePull(ctx context.Context, s *session, repo kernel.Repo, number int64, head string) error {
+	if head == "" { // Forgejo would merge whatever head it has
+		return fmt.Errorf("pull request #%d names no head", number)
+	}
 	pull := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), number)
 	body := map[string]any{"Do": "merge", "delete_branch_after_merge": true, "head_commit_id": head}
 	err := c.as(ctx, s, http.MethodPost, pull+"/merge", body, http.StatusOK, nil)
@@ -904,11 +907,15 @@ func (c *Console) mergePull(ctx context.Context, s *session, repo kernel.Repo, n
 }
 
 // approvePull approves the pull request at API path pull at head as s, unless
-// s opened it: Forgejo refuses an approval by its author.
+// s opened it: Forgejo refuses an approval by its author. A head that moved
+// gets none: Forgejo would take it for a commit that s never read.
 func (c *Console) approvePull(ctx context.Context, s *session, pull, head string) error {
 	var pr infraPull
 	if err := c.as(ctx, s, http.MethodGet, pull, nil, http.StatusOK, &pr); err != nil || pr.User.Login == s.user {
 		return err
+	}
+	if pr.Head.SHA != head {
+		return fmt.Errorf("its head is %s, and the press was for %s", pr.Head.SHA, head)
 	}
 	return c.as(ctx, s, http.MethodPost, pull+"/reviews", map[string]string{"event": "APPROVED", "commit_id": head, "body": "Approved in the factory console."}, http.StatusOK, nil)
 }

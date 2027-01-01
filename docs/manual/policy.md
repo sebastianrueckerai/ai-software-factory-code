@@ -61,8 +61,8 @@ graph whose check refuses a dead end or an uncapped cycle.
 factoryd polls the head of `main` of `CONFIG_REPO` (the infra repository, set
 in `k8s/factoryd.yaml`) every 30 s through the Forgejo API with
 `FORGEJO_CONFIG_TOKEN` (secret `forgejo-config`). The token's user is
-`factory-config`, a read collaborator on the infra repository only, and its
-scope is `read:repository` limited to that repository. factoryd reads
+`factory-config`, a read collaborator on the infra and the code repository, and
+its scope is `read:repository` limited to the infra repository. factoryd reads
 `factory/` at that commit (`schema/` left out) and decodes each file strictly:
 one YAML document, the schema header on its first line, no unknown key, the Go
 rules, then the schema (required keys, enumerations). A valid tree becomes an

@@ -205,6 +205,7 @@ func (c *Console) commitProjectFileGuarded(ctx context.Context, a actor, name, m
 	}
 	made := committed.Commit.SHA
 	if err := c.cfg.ApproveInfra(ctx, pull.Number, made, checkedBody(a.s.user)); err != nil {
+		c.dropChange(context.WithoutCancel(ctx), a.s, pull.Number, branch)
 		return 0, &forgejoRefusal{what: fmt.Sprintf("approve the pull request #%d", pull.Number), err: err}
 	}
 	if err := c.mergePull(ctx, a.s, c.cfg.InfraRepo, pull.Number, made); err != nil {
@@ -216,6 +217,18 @@ func (c *Console) commitProjectFileGuarded(ctx context.Context, a actor, name, m
 		}
 	}
 	return pull.Number, nil
+}
+
+// dropChange closes infra's pull request number, which the gate did not
+// approve, and deletes its branch as human s, so the next press starts anew.
+func (c *Console) dropChange(ctx context.Context, s *session, number int64, branch string) {
+	err := c.as(ctx, s, http.MethodPatch, fmt.Sprintf("%s/pulls/%d", c.infraAPI(), number), map[string]string{"state": "closed"}, http.StatusCreated, nil)
+	if err == nil {
+		err = c.as(ctx, s, http.MethodDelete, c.infraAPI()+"/branches/"+url.PathEscape(branch), nil, http.StatusNoContent, nil)
+	}
+	if err != nil {
+		log.Printf("console: %s#%d and its branch %s stay: %v", c.cfg.InfraRepo, number, branch, err)
+	}
 }
 
 // checkedBody is the text of the gate's approval of human user's change.

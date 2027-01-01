@@ -121,7 +121,7 @@ func TestTheRevertCarriesTheGatesApproval(t *testing.T) {
 		why       string
 	}{
 		"a gate token": {gate: true, reviewers: []string{factoryd.GateUser}},
-		"no gate token": {why: "The revert did not merge: the gate's approval of pull request #4 failed: forgejo: refused: the factory holds no gate token for " + followRepo +
+		"no gate token": {why: "The revert did not merge: the gate's approval of pull request #4 failed: the factory holds no gate token for " + followRepo +
 			": its project file names none, or its registration has not run. Approve and merge it by hand"},
 	} {
 		t.Run(name, func(t *testing.T) {

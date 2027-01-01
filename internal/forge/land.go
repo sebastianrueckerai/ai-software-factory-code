@@ -47,6 +47,27 @@ func UntilBack(ctx context.Context, ask func() error) error {
 	return retry.Do(ctx, retry.Waits{By: time.Now().Add(AwayBound), First: time.Second, Most: landChecksPoll}, Away, ask)
 }
 
+// refusedError is a refusal of the factory's own: kube.ErrRefused in the
+// factory's words, since Forgejo refused nothing.
+type refusedError string
+
+func (e refusedError) Error() string { return string(e) }
+
+func (e refusedError) Is(target error) bool { return target == kube.ErrRefused }
+
+// movedError is the refusal of a head that is not the checked one.
+type movedError struct{ refusedError }
+
+// HeadMoved says why pull request number with head now does not merge when the
+// pass pushed want, "" when it is that head: a push after the checks ran would
+// ride in with them.
+func HeadMoved(number int64, now, want string) string {
+	if now == want {
+		return ""
+	}
+	return fmt.Sprintf("the head of pull request #%d is %s, and the pass pushed %s: a push since then is not checked", number, textutil.ShortSHA(now), textutil.ShortSHA(want))
+}
+
 // ownAccess is the tokens of repo's project. A store that does not answer is
 // waited for as a Forgejo that is away.
 func (f *Forgejo) ownAccess(ctx context.Context, repo kernel.Repo) (ProjectAccess, error) {
@@ -59,24 +80,28 @@ func (f *Forgejo) ownAccess(ctx context.Context, repo kernel.Repo) (ProjectAcces
 
 // ApproveOwn approves pull request number of repo at head as the gate of its
 // project: one that the factory made, or a human's that the console checked.
-// Forgejo also counts an approval of an older head that is sent after a push,
-// so the head is read afterwards: a push from then on dismisses the approval.
+// Forgejo takes an approval of an older head, and counts it for the new one
+// where main does not ignore stale approvals, so the head is read afterwards: a
+// push from then on dismisses the approval.
 func (f *Forgejo) ApproveOwn(ctx context.Context, repo kernel.Repo, number int64, head, body string) error {
 	access, err := f.ownAccess(ctx, repo)
 	switch {
 	case err != nil:
 		return err
 	case access.Gate == "":
-		return fmt.Errorf("%w: the factory holds no gate token for %s: its project file names none, or its registration has not run", kube.ErrRefused, repo)
+		return refusedError(fmt.Sprintf("the factory holds no gate token for %s: its project file names none, or its registration has not run", repo))
 	}
 	if err := f.ApprovePullRequest(ctx, access.Gate, repo.Owner, repo.Name, number, head, body); err != nil {
 		return err
 	}
 	pr, err := f.PullRequestState(ctx, repo.Owner, repo.Name, number)
-	if err == nil && pr.HeadSHA != head {
-		err = fmt.Errorf("%w: the head of pull request #%d is %s, and the approval was for %s", kube.ErrRefused, number, textutil.ShortSHA(pr.HeadSHA), textutil.ShortSHA(head))
+	if err != nil {
+		return err
 	}
-	return err
+	if why := HeadMoved(number, pr.HeadSHA, head); why != "" {
+		return movedError{refusedError(why)}
+	}
+	return nil
 }
 
 // MergeOwn merges pull request number of repo, which ApproveOwn approved, at
@@ -87,7 +112,7 @@ func (f *Forgejo) MergeOwn(ctx context.Context, repo kernel.Repo, number int64, 
 	case err != nil:
 		return err
 	case access.Merge == "":
-		return fmt.Errorf("%w: the factory holds no merge token for %s: its project file names none, or its registration has not run", kube.ErrRefused, repo)
+		return refusedError(fmt.Sprintf("the factory holds no merge token for %s: its project file names none, or its registration has not run", repo))
 	}
 	return f.MergePullRequest(ctx, access.Merge, repo.Owner, repo.Name, number, head, a, subject)
 }
@@ -137,7 +162,10 @@ func (f *Forgejo) LandPullRequest(ctx context.Context, repo kernel.Repo, number 
 	err = UntilBack(ctx, func() error {
 		return f.ApproveOwn(ctx, repo, number, pr.HeadSHA, "The factory's own change: "+subject)
 	})
-	if err != nil {
+	switch {
+	case errors.As(err, new(movedError)):
+		return err.Error()
+	case err != nil:
 		return fmt.Sprintf("the gate's approval of pull request #%d failed: %v. Approve and merge it by hand", number, err)
 	}
 	head, lost := pr.HeadSHA, false // lost: a try with no answer may have merged, or still merges

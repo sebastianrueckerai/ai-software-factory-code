@@ -3,6 +3,8 @@ package console
 import (
 	"context"
 	"encoding/base64"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -113,4 +115,19 @@ func TestSetAutonomyFilesAndMergesAsTheApprover(t *testing.T) {
 		t.Fatalf("a refused file committed: %+v", infra.contents)
 	}
 	equal(t, "a refused file loads nothing", reloads, 1)
+}
+
+// A change that the gate does not approve cannot merge, so its pull request
+// closes and its branch goes: the next press leaves none behind.
+func TestAChangeWithoutTheGatesApprovalIsTakenBack(t *testing.T) {
+	r := newRig(t)
+	infra := withInfra(t, r)
+	infra.files = map[string]string{"factory/projects/demo-app.yaml": "# demo\nrepository: demo-app/demo-app\nmerge_rule: human\n"}
+	infra.approveErr = errors.New("the factory holds no gate token")
+	ck, s := r.loggedIn(t)
+	rec := r.do(post("/projects/demo-app/autonomy", url.Values{"csrf": {s.csrf}, "autonomy": {"full auto"}}), ck)
+	if rec.Code < 400 || len(infra.merges) != 0 || len(infra.closes) != 1 || len(infra.branchDeletes) != 1 || len(infra.contents) != 1 ||
+		infra.branchDeletes[0].path != fmt.Sprintf("/api/v1/repos/sf/infra/branches/%v", infra.contents[0].body["new_branch"]) {
+		t.Fatalf("POST autonomy = %d %s, %d merges, %d closes, branch deletes %+v; want a refusal, the pull request closed and its branch gone", rec.Code, rec.Body, len(infra.merges), len(infra.closes), infra.branchDeletes)
+	}
 }

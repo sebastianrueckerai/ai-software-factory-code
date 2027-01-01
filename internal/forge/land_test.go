@@ -250,8 +250,8 @@ func TestLandApprovesAsTheGateAndMergesAsTheMergeAccount(t *testing.T) {
 		t.Fatalf("reviews %+v, merged by %q; want factory-gate's at %s and factory-merge", pull.Reviews, pull.MergedBy, head)
 	}
 	for secret, want := range map[string]string{
-		policy.SecretGate:  "the gate's approval of pull request #1 failed: forgejo: refused: the factory holds no gate token for sf/r: its project file names none, or its registration has not run. Approve and merge it by hand",
-		policy.SecretMerge: "the merge failed: forgejo: refused: the factory holds no merge token for sf/r: its project file names none, or its registration has not run",
+		policy.SecretGate:  "the gate's approval of pull request #1 failed: the factory holds no gate token for sf/r: its project file names none, or its registration has not run. Approve and merge it by hand",
+		policy.SecretMerge: "the merge failed: the factory holds no merge token for sf/r: its project file names none, or its registration has not run",
 	} {
 		f, c, _, n := landRig(t, nil)
 		delete(c.Seeded, secret)
@@ -261,14 +261,39 @@ func TestLandApprovesAsTheGateAndMergesAsTheMergeAccount(t *testing.T) {
 	}
 }
 
-// Forgejo takes an approval of an older head that comes after a push and counts
-// it for the new one, so the approval of a head that moved is an error.
+// An approval of a head that moved is a refusal in the words of HeadMoved.
 func TestAnApprovalOfAHeadThatMovedIsRefused(t *testing.T) {
 	t.Parallel()
 	f, c, head, n := landRig(t, nil)
-	f.Commit("sf/r", "factory/t1", "moves", map[string]string{"b.txt": "b2\n"})
-	if err := c.ApproveOwn(t.Context(), sfr, n, head, "checked"); !errors.Is(err, kube.ErrRefused) || !strings.Contains(err.Error(), "and the approval was for "+textutil.ShortSHA(head)) {
-		t.Fatalf("err = %v, want the moved head refused", err)
+	moved := f.Commit("sf/r", "factory/t1", "moves", map[string]string{"b.txt": "b2\n"})
+	if err := c.ApproveOwn(t.Context(), sfr, n, head, "checked"); !errors.Is(err, kube.ErrRefused) || err.Error() != movedFrom(head, moved) {
+		t.Fatalf("err = %v, want %q", err, movedFrom(head, moved))
+	}
+}
+
+func movedFrom(head, moved string) string {
+	return "the head of pull request #1 is " + textutil.ShortSHA(moved) + ", and the pass pushed " + textutil.ShortSHA(head) + ": a push since then is not checked"
+}
+
+// A push that lands while the checks are read ends the landing: no human is
+// asked to approve a head that no check saw, and the gate's approval of the
+// checked head lets nobody merge the new one.
+func TestLandStopsAtAPushDuringItsChecks(t *testing.T) {
+	t.Parallel()
+	f, c, head, n := landRig(t, nil)
+	f.AddStatus("sf/r", head, "ci/build", "success")
+	moved := ""
+	c.HTTP = &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+		if moved == "" && strings.HasSuffix(req.URL.Path, "/status") {
+			moved = f.Commit("sf/r", "factory/t1", "moves", map[string]string{"b.txt": "b2\n"})
+		}
+		return http.DefaultTransport.RoundTrip(req)
+	})}
+	if why := c.LandPullRequest(t.Context(), sfr, n, landAttr, "s", nil); why != movedFrom(head, moved) || len(mergeCalls(f)) != 0 {
+		t.Fatalf("why = %q, merges %v; want %q and none", why, mergeCalls(f), movedFrom(head, moved))
+	}
+	if err := c.MergeOwn(t.Context(), sfr, n, moved, landAttr, "s"); !errors.Is(err, kube.ErrRefused) || !strings.Contains(err.Error(), "enough approvals") {
+		t.Fatalf("a merge of the new head: %v, want it refused for its approval", err)
 	}
 }
 
