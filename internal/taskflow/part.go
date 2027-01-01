@@ -33,13 +33,15 @@ const (
 
 // PartOpened is the open pull request of a part's move at Head, or Current,
 // why there is nothing to move. Data says that the move can change stored data,
-// and Nodes that the job node-update carries it to the nodes, which restart.
-// Either pauses every project.
+// Nodes that the job node-update carries it to the nodes, which restart, and Base
+// that the part is of the base layer. Each pauses every project, and Data and Base
+// wait for a fresh backup.
 type PartOpened struct {
 	PR          gateresults.PullRequest
 	Head        string
 	Current     string
 	Data, Nodes bool
+	Base        bool `json:",omitempty"`
 }
 
 // PartLanded is the merge of a part's move, or Why it did not merge. Alerts
@@ -91,7 +93,7 @@ const (
 	// PartPauseLong is the longest wait until no session and no check runs.
 	PartPauseLong = 8 * time.Hour
 	// PartBackupBound bounds the backup before a move that can change
-	// stored data, and the restore after a failed one: the longest step of the
+	// stored data or is of the base layer, and the restore after a failed one: the longest step of the
 	// guard, LONGEST=3900 seconds in guard.sh, and 10 minutes.
 	PartBackupBound = 75 * time.Minute
 	// PartNodesBound is how long after the merge the job node-update may work on
@@ -174,8 +176,8 @@ func (t *taskRun) partWait(opts workflow.ActivityOptions, activity string, out a
 }
 
 // movePart opens the card's pull request and waits for its checks, pauses every
-// project for a move that can change stored data or restarts the nodes, waits
-// for a backup of stored data, merges, and tests the cluster. A move that fails
+// project for a move that can change stored data or is of the base layer, waits
+// for its backup, merges, and tests the cluster. A move that fails
 // after its merge is returned, and the cause is its own unless the step says
 // otherwise. The card ends only once the old versions stand again: a return that
 // does not hold asks a human, and the card stays in flight until the answer.
@@ -209,7 +211,7 @@ func (t *taskRun) movePart(st activityio.RunState, m *partMove) (final, why stri
 			return final, why
 		}
 	}
-	if opened.Data || opened.Nodes {
+	if opened.Data || opened.Nodes || opened.Base {
 		var putOff string
 		final, why, err := t.partWait(partOptions(PartPauseLong+partSlack), ActivityPartPause, &putOff, t.taskID)
 		switch {
@@ -221,7 +223,7 @@ func (t *taskRun) movePart(st activityio.RunState, m *partMove) (final, why stri
 			return "closed", putOff
 		}
 	}
-	if opened.Data {
+	if opened.Data || opened.Base {
 		var failed string
 		final, why, err := t.partWait(partOptions(PartBackupBound+partSlack), ActivityPartBackup, &failed, t.taskID)
 		switch {

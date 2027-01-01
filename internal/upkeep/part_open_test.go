@@ -110,7 +110,7 @@ func TestADataMoveWaitsForItsRestoreProof(t *testing.T) {
 	if !opened.Data || opened.Nodes {
 		t.Fatalf("opened = %+v, want a move that can change data", opened)
 	}
-	followWant(t, c.Objective, "A revert alone may not undo this version. The factory first starts no new session and no new check, waits for the running ones and makes a backup.")
+	followWant(t, c.Objective, "A revert alone may not undo this version. Before the merge the factory starts no new session and no new check, and waits for the running ones. Then it makes a backup")
 }
 
 func TestAPartWaitsForThePartItNeeds(t *testing.T) {
@@ -291,8 +291,7 @@ func TestAMoveOfTheNodesPausesTheFactory(t *testing.T) {
 	if !opened.Nodes || opened.Data {
 		t.Fatalf("opened = %+v, want a move of the nodes", opened)
 	}
-	followWant(t, c.Objective, "This move restarts the nodes. The factory first starts no new session and no new check, and waits for the running ones. "+
-		"The job node-update then moves one node after the other. After a failure it takes back at most the node that failed: every other node that runs 1.108.17 keeps it.",
+	followWant(t, c.Objective, "This move restarts the nodes. The job node-update moves one node after the other. After a failure it takes back at most the node that failed: every other node that runs 1.108.17 keeps it.",
 		"When a test fails, the factory puts the pin of 1.102.4 back and closes this card.")
 	if why := must[string](t)(step[string](t, r, taskflow.ActivityPartPause, c.ID)); why != "" {
 		t.Fatalf("the pause on an idle cluster: %q", why)

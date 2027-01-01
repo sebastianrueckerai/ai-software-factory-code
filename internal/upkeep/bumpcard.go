@@ -62,6 +62,7 @@ type BumpFiled struct {
 	Found   string `json:",omitempty"`
 	Data    bool   `json:",omitempty"`
 	Nodes   bool   `json:",omitempty"`
+	Base    bool   `json:",omitempty"`
 	Head    string `json:",omitempty"`
 }
 
@@ -237,9 +238,9 @@ func jointText(drops []BumpDrop) string {
 }
 
 // PartText is the text of the card of the move m of a part of the cluster,
-// data says that the move can change stored data, and nodes that it restarts
-// the nodes.
-func PartText(m Move, data, nodes bool) string {
+// data says that the move can change stored data, base that the part is of the
+// base layer, and nodes that the move restarts the nodes.
+func PartText(m Move, data, base, nodes bool) string {
 	back := m.From + " back"
 	if nodes {
 		back = "the pin of " + m.From + " back"
@@ -247,11 +248,17 @@ func PartText(m Move, data, nodes bool) string {
 	s := fmt.Sprintf("A part is a piece of the cluster that moves as one. This card moves the part %s from %s to %s. "+
 		"The factory opens the pull request, merges it and tests the cluster. When a test fails, the factory puts %s and closes this card.", m.Group, m.From, m.To, back)
 	if data {
-		s += "\n\nA revert alone may not undo this version. The factory first starts no new session and no new check, waits for the running ones and makes a backup."
+		s += "\n\nA revert alone may not undo this version."
+	}
+	if base {
+		s += "\n\nThe rest of the cluster stands on this part."
+	}
+	if data || base {
+		s += " Before the merge the factory starts no new session and no new check, and waits for the running ones. " +
+			"Then it makes a backup of the database, of Forgejo's repositories and of etcd, the store of the cluster's own objects. Without that backup it does not merge."
 	}
 	if nodes {
-		s += "\n\nThis move restarts the nodes. The factory first starts no new session and no new check, and waits for the running ones. " +
-			"The job node-update then moves one node after the other. After a failure it takes back at most the node that failed: every other node that runs " + m.To + " keeps it."
+		s += "\n\nThis move restarts the nodes. The job node-update moves one node after the other. After a failure it takes back at most the node that failed: every other node that runs " + m.To + " keeps it."
 	}
 	return s
 }
@@ -261,7 +268,7 @@ func PartText(m Move, data, nodes bool) string {
 func (r *Jobs) bumpFace(repository string, rt policy.Routine, f BumpFiled, source, report string) (b brief.Text, objective string) {
 	text := BumpText(f.moves()...)
 	if source == kernel.SourcePart {
-		text = PartText(f.Move, f.Data, f.Nodes)
+		text = PartText(f.Move, f.Data, f.Base, f.Nodes)
 	}
 	b = cases.SourceBriefs[source](cases.BriefFacts{Name: textutil.OneLine(f.title()), Of: rt.Name, Why: rt.Why})
 	var parts []string

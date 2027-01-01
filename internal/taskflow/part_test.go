@@ -128,14 +128,16 @@ func (p *partRig) want(t *testing.T, final, reason string, drops []bool, steps .
 
 const partDone = "the cluster runs the new versions, and its test passed"
 
-// A move that changes no stored data and restarts no node pauses nothing. The
-// other two wait for quiet before the merge. A move of stored data makes a
-// backup too and tells the guard its end. For a move of the nodes their job is
-// waited for before the judgment.
+// A move outside the base layer that changes no stored data pauses nothing. The
+// others wait for quiet and a backup before the merge. A move of stored data tells
+// the guard its end. For a move of the nodes their job is waited for before the
+// judgment. Nodes without Base is a card that an older factoryd opened.
 func TestAPartsMoveMergesAndIsJudged(t *testing.T) {
 	newPartRig(t, nil).want(t, "done", partDone, nil, "open", "land", "judge")
 	newPartRig(t, func(p *partRig) { p.opened.Data = true }).want(t, "done", partDone, nil, "open", "pause", "backup", "land", "judge", "end")
 	newPartRig(t, func(p *partRig) { p.opened.Nodes = true }).want(t, "done", partDone, nil, "open", "pause", "land", "nodes", "judge", "unpause")
+	newPartRig(t, func(p *partRig) { p.opened.Base = true }).want(t, "done", partDone, nil, "open", "pause", "backup", "land", "judge")
+	newPartRig(t, func(p *partRig) { p.opened.Nodes, p.opened.Base = true, true }).want(t, "done", partDone, nil, "open", "pause", "backup", "land", "nodes", "judge", "unpause")
 	newPartRig(t, func(p *partRig) { p.opened = taskflow.PartOpened{Current: "nothing left"} }).want(t, "done", "nothing left", nil, "open")
 }
 
@@ -157,6 +159,8 @@ func TestAFailedMoveIsReturned(t *testing.T) {
 		want(t, "failed", "not mergeable", []bool{false}, "open", "land")
 	newPartRig(t, func(p *partRig) { p.opened.Data, p.backup = true, "no space" }).
 		want(t, "failed", "no space", []bool{false}, "open", "pause", "backup", "end")
+	newPartRig(t, func(p *partRig) { p.opened.Base, p.backup = true, "no etcd snapshot" }).
+		want(t, "failed", "no etcd snapshot", []bool{false}, "open", "pause", "backup")
 	newPartRig(t, func(p *partRig) { p.judgeErr = activityio.TerminalError("the store is away") }).
 		want(t, "failed", "the test of the cluster did not run: the store is away. The factory put 1.0 back", []bool{true}, "open", "land", "judge", "return")
 	newPartRig(t, func(p *partRig) { p.judgeWhy, p.again = "a session died", true }).
