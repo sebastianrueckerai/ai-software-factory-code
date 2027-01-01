@@ -323,7 +323,10 @@ jobs:
     if: needs.changes.outputs.images != ''
     runs-on: ${{ needs.changes.outputs.images != '' && 'pr-untrusted-build' || 'pr-untrusted' }}
     steps:
+      # The checkout is the build context, and the VM can read every file of it.
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: wait for the build VM's buildkitd
         id: buildkitd
         # the pod's init container buildkitd-ready already waited up to
@@ -337,6 +340,7 @@ jobs:
             echo "none=1" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          export DOCKER_CONFIG=$(mktemp -d)
           echo "buildkitd at $BUILDKIT_HOST, mTLS, server name $BUILDKIT_TLS_SERVERNAME"
           deadline=$(( $(date +%s) + 60 ))
           until buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" debug workers; do
@@ -359,13 +363,10 @@ jobs:
           # the pod's 8Gi emptyDir, outside the checkout (the build context)
           cachedir=$(mktemp -d -p /workspace)
           cache=build-cache.forgejo.svc.cluster.local:5000/cache
-          # The base images are the store's copies (upstream-images.txt):
-          # buildctl answers the VM's registry token requests with this
-          # login, the job's own token, which reads org upstream's packages
-          # as every signed-in account does, and expires with the job.
+          # Empty: buildctl has no login to give to the VM. The base images
+          # are the store's copies (upstream-images.txt), which the store
+          # gives out without one.
           export DOCKER_CONFIG=$(mktemp -d)
-          printf '{"auths":{"git.aisoftwarefactory.world":{"auth":"%s"}}}' "$(printf 'job:%s' "$FORGEJO_TOKEN" | base64 -w0)" \
-            > "$DOCKER_CONFIG/config.json"
           declare -A image_for=([Dockerfile]=factory-gateway [Dockerfile.sandbox]=opencode-worker [Dockerfile.runner]=ci-runner)
           build() {
             local df=$1 image=${image_for[$1]:-} digest reason import=() start=$SECONDS

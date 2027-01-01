@@ -1061,8 +1061,25 @@ func TestEveryGosecRunGoesThroughTheScript(t *testing.T) {
 	}
 }
 
+// storeToken answers a job's request for the store's bearer, which carries the login of the run, and fails any
+// other use of curl but the download of cosign, whose stand-in it writes.
+const storeToken = `case "$*" in
+  "-fsS -H Authorization: Basic cnVuOmxvZ2lu http://store.internal:3000/v2/token?service=container_registry") echo '{"token":"a.bearer"}' ;;
+  *) [ "$4" = -o ] && printf '#!/bin/sh\necho "cosign $VAULT_TOKEN $*" >>"$DIR/calls"\n' >"$5" ;;
+esac`
+
+// storeLogin is what factoryd writes for a run that pushes: the login run:login of the store's public name.
+const storeLogin = `{"auths":{"git.aisoftwarefactory.world":{"auth":"cnVuOmxvZ2lu"}}}`
+
+// loginOf is a stub's line that puts before its call what DOCKER_CONFIG holds: "no login", or crane's bearer.
+const loginOf = `if [ -z "$(ls -A "$DOCKER_CONFIG")" ]; then login="no login"; else login=$(cat "$DOCKER_CONFIG/config.json"); fi
+`
+
+const bearerLogin = `{"auths":{"store.internal:3000":{"registrytoken":"a.bearer"}}}`
+
 // The job images builds each image of main with its layer cache copied through
-// the pod, pushes it, copies its new cache back, and signs each by the digest
+// the pod, and the build machine gets no login. The image comes back as an OCI layout, which crane pushes
+// to the store's address inside the cluster. The job copies the new cache back, and signs each by the digest
 // pushed and under its name, with OpenBao's key and the run's token. The new cache goes into
 // the old one's folder, whose index.json is gone by then: crane pushes a folder
 // whose index names one cache. A cache that cannot be read or written fails
@@ -1071,23 +1088,27 @@ func TestMainBuildsPushesAndSignsEveryImage(t *testing.T) {
 	dir := t.TempDir()
 	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 	stubs := map[string]string{
-		"buildctl": `echo "buildctl $*" >>"$DIR/calls"
+		"buildctl": loginOf + `echo "$login: buildctl $*" >>"$DIR/calls"
 while [ $# -gt 0 ]; do
   case $1 in
     --export-cache) dest=${2#*dest=}; [ ! -e "${dest%%,*}/index.json" ] || exit 1 ;;
+    --output) layout=${2#*dest=} && mkdir "${layout%%,*}" ;;
+    --oci-layout) [ -d "${2#*=}" ] || exit 1 ;;
     --metadata-file) printf '{\n  "containerimage.config.digest": "` + digest("c") + `",\n  "containerimage.digest": "` + digest("d") + `"\n}\n' >"$2" ;;
   esac
   shift
 done`,
-		"crane": `echo "crane $*" >>"$DIR/calls"
+		"crane": loginOf + `case "$*" in *store.internal*) echo "$login: crane $*" ;; *) echo "crane $*" ;; esac >>"$DIR/calls"
 case "$1 $3 $4" in
   "digest store:5000/cache/gate:main "*) exit 1 ;;
   digest*) echo ` + digest("a") + ` ;;
   pull*) mkdir "$5" && touch "$5/index.json" ;;
-  "push "*"/fake-provider:main") exit 1 ;;
+  "push "*"/cache/fake-provider:main") exit 1 ;;
+  "push "*"/image store.internal:3000/"*) [ -d "$3" ] && echo "${4%:*}@${PUSHED:-` + digest("d") + `}" ;;
 esac`,
-		"curl":      `printf '#!/bin/sh\necho "cosign $VAULT_TOKEN $*" >>"$DIR/calls"\n' >"$5"`,
+		"curl":      storeToken,
 		"sha256sum": `cat >/dev/null`,
+		"go":        `touch capture.bin`,
 	}
 	for name, body := range stubs {
 		write(t, dir, map[string]string{"bin/" + name: "#!/bin/bash\n" + body + "\n"})
@@ -1095,24 +1116,35 @@ esac`,
 			t.Fatal(err)
 		}
 	}
-	write(t, dir, map[string]string{"tmp/f": "", "workspace/f": "", "logins/vault-token": "run-token\n"})
+	write(t, dir, map[string]string{"tmp/f": "", "workspace/f": "", "logins/vault-token": "run-token\n", "logins/config.json": storeLogin})
 	checkout, _ := repo(t)
-	write(t, checkout, map[string]string{"upstream-files.txt": "cosign v1 cosign-linux https://example.invalid/cosign " + strings.Repeat("e", 64) + "\n",
+	write(t, checkout, map[string]string{".forgejo/go-cache.sh": "#!/bin/sh\n", "upstream-files.txt": "cosign v1 cosign-linux https://example.invalid/cosign " + strings.Repeat("e", 64) + "\n",
 		"image-inputs.txt": "gateway go.mod\nsandbox-base go.mod\nsandbox go.mod\nrunner go.mod\nfake-provider go.mod\ngate go.mod\n"})
 	epoch := strings.TrimSpace(git(t, checkout, "log", "-1", "--pretty=%ct", "--", "go.mod"))
-	run := func(name string) string {
-		script := strings.NewReplacer("/tmp/", dir+"/tmp/", "-p /workspace", "-p "+dir+"/workspace").Replace(jobStep(t, "ci.yml", "images", name))
+	if err := os.Chmod(filepath.Join(checkout, ".forgejo/go-cache.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, checkout, "add", ".forgejo/go-cache.sh")
+	git(t, checkout, "commit", "-q", "-m", "the cache script")
+	start := func(name string, env ...string) (string, error) {
+		script := strings.NewReplacer("/tmp/", dir+"/tmp/", "/workspace", dir+"/workspace").Replace(jobStep(t, "ci.yml", "images", name))
 		cmd := exec.Command("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
 		cmd.Dir = checkout
-		cmd.Env = append(os.Environ(), "PATH="+dir+"/bin:"+os.Getenv("PATH"), "DIR="+dir, "CACHE=store:5000/cache", "GITHUB_SHA=abcdef1234567",
+		cmd.Env = append(os.Environ(), "PATH="+dir+"/bin:"+os.Getenv("PATH"), "DIR="+dir, "CACHE=store:5000/cache", "REGISTRY=store.internal:3000", "GITHUB_SHA=abcdef1234567",
 			"BUILDKIT_TLS_DIR=/tls", "BUILDKIT_TLS_SERVERNAME=buildkitd", "DOCKER_CONFIG="+dir+"/logins", "FORGEJO_SERVER_URL=http://forge")
+		cmd.Env = append(cmd.Env, env...)
 		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	run := func(name string) string {
+		out, err := start(name)
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", name, err, out)
 		}
-		return string(out)
+		return out
 	}
 	out := run("build and push the images")
+	run("the baked plugins act on the pinned opencode")
 	run("sign the images")
 	raw, err := os.ReadFile(filepath.Join(dir, "calls"))
 	if err != nil {
@@ -1121,30 +1153,50 @@ esac`,
 	calls := string(raw)
 	store := "git.aisoftwarefactory.world/sf/"
 	var signed []string
-	for _, im := range []struct{ image, file, names, extra string }{
-		{"factory-gateway", "Dockerfile", store + "factory-gateway:abcdef1," + store + "factory-gateway:main", ""},
-		{"sandbox-base", "Dockerfile.sandbox", store + "sandbox-base:abcdef1", " --opt target=base"},
-		{"opencode-worker", "Dockerfile.sandbox", store + "opencode-worker:abcdef1", ""},
-		{"ci-runner", "Dockerfile.runner", store + "ci-runner:abcdef1", ""},
-		{"fake-provider", "cmd/fake-provider/Dockerfile", store + "fake-provider:abcdef1", ""},
-		{"gate", "Dockerfile.gate", store + "gate:abcdef1", ""},
+	for _, im := range []struct{ image, file, extra string }{
+		{"factory-gateway", "Dockerfile", ""},
+		{"sandbox-base", "Dockerfile.sandbox", " --opt target=base"},
+		{"opencode-worker", "Dockerfile.sandbox", ""},
+		{"ci-runner", "Dockerfile.runner", ""},
+		{"fake-provider", "cmd/fake-provider/Dockerfile", ""},
+		{"gate", "Dockerfile.gate", ""},
 	} {
 		cached := `--import-cache type=local,src=\S+/cache,digest=` + digest("a") + ` `
 		if im.image == "gate" {
 			cached = ""
 		}
-		build := regexp.MustCompile(`(?m)^buildctl --tlsdir /tls --tlsservername buildkitd build --progress=plain --frontend dockerfile\.v0 --local context=\. --local dockerfile=\. ` +
+		build := regexp.MustCompile(`(?m)^no login: buildctl --tlsdir /tls --tlsservername buildkitd build --progress=plain --frontend dockerfile\.v0 --local context=\. --local dockerfile=\. ` +
 			regexp.QuoteMeta("--opt filename="+im.file+" --opt build-arg:SOURCE_DATE_EPOCH="+epoch+" --opt attest:provenance=mode=min"+im.extra+" ") + cached +
-			`--export-cache type=local,dest=\S+/cache,mode=max,ignore-error=true --metadata-file \S+ ` +
-			regexp.QuoteMeta(`--output type=image,"name=`+im.names+`",push=true,rewrite-timestamp=true`) + `$`)
-		if !build.MatchString(calls) {
+			`--export-cache type=local,dest=\S+/cache,mode=max,ignore-error=true --metadata-file \S+ --output type=oci,dest=(\S+/image),tar=false,rewrite-timestamp=true$`)
+		built := build.FindStringSubmatch(calls)
+		if built == nil {
 			t.Errorf("%s: no build %s", im.image, build)
+			continue
+		}
+		if push := "\n" + bearerLogin + ": crane push --insecure " + built[1] + " store.internal:3000/sf/" + im.image + ":abcdef1\n"; !strings.Contains(calls, push) {
+			t.Errorf("%s: the calls\n%s\nlack%s", im.image, calls, push)
 		}
 		if !regexp.MustCompile(`(?m)^crane push --insecure \S+/cache store:5000/cache/` + im.image + `:main$`).MatchString(calls) {
 			t.Errorf("%s: its layer cache is not written", im.image)
 		}
 		signed = append(signed, "cosign run-token sign --yes --key hashivault://factory-images --signing-config "+dir+"/tmp/signing-config.json -a image=sf/"+im.image+" "+
 			store+im.image+"@"+digest("d"))
+	}
+	var tags, tests []string
+	for line := range strings.Lines(calls) {
+		if strings.Contains(line, "crane tag ") {
+			tags = append(tags, line)
+		}
+		if strings.Contains(line, "--oci-layout") {
+			tests = append(tests, line)
+		}
+	}
+	if want := []string{bearerLogin + ": crane tag --insecure store.internal:3000/sf/factory-gateway@" + digest("d") + " main\n"}; !slices.Equal(tags, want) {
+		t.Errorf("the tags %q, want %q", tags, want)
+	}
+	if want := " --oci-layout worker=" + dir + "/workspace/worker --opt context:worker=oci-layout://worker@" + digest("d") + "\n"; len(tests) != 1 ||
+		!strings.HasPrefix(tests[0], "no login: buildctl ") || !strings.HasSuffix(tests[0], want) {
+		t.Errorf("the plugins' test ran as %q, want one build without a login that ends%s", tests, want)
 	}
 	if want := "\n" + strings.Join(signed, "\n") + "\n"; !strings.HasSuffix(calls, want) {
 		t.Errorf("the calls\n%s\nend without%s", calls, want)
@@ -1155,7 +1207,26 @@ esac`,
 		}
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, "workspace/tmp.*")); len(left) != 0 {
-		t.Errorf("the caches stay on the pod's disk: %v", left)
+		t.Errorf("the caches and the pushed images stay on the pod's disk: %v", left)
+	}
+
+	// a digest of crane's that is not BuildKit's ends the job before the tag main and before the list to sign
+	for _, f := range []string{"calls", "tmp/pushed"} {
+		if err := os.Remove(filepath.Join(dir, f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err = start("build and push the images", "PUSHED="+digest("e"))
+	want := "BuildKit built factory-gateway@" + digest("d") + ", and crane pushed store.internal:3000/sf/factory-gateway@" + digest("e") +
+		": the image changed on its way to the store, so this job signs nothing\n"
+	if err == nil || !strings.HasSuffix(out, want) {
+		t.Errorf("with another digest: %v\n%s\nwant the end %q", err, out, want)
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "calls")); err != nil || strings.Contains(string(raw), "crane tag") {
+		t.Errorf("with another digest the calls are %v\n%s\nwant no tag", err, raw)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tmp/pushed")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("with another digest an image stands in the list to sign: %v", err)
 	}
 }
 
@@ -1948,27 +2019,34 @@ func TestLintTakesAMigrationAsMainHoldsIt(t *testing.T) {
 }
 
 // The build of a project's image renders its Dockerfile with the live
-// factoryd's program, pushes it under its key, and signs it by the digest pushed
+// factoryd's program. The build machine gets no login: it reads the base from the layout that the
+// pod pulled. crane pushes the image under its key, and signs it by the digest pushed
 // and under its name with the key of the projects' images. A key that differs
-// from the one asked for builds nothing.
+// from the one asked for builds nothing, and a digest of crane's that is not BuildKit's signs nothing.
 func TestAProjectsImageIsBuiltPushedAndSigned(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("d", 64)
 	base := "sha256:" + strings.Repeat("b", 64)
-	for name, tc := range map[string]struct{ store, key, calls string }{
-		"the key asked for": {"git.aisoftwarefactory.world", "k-1", `factoryd image key -file DIR/tmp/images.yaml -name web -base ` + base + `
-factoryd image render -file DIR/tmp/images.yaml -name web -base git.aisoftwarefactory.world/sf/sandbox-base@` + base + ` -out DIR/tmp/img
-buildctl --tlsdir /tls --tlsservername buildkitd build --progress=plain --frontend dockerfile.v0 --local context=DIR/tmp/img --local dockerfile=DIR/tmp/img --opt build-arg:SOURCE_DATE_EPOCH=0 --opt attest:provenance=mode=min --metadata-file DIR/tmp/pushed.json --output type=image,name=git.aisoftwarefactory.world/sf/sandbox-demo.web:k-1,push=true,rewrite-timestamp=true
-cosign run-token sign --yes --key hashivault://project-images --signing-config DIR/tmp/signing-config.json -a image=sf/sandbox-demo.web git.aisoftwarefactory.world/sf/sandbox-demo.web@` + digest + "\n"},
-		"another key":            {"git.aisoftwarefactory.world", "k-2", "factoryd image key -file DIR/tmp/images.yaml -name web -base " + base + "\n"},
-		"a base of another host": {"store.example", "k-1", ""},
+	named := "git.aisoftwarefactory.world/sf/sandbox-base@" + base
+	built := `factoryd image key -file DIR/tmp/images.yaml -name web -base ` + base + `
+factoryd image render -file DIR/tmp/images.yaml -name web -base ` + named + ` -out DIR/tmp/img
+` + bearerLogin + `: crane pull --insecure --format=oci store.internal:3000/sf/sandbox-base@` + base + ` WORK/base
+no login: buildctl --tlsdir /tls --tlsservername buildkitd build --progress=plain --frontend dockerfile.v0 --local context=DIR/tmp/img --local dockerfile=DIR/tmp/img --opt build-arg:SOURCE_DATE_EPOCH=0 --opt attest:provenance=mode=min --metadata-file DIR/tmp/built.json --oci-layout base=WORK/base --opt context:` + named + `=oci-layout://base@` + base + ` --output type=oci,dest=WORK/image,tar=false,rewrite-timestamp=true
+` + bearerLogin + `: crane push --insecure WORK/image store.internal:3000/sf/sandbox-demo.web:k-1
+`
+	for name, tc := range map[string]struct{ store, key, pushed, calls, says string }{
+		"the key asked for":      {"git.aisoftwarefactory.world", "k-1", digest, built + "cosign run-token sign --yes --key hashivault://project-images --signing-config DIR/tmp/signing-config.json -a image=sf/sandbox-demo.web git.aisoftwarefactory.world/sf/sandbox-demo.web@" + digest + "\n", ""},
+		"another digest pushed":  {"git.aisoftwarefactory.world", "k-1", base, built, "BuildKit built " + digest + ", and crane pushed store.internal:3000/sf/sandbox-demo.web@" + base + ": the image changed on its way to the store, so this job signs nothing\n"},
+		"another key":            {"git.aisoftwarefactory.world", "k-2", digest, "factoryd image key -file DIR/tmp/images.yaml -name web -base " + base + "\n", "the build key is k-1, factoryd asked for k-2\n"},
+		"a base of another host": {"store.example", "k-1", digest, "", "the base is not the sandbox base image of the factory\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			for path, body := range map[string]string{
 				"factoryd/factoryd": `echo "factoryd $*" >>"$DIR/calls"; [ "$2" != key ] || echo k-1`,
-				"bin/buildctl": `echo "buildctl $*" >>"$DIR/calls"
-printf '{\n  "containerimage.digest": "` + digest + `"\n}\n' >"$DIR/tmp/pushed.json"`,
-				"bin/curl":      `printf '#!/bin/sh\necho "cosign $VAULT_TOKEN $*" >>"$DIR/calls"\n' >"$5"`,
+				"bin/buildctl": loginOf + `echo "$login: buildctl $*" >>"$DIR/calls"
+printf '{\n  "containerimage.digest": "` + digest + `"\n}\n' >"$DIR/tmp/built.json"`,
+				"bin/crane":     loginOf + `echo "$login: crane $*" >>"$DIR/calls"; [ "$1" = pull ] || echo "${4%:*}@$PUSHED"`,
+				"bin/curl":      storeToken,
 				"bin/sha256sum": `cat >/dev/null`,
 			} {
 				write(t, dir, map[string]string{path: "#!/bin/bash\n" + body + "\n"})
@@ -1976,26 +2054,31 @@ printf '{\n  "containerimage.digest": "` + digest + `"\n}\n' >"$DIR/tmp/pushed.j
 					t.Fatal(err)
 				}
 			}
-			write(t, dir, map[string]string{"tmp/f": "", "logins/vault-token": "run-token\n",
+			write(t, dir, map[string]string{"tmp/f": "", "workspace/f": "", "logins/vault-token": "run-token\n", "logins/config.json": storeLogin,
 				"work/upstream-files.txt": "cosign v1 cosign-linux https://example.invalid/cosign " + strings.Repeat("e", 64) + "\n"})
+			says := ""
 			for _, step := range []string{"render", "build and push", "sign"} {
-				script := strings.NewReplacer("/tmp/", dir+"/tmp/", "/var/run/factoryd/", dir+"/factoryd/").Replace(jobStep(t, "project-image.yml", "project-image", step))
+				script := strings.NewReplacer("/tmp/", dir+"/tmp/", "/var/run/factoryd/", dir+"/factoryd/", "/workspace", dir+"/workspace").Replace(jobStep(t, "project-image.yml", "project-image", step))
 				cmd := exec.Command("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
 				cmd.Dir = filepath.Join(dir, "work")
 				cmd.Env = append(os.Environ(), "PATH="+dir+"/bin:"+os.Getenv("PATH"), "DIR="+dir, "PROJECT=demo", "IMAGE=web", "FILE=eA==", "BASE="+tc.store+"/sf/sandbox-base@"+base, "KEY="+tc.key,
-					"BUILDKIT_TLS_DIR=/tls", "BUILDKIT_TLS_SERVERNAME=buildkitd", "DOCKER_CONFIG="+dir+"/logins", "FORGEJO_SERVER_URL=http://forge")
+					"BUILDKIT_TLS_DIR=/tls", "BUILDKIT_TLS_SERVERNAME=buildkitd", "DOCKER_CONFIG="+dir+"/logins", "FORGEJO_SERVER_URL=http://forge",
+					"REGISTRY=store.internal:3000", "PUSHED="+tc.pushed)
 				if out, err := cmd.CombinedOutput(); err != nil {
-					if name == "the key asked for" {
-						t.Fatalf("%s: %v\n%s", step, err, out)
+					if says = string(out); says == "" {
+						says = err.Error()
 					}
 					break
 				}
+			}
+			if says != tc.says {
+				t.Errorf("the job ends with %q, want %q", says, tc.says)
 			}
 			raw, err := os.ReadFile(filepath.Join(dir, "calls"))
 			if err != nil && tc.calls != "" {
 				t.Fatal(err)
 			}
-			if got := strings.ReplaceAll(string(raw), dir, "DIR"); got != tc.calls {
+			if got := strings.ReplaceAll(regexp.MustCompile(regexp.QuoteMeta(dir)+`/workspace/tmp\.\w+`).ReplaceAllString(string(raw), "WORK"), dir, "DIR"); got != tc.calls {
 				t.Errorf("the calls\n%s\nwant\n%s", got, tc.calls)
 			}
 		})

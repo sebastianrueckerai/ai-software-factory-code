@@ -10,6 +10,8 @@ env:
   # (infra k8s/platform/build-cache): main's job images writes it, a pull
   # request's job only reads it; plain HTTP inside the cluster.
   CACHE: build-cache.forgejo.svc.cluster.local:5000/cache
+  # the store's address inside the cluster: image layers do not pass its public door
+  REGISTRY: forgejo-http.forgejo.svc.cluster.local:3000
 # One main run at a time: a newer push waits out the running one instead of
 # cancelling it (Forgejo's default), so no half-tested run is wasted; the
 # roller still judges the newest green build.
@@ -192,8 +194,9 @@ jobs:
     # DOCKER_CONFIG, and vault-token beside it, which asks OpenBao for
     # signatures. So the job runs no action, whose code comes from outside. Of
     # the repository the pod runs these steps and go-cache.sh alone: the images
-    # build and their test runs on the VM. buildctl gives the VM no login, only
-    # the store's bearer for each request.
+    # build and their test runs on the VM. The VM gets no login: buildctl runs
+    # with an empty DOCKER_CONFIG, the image comes back as an OCI layout, and
+    # crane pushes it from here.
     needs: check
     runs-on: main-images
     # under the pod's 60-minute deadline, as check
@@ -221,6 +224,15 @@ jobs:
           # files that it copies
           chmod -R go-w .
           store=git.aisoftwarefactory.world/sf
+          nologin=$(mktemp -d)
+          # Forgejo's token challenge names the public host, so the bearer
+          # comes from the address inside the cluster, for crane alone.
+          pusher=$(mktemp -d)
+          auth=$(sed -nE 's/.*"auth":"([^"]+)".*/\1/p' "$DOCKER_CONFIG/config.json")
+          token=$(curl -fsS -H "Authorization: Basic $auth" "http://$REGISTRY/v2/token?service=container_registry" |
+            sed -nE 's/.*"token": *"([^"]+)".*/\1/p')
+          if [ -z "$token" ]; then echo "the store gave no token to the login of this run"; exit 1; fi
+          printf '{"auths":{"%s":{"registrytoken":"%s"}}}' "$REGISTRY" "$token" > "$pusher/config.json"
           # build <line of image-inputs.txt> <Dockerfile> <image> [tag]
           # [buildctl option]... pushes the image and adds its reference by
           # digest to /tmp/pushed. The image's layer cache goes through the pod,
@@ -228,9 +240,10 @@ jobs:
           # goes into the folder of the old one, so a layer that the folder
           # holds does not travel back. crane pushes the one cache that
           # index.json names, so the old one's goes; the import has its digest.
-          # A cache that fails only makes a build slower.
+          # A cache that fails only makes a build slower. The worker's layout
+          # stays for the test in the next step.
           build() {
-            local inputs=$1 file=$2 image=$3 tag=$4 epoch dir digest names import=()
+            local inputs=$1 file=$2 image=$3 tag=$4 epoch dir digest ref import=()
             shift 4
             epoch=$(git log -1 --pretty=%ct -- $(sed -n "s/^$inputs //p" image-inputs.txt))
             dir=$(mktemp -d -p /workspace)
@@ -241,17 +254,23 @@ jobs:
               echo "::warning::no layer cache of $image: it builds from zero"
             fi
             rm -f "$dir/cache/index.json"
-            names=$store/$image:${GITHUB_SHA::7}${tag:+,$store/$image:$tag}
-            timeout 2700 buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
+            DOCKER_CONFIG=$nologin timeout 2700 buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
               build --progress=plain --frontend dockerfile.v0 --local context=. --local dockerfile=. --opt filename="$file" \
               --opt build-arg:SOURCE_DATE_EPOCH="$epoch" --opt attest:provenance=mode=min "$@" "${import[@]}" \
-              --export-cache "type=local,dest=$dir/cache,mode=max,ignore-error=true" --metadata-file "$dir/pushed.json" \
-              --output "type=image,\"name=$names\",push=true,rewrite-timestamp=true"
+              --export-cache "type=local,dest=$dir/cache,mode=max,ignore-error=true" --metadata-file "$dir/built.json" \
+              --output "type=oci,dest=$dir/image,tar=false,rewrite-timestamp=true"
             timeout 300 crane push --insecure "$dir/cache" "$CACHE/$image:main" >/dev/null ||
               echo "::warning::no new layer cache of $image"
-            digest=$(sed -n 's/^ *"containerimage.digest": "\(sha256:[0-9a-f]\{64\}\)".*/\1/p' "$dir/pushed.json")
+            digest=$(sed -n 's/^ *"containerimage.digest": "\(sha256:[0-9a-f]\{64\}\)".*/\1/p' "$dir/built.json")
             [ -n "$digest" ]
+            ref=$(DOCKER_CONFIG=$pusher timeout 600 crane push --insecure "$dir/image" "$REGISTRY/sf/$image:${GITHUB_SHA::7}")
+            if [ "${ref##*@}" != "$digest" ]; then
+              echo "BuildKit built $image@$digest, and crane pushed $ref: the image changed on its way to the store, so this job signs nothing"
+              exit 1
+            fi
+            if [ -n "$tag" ]; then DOCKER_CONFIG=$pusher timeout 60 crane tag --insecure "$REGISTRY/sf/$image@$digest" "$tag"; fi
             echo "$store/$image@$digest" | tee -a /tmp/pushed
+            if [ "$image" = opencode-worker ]; then mv "$dir/image" /workspace/worker; fi
             rm -r "$dir"
           }
           build gateway Dockerfile factory-gateway main
@@ -260,6 +279,7 @@ jobs:
           build runner Dockerfile.runner ci-runner ""
           build fake-provider cmd/fake-provider/Dockerfile fake-provider ""
           build gate Dockerfile.gate gate ""
+          rm -r "$pusher"
       - name: the baked plugins act on the pinned opencode
         # a plugin that matches no harness text of a new opencode pin does
         # nothing and says nothing: the agentdoc recorder drives the image's
@@ -269,7 +289,8 @@ jobs:
         # opencode's own fetches are off, as in a session's pod. The test is
         # compiled here and runs on the VM, as a build step on the image just
         # pushed, the artifact everyone deploys, after a smoke run of its
-        # tools. It compiles at the path and with the flags of the pack that
+        # tools. The VM reads the image from the layout that the pod gives it.
+        # The test compiles at the path and with the flags of the pack that
         # check wrote.
         env:
           GOFLAGS: -gcflags=all=-dwarf=false
@@ -281,8 +302,7 @@ jobs:
           go test -c -o capture.bin ./internal/agentdoc/capture/
           dir=$(mktemp -d)
           cat >"$dir/Dockerfile" <<'EOF'
-          ARG IMAGE
-          FROM ${IMAGE}
+          FROM worker
           USER 0:0
           RUN gcc --version && make --version && python3 --version
           COPY . /tmp/src
@@ -291,9 +311,10 @@ jobs:
             OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_LSP_DOWNLOAD=1 \
             /tmp/src/capture.bin -test.v -test.timeout 10m -test.run '^TestEveryModeRecordedOnThePinnedBinaryTilesAndOffersItsTool$'
           EOF
-          buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
+          worker=$(grep /opencode-worker@ /tmp/pushed)
+          DOCKER_CONFIG=$(mktemp -d) buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
             build --progress=plain --frontend dockerfile.v0 --local context=. --local dockerfile="$dir" \
-            --opt build-arg:IMAGE="$(grep /opencode-worker@ /tmp/pushed)"
+            --oci-layout worker=/workspace/worker --opt context:worker="oci-layout://worker@${worker#*@}"
       - name: sign the images
         # by the digests pushed, with the factory's key in OpenBao, which gives
         # out a signature and never the key: the roller rolls no image without

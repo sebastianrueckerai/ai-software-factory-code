@@ -44,6 +44,8 @@ jobs:
       FILE: ${{ inputs.file }}
       BASE: ${{ inputs.base }}
       KEY: ${{ inputs.key }}
+      # the store's address inside the cluster
+      REGISTRY: forgejo-http.forgejo.svc.cluster.local:3000
     steps:
       - name: the run's commit
         # with the job's own token, which goes with this one request and not
@@ -72,18 +74,38 @@ jobs:
           fi
           /var/run/factoryd/factoryd image render -file /tmp/images.yaml -name "$IMAGE" -base "$BASE" -out /tmp/img
       - name: build and push the image
+        # As main's job images: the VM gets no login. The pod reads the base,
+        # which is private, and gives it to the VM as an OCI layout in place of
+        # the name in the Dockerfile.
         run: |
           set -euo pipefail
-          timeout 2700 buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
+          dir=$(mktemp -d -p /workspace)
+          pusher=$(mktemp -d)
+          auth=$(sed -nE 's/.*"auth":"([^"]+)".*/\1/p' "$DOCKER_CONFIG/config.json")
+          token=$(curl -fsS -H "Authorization: Basic $auth" "http://$REGISTRY/v2/token?service=container_registry" |
+            sed -nE 's/.*"token": *"([^"]+)".*/\1/p')
+          if [ -z "$token" ]; then echo "the store gave no token to the login of this run"; exit 1; fi
+          printf '{"auths":{"%s":{"registrytoken":"%s"}}}' "$REGISTRY" "$token" > "$pusher/config.json"
+          DOCKER_CONFIG=$pusher timeout 600 crane pull --insecure --format=oci "$REGISTRY/${BASE#*/}" "$dir/base"
+          DOCKER_CONFIG=$(mktemp -d) timeout 2700 buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
             build --progress=plain --frontend dockerfile.v0 --local context=/tmp/img --local dockerfile=/tmp/img \
-            --opt build-arg:SOURCE_DATE_EPOCH=0 --opt attest:provenance=mode=min --metadata-file /tmp/pushed.json \
-            --output "type=image,name=git.aisoftwarefactory.world/sf/sandbox-$PROJECT.$IMAGE:$KEY,push=true,rewrite-timestamp=true"
+            --opt build-arg:SOURCE_DATE_EPOCH=0 --opt attest:provenance=mode=min --metadata-file /tmp/built.json \
+            --oci-layout base="$dir/base" --opt "context:$BASE=oci-layout://base@${BASE#*@}" \
+            --output "type=oci,dest=$dir/image,tar=false,rewrite-timestamp=true"
+          digest=$(sed -n 's/^ *"containerimage.digest": "\(sha256:[0-9a-f]\{64\}\)".*/\1/p' /tmp/built.json)
+          [ -n "$digest" ]
+          ref=$(DOCKER_CONFIG=$pusher timeout 600 crane push --insecure "$dir/image" "$REGISTRY/sf/sandbox-$PROJECT.$IMAGE:$KEY")
+          rm -r "$pusher" "$dir"
+          if [ "${ref##*@}" != "$digest" ]; then
+            echo "BuildKit built $digest, and crane pushed $ref: the image changed on its way to the store, so this job signs nothing"
+            exit 1
+          fi
+          echo "$digest" > /tmp/pushed
       - name: sign the image
         # by the digest pushed and under its name, as main's job images signs
         run: |
           set -euo pipefail
-          digest=$(sed -n 's/^ *"containerimage.digest": "\(sha256:[0-9a-f]\{64\}\)".*/\1/p' /tmp/pushed.json)
-          [ -n "$digest" ]
+          digest=$(cat /tmp/pushed)
           read -r _ version file _ sum _ < <(grep '^cosign ' upstream-files.txt)
           curl -fsSL --retry 5 -o /tmp/cosign "$FORGEJO_SERVER_URL/api/packages/upstream/generic/cosign/$version/$file"
           echo "$sum  /tmp/cosign" | sha256sum -c -
