@@ -1164,37 +1164,44 @@ The account's name is `run-<unix time>-<8 hex digits>`, and its full name in
 Forgejo is the run's namespace. It is in this one team, which factoryd makes when
 it is missing. It has one token with the scope `write:package`.
 
-The login ends when factoryd deletes the run's account. The store reads the
-account on every request. So every login made from it ends too, also one that
-somebody copied out of the pod.
+The store reads the account on every request. So when factoryd deletes the
+account, every login made from it stops, also one that somebody copied out of the
+pod.
 
 factoryd finds the accounts to delete by the namespaces. It writes the account's
 name on the run's namespace as the label `factory.ai/store-account`, before it
 makes the account. At the end of the run it deletes the namespace. The next poll
-of the spawner comes within 10 seconds and deletes each store account that no live
-namespace names. The spawner also looks at factoryd's start, every 10 minutes, and
+of the spawner comes within 10 seconds. It deletes each store account that no
+namespace names, and a namespace that Kubernetes is deleting does not count. The
+spawner also looks at factoryd's start, every 10 minutes, and
 1 minute after a failure.
 
-Forgejo's delete also takes what an account owns, even an organisation whose last
-owner it is. So factoryd deletes an account only when all of this holds:
+Forgejo refuses a plain delete of an account that is in a team. So factoryd uses
+the option to **purge**. A purge also deletes what the account owns, even an
+organisation whose last owner it is. So factoryd deletes an account only when all of this holds:
 
 - The name has the form above, and the email is `<name>@factory.local`.
 - The account is no site admin.
 - It is in one organisation at most, and it owns none.
 
-The alert `A run's store account outlives its run` comes in two cases:
+The alert `factoryd cannot delete a store account` has two causes:
 
 - **The delete or a read has failed for 10 minutes.** The value names each account
   that is left, with the error. When factoryd cannot read which accounts are left,
-  the value holds that error alone. Repair what the error names: Forgejo, OpenBao
-  or the cluster. factoryd then deletes the accounts by itself.
+  the value holds that error alone. The error names the part that fails: Forgejo,
+  the cluster or OpenBao, which keeps factoryd's login for Forgejo. Once that part
+  answers again, factoryd deletes the accounts within a minute.
 - **An account has the name of a store account and fails another check.** The
-  alert comes at once, and factoryd leaves the account alone. Find out who made or
-  changed it, and delete it in Forgejo's site administration.
+  alert comes at once, and factoryd leaves the account alone. Somebody else made
+  or changed it. Only a human with Forgejo's site administration can end this
+  cause. If somebody uses the account, the human renames it. If nobody does, the
+  human takes it out of its organisation and deletes it without the option to
+  purge. Without it Forgejo refuses while the account still owns something.
 
-The alert ends after factoryd finds no such account, once a runner pod runs or no
-job waits. While factoryd is down it deletes nothing. The alert on missing
-telemetry tells that, and the first poll after the start deletes what is left.
+The alert ends once no account with such a name is left without its run. A restart
+of factoryd does not end it. While factoryd is down it deletes nothing. The alert
+on missing telemetry tells that, and the first poll after the start deletes what
+is left.
 
 factoryd logs a line that begins with `store accounts:` when it makes an account
 and when it deletes one. The line holds the account's name, its number and the
@@ -1202,8 +1209,9 @@ namespace, which names the job. After the delete Forgejo shows `Ghost` with the
 number -1 as the creator of an image. Only its database keeps the account's
 number, as `creator_id`. So find the account by that number in factoryd's log.
 
-After a return to a factoryd from before the store accounts, delete each account
-`run-*` by hand in Forgejo's site administration. That version does not know them.
+An older factoryd does not delete store accounts. After a return to one, a human
+waits until no run is live. Then the human deletes each account `run-*` in
+Forgejo's site administration with the option to purge.
 
 ## The read gate
 

@@ -77,6 +77,8 @@ type ciRig struct {
 	noMachines bool
 	// metrics are the build VMs' meter; nil is the no-op one
 	metrics *telemetry.Metrics
+	// raiseAccounts takes what the sweeps of the store accounts left (onAccounts)
+	raiseAccounts func(ctx context.Context, holds []chain.RunnerHold, clean bool, now time.Time) error
 	// before runs on the spawner before Run starts
 	before []func(s *chain.CISpawner)
 	// placer, when set, completes the spawner's placer before Run starts
@@ -215,7 +217,7 @@ func (r *ciRig) start() {
 	}
 	cfg := r.cfg
 	cfg.Repos = r.reposNow
-	cfg.Accounts = &chain.RunAccounts{Forgejo: r.forgejo, OpenBao: cfg.OpenBao, Kube: r.kube}
+	cfg.Accounts = &chain.RunAccounts{Forgejo: r.forgejo, OpenBao: cfg.OpenBao, Kube: r.kube, Raise: r.raiseAccounts}
 	cfg.Placer = &factoryd.Placer{Kube: r.kube, Repos: cfg.Repos}
 	if r.placer != nil {
 		r.placer(cfg.Placer)

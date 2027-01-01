@@ -229,8 +229,7 @@ func (s *CISpawner) SweepEachPass(sweep func(ctx context.Context)) {
 
 // RaiseStarts has each poll that read every runner pod and every job list
 // hand raise the causes that keep runner pods from starting, and whether a
-// runner pod runs or no job waits for one; any other poll hands over only what
-// it knows (raisePart). Set before Run.
+// runner pod runs or no job waits for one; set before Run.
 func (s *CISpawner) RaiseStarts(raise func(ctx context.Context, holds []RunnerHold, started bool, now time.Time) error) {
 	s.raise = raise
 }
@@ -533,16 +532,10 @@ func (s *CISpawner) jobKinds() []ciJobKind {
 }
 
 func (s *CISpawner) poll(ctx context.Context) {
-	var starts runnerStarts
 	s.cfg.Accounts.Sweep(ctx) // before anything that can fail
-	if h, ok := s.cfg.Accounts.hold(s.now()); ok {
-		h.Lines[0] = s.cfg.Scrub.String(h.Lines[0])
-		starts.holds = append(starts.holds, h)
-	}
 	repos, err := s.cfg.Repos(ctx)
 	if err != nil {
 		log.Printf("ci spawner: repositories: %v", err)
-		s.raisePart(ctx, starts.holds)
 		return
 	}
 	unread, waiting, listed := map[string]error{}, map[int64]bool{}, map[int64]bool{}
@@ -551,6 +544,7 @@ func (s *CISpawner) poll(ctx context.Context) {
 		infra.CI = s.cfg.InfraCI()
 	}
 	repos = s.withReaders(ctx, append(slices.Clone(repos), infra), unread)
+	var starts runnerStarts
 	slots := s.cfg.MaxConcurrent - s.reconcile(ctx, repos, &starts)
 	defer func() { s.cfg.Queue.SetRoomless(starts.roomless) }()
 	s.raiseUnserved(ctx, repos, &starts, unread)
@@ -893,13 +887,17 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 		return
 	}
 	if starts.unread || len(unread) > 0 {
-		// what this poll did not read may hold or end the causes that keep pods from starting
+		// what this poll did not read may hold or end the other causes
 		for _, h := range starts.holds {
-			if h.Alert != "" {
+			if h.Key == foreignKey {
 				lost.holds = append(lost.holds, h)
 			}
 		}
-		s.raisePart(ctx, lost.holds)
+		if len(lost.holds) > 0 {
+			if err := s.raise(ctx, lost.holds, false, s.now()); err != nil {
+				log.Printf("ci spawner: the alerts of a poll that read not everything: %v", err)
+			}
+		}
 		return
 	}
 	if starts.running || starts.queued {
@@ -915,17 +913,6 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 	started := starts.running || !slices.Contains(slices.Collect(maps.Values(waiting)), true)
 	if err := s.raise(ctx, starts.holds, started, s.now()); err != nil {
 		log.Printf("ci spawner: the alerts of the runner pods' starts: %v", err)
-	}
-}
-
-// raisePart raises the causes that a poll knows though it read not everything,
-// and ends no alert.
-func (s *CISpawner) raisePart(ctx context.Context, holds []RunnerHold) {
-	if s.raise == nil || len(holds) == 0 {
-		return
-	}
-	if err := s.raise(ctx, holds, false, s.now()); err != nil {
-		log.Printf("ci spawner: the alerts of a poll that read not everything: %v", err)
 	}
 }
 

@@ -84,8 +84,7 @@ func TestTheSpawnerReplacesATokenThatForgejoRefuses(t *testing.T) {
 }
 
 // With OpenBao sealed the spawner has no token and reads no job, so it cannot
-// know what waits, and it cannot look for left store accounts. Each raises a
-// cause of its own after ten minutes.
+// know what waits. That raises a cause of its own after ten minutes.
 func TestASealedOpenBaoAtTheStartIsRaised(t *testing.T) {
 	r := newCIRig(t)
 	var x raises
@@ -99,9 +98,9 @@ func TestASealedOpenBaoAtTheStartIsRaised(t *testing.T) {
 		}
 		r.poll()
 		got := x.all()
-		if len(got) != 1 || got[0].started || len(got[0].holds) != 2 || got[0].holds[0].Key != "unread" || got[0].holds[1].Alert != accountAlert ||
+		if len(got) != 1 || got[0].started || len(got[0].holds) != 1 || got[0].holds[0].Key != "unread" ||
 			len(got[0].holds[0].Lines) != 2 || !strings.HasPrefix(got[0].holds[0].Lines[0], "the jobs of sf/code: the Forgejo admin's login: ") {
-			t.Fatalf("after 10 minutes: %+v, want the cause that names both repositories and the one of the store accounts", got)
+			t.Fatalf("after 10 minutes: %+v, want one cause that names both repositories", got)
 		}
 		if a := got[0].holds[0].Action; !strings.Contains(a, "OpenBao must be unsealed") {
 			t.Errorf("the action %q, want the one of jobs that factoryd cannot read", a)

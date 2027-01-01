@@ -371,7 +371,7 @@ func main() {
 	signer := openBao("factoryd-images")
 	mainPriority := os.Getenv("CI_MAIN_PRIORITY_CLASS")
 	registrar := newRegistrar(projectsStore, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
-	storeAccounts := &chain.RunAccounts{Forgejo: forgejo, OpenBao: openBao("factoryd"), Kube: kubeClient}
+	storeAccounts := &chain.RunAccounts{Forgejo: forgejo, OpenBao: openBao("factoryd"), Kube: kubeClient, Scrub: scrub}
 	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
 		FactoryNamespace: kubeClient.Namespace(),
 		Repos:            chain.CIReposOf(store),
@@ -488,6 +488,7 @@ func main() {
 	registrar.FluxAlerts, registrar.GoneAlerts = alertIntake.FluxPass, alertIntake.ProjectPass
 	// runner pods that do not start raise their causes as alerts
 	ciSpawner.RaiseStarts(alertIntake.RunnerPass)
+	storeAccounts.Raise = alertIntake.AccountPass
 	begin.Loop(ctx, func(ctx context.Context) {
 		registrar.ReconcileLoop(ctx, func() int64 { return policyLoader.Current().ID }, time.Minute, time.Hour)
 	})

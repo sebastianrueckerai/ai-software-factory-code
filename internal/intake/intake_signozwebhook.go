@@ -72,7 +72,8 @@ const fluxAlert = "Kustomization not Ready"
 // fluxPrefix starts a fluxAlert's fingerprint, flux/<namespace>/<name>,
 // rolloutPrefix a stuck rollout's, rollout/<kind>/<namespace>/<name>
 // (RolloutPass), runnerPrefix the CI spawner's, ci/<cause> (RunnerPass), and
-// copyPrefix the copy's into the store, copy/<cause> (CopyPass), and projectPrefix
+// copyPrefix the copy's into the store, copy/<cause> (CopyPass), accountPrefix the
+// store accounts', account/<cause> (AccountPass), and projectPrefix
 // a project's whose file is gone, project/<name> (ProjectPass); SigNoz's
 // fingerprints are hexadecimal.
 const (
@@ -80,6 +81,7 @@ const (
 	rolloutPrefix = "rollout/"
 	runnerPrefix  = "ci/"
 	copyPrefix    = "copy/"
+	accountPrefix = "account/"
 	projectPrefix = "project/"
 )
 
@@ -92,7 +94,8 @@ func fromFlux(fingerprint string) bool {
 // fromHold reports whether fingerprint is of an alert factoryd raises from a
 // cause that it saw itself (holdPass).
 func fromHold(fingerprint string) bool {
-	return strings.HasPrefix(fingerprint, runnerPrefix) || strings.HasPrefix(fingerprint, copyPrefix) || strings.HasPrefix(fingerprint, projectPrefix)
+	return strings.HasPrefix(fingerprint, runnerPrefix) || strings.HasPrefix(fingerprint, copyPrefix) ||
+		strings.HasPrefix(fingerprint, accountPrefix) || strings.HasPrefix(fingerprint, projectPrefix)
 }
 
 // fluxGrace is how long a Kustomization that applied once reads not
@@ -1141,6 +1144,12 @@ func (in *AlertIntake) RunnerPass(ctx context.Context, holds []chain.RunnerHold,
 // (upkeep.Jobs.CopyMain).
 func (in *AlertIntake) CopyPass(ctx context.Context, holds []chain.RunnerHold, started bool, now time.Time) error {
 	return in.holdPass(ctx, copyPrefix, holds, started, now)
+}
+
+// AccountPass is RunnerPass for the store accounts (chain.RunAccounts.Raise):
+// only a sweep that left no account ends their alert.
+func (in *AlertIntake) AccountPass(ctx context.Context, holds []chain.RunnerHold, clean bool, now time.Time) error {
+	return in.holdPass(ctx, accountPrefix, holds, clean, now)
 }
 
 // removalTime is how long a project may stand without its file before its

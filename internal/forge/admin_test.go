@@ -132,7 +132,8 @@ func TestAdminRunAccountsListsTheRunAccountsAlone(t *testing.T) {
 
 // A run account goes with its tokens and its own packages, and its organisation
 // stays with its packages. Forgejo refuses the delete without a purge. An
-// account that is gone is no error.
+// account that goes before the delete is no error; one that is gone at the check
+// fails it, and the next list lacks it.
 func TestAdminPurgeRunAccountDeletesItWithItsTokens(t *testing.T) {
 	f, fg := newForge(t)
 	ctx, a := context.Background(), adminAuth(f)
@@ -152,13 +153,18 @@ func TestAdminPurgeRunAccountDeletesItWithItsTokens(t *testing.T) {
 	if _, err := fg.AdminDeleteUser(ctx, a, runName); err == nil || !strings.Contains(err.Error(), "422") {
 		t.Fatalf("without a purge: %v, want Forgejo's 422", err)
 	}
-	for range 2 {
-		if err := fg.AdminPurgeRunAccount(ctx, a, u); err != nil {
-			t.Fatal(err)
-		}
-		if f.User(runName) != nil || len(f.Tokens(runName)) != 0 || len(f.Packages(runName)) != 0 || len(f.Teams("acme")[0].Members) != 0 {
-			t.Errorf("left: user %v, tokens %v, packages %v, team %v", f.User(runName), f.Tokens(runName), f.Packages(runName), f.Teams("acme")[0].Members)
-		}
+	if err := fg.AdminPurgeRunAccount(ctx, a, u); err != nil {
+		t.Fatal(err)
+	}
+	if f.User(runName) != nil || len(f.Tokens(runName)) != 0 || len(f.Packages(runName)) != 0 || len(f.Teams("acme")[0].Members) != 0 {
+		t.Errorf("left: user %v, tokens %v, packages %v, team %v", f.User(runName), f.Tokens(runName), f.Packages(runName), f.Teams("acme")[0].Members)
+	}
+	if err := fg.AdminPurgeRunAccount(ctx, a, u); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("gone at the check: %v, want not found", err)
+	}
+	f.Fail("GET /api/v1/users/{user}/orgs", 200, "[]")
+	if err := fg.AdminPurgeRunAccount(ctx, a, u); err != nil {
+		t.Errorf("gone at the delete: %v, want no error", err)
 	}
 	if f.Org("acme") == nil || len(f.Packages("acme")) != 1 {
 		t.Errorf("organisation %v with the packages %v, want both kept", f.Org("acme"), f.Packages("acme"))

@@ -133,9 +133,11 @@ func (f *Forgejo) AdminRunAccounts(ctx context.Context, a AdminAuth) ([]RunAccou
 }
 
 // AdminPurgeRunAccount deletes u with its tokens and all that it owns; one
-// already gone is no error. Forgejo's purge also deletes an organisation whose
+// gone by the time of the delete is no error. Forgejo's purge also deletes an organisation whose
 // last owner u is, so a user that no run can have left is ErrNotRunAccount, and a
-// check that Forgejo does not answer as expected fails.
+// check that Forgejo does not answer as expected fails. The organisations are
+// read here. The email and the admin flag are as old as the list u comes from
+// (AdminRunAccounts): only a site admin can change them.
 func (f *Forgejo) AdminPurgeRunAccount(ctx context.Context, a AdminAuth, u RunAccount) error {
 	switch {
 	case !runAccountName.MatchString(u.Name):
@@ -148,9 +150,6 @@ func (f *Forgejo) AdminPurgeRunAccount(ctx context.Context, a AdminAuth, u RunAc
 		return fmt.Errorf("%w: it is a site admin", ErrNotRunAccount)
 	}
 	body, err := f.AdminCall(a)(ctx, http.MethodGet, "/api/v1/users/"+url.PathEscape(u.Name)+"/orgs", nil, http.StatusOK)
-	if errors.Is(err, kernel.ErrNotFound) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}

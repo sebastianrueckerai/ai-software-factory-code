@@ -6,14 +6,14 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 )
-
-const accountAlert = "A run's store account outlives its run"
 
 // storeAccounts are the store accounts in Forgejo, sorted:
 // "<namespace>: <org>/<team> <scope>", with each team and each token's scopes.
@@ -58,24 +58,35 @@ func (r *ciRig) ends(id int64, j *forgetest.Job) {
 	r.setJob(j, "success", 700+id)
 }
 
-// alertOf is the hold of the store accounts in the last raise, nil when it has
-// none.
-func (x *raises) alertOf() *accountHold {
-	got := x.all()
-	if len(got) == 0 {
-		return nil
-	}
-	for _, h := range got[len(got)-1].holds {
-		if h.Alert == accountAlert {
-			return &accountHold{strings.Join(h.Lines, "|"), h.NoChange}
-		}
-	}
-	return nil
+// accountRow is the alert row of the store accounts, as the intake keeps it over
+// restarts: a hold fires it, and only a clean pass ends it.
+type accountRow struct {
+	mu       sync.Mutex
+	value    string // "" while it does not fire
+	noChange bool
 }
 
-type accountHold struct {
-	value    string
-	noChange bool
+// onAccounts gives every spawner of r the one row.
+func (r *ciRig) onAccounts() *accountRow {
+	a := &accountRow{}
+	r.raiseAccounts = func(_ context.Context, holds []chain.RunnerHold, clean bool, _ time.Time) error {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if clean {
+			a.value = ""
+		}
+		for _, h := range holds {
+			a.value, a.noChange = strings.Join(h.Lines, "|"), h.NoChange
+		}
+		return nil
+	}
+	return a
+}
+
+func (a *accountRow) now() (value string, noChange bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.value, a.noChange
 }
 
 // What a crash left goes at the next start: an account in its team, and one
@@ -91,7 +102,7 @@ func TestTheStoreAccountOfAGoneRunGoesAtTheStart(t *testing.T) {
 		if got := r.fj.Logins("run-"); !slices.Equal(got, []string{"run-of-a-human"}) {
 			t.Errorf("accounts %v, want the human's alone", got)
 		}
-		if line := fmt.Sprintf("store accounts: %s, number %d, made for %s: deleted", u.Login, u.ID, ns(7)); r.logs.count(line) != 1 {
+		if line := fmt.Sprintf("store accounts: %s, number %d, made for %q: deleted", u.Login, u.ID, ns(7)); r.logs.count(line) != 1 {
 			t.Errorf("the log lacks %q:\n%s", line, r.logs)
 		}
 	})
@@ -208,7 +219,8 @@ func TestARunWithoutAMachineLeavesNoStoreAccount(t *testing.T) {
 
 // Forgejo refuses to delete the account of an ended run. The alert comes once
 // the sweep has failed for 10 minutes, and names the account and the error. It
-// ends after the sweep that deletes the account.
+// ends after the sweep that deletes the account, though a job waits for room all
+// the time and no runner pod runs.
 func TestAStoreAccountThatForgejoKeepsIsRaised(t *testing.T) {
 	for name, answer := range map[string]struct {
 		status int
@@ -219,27 +231,54 @@ func TestAStoreAccountThatForgejoKeepsIsRaised(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newCIRig(t)
-			var x raises
-			x.hook(r)
+			row := r.onAccounts()
+			r.node("n1", "1Gi", "8", "16Gi", "[]")
+			r.job(1, "check", "pr-untrusted")
 			r.left("run-946684000-0123abcd")
 			r.fjOut.add("DELETE", "/api/v1/admin/users/run-946684000-0123abcd", answer.status, answer.body, 11)
 			r.run(func() {
 				r.wait(9 * time.Minute)
-				if h := x.alertOf(); h != nil {
-					t.Fatalf("after 9 minutes: %+v, want no alert", h)
+				if v, _ := row.now(); v != "" {
+					t.Fatalf("after 9 minutes: %q, want no alert", v)
 				}
 				r.poll() // the 11th refusal, 10 minutes after the first
-				h := x.alertOf()
-				if h == nil || h.noChange || !strings.HasPrefix(h.value, "run-946684000-0123abcd: ") || !strings.Contains(h.value, name) {
-					t.Fatalf("after 10 minutes: %+v, want the alert with the account and the error %s", h, name)
+				if v, noChange := row.now(); noChange || !strings.HasPrefix(v, "run-946684000-0123abcd: ") || !strings.Contains(v, name) {
+					t.Fatalf("after 10 minutes: %q, want the alert with the account and the error %s", v, name)
 				}
 				r.poll()
-				if h, got := x.alertOf(), r.fj.Logins("run-"); h != nil || len(got) != 0 || !x.last().started {
-					t.Errorf("once Forgejo deletes: alert %+v, accounts %v; want none", h, got)
+				if v, _ := row.now(); v != "" || len(r.fj.Logins("run-")) != 0 || len(r.pods()) != 0 {
+					t.Errorf("once Forgejo deletes: alert %q, accounts %v, pods %v; want none", v, r.fj.Logins("run-"), r.pods())
 				}
 			})
 		})
 	}
+}
+
+// A factoryd that starts while the alert fires and Forgejo still refuses has
+// seen no 10 minutes of failure yet. It does not end the alert, whose account is
+// still there.
+func TestARestartDoesNotEndTheAlertOfALeftStoreAccount(t *testing.T) {
+	r := newCIRig(t)
+	row := r.onAccounts()
+	r.left("run-946684000-0123abcd")
+	// 11 polls to the alert, and the first 9 of the next factoryd
+	r.fjOut.add("DELETE", "/api/v1/admin/users/run-946684000-0123abcd", 500, `{"message":"down"}`, 20)
+	r.run(func() {
+		r.wait(10 * time.Minute)
+		if v, _ := row.now(); v == "" {
+			t.Fatal("no alert after 10 minutes")
+		}
+		r.restart()
+		for i := range 9 {
+			if v, _ := row.now(); v == "" || len(r.fj.Logins("run-")) != 1 {
+				t.Fatalf("poll %d after the restart: alert %q, accounts %v; want both to stay", i+1, v, r.fj.Logins("run-"))
+			}
+			r.poll()
+		}
+		if v, _ := row.now(); v != "" || len(r.fj.Logins("run-")) != 0 {
+			t.Errorf("once Forgejo deletes: alert %q, accounts %v; want none", v, r.fj.Logins("run-"))
+		}
+	})
 }
 
 // What else a poll cannot read hides no alert on a store account: one
@@ -253,15 +292,18 @@ func TestTheStoreAccountAlertComesInAPollThatReadsNotEverything(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newCIRig(t)
-			var x raises
-			x.hook(r)
+			row := r.onAccounts()
 			blind(r)
 			r.left("run-946684000-0123abcd")
-			r.fjOut.add("DELETE", "/api/v1/admin/users/run-*", 500, `{"message":"down"}`, -1)
+			r.fjOut.add("DELETE", "/api/v1/admin/users/run-*", 500, `{"message":"down"}`, 11)
 			r.run(func() {
 				r.wait(10 * time.Minute)
-				if h := x.alertOf(); h == nil || x.last().started {
-					t.Errorf("alert %+v, started %v; want the alert from a poll that ends none", h, x.last().started)
+				if v, _ := row.now(); v == "" {
+					t.Error("no alert after 10 minutes")
+				}
+				r.poll()
+				if v, _ := row.now(); v != "" {
+					t.Errorf("once the account is gone: %q, want no alert", v)
 				}
 			})
 		})
@@ -272,26 +314,24 @@ func TestTheStoreAccountAlertComesInAPollThatReadsNotEverything(t *testing.T) {
 // stays. The alert ends once a human took the account away.
 func TestAStoreAccountThatACheckProtectsIsRaisedAtOnce(t *testing.T) {
 	r := newCIRig(t)
-	var x raises
-	x.hook(r)
+	row := r.onAccounts()
 	u := r.left("run-946684000-0123abcd")
 	u.Email = "someone@example.org"
 	r.run(func() {
-		h := x.alertOf()
 		want := `run-946684000-0123abcd: factoryd does not delete this account: its email is "someone@example.org", and factoryd gives "run-946684000-0123abcd@factory.local"`
-		if h == nil || h.value != want || !h.noChange {
-			t.Fatalf("after the first poll: %+v, want %q", h, want)
+		if v, noChange := row.now(); v != want || !noChange {
+			t.Fatalf("after the first poll: %q, want %q", v, want)
 		}
 		r.wait(20 * time.Minute)
-		if h := x.alertOf(); h == nil || h.value != want || len(r.fj.Logins("run-")) != 1 {
-			t.Errorf("after 20 minutes: %+v, accounts %v; want the same alert and the account", h, r.fj.Logins("run-"))
+		if v, _ := row.now(); v != want || len(r.fj.Logins("run-")) != 1 {
+			t.Errorf("after 20 minutes: %q, accounts %v; want the same alert and the account", v, r.fj.Logins("run-"))
 		}
 		if _, err := r.forgejo.AdminDeleteUser(context.Background(), forge.AdminAuth{User: r.fj.AdminUser, Password: r.fj.AdminPassword}, u.Login); err != nil {
 			t.Fatal(err)
 		}
 		r.poll()
-		if h := x.alertOf(); h != nil {
-			t.Errorf("once the account is gone: %+v, want no alert", h)
+		if v, _ := row.now(); v != "" {
+			t.Errorf("once the account is gone: %q, want no alert", v)
 		}
 	})
 }
@@ -300,24 +340,39 @@ func TestAStoreAccountThatACheckProtectsIsRaisedAtOnce(t *testing.T) {
 // says so after 10 minutes, and the account goes once Forgejo answers.
 func TestAForgejoThatIsAwayAtARunsEndIsRaised(t *testing.T) {
 	r := newCIRig(t)
-	var x raises
-	x.hook(r)
+	row := r.onAccounts()
 	j := r.mainImages(ciCode, 1, mainRun, "images")
 	r.run(func() {
 		r.takes(1, j)
 		r.ends(1, j)
 		r.fjOut.add("GET", "/api/v1/admin/users", 503, `{"message":"away"}`, 11)
 		r.wait(11 * time.Minute)
-		if h := x.alertOf(); h != nil {
-			t.Fatalf("10 minutes less one poll after the first failure: %+v", h)
+		if v, _ := row.now(); v != "" {
+			t.Fatalf("10 minutes less one poll after the first failure: %q", v)
 		}
 		r.poll()
-		if h := x.alertOf(); h == nil || !strings.HasPrefix(h.value, "factoryd cannot read which store accounts are left: ") {
-			t.Fatalf("10 minutes after the first failure: %+v, want the alert with the failed read", h)
+		if v, _ := row.now(); !strings.HasPrefix(v, "factoryd cannot read which store accounts are left: ") {
+			t.Fatalf("10 minutes after the first failure: %q, want the alert with the failed read", v)
 		}
 		r.poll()
-		if h, got := x.alertOf(), r.fj.Logins("run-"); h != nil || len(got) != 0 {
-			t.Errorf("once Forgejo answers: alert %+v, accounts %v; want none", h, got)
+		if v, _ := row.now(); v != "" || len(r.fj.Logins("run-")) != 0 {
+			t.Errorf("once Forgejo answers: alert %q, accounts %v; want none", v, r.fj.Logins("run-"))
+		}
+	})
+}
+
+// A namespace that is going names its account no more: the account goes while
+// Kubernetes still holds the namespace.
+func TestTheStoreAccountOfATerminatingNamespaceGoes(t *testing.T) {
+	r := newCIRig(t)
+	live, going := "run-946684000-0123abcd", "run-946684000-4567abcd"
+	r.left(live)
+	r.left(going)
+	r.api.Put("/api/v1/namespaces/factory-agents-upstream-8", `{"metadata":{"labels":{"factory.ai/store-account":"`+live+`"}}}`)
+	r.api.Put("/api/v1/namespaces/factory-agents-upstream-9", `{"metadata":{"labels":{"factory.ai/store-account":"`+going+`"},"deletionTimestamp":"1999-12-31T23:59:00Z"}}`)
+	r.run(func() {
+		if got := r.fj.Logins("run-"); !slices.Equal(got, []string{live}) {
+			t.Errorf("accounts %v, want %s alone", got, live)
 		}
 	})
 }

@@ -299,7 +299,7 @@ func (u *UpstreamPod) Scan(ctx context.Context, run ScanRun) (ScanResult, error)
 	var raw []byte
 	job := podRun{pod: scanPodName, container: "scan", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: scanProgram,
 		files:  map[string][]byte{"held": []byte(strings.Join(run.DB.Ecosystems, "\n") + "\n"), "accepted": ignoredVulns(run.Accepted)},
-		login:  &podLogin{user: u.Forgejo.BotUser, prefix: scanTokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{run.Repo}},
+		login:  &podLogin{prefix: scanTokenPrefix, scopes: []string{"read:repository"}, repos: []kernel.Repo{run.Repo}},
 		egress: forgeOnlyEgressSpec(scanPodName, git.Hostname()),
 		env: []any{
 			map[string]any{"name": "REPO_URL", "value": run.URL},

@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 )
 
 // StoreAccountLabel names, on a run's namespace, the run's store account: the
@@ -28,12 +29,16 @@ type RunAccounts struct {
 	Forgejo *forge.Forgejo
 	OpenBao forge.SecretReader
 	Kube    kube.Kube
+	// Raise takes what the sweeps left in each poll. clean says that the last
+	// sweep left no account, which alone ends the alert; nil raises nothing.
+	Raise func(ctx context.Context, holds []RunnerHold, clean bool, now time.Time) error
+	Scrub *redact.Scrubber // of the alert's value
 
 	mu  sync.Mutex
 	due time.Time // of the next sweep
 
 	// What the last sweeps left, which the spawner's poll alone writes and
-	// reads: failing is when they began to fail and why the last one did; kept
+	// reads (Sweep): failing is when they began to fail and why the last one did; kept
 	// are the accounts that no run can have left.
 	failing time.Time
 	why     string
@@ -85,9 +90,10 @@ func (r *RunAccounts) SweepSoon() {
 
 // Sweep deletes each store account that no live namespace names, when it is due:
 // at the start, after a run's end, a minute after a failure, and every
-// runAccountSweep.
+// runAccountSweep. Each call raises what the last sweep left.
 func (r *RunAccounts) Sweep(ctx context.Context) {
 	now := time.Now()
+	defer func() { r.raise(ctx, now) }()
 	r.mu.Lock()
 	wait := now.Before(r.due)
 	if !wait {
@@ -145,26 +151,40 @@ func (r *RunAccounts) endLeft(ctx context.Context) error {
 		case err != nil:
 			errs = append(errs, fmt.Errorf("%s: %w", u.Name, err))
 		default:
-			log.Printf("store accounts: %s, number %d, made for %s: deleted", u.Name, u.ID, u.Namespace)
+			log.Printf("store accounts: %s, number %d, made for %q: deleted", u.Name, u.ID, u.Namespace)
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// hold is the alert on what the sweeps left, false when there is none: an
-// account that no run can have left at once, a failure after runAccountGrace.
-func (r *RunAccounts) hold(now time.Time) (RunnerHold, bool) {
-	h := RunnerHold{Key: "store-account", Alert: "A run's store account outlives its run", At: now, NoChange: true,
-		Action: "A store account is a Forgejo account named run-<time>-<8 characters>. factoryd makes one for each run that writes images or packages into the factory's store, and deletes it when the run ends. " +
-			"While such an account exists, its login can still write the store. The value says what went wrong. " +
-			"When it holds an error of Forgejo, of OpenBao or of the cluster, repair that. factoryd tries again each minute and deletes the accounts by itself. " +
-			"When it says that factoryd does not delete an account, somebody else made or changed that account. Find out who, and delete the account in Forgejo's site administration. " +
-			"The alert clears after factoryd finds no such account, once a runner pod runs or no job waits."}
+// raise hands Raise what the sweeps left: an account that a check protects at
+// once, a failure after runAccountGrace. A factoryd that starts anew with a
+// failure has no cause to name yet, and it ends nothing.
+func (r *RunAccounts) raise(ctx context.Context, now time.Time) {
+	clean := r.failing.IsZero() && len(r.kept) == 0
+	h := RunnerHold{Key: "left", Alert: "factoryd cannot delete a store account", Action: accountAction, At: now, NoChange: true}
 	lines := slices.Clone(r.kept)
 	if !r.failing.IsZero() && now.Sub(r.failing) >= runAccountGrace {
 		h.At, h.NoChange = r.failing.Add(runAccountGrace), false
 		lines = append(lines, r.why)
 	}
-	h.Lines = []string{strings.Join(lines, "; ")}
-	return h, len(lines) > 0
+	var holds []RunnerHold
+	if len(lines) > 0 {
+		h.Lines = []string{r.Scrub.String(strings.Join(lines, "; "))}
+		holds = append(holds, h)
+	}
+	if r.Raise == nil || !clean && len(holds) == 0 {
+		return
+	}
+	if err := r.Raise(ctx, holds, clean, now); err != nil {
+		log.Printf("store accounts: their alert: %v", err)
+	}
 }
+
+const accountAction = "The store is the registry for images and packages inside Forgejo. A store account is a Forgejo account named run-<time>-<8 characters>. " +
+	"factoryd makes one for each run that writes the store, and deletes it after the run. While the account exists, its login can still write the store. " +
+	"The value of this alert names one of two causes, or both. " +
+	"The first cause is an error of Forgejo, of the cluster or of OpenBao, which keeps factoryd's login for Forgejo. Once that part answers again, factoryd deletes the accounts within a minute. " +
+	"The second cause reads \"factoryd does not delete this account\". Somebody else made or changed that account. Only a human with Forgejo's site administration can end this cause. " +
+	"If somebody uses the account, the human renames it. If nobody does, the human takes it out of its organisation and deletes it without the option to purge. A purge also deletes all that the account owns. Without it Forgejo refuses while the account still owns something. " +
+	"The alert ends once no account with such a name is left without its run."
