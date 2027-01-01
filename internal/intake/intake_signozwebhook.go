@@ -183,12 +183,18 @@ type AlertBook interface {
 	FiringsSince(ctx context.Context, since time.Time) ([]alerts.Firing, error)
 	SetFiringAnalysis(ctx context.Context, id int64, taskID string) error
 	RuleAnalysis(ctx context.Context, repository, rule, cause string) (kernel.Task, error)
-	RuleCards(ctx context.Context, repository, rule string, since time.Time) ([]int64, error)
+	RuleCards(ctx context.Context, repository, rule string, since time.Time) ([]string, error)
+	// FiledAlert is the newest alert of rule in namespace that a card was filed
+	// for, StartCards the cards of one firing, and OpenAlertCards the human cards
+	// that wait with an open alert.
+	FiledAlert(ctx context.Context, rule, namespace string) (alerts.Alert, kernel.Task, bool, error)
+	StartCards(ctx context.Context, fingerprint, at string) ([]kernel.Task, error)
+	OpenAlertCards(ctx context.Context) ([]kernel.Task, error)
 	// MovingPart is the part's move whose window holds at, the zero value for
 	// none.
 	MovingPart(ctx context.Context, at time.Time) (factoryd.PartMoving, error)
 	CloseClearedCard(ctx context.Context, taskID, reason string) error
-	// CloserOf is who closed the card, "" where no record says.
+	// CloserOf is who ended the card with an answer, "" for none.
 	CloserOf(ctx context.Context, taskID string) (string, error)
 	// SetAskFace writes card t's objective and why line, merges facts into
 	// its live case caseID and stores face on its ask row, in one
@@ -413,7 +419,7 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 			case len(series) > 1:
 				msg += " for " + seriesName(row, seriesKeys(series))
 			}
-			if err := in.comment(ctx, t, msg); err != nil {
+			if err := in.comment(ctx, t, msg, "resolved "+a.Fingerprint+" "+at); err != nil {
 				return err
 			}
 		}
@@ -449,7 +455,8 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 			return in.judgeHeldJob(ctx, row, p, ns, now, true)
 		case row.Held():
 			// filed once neither a window nor the rule's hold holds now
-			if _, open, err := in.windowAt(ctx, now, name, ns); err != nil || open || now.Before(a.StartsAt.Add(alerts.CardHold(name))) {
+			until, _ := time.Parse(time.RFC3339, fmt.Sprint(row.Detail["card_hold"])) // no hold of its own: the zero time
+			if _, open, err := in.windowAt(ctx, now, name, ns); err != nil || open || now.Before(until) {
 				return err
 			}
 			return in.fileHeld(ctx, a, p, ns, row)
@@ -498,25 +505,28 @@ func firingOf(a SigNozAlert, p kernel.Project) alerts.Firing {
 	return f
 }
 
-// endedByHuman reports whether a human ended card t of row, which decides its
-// alert too: the alert files no card again while it fires. An alert that joined
+// endedByHuman reports whether a human ended card t of row with an answer, which
+// decides its alert too: the alert files no card again while it fires. A bare
+// close of the issue gives no reason, so it decides nothing. An alert that joined
 // t as the same cause was no part of that decision, and a merged change is none.
 func (in *AlertIntake) endedByHuman(ctx context.Context, row alerts.Alert, t kernel.Task) (bool, error) {
 	if row.Joined() || t.Kind != "human" && t.Status != "closed" {
 		return false, nil
 	}
+	return in.answeredByHuman(ctx, t)
+}
+
+// answeredByHuman reports whether a human's answer ended card t.
+func (in *AlertIntake) answeredByHuman(ctx context.Context, t kernel.Task) (bool, error) {
 	who, err := in.Store.CloserOf(ctx, t.ID)
-	if who == "" && t.Kind == "human" {
-		who = row.ResolvedBy
-	}
 	return who != "" && !slices.Contains([]string{kernel.FactoryDecider, kernel.ChatUser, kernel.CheckinDecider, in.Forgejo.BotUser}, who), err
 }
 
-// comment posts msg on card t's issue.
-func (in *AlertIntake) comment(ctx context.Context, t kernel.Task, msg string) error {
+// comment posts msg on card t's issue, once for mark.
+func (in *AlertIntake) comment(ctx context.Context, t kernel.Task, msg, mark string) error {
 	repo, err := kernel.SplitRepo(t.Repository)
 	if err == nil {
-		_, err = in.Forgejo.CreateIssueComment(ctx, repo.Owner, repo.Name, t.IssueNumber, msg)
+		_, err = in.Forgejo.CommentMarked(ctx, repo.Owner, repo.Name, t.IssueNumber, msg, mark)
 	}
 	return err
 }
@@ -659,6 +669,39 @@ func (in *AlertIntake) cardSeries(ctx context.Context, taskID, fingerprint strin
 		}
 	}
 	return series, err
+}
+
+// ClearPass ends each open human card whose alerts are all resolved, at any
+// rung, with when they fired and when they cleared: the clear of one may have
+// come while Forgejo did not answer. An event has no clear (CloseGoneEvents).
+func (in *AlertIntake) ClearPass(ctx context.Context) error {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	cards, err := in.Store.OpenAlertCards(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, t := range cards {
+		series, err := in.Store.CardAlerts(ctx, t.ID)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		var until time.Time
+		for _, s := range series {
+			if at, err := time.Parse(time.RFC3339, fmt.Sprint(s.Detail["resolved_at"])); err == nil && at.After(until) {
+				until = at
+			}
+		}
+		if until.IsZero() || factoryd.AlertFires(series) {
+			continue
+		}
+		if _, err := in.cleared(ctx, t, kernel.Project{}, series, until); err != nil {
+			errs = append(errs, fmt.Errorf("card %s: %w", cases.CardLogName(t), err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // cleared takes the resolve at until of row on live human card t of
@@ -1287,12 +1330,16 @@ func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p kern
 		return err
 	}
 	row := alertRow(a, p, ns, at, false)
-	if until := a.StartsAt.Add(alerts.CardHold(name)); !hold {
+	if !hold {
+		until, err := in.holdUntil(ctx, a, name, ns)
+		if err != nil {
+			return err
+		}
 		if !now.Before(until) {
 			return in.file(ctx, a, p, ns, at, false)
 		}
 		row.Detail["card_hold"] = alerts.Stamp(until)
-		_, err := in.Store.InsertAlert(ctx, row)
+		_, err = in.Store.InsertAlert(ctx, row)
 		return err
 	}
 	maps.Copy(row.Detail, w)
@@ -1301,6 +1348,33 @@ func (in *AlertIntake) fileUnlessHeld(ctx context.Context, a SigNozAlert, p kern
 	}
 	log.Printf("signoz webhook: alert %s in %s fired in the window of %s: held", strconv.Quote(name), ns, w["roll_window"]) // #nosec G706 -- quoted, ns is a checked DNS label
 	return nil
+}
+
+// flapHold is how long a firing soon after the clear of its rule's last card
+// waits for its own clear.
+const flapHold = 15 * time.Minute
+
+// holdUntil is when firing a of rule name in namespace ns may file a card: after
+// its rule's hold, and after flapHold where a clear ended the rule's last card
+// less than alerts.EpisodeGap before. So a rule that flaps files one card in an
+// episode, and each firing counts to the bound of RepetitionPass.
+func (in *AlertIntake) holdUntil(ctx context.Context, a SigNozAlert, name, ns string) (time.Time, error) {
+	hold := alerts.CardHold(name)
+	last, t, ok, err := in.Store.FiledAlert(ctx, textutil.OneLine(name), ns)
+	if err != nil {
+		return time.Time{}, err
+	}
+	cleared, err := time.Parse(time.RFC3339, fmt.Sprint(last.Detail["resolved_at"]))
+	if ok && err == nil && t.Status == "closed" && !a.StartsAt.Before(cleared) && a.StartsAt.Sub(cleared) < alerts.EpisodeGap {
+		human, err := in.answeredByHuman(ctx, t)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if !human {
+			hold = max(hold, flapHold)
+		}
+	}
+	return a.StartsAt.Add(hold), nil
 }
 
 // ownJob reports whether the Job name of namespace ns is of the machinery that
@@ -1525,7 +1599,7 @@ func (in *AlertIntake) repeat(ctx context.Context, a SigNozAlert, p kernel.Proje
 		msg = "The alert fires on one more series since " + at + ": " + seriesName(series[len(series)-1], seriesKeys(series)) + "."
 	}
 	msg += "\n\n" + gateresults.Fenced(sanitize.Outbound("value="+textutil.OneLine(a.Annotations["value"]), in.hostsFor(p)))
-	return in.comment(ctx, t, msg)
+	return in.comment(ctx, t, msg, "fired "+a.Fingerprint+" "+at)
 }
 
 // AlertHumanWhy is why alert a on project p goes to a human card, "" when
@@ -1559,6 +1633,30 @@ func alertRow(a SigNozAlert, p kernel.Project, ns, at string, refiled bool) aler
 			"summary": textutil.OneLine(cmp.Or(a.Annotations["summary"], a.Annotations["description"], a.Annotations["value"]))}}
 }
 
+// refilesToAgents is how many agent cards of one firing end before a human
+// gets the next: the alert fires on, so no third agent's try ends it.
+const refilesToAgents = 2
+
+// endedLine is the line of ended card k in the text of a card on repository:
+// its number, how it ended and why.
+func endedLine(k kernel.Task, repository string) string {
+	ref := fmt.Sprintf("#%d", k.IssueNumber)
+	switch {
+	case k.IssueNumber == 0:
+		ref = k.ID
+	case k.Repository != repository:
+		ref = k.Repository + ref
+	}
+	line := "- Card " + ref + " ended " + k.Status
+	if k.FinishedAt != nil {
+		line += " at " + alerts.Stamp(*k.FinishedAt)
+	}
+	if k.ClosingReason != "" {
+		line += ": " + textutil.OneLine(k.ClosingReason)
+	}
+	return line + "\n"
+}
+
 // fileTask files the issue and task of the alert a on project p whose row,
 // written first, names the task's id: a delivery that fails here leaves the
 // row, so the sweep or a redelivery files the same one task (take).
@@ -1574,8 +1672,26 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p kernel.Pro
 	}
 	b := AlertIssue(a, p.Name, ns, in.hostsFor(p))
 	body := b.Body + in.healthSection(ctx, a, p, ns) + in.spansSection(ctx, a)
+	why := AlertHumanWhy(p, a)
 	if row.Detail["refiled"] == true {
-		body = "The alert still fires from the same start " + refileAfter.String() + " after its last card ended.\n\n" + body
+		earlier, err := in.Store.StartCards(ctx, a.Fingerprint, fmt.Sprint(row.Detail["starts_at"]))
+		if err != nil {
+			return err
+		}
+		lines, agents := "", 0
+		for _, k := range earlier {
+			if k.ID == row.TaskID || !kernel.Final(k.Status) {
+				continue
+			}
+			if k.Kind != "human" {
+				agents++
+			}
+			lines += endedLine(k, p.Repository)
+		}
+		body = "The alert still fires from the same start, so the cards before this one did not remove its cause:\n" + lines + "\n" + body
+		if why == "" && agents >= refilesToAgents {
+			why = fmt.Sprintf("%d agent cards ended and did not stop it", agents)
+		}
 	}
 	if a.Labels[eventLabel] == "true" {
 		move, err := in.Store.MovingPart(ctx, a.StartsAt)
@@ -1601,7 +1717,7 @@ func (in *AlertIntake) fileTask(ctx context.Context, a SigNozAlert, p kernel.Pro
 		AlertFingerprint: a.Fingerprint,
 		// factoryd files as the bot; the brief marks the text as telemetry
 		Author: in.Forgejo.BotUser, Moments: kernel.Moments{AlertStart(a)}}
-	if why := AlertHumanWhy(p, a); why != "" {
+	if why != "" {
 		q := AlertQuestion(a, p.Name, ns, why, body)
 		q.Ask, q.Why = sanitize.Outbound(q.Ask, in.hostsFor(p)), sanitize.Outbound(q.Why, in.hostsFor(p))
 		facts := map[string]any{}

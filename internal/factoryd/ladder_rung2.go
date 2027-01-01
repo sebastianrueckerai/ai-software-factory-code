@@ -55,12 +55,12 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64, rounds interfac
 	var choices []cases.QuestionChoice
 	if answersByChoices(c) {
 		choices = []cases.QuestionChoice{}
-		if ask, _ := r.CaseAsk(ctx, c); !alertCard(t) {
-			choices = append(choices, cases.AskOffers(ask.Detail)...)
+		if !alertCard(t) {
+			choices = append(choices, r.askOffers(ctx, t, c)...)
 		}
 	}
 	text = r.statementOf(c, f, cardfaces.DigestText(r.Scrub, d, derr), steps, 2, choices)
-	if alertCard(t) && answersByChoices(c) {
+	if StatementEnds(t, c.Kind) {
 		own, err := r.alertStatement(ctx, t, c)
 		if err != nil {
 			return "", err

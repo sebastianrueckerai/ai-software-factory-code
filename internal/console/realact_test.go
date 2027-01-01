@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -508,7 +509,8 @@ func (ra *realAct) wakeOn(t *testing.T, r *rig) *turn {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
 	return &turn{c: r.c, r: req, p: kernel.Project{Name: "linkshort", Repository: raRepo}, wakeCases: []int64{ra.caseID},
-		a: actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}}
+		a: actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed,
+			reads: func() []cases.CaseRead { return []cases.CaseRead{{Tool: policy.ToolInspect, Bytes: 900}} }}}
 }
 
 // The factory agent's wake on an alert's card: the answer tool takes the
@@ -518,9 +520,11 @@ func (ra *realAct) wakeOn(t *testing.T, r *rig) *turn {
 // hands the note and the files to the agent card.
 func TestAnAlertsCaseTakesAChoiceANoteAndFiles(t *testing.T) {
 	const note = "The stall is the red run's."
-	for choice, tc := range map[string]struct{ files, reason, handed string }{
+	for choice, tc := range map[string]struct {
+		files, reason, handed string
+	}{
 		"same:t-fix": {"", "Same cause as card #50. " + note, ""},
-		"go":         {"a/b.go\nc.go", "Have the factory do it. " + note, "t-alert by " + kernel.ChatUser + "  " + note + " a/b.go c.go"},
+		"go":         {`["a/b.go","c.go"]`, "Have the factory do it. " + note, "t-alert by " + kernel.ChatUser + "  " + note + " a/b.go c.go"},
 	} {
 		t.Run(choice, func(t *testing.T) {
 			r := newRig(t)
@@ -547,7 +551,15 @@ func TestAnAlertsCaseTakesAChoiceANoteAndFiles(t *testing.T) {
 			if k := ra.caseNow(t); k.Resolution != nil || len(r.fg.patched) != 0 {
 				t.Fatalf("after the refusal the case is %+v, patches %v; want nothing done", k, r.fg.patched)
 			}
-			if _, _, err := runWriteOn(tool, wake, toolInput{TaskID: "t-alert", CaseID: ra.caseID, Choice: choice, Text: note, Files: tc.files}); err != nil {
+			in := toolInput{TaskID: "t-alert", CaseID: ra.caseID, Choice: choice, Text: note}
+			if tc.files != "" {
+				in.Files = json.RawMessage(`"a/b.go"`)
+				if _, _, err := runWriteOn(tool, wake, in); err == nil || !strings.HasPrefix(err.Error(), "`files` is no list.") {
+					t.Fatalf("one path as text: %v, want the refusal that asks for a list", err)
+				}
+				in.Files = json.RawMessage(tc.files)
+			}
+			if _, _, err := runWriteOn(tool, wake, in); err != nil {
 				t.Fatal(err)
 			}
 			k := ra.caseNow(t)

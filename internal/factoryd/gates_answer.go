@@ -95,7 +95,7 @@ func FileAnswerRepair(ctx context.Context, store AnswerRepairStore, t kernel.Tas
 		}
 		return asks
 	}
-	b := HumanCardText(q, "factoryd", false)
+	b := HumanCardText(q, "factoryd", kernel.SourceAnswerRepair)
 	card := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: kernel.SourceAnswerRepair, Objective: alerts.IssueObjective(b.Title, b.Body)}
 	ctx = brief.WithoutTry(ctx)
 	if _, _, err := FileHumanCard(ctx, store, nil, kernel.Project{Repository: t.Repository}.Repo(), b, []string{"human"}, card,

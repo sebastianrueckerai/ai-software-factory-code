@@ -84,6 +84,29 @@ const agentWords = "The agent asks: "
 // wrote them, which no bound or guide of the face's own copy holds.
 var viewLine = regexp.MustCompile(`^The [a-z ]+'s view: \S`)
 
+// asksNothing are the cards that only tell a state which code measures, by
+// source, and the monitor flags of the fixtures with no action to take on them.
+// Their one answer is "Not now", since the state ends them.
+var asksNothing = []string{kernel.SourceMonthCap, kernel.SourceProviderOutage,
+	"answer_changed_nothing", "budget_moved_no_event", "checkin_cut", "checkin_refused", "dependency_failed", "faced_unjudged", "grant_bought_nothing",
+	"proofs_missing", "prover_refused_thrice", "queued_over_bound", "review_refused_not_run", "session_no_push"}
+
+// answersWrong is how many answers a face of source on case c should offer,
+// "" when offers are as many: 2 to 4, and "Not now" alone where it asks nothing.
+func answersWrong(source string, c cases.Case, offers []string) string {
+	flag, _ := c.Facts["flag"].(string)
+	if slices.Contains(asksNothing, source) || slices.Contains(asksNothing, flag) {
+		if !slices.Equal(offers, []string{"Not now"}) {
+			return "Not now alone"
+		}
+		return ""
+	}
+	if len(offers) < 2 || len(offers) > 4 {
+		return "2 to 4"
+	}
+	return ""
+}
+
 func TestFaceContract(t *testing.T) {
 	for _, x := range facedFixtures(t) {
 		name, face := x.fx.Group+"/"+x.fx.Kind, x.face
@@ -93,8 +116,8 @@ func TestFaceContract(t *testing.T) {
 		if n := utf8.RuneCountInString(face.Why); n == 0 || n > 160 {
 			t.Errorf("%s: the why line %q has %d runes", name, face.Why, n)
 		}
-		if n := len(face.Answers); n < 2 || n > 4 {
-			t.Errorf("%s: %d answers %v, want 2 to 4", name, n, labels(face.Answers))
+		if want := answersWrong(x.facts.Card.Source, x.c, labels(face.Answers)); want != "" {
+			t.Errorf("%s: the answers %v, want %s", name, labels(face.Answers), want)
 		}
 		if face.Suggested != "" && face.Answers[0].Key() != face.Suggested {
 			t.Errorf("%s: the suggested %s is not the first of the answers %v", name, face.Suggested, labels(face.Answers))

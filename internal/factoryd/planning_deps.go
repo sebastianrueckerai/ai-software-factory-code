@@ -579,11 +579,13 @@ func (e ErrNoGo) Error() string { return string(e) }
 
 // Handover is what the go of a card says beside the card: the project whose
 // repository the work changes, "" for the card's own, the files it changes and
-// the note, each "" for none. Agent says an agent wrote the note.
+// the note, each "" for none. Agent says an agent wrote the note, and Analysis
+// that the card looks for the cause of an alert's repetition.
 type Handover struct {
 	Project, Note string
 	Files         []string
 	Agent         bool
+	Analysis      bool
 }
 
 // alertNote opens the text of an agent card that an agent's note hands over.
@@ -601,6 +603,9 @@ func (h Handover) text() string {
 	}
 	if len(h.Files) > 0 {
 		parts = append(parts, "Files that the note names:\n\n"+gateresults.Fenced(strings.Join(h.Files, "\n")))
+	}
+	if h.Analysis {
+		parts = append(parts, AnalysisTask)
 	}
 	return strings.Join(parts, "\n\n")
 }

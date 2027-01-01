@@ -2,6 +2,7 @@ package intake
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,8 +26,8 @@ import (
 // for each of its causes by itself. A rule has one open at most: another cause
 // of it that passes meanwhile stands on that card by name, and a later firing
 // with its count alone. Once a card ended, its cause's firings count from that
-// end; where it ended closed, with no change, the next card waits for twice
-// the count that filed it.
+// end; where a human's answer closed it, with no change, the next card waits for
+// twice the count that filed it.
 func (in *AlertIntake) RepetitionPass(ctx context.Context, now time.Time) error {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -57,10 +58,15 @@ func (in *AlertIntake) RepetitionPass(ctx context.Context, now time.Time) error 
 // an event's rule.
 func (in *AlertIntake) repeated(ctx context.Context, firings []alerts.Firing, now time.Time) error {
 	newest := firings[len(firings)-1]
-	from, seen := now.Add(-alerts.RepeatWindow), alerts.Repeat{}
+	from, seen, lives := now.Add(-alerts.RepeatWindow), alerts.Repeat{}, false
 	last, err := in.Store.RuleAnalysis(ctx, newest.Repository, newest.Rule, newest.Cause)
 	if err != nil {
 		return err
+	}
+	if last.Status == "closed" {
+		if lives, err = in.answeredByHuman(ctx, last); err != nil {
+			return err
+		}
 	}
 	switch {
 	case last.ID == "":
@@ -70,7 +76,7 @@ func (in *AlertIntake) repeated(ctx context.Context, firings []alerts.Firing, no
 			return nil
 		}
 		return in.recount(ctx, last, newest.Rule, count)
-	case last.Status == "closed":
+	case lives:
 		then, err := in.Store.FiringsSince(ctx, last.CreatedAt.Add(-alerts.RepeatWindow))
 		if err != nil {
 			return err
@@ -92,11 +98,14 @@ func (in *AlertIntake) repeated(ctx context.Context, firings []alerts.Firing, no
 			return err
 		}
 		if open.ID != "" && !kernel.Final(open.Status) {
-			if err := in.Store.SetFiringAnalysis(ctx, newest.ID, open.ID); err != nil || open.IssueNumber == 0 {
-				return err
+			if open.IssueNumber != 0 {
+				// the comment first: a failed one leaves the cause for the next pass
+				if err := in.comment(ctx, open, fmt.Sprintf("The alert \u201c%s\u201d also fired in %s in 7 days for this cause: %s.", newest.Rule,
+					textutil.Plural(count.Episodes, "episode", "episodes"), causeName(newest.Cause)), fmt.Sprintf("cause %x", sha256.Sum256([]byte(newest.Cause)))); err != nil {
+					return err
+				}
 			}
-			return in.comment(ctx, open, fmt.Sprintf("The alert \u201c%s\u201d also fired %s in 7 days for this cause: %s.", newest.Rule,
-				textutil.Plural(count.Episodes, "time", "times"), causeName(newest.Cause)))
+			return in.Store.SetFiringAnalysis(ctx, newest.ID, open.ID)
 		}
 	}
 	return in.fileAnalysis(ctx, newest, count, now)
@@ -109,7 +118,8 @@ func (in *AlertIntake) recount(ctx context.Context, t kernel.Task, rule string, 
 		return err
 	}
 	q := AnalysisQuestion(rule, count, "")
-	if cases.FactString(c, "happened") == q.Happened {
+	// the card that this rule's analysis joined tells its own story
+	if cases.FactString(c, factoryd.AnalysisFact) != textutil.OneLine(rule) || cases.FactString(c, "happened") == q.Happened {
 		return nil
 	}
 	p, ok, err := in.Store.ProjectByRepository(ctx, t.Repository)
@@ -123,9 +133,9 @@ func (in *AlertIntake) recount(ctx context.Context, t kernel.Task, rule string, 
 // body is its text.
 func AnalysisQuestion(rule string, count alerts.Repeat, body string) cases.HumanQuestion {
 	return cases.HumanQuestion{Ask: "Find out why the alert \u201c" + rule + "\u201d keeps firing",
-		Why:      "Each firing ends, and the cause stays.",
+		Why:      "It fires often or for a long time, so its cause is still there.",
 		Info:     body,
-		Happened: fmt.Sprintf("It fired %s in 7 days, %s in total.", textutil.Plural(count.Episodes, "time", "times"), textutil.Plural(count.Minutes, "minute", "minutes")),
+		Happened: fmt.Sprintf("It fired in %s in 7 days, %s in total.", textutil.Plural(count.Episodes, "episode", "episodes"), textutil.Plural(count.Minutes, "minute", "minutes")),
 		Choices:  cases.Choices(cases.KeyPark)}
 }
 
@@ -146,7 +156,7 @@ func (in *AlertIntake) fileAnalysis(ctx context.Context, f alerts.Firing, count 
 	if err != nil {
 		return fmt.Errorf("base sha: %w", err)
 	}
-	body := analysisStart(f, count, cards)
+	body := analysisFacts(f, count, cards)
 	if f.Cause != "" {
 		body += "\n\nThe cause that fired: " + causeName(f.Cause) + "."
 	}
@@ -159,9 +169,9 @@ func (in *AlertIntake) fileAnalysis(ctx context.Context, f alerts.Firing, count 
 		return err
 	}
 	if p.Agents == policy.AgentsNone {
-		t, err = factoryd.EscalateToHumanWith(ctx, in.Store, in.Forgejo, repo, q, "factoryd", t, map[string]any{factoryd.AnalysisFact: true}, "bug")
+		t, err = factoryd.EscalateToHumanWith(ctx, in.Store, in.Forgejo, repo, q, "factoryd", t, map[string]any{factoryd.AnalysisFact: textutil.OneLine(f.Rule)}, "bug")
 	} else {
-		b := brief.Text{Title: q.Ask, Why: q.Why, Body: body,
+		b := brief.Text{Title: q.Ask, Why: q.Why, Body: body + "\n\n" + factoryd.AnalysisTask,
 			Summary: "The agent finds the cause in the cluster and makes the change that removes it. Where no change in a repository can, it asks a human one question."}
 		t, _, err = factoryd.FileAgentTask(ctx, in.Store, in.Forgejo, in.Workflows, in.Timeline, p, b, []string{"bug"}, t)
 	}
@@ -194,8 +204,8 @@ const (
 	analysisCards = 20
 )
 
-// analysisStart is the start of an analysis card's text.
-func analysisStart(f alerts.Firing, count alerts.Repeat, cards []int64) string {
+// analysisFacts are the facts that every analysis card starts with.
+func analysisFacts(f alerts.Firing, count alerts.Repeat, cards []string) string {
 	const at = "2006-01-02 15:04"
 	var times []string
 	for _, s := range count.Spans[max(0, len(count.Spans)-analysisSpans):] {
@@ -210,13 +220,12 @@ func analysisStart(f alerts.Firing, count alerts.Repeat, cards []int64) string {
 	}
 	earlier := "none"
 	if len(cards) > 0 {
-		earlier = factoryd.IssueRefs(cards[max(0, len(cards)-analysisCards):])
+		earlier = strings.Join(cards[max(0, len(cards)-analysisCards):], ", ")
 	}
-	total := fmt.Sprintf(", %d minutes in total", count.Minutes)
+	total := ", " + textutil.Plural(count.Minutes, "minute", "minutes") + " in total"
 	if f.Event {
 		total = "" // an event lasts no time
 	}
-	return fmt.Sprintf("The alert %s fired %d times in 7 days%s: %s. Find the cause: read the cluster with `kubectl get`, `describe` and `logs`. "+
-		"Then make the change that removes it. If no change in a repository can, call `escalate` with one question with a yes or no answer, the quantity and the cost in EUR. Earlier cards: %s.",
-		f.Rule, count.Episodes, total, strings.Join(times, ", "), earlier)
+	return fmt.Sprintf("The alert \"%s\" fired in %s in 7 days%s. An episode is one firing, or several less than an hour apart. The firings: %s. Cards that this alert got in these 7 days: %s.",
+		f.Rule, textutil.Plural(count.Episodes, "episode", "episodes"), total, strings.Join(times, ", "), earlier)
 }

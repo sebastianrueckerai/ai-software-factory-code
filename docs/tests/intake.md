@@ -29,6 +29,9 @@ end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 | the alert window | a failed Job of `part-guard` or `node-update` stands as long as its state names a stop, whatever its later runs came to | 1,6 | `alertmove_test.go` |
 | the alert webhook, the sweep | a firing of a rule with a hold files no card until the hold ends, one that clears before files none, and each is recorded with both its times | 6 | `repetition_test.go` |
 | the alert webhook | a clear ends a human card at every rung, whoever acted on it; a card that ended takes no firing, and an alert that outlives its card files again 30 minutes later, unless a human ended the card; a joined alert files its own card once the card it joined ended | 2,3 | `alertjoin_test.go`, `repetition_test.go` |
+| the alert webhook | a rule that flaps files one card, and each firing counts; the second refile of one start is a human's card that names the two before it; a bare close of the issue ends no firing | 2,6 | `repetition_test.go` |
+| the issue webhook | a bare close of a notice's issue, or of the platform deaths' card, opens the issue again with one comment and ends no card; an answer's close and the factory's own end it | 6 | `comments_test.go` |
+| `ClearPass` | a card whose alert cleared with no delivery of the clear ends at the next pass with both times; one that fires and an event's stay | 2,3 | `repetition_test.go` |
 | `RepetitionPass` | December's firings open the analysis cards on their days; 15 failed jobs open one; a firing during an analysis still gets its own card | 2,6 | `repetition_test.go` |
 | the alert sweep | a filing that failed after its row was accepted is finished by the sweep | 2 | `alertsweep_test.go` |
 | the SigNoz rules | a rule that fires on a condition held over its window sees the whole window, and the restart rules count each start once, so a roll's new ReplicaSet files no bug card | 6 | `alertrules_test.go` |

@@ -938,7 +938,8 @@ func (in *Intake) handleIssueClosed(ctx context.Context, p issuesPayload) error 
 // issueClosed acts on task t's issue closed by closer, from the webhook or
 // the heal pass alike: the task's workflow is signalled (it asks Forgejo
 // whether a merge closed it), a human-lane task ends as its answer recorded
-// (humanEndOf), done for a close no answer made, a failed
+// (humanEndOf), done for a close no answer made, unless that close does not end
+// it (keepBareClosed), a failed
 // card ends closed, and so does a done plan (DonePlan) once its
 // production hold is gone (EndDonePlan). A merged card is left as it is:
 // its own merge closes its issue (Closes #N), a close no webhook tells from a
@@ -958,6 +959,9 @@ func (in *Intake) endByClose(ctx context.Context, t kernel.Task, closer string) 
 	case t.Kind == "human" && t.PRNumber != 0 && closer == in.BotUser:
 		return nil // endPRCard closed the issue and ends the card itself
 	case t.Kind == "human":
+		if kept, err := in.keepBareClosed(ctx, t, closer); err != nil || kept {
+			return err
+		}
 		final, err := humanEndOf(ctx, in.Store, t)
 		if err != nil {
 			return err
@@ -983,6 +987,30 @@ func (in *Intake) endByClose(ctx context.Context, t kernel.Task, closer string) 
 	}
 	_, err := in.decide(ctx, t.ID, "issue_closed", closer, t.IssueNumber)
 	return err
+}
+
+// keepBareClosed opens the issue of human card t again where closer closed it
+// with no answer on the card and such a close does not end it
+// (factoryd.BareClose), with one comment that says so. It reports whether the
+// card stays.
+func (in *Intake) keepBareClosed(ctx context.Context, t kernel.Task, closer string) (bool, error) {
+	says := factoryd.BareClose(t)
+	if says == "" || closer == in.BotUser || !slices.Contains(cases.HumanCardWaits, t.Status) {
+		return false, nil
+	}
+	events, err := in.Store.IntakeEvents(ctx, t.ID)
+	if err != nil || slices.ContainsFunc(events, func(e kernel.IntakeEvent) bool { return e.Kind == cases.IntakeCloseAnswer }) {
+		return false, err
+	}
+	repo, err := kernel.SplitRepo(t.Repository)
+	if err != nil {
+		return false, err
+	}
+	if err := in.Forgejo.ReopenIssue(ctx, repo.Owner, repo.Name, t.IssueNumber); err != nil {
+		return false, err
+	}
+	_, err = in.Forgejo.CommentMarked(ctx, repo.Owner, repo.Name, t.IssueNumber, says, "bare close "+t.ID)
+	return true, err
 }
 
 // healClosed is the heal pass's act on the close of t's issue by closer at

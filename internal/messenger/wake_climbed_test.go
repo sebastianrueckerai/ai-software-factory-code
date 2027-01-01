@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/messenger"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -195,7 +194,7 @@ func TestTheWakeSaysHowACardsChoiceIsAnswered(t *testing.T) {
 			"End case %d in one of two ways. Call `answer` with `case_id` %d, a choice's value as `choice` and your note as `text`. Or call `hand_up` with `case_id` %d and a choice's value as the recommended answer. Only a human takes these choices: `park` (Not now).\n", "An alert fires"},
 		"a human's alone": {nil, []cases.QuestionChoice{park},
 			"End case %d with one call: `hand_up` with `case_id` %d and a choice's value as the recommended answer. Only a human takes these choices: `park` (Not now).\n", "An alert fires"},
-		"an alert":  {[]cases.QuestionChoice{again}, []cases.QuestionChoice{park}, factoryd.AlertEnd + "\n\n", "An alert fires\n" + factoryd.AlertEnd},
+		"an alert":  {[]cases.QuestionChoice{again}, []cases.QuestionChoice{park}, "Call hand_up.\n\n", "An alert fires\nCall hand_up."},
 		"no choice": {nil, nil, "End case %d with answer and its case_id, or with hand_up, its case_id and the recommended action.\n", "An alert fires"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -205,6 +204,11 @@ func TestTheWakeSaysHowACardsChoiceIsAnswered(t *testing.T) {
 				return tc.takes, tc.humans, nil
 			}
 			_, id := wakeClimbCase(t, r.s, "sf/wake", "t-1", "An alert fires", casekinds.CaseHumanCard)
+			if name == "an alert" {
+				if err := r.s.CreateTask(t.Context(), kernel.Task{ID: "t-1", Kind: "human", Status: "waiting-agent", Source: kernel.SourceAlert, Repository: "sf/wake", Objective: "An alert fires"}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			r.drain(t)
 			calls := r.starter.recorded()
 			if want := strings.ReplaceAll(tc.end, "%d", strconv.FormatInt(id, 10)); len(calls) != 1 || !strings.Contains(calls[0].text+"\n", "\n"+want) {

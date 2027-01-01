@@ -89,7 +89,7 @@ var Vocabulary = []Answer{
 		Fields: []Field{optionalNote("What shows it")}},
 	{Action: ActRunCriteria, Label: "Run the tests now", Effect: "Runs the plan's tests on main and records each result."},
 	{Action: ActDeployNow, Label: "Deploy now", Effect: "Releases the held production deploy."},
-	{Action: ActSettle, Label: "It is fine, go on", Effect: "Ends this notice. Nothing else changes."},
+	{Action: ActSettle, Label: "It is fine, go on", Effect: "The factory does not do what this question offers. The card goes on as it is, and the factory asks again when its state changes."},
 	{Action: ActSettle, Variant: VariantTests, Label: "It is fine, go on", Effect: "Keeps every test this notice names and ends the notice. No test changes.",
 		Fields: []Field{holdoutsField}},
 	{Action: ActSettle, Variant: VariantOpen, Label: "Leave the issue open", Effect: "Ends this notice. The issue stays open."},

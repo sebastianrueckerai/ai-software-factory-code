@@ -2,8 +2,11 @@ package factoryd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io/fs"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,11 +18,22 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
-// AnalysisFact marks the case of a human card that looks for the cause of a
-// rule's repetition. Such a card has no alert of its own, so no clear ends it.
+// AnalysisFact is the fact that names the rule whose repetition the case of a
+// human card looks for the cause of. Such a card has no alert of its own, so no
+// clear ends it.
 const AnalysisFact = "analysis"
+
+// SaidDoneFact is the fact that holds a case's story as it stood after a human
+// said "I did it" and the alert still fired.
+const SaidDoneFact = "said_done"
+
+// AnalysisTask is the task of an agent's card that looks for the cause of a
+// rule's repetition, after its facts.
+const AnalysisTask = "Find the cause. Read the cluster with `kubectl get`, `kubectl describe` and `kubectl logs`. Then make the change that removes the cause, in this card. " +
+	"If no change in a repository removes it, call `escalate` with one question that a human answers with yes or no. The question names the quantity and the cost in EUR."
 
 // EndsWhenFact is the fact of an event's card that names what ends it, as the
 // end of "The factory closes the card by itself when".
@@ -40,6 +54,53 @@ type alertCases interface {
 // time somebody reads them: an alert, its analysis, or the platform's deaths.
 func alertCard(t kernel.Task) bool {
 	return t.Kind == "human" && (t.Source == kernel.SourceAlert || t.Source == kernel.SourcePlatformDeaths)
+}
+
+// notice is a card that only tells a human a state that code measures: until is
+// the fact that ends the card, and keys are its choices.
+type notice struct {
+	until string
+	keys  []string
+}
+
+// notices are the notices by their card's source. None has a choice that only
+// ends it: the fact does.
+var notices = map[string]notice{
+	kernel.SourceMonthCap:       {"the month ends or the limit no longer stops model calls", []string{cases.KeyPark}},
+	kernel.SourceFreezeCard:     {"the provider's limit resets and the model class answers again", []string{cases.ActRetry + "/" + cases.VariantThaw, cases.KeyPark}},
+	kernel.SourceProviderOutage: {"the model provider answers the project agent again", []string{cases.KeyPark}},
+	kernel.SourceChatBudget:     {"the chat's budget rises or the month ends", []string{cases.AnswerFundChat, cases.KeyPark}},
+}
+
+// NoticeChoices are the choices of a notice's card of source.
+func NoticeChoices(source string) []cases.QuestionChoice {
+	return cases.Choices(notices[source].keys...)
+}
+
+// liveChoices says code builds human card t's choices each time somebody reads
+// them, past those its ask stored.
+func liveChoices(t kernel.Task) bool { return t.Kind == "human" && liveSource(t.Source) }
+
+// liveSource says code builds the choices of a human card of source, and a bare
+// close of its issue decides nothing that the card asks.
+func liveSource(source string) bool {
+	return source == kernel.SourceAlert || source == kernel.SourcePlatformDeaths || notices[source].until != ""
+}
+
+// BareClose is what the factory says on the issue of human card t that somebody
+// closed with no answer on the card, "" where such a close ends the card: a
+// notice ends by its fact, and the platform's deaths need a reason.
+func BareClose(t kernel.Task) string {
+	const stays = "A close of this issue does not end the card, so the factory opened the issue again. "
+	switch n := notices[t.Source]; {
+	case t.Kind != "human":
+		return ""
+	case n.until != "":
+		return stays + "The factory ends the card when " + n.until + "."
+	case t.Source == kernel.SourcePlatformDeaths:
+		return stays + "To end it, take \u201cEnd the card\u201d on the card in the console and write your reason."
+	}
+	return ""
 }
 
 // alertChoice is one choice of an alert's case: says is its line in the project
@@ -67,14 +128,14 @@ func (r *ladder) alertChoices(ctx context.Context, t kernel.Task, c cases.Case) 
 			if name != own {
 				value = cases.GoTo(name)
 			}
-			if len(targets) > 1 {
-				label += " in " + name
+			if len(targets) > 1 || name != own {
+				label += " in " + tree.Projects[name].Repository
 			}
 			goes = append(goes, alertChoice{cases.QuestionChoice{Value: value, Label: label}, "a change in " + tree.Projects[name].Repository})
 		}
 	}
 	var same []alertChoice
-	if !analysis && t.Source == kernel.SourceAlert {
+	if t.Source == kernel.SourceAlert {
 		repositories := []string{t.Repository}
 		if other != "" {
 			repositories = append(repositories, r.cfg.Policy().Tree.Projects[other].Repository)
@@ -99,7 +160,7 @@ func (r *ladder) alertChoices(ctx context.Context, t kernel.Task, c cases.Case) 
 			humans = append(humans, alertChoice{QuestionChoice: k})
 		}
 	}
-	if !analysis {
+	if !analysis && t.Source == kernel.SourceAlert {
 		choice(cases.ActClose + "/" + cases.VariantDone)
 	}
 	choice(cases.KeyPark)
@@ -167,12 +228,11 @@ func (r *ladder) changeProjects(repository string) (own, other string) {
 }
 
 // choicesOn are the choices of human card t's case c, those rung 2 takes and
-// those a human alone takes: an alertCard's as its state is now, any other's as
-// its ask stores them.
+// those a human alone takes: an alertCard's as its state is now, a notice's by
+// its source, any other's as its ask stores them.
 func (r *ladder) choicesOn(ctx context.Context, t kernel.Task, c cases.Case) (takes, humans []cases.QuestionChoice, err error) {
 	if !alertCard(t) {
-		ask, _ := r.CaseAsk(ctx, c)
-		takes, humans = r.splitChoices(ctx, t, c, cases.AskOffers(ask.Detail))
+		takes, humans = r.splitChoices(ctx, t, c, r.askOffers(ctx, t, c))
 		return takes, humans, nil
 	}
 	agents, all, err := r.alertChoices(ctx, t, c)
@@ -187,19 +247,31 @@ func (r *ladder) choicesOn(ctx context.Context, t kernel.Task, c cases.Case) (ta
 	return takes, humans, err
 }
 
-// withOffers is case c of card t with an alertCard's choices for a human as its
-// state is now, which its face shows.
+// askOffers are the choices of case c of card t, no alertCard: a notice's by its
+// source, any other's as its ask stores them.
+func (r *ladder) askOffers(ctx context.Context, t kernel.Task, c cases.Case) []cases.QuestionChoice {
+	if liveChoices(t) {
+		return NoticeChoices(t.Source)
+	}
+	ask, _ := r.CaseAsk(ctx, c)
+	return cases.AskOffers(ask.Detail)
+}
+
+// withOffers is case c of card t with the choices for a human that its face
+// shows, where code builds them (liveChoices).
 func (r *ladder) withOffers(ctx context.Context, t kernel.Task, c cases.Case) (cases.Case, error) {
-	if !alertCard(t) {
+	if !liveChoices(t) {
 		return c, nil
 	}
-	_, humans, err := r.alertChoices(ctx, t, c)
-	if err != nil {
-		return c, err
-	}
-	offers := make([]cases.QuestionChoice, len(humans))
-	for i, h := range humans {
-		offers[i] = h.QuestionChoice
+	offers := NoticeChoices(t.Source)
+	if alertCard(t) {
+		_, humans, err := r.alertChoices(ctx, t, c)
+		if err != nil {
+			return c, err
+		}
+		for _, h := range humans {
+			offers = append(offers, h.QuestionChoice)
+		}
 	}
 	facts := map[string]any{"offers": offers}
 	for k, v := range c.Facts {
@@ -211,18 +283,24 @@ func (r *ladder) withOffers(ctx context.Context, t kernel.Task, c cases.Case) (c
 	return c, nil
 }
 
-// AlertEnd is how a wake ends an alert's case, at the end of its statement.
-const AlertEnd = `Find the cause. Then pass it to an open card or to an agent, or hand it up.
-1. Read the failing object, its events and its log with ` + "`inspect`" + `.
-2. Compare the cause with the open cards among the choices.
-3. End the case with one call.
-   - If an open card has the same cause, call ` + "`answer`" + ` with its choice. In ` + "`text`" + `, name the fact that shows it.
-   - If a change in a repository removes the cause, call ` + "`answer`" + ` with that choice. In ` + "`files`" + `, list the files. In ` + "`text`" + `, write the cause and the change. An agent works from your text.
-   - If ` + "`wait`" + ` is among the choices and what you read shows that the cause ends by itself, call ` + "`answer`" + ` with ` + "`wait`" + `. In ` + "`text`" + `, name the fact that shows it.
-   - In every other case, call ` + "`hand_up`" + `. In ` + "`found`" + `, write the cause and what you read. In ` + "`recommendation`" + `, write the action that removes the cause, or that no action removes it now.`
+// alertEnd is how a wake ends case id of an alert, at the end of its statement.
+func alertEnd(id int64) string {
+	return strings.ReplaceAll(strings.ReplaceAll(`Find the cause of the alert. Then end case {id} with one call.
+1. Call 'inspect' on what the alert names: the object, its events and its log.
+2. Compare the cause with the cards among the choices.
+3. Make the one call that fits. Each call takes 'case_id' {id}.
+   - A card among the choices has the same cause: call 'answer' with that choice. In 'text', name the fact that shows it.
+   - A change in a repository removes the cause: call 'answer' with the 'go' choice of that repository. In 'files', list the files to change. In 'text', write the cause and the change. An agent works from your text alone.
+   - 'wait' is among the choices, and what you read shows that the cause ends by itself: call 'answer' with 'wait'. In 'text', name the fact that shows it.
+   - Anything else: call 'hand_up'. In 'found', write the cause and what you read. In 'recommendation', write the action that removes the cause, or that no action removes it now.
+`, "{id}", strconv.FormatInt(id, 10)), "'", "`")
+}
 
-// StatementEnds says statement tells itself how the turn ends its case.
-func StatementEnds(statement string) bool { return strings.Contains(statement, AlertEnd) }
+// StatementEnds says the statement of a case of kind on card t tells itself how
+// the turn ends the case.
+func StatementEnds(t kernel.Task, kind casekinds.CaseKind) bool {
+	return alertCard(t) && cases.ChoiceKind(kind)
+}
 
 // alertStatement is the part of rung 2's statement on card t's case c that says
 // what an alert's case is, its choices and how it ends.
@@ -242,7 +320,14 @@ func (r *ladder) alertStatement(ctx context.Context, t kernel.Task, c cases.Case
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "A case is one question about a card. Case %d asks what to do about the alert of this card. An alert says that a measured value left its bounds or that a job failed.", c.ID)
+	switch {
+	case c.Facts[AnalysisFact] != nil:
+		fmt.Fprintf(&b, "Case %d asks who removes the cause of an alert that keeps firing.", c.ID)
+	case t.Source == kernel.SourcePlatformDeaths:
+		fmt.Fprintf(&b, "Case %d asks what to do about the pods that the platform ended.", c.ID)
+	default:
+		fmt.Fprintf(&b, "A case is one question about a card. Case %d asks what to do about the alert of this card. An alert says that a measured value left its bounds or that a job failed.", c.ID)
+	}
 	if when != "" {
 		fmt.Fprintf(&b, " The factory closes the card by itself when %s. That has not happened yet.", when)
 	}
@@ -253,7 +338,7 @@ func (r *ladder) alertStatement(ctx context.Context, t kernel.Task, c cases.Case
 	if len(takes) == 0 {
 		b.WriteString("- none\n")
 	}
-	return b.String() + "\n" + AlertEnd + "\n", nil
+	return b.String() + "\n" + alertEnd(c.ID), nil
 }
 
 // alertChoiceRefusal is why rung may not answer alertCard t's case c with
@@ -283,6 +368,18 @@ func (r *ladder) alertChoiceRefusal(ctx context.Context, t kernel.Task, c cases.
 		list = strings.Join(values, ", ")
 	}
 	switch {
+	case in.Rung == 2 && choice == cases.ActClose:
+		return fmt.Sprintf("Only a human can end card %s.", cases.ShownName(t)) + r.passUp(t, c, choice, in.Chat), nil
+	case choice == cases.ActClose:
+		if strings.TrimSpace(in.Res.Note) != "" {
+			return "", nil
+		}
+		series, err := r.store.CardAlerts(ctx, t.ID)
+		why := "The end of this card needs your reason."
+		if clears(series) {
+			why = "The alert still fires, so the end of this card needs your reason."
+		}
+		return why + " Write it in the note, then press \u201cEnd the card\u201d again.", err
 	case !offered && answer == cases.AnswerSame && target != "":
 		k, ok, err := r.store.Task(ctx, target)
 		if err != nil {
@@ -297,34 +394,56 @@ func (r *ladder) alertChoiceRefusal(ctx context.Context, t kernel.Task, c cases.
 		}
 	case !offered && choice == cases.AnswerWait:
 		return fmt.Sprintf("`wait` is not among the choices of this case: %s. Take one of them, or call `hand_up`.", list), nil
-	case offered && answer == cases.AnswerGo && in.Rung == 2:
-		if strings.TrimSpace(in.Res.Note) == "" || slices.ContainsFunc(offers, func(o cases.QuestionChoice) bool { return o.Value == choice && in.Res.Note == o.Label }) {
-			return "`text` is empty. Write the cause and the change, then call `answer` again.", nil
-		}
-		for _, path := range ChoiceFiles(in.Res) {
-			if r.closedToAgents(path) {
-				return fmt.Sprintf("File %s is closed to agents. Call `hand_up` with the cause and the change.", path), nil
-			}
-		}
-	case choice == cases.ActClose:
-		series, err := r.store.CardAlerts(ctx, t.ID)
-		if err != nil || !clears(series) {
-			return "", err
-		}
-		if in.Rung == 2 {
-			return fmt.Sprintf("The alert of card %s still fires, and only a human can end its card.", cases.ShownName(t)) + r.passUp(t, c, choice, in.Chat), nil
-		}
-		if strings.TrimSpace(in.Res.Note) == "" {
-			return "The alert still fires, so the end of this card needs your reason. Write it in the note, then press \u201cEnd the card\u201d again.", nil
-		}
+	case offered && in.Rung == 2 && (answer == cases.AnswerGo || answer == cases.AnswerSame || answer == cases.AnswerWait):
+		return r.groundsRefusal(in, answer, offers), nil
 	}
 	return "", nil
 }
 
+// groundsRefusal is why the project agent's answer, one of offers, lacks what
+// code can check of it: a look at the cluster in its turn, its words, and for a
+// go the files that the change touches.
+func (r *ladder) groundsRefusal(in ActInput, answer string, offers []cases.QuestionChoice) string {
+	if !slices.ContainsFunc(in.Read, func(c cases.CaseRead) bool { return c.Tool == policy.ToolInspect }) {
+		return "You read nothing of the cluster in this turn. Call `inspect` on what the alert names, then call `answer` again."
+	}
+	if strings.TrimSpace(in.Res.Note) == "" || slices.ContainsFunc(offers, func(o cases.QuestionChoice) bool { return o.Value == in.Res.Action && in.Res.Note == o.Label }) {
+		if answer == cases.AnswerGo {
+			return "`text` is empty. Write the cause and the change, then call `answer` again."
+		}
+		return "`text` is empty. Name the fact that shows the cause, then call `answer` again."
+	}
+	if answer != cases.AnswerGo {
+		return ""
+	}
+	files := ChoiceFiles(in.Res)
+	if len(files) == 0 {
+		return "`files` is empty. List the files to change, then call `answer` again."
+	}
+	for _, path := range files {
+		switch {
+		case !fs.ValidPath(path) || path == "." || strings.TrimSpace(path) != path || strings.HasPrefix(path, "- ") || strings.ContainsAny(path, "`'\"*\\\n\t"):
+			return fmt.Sprintf("%q in `files` is no path. Write each file as its path from the root of the repository, such as deploy/app.yaml, then call `answer` again.", path)
+		case r.closedToAgents(path):
+			return fmt.Sprintf("File %s is closed to agents. Call `hand_up` with the cause and the change.", path)
+		}
+	}
+	return ""
+}
+
+// noticeRefusal is why human card t, a notice, does not take choice, none of
+// offers: a fact ends it.
+func noticeRefusal(t kernel.Task, offers []cases.QuestionChoice) string {
+	return fmt.Sprintf("The factory ends card %s when %s, so no answer ends it. Take one of its choices: %s.", cases.ShownName(t), notices[t.Source].until, choiceList(offers))
+}
+
 // ChoiceFiles are the files that the answer res of go names.
 func ChoiceFiles(res cases.Resolution) []string {
-	text, _ := res.Args["files"].(string)
-	return strings.FieldsFunc(text, func(c rune) bool { return c == '\n' || c == ',' || c == ' ' })
+	var files []string
+	if b, err := json.Marshal(res.Args["files"]); err == nil {
+		_ = json.Unmarshal(b, &files) // another shape names no file
+	}
+	return files
 }
 
 // closedToAgents says the policy lets no agent change path.
@@ -367,10 +486,10 @@ func (r *ladder) sleep(ctx context.Context, t kernel.Task, c cases.Case, in ActI
 	}
 	if in.Res.Action == cases.AnswerDone {
 		said := strings.TrimSpace(cases.FactString(c, "happened"))
-		if !strings.HasSuffix(said, stillFires) {
+		if said == "" || said != cases.FactString(c, SaidDoneFact) {
 			said = strings.TrimSpace(said + " " + stillFires)
 		}
-		if err := r.store.SetCaseFacts(ctx, c.ID, map[string]any{"happened": said}); err != nil {
+		if err := r.store.SetCaseFacts(ctx, c.ID, map[string]any{"happened": said, SaidDoneFact: said}); err != nil {
 			return ActResult{}, CaseEnded(err)
 		}
 	}
@@ -392,9 +511,10 @@ func (r *ladder) sleep(ctx context.Context, t kernel.Task, c cases.Case, in ActI
 // it".
 const stillFires = "A human said that the work is done, and the alert still fires."
 
-// joinCard puts the alerts of card t on the card that choice names, and answers
-// why not when that card ended since the choice was offered.
-func (r *ladder) joinCard(ctx context.Context, t kernel.Task, target, by string) error {
+// joinCard puts the alerts of card t on card target, says so there with note,
+// and answers why not when that card ended since the choice was offered. A
+// second run finds the alerts moved and the comment posted.
+func (r *ladder) joinCard(ctx context.Context, t kernel.Task, target, by, note string) error {
 	k, ok, err := r.store.Task(ctx, target)
 	if err != nil {
 		return err
@@ -408,12 +528,25 @@ func (r *ladder) joinCard(ctx context.Context, t kernel.Task, target, by string)
 	if !live {
 		return ErrActRefused(fmt.Sprintf("Card #%d ended. Read the choices of this case again and take another one.", k.IssueNumber))
 	}
-	return nil
+	repo, err := kernel.SplitRepo(k.Repository)
+	if err != nil {
+		return err
+	}
+	from := fmt.Sprintf("#%d", t.IssueNumber)
+	switch {
+	case t.IssueNumber == 0:
+		from = "\u201c" + textutil.OneLine(brief.CardTitle(t)) + "\u201d"
+	case t.Repository != k.Repository:
+		from = t.Repository + from
+	}
+	_, err = r.forgejo.CommentMarked(ctx, repo.Owner, repo.Name, k.IssueNumber,
+		r.untrusted(t, fmt.Sprintf("The alert of card %s joined this card as the same cause:\n\n%s", from, gateresults.Fenced(note))), "join "+t.ID)
+	return err
 }
 
 // alertHandUp says case c of card t is an alert's: code makes its hand-up a
 // human's at every autonomy, for the statement names it as the end of every
 // cause that no card, no change and no wait ends.
 func alertHandUp(t kernel.Task, c cases.Case) bool {
-	return alertCard(t) && c.Kind == casekinds.CaseHumanCard
+	return StatementEnds(t, c.Kind)
 }

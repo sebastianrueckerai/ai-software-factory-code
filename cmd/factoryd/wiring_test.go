@@ -106,6 +106,9 @@ func TestMainWiresTheAlertRepetitionPass(t *testing.T) {
 	if !regexp.MustCompile(`(?s)passes\.Run\(ctx, "alert_repetition", time\.Minute, [^,]+, func\(ctx context\.Context\) error \{\s+return alertIntake\.RepetitionPass\(`).Match(mainGo) {
 		t.Error("main.go does not run alertIntake.RepetitionPass every minute")
 	}
+	if !regexp.MustCompile(`passes\.Run\(ctx, "alert_clears", time\.Minute, [^,]+, alertIntake\.ClearPass\)`).Match(mainGo) {
+		t.Error("main.go does not run alertIntake.ClearPass every minute: a card whose clear came while Forgejo did not answer stays open")
+	}
 }
 
 // main.go hands the registrar the store for the cards it files outside any

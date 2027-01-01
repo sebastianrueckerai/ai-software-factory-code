@@ -167,7 +167,7 @@ func TestAStalePressOfEveryPinnedWriteNamesTheChange(t *testing.T) {
 			func(r *rig) { r.patch(r.t, "t-e", `status = $2`, "running") },
 			"Card #13 runs an agent session now, or waits on another request or question, so the text would go elsewhere than the offer said. Offer tell_card again."},
 		{"routine_write after the file changed", withRoutine, "routine_write",
-			toolInput{Name: nightly.Name, Title: nightly.Title, Why: nightly.Why, Files: nightly.Files, Schedule: nightly.Schedule}, heldRoutine(nightly),
+			toolInput{Name: nightly.Name, Title: nightly.Title, Why: nightly.Why, Files: json.RawMessage(strconv.Quote(nightly.Files)), Schedule: nightly.Schedule}, heldRoutine(nightly),
 			movedRoutine, "Routine nightly changed since the offer. Read the routines, then offer the change again."},
 		{"routine_delete after the file changed", withRoutine, "routine_delete", toolInput{Name: nightly.Name}, heldRoutine(nightly),
 			movedRoutine, "Routine nightly changed since the offer. Read the routines, then offer the change again."},

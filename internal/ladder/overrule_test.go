@@ -71,11 +71,11 @@ func TestAHumansOverruleEndsTheReviewsFindings(t *testing.T) {
 // reached a human, who could only press "It is fine, go on".
 func TestAFlagOfACardWithOpenFindingsOffersTheOverrule(t *testing.T) {
 	open := cases.Facts{CaseFacts: cases.CaseFacts{Kind: casekinds.CaseMonitorFlag, Flag: "checkin_cut", ReviewFindings: []string{"1006937116ea"}}}
-	if got, want := factoryd.FlagFaces["checkin_cut"].Answers(open), []string{cases.ActSettle, cases.ActReverify + "/" + cases.VariantOverrule, cases.ActNote}; !slices.Equal(got, want) {
+	if got, want := factoryd.FlagFaces["checkin_cut"].Answers(open), []string{cases.ActReverify + "/" + cases.VariantOverrule, cases.ActNote}; !slices.Equal(got, want) {
 		t.Errorf("the flag's answers %q, want %q", got, want)
 	}
 	open.ReviewFindings = nil
-	if got, want := factoryd.FlagFaces["checkin_cut"].Answers(open), []string{cases.ActSettle, cases.ActNote}; !slices.Equal(got, want) {
+	if got, want := factoryd.FlagFaces["checkin_cut"].Answers(open), []string{cases.ActNote}; !slices.Equal(got, want) {
 		t.Errorf("the flag's answers with no finding %q, want %q", got, want)
 	}
 }

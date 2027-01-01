@@ -330,6 +330,9 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		if why := rungRefusal(c, f, in.Rung); why != "" {
 			return ActResult{}, agentRefused(why)
 		}
+		if why := settleRefusal(c, f, in); why != "" {
+			return ActResult{}, ErrActRefused(why)
+		}
 		if why := actRefusal(f, in, cases.ShownName(t)); why != "" {
 			return ActResult{}, ErrActRefused(why)
 		}
@@ -385,7 +388,7 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 			return r.sleep(ctx, t, c, in, own, wait)
 		}
 		if answer, target := cases.ChoiceTarget(res.Action); answer == cases.AnswerSame {
-			if err := r.joinCard(ctx, t, target, in.By); err != nil {
+			if err := r.joinCard(ctx, t, target, in.By, in.Res.Note); err != nil {
 				return ActResult{Case: c}, err
 			}
 		}
@@ -602,7 +605,7 @@ func (r *ladder) StoreMissedOffers(ctx context.Context) {
 			continue
 		}
 		for _, c := range r.withdrawReplaced(ctx, t, open) {
-			if c.Status == cases.CaseAtHuman && alertCard(t) {
+			if c.Status == cases.CaseAtHuman && liveChoices(t) {
 				r.refreshChoices(ctx, t, c)
 			}
 			if c.Status != cases.CaseAtHuman || !AnswersByOffers(c) {
@@ -646,7 +649,7 @@ func (r *ladder) StoreMissedOffers(ctx context.Context) {
 	}
 }
 
-// refreshChoices stores the face of alertCard t's case c at the human again when
+// refreshChoices stores the face of card t's case c at the human again when
 // the choices it shows are no longer those its state offers.
 func (r *ladder) refreshChoices(ctx context.Context, t kernel.Task, c cases.Case) {
 	live, err := r.withOffers(ctx, t, c)
@@ -1109,6 +1112,17 @@ func (r *ladder) overrule(ctx context.Context, t kernel.Task, in ActInput, f cas
 	return nil
 }
 
+// settleRefusal is why a human does not settle the monitor flag's case c on
+// facts f, "" when they may: a flag that asks nothing ends by its fact.
+func settleRefusal(c cases.Case, f cases.CaseFacts, in ActInput) string {
+	face, ok := FlagFaces[f.Flag]
+	if in.Rung != 3 || in.Res.Action != cases.ActSettle || c.Kind != casekinds.CaseMonitorFlag || !ok ||
+		slices.ContainsFunc(face.Answers(cases.Facts{CaseFacts: f, Case: c}), func(key string) bool { return strings.HasPrefix(key, cases.ActSettle) }) {
+		return ""
+	}
+	return "This notice asks nothing. The factory ends it once what it says is over, or once its card merges or ends. Until then, take \u201cNot now\u201d."
+}
+
 // actRefusal is why in may not answer the facts f of card, "" when it
 // may: no such rung, an action the table does not hold, an action that
 // answers a case on a card with none open, or the table's refusal, with
@@ -1194,8 +1208,11 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c cases.Case, i
 			return "", agentRefused(why)
 		}
 	}
+	if liveChoices(t) && !alertCard(t) && !offered {
+		return noticeRefusal(t, offers), nil
+	}
 	if in.Res.Action == cases.ActClose {
-		return "", nil // End the card ends any human card
+		return "", nil // End the card ends any other human card
 	}
 	switch {
 	case len(offers) == 0:

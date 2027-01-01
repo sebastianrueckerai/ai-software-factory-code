@@ -274,7 +274,7 @@ func (s *intakeStore) MoveAlerts(ctx context.Context, from string, to kernel.Tas
 			resolved_by = CASE WHEN $4 THEN $6 ELSE resolved_by END,
 			resolved_at = CASE WHEN $4 THEN now() ELSE resolved_at END
 			FROM target WHERE a.task_id = $1 AND a.kind = $7),
-		looked AS (UPDATE alert_firings SET analysis = $2 FROM target WHERE analysis = $1 AND NOT $4)
+		looked AS (UPDATE alert_firings SET analysis = $2 FROM target WHERE analysis = $1)
 		SELECT EXISTS (SELECT 1 FROM target)`,
 		from, to.ID, detail, same, alerts.VerdictSameCause, by, alerts.AlertSigNoz, manual.FinalStatuses).Scan(&live)
 	return live, err
@@ -324,20 +324,49 @@ func (s *intakeStore) RuleAnalysis(ctx context.Context, repository, rule, cause 
 	return got[0], nil
 }
 
-// RuleCards are the numbers of the cards that rule's alerts on repository were
-// filed for since since, oldest first.
-func (s *intakeStore) RuleCards(ctx context.Context, repository, rule string, since time.Time) ([]int64, error) {
-	return queryAll(ctx, s.db, `SELECT (detail->>'issue')::bigint FROM alerts WHERE kind = $1 AND source = $2 AND detail->>'repository' = $3
-		AND raised_at >= $4 AND COALESCE(detail->>'issue', '0') <> '0' GROUP BY 1 ORDER BY min(id)`, []any{alerts.AlertSigNoz, rule, repository, since},
-		func(row rowScanner) (n int64, err error) { return n, row.Scan(&n) })
+// RuleCards are the cards that hold rule's alerts on repository raised since
+// since, oldest first, each as that repository's text names it.
+func (s *intakeStore) RuleCards(ctx context.Context, repository, rule string, since time.Time) ([]string, error) {
+	return queryAll(ctx, s.db, `SELECT CASE WHEN t.repository = $3 THEN '' ELSE t.repository END || '#' || t.issue_number FROM alerts a JOIN tasks t ON t.id = a.task_id
+		WHERE a.kind = $1 AND a.source = $2 AND a.detail->>'repository' = $3 AND a.raised_at >= $4 AND t.issue_number > 0
+		GROUP BY t.repository, t.issue_number ORDER BY min(a.id)`, []any{alerts.AlertSigNoz, rule, repository, since},
+		func(row rowScanner) (ref string, err error) { return ref, row.Scan(&ref) })
 }
 
-// CloserOf is who closed card taskID, as the newest close answer says, else
-// the newest close of its issue that reached it; "" for neither.
+// FiledAlert is the newest alert of rule in namespace whose card was filed for
+// it, with the card; false for none.
+func (s *intakeStore) FiledAlert(ctx context.Context, rule, namespace string) (alerts.Alert, kernel.Task, bool, error) {
+	a, err := scanAlert(s.db.QueryRowContext(ctx, `SELECT `+alertColumns+` FROM alerts WHERE kind = $1 AND source = $2 AND detail->>'namespace' = $3
+		AND verdict IS DISTINCT FROM $4 AND EXISTS (SELECT 1 FROM tasks WHERE tasks.id = alerts.task_id) ORDER BY id DESC LIMIT 1`, alerts.AlertSigNoz, rule, namespace, alerts.VerdictSameCause))
+	if errors.Is(err, sql.ErrNoRows) {
+		return alerts.Alert{}, kernel.Task{}, false, nil
+	}
+	if err != nil {
+		return alerts.Alert{}, kernel.Task{}, false, err
+	}
+	t, ok, err := s.Task(ctx, a.TaskID)
+	return a, t, ok, err
+}
+
+// StartCards are the cards that held the firing of fingerprint that started at
+// at, oldest first.
+func (s *intakeStore) StartCards(ctx context.Context, fingerprint, at string) ([]kernel.Task, error) {
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE id IN (SELECT task_id FROM alerts WHERE kind = $1 AND fingerprint = $2 AND detail->>'starts_at' = $3)
+		ORDER BY created_at, id`, alerts.AlertSigNoz, fingerprint, at)
+}
+
+// OpenAlertCards are the human cards that wait with an open alert of their own.
+func (s *intakeStore) OpenAlertCards(ctx context.Context) ([]kernel.Task, error) {
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE kind = 'human' AND source = $1 AND status = ANY($2)
+		AND EXISTS (SELECT 1 FROM alerts WHERE alerts.task_id = tasks.id AND alerts.kind = $3 AND verdict IS NULL) ORDER BY id`,
+		kernel.SourceAlert, cases.HumanCardWaits, alerts.AlertSigNoz)
+}
+
+// CloserOf is who ended card taskID with an answer, as the newest close answer
+// says; "" for none, as after a bare close of its issue, which says no reason.
 func (s *intakeStore) CloserOf(ctx context.Context, taskID string) (string, error) {
 	var who string
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT author FROM intake_events WHERE task_id = $1 AND kind IN ($2, 'issue_closed')
-		ORDER BY kind = $2 DESC, id DESC LIMIT 1), '')`, taskID, cases.IntakeCloseAnswer).Scan(&who)
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT author FROM intake_events WHERE task_id = $1 AND kind = $2 ORDER BY id DESC LIMIT 1), '')`, taskID, cases.IntakeCloseAnswer).Scan(&who)
 	return who, err
 }
 

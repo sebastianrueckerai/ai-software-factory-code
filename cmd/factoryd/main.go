@@ -603,6 +603,7 @@ func main() {
 	passes.Run(ctx, "signoz", time.Minute, 2*time.Minute, func(ctx context.Context) error {
 		return alertIntake.SweepSigNoz(ctx, time.Now())
 	})
+	passes.Run(ctx, "alert_clears", time.Minute, 2*time.Minute, alertIntake.ClearPass)
 	passes.Run(ctx, "alert_repetition", time.Minute, 2*time.Minute, func(ctx context.Context) error {
 		return alertIntake.RepetitionPass(ctx, time.Now())
 	})

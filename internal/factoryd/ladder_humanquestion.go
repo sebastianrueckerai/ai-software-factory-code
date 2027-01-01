@@ -65,8 +65,8 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 			Ask: b.Title,
 			Why: b.Why,
 			Info: spend + "\n\nRaise `max_budget` in k8s/platform/litellm/helmrelease.yaml, the LiteLLM helmrelease, which stays at 1.25 times the cap or more: " + link +
-				"\n\nThe policy cap needs no change. Close this issue once decided.\n\nThe newest refusal:\n\n" + gateresults.Fenced(m.Refusal),
-			Choices:  HumanDoneChoices,
+				"\n\nThe policy cap needs no change. This card ends once a model call answers again.\n\nThe newest refusal:\n\n" + gateresults.Fenced(m.Refusal),
+			Choices:  NoticeChoices(kernel.SourceMonthCap),
 			Happened: happened,
 			Waits:    "Model calls fail until the guard's limit is raised.",
 			Moments:  said,
@@ -81,7 +81,7 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 	}
 	info := "The gateway refuses every further call until the month ends, a human resets the month's count in the console's status panel, or the cap is raised by a commit. " +
 		"A task it refused waits on its card and resumes on its own once the count is reset, the cap is raised or the month turns. Raising the cap is a commit to the `month_eur` line, " +
-		"like any setting: " + link + "\n\nClose this issue once decided."
+		"like any setting: " + link + "\n\nThis card ends by itself then."
 	if m.Refusal != "" {
 		info += "\n\nThe newest refusal:\n\n" + gateresults.Fenced(m.Refusal)
 	}
@@ -90,7 +90,7 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 		Ask:      b.Title,
 		Why:      b.Why,
 		Info:     spend + info,
-		Choices:  HumanDoneChoices,
+		Choices:  NoticeChoices(kernel.SourceMonthCap),
 		Happened: happened,
 		Waits:    "Every model call waits until a human resets the month's count in the console's status panel, the limit is raised by a commit, or the month ends.",
 		Moments:  said,

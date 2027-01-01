@@ -528,7 +528,7 @@ func (r *Jobs) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.Ta
 		strings.Contains(t.Objective, acceptedList(res.Accepted)) && strings.Contains(t.Objective, acceptedOpens) == (len(res.Accepted) > 0) {
 		return false, nil
 	}
-	b := factoryd.HumanCardText(q, "", false)
+	b := factoryd.HumanCardText(q, "", t.Source)
 	if t.IssueNumber != 0 {
 		if err := r.Forgejo.EditIssue(ctx, repo.Owner, repo.Name, t.IssueNumber, b.Title, brief.IssueText(b)); err != nil {
 			return false, err

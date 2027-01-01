@@ -3,12 +3,14 @@ package intake_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/chain"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/signoztest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
@@ -220,12 +222,10 @@ func TestAFiringDuringAnAnalysisGetsItsOwnCard(t *testing.T) {
 	if len(analysis) != 1 || analysis[0].Kind != "human" {
 		t.Fatalf("open cards %+v, want the one analysis, a human card", analysis)
 	}
-	for _, want := range []string{"The alert 5xx rate above 5 % fired 3 times in 7 days, 20 minutes in total: 2026-12-20 10:00 to 10:10 UTC, 2026-12-21 10:00 to 10:10 UTC, 2026-12-22 10:00 UTC. " +
-		"Find the cause: read the cluster with `kubectl get`, `describe` and `logs`. Then make the change that removes it. If no change in a repository can, call `escalate` with one question " +
-		"with a yes or no answer, the quantity and the cost in EUR. Earlier cards: "} {
-		if !strings.Contains(analysis[0].Objective, want) {
-			t.Errorf("the analysis lacks %q:\n%s", want, analysis[0].Objective)
-		}
+	const facts = "The alert \"5xx rate above 5 %\" fired in 3 episodes in 7 days, 20 minutes in total. An episode is one firing, or several less than an hour apart. " +
+		"The firings: 2026-12-20 10:00 to 10:10 UTC, 2026-12-21 10:00 to 10:10 UTC, 2026-12-22 10:00 UTC. Cards that this alert got in these 7 days: "
+	if text := analysis[0].Objective; !strings.Contains(text, facts) || strings.Contains(text, "escalate") || strings.Contains(text, "kubectl") {
+		t.Errorf("the analysis for the project agent says:\n%s\nwant the facts %q and no task of an agent's card", text, facts)
 	}
 	alertsDeliver(r, sigAlert("firing", "fp", "demo-staging", day(23), alertsNeverEnds))
 	repeatsPass(r, alertsAt(day(23)))
@@ -240,7 +240,7 @@ func TestAFiringDuringAnAnalysisGetsItsOwnCard(t *testing.T) {
 	if ids := open(); len(ids) != 2 {
 		t.Fatalf("open cards %q after a firing during the analysis, want the analysis and the firing's own", ids)
 	}
-	if got := alertsHappened(r, analysis[0].ID); got != "It fired 4 times in 7 days, 30 minutes in total." {
+	if got := alertsHappened(r, analysis[0].ID); got != "It fired in 4 episodes in 7 days, 30 minutes in total." {
 		t.Errorf("the analysis says %q, want the later firing in its count", got)
 	}
 	alertsDeliver(r, sigAlert("resolved", "fp", "demo-staging", day(23), end(23)))
@@ -269,7 +269,7 @@ func TestFifteenFailedJobsOpenOneAnalysis(t *testing.T) {
 			t.Fatalf("%d cards after night %d, want %d", n, night, want)
 		}
 	}
-	if k := alertsTasks(r)[0]; k.Kind != "agent" || !strings.Contains(k.Objective, "The alert Job failed fired 3 times in 7 days: ") || !strings.Contains(k.Objective, "The cause that fired: `job-00` in `demo-staging`.") {
+	if k := alertsTasks(r)[0]; k.Kind != "agent" || !strings.Contains(k.Objective, "The alert \"Job failed\" fired in 3 episodes in 7 days. An episode ") || !strings.Contains(k.Objective, factoryd.AnalysisTask) || !strings.Contains(k.Objective, "The cause that fired: `job-00` in `demo-staging`.") {
 		t.Fatalf("the analysis is %s %s, want an agent's on job-00", k.Kind, k.Objective)
 	}
 	named := strings.Join(alertsComments(r), "\n")
@@ -290,6 +290,8 @@ func TestAnAlertThatOutlivesItsCardFilesAgainUnlessAHumanEndedIt(t *testing.T) {
 		status, closer string
 		again          bool
 	}{
+		"a human's card, issue closed, no answer": {true, "done", "", true},
+
 		"a merged change":               {false, "done", "", true},
 		"a failed card":                 {false, "failed", "", true},
 		"closed by the project agent":   {false, "closed", kernel.ChatUser, true},
@@ -321,6 +323,12 @@ func TestAnAlertThatOutlivesItsCardFilesAgainUnlessAHumanEndedIt(t *testing.T) {
 				}
 				if tc.closer != "" {
 					if _, err := r.pg.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: open, Kind: cases.IntakeCloseAnswer, Author: tc.closer, Body: "closed"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.human && tc.closer == "" {
+					// as the close of its issue on Forgejo judges the rows
+					if err := r.pg.JudgeTaskAlerts(ctx, open, alerts.AlertSigNoz, alerts.VerdictReal, writer); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -403,31 +411,136 @@ func TestANewSeriesOfAJoinedRuleFilesItsOwnCard(t *testing.T) {
 	}
 }
 
-// An analysis that ended with no change was a decision to live with the count:
-// 3 firings filed it, and the next card waits for the 6th in 7 days.
-func TestAnAnalysisClosedWithNoChangeComesBackAtTwiceTheCount(t *testing.T) {
+// An analysis that a human's answer ended with no change was a decision to live
+// with the count: 3 firings filed it, and the next card waits for the 6th in 7
+// days. One that the project agent ended decided nothing: the firings count from
+// its end, and the 3rd after it files the next card.
+func TestOnlyAHumansEndOfAnAnalysisDoublesTheBound(t *testing.T) {
+	for closer, want := range map[string]map[int]int{
+		writer:          {-6: 0, -5: 0, -4: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 2},
+		kernel.ChatUser: {-6: 0, -5: 0, -4: 1, 1: 1, 2: 1, 3: 2},
+	} {
+		t.Run(closer, func(t *testing.T) {
+			r := newAlertRig(t)
+			ctx := context.Background()
+			alertsHumanDemo(r)
+			now := time.Now().UTC().Truncate(time.Second)
+			for _, day := range slices.Sorted(maps.Keys(want)) {
+				at := now.Add(time.Duration(day) * 24 * time.Hour)
+				if err := r.pg.StartFiring(ctx, alerts.Firing{Repository: demoRepo, Rule: "room", Fingerprint: "fp", StartedAt: at}); err != nil {
+					t.Fatal(err)
+				}
+				if err := r.pg.EndFiring(ctx, "fp", at.Add(time.Minute)); err != nil {
+					t.Fatal(err)
+				}
+				repeatsPass(r, at.Add(time.Minute))
+				tasks := alertsTasks(r)
+				if len(tasks) != want[day] {
+					t.Fatalf("day %d: %d analysis cards, want %d", day, len(tasks), want[day])
+				}
+				if day == -4 {
+					if _, err := r.pg.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: tasks[0].ID, Kind: cases.IntakeCloseAnswer, Author: closer, Body: "closed"}); err != nil {
+						t.Fatal(err)
+					}
+					alertsEnd(r, tasks[0].ID, "closed", now)
+				}
+			}
+		})
+	}
+}
+
+// A rule that flaps gets one card in an episode: it fires 6 times, 3 minutes
+// apart, one minute each. The first firing files a card that its clear ends, and
+// each later one waits 15 minutes for its own clear. All 6 count. A firing that
+// stands past the 15 minutes files the second card.
+func TestARuleThatFlapsFilesOneCard(t *testing.T) {
 	r := newAlertRig(t)
 	alertsHumanDemo(r)
-	now := time.Now().UTC().Truncate(time.Second)
-	fire := func(day int) {
-		t.Helper()
-		at := now.Add(time.Duration(day) * 24 * time.Hour)
-		if err := r.pg.StartFiring(context.Background(), alerts.Firing{Repository: demoRepo, Rule: "room", Fingerprint: "fp", StartedAt: at}); err != nil {
-			t.Fatal(err)
-		}
-		if err := r.pg.EndFiring(context.Background(), "fp", at.Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		repeatsPass(r, at.Add(time.Minute))
+	start := time.Now().UTC().Truncate(time.Second)
+	stamp := func(minute int) string { return start.Add(time.Duration(minute) * time.Minute).Format(time.RFC3339) }
+	for i := range 6 {
+		alertsDeliver(r, sigAlert("firing", "fp", "demo-staging", stamp(3*i), alertsNeverEnds))
+		alertsDeliver(r, sigAlert("resolved", "fp", "demo-staging", stamp(3*i), stamp(3*i+1)))
 	}
-	for _, step := range []struct{ day, cards int }{{-3, 0}, {-2, 0}, {-1, 1}, {1, 1}, {2, 1}, {3, 2}} {
-		fire(step.day)
-		tasks := alertsTasks(r)
-		if len(tasks) != step.cards {
-			t.Fatalf("day %d: %d analysis cards, want %d", step.day, len(tasks), step.cards)
+	if cards, fired := alertsTasks(r), repeatsFirings(r); len(cards) != 1 || cards[0].Status != "closed" || len(fired) != 6 {
+		t.Fatalf("%d firings and the cards %+v, want 6 and one card that the first clear ended", len(fired), cards)
+	}
+	a, listed := alertsFiring("fp", "5xx rate above 5 %", "demo-staging", "demo-app", stamp(18))
+	alertsDeliver(r, a)
+	r.signoz.SetAlerts(listed)
+	alertsSweep(r, stamp(32))
+	if n := len(alertsTasks(r)); n != 1 {
+		t.Fatalf("14 minutes into the last firing: %d cards, want 1", n)
+	}
+	alertsSweep(r, stamp(33))
+	if n := len(alertsTasks(r)); n != 2 {
+		t.Fatalf("15 minutes into the last firing: %d cards, want 2", n)
+	}
+}
+
+// A card filed again names the cards before it and how each ended. Two agent
+// cards ended and the alert still fires from the same start, so the third card is
+// a human's and says so.
+func TestTheSecondRefileOfOneStartIsAHumansCard(t *testing.T) {
+	r := newAlertRig(t)
+	a, listed := alertsFiring("fp1", "5xx rate above 5 %", "demo-staging", "demo-app", alertsFiredAt)
+	alertsDeliver(r, a)
+	r.signoz.SetAlerts(listed)
+	ended := time.Now().UTC().Truncate(time.Second)
+	lines := ""
+	for i, status := range []string{"done", "failed"} {
+		k := alertsTasks(r)[i]
+		if k.Kind != "agent" {
+			t.Fatalf("card %d is a %s's, want an agent's", i+1, k.Kind)
 		}
-		if step.day == -1 {
-			alertsEnd(r, tasks[0].ID, "closed", now)
+		alertsEnd(r, k.ID, status, ended)
+		lines += fmt.Sprintf("- Card #%d ended %s at %s\n", k.IssueNumber, status, ended.Format(time.RFC3339))
+		ended = ended.Add(31 * time.Minute)
+		alertsSweep(r, ended.Format(time.RFC3339))
+		next := alertsTasks(r)[i+1]
+		if want := "The alert still fires from the same start, so the cards before this one did not remove its cause:\n" + lines; !strings.Contains(next.Objective, want) {
+			t.Fatalf("card %d says:\n%s\nwant %q", i+2, next.Objective, want)
+		}
+	}
+	last := alertsTasks(r)[2]
+	if want := "2 agent cards ended and did not stop it."; last.Kind != "human" || !strings.Contains(last.Why, want) {
+		t.Fatalf("the third card is a %s's, because %q; want a human's that says %q", last.Kind, last.Why, want)
+	}
+}
+
+// A card of the code before, which a human had commented on, stays open though
+// its alert cleared: no clear comes again. The first pass ends it with both
+// times. A card whose alert fires stays, and so does an event's.
+func TestThePassEndsACardWhoseAlertClearedBefore(t *testing.T) {
+	r := newAlertRig(t)
+	ctx := context.Background()
+	alertsHumanDemo(r)
+	event, _ := alertsFiring("fp-event", "Claim lost", "demo-staging", "demo-app", "2026-12-22T14:00:00Z", "event", "true")
+	alertsDeliver(r, sigAlert("firing", "fp-old", "demo-staging", "2026-12-22T14:00:00Z", alertsNeverEnds), sigAlert("firing", "fp-fires", "demo-prod", "2026-12-22T14:00:00Z", alertsNeverEnds), event)
+	cards := map[string]string{}
+	for _, row := range alertsRows(r) {
+		cards[row.Fingerprint] = row.TaskID
+		if row.Fingerprint == "fp-fires" {
+			continue
+		}
+		if err := r.pg.MergeAlertDetail(ctx, row.ID, map[string]any{"resolved_at": "2026-12-22T14:30:00Z"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET status = 'at_human', owner_rung = 3, next_wake_at = NULL WHERE task_id = $1`, cards["fp-old"]); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := r.alerts.ClearPass(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := alertsTask(r, cards["fp-old"]); got.Status != "closed" || got.ClosingReason != "The alert fired from 2026-12-22T14:00:00Z until 2026-12-22T14:30:00Z." {
+		t.Errorf("the old card is %s for %q, want it closed with both times", got.Status, got.ClosingReason)
+	}
+	for _, fp := range []string{"fp-fires", "fp-event"} {
+		if got := alertsTask(r, cards[fp]); kernel.Final(got.Status) {
+			t.Errorf("the card of %s is %s, want it open", fp, got.Status)
 		}
 	}
 }

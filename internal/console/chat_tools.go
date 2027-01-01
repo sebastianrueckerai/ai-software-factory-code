@@ -173,7 +173,7 @@ type toolInput struct {
 	// keys, BriefText its brief's text and SkipUndo a Skip once's undo.
 	Name      string           `json:"name,omitempty"`
 	Schedule  []policy.Trigger `json:"schedule,omitempty"`
-	Files     string           `json:"files,omitempty"`
+	Files     json.RawMessage  `json:"files,omitempty"` // the answer's list of paths, a routine's one word
 	BriefText string           `json:"brief_text,omitempty"`
 	WhileOpen string           `json:"while_open,omitempty"`
 	Missed    string           `json:"missed,omitempty"`
@@ -1050,14 +1050,23 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 }
 
 // answerFiles describes the answer tool's files.
-const answerFiles = "With a choice `go`: the files that the change touches, one path on each line."
+const answerFiles = "With a choice `go`: the files to change, each as its path from the root of the repository."
+
+// answerFilesParam is the answer tool's files.
+func answerFilesParam() map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": answerFiles}
+}
 
 // answerChoice answers the question of human card in, or its case, with the
 // choice in names by its value, in's text the note beside it.
 func (t *turn) answerChoice(ctx context.Context, in toolInput) (string, error) {
 	k, err := t.card(in)
-	if answer, _ := cases.ChoiceTarget(in.Choice); err == nil && answer == cases.AnswerGo && in.Files != "" {
-		in.Args, err = json.Marshal(map[string]string{"files": in.Files})
+	if answer, _ := cases.ChoiceTarget(in.Choice); err == nil && answer == cases.AnswerGo && in.Files != nil {
+		var files []string
+		if json.Unmarshal(in.Files, &files) != nil {
+			return "", refuseAgent(http.StatusBadRequest, "`files` is no list. Write it as a list of paths, such as [\"deploy/app.yaml\"], then call `answer` again.")
+		}
+		in.Args, err = json.Marshal(map[string][]string{"files": files})
 	}
 	switch {
 	case err != nil:
@@ -2288,7 +2297,7 @@ func init() {
 			"action": map[string]any{"type": "string", "enum": actionNames(),
 				"description": "the act this answer performs on the card's case, continue when none"},
 			"choice":  str("The value of the choice you take on a human card's question. Put your note in `text`. Leave `action` out."),
-			"files":   str(answerFiles),
+			"files":   answerFilesParam(),
 			"confirm": map[string]any{"type": "boolean", "description": "true runs an answer whose earlier call was held"},
 			"args": map[string]any{"type": "object", "description": "action's arguments, none for retry and replan",
 				"properties": map[string]any{

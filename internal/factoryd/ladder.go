@@ -2125,7 +2125,7 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c cases.Case, reas
 		if page, err = r.withOffers(ctx, t, page); err != nil {
 			return 0, err
 		}
-		if page.Facts["offers"] != nil && alertCard(t) {
+		if page.Facts["offers"] != nil && liveChoices(t) {
 			if err := r.store.SetCaseFacts(ctx, c.ID, map[string]any{"offers": page.Facts["offers"]}); err != nil {
 				return 0, err
 			}
@@ -2435,7 +2435,11 @@ func (r *ladder) fileFace(ctx context.Context, t kernel.Task, c cases.Case, repo
 		}
 	}
 	if t.IssueNumber == 0 {
-		b := HumanCardText(q, "", false)
+		source := t.Source
+		if source == kernel.SourceChat {
+			source = "" // who asked in the chat is not read here
+		}
+		b := HumanCardText(q, "", source)
 		asking := t
 		asking.Status = "waiting-human"
 		filed, _, err := fileOnIssue(ctx, r.forgejo, repo, b, stringsOf(held["labels"]), asking, func(f kernel.Task) (kernel.Task, error) {

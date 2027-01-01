@@ -2219,7 +2219,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	case value == cases.AnswerPark || value == factoryd.AnswerKeepWaiting:
 		note = fmt.Sprintf("The ask is settled: the card keeps waiting; nothing was posted on %s.", cardRef(a, t))
 	case answer == cases.AnswerGo:
-		to := factoryd.Handover{Project: target, Note: beside, Agent: a.decider == "agent", Files: factoryd.ChoiceFiles(res)}
+		to := factoryd.Handover{Project: target, Note: beside, Agent: a.decider == "agent", Files: factoryd.ChoiceFiles(res), Analysis: k.Facts[factoryd.AnalysisFact] != nil}
 		// the agent card is filed with the hand-over: a client that leaves now must not leave the old card waiting
 		var stop context.CancelFunc
 		ctx, stop = tailContext(ctx)

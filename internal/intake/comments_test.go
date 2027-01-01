@@ -15,6 +15,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // eventsFork is the bot's fork of the code repository, where an agent
@@ -270,5 +271,66 @@ func TestACommentOnAPlanAtRestGetsAReplyAndReplansNothing(t *testing.T) {
 				t.Fatalf("replies %q, want %q", replies, tc.reply)
 			}
 		})
+	}
+}
+
+// A bare close on Forgejo ends no card that a measured fact ends, and none that
+// needs a reason: the issue opens again with one comment that says what ends the
+// card, at a second close too. A close that an answer on the card drives, and
+// the factory's own close once the fact came, end it.
+func TestABareCloseEndsNoNotice(t *testing.T) {
+	const stays = "A close of this issue does not end the card, so the factory opened the issue again. "
+	for source, says := range map[string]string{
+		kernel.SourceMonthCap:       stays + "The factory ends the card when the month ends or the limit no longer stops model calls.",
+		kernel.SourceFreezeCard:     stays + "The factory ends the card when the provider's limit resets and the model class answers again.",
+		kernel.SourceProviderOutage: stays + "The factory ends the card when the model provider answers the project agent again.",
+		kernel.SourceChatBudget:     stays + "The factory ends the card when the chat's budget rises or the month ends.",
+		kernel.SourcePlatformDeaths: stays + "To end it, take “End the card” on the card in the console and write your reason.",
+		kernel.SourceConfig:         "",
+	} {
+		for _, by := range []string{"a bare close", "an answer", "the factory"} {
+			t.Run(source+"/"+by, func(t *testing.T) {
+				r := newRig(t)
+				ctx := context.Background()
+				is := r.fj.AddIssue(codeRepo, r.fj.BotUser, "A notice", "x")
+				eventsCard(t, r, kernel.Task{ID: "t1", Kind: "human", Status: "waiting-human", Source: source, IssueNumber: is.Number})
+				closer := writer
+				switch by {
+				case "an answer":
+					if _, err := r.in.RecordCloseAnswer(ctx, "t1", writer, "The node is sold."); err != nil {
+						t.Fatal(err)
+					}
+				case "the factory":
+					closer = r.fj.BotUser
+					if _, err := r.pg.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: "t1", Kind: cases.IntakeFactoryClosed, Author: closer, CommentID: is.Number}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				stands := by == "a bare close" && says != ""
+				for range 2 {
+					r.fj.Edit(func() { is.State = "closed" })
+					if rec := r.post("issues", eventsIssueClosed(is.Number, closer)); rec.Code >= 300 {
+						t.Fatalf("the close: %d %s", rec.Code, rec.Body)
+					}
+					if got := eventsTask(t, r, "t1").Status; (got == "waiting-human") != stands {
+						t.Fatalf("the card is %s, want it still waiting: %v", got, stands)
+					}
+				}
+				var state string
+				var said []string
+				r.fj.Edit(func() {
+					state = is.State
+					for _, c := range is.Comments {
+						said = append(said, c.Body)
+					}
+				})
+				if (state == "open") != stands {
+					t.Errorf("the issue is %s, want it open: %v", state, stands)
+				}
+				if stands && (len(said) != 1 || !strings.HasPrefix(said[0], says+"\n")) || !stands && len(said) != 0 {
+					t.Errorf("the comments %q, want one %q where the card stays", said, says)
+				}
+			})
+		}
 	}
 }

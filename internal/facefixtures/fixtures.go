@@ -325,7 +325,7 @@ func (b *builder) asked(group, name string, t kernel.Task, ask cases.HumanAsk, a
 // card of EscalateToHuman, whose by asks, and of fileHumanTask, whose
 // source does.
 func (b *builder) human(group, name string, n int64, source, by string, ask cases.HumanAsk, age time.Duration) Fixture {
-	br := factoryd.HumanCardText(ask.Q, by, ask.Via == kernel.ViaChat)
+	br := factoryd.HumanCardText(ask.Q, by, source)
 	objective := alerts.IssueObjective(br.Title, br.Body)
 	t := kernel.Task{ID: TaskID(n), Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: n, Source: source,
 		Objective: objective, Moments: ask.Q.Moments.In(objective), Why: br.Why, Author: "factory-agent", RiskClass: "standard", CreatedAt: b.now.Add(-age)}
@@ -1673,7 +1673,7 @@ func (b *builder) actions() {
 		case cases.ActDeployNow:
 			fx = humanSourceOf(kernel.SourceProductionHeld).file(b, GroupAction, name, b.next())
 		case cases.ActSettle:
-			fx = b.flag(GroupAction, name, "queued_over_bound")
+			fx = b.flag(GroupAction, name, "wait_over_bound")
 		case cases.ActSalvage:
 			fx = b.flag(GroupAction, name, "wait_over_bound")
 		case cases.ActDropPromise, cases.ActReturnTest:

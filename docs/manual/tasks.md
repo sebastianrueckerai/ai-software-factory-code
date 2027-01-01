@@ -461,8 +461,9 @@ lists the newest 10, each with its day and time, the card or CI job it
 hit, its cause and its node. One card is open at a time: its face holds
 every death since 24 hours before its filing, a new death rewrites it
 wherever the card stands, and a death at or before the end of the last
-closed card counts no more. Its answers are "I did it", which ends it, "Have
-the factory do it", which starts an agent card on the cause, and "Not now".
+closed card counts no more. Its answers are "Have the factory do it",
+which starts an agent card on the cause, "Not now", and "End the card", which
+needs a reason.
 
 ## Reading the code
 
