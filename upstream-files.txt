@@ -31,7 +31,7 @@
 buildkit v0.35.2 buildkit-v0.35.2.linux-amd64.tar.gz https://github.com/moby/buildkit/releases/download/v0.35.2/buildkit-v0.35.2.linux-amd64.tar.gz 4c4f173e211d644cc02b04f6af5701d570888edcc28509e2b2835fa1cff49b67 group buildkit
 crane v0.22.1 go-containerregistry_Linux_x86_64.tar.gz https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
 gosec v2.31.0 gosec_2.31.0_linux_amd64.tar.gz https://github.com/securego/gosec/releases/download/v2.31.0/gosec_2.31.0_linux_amd64.tar.gz 2b7a0a078ae4a524459181d8eec8fb993a171c6038ffc9c0b3e8d2223f0e5cf0
-osv-scanner v2.7.1 osv-scanner_linux_amd64 https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+osv-scanner v2.8.1 osv-scanner_linux_amd64 https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
 forgejo-runner v13.3.0 forgejo-runner-13.3.0-linux-amd64 https://code.forgejo.org/forgejo/runner/releases/download/v13.3.0/forgejo-runner-13.3.0-linux-amd64 29c95bf65db9444abdd08851c46c26fd81fc6849033d2b055cadcedb1014c5de
 
 # Dockerfile.sandbox's downloads
