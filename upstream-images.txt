@@ -73,7 +73,7 @@ docker.io/gomods/athens:v0.20.0@sha256:c5f8bf703716a603d65c71ec03c426a1466c91c4d
 # LiteLLM's chart with it, under a pause of the factory: a backup first, and
 # a restore after a failed move. Temporal's makers support an upgrade between
 # neighbouring minors alone, so its lines name step
-ghcr.io/berriai/litellm:1.108.35@sha256:25b9ed51db0293486ee789939505cd96ff77eb1159b922914931917645a92813 group litellm
+ghcr.io/berriai/litellm:1.110.4@sha256:9dbbba55062a27a8ea0622477bdd2a6e6a07c3e093dd4da536d8e72d3e693981 group litellm
 docker.io/temporalio/server:1.32.4@sha256:80ee512d7fb2980c57dfdc010bf7fdb5eec26785150a654fc654171c93c82f9f step group temporal
 docker.io/temporalio/admin-tools:1.32.4@sha256:1a72917c6f0f53c56d3911c0f278bba3e48f44bd28a8d68feb0bd5218579b84c step group temporal
 docker.io/temporalio/ui:2.61.0@sha256:0ad2586f10ae26e993d6d05d43ccc8bdfb3b247303c1a704e9774d77149a70a1
@@ -95,7 +95,7 @@ docker.io/otel/opentelemetry-collector-contrib:0.139.0@sha256:87b591b18a0a330b62
 # chart repository's archive uploaded to the store's Helm repository
 quay.io/jetstack/charts/cert-manager:v1.21.3@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240 group cert-manager
 ghcr.io/openbao/charts/openbao:0.30.9@sha256:f8a78f055decfc97b53b7a1fa791ba7126b32024bc6b6ad252f5cb0ac72ba63e
-ghcr.io/berriai/litellm-helm:1.108.35@sha256:8ae84a8fafb77c738e0a09f55e7f98e1c303e094084f1b514b69455742927de3 group litellm
+ghcr.io/berriai/litellm-helm:1.110.4@sha256:c7ee4285b59c6bb9f9c4a26d7ac9e663417bdbd1487a3c36d0cf4593eece233a group litellm
 code.forgejo.org/forgejo-helm/forgejo:17.3.5@sha256:14f3dbbda6c1a810a0f6245d75f16f8339dbc689e6988f904ec0868842bd133b major
 https://github.com/temporalio/helm-charts/releases/download/temporal-1.9.0/temporal-1.9.0.tgz@sha256:040c3128f023ec1c9c81aa18cceed00a6ca039a74c0b7112a451b041905d0f0d helm step
 https://github.com/SigNoz/charts/releases/download/signoz-0.151.0/signoz-0.151.0.tgz@sha256:c09021f5c095eba3d273b3484a154ebc8ddf668f07a775ba4f357ba93ea87004 helm
