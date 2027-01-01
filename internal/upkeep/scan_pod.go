@@ -25,22 +25,21 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 )
 
-// The scan pod and the database copy pod: their names, the prefixes of
-// their tokens' names, the markers of the scan's result and of a copy's
+// The scan pod and the database copy pod: their names, the prefix of
+// the scan's token names, the markers of the scan's result and of a copy's
 // finding, the store's package of the database copies, the host the copy
 // downloads from, and how many copies the store keeps.
 const (
-	scanPodName         = "vulnerability-scan"
-	scanTokenPrefix     = "vulnerability-scan-"
-	scanResult          = "scan: result"
-	scanEnd             = "scan: end"
-	scanDir             = "/tmp/scan"
-	databasePodName     = "database-copy"
-	databaseTokenPrefix = "database-copy-"
-	databaseMissed      = "database: not copied: "
-	databasePackage     = "osv-database"
-	databaseHost        = "osv-vulnerabilities.storage.googleapis.com"
-	databaseKeep        = 7
+	scanPodName     = "vulnerability-scan"
+	scanTokenPrefix = "vulnerability-scan-"
+	scanResult      = "scan: result"
+	scanEnd         = "scan: end"
+	scanDir         = "/tmp/scan"
+	databasePodName = "database-copy"
+	databaseMissed  = "database: not copied: "
+	databasePackage = "osv-database"
+	databaseHost    = "osv-vulnerabilities.storage.googleapis.com"
+	databaseKeep    = 7
 )
 
 // How long a scan pod and a database copy pod may run: within
@@ -224,20 +223,17 @@ func (u *UpstreamPod) Database(ctx context.Context) (Database, []string, error) 
 
 // CopyDatabase copies OSV's database of each of ecosystems that the
 // store's copy version lacks into it, in a pod of its own, and returns the
-// ecosystems it could not copy. The pod holds a package token of the store
-// and reaches OSV's bucket and the store alone.
+// ecosystems it could not copy. The pod holds the login of its run's store
+// account and reaches OSV's bucket and the store alone.
 func (u *UpstreamPod) CopyDatabase(ctx context.Context, version string, ecosystems []string) ([]string, error) {
 	admin, err := forge.AdminLogin(ctx, u.OpenBao)
-	if err == nil {
-		err = u.ensureUser(ctx, admin)
-	}
 	if err != nil {
 		return nil, u.scrubbed(err, "")
 	}
 	var missed []string
 	job := podRun{pod: databasePodName, container: "copy", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: databaseProgram,
-		files: map[string][]byte{"ecosystems": []byte(strings.Join(ecosystems, "\n") + "\n")},
-		login: &podLogin{user: UpstreamUser, prefix: databaseTokenPrefix, scopes: []string{"write:package"}}, egress: databaseEgressSpec(u.StoreHost),
+		files:       map[string][]byte{"ecosystems": []byte(strings.Join(ecosystems, "\n") + "\n")},
+		writesStore: true, egress: databaseEgressSpec(u.StoreHost),
 		env: []any{
 			map[string]any{"name": "UPSTREAM_STORE", "value": u.StoreHost + "/" + upstreamOrg},
 			map[string]any{"name": "DATABASE_VERSION", "value": version},

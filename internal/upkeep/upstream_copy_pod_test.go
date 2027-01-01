@@ -18,11 +18,11 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/worker"
 )
 
-// upstreamSeen is a pod the run created, with the tokens the copy's user held
+// upstreamSeen is a pod the run created, with the store accounts that existed
 // when it did.
 type upstreamSeen struct {
 	upstreamPod
-	Tokens []string
+	Accounts []string
 	// Held are the tokens of the bot while the pod ran.
 	Held []forgetest.Token
 }
@@ -31,7 +31,7 @@ type upstreamSeen struct {
 func (r *upstreamRig) copyWith(files map[string][]byte, fn func(upstreamPod) (string, int32)) ([]string, error, []upstreamSeen) {
 	var seen []upstreamSeen
 	r.answer(func(p upstreamPod) (string, int32) {
-		seen = append(seen, upstreamSeen{upstreamPod: p, Tokens: r.tokenNames(upkeep.UpstreamUser)})
+		seen = append(seen, upstreamSeen{upstreamPod: p, Accounts: storeAccounts(r.forge)})
 		return fn(p)
 	})
 	findings, err := r.pod.Copy(context.Background(), files)
@@ -42,6 +42,7 @@ func upstreamClean(upstreamPod) (string, int32) { return "", 0 }
 
 func TestTheCopyPodRunsMainsScriptsOverTheHeadsFilesInTheRunnerImage(t *testing.T) {
 	r := newUpstreamRig(t)
+	r.pod.Accounts.Sweep(t.Context()) // the next one is due in 10 minutes, unless a run ends
 	findings, err, seen := r.copyWith(upstreamCopyFiles(), upstreamClean)
 	if err != nil || len(findings) != 0 || len(seen) != 1 {
 		t.Fatalf("findings %q, err %v, %d pods", findings, err, len(seen))
@@ -55,12 +56,16 @@ func TestTheCopyPodRunsMainsScriptsOverTheHeadsFilesInTheRunnerImage(t *testing.
 		!strings.HasPrefix(fmt.Sprint(labels["factory.ai/task"]), "upstream-") {
 		t.Errorf("namespace labels %v", labels)
 	}
-	token := r.forge.Tokens(upkeep.UpstreamUser)
-	if len(token) != 0 {
-		t.Fatalf("tokens left after the run: %v", token)
+	account, _ := labels["factory.ai/store-account"].(string)
+	if want := []string{account + " upstream/upstream-copy write:package " + p.Namespace}; account == "" || !slices.Equal(p.Accounts, want) {
+		t.Errorf("store accounts while the pod ran: %q, want %q", p.Accounts, want)
+	}
+	r.pod.Accounts.Sweep(t.Context())
+	if left := storeAccounts(r.forge); len(left) != 0 {
+		t.Errorf("store accounts after the run: %q", left)
 	}
 	wantSecret := map[string]string{
-		"user": upkeep.UpstreamUser, "password": p.Secret["password"],
+		"user": account, "password": p.Secret["password"],
 		"upstream-images.txt": upstreamGoLine + "\n", "upstream-files.txt": upstreamNodeLine + "\n",
 		"go.mod": "module example.com/m\n", "go.sum": "example.com/x v1.0.0 h1:x=\n",
 		"package.json": `{"dependencies":{}}` + "\n", "package-lock.json": `{"lockfileVersion":3}` + "\n",
@@ -140,16 +145,14 @@ func TestTheCopyPodRunsMainsScriptsOverTheHeadsFilesInTheRunnerImage(t *testing.
 			t.Errorf("no emptyDir at %s in %v", dir, mounts)
 		}
 	}
-	if len(seen[0].Tokens) != 1 {
-		t.Errorf("tokens while the pod ran: %v, want one", seen[0].Tokens)
-	}
 }
 
 // The run's context ends, as an activity's deadline or a worker's stop ends
-// it: the error carries the pod's state, scrubbed, and the token and the
-// namespace go on contexts of their own.
-func TestACopyWhoseContextEndsRevokesItsTokenDeletesItsNamespaceAndNamesThePodsState(t *testing.T) {
+// it: the error carries the pod's state, scrubbed, and the namespace goes on a
+// context of its own. The next sweep takes the store account.
+func TestACopyWhoseContextEndsLeavesNoAccountAndNoNamespaceAndNamesThePodsState(t *testing.T) {
 	r := newUpstreamRig(t)
+	r.pod.Accounts.Sweep(t.Context())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var ns string
@@ -181,8 +184,9 @@ func TestACopyWhoseContextEndsRevokesItsTokenDeletesItsNamespaceAndNamesThePodsS
 	if m := upstreamContains(err.Error(), "waiting for the copy pod", "phase Pending", "Unschedulable: 0/3 nodes are available", "newest event FailedCreatePodSandBox: gvisor"); len(m) != 0 {
 		t.Errorf("error %q lacks %q", err, m)
 	}
-	if live := r.tokenNames(upkeep.UpstreamUser); len(live) != 0 {
-		t.Errorf("live tokens %v, want the run's token revoked", live)
+	r.pod.Accounts.Sweep(t.Context())
+	if left := storeAccounts(r.forge); len(left) != 0 {
+		t.Errorf("store accounts %q, want the run's gone", left)
 	}
 	if ns == "" || r.live(ns) {
 		t.Errorf("namespace %q live = %v", ns, r.live(ns))

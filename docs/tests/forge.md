@@ -16,6 +16,7 @@ or no end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 | ChangedBetween | Forgejo 17's 404 FileCommitsCount is no commit, any other 404 a missing repository | 1 | answers_test.go |
 | MintToken, RevokeTokenNamed | a task's token holds only its repositories and scope, and a revoke removes every token of the name | 4 | tokens_test.go |
 | AdminMintToken, AdminEnsurePackageTeam | an admin mints as the user and a remint revokes the old token; a team wider than asked is not adopted | 4 | admin_test.go |
+| AdminRunAccounts, AdminPurgeRunAccount | the list holds every run account and no other user; a purge takes the account with its tokens and its own packages and leaves its organisation, an account already gone is no error, and each check alone protects an account that no run can have left | 4 | admin_test.go |
 | RegisterCIRunner | a runner registers ephemeral, and its secret is handed back once | 4 | runners_test.go |
 | RepoWriters, Access | only code writers steer a card; a seed project reads only the secrets it names | 4 | writers_test.go |
 | EnsureFork | the bot's fork is private with Actions off, made once; any other repository of the name is refused | 4 | forks_test.go |

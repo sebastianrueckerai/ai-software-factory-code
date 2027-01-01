@@ -49,18 +49,17 @@ type CIConfig struct {
 	// build machines the pod alone.
 	BuildLabel string // "pr-untrusted-build"
 	// OpenBao holds the Forgejo site admin's login, which makes and revokes the
-	// tokens that read the repositories, the ones that register a runner, and
-	// the store's token of each run that signs images; Signer makes its signing
-	// token.
+	// tokens that read the repositories and the ones that register a runner, and
+	// makes the store accounts; Signer makes the signing tokens.
 	OpenBao forge.SecretReader
 	Signer  *openbao.Client
 	// StagingSecrets are the KEY='value' lines of a project's staging secrets,
 	// which its smoke test sources, and the runner's commands that mask their
 	// values in its log.
 	StagingSecrets func(ctx context.Context, project string) (lines, masks string, err error)
-	// CIUsers are the accounts whose store tokens of ended runs are revoked,
-	// one for each project that is registered.
-	CIUsers func(ctx context.Context) ([]string, error)
+	// Accounts are the store accounts of every run, the ones of upkeep's pods
+	// too: each poll sweeps them first.
+	Accounts *RunAccounts
 	// Infra is the infra repository, whose files main's check reads and whose
 	// own check of main the spawner serves.
 	Infra *forge.ConfigTree
@@ -161,26 +160,6 @@ func CIReposOf(projects interface {
 	}
 }
 
-// CIUsersOf are the CI users of every registered project, also of one that
-// lost its staging, its agents or its file.
-func CIUsersOf(projects interface {
-	Projects(ctx context.Context) ([]kernel.Project, error)
-}) func(ctx context.Context) ([]string, error) {
-	return func(ctx context.Context) ([]string, error) {
-		ps, err := projects.Projects(ctx)
-		if err != nil {
-			return nil, err
-		}
-		var out []string
-		for _, p := range ps {
-			if p.Minted() {
-				out = append(out, p.CIUser())
-			}
-		}
-		return out, nil
-	}
-}
-
 // CISpawner polls Forgejo for Actions jobs waiting on cfg.Label,
 // cfg.BuildLabel or a label of mainJobs and, for each one not yet
 // served, registers an ephemeral runner and spawns a namespace holding one
@@ -250,7 +229,8 @@ func (s *CISpawner) SweepEachPass(sweep func(ctx context.Context)) {
 
 // RaiseStarts has each poll that read every runner pod and every job list
 // hand raise the causes that keep runner pods from starting, and whether a
-// runner pod runs or no job waits for one; set before Run.
+// runner pod runs or no job waits for one; any other poll hands over only what
+// it knows (raisePart). Set before Run.
 func (s *CISpawner) RaiseStarts(raise func(ctx context.Context, holds []RunnerHold, started bool, now time.Time) error) {
 	s.raise = raise
 }
@@ -479,8 +459,8 @@ var infraPaths = []string{"factory/", "k8s/platform/node-update/", "k8s/platform
 
 func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *BuildVMs) (*CISpawner, error) {
 	cfg.setDefaults()
-	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" || cfg.Infra == nil || cfg.OpenBao == nil || cfg.Signer == nil || cfg.StagingSecrets == nil || cfg.CIUsers == nil {
-		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL, Infra, OpenBao, Signer, StagingSecrets, CIUsers are required")
+	if cfg.FactoryNamespace == "" || cfg.Repos == nil || cfg.RunnerImage == "" || cfg.GitBaseURL == "" || cfg.Infra == nil || cfg.OpenBao == nil || cfg.Signer == nil || cfg.StagingSecrets == nil || cfg.Accounts == nil {
+		return nil, fmt.Errorf("ci spawner: FactoryNamespace, Repos, RunnerImage, GitBaseURL, Infra, OpenBao, Signer, StagingSecrets, Accounts are required")
 	}
 	if cfg.Placer == nil {
 		return nil, fmt.Errorf("ci spawner: the placer is required")
@@ -527,8 +507,10 @@ type ciJobKind struct {
 	commit   string
 	infra    map[string]string
 	factoryd string
-	handle   string
-	job      string
+	// account is the run's store account, "" for a job that writes no package
+	account string
+	handle  string
+	job     string
 	// first: the pod stands before every card in the line for room (firstInLine)
 	first bool
 	// node is the node the placer chose for the pod: the pod is pinned to
@@ -551,9 +533,16 @@ func (s *CISpawner) jobKinds() []ciJobKind {
 }
 
 func (s *CISpawner) poll(ctx context.Context) {
+	var starts runnerStarts
+	s.cfg.Accounts.Sweep(ctx) // before anything that can fail
+	if h, ok := s.cfg.Accounts.hold(s.now()); ok {
+		h.Lines[0] = s.cfg.Scrub.String(h.Lines[0])
+		starts.holds = append(starts.holds, h)
+	}
 	repos, err := s.cfg.Repos(ctx)
 	if err != nil {
 		log.Printf("ci spawner: repositories: %v", err)
+		s.raisePart(ctx, starts.holds)
 		return
 	}
 	unread, waiting, listed := map[string]error{}, map[int64]bool{}, map[int64]bool{}
@@ -562,7 +551,6 @@ func (s *CISpawner) poll(ctx context.Context) {
 		infra.CI = s.cfg.InfraCI()
 	}
 	repos = s.withReaders(ctx, append(slices.Clone(repos), infra), unread)
-	var starts runnerStarts
 	slots := s.cfg.MaxConcurrent - s.reconcile(ctx, repos, &starts)
 	defer func() { s.cfg.Queue.SetRoomless(starts.roomless) }()
 	s.raiseUnserved(ctx, repos, &starts, unread)
@@ -905,17 +893,13 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 		return
 	}
 	if starts.unread || len(unread) > 0 {
-		// what this poll did not read may hold or end the other causes
+		// what this poll did not read may hold or end the causes that keep pods from starting
 		for _, h := range starts.holds {
-			if h.Key == foreignKey {
+			if h.Alert != "" {
 				lost.holds = append(lost.holds, h)
 			}
 		}
-		if len(lost.holds) > 0 {
-			if err := s.raise(ctx, lost.holds, false, s.now()); err != nil {
-				log.Printf("ci spawner: the alerts of a poll that read not everything: %v", err)
-			}
-		}
+		s.raisePart(ctx, lost.holds)
 		return
 	}
 	if starts.running || starts.queued {
@@ -931,6 +915,17 @@ func (s *CISpawner) raiseStarts(ctx context.Context, starts *runnerStarts, waiti
 	started := starts.running || !slices.Contains(slices.Collect(maps.Values(waiting)), true)
 	if err := s.raise(ctx, starts.holds, started, s.now()); err != nil {
 		log.Printf("ci spawner: the alerts of the runner pods' starts: %v", err)
+	}
+}
+
+// raisePart raises the causes that a poll knows though it read not everything,
+// and ends no alert.
+func (s *CISpawner) raisePart(ctx context.Context, holds []RunnerHold) {
+	if s.raise == nil || len(holds) == 0 {
+		return
+	}
+	if err := s.raise(ctx, holds, false, s.now()); err != nil {
+		log.Printf("ci spawner: the alerts of a poll that read not everything: %v", err)
 	}
 }
 
@@ -1051,12 +1046,16 @@ func (s *CISpawner) setupNamespace(ctx context.Context, ns string, jobID int64, 
 	if kind.main != "" {
 		labels[CIMainLabel] = "true"
 	}
+	if kind.signs() || kind.login == projectAppImage {
+		kind.account = NewRunAccount()
+		labels[StoreAccountLabel] = kind.account
+	}
 	if err := CreateFactorydNamespace(ctx, s.kube, s.cfg.FactoryNamespace, ns, labels); err != nil {
 		return err
 	}
 	if kind.signs() {
 		// before the VM, so an OpenBao or a Forgejo that is down costs none
-		if err := s.giveLogins(ctx, ns, jobID, kind.main); err != nil {
+		if err := s.giveLogins(ctx, ns, repo, kind); err != nil {
 			return fmt.Errorf("the logins of the job %s: %w", kind.main, err)
 		}
 	}
@@ -1548,7 +1547,7 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []factoryd.CI
 		log.Printf("ci spawner: read registration secret for %s: %v", ns, err)
 		return
 	}
-	s.endLogins(ctx, ns)
+	s.endSigning(ctx, ns)
 	if jobID, err := strconv.ParseInt(strings.TrimPrefix(ns, s.cfg.NamespacePrefix), 10, 64); err == nil && s.builds != nil {
 		if err := s.builds.Release(ctx, jobID); err != nil {
 			log.Printf("ci spawner: release build vm of %s: %v", ns, err)
@@ -1561,6 +1560,7 @@ func (s *CISpawner) teardown(ctx context.Context, ns string, repos []factoryd.CI
 	if err := s.kube.DeleteNamespace(ctx, ns); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 		log.Printf("ci spawner: delete namespace %s: %v", ns, err)
 	}
+	s.cfg.Accounts.SweepSoon()
 	kube.DeleteReleasedCaches(ctx, s.kube)
 }
 

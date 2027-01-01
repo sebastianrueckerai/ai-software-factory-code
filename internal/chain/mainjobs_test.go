@@ -50,7 +50,7 @@ func egressTo(rules ...string) string {
 }
 
 // The build of a project's image gets a build VM, the live factoryd's program,
-// a store token of its run and a token that signs with the key of the projects'
+// the login of its store account and a token that signs with the key of the projects'
 // images, not the factory's own. It reaches no cache and no outside host. A
 // machine that is gone ends it at once, and its logins with it.
 func TestAProjectsImageGetsAVMAndTheLoginsOfItsRun(t *testing.T) {
@@ -58,12 +58,12 @@ func TestAProjectsImageGetsAVMAndTheLoginsOfItsRun(t *testing.T) {
 	j := r.waits(ciCode, 1, imageRun, "project-image", "main-project-image")
 	r.run(func() {
 		sameJSON(t, "namespace labels", r.namespace(1)["metadata"].(map[string]any)["labels"],
-			`{"factory.ai/task":"ci-1","factory.ai/ci":"true","factory.ai/ci-main":"true","factory.ai/build-machine":"true","pod-security.kubernetes.io/enforce":"restricted","factory.ai/ci-handle":"h-1"}`)
+			`{"factory.ai/task":"ci-1","factory.ai/ci":"true","factory.ai/ci-main":"true","factory.ai/build-machine":"true","pod-security.kubernetes.io/enforce":"restricted","factory.ai/ci-handle":"h-1","factory.ai/store-account":"`+r.accountOf(1)+`"}`)
 		if got := r.secretData(ns(1), "main-images")["vault-token"]; got != "sign-project-images-1" {
 			t.Errorf("the signing token is %q, want one of the role project-images", got)
 		}
-		if got := r.storeTokens(); !slices.Equal(got, []string{"main-images-1-946684800"}) {
-			t.Errorf("store tokens %v, want the run's alone", got)
+		if got := r.storeAccounts(); !slices.Equal(got, []string{ns(1) + ": sf/factory-package-push write:package"}) {
+			t.Errorf("store accounts %q, want the run's alone", got)
 		}
 		pod := r.pod(1)
 		if got := secretsOf(pod); !slices.Equal(got, []string{ciRegSecret, "main-images", "buildkit-client"}) {
@@ -94,8 +94,8 @@ func TestAProjectsImageGetsAVMAndTheLoginsOfItsRun(t *testing.T) {
 			t.Errorf("without its machine: run cancels %d, job %s; want the run cancelled once", cancels, status)
 		}
 		r.poll()
-		if _, live := r.bao.signing(); live != 0 || len(r.storeTokens()) != 0 {
-			t.Errorf("after the pod: %d signing tokens, store tokens %v; want none", live, r.storeTokens())
+		if _, live := r.bao.signing(); live != 0 || len(r.storeAccounts()) != 0 {
+			t.Errorf("after the pod: %d signing tokens, store accounts %q; want none", live, r.storeAccounts())
 		}
 	})
 }
@@ -121,8 +121,8 @@ func TestTheInfraRepositorysCheckGetsAPodWithNoLogin(t *testing.T) {
 		if data := r.secretData(ns(1), ciRegSecret); data["repo"] != ciInfra {
 			t.Errorf("the runner is registered in %q", data["repo"])
 		}
-		if made, _ := r.bao.signing(); made != 0 || len(r.storeTokens()) != 0 || r.creates() != 0 {
-			t.Errorf("signing tokens %d, store tokens %v, servers %d; want none", made, r.storeTokens(), r.creates())
+		if made, _ := r.bao.signing(); made != 0 || len(r.storeAccounts()) != 0 || r.creates() != 0 {
+			t.Errorf("signing tokens %d, store accounts %q, servers %d; want none", made, r.storeAccounts(), r.creates())
 		}
 	})
 }

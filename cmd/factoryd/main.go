@@ -371,6 +371,7 @@ func main() {
 	signer := openBao("factoryd-images")
 	mainPriority := os.Getenv("CI_MAIN_PRIORITY_CLASS")
 	registrar := newRegistrar(projectsStore, forgejo, kubeClient, func() policy.Tree { return policyLoader.Current().Tree }, webhookSecret)
+	storeAccounts := &chain.RunAccounts{Forgejo: forgejo, OpenBao: openBao("factoryd"), Kube: kubeClient}
 	ciSpawner, err := chain.NewCISpawner(chain.CIConfig{
 		FactoryNamespace: kubeClient.Namespace(),
 		Repos:            chain.CIReposOf(store),
@@ -386,7 +387,7 @@ func main() {
 		OpenBao:        openBao("factoryd"),
 		Signer:         signer,
 		StagingSecrets: registrar.StagingSecrets,
-		CIUsers:        chain.CIUsersOf(store),
+		Accounts:       storeAccounts,
 		RegistryHost:   registryHost,
 		MaxConcurrent:  envInt("CI_MAX_CONCURRENT", 8),
 		JobTimeout:     ciJobTimeout,
@@ -496,7 +497,7 @@ func main() {
 	// what a pushed head adds to the build inputs, and the files of a project's
 	// image, reach the store before a check or a build reads them, copied by a
 	// pod of their own in the CI runner image: factoryd reaches no upstream
-	upstream := &upkeep.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Namespace: kubeClient.Namespace(),
+	upstream := &upkeep.UpstreamPod{Kube: kubeClient, Forgejo: forgejo, OpenBao: registrar.OpenBao, Accounts: storeAccounts, Namespace: kubeClient.Namespace(),
 		PullSecret: env("PULL_SECRET", "forgejo-registry"), RunnerImage: mustEnv("CI_RUNNER_IMAGE"), WorkerImage: workerImage, Commit: commit,
 		StoreHost: registryHost, Scrub: runner.Scrub, Begin: placer.Begin, MainPriority: mainPriority}
 	// the projects' sandbox images: factory-ci's registrar token dispatches

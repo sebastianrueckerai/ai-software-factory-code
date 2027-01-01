@@ -363,20 +363,29 @@ func (f *Forgejo) AdminEnsureOrg(ctx context.Context, a AdminAuth, org, owner st
 			MustJSON(map[string]string{"username": org, "visibility": "private"}), http.StatusCreated)
 		return kube.Created, err
 	}
-	body, err := call(ctx, http.MethodGet, "/api/v1/users/"+url.PathEscape(owner)+"/orgs/"+url.PathEscape(org)+"/permissions", nil, http.StatusOK)
-	if err != nil {
+	owns, err := f.adminOwns(ctx, a, owner, org)
+	if err != nil && !errors.Is(err, kernel.ErrNotFound) { // 404: org is private and owner is in none of its teams
 		return "", err
 	}
-	var perm struct {
-		Owner bool `json:"is_owner"`
-	}
-	if err := json.Unmarshal(body, &perm); err != nil {
-		return "", err
-	}
-	if !perm.Owner {
+	if !owns {
 		return "", fmt.Errorf("organisation %s exists and %s does not own it", org, owner)
 	}
 	return kube.Unchanged, nil
+}
+
+// adminOwns reports whether user is an owner of organisation org.
+func (f *Forgejo) adminOwns(ctx context.Context, a AdminAuth, user, org string) (bool, error) {
+	body, err := f.AdminCall(a)(ctx, http.MethodGet, "/api/v1/users/"+url.PathEscape(user)+"/orgs/"+url.PathEscape(org)+"/permissions", nil, http.StatusOK)
+	if err != nil {
+		return false, err
+	}
+	var perm struct {
+		Owner *bool `json:"is_owner"`
+	}
+	if err := json.Unmarshal(body, &perm); err != nil || perm.Owner == nil {
+		return false, fmt.Errorf("the rights of %s in %s: Forgejo's answer does not say is_owner (%v)", user, org, err)
+	}
+	return *perm.Owner, nil
 }
 
 // AdminEnsureRepo creates repo in its organisation, private and empty:
@@ -462,17 +471,22 @@ func (f *Forgejo) AdminEnsureUser(ctx context.Context, a AdminAuth, user string)
 		}
 		return kube.Unchanged, nil
 	}
+	_, err = f.adminCreateUser(ctx, a, user, "")
+	return kube.Created, err
+}
+
+// adminCreateUser creates user and is Forgejo's answer.
+func (f *Forgejo) adminCreateUser(ctx context.Context, a AdminAuth, user, fullName string) ([]byte, error) {
 	pw := make([]byte, 24)
 	if _, err := rand.Read(pw); err != nil {
 		panic(err) // crypto/rand never fails on Linux
 	}
-	_, err = call(ctx, http.MethodPost, "/api/v1/admin/users", MustJSON(map[string]any{"username": user,
+	return f.AdminCall(a)(ctx, http.MethodPost, "/api/v1/admin/users", MustJSON(map[string]any{"username": user, "full_name": fullName,
 		"email": ciUserEmail(user), "password": hex.EncodeToString(pw), "must_change_password": false, "visibility": "private"}),
 		http.StatusCreated)
-	return kube.Created, err
 }
 
-// ciUserEmail is the address registration gives a CI user, which tells
+// ciUserEmail is the address factoryd gives a user it makes, which tells
 // its own users from others of the same name.
 func ciUserEmail(user string) string { return user + "@factory.local" }
 

@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -36,9 +34,7 @@ import (
 const (
 	upstreamPodName    = "upstream-copy"
 	upstreamSecretName = "upstream-copy-login" // #nosec G101 -- a secret's name
-	// UpstreamUser is the Forgejo user the copy writes as: it belongs to a
-	// package-write-only team of org upstream and nothing else.
-	UpstreamUser = "factory-upstream-copy"
+	// upstreamTeam writes the packages of upstreamOrg and has no other right.
 	upstreamOrg  = "upstream"
 	upstreamTeam = "upstream-copy"
 	// UpstreamLabel marks a copy pod's namespace.
@@ -51,10 +47,8 @@ const (
 	upstreamFinding = "finding: "
 	// upstreamTailLines is how much of the pod's log factoryd reads: the
 	// findings, printed last, and the reason of a failure.
-	upstreamTailLines   = 400
-	upstreamReasonLines = 5
-	// upstreamTokenPrefix leads the name of each run's package token.
-	upstreamTokenPrefix     = "upstream-copy-"
+	upstreamTailLines       = 400
+	upstreamReasonLines     = 5
 	upstreamTokenSweepEvery = 10 * time.Minute
 )
 
@@ -183,17 +177,18 @@ exit "$status"
 // project's sandbox image before its build, in a one-shot pod of its own:
 // main's scripts/upstream-copy and scripts/upstream-files over the head's
 // lists, go.mod, go.sum and plugin lockfile, in the CI runner image, which
-// has crane, go and npm. The pod holds a package token of the store, minted
-// for the run and revoked when it ends, and egress to the upstreams, Athens
-// and the store, so factoryd keeps no egress to the internet and the pod
-// never holds the forge's own login; its namespace and the token's Secret
-// die with the run.
+// has crane, go and npm. The pod holds the login of its run's store
+// account and egress to the upstreams, Athens and the store, so factoryd keeps
+// no egress to the internet and the pod never holds the forge's own login; the
+// account, its namespace and the login's Secret die with the run.
 type UpstreamPod struct {
 	Kube kube.Kube
 	// Forgejo mints and revokes the run's token; OpenBao holds the site
 	// admin's login that does it, which never leaves factoryd.
 	Forgejo *forge.Forgejo
 	OpenBao forge.SecretReader
+	// Accounts makes the store account of a run that writes the store.
+	Accounts *chain.RunAccounts
 	// Namespace is factoryd's own, whose pull secret the pod's namespace
 	// copies.
 	Namespace  string
@@ -249,15 +244,12 @@ func (u *UpstreamPod) CopyMain(ctx context.Context, files map[string][]byte) ([]
 func (u *UpstreamPod) copy(ctx context.Context, files map[string][]byte, priority string) ([]string, error) {
 	findings := unadmittedLines(files)
 	admin, err := forge.AdminLogin(ctx, u.OpenBao)
-	if err == nil {
-		err = u.ensureUser(ctx, admin)
-	}
 	if err != nil {
 		return findings, u.scrubbed(err, "")
 	}
 	var got []string
 	job := podRun{pod: upstreamPodName, container: "copy", image: u.RunnerImage, imageEnv: "CI_RUNNER_IMAGE", program: upstreamProgram, files: files, priority: priority,
-		login: &podLogin{user: UpstreamUser, prefix: upstreamTokenPrefix, scopes: []string{"write:package"}}, egress: upstreamEgressSpec(u.StoreHost), env: upstreamEnv(u.StoreHost),
+		writesStore: true, egress: upstreamEgressSpec(u.StoreHost), env: upstreamEnv(u.StoreHost),
 		deadline: upstreamDeadline}
 	token, err := u.run(ctx, job, admin, func(ns, phase string, exit int32) error {
 		tail, err := u.Kube.PodLogTail(ctx, ns, upstreamPodName, upstreamTailLines)
@@ -410,7 +402,8 @@ func (u *UpstreamPod) scrub(s, secret string) string {
 
 // podRun is one run of a pod: its name, image and the variable that pins
 // it, program and the files it reads, the egress its policy admits, its
-// env and its bound, the token it holds, nil for none, where its home
+// env and its bound, the token it reads with, nil for none, whether it writes
+// upstreamOrg with a store account (chain.RunAccounts), where its home
 // directory is mounted, /home/runner when empty, its priority class, "" for
 // none, and the node whose room it took, "" for none.
 type podRun struct {
@@ -418,12 +411,14 @@ type podRun struct {
 	priority, node                                 string
 	files                                          map[string][]byte
 	login                                          *podLogin
+	writesStore                                    bool
 	egress                                         map[string]any
 	env                                            []any
 	deadline                                       time.Duration
 }
 
-// podLogin is the token a run mints for its pod and revokes at its end:
+// podLogin is the token that a run which reads mints for its pod and revokes at
+// its end:
 // its user, the prefix of its name, which the run's suffix completes, its
 // scopes and the repositories it is limited to, none for no limit.
 type podLogin struct {
@@ -433,11 +428,11 @@ type podLogin struct {
 }
 
 // runLogins are the users and name prefixes of the tokens runs mint: the
-// copy's package token and the read tokens of the bot of the agentdoc pod,
-// the update pod, the scan pod and the two code-review pods.
+// read tokens of the bot of the agentdoc pod, the update pod, the scan pod and
+// the two code-review pods.
 func (u *UpstreamPod) runLogins() []podLogin {
-	return []podLogin{{user: UpstreamUser, prefix: upstreamTokenPrefix}, {user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix}, {user: u.Forgejo.BotUser, prefix: updateTokenPrefix},
-		{user: u.Forgejo.BotUser, prefix: scanTokenPrefix}, {user: UpstreamUser, prefix: databaseTokenPrefix}, {user: u.Forgejo.BotUser, prefix: codeReviewTokenPrefix}, {user: u.Forgejo.BotUser, prefix: findingsTokenPrefix}}
+	return []podLogin{{user: u.Forgejo.BotUser, prefix: agentdocTokenPrefix}, {user: u.Forgejo.BotUser, prefix: updateTokenPrefix},
+		{user: u.Forgejo.BotUser, prefix: scanTokenPrefix}, {user: u.Forgejo.BotUser, prefix: codeReviewTokenPrefix}, {user: u.Forgejo.BotUser, prefix: findingsTokenPrefix}}
 }
 
 // run runs job in a namespace of its own and hands the ended pod to read,
@@ -448,7 +443,7 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 		return "", fmt.Errorf("the %s pod's image %q carries no digest: pin %s as name@sha256:<digest>, which a roll writes", job.container, job.image, job.imageEnv)
 	}
 	u.Sweep(ctx, true)
-	suffix := runSuffix()
+	suffix := chain.RunSuffix()
 	id, ns := "upstream-"+suffix, factoryd.UpstreamNamespacePrefix+suffix
 	var tokenName string
 	if job.login != nil {
@@ -470,8 +465,13 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 		UpstreamLabel:                        "true",
 		"pod-security.kubernetes.io/enforce": "restricted",
 	}
-	// the namespace comes before the token: a token with no live namespace is
-	// a run's leftover, which the sweep revokes at once
+	account := ""
+	if job.writesStore {
+		account = chain.NewRunAccount()
+		labels[chain.StoreAccountLabel] = account
+	}
+	// the namespace comes before the login: a token or a store account with no
+	// live namespace is a run's leftover, which the sweeps take
 	if err := chain.CreateFactorydNamespace(ctx, u.Kube, u.Namespace, ns, labels); err != nil {
 		return "", err
 	}
@@ -491,6 +491,9 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 		if err := u.Kube.DeleteNamespace(dctx, ns); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			log.Printf("upstream copy: delete namespace %s: %v", ns, err)
 		}
+		if job.writesStore {
+			u.Accounts.SweepSoon()
+		}
 	}()
 	data := map[string]string{}
 	for p, b := range job.files {
@@ -503,6 +506,13 @@ func (u *UpstreamPod) run(ctx context.Context, job podRun, admin forge.AdminAuth
 		}
 		minted = true
 		data["user"], data["password"] = l.user, token
+	}
+	if job.writesStore {
+		token, err = u.Accounts.Login(ctx, admin, ns, account, upstreamOrg, upstreamTeam)
+		if err != nil {
+			return "", err
+		}
+		data["user"], data["password"] = account, token
 	}
 	steps := []chain.CISetupStep{
 		{Name: "egress policy", Do: func() error {
@@ -568,30 +578,6 @@ func (r *Jobs) AwaitPause(ctx context.Context) error {
 	}
 }
 
-// ensureUser keeps the user the copy runs as and its team of package write
-// in the organisation that holds the upstream images, and in no other. A
-// token of the site admin would write every owner's packages. A registry
-// bearer drawn from a token at /v2/token stays valid up to 24 hours after the
-// token's revocation (Forgejo 17.0.1's bearer lifetime), so this user's narrow
-// rights are the bound, and the revocation only ends new bearers.
-func (u *UpstreamPod) ensureUser(ctx context.Context, admin forge.AdminAuth) error {
-	if _, err := u.Forgejo.AdminEnsureUser(ctx, admin, UpstreamUser); err != nil {
-		return fmt.Errorf("the copy's user %s: %w", UpstreamUser, err)
-	}
-	if _, err := u.Forgejo.AdminEnsurePackageTeam(ctx, admin, upstreamOrg, upstreamTeam, UpstreamUser); err != nil {
-		return fmt.Errorf("the copy's package team %s of %s: %w", upstreamTeam, upstreamOrg, err)
-	}
-	return nil
-}
-
-// runSuffix names a run: its start time leads, so a later sweep can tell a
-// run left behind.
-func runSuffix() string {
-	b := make([]byte, 4)
-	_, _ = rand.Read(b)
-	return fmt.Sprintf("%d-%s", time.Now().Unix(), hex.EncodeToString(b))
-}
-
 // state is what the pod's diagnosis says of it, led by " (": its phase, its
 // reason and message, and what it waits on; "" when nothing can be read.
 func (u *UpstreamPod) state(ctx context.Context, ns, pod string) string {
@@ -652,9 +638,6 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 			names, err := u.Forgejo.AdminTokenNames(ctx, admin, l.user)
 			if err != nil {
 				names = nil
-			}
-			// no copy user yet, before the first run: nothing to revoke
-			if err != nil && !errors.Is(err, kernel.ErrNotFound) {
 				errs = append(errs, fmt.Errorf("%s: %w", l.user, err))
 			}
 			tokens = append(tokens, names)
@@ -679,6 +662,9 @@ func (u *UpstreamPod) Sweep(ctx context.Context, force bool) {
 		}
 		if err := u.Kube.DeleteNamespace(ctx, info.Name); err != nil && !errors.Is(err, kernel.ErrNotFound) {
 			log.Printf("upstream copy: delete the old namespace %s: %v", info.Name, err)
+		}
+		if info.Labels[chain.StoreAccountLabel] != "" {
+			u.Accounts.SweepSoon()
 		}
 	}
 	if !due {

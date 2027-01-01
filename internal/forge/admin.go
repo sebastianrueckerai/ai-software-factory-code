@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -95,6 +97,83 @@ func (f *Forgejo) AdminDeleteOrg(ctx context.Context, a AdminAuth, org string) (
 // it); one already gone is Gone.
 func (f *Forgejo) AdminDeleteUser(ctx context.Context, a AdminAuth, user string) (kube.Change, error) {
 	return f.adminDeletePath(ctx, a, "/api/v1/admin/users/"+url.PathEscape(user), forgejoTimeout)
+}
+
+// RunAccount is a Forgejo user that factoryd makes for one run that writes the
+// store. Its full name is the run's namespace.
+type RunAccount struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"login"`
+	Namespace string `json:"full_name"`
+	Email     string `json:"email"`
+	Admin     *bool  `json:"is_admin"`
+}
+
+var runAccountName = regexp.MustCompile(`^run-[0-9]+-[0-9a-f]{8}$`)
+
+// ErrNotRunAccount is a user with a run account's name that
+// AdminPurgeRunAccount does not delete.
+var ErrNotRunAccount = errors.New("factoryd does not delete this account")
+
+// AdminCreateRunAccount creates the user name for the run of namespace, in no
+// organisation.
+func (f *Forgejo) AdminCreateRunAccount(ctx context.Context, a AdminAuth, name, namespace string) (RunAccount, error) {
+	var u RunAccount
+	body, err := f.adminCreateUser(ctx, a, name, namespace)
+	if err == nil {
+		err = json.Unmarshal(body, &u)
+	}
+	return u, err
+}
+
+// AdminRunAccounts lists every user with a run account's name.
+func (f *Forgejo) AdminRunAccounts(ctx context.Context, a AdminAuth) ([]RunAccount, error) {
+	all, err := GetPages[RunAccount](ctx, f.AdminCall(a), "/api/v1/admin/users?")
+	return slices.DeleteFunc(all, func(u RunAccount) bool { return !runAccountName.MatchString(u.Name) }), err
+}
+
+// AdminPurgeRunAccount deletes u with its tokens and all that it owns; one
+// already gone is no error. Forgejo's purge also deletes an organisation whose
+// last owner u is, so a user that no run can have left is ErrNotRunAccount, and a
+// check that Forgejo does not answer as expected fails.
+func (f *Forgejo) AdminPurgeRunAccount(ctx context.Context, a AdminAuth, u RunAccount) error {
+	switch {
+	case !runAccountName.MatchString(u.Name):
+		return fmt.Errorf("%w: its name is not one that factoryd gives", ErrNotRunAccount)
+	case u.Email != ciUserEmail(u.Name):
+		return fmt.Errorf("%w: its email is %q, and factoryd gives %q", ErrNotRunAccount, u.Email, ciUserEmail(u.Name))
+	case u.Admin == nil:
+		return fmt.Errorf("the account %s: Forgejo's answer does not say is_admin", u.Name)
+	case *u.Admin:
+		return fmt.Errorf("%w: it is a site admin", ErrNotRunAccount)
+	}
+	body, err := f.AdminCall(a)(ctx, http.MethodGet, "/api/v1/users/"+url.PathEscape(u.Name)+"/orgs", nil, http.StatusOK)
+	if errors.Is(err, kernel.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var orgs []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &orgs); err != nil || orgs == nil {
+		return fmt.Errorf("the organisations of %s: Forgejo's answer is no list (%v)", u.Name, err)
+	}
+	if len(orgs) > 1 {
+		return fmt.Errorf("%w: it is in more than one organisation", ErrNotRunAccount)
+	}
+	for _, o := range orgs {
+		owner, err := f.adminOwns(ctx, a, u.Name, o.Name)
+		if err != nil {
+			return err
+		}
+		if owner {
+			return fmt.Errorf("%w: it owns the organisation %s", ErrNotRunAccount, o.Name)
+		}
+	}
+	_, err = f.adminDeletePath(ctx, a, "/api/v1/admin/users/"+url.PathEscape(u.Name)+"?purge=true", forgejoTimeout)
+	return err
 }
 
 // AdminDeleteTokens revokes user's tokens named name, as the site admin

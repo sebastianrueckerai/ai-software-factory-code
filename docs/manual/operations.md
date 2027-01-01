@@ -251,9 +251,10 @@ and Athens's ingress admit (`upstreamEnv`), never from proxy.golang.org, which
 redirects a module's download to storage.googleapis.com, a host no pod but
 Athens reaches. The pod runs no file of the head and no code of a dependency
 (`go mod download` on the local toolchain, `npm ci --ignore-scripts`). It holds
-a package token of org `upstream` minted for the run and revoked after it. It
-reaches only the upstreams of a fixed list in code and the store through the
-edge gateway. Each copy posts the commit status `factory/upstream` on the head.
+the login of a store account that writes org `upstream`. factoryd makes this
+account for the run and deletes it after the run ([Store
+accounts](#store-accounts)). The pod reaches only the upstreams of a fixed list
+in code and the store through the edge gateway. Each copy posts the commit status `factory/upstream` on the head.
 The status is success when the copy made every line. A failure names each line
 it could not copy with what the script printed, such as `its URL does not serve
 the pinned sha256 <sum>`, or with the host the list lacks. No other project
@@ -643,8 +644,8 @@ database, and the scan carries the date.
   UTC as `yyyymmdd`, one file `<ecosystem>.zip` for each ecosystem, such as
   `Go.zip`. Each run first makes the day's copy of every ecosystem the
   newest copy holds. The copy runs in a pod of its own
-  (`UpstreamPod.CopyDatabase`): the CI runner image, a package token of
-  the store's copy user, and egress to
+  (`UpstreamPod.CopyDatabase`): the CI runner image, the login of a [store
+  account](#store-accounts) of its own, and egress to
   `osv-vulnerabilities.storage.googleapis.com` and the store alone. A
   download that is no whole zip is not stored, and the report names its
   ecosystem. The store keeps the newest seven copies.
@@ -849,20 +850,16 @@ The spawner serves one more label of `ci.yml`, `main-images`. By the same proof,
 the job `images` gets a build VM, as a pull request's image build does, and two
 logins that factoryd makes for this one job (`internal/chain/chain_logins.go`):
 
-- **A token of the store.** It belongs to the account `factory-package-push`,
-  which writes the packages of `sf` and has no other right. Its scope is
-  `write:package` and its name is `main-images-<job>-<time>`.
+- **The login of a store account** ([below](#store-accounts)). It writes the
+  packages of `sf` and has no other right.
 - **A signing token of OpenBao.** It can ask for signatures with the key
   `factory-images`, read that key's public half and end itself. It has 13 uses
   and lives 75 minutes at most (infra README, "Image signing").
 
 Both lie as files in the Secret `main-images` of the job's namespace, which the
 pod mounts read-only at `DOCKER_CONFIG`. When the pod ends, factoryd ends the
-signing token, deletes the namespace and revokes the store's token. A sweep at
-factoryd's start and every 10 minutes revokes each store token whose namespace
-is gone. The store accepts a revoked token for up to 24 hours more, so the
-rights of the account are the bound. The pod reaches Forgejo, the store, the
-module proxy, its VM, OpenBao and the build cache, and no outside host. The job
+signing token and deletes the namespace, and then the store account. The pod
+reaches Forgejo, the store, the module proxy, its VM, OpenBao and the build cache, and no outside host. The job
 runs no action, since an action would run beside the two logins. OpenBao's own
 policy (infra) lets it make only the two requests of a signature. The namespace
 label `factory.ai/ci-main=true` admits its writes to the image caches.
@@ -894,9 +891,9 @@ Neither pod reaches an outside host, and neither job runs an action:
 - **`main-project-image`** is for the job `project-image` of
   `project-image.yml`, when the run was dispatched on this repository's `main`.
   factoryd dispatches it once the image's outside files are in the store.
-  The job builds one sandbox image of a project. Its pod gets a build VM and the
-  same two logins as `images`, but its signing token signs with the key
-  `project-images` alone and has 3 uses. It does not reach the build cache.
+  The job builds one sandbox image of a project. Its pod gets a build VM and
+  two logins of the same kinds as `images`, but its signing token signs with the
+  key `project-images` alone and has 3 uses. It does not reach the build cache.
   The job accepts only the factory's own sandbox base image as the base. An account that writes this
   repository can dispatch the job too. It then gets a signed image of Debian
   packages and files of the store, under a key that factoryd never asks for.
@@ -923,12 +920,9 @@ records that a push to its `main` started the run of `ci.yml`. Then the
 job's pod has the Secret `run-logins`, mounted read-only at the path in
 `RUN_LOGINS`:
 
-- **`image`**: `config.json`, a token of the store that belongs to
-  `ci-<project>`, which writes the packages of the project's organisation
-  alone. Its name and its scope have the form of the store's token of `images`
-  above. factoryd revokes it when the pod ends. At its start and every 10
-  minutes factoryd looks for store tokens whose namespace is gone and revokes
-  them too. The store accepts a revoked token for up to 24 hours more.
+- **`image`**: `config.json`, the login of a [store account](#store-accounts)
+  that writes the packages of the project's organisation alone. The account
+  `ci-<project>` only pulls the project's images.
 - **`staging`, `promote`, `revert`**: `factory-token`, with which the job asks
   factoryd to roll or revert the project's environments and reads its alerts and
   its hold ([console.md](console.md)). The token lies in this Secret alone. factoryd
@@ -1153,6 +1147,63 @@ environment is factoryd's, from the base's ConfigMap. With `hetzner`:
   Forgejo while other jobs run. A build costs one billed hour of `cx33`
   plus its IPv4.
 
+
+### Store accounts
+
+The **store** is the container and package registry inside Forgejo. A **store
+account** is a Forgejo account that factoryd makes for one run that writes the
+store (`internal/chain/run_accounts.go`). Five kinds of run get one:
+
+| Run | The account's team | It writes |
+|---|---|---|
+| The jobs `images` and `project-image` | `factory-package-push` of `sf` | the packages of `sf` |
+| The job `image` of a project | `ci` of the project's organisation | the packages of that organisation |
+| The copy pod and the database pod | `upstream-copy` of `upstream` | the packages of `upstream` |
+
+The account's name is `run-<unix time>-<8 hex digits>`, and its full name in
+Forgejo is the run's namespace. It is in this one team, which factoryd makes when
+it is missing. It has one token with the scope `write:package`.
+
+The login ends when factoryd deletes the run's account. The store reads the
+account on every request. So every login made from it ends too, also one that
+somebody copied out of the pod.
+
+factoryd finds the accounts to delete by the namespaces. It writes the account's
+name on the run's namespace as the label `factory.ai/store-account`, before it
+makes the account. At the end of the run it deletes the namespace. The next poll
+of the spawner comes within 10 seconds and deletes each store account that no live
+namespace names. The spawner also looks at factoryd's start, every 10 minutes, and
+1 minute after a failure.
+
+Forgejo's delete also takes what an account owns, even an organisation whose last
+owner it is. So factoryd deletes an account only when all of this holds:
+
+- The name has the form above, and the email is `<name>@factory.local`.
+- The account is no site admin.
+- It is in one organisation at most, and it owns none.
+
+The alert `A run's store account outlives its run` comes in two cases:
+
+- **The delete or a read has failed for 10 minutes.** The value names each account
+  that is left, with the error. When factoryd cannot read which accounts are left,
+  the value holds that error alone. Repair what the error names: Forgejo, OpenBao
+  or the cluster. factoryd then deletes the accounts by itself.
+- **An account has the name of a store account and fails another check.** The
+  alert comes at once, and factoryd leaves the account alone. Find out who made or
+  changed it, and delete it in Forgejo's site administration.
+
+The alert ends after factoryd finds no such account, once a runner pod runs or no
+job waits. While factoryd is down it deletes nothing. The alert on missing
+telemetry tells that, and the first poll after the start deletes what is left.
+
+factoryd logs a line that begins with `store accounts:` when it makes an account
+and when it deletes one. The line holds the account's name, its number and the
+namespace, which names the job. After the delete Forgejo shows `Ghost` with the
+number -1 as the creator of an image. Only its database keeps the account's
+number, as `creator_id`. So find the account by that number in factoryd's log.
+
+After a return to a factoryd from before the store accounts, delete each account
+`run-*` by hand in Forgejo's site administration. That version does not know them.
 
 ## The read gate
 
@@ -1917,9 +1968,10 @@ those 10 minutes (the alert row's `raised_at`) whose rule carries neither the
 label `provider: "true"` nor the label `no_change: "true"`. An alert already open before the rollout never counts,
 however often it fires again. A provider's alert, such as a model provider's
 failures, tells without judging the roll. factoryd sets `no_change` on each
-alert of its own whose cause no release brings. There are four such causes. The
+alert of its own whose cause no release brings. There are five such causes. The
 CI runner pods have no room, or a runner exists that factoryd did not register.
-The store cannot copy a build input, or a project was not removed. A warning of
+The store cannot copy a build input, or a project was not removed. Somebody
+else made or changed an account that bears the name of a store account. A warning of
 any other rule, such as
 a Job that failed, counts. A firing the alert intake holds for a rollout's
 window counts once the intake files it and never once it judges it the

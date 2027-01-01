@@ -17,24 +17,20 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 )
 
-// The logins of a run that signs images (ciJobKind.signs): a token of the
-// store that writes the packages of the factory's organisation, and a token of
-// OpenBao that asks for the images' signatures. factoryd makes both for the one
-// pod.
+// The logins of a run that signs images (ciJobKind.signs): the one of its store
+// account (RunAccounts), which writes the packages of the factory's
+// organisation until factoryd deletes the account, and a token of OpenBao that
+// asks for the images' signatures. factoryd makes both for the one pod.
 const (
 	// loginsSecret holds config.json, docker's configuration with the store's
 	// login, and vault-token, the signing token; the pod reads both in
 	// loginsDir.
 	loginsSecret = "main-images" // #nosec G101 -- a secret's name
 	loginsDir    = "/var/run/secrets/main-images"
-	// packageUser writes the packages of the organisation sf and has no other
-	// right (infra scripts/seed-secrets.sh). The store accepts a revoked token
-	// for up to 24 hours more, so these rights are the bound.
-	packageUser = "factory-package-push"
-	// imagesTokenPrefix leads the name of each run's store token; the job's id
-	// and the time follow.
-	imagesTokenPrefix = "main-images-"
-	imagesTokenSweep  = 10 * time.Minute
+	// imagesTeam writes the packages of the factory's organisation and has no
+	// other right.
+	imagesTeam = "factory-package-push"
+	tokenSweep = 10 * time.Minute
 	// registrarUser is an owner of the organisation sf. Forgejo keeps a
 	// repository's jobs and runners to an owner of the repository.
 	registrarUser = "factory-ci"
@@ -48,7 +44,7 @@ const (
 
 // The jobs of a project's ci.yml that get logins in a run that a push to main
 // started, in projectLogins; the template's ci.yml names them. projectImage
-// gets config.json, docker's configuration with a store token of ci-<project>,
+// gets config.json, docker's configuration with the login of its store account,
 // which writes the packages of the project's organisation alone. projectSmoke
 // gets staging-secrets and staging-masks of CIConfig.StagingSecrets. The others get
 // factory-token, with which they ask factoryd (factoryd.RunLogin).
@@ -70,18 +66,13 @@ func loginOf(repo factoryd.CIRepo, job forge.CIJob, run forge.ActionRun) string 
 }
 
 // giveProjectLogins writes the logins of job kind.login of repo's project into
-// its namespace ns. The store's token goes with the sweep once ns is gone; the
+// its namespace ns. The store account goes with the sweep once ns is gone; the
 // other two hold nothing outside ns.
-func (s *CISpawner) giveProjectLogins(ctx context.Context, ns string, jobID int64, repo factoryd.CIRepo, kind ciJobKind) (err error) {
+func (s *CISpawner) giveProjectLogins(ctx context.Context, ns string, jobID int64, repo factoryd.CIRepo, kind ciJobKind) error {
 	var data map[string]string
 	switch kind.login {
 	case projectAppImage:
-		defer func() {
-			if err != nil {
-				s.tokensDue = time.Time{}
-			}
-		}()
-		config, err := s.storeLogin(ctx, kernel.Project{Name: repo.Project}.CIUser(), jobID)
+		config, err := s.storeLogin(ctx, ns, kind.account, repo.Project, kernel.CITeam)
 		if err != nil {
 			return err
 		}
@@ -100,19 +91,19 @@ func (s *CISpawner) giveProjectLogins(ctx context.Context, ns string, jobID int6
 	})
 }
 
-// storeLogin is docker's configuration with a token of user for the store,
-// named after job jobID.
-func (s *CISpawner) storeLogin(ctx context.Context, user string, jobID int64) (string, error) {
+// storeLogin makes the store account of ns in team of org (RunAccounts.Login)
+// and is docker's configuration with its login.
+func (s *CISpawner) storeLogin(ctx context.Context, ns, account, org, team string) (string, error) {
 	admin, err := forge.AdminLogin(ctx, s.cfg.OpenBao)
 	if err != nil {
 		return "", err
 	}
-	token, err := s.forgejo.AdminMintToken(ctx, admin, user, fmt.Sprintf("%s%d-%d", imagesTokenPrefix, jobID, s.now().Unix()), []string{"write:package"}, nil)
+	token, err := s.cfg.Accounts.Login(ctx, admin, ns, account, org, team)
 	if err != nil {
-		return "", fmt.Errorf("mint the store's token: %w", err)
+		return "", err
 	}
 	config, err := json.Marshal(map[string]any{"auths": map[string]any{
-		s.cfg.RegistryHost: map[string]string{"auth": base64.StdEncoding.EncodeToString([]byte(user + ":" + token))}}})
+		s.cfg.RegistryHost: map[string]string{"auth": base64.StdEncoding.EncodeToString([]byte(account + ":" + token))}}})
 	return string(config), err
 }
 
@@ -256,21 +247,20 @@ func (s *CISpawner) deleteRunner(ctx context.Context, repo factoryd.CIRepo, id i
 // each makes tokens that sign with the one key of that job's images.
 var signingRoles = map[string]string{mainImages: "main-images", projectImage: "project-images"}
 
-// giveLogins makes the logins of job jobID, main's job of mainJobs, and writes
-// them into its namespace ns. A failure ends the signing token, and the next
-// sweep takes the store's token once ns is gone.
-func (s *CISpawner) giveLogins(ctx context.Context, ns string, jobID int64, main string) (err error) {
-	sign, err := s.cfg.Signer.SigningToken(ctx, signingRoles[main])
+// giveLogins makes the logins of job kind.main of repo and writes them into its
+// namespace ns. A failure ends the signing token; the store account goes with
+// the sweep once ns is gone.
+func (s *CISpawner) giveLogins(ctx context.Context, ns string, repo factoryd.CIRepo, kind ciJobKind) (err error) {
+	sign, err := s.cfg.Signer.SigningToken(ctx, signingRoles[kind.main])
 	if err != nil {
 		return err
 	}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, s.cfg.Signer.EndToken(ctx, sign))
-			s.tokensDue = time.Time{}
 		}
 	}()
-	config, err := s.storeLogin(ctx, packageUser, jobID)
+	config, err := s.storeLogin(ctx, ns, kind.account, repo.Repo.Owner, imagesTeam)
 	if err != nil {
 		return err
 	}
@@ -279,69 +269,31 @@ func (s *CISpawner) giveLogins(ctx context.Context, ns string, jobID int64, main
 	})
 }
 
-// endLogins ends the logins of ns, if it has any: the signing token now, the
-// store's token in the next sweep, which finds ns gone.
-func (s *CISpawner) endLogins(ctx context.Context, ns string) {
-	for _, secret := range []string{loginsSecret, factoryd.RunLoginsSecret} {
-		logins, err := s.kube.GetSecretData(ctx, ns, secret)
-		if errors.Is(err, kernel.ErrNotFound) {
-			continue
-		}
-		if sign := logins["vault-token"]; err == nil && sign != "" {
-			err = s.cfg.Signer.EndToken(ctx, sign)
-		}
-		if err != nil {
-			log.Printf("ci spawner: %s: end its signing token, which ends by itself: %v", ns, err)
-		}
-		if err != nil || logins["config.json"] != "" {
-			s.tokensDue = time.Time{}
-		}
+// endSigning ends the signing token of ns, if it has one.
+func (s *CISpawner) endSigning(ctx context.Context, ns string) {
+	logins, err := s.kube.GetSecretData(ctx, ns, loginsSecret)
+	if errors.Is(err, kernel.ErrNotFound) {
+		return
+	}
+	if sign := logins["vault-token"]; err == nil && sign != "" {
+		err = s.cfg.Signer.EndToken(ctx, sign)
+	}
+	if err != nil {
+		log.Printf("ci spawner: %s: end its signing token, which ends by itself: %v", ns, err)
 	}
 }
 
-// sweepTokens revokes each store token of a run that pushes images whose
-// namespace is gone or going, and the spawner's own tokens that it does not hold:
-// after a teardown at once, else every imagesTokenSweep, for what a crash left.
+// sweepTokens revokes the spawner's own tokens that it does not hold: at once
+// after a failed revocation, else every tokenSweep, for what a crash left.
 func (s *CISpawner) sweepTokens(ctx context.Context) {
 	if s.now().Before(s.tokensDue) {
 		return
 	}
-	s.tokensDue = s.now().Add(imagesTokenSweep)
-	if err := errors.Join(s.revokeImageTokens(ctx), s.revokeOwnTokens(ctx)); err != nil {
-		log.Printf("ci spawner: revoke the tokens of ended jobs: %v", err)
+	s.tokensDue = s.now().Add(tokenSweep)
+	if err := s.revokeOwnTokens(ctx); err != nil {
+		log.Printf("ci spawner: revoke its leftover tokens: %v", err)
 		s.tokensDue = s.now().Add(time.Minute)
 	}
-}
-
-func (s *CISpawner) revokeImageTokens(ctx context.Context) error {
-	admin, err := forge.AdminLogin(ctx, s.cfg.OpenBao)
-	if err != nil {
-		return err
-	}
-	users, err := s.cfg.CIUsers(ctx)
-	if err != nil {
-		return err
-	}
-	users = append(users, packageUser)
-	names := map[string][]string{}
-	for _, user := range users {
-		names[user], err = s.forgejo.AdminTokenNames(ctx, admin, user)
-		if err != nil && !errors.Is(err, kernel.ErrNotFound) { // no such user yet, before the seed or the registration
-			return err
-		}
-	}
-	live, err := s.kube.ListNamespacesByLabel(ctx, "factory.ai/ci", "true")
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, user := range users {
-		errs = append(errs, RevokeRunTokens(ctx, s.forgejo, admin, user, imagesTokenPrefix, names[user], func(suffix string) bool {
-			job, _, _ := strings.Cut(suffix, "-")
-			return slices.ContainsFunc(live, func(ns kube.NamespaceInfo) bool { return ns.Name == s.cfg.NamespacePrefix+job && !ns.Terminating })
-		}))
-	}
-	return errors.Join(errs...)
 }
 
 // RevokeRunTokens revokes the tokens of user among names that a run made and

@@ -189,6 +189,7 @@ func newBumpRigTree(t *testing.T, files map[string]string, tweak func(*policy.Tr
 		Kube: kube, Forgejo: fg, OpenBao: bumpKV{"username": b.fj.AdminUser, "password": b.fj.AdminPassword},
 		Namespace: "factory", RunnerImage: "reg/ci-runner@sha256:" + strings.Repeat("d", 64), StoreHost: "store.test", Poll: time.Millisecond,
 	}
+	b.runner.Upstream.Accounts = runAccounts(b.runner.Upstream)
 	b.answerPods()
 	return b
 }

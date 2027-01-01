@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
@@ -45,8 +44,8 @@ var (
 func demoRig(t *testing.T, jobs ...forgetest.Job) *ciRig {
 	r := newCIRig(t)
 	r.fj.AddRepo(demo, map[string]string{"README.md": "x\n"})
-	r.fj.AddUser("ci-demo", "pw")
 	r.fj.AddUser("factory-projects", "pw")
+	r.fj.AddOrg("demo", "factory-projects")
 	r.fj.Grant(demo, "factory-projects", "admin")
 	r.setRepos(demoRepo)
 	for _, j := range jobs {
@@ -60,23 +59,11 @@ func demoRig(t *testing.T, jobs ...forgetest.Job) *ciRig {
 	return r
 }
 
-// tokenNames are the names of user's tokens in Forgejo that a run's store
-// login made.
-func (r *ciRig) tokenNames(user string) []string {
-	var out []string
-	for _, t := range r.fj.Tokens(user) {
-		if strings.HasPrefix(t.Name, "main-images-") {
-			out = append(out, t.Name)
-		}
-	}
-	return out
-}
-
 // Each job of a project's push to main that needs a login gets that one alone,
-// as files that its pod reads: the image job a store token of the project's CI
-// user, the jobs that roll a token towards factoryd that names the run, the
+// as files that its pod reads: the image job the one of a store account in
+// the team ci of the project, the jobs that roll a token towards factoryd that names the run, the
 // smoke job staging's secrets and, alone of all, staging's Services. The job
-// checks gets none. The store's token ends with the pod.
+// checks gets none. The store account goes after the pod.
 func TestAProjectsMainJobsGetTheLoginsOfTheirRun(t *testing.T) {
 	r := demoRig(t)
 	run := mainRun
@@ -86,23 +73,10 @@ func TestAProjectsMainJobsGetTheLoginsOfTheirRun(t *testing.T) {
 		r.waits(demo, int64(i+2), run, name, "pr-untrusted")
 	}
 	r.run(func() {
-		// 946684800 is 2000-01-01T00:00:00Z, the first poll
-		if got := r.tokenNames("ci-demo"); !slices.Equal(got, []string{"main-images-1-946684800"}) {
-			t.Errorf("the CI user's store tokens %v, want the image job's", got)
+		if got := r.storeAccounts(); !slices.Equal(got, []string{ns(1) + ": demo/ci write:package"}) {
+			t.Fatalf("store accounts %q, want the image job's alone", got)
 		}
-		if got := r.storeTokens(); len(got) != 0 {
-			t.Errorf("the factory's package user has the tokens %v, want none", got)
-		}
-		var token string
-		for _, x := range r.fj.Tokens("ci-demo") {
-			if x.Name == "main-images-1-946684800" {
-				token = x.Secret
-				if !slices.Equal(x.Scopes, []string{"write:package"}) {
-					t.Errorf("scopes %v", x.Scopes)
-				}
-			}
-		}
-		auth := base64.StdEncoding.EncodeToString([]byte("ci-demo:" + token))
+		auth := base64.StdEncoding.EncodeToString([]byte(r.accountOf(1) + ":" + r.fj.Tokens(r.accountOf(1))[0].Secret))
 		if got := r.secretData(ns(1), "run-logins"); len(got) != 1 || got["config.json"] != `{"auths":{"git.aisoftwarefactory.world":{"auth":"`+auth+`"}}}` {
 			t.Errorf("the image job's logins have the files %v", slices.Sorted(maps.Keys(got)))
 		}
@@ -146,26 +120,9 @@ func TestAProjectsMainJobsGetTheLoginsOfTheirRun(t *testing.T) {
 		r.setPod(1, `{"phase":"Succeeded"}`)
 		r.setJob(image, "success", 701)
 		r.poll()
-		if got := r.tokenNames("ci-demo"); len(got) != 0 {
-			t.Errorf("after the image job: store tokens %v", got)
-		}
-	})
-}
-
-// A store token of an ended run goes at the next start also from the CI user of
-// a project that no longer has staging, agents or a file.
-func TestTheStoreTokenOfAProjectThatLeftIsRevoked(t *testing.T) {
-	r := newCIRig(t)
-	r.fj.AddUser("ci-gone", "pw")
-	admin := forge.AdminAuth{User: r.fj.AdminUser, Password: r.fj.AdminPassword}
-	for _, name := range []string{"pull", "main-images-7-946684000"} {
-		if _, err := r.forgejo.AdminMintToken(context.Background(), admin, "ci-gone", name, []string{"write:package"}, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r.run(func() {
-		if got := r.fj.Tokens("ci-gone"); len(got) != 1 || got[0].Name != "pull" {
-			t.Errorf("tokens %+v, want pull alone", got)
+		r.poll()
+		if got := r.storeAccounts(); len(got) != 0 {
+			t.Errorf("after the image job: store accounts %q", got)
 		}
 	})
 }
@@ -199,8 +156,8 @@ func TestAnotherJobOfAProjectGetsNoLogin(t *testing.T) {
 					}
 					sameJSON(t, "egress", r.egressOf(id), projectEgress)
 				}
-				if got := r.tokenNames("ci-demo"); len(got) != 0 {
-					t.Errorf("store tokens %v, want none", got)
+				if got := r.storeAccounts(); len(got) != 0 {
+					t.Errorf("store accounts %q, want none", got)
 				}
 			})
 		})
@@ -238,21 +195,22 @@ func TestAProjectsJobWaitsForItsLogins(t *testing.T) {
 	})
 }
 
-// A store token whose Secret cannot be written is of no use to anyone. The next
-// poll revokes it, not the sweep ten minutes later.
-func TestAStoreTokenThatReachesNoPodEndsAtTheNextPoll(t *testing.T) {
+// A store account whose login cannot be written is of no use to anyone: it goes
+// with its namespace, not in the sweep ten minutes later.
+func TestAStoreAccountThatReachesNoPodGoesWithItsNamespace(t *testing.T) {
 	r := demoRig(t)
 	r.run(func() {
 		r.kubeOut.add("POST", "/api/v1/namespaces/"+ns(1)+"/secrets", 500, `{"message":"down"}`, 1)
 		r.waits(demo, 1, mainRun, "image", "pr-untrusted-build")
 		r.poll()
-		lost := r.tokenNames("ci-demo")
+		lost := r.fj.Logins("run-")
 		if len(lost) != 1 || r.secretData(ns(1), "run-logins") != nil {
-			t.Fatalf("tokens %v, want the one whose Secret was refused", lost)
+			t.Fatalf("store accounts %v, want the one whose Secret was refused", lost)
 		}
 		r.poll()
-		if slices.Contains(r.tokenNames("ci-demo"), lost[0]) {
-			t.Errorf("tokens %v: %s outlived its poll", r.tokenNames("ci-demo"), lost[0])
+		r.poll()
+		if slices.Contains(r.fj.Logins("run-"), lost[0]) {
+			t.Errorf("store accounts %v: %s outlived its namespace", r.fj.Logins("run-"), lost[0])
 		}
 	})
 }

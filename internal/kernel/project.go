@@ -94,8 +94,11 @@ func (p Project) Active() bool {
 // Coder reports whether agent tasks run on the project.
 func (p Project) Coder() bool { return p.Active() && p.Agents == policy.AgentsCoder }
 
-// CIUser is the project's own CI user: it belongs to its organisation
-// only, with package write.
+// CITeam is the team of a project's organisation that writes its packages.
+const CITeam = "ci"
+
+// CIUser is the project's own CI user, in CITeam: the cluster pulls the
+// project's images as it.
 func (p Project) CIUser() string { return "ci-" + p.Name }
 
 // Environment is one Flux Kustomization of a project.
