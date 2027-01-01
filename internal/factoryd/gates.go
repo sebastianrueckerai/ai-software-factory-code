@@ -13,6 +13,7 @@ import (
 	"log"
 	"maps"
 	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,6 +35,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/metrics"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/render/facts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -318,7 +320,16 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if paths, err = r.withoutMains(ctx, t, repo, pr, headRepo, commit, paths); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
-	c := v.Document.Risk.Classify(paths)
+	risk := v.Document.Risk.For(t.Repository)
+	c := risk.Classify(paths)
+	found, refused, err := r.objectFacts(ctx, risk, repo, pr)
+	if err != nil {
+		return gateresults.PolicyGate{}, err
+	}
+	c = facts.Classify(risk, c, found)
+	if refused != "" {
+		c = risk.Raise(c, risk.SecondAuditClass())
+	}
 	g := gateresults.PolicyGate{Class: c.Class.Name, Outcome: c.Class.Outcome, Paths: c.Paths, Migrations: c.Migrations,
 		Changed: len(paths), Lines: lines, OutsideK8s: outside, PolicyVersion: v.ID, MergeRule: policy.MergeHuman,
 		Files: nfiles, Insertions: insertions, Deletions: deletions}
@@ -335,7 +346,11 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	// a session's hand-in asks this first (wipServe.lostTests), and not every
 	// head comes through one
 	g.Cheats = worker.Cheats(diffFiles)
-	arch := v.Document.Risk.ArchitectPaths(paths)
+	g.Facts = found
+	if refused != "" {
+		g.Cheats = append(g.Cheats, refused)
+	}
+	arch := risk.ArchitectPaths(paths)
 	if len(arch) > 0 && t.Source == kernel.SourceBump {
 		// the pin files are the factory's own move: the push rules keep
 		// the card's sessions off them
@@ -374,7 +389,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if into := t.MergesInto(); into != kernel.MainBranch {
 		g.Into = into
 	}
-	g.High = v.Document.Risk.Holds(policy.ClassHigh, paths)
+	g.High = risk.Holds(policy.ClassHigh, paths)
 	if g.Into != "" {
 		g.Kept = steering(paths)
 	} else if g.Kept, err = r.removing(ctx, repo, pr, c.Migrations); err != nil {
@@ -387,7 +402,7 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 		g.Outcome = policy.OutcomeAuto
 	}
 	g.MigrationsMerge = len(c.Migrations) > 0 && (g.Into != "" || g.MergeRule == policy.MergeAuto && len(g.Kept) == 0)
-	if g.Stage, g.StageRemarks, err = r.stageLines(ctx, t, repo, v.Document.Risk); err != nil {
+	if g.Stage, g.StageRemarks, err = r.stageLines(ctx, t, repo, risk); err != nil {
 		return gateresults.PolicyGate{}, err
 	}
 	if g.OwnMove, err = OwnMove(ctx, r.forgejo, r.store, t, repo, commit); err != nil {
@@ -419,6 +434,9 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if g.Unread != "" {
 		msg += "\n\n" + g.Unread
 	}
+	if len(g.Facts) > 0 {
+		msg += "\n\nThe factory built the cluster's objects before and after this change. It found these differences that the policy does not list as harmless:\n" + listFacts(g.Facts)
+	}
 	for _, why := range g.Kept {
 		msg += "\n- " + textutil.Capitalize(why) + "."
 	}
@@ -430,11 +448,67 @@ func (r *gates) GatePolicy(ctx context.Context, taskID string, pr int64, commit 
 	if g.Unread != "" {
 		detail["unread"] = g.Unread
 	}
+	if len(g.Facts) > 0 {
+		detail["facts"] = g.Facts
+	}
 	if len(g.Kept) > 0 {
 		detail["kept"] = g.Kept
 	}
 	r.record(ctx, t.ID, "gate_policy", gateresults.GateEnd(t, gateresults.GatePolicy, detail))
 	return g, nil
+}
+
+// maxListedFacts bounds the facts that the pull request's comment names.
+const maxListedFacts = 30
+
+func listFacts(fs []facts.Fact) string {
+	var b strings.Builder
+	for _, f := range fs[:min(len(fs), maxListedFacts)] {
+		b.WriteString("- " + textutil.Truncate(f.String(), 300) + "\n")
+	}
+	if n := len(fs) - maxListedFacts; n > 0 {
+		fmt.Fprintf(&b, "- and %d more\n", n)
+	}
+	return b.String()
+}
+
+// objectFacts are what pull request pr does to the cluster's objects, when repo
+// describes the cluster: risk then holds objects. It compares main with main
+// and the pull request together. refused is why the objects do not build, for
+// the pull request's writer.
+func (r *gates) objectFacts(ctx context.Context, risk policy.Risk, repo kernel.Repo, pr int64) (found []facts.Fact, refused string, err error) {
+	if risk.Objects == nil {
+		return nil, "", nil
+	}
+	if r.cfg.ObjectFacts == nil {
+		return nil, "", errors.New("the policy sorts this repository by its objects, and factoryd has no builder for them")
+	}
+	after, cleanup, err := r.cloneBranch(ctx, repo, kernel.MainBranch)
+	if err != nil {
+		return nil, "", err
+	}
+	defer cleanup()
+	git := func(login string, args ...string) (string, error) { return forge.Git(ctx, after, login, args...) }
+	before := filepath.Join(filepath.Dir(after), "before")
+	if _, err := git("", "checkout-index", "-a", "--prefix="+before+"/"); err != nil {
+		return nil, "", err
+	}
+	const head = "refs/factory/head"
+	if _, err := git(forge.BasicLogin(r.forgejo.BotUser, r.forgejo.BotPassword), "fetch", "-q", "origin", fmt.Sprintf("refs/pull/%d/head:%s", pr, head)); err != nil {
+		return nil, "", err
+	}
+	if _, err := git("", "-c", "user.name="+r.forgejo.BotUser, "-c", "user.email="+r.forgejo.BotUser+"@factory", "merge", "-q", "--no-commit", "--no-ff", head); err != nil {
+		if conflicts, derr := git("", "diff", "--name-only", "--diff-filter=U"); derr != nil || conflicts == "" {
+			return nil, "", err
+		}
+		return nil, "This change does not merge with main, so the factory cannot build the cluster's objects from both. Merge main into the branch and solve the conflicts.", nil
+	}
+	found, err = r.cfg.ObjectFacts(ctx, risk, before, after)
+	var no facts.Refused
+	if errors.As(err, &no) {
+		return nil, "The factory cannot build the cluster's objects from this change: " + no.Error() + ". Correct the change, so that Flux can apply it.", nil
+	}
+	return found, "", err
 }
 
 // OwnMove reports whether head commit of update card t changes main as the

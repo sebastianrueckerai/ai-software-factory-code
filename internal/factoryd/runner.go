@@ -49,6 +49,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/prompts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/render/facts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/sanitize"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/telemetry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -95,6 +96,11 @@ type RunnerConfig struct {
 	PolicyVersion func(ctx context.Context, id int64) (policy.Version, bool, error)
 	// ReproTimeout bounds one reproduction command run.
 	ReproTimeout time.Duration
+	// ObjectFacts names what a change of the repository that describes the
+	// cluster does to the cluster's objects: risk holds that repository's
+	// rules, and the directories hold its files before and after. A
+	// facts.Refused is a tree that does not build.
+	ObjectFacts func(ctx context.Context, risk policy.Risk, before, after string) ([]facts.Fact, error)
 	// Leases reads the commissioned servers each task holds; their IPv4s
 	// join the task's sandbox egress on port 22 while the lease lives.
 	Leases LeaseReader

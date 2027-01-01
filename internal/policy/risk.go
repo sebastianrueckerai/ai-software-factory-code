@@ -22,6 +22,10 @@ type Risk struct {
 	Rules []RiskRule `yaml:"rules,omitempty" json:"rules"`
 	// Default is the class of a path no rule matches.
 	Default string `yaml:"default" json:"default"`
+	// Objects are the lists by which code sorts a change of the repository
+	// that describes the cluster, on the objects that its files build.
+	// Absent: only the paths decide.
+	Objects *RiskObjects `yaml:"objects,omitempty" json:"objects"`
 }
 
 // RiskClass is a named class and what it means for the pull request.
@@ -44,6 +48,9 @@ type RiskClass struct {
 	// Approvers, when set, are the only approvers of a project who may
 	// approve a merge of this class. It needs human: true.
 	Approvers []string `yaml:"approvers,omitempty" json:"approvers"`
+	// SecondAudit marks the class of a change whose built objects hold a
+	// fact that no entry of objects.harmless covers. One class at most has it.
+	SecondAudit bool `yaml:"second_audit,omitempty" json:"second_audit"`
 }
 
 // RiskRule: Paths are globs anchored at the repository root, "/"
@@ -54,7 +61,65 @@ type RiskRule struct {
 	Paths []string `yaml:"paths" json:"paths"`
 	// Class is the risk class of a matching path.
 	Class string `yaml:"class" json:"class"`
+	// Repository, owner/name, limits the rule to that repository. Absent:
+	// the rule holds in every repository.
+	Repository string `yaml:"repository,omitempty" json:"repository"`
 }
+
+// RiskObjects sorts a change of Repository by the objects of the cluster
+// before and after it. An object is named <namespace>/<kind>/<name>, with an
+// empty namespace for an object of the whole cluster. Each list takes globs of
+// that form, whose "*" matches within one part of the name.
+type RiskObjects struct {
+	// Repository is the repository, owner/name, that describes the cluster.
+	Repository string `yaml:"repository" json:"repository"`
+	// Root is the directory that Flux applies first. Its Flux parts name the
+	// other directories.
+	Root string `yaml:"root" json:"root"`
+	// Store is the host of every chart. A chart from another host is refused.
+	Store string `yaml:"store" json:"store"`
+	// Human are the objects whose change a human approves.
+	Human []string `yaml:"human" json:"human"`
+	// Base are the objects of the base layer. None of their changes is
+	// harmless. An entry for a Helm release covers all that its chart builds.
+	Base []string `yaml:"base" json:"base"`
+	// Alerts are the ConfigMaps whose keys each hold one alert rule or one
+	// dashboard.
+	Alerts []string `yaml:"alerts" json:"alerts"`
+	// Programs are the only Deployments, StatefulSets and DaemonSets that a
+	// namespace may hold, by namespace.
+	Programs map[string][]string `yaml:"programs,omitempty" json:"programs"`
+	// Harmless are the changes that need no second audit. Every change that
+	// no entry covers gets one.
+	Harmless []HarmlessChange `yaml:"harmless" json:"harmless"`
+}
+
+// HarmlessChange: a changed field of Fields in an object of Objects is
+// harmless when its two values pass When.
+type HarmlessChange struct {
+	// Objects are globs <namespace>/<kind>/<name>.
+	Objects []string `yaml:"objects" json:"objects"`
+	// Fields are globs of a field's path, "/" separated. "**" matches any
+	// number of parts. An entry of a list that has a name stands under it.
+	Fields []string `yaml:"fields" json:"fields"`
+	// When: amount is a quantity above 0 before and after, number a whole
+	// number from 0 up or none, which is Kubernetes' default, duration a time span above 0, copies a number from 1
+	// up of a program without a disk, weekly a schedule that runs at least
+	// once in every 7 days, new a field that was not there before.
+	When string `yaml:"when" json:"when"`
+}
+
+// The conditions of a harmless change.
+const (
+	WhenAmount   = "amount"
+	WhenNumber   = "number"
+	WhenDuration = "duration"
+	WhenCopies   = "copies"
+	WhenWeekly   = "weekly"
+	WhenNew      = "new"
+)
+
+var whens = []string{WhenAmount, WhenNumber, WhenDuration, WhenCopies, WhenWeekly, WhenNew}
 
 // Risk outcomes.
 const (
@@ -69,6 +134,9 @@ const ClassNormal = "normal"
 
 // ClassHigh is the class the policy names for protected files; at full auto it merges when the audit passes.
 const ClassHigh = "high"
+
+// ClassPolicy is the class of what steers the AIs, whose merge a human approves.
+const ClassPolicy = "policy"
 
 // ClassRunner is the class of the paths the factory's own runner reads.
 const ClassRunner = "runner"
@@ -85,6 +153,47 @@ func (r Risk) HumanClasses() []string {
 		}
 	}
 	return out
+}
+
+// For is the risk of a change of repository: the rules that hold there, in
+// their order. Without it a rule that names a repository matches nothing.
+func (r Risk) For(repository string) Risk {
+	rules := make([]RiskRule, 0, len(r.Rules))
+	for _, rule := range r.Rules {
+		if rule.Repository == repository {
+			rule.Repository = ""
+		}
+		if rule.Repository == "" {
+			rules = append(rules, rule)
+		}
+	}
+	r.Rules = rules
+	if r.Objects != nil && r.Objects.Repository != repository {
+		r.Objects = nil
+	}
+	return r
+}
+
+// SecondAuditClass is the name of the class with second_audit, "" for none.
+func (r Risk) SecondAuditClass() string {
+	for _, c := range r.Classes {
+		if c.SecondAudit {
+			return c.Name
+		}
+	}
+	return ""
+}
+
+// Raise is c with class when that one is more severe. No path put it there.
+func (r Risk) Raise(c Classification, class string) Classification {
+	classes := r.classes()
+	rank := func(name string) int {
+		return slices.IndexFunc(classes, func(k RiskClass) bool { return k.Name == name })
+	}
+	if i := rank(class); i >= 0 && i < rank(c.Class.Name) {
+		c.Class, c.Paths = classes[i], nil
+	}
+	return c
 }
 
 // HumanPaths are the changed paths whose class is one HumanClasses
@@ -134,7 +243,7 @@ func (r Risk) validate() error {
 	if len(r.Classes) == 0 {
 		return errors.New("policy: risk.classes is empty")
 	}
-	var names []string
+	var names, second []string
 	for _, c := range r.Classes {
 		if c.Name == "" {
 			return errors.New("policy: a risk class has an empty name")
@@ -159,6 +268,12 @@ func (r Risk) validate() error {
 		if c.Outcome == OutcomeAuto && (c.Name != ClassNormal || c.Migration) {
 			return fmt.Errorf("policy: risk class %s: outcome auto is allowed on class %s only", c.Name, ClassNormal)
 		}
+		if c.SecondAudit {
+			second = append(second, c.Name)
+			if c.Outcome != OutcomeRequiresApproval || len(second) > 1 {
+				return fmt.Errorf("policy: risk class %s: second_audit is for one class, with outcome %s", strings.Join(second, " and "), OutcomeRequiresApproval)
+			}
+		}
 		names = append(names, c.Name)
 	}
 	if !slices.Contains(names, r.Default) {
@@ -170,6 +285,9 @@ func (r Risk) validate() error {
 	for i, rule := range r.Rules {
 		if !slices.Contains(names, rule.Class) {
 			return fmt.Errorf("policy: risk rule %d names unknown class %q", i+1, rule.Class)
+		}
+		if rule.Repository != "" && !repositoryName.MatchString(rule.Repository) {
+			return fmt.Errorf("policy: risk rule %d repository %q: want owner/name", i+1, rule.Repository)
 		}
 		if len(rule.Paths) == 0 {
 			return fmt.Errorf("policy: risk rule %d has no paths", i+1)
@@ -183,6 +301,54 @@ func (r Risk) validate() error {
 					return fmt.Errorf("policy: risk rule %d path %q is not a valid glob", i+1, p)
 				}
 			}
+		}
+	}
+	return r.validateObjects()
+}
+
+func (r Risk) validateObjects() error {
+	o := r.Objects
+	if o == nil {
+		return nil
+	}
+	if !repositoryName.MatchString(o.Repository) || o.Root == "" || path.Clean(o.Root) != o.Root || path.IsAbs(o.Root) || o.Store == "" || strings.Contains(o.Store, "/") {
+		return fmt.Errorf("policy: risk.objects: want repository as owner/name, root as a relative directory and store as a host, got %q, %q and %q", o.Repository, o.Root, o.Store)
+	}
+	if r.SecondAuditClass() == "" {
+		return errors.New("policy: risk.objects needs a class with second_audit: true")
+	}
+	if !slices.ContainsFunc(r.Classes, func(c RiskClass) bool { return c.Name == ClassPolicy && c.Human }) {
+		return fmt.Errorf("policy: risk.objects needs the class %s with human: true, the class of objects.human", ClassPolicy)
+	}
+	globs := func(key string, list []string, parts int) error {
+		if len(list) == 0 {
+			return fmt.Errorf("policy: risk.objects.%s is empty", key)
+		}
+		for _, g := range list {
+			segs := strings.Split(g, "/")
+			if parts > 0 && len(segs) != parts {
+				return fmt.Errorf("policy: risk.objects.%s %q: want <namespace>/<kind>/<name>", key, g)
+			}
+			for _, seg := range segs {
+				if _, err := path.Match(seg, ""); err != nil {
+					return fmt.Errorf("policy: risk.objects.%s %q is not a valid glob", key, g)
+				}
+			}
+		}
+		return nil
+	}
+	for key, list := range map[string][]string{"human": o.Human, "base": o.Base, "alerts": o.Alerts} {
+		if err := globs(key, list, 3); err != nil {
+			return err
+		}
+	}
+	for i, h := range o.Harmless {
+		key := fmt.Sprintf("harmless entry %d", i+1)
+		if err := errors.Join(globs(key+" objects", h.Objects, 3), globs(key+" fields", h.Fields, 0)); err != nil {
+			return err
+		}
+		if !slices.Contains(whens, h.When) {
+			return fmt.Errorf("policy: risk.objects.%s when %q: want one of %s", key, h.When, strings.Join(whens, ", "))
 		}
 	}
 	return nil
@@ -236,6 +402,9 @@ func (r Risk) isArchitect(class string) bool {
 func (r Risk) classOf(p string) string {
 	name := strings.Split(p, "/")
 	for _, rule := range r.Rules {
+		if rule.Repository != "" {
+			continue
+		}
 		for _, g := range rule.Paths {
 			if globMatch(strings.Split(g, "/"), name) {
 				return rule.Class
@@ -268,6 +437,12 @@ func (r Risk) MigrationGlobs() []string {
 // number of whole segments.
 func GlobMatch(g, p string) bool {
 	return globMatch(strings.Split(g, "/"), strings.Split(p, "/"))
+}
+
+// MatchParts is GlobMatch on a path in parts, each of which may hold "/".
+// Such a part matches "**" alone.
+func MatchParts(glob string, parts []string) bool {
+	return globMatch(strings.Split(glob, "/"), parts)
 }
 
 func globMatch(pat, name []string) bool {

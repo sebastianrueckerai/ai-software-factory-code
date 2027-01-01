@@ -36,7 +36,10 @@ activities, each with a timeline step and a comment on the pull request:
    could not read the diff. No gate
    reads a longer diff: the gate requires a human's approval, and its
    comment, its timeline step (`unread`) and the approval card name the
-   changed lines and the bound.
+   changed lines and the bound. In the repository that describes the cluster the
+   gate also compares the cluster's objects before and after the change, and
+   what it finds can raise the class (policy.md, "The sorter of the infra
+   repository").
 2. `GateMigration`, when a migration-class path changed: the comment and
    the approval card list them under "schema migration: human review
    required". The stage does not run when the migrations merge with no
