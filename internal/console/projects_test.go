@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -82,9 +83,14 @@ type infraFake struct {
 	// merges and closes are the calls on a pull request, its path theirs;
 	// closeStatus answers a close, 0: 201
 	merges, closes []recorded
-	closeStatus    int
-	mergeStatus    int
-	mergeBody      string
+	// approvals are the gate's, as "number head body", and approveErr its
+	// answer; reviews are the reviews sent as the human
+	approvals   []string
+	approveErr  error
+	reviews     []recorded
+	closeStatus int
+	mergeStatus int
+	mergeBody   string
 	// mergeStatuses answers the merge calls in order, then mergeStatus.
 	mergeStatuses []int
 	// contentsStatus answers the contents calls; 0: 201
@@ -236,6 +242,9 @@ func withInfra(t *testing.T, r *rig) *infraFake {
 			}
 			w.WriteHeader(http.StatusCreated)
 			w.Write([]byte(`{}`))
+		case req.Method == http.MethodPost && strings.HasPrefix(req.URL.Path, "/api/v1/repos/sf/infra/pulls/") && strings.HasSuffix(req.URL.Path, "/reviews"):
+			f.reviews = append(f.reviews, rec())
+			w.Write([]byte(`{}`))
 		case req.Method == http.MethodPost && numbered && merge:
 			f.merges = append(f.merges, rec())
 			status := f.mergeStatus
@@ -255,6 +264,12 @@ func withInfra(t *testing.T, r *rig) *infraFake {
 	r.c.cfg.ForgejoURL = srv.URL
 	r.c.cfg.InfraRepo = kernel.Repo{Owner: "sf", Name: "infra"}
 	r.c.cfg.InfraToken = "config-token"
+	r.c.cfg.ApproveInfra = func(_ context.Context, number int64, head, body string) error {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.approvals = append(f.approvals, fmt.Sprintf("%d %s %s", number, head, body))
+		return f.approveErr
+	}
 	return f
 }
 
@@ -352,7 +367,8 @@ func TestNewProjectRefusedByCheck(t *testing.T) {
 }
 
 // A file that passes goes to infra as the human: one create in a new
-// branch project-<name> off main, the pull request, then the panel.
+// branch project-<name> off main, the pull request, which the gate approves
+// at the filing's commit, then the panel.
 // Filing is spend: another writer gets 403 and nothing is filed.
 func TestNewProjectOpensPullRequestAsHuman(t *testing.T) {
 	r := newRig(t)
@@ -365,8 +381,9 @@ func TestNewProjectOpensPullRequestAsHuman(t *testing.T) {
 		t.Fatalf("POST /projects = %d to %q: %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
 	infra.mu.Lock()
-	contents, pulls := infra.contents, infra.pulls
+	contents, pulls, approvals := infra.contents, infra.pulls, infra.approvals
 	infra.mu.Unlock()
+	equal(t, "the gate's approvals", approvals, []string{"12 c0ffee1 The console checked this change of sebastian."})
 	wantContents := map[string]any{"branch": "main", "new_branch": "project-linkshort",
 		"message": "Project linkshort: add its file\n\nFactory-Role: console\nRequested-by: sebastian\n",
 		"files": []any{map[string]any{"operation": "create", "path": "factory/projects/linkshort.yaml",
@@ -398,6 +415,46 @@ func TestNewProjectOpensPullRequestAsHuman(t *testing.T) {
 	defer otherInfra.mu.Unlock()
 	if len(otherInfra.contents)+len(otherInfra.pulls) != 0 {
 		t.Error("a non-approver's file was filed")
+	}
+}
+
+// A filing that the gate could not approve would never merge, so it is undone:
+// its pull request closes and its branch goes.
+func TestAFilingWithoutTheGatesApprovalIsUndone(t *testing.T) {
+	r := newRig(t)
+	infra := withInfra(t, r)
+	r.c.cfg.CheckProject = func(context.Context, string, []byte) ([]string, error) { return nil, nil }
+	infra.branches, infra.approveErr = map[string]string{}, errors.New("the factory holds no gate token")
+	ck, s := r.loggedIn(t)
+	rec := r.do(post("/projects", linkshortForm(s.csrf)), ck)
+	infra.mu.Lock()
+	defer infra.mu.Unlock()
+	if rec.Code != http.StatusBadGateway || !strings.HasPrefix(rec.Body.String(), "The factory's gate could not approve sf/infra#12: ") || len(infra.closes) != 1 || len(infra.branches) != 0 {
+		t.Fatalf("POST /projects = %d %q, %d closes, branches %v; want 502, the pull request closed and the branch gone", rec.Code, rec.Body, len(infra.closes), infra.branches)
+	}
+}
+
+// Forgejo refuses a merge with no approval. The human's press approves a pull
+// request that another account opened and merges it. Forgejo takes no approval of
+// the human's own, so that one stays refused.
+func TestAHumansMergeApprovesWhatAnotherAccountOpened(t *testing.T) {
+	r := newRig(t)
+	infra := withInfra(t, r)
+	_, s := r.loggedIn(t)
+	merge := func(author string, statuses ...int) error {
+		infra.merges, infra.reviews, infra.mergeStatuses = nil, nil, statuses
+		infra.pull = map[string]any{"number": 12, "user": map[string]string{"login": author}}
+		return r.c.mergePull(t.Context(), s, r.c.cfg.InfraRepo, 12, "c0ffee1")
+	}
+	if err := merge("factory-agent", 405, 200); err != nil {
+		t.Fatal(err)
+	}
+	if len(infra.merges) != 2 || len(infra.reviews) != 1 || infra.reviews[0].auth != "Bearer access-1" ||
+		infra.reviews[0].body["event"] != "APPROVED" || infra.reviews[0].body["commit_id"] != "c0ffee1" {
+		t.Fatalf("merges %+v, reviews %+v; want the refused merge, the human's approval of c0ffee1 and the merge", infra.merges, infra.reviews)
+	}
+	if err := merge("sebastian", 405, 405, 405, 405); apiStatus(err) != 405 || len(infra.reviews) != 0 {
+		t.Fatalf("the own pull request: %v, reviews %+v; want it refused with none", err, infra.reviews)
 	}
 }
 

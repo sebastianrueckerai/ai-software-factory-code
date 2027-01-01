@@ -133,6 +133,7 @@ func main() {
 	// the last valid version holds
 	ladder := ladder()
 	forgejo := newForgejo()
+	forgejo.Projects = store.ProjectByRepository
 	configRepo, err := kernel.SplitRepo(mustEnv("CONFIG_REPO"))
 	if err != nil {
 		log.Fatalf("CONFIG_REPO: %v", err)
@@ -843,6 +844,9 @@ func main() {
 		FileChatBudgetCard:   chatBudgetCards.File,
 		CheckChatBudgetCards: chatBudgetCards.Check,
 		DocsToken:            docsToken,
+		ApproveInfra: func(ctx context.Context, number int64, head, body string) error {
+			return forgejo.ApproveOwn(ctx, configRepo, number, head, body)
+		},
 		CheckProject: func(ctx context.Context, name string, file []byte) ([]string, error) {
 			return checkProject(ctx, configSource, name, file, ladder.Aliases())
 		},

@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/intake"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
@@ -450,9 +449,7 @@ func TestACardOfAMergedStageComesOffMainWithItsStage(t *testing.T) {
 	w.f.SetBranch(repo, "the-stage", w.f.Branch(repo, plancBranch))
 	w.f.Commit(repo, "the-stage", "integration", map[string]string{"acceptance/links_test.go": "package acceptance\n"})
 	is := w.f.AddPull(repo, "", "the-stage", "main", w.f.BotUser, "the stage")
-	if err := w.fj.MergePullRequestAsBot(t.Context(), "linkshort", "linkshort", is.Number, w.f.Branch(repo, "the-stage"), forge.Attribution{}, "the stage"); err != nil {
-		t.Fatal(err)
-	}
+	w.f.Merge(repo, is.Number, "the stage")
 	merge := w.f.Branch(repo, "main")
 	w.exec(`UPDATE tasks SET status = 'merged', finished_at = now(), plan_revision = 1, pr_number = $2, merge_commit = $3 WHERE id = $1`, cards["integration"].ID, is.Number, merge)
 	if err := w.pg.LandStage(t.Context(), plancBranch, merge, nil); err != nil {
@@ -559,9 +556,7 @@ func TestAMergeThatBringsLessThanTheStageLandsWhatItBrought(t *testing.T) {
 			w.f.SetBranch(repo, "the-stage", head)
 			w.f.Commit(repo, "the-stage", "integration", map[string]string{"last.txt": "last\n"})
 			is := w.f.AddPull(repo, "", "the-stage", "main", w.f.BotUser, "the stage")
-			if err := w.fj.MergePullRequestAsBot(t.Context(), "linkshort", "linkshort", is.Number, w.f.Branch(repo, "the-stage"), forge.Attribution{}, "the stage"); err != nil {
-				t.Fatal(err)
-			}
+			w.f.Merge(repo, is.Number, "the stage")
 			last, merge := cards["integration"].ID, w.f.Branch(repo, "main")
 			w.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, plancTask)
 			w.exec(`UPDATE tasks SET status = 'closed', finished_at = now() WHERE id = $1`, cards["redirects"].ID)

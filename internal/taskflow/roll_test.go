@@ -39,7 +39,7 @@ func TestARolloutLeftUnconfirmedIsReverted(t *testing.T) {
 // refused merge of its revert, pull request #77, that ended it failed.
 const (
 	revertWatched = "the alert “5xx rate above 5 %” of namespace factory fired after the rollout: share of the service's requests that answered 5xx, in %"
-	revertRefused = "the bot's merge failed: forgejo: refused: status 405: User not allowed to merge PR"
+	revertRefused = "the merge failed: forgejo: refused: status 405: User not allowed to merge PR"
 )
 
 // rollClosed is the close that the roll's merge makes.

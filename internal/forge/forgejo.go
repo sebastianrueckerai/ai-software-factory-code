@@ -59,15 +59,18 @@ type Forgejo struct {
 	// forgejo-ci-registrar, factory-ci's write:repository on the code
 	// repository (factory-ci sits in org sf's Owners team, which Forgejo's
 	// runner API demands; main's whitelists exclude it); forgejo-merge, factory-merge's write:repository on the code
-	// repository (main's merge whitelist holds it, its push
+	// and the infra repository (main's merge whitelist holds it, its push
 	// whitelist does not); forgejo-gate, factory-gate's write:repository on
-	// the code repository (main's approvals whitelist holds it,
+	// the same two (main's approvals whitelist holds it,
 	// its merge and push whitelists do not); forgejo-chat, factory-chat's
 	// write:repository and write:issue on the code and the infra
 	// repository (a writer on neither's whitelists: the project agent's
 	// turns no human started); forgejo-config, factory-config's
 	// read:repository on the infra repository.
 	Seeded map[string]string
+	// Projects finds the project of a repository, whose tokens approve and
+	// merge the factory's own pull requests there (ApproveOwn, MergeOwn).
+	Projects func(ctx context.Context, repository string) (kernel.Project, bool, error)
 	// token, when set, is the one call authenticates with instead of the
 	// bot's login (As).
 	token string
@@ -91,7 +94,8 @@ type ProjectAccess struct {
 	// Merge merges an approved pull request.
 	Merge string
 	// Gate approves, as the merge gate, a pull request the merge rule auto
-	// merges.
+	// merges, one of the factory's own and a human's change that the console
+	// checked.
 	Gate string
 	// Chat is the project agent's own identity, factory-chat, in every
 	// turn no human started: it reads, comments, files and closes as a
@@ -1408,22 +1412,6 @@ func (f *Forgejo) BranchHeadSHA(ctx context.Context, owner, repo, branch string)
 	return res.Commit.ID, nil
 }
 
-// RequiredApprovals is the number of approvals branch's protection asks
-// of a merge, 0 when it asks none or the branch has no protection.
-func (f *Forgejo) RequiredApprovals(ctx context.Context, repo kernel.Repo, branch string) (int, error) {
-	body, err := f.Call(ctx, http.MethodGet, "/api/v1/repos/"+repo.String()+"/branches/"+url.PathEscape(branch), nil, http.StatusOK)
-	if err != nil {
-		return 0, err
-	}
-	var res struct {
-		RequiredApprovals int `json:"required_approvals"`
-	}
-	if err := json.Unmarshal(body, &res); err != nil {
-		return 0, fmt.Errorf("forgejo branch %s %s: %w", repo, branch, err)
-	}
-	return res.RequiredApprovals, nil
-}
-
 // PullRequestRef is an opened or found pull request: enough for the
 // workflow to record the number and URL, poll its head commit, and tell
 // open, closed and merged apart.
@@ -2370,24 +2358,14 @@ func (f *Forgejo) PullRequestFileDiffs(ctx context.Context, owner, repo string, 
 // MergePullRequest merges pull request number as factory-merge with token,
 // only while its head is still head: a head that moved after the gates is
 // refused. Forgejo refuses the merge (ErrRefused, 405) without the
-// approval of a human on main's approvals whitelist, where main requires
-// one (every repository on the merge rule human).
+// approval of an account on main's approvals whitelist, where main requires
+// one.
 func (f *Forgejo) MergePullRequest(ctx context.Context, token, owner, repo string, number int64, head string, a Attribution, subject string) error {
-	return mergePullRequest(ctx, f.TokenCall(token), owner, repo, number, head, a, subject)
-}
-
-// MergePullRequestAsBot is MergePullRequest as the bot, the merge of the
-// pull requests factoryd opens and judges itself (the imager's pins).
-func (f *Forgejo) MergePullRequestAsBot(ctx context.Context, owner, repo string, number int64, head string, a Attribution, subject string) error {
-	return mergePullRequest(ctx, f.Call, owner, repo, number, head, a, subject)
-}
-
-func mergePullRequest(ctx context.Context, call func(context.Context, string, string, []byte, int) ([]byte, error), owner, repo string, number int64, head string, a Attribution, subject string) error {
 	payload, err := json.Marshal(map[string]any{"Do": "merge", "head_commit_id": head, "MergeMessageField": a.Message(subject)})
 	if err != nil {
 		return err
 	}
-	_, err = call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", owner, repo, number), payload, http.StatusOK)
+	_, err = f.TokenCall(token)(ctx, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", owner, repo, number), payload, http.StatusOK)
 	// do retries a 409 as transient; on merge it is a conflict or a head
 	// that moved, which no retry fixes
 	if err != nil && !errors.Is(err, kube.ErrRefused) && strings.Contains(err.Error(), ": status 409: ") {

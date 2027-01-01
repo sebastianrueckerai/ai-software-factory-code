@@ -16,7 +16,8 @@ const (
 	imagerForkPatch  = "PATCH factory-agent/ai-software-factory-infra basic factory-agent"
 	imagerPushWrite  = "POST factory-agent/ai-software-factory-infra/contents basic factory-agent"
 	imagerOpenWrite  = "POST sf/ai-software-factory-infra/pulls basic factory-agent"
-	imagerMergeWrite = "POST sf/ai-software-factory-infra/pulls/1/merge basic factory-agent"
+	imagerGateWrite  = "POST sf/ai-software-factory-infra/pulls/1/reviews token gate-tok"
+	imagerMergeWrite = "POST sf/ai-software-factory-infra/pulls/1/merge token merge-tok"
 	imagerPinBranch  = "factory-pins/demo-app"
 )
 
@@ -32,7 +33,8 @@ func imagerBothPinned(main map[string]string) {
 
 // Two ready images signed by the images key open one pull request from the
 // bot's fork that only appends the images block, sorted by name, to the
-// project file; the next pass merges it as the bot, and a third changes nothing.
+// project file; the next pass approves it as factory-gate and merges it as
+// factory-merge, and a third changes nothing.
 func TestImagerPinsReadyImagesThroughOnePullRequest(t *testing.T) {
 	imagerTest(t, imagerOpts{Images: imagerBothImages}, func(r *imagerRig) {
 		t := r.T
@@ -61,15 +63,15 @@ func TestImagerPinsReadyImagesThroughOnePullRequest(t *testing.T) {
 		}
 
 		r.Pass()
-		writes = append(writes, imagerMergeWrite)
+		writes = append(writes, imagerGateWrite, imagerMergeWrite)
 		if got := r.Writes(); !reflect.DeepEqual(got, writes) {
 			t.Fatalf("writes %q, want %q", got, writes)
 		}
 		if got := r.File(imagerInfra, "main", imagerDemoFile); got != before+block {
 			t.Fatalf("main's project file:\n%s\nwant:\n%s", got, before+block)
 		}
-		if p := r.Pulls(); !p[0].Pull.Merged || p[0].Pull.MergedBy != "factory-agent" {
-			t.Fatalf("pull request %+v, want merged by the bot", p[0])
+		if p := r.Pulls(); !p[0].Pull.Merged || p[0].Pull.MergedBy != "factory-merge" {
+			t.Fatalf("pull request %+v, want merged by factory-merge", p[0])
 		}
 
 		r.Pass()

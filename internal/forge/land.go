@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
@@ -46,11 +47,56 @@ func UntilBack(ctx context.Context, ask func() error) error {
 	return retry.Do(ctx, retry.Waits{By: time.Now().Add(AwayBound), First: time.Second, Most: landChecksPoll}, Away, ask)
 }
 
-// LandPullRequest merges the factory's own pull request number of repo as
-// the bot at the head it checked: Forgejo reports it mergeable (read again
-// for up to MergeWaitBound), vet finds nothing to refuse, and no check of
-// the head fails. Checks that are pending are waited for, up to
-// LandChecksBound, and a Forgejo that is away, up to AwayBound. vet answers
+// ownAccess is the tokens of repo's project. A store that does not answer is
+// waited for as a Forgejo that is away.
+func (f *Forgejo) ownAccess(ctx context.Context, repo kernel.Repo) (ProjectAccess, error) {
+	p, _, err := f.Projects(ctx, repo.String())
+	if err != nil {
+		return ProjectAccess{}, awayError{fmt.Errorf("the project of %s: %w", repo, err)}
+	}
+	return f.Access(p), nil
+}
+
+// ApproveOwn approves pull request number of repo at head as the gate of its
+// project: one that the factory made, or a human's that the console checked.
+// Forgejo also counts an approval of an older head that is sent after a push,
+// so the head is read afterwards: a push from then on dismisses the approval.
+func (f *Forgejo) ApproveOwn(ctx context.Context, repo kernel.Repo, number int64, head, body string) error {
+	access, err := f.ownAccess(ctx, repo)
+	switch {
+	case err != nil:
+		return err
+	case access.Gate == "":
+		return fmt.Errorf("%w: the factory holds no gate token for %s: its project file names none, or its registration has not run", kube.ErrRefused, repo)
+	}
+	if err := f.ApprovePullRequest(ctx, access.Gate, repo.Owner, repo.Name, number, head, body); err != nil {
+		return err
+	}
+	pr, err := f.PullRequestState(ctx, repo.Owner, repo.Name, number)
+	if err == nil && pr.HeadSHA != head {
+		err = fmt.Errorf("%w: the head of pull request #%d is %s, and the approval was for %s", kube.ErrRefused, number, textutil.ShortSHA(pr.HeadSHA), textutil.ShortSHA(head))
+	}
+	return err
+}
+
+// MergeOwn merges pull request number of repo, which ApproveOwn approved, at
+// head as the merge account of its project.
+func (f *Forgejo) MergeOwn(ctx context.Context, repo kernel.Repo, number int64, head string, a Attribution, subject string) error {
+	access, err := f.ownAccess(ctx, repo)
+	switch {
+	case err != nil:
+		return err
+	case access.Merge == "":
+		return fmt.Errorf("%w: the factory holds no merge token for %s: its project file names none, or its registration has not run", kube.ErrRefused, repo)
+	}
+	return f.MergePullRequest(ctx, access.Merge, repo.Owner, repo.Name, number, head, a, subject)
+}
+
+// LandPullRequest approves and merges the factory's own pull request number
+// of repo (ApproveOwn, MergeOwn) at the head it checked: Forgejo reports it
+// mergeable (read again for up to MergeWaitBound), vet finds nothing to
+// refuse, and no check of the head fails. Checks that are pending are waited
+// for, up to LandChecksBound, and a Forgejo that is away, up to AwayBound. vet answers
 // why a human must look at the pull request, "" when it passes; nil vets
 // nothing. LandPullRequest answers why a human merges it, "" when no human
 // needs to: it merged, or it closed.
@@ -86,6 +132,14 @@ func (f *Forgejo) LandPullRequest(ctx context.Context, repo kernel.Repo, number 
 	if why := f.AwaitChecks(ctx, repo, pr.HeadSHA); why != "" {
 		return why
 	}
+	// Forgejo copies a push to the fork into repo a moment later and answers
+	// 500 to an approval until then
+	err = UntilBack(ctx, func() error {
+		return f.ApproveOwn(ctx, repo, number, pr.HeadSHA, "The factory's own change: "+subject)
+	})
+	if err != nil {
+		return fmt.Sprintf("the gate's approval of pull request #%d failed: %v. Approve and merge it by hand", number, err)
+	}
 	head, lost := pr.HeadSHA, false // lost: a try with no answer may have merged, or still merges
 	err = UntilBack(ctx, func() error {
 		if lost {
@@ -93,7 +147,7 @@ func (f *Forgejo) LandPullRequest(ctx context.Context, repo kernel.Repo, number 
 				return err
 			}
 		}
-		err := f.MergePullRequestAsBot(ctx, repo.Owner, repo.Name, number, head, a, subject)
+		err := f.MergeOwn(ctx, repo, number, head, a, subject)
 		lost = lost || Away(err)
 		return err
 	})
@@ -107,7 +161,7 @@ func (f *Forgejo) LandPullRequest(ctx context.Context, repo kernel.Repo, number 
 		})
 	}
 	if err != nil {
-		return "the bot's merge failed: " + err.Error()
+		return "the merge failed: " + err.Error()
 	}
 	log.Printf("land %s: merged pull request #%d at %s", repo, number, textutil.ShortSHA(pr.HeadSHA))
 	return ""

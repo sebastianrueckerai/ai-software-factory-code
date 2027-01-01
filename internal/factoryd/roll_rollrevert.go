@@ -13,10 +13,10 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"go.temporal.io/sdk/activity"
 )
 
@@ -126,9 +126,8 @@ func (r *roll) gatewayHealthy(ctx context.Context) string {
 }
 
 // RevertRoll takes the merged pull request pr of the roll task back: the
-// revert goes to a pull request of the bot, which is checked and merged as
-// factory-merge, which merged the roll. why, the roll's failure, is its
-// text.
+// revert goes to a pull request of the bot, which is checked and merged
+// (LandRevert). why, the roll's failure, is its text.
 func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why string) (cases.RollReverted, error) {
 	defer beatUntilDone(ctx, "revert")()
 	_, repo, err := r.Task(ctx, taskID)
@@ -142,17 +141,9 @@ func (r *roll) RevertRoll(ctx context.Context, taskID string, pr int64, why stri
 	if !rolled.Merged || rolled.MergeCommit == "" {
 		return cases.RollReverted{Why: fmt.Sprintf("pull request #%d is not merged, so there is no merge to revert", pr)}, nil
 	}
-	p, ok, err := r.store.ProjectByRepository(ctx, repo.String())
-	if err != nil {
-		return cases.RollReverted{}, err
-	}
-	token := r.forgejo.Access(p).Merge
-	if !ok || token == "" {
-		return cases.RollReverted{Why: "the factory holds no merge token for " + repo.String() + ": its project file names none, or its registration has not run"}, nil
-	}
 	title := fmt.Sprintf("Revert the roll of pull request #%d", pr)
 	body := fmt.Sprintf("The roll's merge %s did not hold: %s. This pull request reverts it, so main pins the previous images again.", textutil.ShortSHA(rolled.MergeCommit), why)
-	state, stuck, err := LandRevert(ctx, r.forgejo, r.forgejo.As(gateresults.MergeUser, token), r.store, repo, rolled.MergeCommit, RevertBranch(kernel.SourceRoll, rolled.MergeCommit), title, body, "roll", func(int64) {})
+	state, stuck, err := LandRevert(ctx, r.forgejo, r.forgejo, r.store, repo, rolled.MergeCommit, RevertBranch(kernel.SourceRoll, rolled.MergeCommit), title, body, "roll", func(int64) {})
 	if err != nil {
 		return cases.RollReverted{}, err
 	}
@@ -314,12 +305,11 @@ func AwaitAlertJudgment(ctx context.Context, rows AlertRowReader, namespaces []s
 }
 
 // LandRevert takes the merge commit of repo's main back by a pull request of
-// the bot on f from branch, merges it on merger, the account that merged
-// the commit, as role and answers the merged pull request; projects finds
-// the project whose approvals main asks for.
+// the bot on f from branch, lands it as role (forge.LandPullRequest) and
+// answers the merged pull request.
 // A revert already on a pull request of that branch is not made again. Why
 // says what stands in the way when the pull request did not merge.
-func LandRevert(ctx context.Context, f, merger *forge.Forgejo, projects interface {
+func LandRevert(ctx context.Context, f, _ *forge.Forgejo, _ interface {
 	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
 }, repo kernel.Repo, commit, branch, title, body, role string, opened func(number int64)) (forge.PullRequestRef, string, error) {
 	fork := f.Fork(repo)
@@ -360,12 +350,16 @@ func LandRevert(ctx context.Context, f, merger *forge.Forgejo, projects interfac
 		pr = &created
 	}
 	opened(pr.Number)
-	// a pull request found before the push names the head it had then
-	pr.HeadSHA = head
-	if why, err := approveRevert(ctx, f, projects, repo, *pr, title); err != nil || why != "" {
-		return *pr, why, err
-	}
-	why := merger.LandPullRequest(ctx, repo, pr.Number, forge.Attribution{Role: role}, title, HeadVet(head))
+	// Forgejo shows a push to the fork on the pull request a moment later; one
+	// that never shows is HeadVet's to refuse
+	_ = retry.Do(ctx, retry.Waits{By: time.Now().Add(time.Minute), First: time.Second, Most: 5 * time.Second}, func(error) bool { return true }, func() error {
+		shown, err := f.PullRequestState(ctx, repo.Owner, repo.Name, pr.Number)
+		if why := HeadVet(head)(shown); err == nil && why != "" {
+			err = errors.New(why)
+		}
+		return err
+	})
+	why := f.LandPullRequest(ctx, repo, pr.Number, forge.Attribution{Role: role}, title, HeadVet(head))
 	state, err := f.PullRequestState(ctx, repo.Owner, repo.Name, pr.Number)
 	if err != nil {
 		return forge.PullRequestRef{}, "", err
@@ -374,44 +368,6 @@ func LandRevert(ctx context.Context, f, merger *forge.Forgejo, projects interfac
 		return state, cmp.Or(why, fmt.Sprintf("pull request #%d was closed without a merge", pr.Number)), nil
 	}
 	return state, "", nil
-}
-
-// approveRevert is the gate's approval of a revert's pull request when
-// main's protection asks for approvals, which a bot merge does not carry.
-// Why names what stands in the way, "" when the merge needs no more; the
-// error is a Forgejo or a database that is away.
-func approveRevert(ctx context.Context, f *forge.Forgejo, projects interface {
-	ProjectByRepository(ctx context.Context, repository string) (kernel.Project, bool, error)
-}, repo kernel.Repo, pr forge.PullRequestRef, subject string) (string, error) {
-	need, err := f.RequiredApprovals(ctx, repo, kernel.MainBranch)
-	switch {
-	case forge.Away(err):
-		return "", err
-	case err != nil:
-		return fmt.Sprintf("the protection of %s's main did not read, so pull request #%d waits: %s. Merge it by hand", repo, pr.Number, err.Error()), nil
-	case need == 0:
-		return "", nil
-	}
-	p, ok, err := projects.ProjectByRepository(ctx, repo.String())
-	if err != nil {
-		return "", fmt.Errorf("the project of %s: %w", repo, err)
-	}
-	gate := f.Access(p).Gate
-	if !ok || gate == "" {
-		return fmt.Sprintf("the factory holds no gate token for %s, so pull request #%d cannot be approved: its project file names none, or its registration has not run. Approve and merge it by hand", repo, pr.Number), nil
-	}
-	body := "The factory's own revert: " + subject
-	// Forgejo copies a push to the fork into repo a moment later and answers 500
-	// until then. Another attempt pushes a new head, so the wait is here.
-	err = forge.UntilBack(ctx, func() error {
-		return f.ApprovePullRequest(ctx, gate, repo.Owner, repo.Name, pr.Number, pr.HeadSHA, body)
-	})
-	if forge.Away(err) {
-		return "", err
-	} else if err != nil {
-		return fmt.Sprintf("the gate's approval of pull request #%d as %s failed: %s. Approve and merge it by hand", pr.Number, GateUser, err.Error()), nil
-	}
-	return "", nil
 }
 
 // HeadVet refuses a pull request whose head is not the commit the pass

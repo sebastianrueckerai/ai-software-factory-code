@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -83,9 +82,7 @@ func (g *tbRig) mergeFix(from, branch string) {
 	g.t.Helper()
 	ctx := g.t.Context()
 	pr := g.f.AddPull(grRepo, from, branch, "main", g.f.BotUser, "Repair main")
-	if err := g.c.MergePullRequestAsBot(ctx, "sf", "repo", pr.Number, g.f.Branch(from, branch), forge.Attribution{}, "Repair main"); err != nil {
-		g.t.Fatal(err)
-	}
+	g.f.Merge(grRepo, pr.Number, "Repair main")
 	if err := g.s.SetTaskPR(ctx, "fix", pr.Number); err != nil {
 		g.t.Fatal(err)
 	}

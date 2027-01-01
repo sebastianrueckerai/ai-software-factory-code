@@ -120,7 +120,8 @@ func (c *Console) doSetAutonomy(ctx context.Context, name, state string, queueCa
 // under the configuration directory to its text, "" deleting the file. A
 // change that leaves every file as it is refuses.
 // One commit with message lands on a new branch, its pull request opens
-// with message as its title, and the human merges it.
+// with message as its title, the gate approves that commit, and the human
+// merges it.
 func (c *Console) commitProjectFile(ctx context.Context, a actor, name, message string, edit func(doc *yaml.Node) error, extra map[string]string) (int64, error) {
 	return c.commitProjectFileGuarded(ctx, a, name, message, "", edit, extra)
 }
@@ -185,9 +186,14 @@ func (c *Console) commitProjectFileGuarded(ctx context.Context, a actor, name, m
 	}
 	infra := c.infraAPI()
 	branch := fmt.Sprintf("config-%s-%d", name, time.Now().UnixNano())
+	var committed struct {
+		Commit struct {
+			SHA string `json:"sha"`
+		} `json:"commit"`
+	}
 	if err := c.as(ctx, a.s, http.MethodPost, infra+"/contents", map[string]any{
 		"branch": "main", "new_branch": branch, "message": a.attribution().Message(message), "files": files},
-		http.StatusCreated, nil); err != nil {
+		http.StatusCreated, &committed); err != nil {
 		return 0, &forgejoRefusal{what: "commit the project file", err: err}
 	}
 	var pull struct {
@@ -197,7 +203,11 @@ func (c *Console) commitProjectFileGuarded(ctx context.Context, a actor, name, m
 		http.StatusCreated, &pull); err != nil {
 		return 0, &forgejoRefusal{what: "open the pull request", err: err}
 	}
-	if err := c.mergePull(ctx, a.s, c.cfg.InfraRepo, pull.Number, ""); err != nil {
+	made := committed.Commit.SHA
+	if err := c.cfg.ApproveInfra(ctx, pull.Number, made, checkedBody(a.s.user)); err != nil {
+		return 0, &forgejoRefusal{what: fmt.Sprintf("approve the pull request #%d", pull.Number), err: err}
+	}
+	if err := c.mergePull(ctx, a.s, c.cfg.InfraRepo, pull.Number, made); err != nil {
 		return 0, &forgejoRefusal{what: fmt.Sprintf("merge the pull request #%d", pull.Number), err: err}
 	}
 	if c.cfg.PolicyReload != nil {
@@ -206,6 +216,11 @@ func (c *Console) commitProjectFileGuarded(ctx context.Context, a actor, name, m
 		}
 	}
 	return pull.Number, nil
+}
+
+// checkedBody is the text of the gate's approval of human user's change.
+func checkedBody(user string) string {
+	return "The console checked this change of " + user + "."
 }
 
 // infraFile is path, under the configuration directory, on infra's main

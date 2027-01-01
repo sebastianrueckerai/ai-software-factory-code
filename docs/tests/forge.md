@@ -20,8 +20,9 @@ or no end, 4 a boundary, 5 replay, 6 what a human sees or must decide.
 | RegisterCIRunner | a runner registers ephemeral, and its secret is handed back once | 4 | runners_test.go |
 | RepoWriters, Access | only code writers steer a card; a seed project reads only the secrets it names | 4 | writers_test.go |
 | EnsureFork | the bot's fork is private with Actions off, made once; any other repository of the name is refused | 4 | forks_test.go |
-| MergePullRequestAsBot | a merge lands the head it was given with the attribution trailers; a moved head, a closed or conflicting pull request is a refusal; a token merge needs an approval of that head | 1 | merges_test.go |
+| MergePullRequest | a merge lands the head it was given with the attribution trailers; a moved head, a closed or conflicting pull request is a refusal; a token merge needs an approval of that head | 1 | merges_test.go |
 | LandPullRequest | nothing merges on the vet's reason, on a failed check or while a check is pending; the reads and the merge wait through a Forgejo that is away 5 minutes, with one merge, and a merge whose answer was lost is found | 1 | land_test.go |
+| LandPullRequest, ApproveOwn, MergeOwn | the factory's own pull request merges as factory-merge after factory-gate's approval of its head, never without one of the two tokens, and an approval of a head that moved is an error | 1 and 4: no change of the factory's own merges under main's protection, or a pushed head merges unread | land_test.go |
 | CombinedStatus | the status is the worst of the latest per context | 1 | statuses_test.go |
 | SaveProjectBranchProtection | the protection saved is the protection read back, and an edit sends absent lists empty | 4 | projectrepos_test.go |
 | FindOpenPullRequestForBranch | a stranger's fork with the branch's name is not the factory's pull request | 4 | pulls_test.go |

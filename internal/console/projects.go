@@ -382,6 +382,12 @@ func (c *Console) createProject(w http.ResponseWriter, r *http.Request) {
 		log.Printf("console: %s#%d from %s is open all the same: the filing keeps it", c.cfg.InfraRepo, open.Number, branch)
 		pull = open
 	}
+	if err := c.cfg.ApproveInfra(r.Context(), pull.Number, made, checkedBody(user)); err != nil {
+		log.Printf("console: the gate's approval of %s#%d: %v", c.cfg.InfraRepo, pull.Number, err)
+		c.failFiling(w, r, p, undo{commit: made, row: p.Source != "", pr: pull.Number}, http.StatusBadGateway, err,
+			fmt.Sprintf("The factory's gate could not approve %s#%d", c.cfg.InfraRepo, pull.Number))
+		return
+	}
 	if p.Source != "" {
 		if err := c.cfg.Mirrors.SetImportPR(r.Context(), p.Name, pull.Number); err != nil {
 			log.Printf("console: the GitHub import of %s: record %s#%d: %v", p.Name, c.cfg.InfraRepo, pull.Number, err)
@@ -511,6 +517,7 @@ type infraPull struct {
 	} `json:"user"`
 	Head struct {
 		Ref  string `json:"ref"`
+		SHA  string `json:"sha"`
 		Repo struct {
 			FullName string `json:"full_name"`
 		} `json:"repo"`
@@ -782,7 +789,7 @@ func (c *Console) mergeProject(w http.ResponseWriter, r *http.Request) {
 		c.refuse(w, r, name, "No open pull request from project-"+name+".", http.StatusConflict)
 		return
 	}
-	err = c.mergePull(r.Context(), current(r), c.cfg.InfraRepo, pr.Number, "")
+	err = c.mergePull(r.Context(), current(r), c.cfg.InfraRepo, pr.Number, pr.Head.SHA)
 	refusal := ""
 	if ae := (*apiError)(nil); errors.As(err, &ae) {
 		refusal = ae.reason()
@@ -862,21 +869,24 @@ func (c *Console) carryCheck(ctx context.Context, s *session, repo kernel.Repo, 
 }
 
 // mergePull merges pull request number of repo as human s, its branch
-// deleted, at head when head is set: Forgejo refuses the merge of a head
-// that moved. Forgejo's 405 while it still checks the pull request's
-// mergeability is retried. Forgejo deletes the branch after the merge and
-// answers 403 when the human may not, as on the bot's fork, whose card
-// branches the bot deletes itself: a pull request that reads merged after
-// a failed answer is a merge that worked.
+// deleted, at head: Forgejo refuses the merge of a head that moved. Forgejo's
+// 405 while it still checks the pull request's mergeability is retried. A 405
+// may also mean a missing approval, so the merge of a pull request that another
+// account opened approves head as s first: the press is that approval.
+// Forgejo deletes the branch after the merge and answers 403 when the human
+// may not, as on the bot's fork, whose card branches the bot deletes itself: a
+// pull request that reads merged after a failed answer is a merge that worked.
 func (c *Console) mergePull(ctx context.Context, s *session, repo kernel.Repo, number int64, head string) error {
 	pull := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", url.PathEscape(repo.Owner), url.PathEscape(repo.Name), number)
-	body := map[string]any{"Do": "merge", "delete_branch_after_merge": true}
-	if head != "" {
-		body["head_commit_id"] = head
-	}
+	body := map[string]any{"Do": "merge", "delete_branch_after_merge": true, "head_commit_id": head}
 	err := c.as(ctx, s, http.MethodPost, pull+"/merge", body, http.StatusOK, nil)
 	for attempts := 0; apiStatus(err) == http.StatusMethodNotAllowed && attempts < mergeRetryTries && ctx.Err() == nil; attempts++ {
 		log.Printf("console: Forgejo refused %s's merge of %s#%d with 405; retry %d/%d", s.user, repo, number, attempts+1, mergeRetryTries)
+		if attempts == 0 {
+			if aerr := c.approvePull(ctx, s, pull, head); aerr != nil {
+				log.Printf("console: the approval of %s#%d as %s: %v", repo, number, s.user, aerr)
+			}
+		}
 		time.Sleep(time.Second)
 		err = c.as(ctx, s, http.MethodPost, pull+"/merge", body, http.StatusOK, nil)
 	}
@@ -891,6 +901,16 @@ func (c *Console) mergePull(ctx context.Context, s *session, repo kernel.Repo, n
 		return nil
 	}
 	return err
+}
+
+// approvePull approves the pull request at API path pull at head as s, unless
+// s opened it: Forgejo refuses an approval by its author.
+func (c *Console) approvePull(ctx context.Context, s *session, pull, head string) error {
+	var pr infraPull
+	if err := c.as(ctx, s, http.MethodGet, pull, nil, http.StatusOK, &pr); err != nil || pr.User.Login == s.user {
+		return err
+	}
+	return c.as(ctx, s, http.MethodPost, pull+"/reviews", map[string]string{"event": "APPROVED", "commit_id": head, "body": "Approved in the factory console."}, http.StatusOK, nil)
 }
 
 // mergeRetryTries are the retries of a merge Forgejo refused with 405.

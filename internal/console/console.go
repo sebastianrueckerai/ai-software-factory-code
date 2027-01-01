@@ -384,6 +384,10 @@ type Config struct {
 	// (factoryd's forgejo-config token).
 	InfraRepo  kernel.Repo
 	InfraToken string
+	// ApproveInfra approves infra's pull request number at head as the gate
+	// (forge.ApproveOwn): a human's change whose file the console checked and
+	// committed itself, since Forgejo counts no approval of an own pull request.
+	ApproveInfra func(ctx context.Context, number int64, head, body string) error
 	// ChatToken is p's chat token (factoryd.ChatUser's, Forgejo.Access's
 	// Chat): every Forgejo call of a wake goes out with it; "" or nil
 	// refuses the wake.

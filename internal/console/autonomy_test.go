@@ -52,7 +52,8 @@ func TestChatRecordsTheDecider(t *testing.T) {
 }
 
 // The level control reads the project file with the config token and judges it
-// the loader's way, then the approver commits, opens and merges. One event
+// the loader's way, then the approver commits and opens, the gate approves that
+// commit, and the approver merges it. One event
 // names the change, and a file the loader refuses commits nothing.
 func TestSetAutonomyFilesAndMergesAsTheApprover(t *testing.T) {
 	r := newRig(t)
@@ -89,7 +90,8 @@ func TestSetAutonomyFilesAndMergesAsTheApprover(t *testing.T) {
 	if len(infra.pulls) != 1 || infra.pulls[0].auth != "Bearer access-1" || infra.pulls[0].body["head"] != branch || infra.pulls[0].body["title"] != "Project demo-app: autonomy full auto" {
 		t.Fatalf("pulls = %+v", infra.pulls)
 	}
-	if len(infra.merges) != 1 || infra.merges[0].auth != "Bearer access-1" {
+	equal(t, "the gate's approvals", infra.approvals, []string{"12 c0ffee1 The console checked this change of sebastian."})
+	if len(infra.merges) != 1 || infra.merges[0].auth != "Bearer access-1" || infra.merges[0].body["head_commit_id"] != "c0ffee1" {
 		t.Fatalf("merges = %+v", infra.merges)
 	}
 	equal(t, "the policy loads after the merge", reloads, 1)
