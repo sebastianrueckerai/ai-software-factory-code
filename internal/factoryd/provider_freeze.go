@@ -167,7 +167,7 @@ func FreezeQuestion(ev FreezeEvent, count int, now, since time.Time) cases.Human
 // which names the instants said.
 func FreezeFaceQuestion(class, body string, said kernel.Moments) cases.HumanQuestion {
 	b := cases.SourceBriefs[kernel.SourceFreezeCard](cases.BriefFacts{Name: class})
-	return cases.HumanQuestion{Ask: b.Title, Why: b.Why, Info: body, Choices: cases.Choices(cases.ActRetry+"/"+cases.VariantThaw, cases.ActClose+"/"+cases.VariantNoted, cases.KeyPark),
+	return cases.HumanQuestion{Ask: b.Title, Why: b.Why, Info: body, Choices: cases.Choices(cases.ActRetry+"/"+cases.VariantThaw, cases.ActClose, cases.KeyPark),
 		Happened: "The model provider refused a call of the " + class + " model class and named when its limit resets.",
 		Waits:    "The cards of the class wait until the limit resets.", Moments: said}
 }
@@ -203,7 +203,7 @@ func ProviderLimitUntil(err error) (time.Time, bool) {
 // ten named at most.
 func ProviderOutageQuestion(waiting []WaitingStep, since, now time.Time) cases.HumanQuestion {
 	b := cases.SourceBriefs[kernel.SourceProviderOutage](cases.BriefFacts{})
-	q := cases.HumanQuestion{Ask: b.Title, Why: b.Why, Choices: cases.Choices(cases.ActClose+"/"+cases.VariantNoted, cases.KeyPark)}
+	q := cases.HumanQuestion{Ask: b.Title, Why: b.Why, Choices: cases.Choices(cases.ActClose, cases.KeyPark)}
 	words := ""
 	var cards []string
 	for _, w := range waiting {

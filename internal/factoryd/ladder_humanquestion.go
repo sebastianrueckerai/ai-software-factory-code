@@ -66,7 +66,7 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 			Why: b.Why,
 			Info: spend + "\n\nRaise `max_budget` in k8s/platform/litellm/helmrelease.yaml, the LiteLLM helmrelease, which stays at 1.25 times the cap or more: " + link +
 				"\n\nThe policy cap needs no change. Close this issue once decided.\n\nThe newest refusal:\n\n" + gateresults.Fenced(m.Refusal),
-			Choices:  cases.Choices(cases.ActClose+"/"+cases.VariantNoted, cases.KeyPark),
+			Choices:  HumanDoneChoices,
 			Happened: happened,
 			Waits:    "Model calls fail until the guard's limit is raised.",
 			Moments:  said,
@@ -90,7 +90,7 @@ func MonthCapCardQuestion(limit float64, m MonthSpend, link string, now time.Tim
 		Ask:      b.Title,
 		Why:      b.Why,
 		Info:     spend + info,
-		Choices:  cases.Choices(cases.ActClose+"/"+cases.VariantNoted, cases.KeyPark),
+		Choices:  HumanDoneChoices,
 		Happened: happened,
 		Waits:    "Every model call waits until a human resets the month's count in the console's status panel, the limit is raised by a commit, or the month ends.",
 		Moments:  said,

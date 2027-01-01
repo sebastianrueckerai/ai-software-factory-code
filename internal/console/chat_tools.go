@@ -1049,10 +1049,16 @@ func (t *turn) answerIn(ctx context.Context, in toolInput) (string, error) {
 	return t.c.doAnswer(ctx, t.a, in.TaskID, in.Text)
 }
 
+// answerFiles describes the answer tool's files.
+const answerFiles = "With a choice `go`: the files that the change touches, one path on each line."
+
 // answerChoice answers the question of human card in, or its case, with the
 // choice in names by its value, in's text the note beside it.
 func (t *turn) answerChoice(ctx context.Context, in toolInput) (string, error) {
 	k, err := t.card(in)
+	if answer, _ := cases.ChoiceTarget(in.Choice); err == nil && answer == cases.AnswerGo && in.Files != "" {
+		in.Args, err = json.Marshal(map[string]string{"files": in.Files})
+	}
 	switch {
 	case err != nil:
 		return "", err
@@ -1501,7 +1507,11 @@ func caseHeld(k kernel.Task, c cases.Case) error {
 		when += ", such as `approve_merge` on green checks"
 	}
 	if c.Status == cases.CaseOpen && c.NextWakeAt != nil {
-		when += fmt.Sprintf("; at %s it goes to a human", kernel.Moment{At: *c.NextWakeAt, Layout: kernel.LayoutClock}.Words())
+		next := "it goes to a human"
+		if c.OwnerRung == 0 {
+			next = "the factory looks at it again"
+		}
+		when += fmt.Sprintf("; at %s %s", kernel.Moment{At: *c.NextWakeAt, Layout: kernel.LayoutClock}.Words(), next)
 	}
 	return refuseAgent(http.StatusConflict, fmt.Sprintf("Case %d of #%d is decided in its own wake, not in this turn: leave it, and decide it there with %s. %s.", c.ID, k.IssueNumber, door, when))
 }
@@ -2278,6 +2288,7 @@ func init() {
 			"action": map[string]any{"type": "string", "enum": actionNames(),
 				"description": "the act this answer performs on the card's case, continue when none"},
 			"choice":  str("The value of the choice you take on a human card's question. Put your note in `text`. Leave `action` out."),
+			"files":   str(answerFiles),
 			"confirm": map[string]any{"type": "boolean", "description": "true runs an answer whose earlier call was held"},
 			"args": map[string]any{"type": "object", "description": "action's arguments, none for retry and replan",
 				"properties": map[string]any{

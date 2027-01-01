@@ -339,7 +339,7 @@ func (w *PlatformCard) fileRepo(ctx context.Context, id string, deaths []kube.Po
 // id. Its story names the deaths' span, which later deaths leave true.
 func PlatformDeathsQuestion(deaths []kube.PodDeath, hit map[string]kernel.Task, repo string) cases.HumanQuestion {
 	b := cases.SourceBriefs[kernel.SourcePlatformDeaths](cases.BriefFacts{})
-	q := cases.HumanQuestion{Ask: b.Title, Why: b.Why, Choices: cases.Choices(cases.ActClose+"/"+cases.VariantNoted, cases.KeyPark)}
+	q := cases.HumanQuestion{Ask: b.Title, Why: b.Why, Choices: HumanDoneChoices}
 	q.Info = platformDeathsInfo(deaths, hit, repo, &q.Moments)
 	if len(deaths) > 0 {
 		newest, oldest := deaths[0].Record.At, deaths[len(deaths)-1].Record.At
@@ -365,7 +365,7 @@ func platformDeathsInfo(deaths []kube.PodDeath, hit map[string]kernel.Task, repo
 		fmt.Fprintf(&b, "- and %d more\n", more)
 	}
 	b.WriteString("\nWhile this card is open, its list in the console grows with each session, CI job or gate pod the platform ends, " +
-		"and no second card is filed. No agent works it.")
+		"and no second card is filed. No agent works it until a human hands it over.")
 	return b.String()
 }
 

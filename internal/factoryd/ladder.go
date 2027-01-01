@@ -952,13 +952,13 @@ func (r *ladder) recordClimb(ctx context.Context, t kernel.Task, c cases.Case, f
 }
 
 // rungTwoWorked says rung 2 worked the case of steps already: it holds a
-// step of rung 2, unless every such step is the model provider's refusal
+// step of rung 2 that did not choose to wait (waitStep), unless every such step is the model provider's refusal
 // and a call on big answered since the newest one, which gives the case to
 // rung 2 again.
 func (r *ladder) rungTwoWorked(ctx context.Context, steps []cases.CaseStep) (bool, error) {
 	refused, ok := refusedRungTwo(steps)
 	if !ok {
-		return slices.ContainsFunc(steps, func(s cases.CaseStep) bool { return s.Rung == 2 }), nil
+		return slices.ContainsFunc(steps, func(s cases.CaseStep) bool { return s.Rung == 2 && !waitStep(s) }), nil
 	}
 	since := refused.StartedAt
 	if refused.EndedAt != nil {
@@ -972,7 +972,7 @@ func (r *ladder) rungTwoWorked(ctx context.Context, steps []cases.CaseStep) (boo
 // of rung 2 is the model provider's refusal: a refused step is no judgment,
 // however many there are. False with none, or with one that judged.
 func refusedRungTwo(steps []cases.CaseStep) (cases.CaseStep, bool) {
-	two := slices.DeleteFunc(slices.Clone(steps), func(s cases.CaseStep) bool { return s.Rung != 2 })
+	two := slices.DeleteFunc(slices.Clone(steps), func(s cases.CaseStep) bool { return s.Rung != 2 || waitStep(s) })
 	if len(two) == 0 || slices.ContainsFunc(two, func(s cases.CaseStep) bool { return !strings.HasPrefix(s.Found, markProviderRefused) }) {
 		return cases.CaseStep{}, false
 	}
@@ -988,7 +988,7 @@ func rungTwoMissed(steps []cases.CaseStep) bool {
 	if _, ok := refusedRungTwo(steps); ok {
 		return true
 	}
-	return !slices.ContainsFunc(steps, func(s cases.CaseStep) bool { return s.Rung == 2 }) && slices.ContainsFunc(steps, func(s cases.CaseStep) bool {
+	return !slices.ContainsFunc(steps, func(s cases.CaseStep) bool { return s.Rung == 2 && !waitStep(s) }) && slices.ContainsFunc(steps, func(s cases.CaseStep) bool {
 		return s.Rung == 0 && (climbed([]cases.CaseStep{s}) || strings.HasPrefix(s.Found, rungName(2)+" did not judge it: "))
 	})
 }
@@ -2120,6 +2120,14 @@ func (r *ladder) AskHuman(ctx context.Context, t kernel.Task, c cases.Case, reas
 		if planAsk(c) {
 			if page, err = planPage(ctx, r.store, c); err != nil {
 				log.Printf("task %s: the plan of case %d: %v", t.ID, c.ID, err)
+			}
+		}
+		if page, err = r.withOffers(ctx, t, page); err != nil {
+			return 0, err
+		}
+		if page.Facts["offers"] != nil && alertCard(t) {
+			if err := r.store.SetCaseFacts(ctx, c.ID, map[string]any{"offers": page.Facts["offers"]}); err != nil {
+				return 0, err
 			}
 		}
 		face = FaceRow(r.fencedChoices(t, page), t, f, note, up, fence, r.scrub)

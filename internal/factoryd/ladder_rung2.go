@@ -54,12 +54,19 @@ func (r *ladder) RungTwoStatement(ctx context.Context, id int64, rounds interfac
 	d, derr := r.CardDigest(ctx, t.ID)
 	var choices []cases.QuestionChoice
 	if answersByChoices(c) {
-		ask, _ := r.CaseAsk(ctx, c)
-		if choices = cases.AskOffers(ask.Detail); choices == nil {
-			choices = []cases.QuestionChoice{}
+		choices = []cases.QuestionChoice{}
+		if ask, _ := r.CaseAsk(ctx, c); !alertCard(t) {
+			choices = append(choices, cases.AskOffers(ask.Detail)...)
 		}
 	}
 	text = r.statementOf(c, f, cardfaces.DigestText(r.Scrub, d, derr), steps, 2, choices)
+	if alertCard(t) && answersByChoices(c) {
+		own, err := r.alertStatement(ctx, t, c)
+		if err != nil {
+			return "", err
+		}
+		text += "\n" + own
+	}
 	if judged, _ := c.Facts["judgment"].(string); len(f.Holdouts) > 0 && judged == "" {
 		plan := t.ID
 		if kernel.IsPlanCard(t) {
@@ -216,7 +223,7 @@ func (r *ladder) handUpRefusal(ctx context.Context, t kernel.Task, c cases.Case,
 	if f.Autonomy != policy.AutonomyFullAuto || rec.Unjudged {
 		return "", nil
 	}
-	if human, _ := humanOnly(c, f); human {
+	if human, _ := humanOnly(c, f); human || alertHandUp(t, c) {
 		return "", nil
 	}
 	a, err := r.rungTwoAnswers(ctx, t, c, f)
@@ -279,8 +286,10 @@ func (r *ladder) rungTwoAnswers(ctx context.Context, t kernel.Task, c cases.Case
 		}
 		a.says = quoted(a.takes)
 	case answersByChoices(c):
-		ask, _ := r.CaseAsk(ctx, c)
-		takes, humans := r.splitChoices(ctx, t, c, cases.AskOffers(ask.Detail))
+		takes, humans, err := r.choicesOn(ctx, t, c)
+		if err != nil {
+			return a, err
+		}
 		for _, o := range takes {
 			a.says = append(a.says, "`"+o.Value+"`")
 		}
@@ -417,8 +426,11 @@ func (r *ladder) HandUpRung2(ctx context.Context, taskID string, caseID int64, f
 // choice's value.
 func (r *ladder) rungTwoRecommends(ctx context.Context, t kernel.Task, c cases.Case, rec string) (string, error) {
 	if cases.ChoiceKind(c.Kind) {
-		ask, _ := r.CaseAsk(ctx, c)
-		offers := cases.AskOffers(ask.Detail)
+		takes, humans, err := r.choicesOn(ctx, t, c)
+		if err != nil {
+			return "", err
+		}
+		offers := slices.Concat(takes, humans)
 		if len(offers) == 0 || rec == cases.ActClose {
 			return rec, nil // a human may end any human card
 		}

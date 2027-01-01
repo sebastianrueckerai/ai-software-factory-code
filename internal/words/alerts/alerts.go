@@ -54,9 +54,9 @@ const (
 	// VerdictUnjudged closes an info_request alert whose task ended before
 	// an approver judged it.
 	VerdictUnjudged = "unjudged"
-	// VerdictSameCause is how the escalation alerts before the case judged a
-	// second escalation of one fault: its detail's same_as names the first
-	// card's task. Nothing judges one now; the rows stay readable.
+	// VerdictSameCause marks an alert that joined another card for its cause:
+	// its detail's same_as names that card's task. The escalation alerts
+	// before the case hold it too.
 	VerdictSameCause = "same_cause"
 )
 
@@ -81,13 +81,18 @@ type Alert struct {
 	Detail      map[string]any
 }
 
-// Held reports whether a is a firing a rollout's window or a CronJob's
-// next run held, not filed and not judged yet: the alert intake files a
-// window's once no window holds and it still fires, and judges it noise
-// when it ends before; a CronJob's it judges by the next run.
+// Held reports whether a is a firing that a rollout's window, its rule's hold
+// (CardHold) or a CronJob's next run held, not filed and not judged yet: the
+// alert intake files the first two once nothing holds them and they still
+// fire, and judges them noise when they end before; a CronJob's it judges by
+// the next run.
 func (a Alert) Held() bool {
-	return a.Verdict == "" && (a.Detail["roll_window"] != nil || a.Detail["job_hold"] != nil) && a.Detail["issue"] == nil
+	return a.Verdict == "" && (a.Detail["roll_window"] != nil || a.Detail["card_hold"] != nil || a.Detail["job_hold"] != nil) && a.Detail["issue"] == nil
 }
+
+// Joined reports whether a stands on another card than the one of its own rule,
+// as the same cause.
+func (a Alert) Joined() bool { return a.Verdict == VerdictSameCause }
 
 // JudgedBy is when the alert intake has judged a, a firing it holds, at the
 // latest.

@@ -997,9 +997,9 @@ func newRig(t *testing.T) *rig {
 			r.retried = append(r.retried, taskID+" by "+by)
 			return 9, r.retryErr
 		},
-		GoCard: func(_ context.Context, taskID, by string) (int64, error) {
-			r.handed = append(r.handed, taskID+" by "+by)
-			return 16, r.goErr
+		GoCard: func(_ context.Context, taskID, by string, to factoryd.Handover) (string, error) {
+			r.handed = append(r.handed, strings.TrimSpace(taskID+" by "+by+" "+to.Project+" "+to.Note+" "+strings.Join(to.Files, " ")))
+			return "#16", r.goErr
 		},
 		HoldCard: func(ctx context.Context, taskID, release, reason, by string) (factoryd.HoldResult, error) {
 			r.holdCalls = append(r.holdCalls, taskID+"|"+release+"|"+reason+"|"+by)

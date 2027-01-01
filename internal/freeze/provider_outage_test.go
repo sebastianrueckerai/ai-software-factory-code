@@ -149,7 +149,7 @@ func TestAnOutagePastSixteenMinutesFilesOneCardThatBigsAnswerCloses(t *testing.T
 	want := cases.HumanQuestion{
 		Ask:      "The model provider refuses the project agent's calls. Check the provider.",
 		Why:      "While the provider refuses its calls, no stopped card of the project is judged, so the asks that wait on it come to you through this card alone.",
-		Choices:  []cases.QuestionChoice{{Value: cases.AnswerNoted, Label: "Noted"}, {Value: cases.AnswerPark, Label: "Not now"}},
+		Choices:  []cases.QuestionChoice{{Value: cases.ActClose, Label: "End the card"}, {Value: cases.AnswerPark, Label: "Not now"}},
 		Happened: "The model provider refused the project agent's calls for 17 minutes; 2 asks wait on it.",
 		Waits:    "The asks that wait on the provider come to you through this card alone, and are judged when it answers again.",
 		Info: "The model provider has refused or not answered the project agent's calls since " + inWords(since) +

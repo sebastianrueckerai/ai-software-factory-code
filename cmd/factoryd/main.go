@@ -603,6 +603,9 @@ func main() {
 	passes.Run(ctx, "signoz", time.Minute, 2*time.Minute, func(ctx context.Context) error {
 		return alertIntake.SweepSigNoz(ctx, time.Now())
 	})
+	passes.Run(ctx, "alert_repetition", time.Minute, 2*time.Minute, func(ctx context.Context) error {
+		return alertIntake.RepetitionPass(ctx, time.Now())
+	})
 	sweep := &kube.IncidentSweep{Store: store, Kube: kubeClient, Kernel: signoz}
 	passes.Run(ctx, "platform_incidents", time.Minute, 2*time.Minute, sweep.Run)
 	platformCard := &factoryd.PlatformCard{Store: store, Forgejo: forgejo, Repo: configRepo, Timeline: runner.Timeline(), Kube: kubeClient, Now: time.Now}
@@ -812,9 +815,7 @@ func main() {
 			return runner.RetryCard(ctx, taskID, by)
 		},
 		RequestImage: runner.RequestImage,
-		GoCard: func(ctx context.Context, taskID, by string) (int64, error) {
-			return runner.Go(ctx, taskID, by)
-		},
+		GoCard:       runner.Go,
 		Resources:    cloudres.AgentStore(store.CloudResources()),
 		Jobs:         kube.ClusterJobs{Kube: kubeClient},
 		Caps:         store,

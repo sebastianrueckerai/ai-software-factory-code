@@ -1034,6 +1034,12 @@ func choiceAnswer(value string, f cases.Facts) (cases.Answer, bool) {
 	if a, ok := ArchitectOptionAnswer(f.Case, value, c.Label); ok && f.Case.Kind == casekinds.CaseArchitecture {
 		return a, true
 	}
+	answer, target := cases.ChoiceTarget(c.Value)
+	if answer == cases.AnswerSame {
+		a, ok := AnswerFor(answer, f)
+		a.Value, a.Label = value, c.Label
+		return a, ok
+	}
 	switch v := c.Value; {
 	case key != "":
 	case v == cases.AnswerPark, v == AnswerKeepWaiting, v == AnswerHoldWait:
@@ -1046,6 +1052,8 @@ func choiceAnswer(value string, f cases.Facts) (cases.Answer, bool) {
 		key = cases.ActReplan + "/" + cases.VariantHeld
 	case strings.HasPrefix(v, AnswerTakeOffMain+":"):
 		key = cases.ActReplan + "/" + cases.VariantOffMain
+	case answer == cases.AnswerGo && target != "":
+		key = answer
 	case v == AnswerClose, v == cases.AnswerGo, v == cases.AnswerCheckAgain, v == cases.ActDeployNow:
 		key = v
 	case !cardfaces.Offerable(c.Label):
@@ -1167,7 +1175,7 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 					overrule = []string{cases.ActReverify + "/" + cases.VariantOverrule}
 				}
 				if ff.Notice {
-					return slices.Concat([]string{cases.ActSettle + "/" + cases.VariantNoted}, overrule, []string{cases.ActNote})
+					return slices.Concat([]string{cases.ActSettle}, overrule, []string{cases.ActNote})
 				}
 				return slices.Concat(holding(f, append([]string{ff.Fitting}, ff.Also...)...), []string{cmp.Or(ff.Settle, cases.ActSettle)}, overrule, []string{cases.ActNote})
 			},

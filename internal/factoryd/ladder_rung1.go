@@ -119,9 +119,6 @@ func (r *ladder) statementOf(c cases.Case, f cases.CaseFacts, digest string, ste
 	if why, _ := c.Facts["closed_why"].(string); why != "" {
 		line("The dependency was closed: %s", cut(why))
 	}
-	if at, note := earlierNote(c); at != "" {
-		line(ReturnedAlert+" A note closed an earlier case of it on %s: %s", at, textutil.Truncate(textutil.OneLine(r.Scrub.String(note)), 1200))
-	}
 	if judged, _ := c.Facts["judgment"].(string); judged != "" {
 		line("%s", r.Scrub.String(judged))
 	}
@@ -179,7 +176,9 @@ func (r *ladder) statementOf(c cases.Case, f cases.CaseFacts, digest string, ste
 		line("Rung %d, %s: outcome %s, decision %s, grounds %s, found %s", s.Rung, cut(s.Actor), cut(s.Outcome), cut(s.Decision), cut(s.Grounds), cut(s.Found))
 	}
 	if choices != nil {
-		line("The ask's choices:")
+		if len(choices) > 0 {
+			line("The ask's choices:")
+		}
 		for _, ch := range choices {
 			line("- %s: %s", cut(ch.Value), cut(ch.Label))
 		}

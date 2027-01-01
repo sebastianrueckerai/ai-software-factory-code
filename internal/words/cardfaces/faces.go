@@ -584,10 +584,6 @@ var HumanFace = FaceSpec{
 	},
 	Answers: humanAnswers,
 	Suggest: func(f cases.Facts) (string, string, string) {
-		if cases.FactString(f.Case, "resolved_at") != "" {
-			// an alert that resolved leaves nothing on the card to wait for
-			return cases.ChoicePrefix + cases.AnswerNoted, "the factory", "The alert no longer fires."
-		}
 		return "", cases.FactString(f.Case, "recommended_by"), cases.FactString(f.Case, "recommendation")
 	},
 }
@@ -597,7 +593,7 @@ var PlanRef = regexp.MustCompile(`#\d+`)
 
 // FlagFace is one monitor flag's face: the fact it found on the card, why
 // that matters, and the answer that fits it with the question it answers.
-// A notice states its fact and asks nothing: it is noted, or kept for later.
+// A notice states its fact and asks nothing: it is settled, or kept for later.
 // settle is the variant of the answer that leaves things as they are,
 // story the flag's story, flagStory where it names none, and suggest the
 // face's Suggest.

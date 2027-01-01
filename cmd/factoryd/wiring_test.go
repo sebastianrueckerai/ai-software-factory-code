@@ -96,6 +96,18 @@ func TestMainWiresTheCloseOfGoneEvents(t *testing.T) {
 	}
 }
 
+// The pass that turns repeated alerts into work runs every minute: without it a
+// rule that fires each day files a card each day and nobody looks for its cause.
+func TestMainWiresTheAlertRepetitionPass(t *testing.T) {
+	mainGo, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?s)passes\.Run\(ctx, "alert_repetition", time\.Minute, [^,]+, func\(ctx context\.Context\) error \{\s+return alertIntake\.RepetitionPass\(`).Match(mainGo) {
+		t.Error("main.go does not run alertIntake.RepetitionPass every minute")
+	}
+}
+
 // main.go hands the registrar the store for the cards it files outside any
 // card's workflow (Tasks), as it does for the template pass (Cards).
 // Without it a Sync from GitHub opens its pull request and files no card.

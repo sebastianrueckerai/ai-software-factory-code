@@ -153,7 +153,7 @@ var errNoPolicyReader = errors.New("the freeze card watcher has no policy reader
 // FreezeCard is the watcher in the month alarm's cap-card shape: the
 // first class_frozen for a class files ONE human card naming the
 // provider's words, the class, the reset with its countdown and how many
-// cards wait; it holds no slot, and its ask takes "Noted" and "Not now"
+// cards wait; it holds no slot, and its ask takes "End the card" and "Not now"
 // (FreezeQuestion). A re-arm (a second class_frozen with
 // a later reset) updates the same card, no second card. A self-resume
 // (class_resumed) leaves it five minutes, the held time on its face, then

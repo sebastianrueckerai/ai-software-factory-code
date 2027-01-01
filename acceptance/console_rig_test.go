@@ -272,7 +272,7 @@ func cardReads(cfg *console.Config, tasks console.Tasks) {
 	cfg.DecideCriterion = func(context.Context, string, string, string, string, string) error { return nil }
 	cfg.ConfirmDeliveredCriteria = func(context.Context, string, string, string) (int, error) { return 0, nil }
 	cfg.RetryCard = func(context.Context, string, string) (int64, error) { return 0, nil }
-	cfg.GoCard = func(context.Context, string, string) (int64, error) { return 0, nil }
+	cfg.GoCard = func(context.Context, string, string, factoryd.Handover) (string, error) { return "", nil }
 	cfg.HoldCard = func(context.Context, string, string, string, string) (factoryd.HoldResult, error) {
 		return factoryd.HoldResult{}, nil
 	}

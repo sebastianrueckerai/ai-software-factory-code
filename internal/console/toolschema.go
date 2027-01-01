@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -324,6 +325,9 @@ func choiceAnswerDef(d factoryd.OperatorTool, choices []string) factoryd.Operato
 	props := maps.Clone(params["properties"].(map[string]any))
 	maps.DeleteFunc(props, func(k string, _ any) bool { return !slices.Contains(choiceAnswerKeys, k) })
 	props["choice"] = map[string]any{"type": "string", "enum": choices, "description": "the value of the choice you take"}
+	if slices.ContainsFunc(choices, func(c string) bool { answer, _ := cases.ChoiceTarget(c); return answer == cases.AnswerGo }) {
+		props["files"] = str(answerFiles)
+	}
 	required := []string{"task_id", "case_id", "choice"}
 	d.Description = "Answer the question of a human card's case with one of its choices and your note."
 	if len(choices) == 0 {
