@@ -214,6 +214,37 @@ func TestAChartThatDoesNotBuildIsAnError(t *testing.T) {
 	}
 }
 
+// A chart whose bytes are not what its digest names is never built.
+func TestAChartIsHeldToItsDigest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v2/token" {
+			_, _ = w.Write([]byte(`{"token": "all"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"layers": []}`))
+	}))
+	defer srv.Close()
+	files := releasedWith(t, "chart: {spec: {chart: app, version: 1.0.0, sourceRef: {kind: HelmRepository, name: charts, namespace: flux-system}}}", "chartRef: {kind: OCIRepository, name: app, namespace: flux-system}")
+	files[releaseFile] += "---\napiVersion: source.toolkit.fluxcd.io/v1\nkind: OCIRepository\nmetadata: {name: app, namespace: flux-system}\nspec: {url: \"oci://store.example/app\", ref: {digest: \"" + digest([]byte("another")) + "\"}}\n"
+	if _, err := sorted(t, files, files, render.NewStore(storeHost, srv.URL)); err == nil || !strings.Contains(err.Error(), "is not what its digest names") {
+		t.Fatalf("error %v, want one on the digest", err)
+	}
+}
+
+// No field of a release whose values lie in a Secret as a whole is harmless.
+func TestAReleaseWithUnseenValuesHasNoHarmlessChange(t *testing.T) {
+	store, _ := chartStore(t)
+	hide := func(files map[string]string) map[string]string {
+		files[releaseFile] = strings.Replace(files[releaseFile], ", valuesKey: password, targetPath: password}", "}", 1)
+		return files
+	}
+	got, err := sorted(t, hide(released()), hide(releasedWith(t, "memory: 2Gi", "memory: 3Gi")), store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, got, []facts.Fact{{Type: facts.ChangesResources, Object: "platform/Deployment/app", Field: spec + "containers/[app]/resources/limits/memory", Before: "2Gi", After: "3Gi"}})
+}
+
 // A store that is away is no fault of the change.
 func TestAStoreThatIsAwayIsAFaultOfItsOwn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }))

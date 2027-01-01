@@ -560,7 +560,8 @@ const (
 	// shipped tree together: four times the bundle cap.
 	wipMaxTotal = 64 << 20
 	// wipGitMemory is the address space any git call on shipped bytes may
-	// map. The container holds 512 MiB: factoryd's own peak (121 MiB
+	// map. These share the container's 1 GiB with the children of other
+	// kinds (k8s/factoryd.yaml): factoryd's own peak (121 MiB
 	// observed), the 16 MiB body, one capped child at a time in the whole
 	// process (GitRun's slot), and the GitHub exports' git, which is not
 	// capped: an export reads the factory's own repositories (a fetch of a

@@ -48,7 +48,7 @@ func risk() policy.Risk {
 		Objects: &policy.RiskObjects{
 			Repository: "sf/infra", Root: "clusters/sf", Store: storeHost,
 			Human:  []string{"platform/ConfigMap/models"},
-			Base:   []string{"/Namespace/*", "flux-system/Kustomization/*", "base/Deployment/*", "base/HelmRelease/*"},
+			Base:   []string{"/Namespace/*", "flux-system/Kustomization/*", "base/Deployment/web", "base/HelmRelease/*"},
 			Alerts: []string{"platform/ConfigMap/alerts"},
 			Harmless: []policy.HarmlessChange{
 				{Objects: programs, Fields: []string{"**/containers/*/resources/*/memory", "**/containers/*/resources/*/cpu"}, When: policy.WhenAmount},

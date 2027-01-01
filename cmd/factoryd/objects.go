@@ -25,9 +25,10 @@ import (
 
 const (
 	// objectsTime and objectsMemory bound one run of factoryd objects. The
-	// activity GatePolicy, which waits for it, has two minutes.
+	// activity GatePolicy, which waits for it, has two minutes, and
+	// factoryd's container has the memory (k8s/factoryd.yaml).
 	objectsTime   = 90 * time.Second
-	objectsMemory = 768 << 20
+	objectsMemory = 384 << 20
 	// exitStore is the exit code of a run that the store did not answer.
 	exitStore = 3
 )
@@ -60,7 +61,7 @@ func runObjects(args []string, stdin io.Reader, stdout, stderr io.Writer) (code 
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	debug.SetMemoryLimit(objectsMemory / 2)
+	debug.SetMemoryLimit(objectsMemory * 3 / 4)
 	time.AfterFunc(objectsTime, func() {
 		fmt.Fprintf(stderr, "the build of the objects took longer than %s\n", objectsTime)
 		os.Exit(1)
@@ -164,7 +165,9 @@ func objectFacts(ctx context.Context, risk policy.Risk, before, after string) ([
 	case !errors.As(err, &exit) || exit.ExitCode() == exitStore:
 		return nil, fmt.Errorf("factoryd objects facts: %w: %s", err, textutil.Truncate(says, 1000))
 	case exit.ExitCode() != 1:
-		return nil, facts.Refused(fmt.Sprintf("the build of the objects needs more than %d MiB of memory", objectsMemory>>20))
+		// Go ends a process that gets no more memory with a code of its own
+		line, _, _ := strings.Cut(says, "\n")
+		return nil, facts.Refused(fmt.Sprintf("the build of the objects ended before its answer, most likely at its bound of %d MiB of memory (%s: %s)", objectsMemory>>20, err, textutil.Truncate(line, 200)))
 	}
 	return nil, facts.Refused(textutil.Truncate(says, 2000))
 }

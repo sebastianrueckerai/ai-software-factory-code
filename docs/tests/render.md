@@ -17,7 +17,8 @@ risky neighbour.
 | Sort | a changed file that no build reads is a fact | 1 | sort_test.go |
 | Sort | a chart's objects follow its values, its version and its postRenderers; a value that changes no object is a fact; a value that the chart makes at random is none | 1 | chart_test.go |
 | Sort | a tree, a chart or a Flux field that does not build is an error; a store that does not answer is an error of its own kind | 1 | chart_test.go, sort_test.go |
-| Sort | a build reaches no remote file, no remote directory and no file outside the tree, and no chart outside the store | 4 | sort_test.go, chart_test.go |
+| Sort | a build asks no other machine for a file or a directory and reads no file outside the tree, and a chart comes from the store alone, as its digest names it | 4 | sort_test.go, chart_test.go |
+| factoryd objects | the gate's child answers the facts, and a tree that does not build or that needs more memory than the child's bound is a refusal for the writer, never an answer without facts | 1 | cmd/factoryd/objects_test.go |
 | Check | an entry that names no object and a program that a namespace may not run are refused | 1 | sort_test.go |
 | the lists | each object that the base layer's files build is in the base list, and each tracked file has its class (with the infra repository beside) | 1 | infra_test.go |
 | the lists | named commits of the infra repository get their class and their facts (with its history and the store) | 1 | recount_test.go |

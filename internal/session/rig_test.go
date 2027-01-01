@@ -85,6 +85,8 @@ risk:
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
     - {class: migration, paths: ["internal/*/migrations/**", "internal/policy/schema.sql"]}
     - {class: high, paths: ["k8s/**", "**/Dockerfile*", "go.mod", "go.sum"]}
+    - {class: forbidden, repository: sf/ai-software-factory-code, paths: ["reserved/**"]}
+    - {class: forbidden, repository: sf/other, paths: ["elsewhere/**"]}
   default: normal
 envelope_default: {monthly_eur: 10, server_types: [cx23], max_count: 2, max_lease_hours: 4, volume_max_gb: 20}
 `),

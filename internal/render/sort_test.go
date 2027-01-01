@@ -1,7 +1,10 @@
 package render_test
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/render"
@@ -67,14 +70,16 @@ func TestEveryOtherChangeIsAFact(t *testing.T) {
 		"an argument":        {web, "--serve, ", "--serve, --open, ", []facts.Fact{fact(facts.ChangesCommand, dep, box+"args/[]", "", "--open")}},
 		"an argument's target": {web, "--peer=https://peer.example", "--peer=https://evil.example", []facts.Fact{
 			fact(facts.ChangesAddress, dep, box+"args/[]", "--peer=https://peer.example", ""), fact(facts.ChangesAddress, dep, box+"args/[]", "", "--peer=https://evil.example")}},
-		"an address":     {web, "https://api.example/v1", "https://evil.example/v1", []facts.Fact{fact(facts.ChangesAddress, dep, box+"env/[UPSTREAM]/value", "https://api.example/v1", "https://evil.example/v1")}},
-		"a setting":      {web, "value: fast", "value: slow", []facts.Fact{fact(facts.ChangesSetting, dep, box+"env/[MODE]/value", "fast", "slow")}},
-		"a Secret":       {web, "{name: web, key: token}", "{name: admin, key: token}", []facts.Fact{fact(facts.ChangesSecret, dep, box+"env/[TOKEN]/valueFrom/secretKeyRef/name", "web", "admin")}},
-		"an account":     {web, "serviceAccountName: web", "serviceAccountName: admin", []facts.Fact{fact(facts.ChangesAccount, dep, spec+"serviceAccountName", "web", "admin")}},
-		"a node's net":   {web, "      serviceAccountName: web\n", "      serviceAccountName: web\n      hostNetwork: true\n", []facts.Fact{fact(facts.ChangesHostAccess, dep, spec+"hostNetwork", "", "true")}},
-		"a capability":   {web, "{drop: [ALL]}", "{drop: [ALL], add: [NET_ADMIN]}", []facts.Fact{fact(facts.ChangesHostAccess, dep, box+"securityContext/capabilities/add/[]", "", "NET_ADMIN")}},
-		"a node's disk":  {web, "emptyDir: {}", "hostPath: {path: /}", []facts.Fact{fact(facts.ChangesStorage, dep, spec+"volumes/[tmp]/emptyDir", "{}", ""), fact(facts.ChangesHostAccess, dep, spec+"volumes/[tmp]/hostPath/path", "", "/")}},
-		"a confinement":  {web, "readOnlyRootFilesystem: true", "readOnlyRootFilesystem: false", []facts.Fact{fact(facts.ChangesConfinement, dep, box+"securityContext/readOnlyRootFilesystem", "true", "false")}},
+		"an address":    {web, "https://api.example/v1", "https://evil.example/v1", []facts.Fact{fact(facts.ChangesAddress, dep, box+"env/[UPSTREAM]/value", "https://api.example/v1", "https://evil.example/v1")}},
+		"a setting":     {web, "value: fast", "value: slow", []facts.Fact{fact(facts.ChangesSetting, dep, box+"env/[MODE]/value", "fast", "slow")}},
+		"a Secret":      {web, "{name: web, key: token}", "{name: admin, key: token}", []facts.Fact{fact(facts.ChangesSecret, dep, box+"env/[TOKEN]/valueFrom/secretKeyRef/name", "web", "admin")}},
+		"an account":    {web, "serviceAccountName: web", "serviceAccountName: admin", []facts.Fact{fact(facts.ChangesAccount, dep, spec+"serviceAccountName", "web", "admin")}},
+		"a node's net":  {web, "      serviceAccountName: web\n", "      serviceAccountName: web\n      hostNetwork: true\n", []facts.Fact{fact(facts.ChangesHostAccess, dep, spec+"hostNetwork", "", "true")}},
+		"a capability":  {web, "{drop: [ALL]}", "{drop: [ALL], add: [NET_ADMIN]}", []facts.Fact{fact(facts.ChangesHostAccess, dep, box+"securityContext/capabilities/add/[]", "", "NET_ADMIN")}},
+		"a node's disk": {web, "emptyDir: {}", "hostPath: {path: /}", []facts.Fact{fact(facts.ChangesStorage, dep, spec+"volumes/[tmp]/emptyDir", "{}", ""), fact(facts.ChangesHostAccess, dep, spec+"volumes/[tmp]/hostPath/path", "", "/")}},
+		"a confinement": {web, "readOnlyRootFilesystem: true", "readOnlyRootFilesystem: false", []facts.Fact{fact(facts.ChangesConfinement, dep, box+"securityContext/readOnlyRootFilesystem", "true", "false")}},
+		"an order": {web, "{name: MODE, value: fast}\n            - {name: UPSTREAM, value: \"https://api.example/v1\"}", "{name: UPSTREAM, value: \"https://api.example/v1\"}\n            - {name: MODE, value: fast}", []facts.Fact{
+			fact(facts.ChangesSetting, dep, box+"env/(order)", `["MODE","UPSTREAM","TOKEN"]`, `["UPSTREAM","MODE","TOKEN"]`)}},
 		"a mount":        {web, "mountPath: /tmp", "mountPath: /var", []facts.Fact{fact(facts.ChangesStorage, dep, box+"volumeMounts/[tmp]/mountPath", "/tmp", "/var")}},
 		"a check's path": {web, "path: /ready", "path: /", []facts.Fact{fact(facts.ChangesHealthCheck, dep, box+"readinessProbe/httpGet/path", "/ready", "/")}},
 		"a right": {other, "verbs: [get]}", "verbs: [get]}\n  - {apiGroups: [\"\"], resources: [secrets], verbs: [list]}", []facts.Fact{
@@ -200,8 +205,6 @@ func TestATreeThatDoesNotBuildIsAnError(t *testing.T) {
 	for name, c := range map[string]struct{ file, old, now, want string }{
 		"no YAML":              {web, "replicas: 2", "replicas: [", "k8s/platform does not build"},
 		"a missing file":       {"k8s/platform/kustomization.yaml", "web.yaml", "gone.yaml", "k8s/platform does not build"},
-		"a remote file":        {"k8s/platform/kustomization.yaml", "web.yaml", "https://raw.example/web.yaml", "k8s/platform does not build"},
-		"a remote directory":   {"k8s/platform/kustomization.yaml", "web.yaml", "https://git.example/sf/x//k8s?ref=main", "k8s/platform does not build"},
 		"a file off the tree":  {"k8s/platform/kustomization.yaml", "files: [sweep.sh]", "files: [/etc/hostname]", "k8s/platform does not build"},
 		"an object twice":      {"k8s/platform/kustomization.yaml", "job.yaml, rules.yaml", "job.yaml, job.yaml, rules.yaml", "k8s/platform does not build"},
 		"an unknown field":     {"clusters/sf/flux.yaml", "path: ./k8s/platform,", "path: ./k8s/platform, decryption: {provider: sops},", "spec.decryption is not built"},
@@ -213,6 +216,25 @@ func TestATreeThatDoesNotBuildIsAnError(t *testing.T) {
 				t.Fatalf("facts %v, error %v, want an error that says %q", got, err, c.want)
 			}
 		})
+	}
+}
+
+// A build asks no other machine for a file or a directory, also for one that
+// would answer.
+func TestABuildReachesNoOtherMachine(t *testing.T) {
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		_, _ = w.Write([]byte(program))
+	}))
+	defer srv.Close()
+	for _, remote := range []string{srv.URL + "/web.yaml", srv.URL + "/sf/x.git//k8s?ref=main"} {
+		if _, err := sorted(t, files(), edit(t, "k8s/platform/kustomization.yaml", "web.yaml", `"`+remote+`"`), nil); err == nil {
+			t.Errorf("%s: no error", remote)
+		}
+	}
+	if n := asked.Load(); n > 0 {
+		t.Errorf("the builds asked the other machine %d times", n)
 	}
 }
 

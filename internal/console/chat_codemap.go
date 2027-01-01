@@ -30,7 +30,7 @@ var codemapTimeout = 30 * time.Second
 
 // codemapSlot lets one codemap child run at a time: one peaks at up to
 // about 300 MB on any input, by internal/codemap's limits, and factoryd's
-// container has 512Mi.
+// container has 1Gi for all its children.
 var codemapSlot = make(chan struct{}, 1)
 
 // outlineText is the outline tool's answer: codemap's outline of the path

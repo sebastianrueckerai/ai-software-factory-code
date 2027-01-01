@@ -739,8 +739,8 @@ spec:
         # default there; MaxReproTimeout's own ceiling
         - name: REPRO_TIMEOUT
           value: 15m
-        # nine tenths of the memory limit below: near it the collector works
-        # harder before the kernel kills the pod
+        # factoryd's own heap: near it the collector works harder. The rest of
+        # the memory limit below is for the children
         - name: GOMEMLIMIT
           value: 460MiB
         # tool calls without a file change before the repetition trip: the
@@ -922,11 +922,13 @@ spec:
         resources:
           # 128Mi: p95 78 MiB, peak 176 MiB over the 10 days to 2026-12-03
           requests: {cpu: 50m, memory: 128Mi}
-          # 512Mi: the GitHub exports' git runs in the container, one
-          # operation at a time on a repository of at most 200 MiB.
+          # 1Gi: factoryd's peak of 176 MiB and its children. At most one of
+          # each kind runs at a time: the build of the infra repository's objects
+          # (384 MiB at most, 194 measured), codemap (about 300 MiB) and the git
+          # of the GitHub exports, on a repository of at most 200 MiB.
           # 2 cpu: the chat's outline and uses index the whole tree in a
           # codemap child, about 18 s at 500m and under the 20 s bound at 2
-          limits: {cpu: "2", memory: 512Mi}
+          limits: {cpu: "2", memory: 1Gi}
         volumeMounts:
         - {name: openbao-token, mountPath: /var/run/secrets/openbao, readOnly: true}
         # the GitHub exports' throwaway git repositories
