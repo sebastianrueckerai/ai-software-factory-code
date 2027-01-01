@@ -61,13 +61,12 @@ check`, `ci.yml` and `pr.yml` all run them this one way:
   from a clone with the hook on cannot turn `main` red on vet, gofmt, gosec or
   those script checks (`git push --no-verify` skips it). Turn it on once per
   clone: `git config core.hooksPath .githooks`. The store tests run only with
-  `FACTORYD_TEST_DATABASE_URL` and `GATEWAY_TEST_DATABASE_URL` set to a
-  throwaway Postgres (they wipe it). `scripts/pg-test.sh` starts one in a
-  temporary directory, listening only on a unix socket there. It sets both
-  variables to its `postgres` database, runs the command and removes it all
+  `FACTORYD_TEST_DATABASE_URL` set to a throwaway Postgres. `scripts/pg-test.sh` starts one in a
+  temporary directory, listening only on a unix socket there. It sets the
+  variable to its `postgres` database, runs the command and removes it all
   again. It needs PostgreSQL 17's `initdb`, `pg_ctl` and `postgres`, on `PATH`
   or in `/usr/lib/postgresql/17/bin`. The runner and sandbox images carry them,
-  and main CI installs them. Each package behind `FACTORYD_TEST_DATABASE_URL`
+  and main CI installs them. Each package with store tests
   migrates its own database `factory_test_<package>_<hash>`, dropped and
   created empty at its first test (`internal/schema/schematest`), so the
   packages run in parallel; that URL's user must be allowed to create

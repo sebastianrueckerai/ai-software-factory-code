@@ -2,6 +2,7 @@ package schematest_test
 
 import (
 	"database/sql"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 )
@@ -129,11 +131,12 @@ func TestDatabaseNameKeepsThePackageHash(t *testing.T) {
 }
 
 // The first DSN of a test binary drops every database whose comment names a process that is
-// gone; one of a live process and one without the comment stay. DSN comments its database
-// with the binary's own process.
+// gone; one of a live process and one without the comment stay. So does one that a live process takes over
+// from a gone one while the sweep waits for its turn. DSN comments its database with the binary's own
+// process. Every name carries this process, as several runs share a server.
 func TestTheSweepDropsOnlyTheDatabasesOfGoneProcesses(t *testing.T) {
 	if os.Getenv("SCHEMATEST_SWEEP_CHILD") != "" {
-		db, err := sql.Open("pgx", schematest.DSN(t, "schematest_sweep"))
+		db, err := sql.Open("pgx", schematest.DSN(t, fmt.Sprintf("schematest_sweep_%d", os.Getpid())))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,16 +159,23 @@ func TestTheSweepDropsOnlyTheDatabasesOfGoneProcesses(t *testing.T) {
 	if err := ended.Run(); err != nil {
 		t.Fatal(err)
 	}
+	turn, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := turn.ExecContext(t.Context(), `SELECT pg_advisory_lock(hashtext('`+schematest.Lock+`'))`); err != nil {
+		t.Fatal(err)
+	}
+	prefix := fmt.Sprintf("factory_test_sweep_%d_", os.Getpid())
 	made := map[string]string{
-		"factory_test_sweep_gone":    strconv.Itoa(ended.Process.Pid),
-		"factory_test_sweep_live":    strconv.Itoa(os.Getpid()),
-		"factory_test_sweep_unowned": "",
+		prefix + "gone":    strconv.Itoa(ended.Process.Pid),
+		prefix + "taken":   strconv.Itoa(ended.Process.Pid),
+		prefix + "live":    strconv.Itoa(os.Getpid()),
+		prefix + "unowned": "",
 	}
 	for name, owner := range made {
-		for _, stmt := range []string{`DROP DATABASE IF EXISTS "` + name + `"`, `CREATE DATABASE "` + name + `"`} {
-			if _, err := db.Exec(stmt); err != nil {
-				t.Fatal(err)
-			}
+		if _, err := db.Exec(`CREATE DATABASE "` + name + `"`); err != nil {
+			t.Fatal(err)
 		}
 		if owner != "" {
 			if _, err := db.Exec(`COMMENT ON DATABASE "` + name + `" IS '` + owner + `'`); err != nil {
@@ -179,11 +189,34 @@ func TestTheSweepDropsOnlyTheDatabasesOfGoneProcesses(t *testing.T) {
 		})
 	}
 	child := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1")
-	child.Env = append(os.Environ(), "SCHEMATEST_SWEEP_CHILD=1")
-	if out, err := child.CombinedOutput(); err != nil {
+	child.Env = append(os.Environ(), "SCHEMATEST_SWEEP_CHILD=1", "PGAPPNAME="+prefix)
+	ends := make(chan error, 1)
+	var out []byte
+	go func() {
+		var err error
+		out, err = child.CombinedOutput()
+		ends <- err
+	}()
+	for waits := false; !waits; time.Sleep(20 * time.Millisecond) {
+		select {
+		case err := <-ends:
+			t.Fatalf("the sweep ran beside a binary that had the turn: %v\n%s", err, out)
+		default:
+		}
+		if err := db.QueryRow(`SELECT EXISTS (SELECT FROM pg_stat_activity WHERE application_name = $1 AND wait_event = 'advisory')`, prefix).Scan(&waits); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`COMMENT ON DATABASE "` + prefix + `taken" IS '` + strconv.Itoa(os.Getpid()) + `'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := turn.ExecContext(t.Context(), `SELECT pg_advisory_unlock_all()`); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ends; err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for name, want := range map[string]bool{"factory_test_sweep_gone": false, "factory_test_sweep_live": true, "factory_test_sweep_unowned": true} {
+	for name, want := range map[string]bool{prefix + "gone": false, prefix + "taken": true, prefix + "live": true, prefix + "unowned": true} {
 		var there bool
 		if err := db.QueryRow(`SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)`, name).Scan(&there); err != nil {
 			t.Fatal(err)

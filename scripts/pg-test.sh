@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # scripts/pg-test.sh <command...> runs the command beside a throwaway
 # PostgreSQL 17 server: a temporary directory holds its data and its only
-# listener, a unix socket; FACTORYD_TEST_DATABASE_URL and
-# GATEWAY_TEST_DATABASE_URL point at the server's postgres database, whose
-# superuser postgres needs no password. The server keeps its dynamic
-# shared memory in mmap files, not /dev/shm, which a container caps at
+# listener, a unix socket; FACTORYD_TEST_DATABASE_URL points at the server's
+# postgres database, whose superuser postgres needs no password. The server
+# keeps its dynamic shared memory in mmap files, not /dev/shm, which a container caps at
 # 64 MB. The server stops and the directory goes when the script exits;
 # the exit status is the command's. initdb and postgres
 # refuse root: run as root, the script runs the server as nobody.
@@ -66,5 +65,4 @@ fi
 echo "pg-test.sh: $(postgres --version) on $dir" >&2
 
 export FACTORYD_TEST_DATABASE_URL="postgres:///postgres?host=$dir&user=postgres"
-export GATEWAY_TEST_DATABASE_URL=$FACTORYD_TEST_DATABASE_URL
 "$@"
