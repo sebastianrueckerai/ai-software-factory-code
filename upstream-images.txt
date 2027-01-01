@@ -93,7 +93,7 @@ docker.io/otel/opentelemetry-collector-contrib:0.139.0@sha256:87b591b18a0a330b62
 
 # the platform's charts: an OCI chart is copied as the images are, an HTTP
 # chart repository's archive uploaded to the store's Helm repository
-quay.io/jetstack/charts/cert-manager:v1.21.3@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240 group cert-manager
+quay.io/jetstack/charts/cert-manager:v1.22.0@sha256:dbc23aaa355e78f3c7e0d4d0fdeb677935bcd5d999b02675d05ee57a7c134016 group cert-manager
 ghcr.io/openbao/charts/openbao:0.30.9@sha256:f8a78f055decfc97b53b7a1fa791ba7126b32024bc6b6ad252f5cb0ac72ba63e
 ghcr.io/berriai/litellm-helm:1.110.4@sha256:c7ee4285b59c6bb9f9c4a26d7ac9e663417bdbd1487a3c36d0cf4593eece233a group litellm
 code.forgejo.org/forgejo-helm/forgejo:17.3.5@sha256:14f3dbbda6c1a810a0f6245d75f16f8339dbc689e6988f904ec0868842bd133b major
@@ -144,11 +144,11 @@ ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:4bdeaa816d16a2f762505ed08420
 ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:d304998f2f9e58608f5060a376ccee5b9fecbad948ee9cf2ad522c55f660eb4e bootstrap
 ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0@sha256:44860fd00b3d294bf501c059dc2832822485aa26c2d5a29c31572ff765869000 bootstrap group barman-cloud
 ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0@sha256:bfe9ea224a26134086e4bc5af46600ad5f6fb8c1efe3bd82e711b7e9300cf595 bootstrap group barman-cloud
-quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9b262e9493ab3e0daebc2c9cfbddc6df68b9ac91afc036a759584f3d49d607e5 bootstrap group cert-manager
-quay.io/jetstack/cert-manager-cainjector:v1.21.3@sha256:165691f631d61931a27e4fbbb82bbed8205431d0446b3c14d170081aeff75f0a bootstrap group cert-manager
-quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:fc2845cc042ab57c8b98c5ff62462d50dcd5d8d3302f9e6875cd05042ce1020b bootstrap group cert-manager
-quay.io/jetstack/cert-manager-acmesolver:v1.21.3@sha256:5d9c98380d108c34fba252ce675857a9b63e00271ecb64ecfa7f58626723dac0 bootstrap group cert-manager
-quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:6b9e17adc075c80c0c5cb1f901654f0efa4c5d4b1a8b369985ac67f5bbb0b8d2 bootstrap group cert-manager
+quay.io/jetstack/cert-manager-controller:v1.22.0@sha256:9ac8a9d96f95e85f4be4d739f518990a6a5366e59033a3c37b3f4b7f5ca9466e bootstrap group cert-manager
+quay.io/jetstack/cert-manager-cainjector:v1.22.0@sha256:f83913216e26ac32405698b64d9df25882417429130de99078241301eb3048a2 bootstrap group cert-manager
+quay.io/jetstack/cert-manager-webhook:v1.22.0@sha256:a92e20fc9ea671848eb45bbd3e2194b5a26be92f2da4b68ff0dc2071f3f0d707 bootstrap group cert-manager
+quay.io/jetstack/cert-manager-acmesolver:v1.22.0@sha256:8430c859d7af007f7d89dd715a1c8e8cf6fc02e64cda7ca34a91878f5dd77630 bootstrap group cert-manager
+quay.io/jetstack/cert-manager-startupapicheck:v1.22.0@sha256:f336355b9936264a192f1000b706287ecfe85e557b971087ed9a373b91eacac6 bootstrap group cert-manager
 docker.io/rancher/local-path-provisioner:v0.0.39@sha256:66278e2b9763760fab110ea01a9a2be1f40e14718f8ebb861bca5cd41407e9ab bootstrap group local-path-provisioner
 docker.io/library/busybox:1.38.0@sha256:60b3536cdae28c42a469bc8291dbedbf721fee7507b4ddb0f6e1b8a79e88e339 bootstrap major
 # Flux's controllers: each at the version that the install.yaml of the flux2
