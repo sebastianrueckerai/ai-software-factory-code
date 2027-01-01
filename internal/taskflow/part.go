@@ -114,8 +114,11 @@ const (
 // settling, the alert intake's word on an event of that time and the slack.
 const partJudgeTimeout = alerts.RolloutCap + CanaryBound + alerts.RolloutSettle + alerts.JobHeldJudged + 2*partSlack
 
-// partMove is a move on its way: its pull request, its merge and why it goes back.
+// partMove is a move on its way: its pull request, its merge and why it goes
+// back. paused says that it holds a pause which neither stored data nor the nodes
+// need, so the pause ends before a human is asked.
 type partMove struct {
+	paused bool
 	opened PartOpened
 	landed PartLanded
 	fault  PartFault
@@ -150,7 +153,7 @@ func (t *taskRun) part(st activityio.RunState) (string, error) {
 	return t.finish(final, why)
 }
 
-// unpause ends the pause of a move of the nodes. It depends on no wait: it runs
+// unpause ends the pause of a move that restores no stored data. It depends on no wait: it runs
 // after the wait, however that ended, and is tried for as long as the card's end.
 func (t *taskRun) unpause() error {
 	return workflow.ExecuteActivity(workflow.WithActivityOptions(t.ctx, FinishOptions()), ActivityPartUnpause, t.taskID).Get(t.ctx, nil)
@@ -211,7 +214,9 @@ func (t *taskRun) movePart(st activityio.RunState, m *partMove) (final, why stri
 			return final, why
 		}
 	}
-	if opened.Data || opened.Nodes || opened.Base {
+	base := opened.Base && workflow.GetVersion(t.ctx, "part-base-backup", workflow.DefaultVersion, versionPartBaseBackup) >= versionPartBaseBackup
+	m.paused = base && !opened.Data && !opened.Nodes
+	if opened.Data || opened.Nodes || base {
 		var putOff string
 		final, why, err := t.partWait(partOptions(PartPauseLong+partSlack), ActivityPartPause, &putOff, t.taskID)
 		switch {
@@ -223,7 +228,7 @@ func (t *taskRun) movePart(st activityio.RunState, m *partMove) (final, why stri
 			return "closed", putOff
 		}
 	}
-	if opened.Data || opened.Base {
+	if opened.Data || base {
 		var failed string
 		final, why, err := t.partWait(partOptions(PartBackupBound+partSlack), ActivityPartBackup, &failed, t.taskID)
 		switch {
@@ -328,6 +333,12 @@ func (t *taskRun) returnPart(m *partMove) (final, why string) {
 		}
 		back.NoKeep = back.NoKeep || broke // main or the data may be the old one
 		back.Why = "The move failed: " + m.fault.Why + ". " + back.Why
+		if m.paused {
+			if err := t.unpause(); err != nil {
+				back.Why += ". " + pauseStuck(err)
+			}
+			m.paused = false
+		}
 		if final, end, decided := t.askReturn(m, back, paused); decided {
 			return final, end
 		}
@@ -349,7 +360,7 @@ func (t *taskRun) nodesRest(m *partMove, back *PartReturned) (paused bool) {
 		idled.Why = "The wait for the job node-update broke off: " + FailureWords(err)
 	}
 	if err := t.unpause(); err != nil {
-		idled.Why = "The whole factory is still paused, because the end of the pause failed (" + FailureWords(err) + "). Close this card to end the pause"
+		idled.Why = pauseStuck(err)
 		paused = back.Why == ""
 	}
 	said := cmp.Or(back.Why, back.Said)
@@ -364,6 +375,11 @@ func (t *taskRun) nodesRest(m *partMove, back *PartReturned) (paused bool) {
 		back.Said = said
 	}
 	return paused
+}
+
+// pauseStuck is what a human reads when the end of the pause failed for err.
+func pauseStuck(err error) string {
+	return "The whole factory is still paused, because the end of the pause failed (" + FailureWords(err) + "). Close this card to end the pause"
 }
 
 // askReturn asks a human about a move that stands for back.Why: Merge the revert

@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -177,6 +178,36 @@ func TestAFailedMoveIsReturned(t *testing.T) {
 	if len(p.landings) != 1 || p.landings[0].Commit != "m1" {
 		t.Errorf("the return was asked with %+v, want the merge commit m1", p.landings)
 	}
+}
+
+// A card that the new factoryd opened and the old one took past the backup has no
+// marker of it in its history, so the run goes on as it did.
+func TestAMoveFromBeforeTheBaseLayersBackupGoesOn(t *testing.T) {
+	before := func(nodes bool) *partRig {
+		p := newPartRig(t, func(p *partRig) { p.opened.Base, p.opened.Nodes = true, nodes })
+		p.env.OnGetVersion("part-base-backup", workflow.DefaultVersion, workflow.Version(1)).Return(workflow.DefaultVersion)
+		return p
+	}
+	before(false).want(t, "done", partDone, nil, "open", "land", "judge")
+	before(true).want(t, "done", partDone, nil, "open", "pause", "land", "nodes", "judge", "unpause")
+}
+
+// The pause of a move of the base layer that changes no stored data ends before a
+// human is asked about its return, and the ask does not say that it stands.
+func TestAStuckMoveOfTheBaseLayerEndsItsPauseFirst(t *testing.T) {
+	p := newPartRig(t, func(p *partRig) {
+		p.opened.Base, p.judgeWhy = true, "the chain is red"
+		p.returns = []taskflow.PartReturned{{Took: true, Why: "The revert did not merge: a conflict"}}
+	})
+	p.env.RegisterDelayedCallback(func() {
+		if len(p.steps) == 0 || p.steps[len(p.steps)-1] != "unpause" || len(p.tripInputs) != 1 {
+			t.Errorf("steps %v and %d asks while the human is asked, want the pause ended", p.steps, len(p.tripInputs))
+		}
+	}, 2*time.Hour)
+	p.answerRevertAfter(3*time.Hour, 701, cases.ActKeepRoll)
+	const asked = "The move failed: the chain is red. The revert did not merge: a conflict" + orKeep
+	p.want(t, "done", asked+"; a human kept the change, so it stays live", nil, "open", "pause", "backup", "land", "judge", "return", "unpause")
+	p.asked(t, asked)
 }
 
 // Checks run before the pause. Red ones run once more; red again, the move
