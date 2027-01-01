@@ -1061,10 +1061,11 @@ func TestEveryGosecRunGoesThroughTheScript(t *testing.T) {
 	}
 }
 
-// storeToken answers a job's request for the store's bearer, which carries the login of the run, and fails any
-// other use of curl but the download of cosign, whose stand-in it writes.
+// storeToken answers a job's request for the store's bearer and records it. The login of the run comes in a file,
+// since every process of the pod can read a command line. It fails any other use of curl but the download of cosign, whose stand-in it writes.
 const storeToken = `case "$*" in
-  "-fsS -H Authorization: Basic cnVuOmxvZ2lu http://store.internal:3000/v2/token?service=container_registry") echo '{"token":"a.bearer"}' ;;
+  "-fsS -K /"*" http://store.internal:3000/v2/token?service=container_registry")
+    [ "$(cat "$3")" = 'header = "Authorization: Basic cnVuOmxvZ2lu"' ] && echo "new bearer" >>"$DIR/calls" && echo '{"token":"a.bearer"}' ;;
   *) [ "$4" = -o ] && printf '#!/bin/sh\necho "cosign $VAULT_TOKEN $*" >>"$DIR/calls"\n' >"$5" ;;
 esac`
 
@@ -1173,7 +1174,7 @@ esac`,
 			t.Errorf("%s: no build %s", im.image, build)
 			continue
 		}
-		if push := "\n" + bearerLogin + ": crane push --insecure " + built[1] + " store.internal:3000/sf/" + im.image + ":abcdef1\n"; !strings.Contains(calls, push) {
+		if push := "\nnew bearer\n" + bearerLogin + ": crane push --insecure " + built[1] + " store.internal:3000/sf/" + im.image + ":abcdef1\n"; !strings.Contains(calls, push) {
 			t.Errorf("%s: the calls\n%s\nlack%s", im.image, calls, push)
 		}
 		if !regexp.MustCompile(`(?m)^crane push --insecure \S+/cache store:5000/cache/` + im.image + `:main$`).MatchString(calls) {
@@ -1186,6 +1187,9 @@ esac`,
 	for line := range strings.Lines(calls) {
 		if strings.Contains(line, "crane tag ") {
 			tags = append(tags, line)
+		}
+		if strings.Contains(line, "buildctl") && !strings.HasPrefix(line, "no login: buildctl ") {
+			t.Errorf("a call of buildctl has a login that the build machine can ask for: %s", line)
 		}
 		if strings.Contains(line, "--oci-layout") {
 			tests = append(tests, line)
@@ -1218,7 +1222,7 @@ esac`,
 	}
 	out, err = start("build and push the images", "PUSHED="+digest("e"))
 	want := "BuildKit built factory-gateway@" + digest("d") + ", and crane pushed store.internal:3000/sf/factory-gateway@" + digest("e") +
-		": the image changed on its way to the store, so this job signs nothing\n"
+		". The image changed on its way to the store, so this job signs nothing. Run the job again. A second failure means a fault in buildctl or crane: compare their lines in upstream-files.txt with those of the last green run.\n"
 	if err == nil || !strings.HasSuffix(out, want) {
 		t.Errorf("with another digest: %v\n%s\nwant the end %q", err, out, want)
 	}
@@ -1231,10 +1235,24 @@ esac`,
 }
 
 // The pod of a job that signs holds two logins as files, so no step of it is
-// an action, whose code comes from outside.
+// an action, whose code comes from outside. DOCKER_CONFIG names their folder, so every call of buildctl
+// replaces it.
 func TestJobsThatSignRunNoAction(t *testing.T) {
 	for file, job := range map[string]string{"ci.yml": "images", "project-image.yml": "project-image"} {
 		runsNoAction(t, file, job)
+		raw, err := os.ReadFile("../.forgejo/workflows/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := regexp.MustCompile(`.*buildctl -.*`).FindAllString(string(raw), -1)
+		if len(calls) == 0 {
+			t.Errorf("%s: no call of buildctl", file)
+		}
+		for _, call := range calls {
+			if !regexp.MustCompile(`^ *DOCKER_CONFIG=(\$nologin|\$\(mktemp -d\)) (timeout [0-9]+ )?buildctl -`).MatchString(call) {
+				t.Errorf("%s: a call of buildctl without an empty login folder: %s", file, call)
+			}
+		}
 	}
 }
 
@@ -2029,13 +2047,15 @@ func TestAProjectsImageIsBuiltPushedAndSigned(t *testing.T) {
 	named := "git.aisoftwarefactory.world/sf/sandbox-base@" + base
 	built := `factoryd image key -file DIR/tmp/images.yaml -name web -base ` + base + `
 factoryd image render -file DIR/tmp/images.yaml -name web -base ` + named + ` -out DIR/tmp/img
+new bearer
 ` + bearerLogin + `: crane pull --insecure --format=oci store.internal:3000/sf/sandbox-base@` + base + ` WORK/base
 no login: buildctl --tlsdir /tls --tlsservername buildkitd build --progress=plain --frontend dockerfile.v0 --local context=DIR/tmp/img --local dockerfile=DIR/tmp/img --opt build-arg:SOURCE_DATE_EPOCH=0 --opt attest:provenance=mode=min --metadata-file DIR/tmp/built.json --oci-layout base=WORK/base --opt context:` + named + `=oci-layout://base@` + base + ` --output type=oci,dest=WORK/image,tar=false,rewrite-timestamp=true
+new bearer
 ` + bearerLogin + `: crane push --insecure WORK/image store.internal:3000/sf/sandbox-demo.web:k-1
 `
 	for name, tc := range map[string]struct{ store, key, pushed, calls, says string }{
 		"the key asked for":      {"git.aisoftwarefactory.world", "k-1", digest, built + "cosign run-token sign --yes --key hashivault://project-images --signing-config DIR/tmp/signing-config.json -a image=sf/sandbox-demo.web git.aisoftwarefactory.world/sf/sandbox-demo.web@" + digest + "\n", ""},
-		"another digest pushed":  {"git.aisoftwarefactory.world", "k-1", base, built, "BuildKit built " + digest + ", and crane pushed store.internal:3000/sf/sandbox-demo.web@" + base + ": the image changed on its way to the store, so this job signs nothing\n"},
+		"another digest pushed":  {"git.aisoftwarefactory.world", "k-1", base, built, "BuildKit built " + digest + ", and crane pushed store.internal:3000/sf/sandbox-demo.web@" + base + ". The image changed on its way to the store, so this job signs nothing. Run the job again. A second failure means a fault in buildctl or crane: compare their lines in upstream-files.txt with those of the last green run.\n"},
 		"another key":            {"git.aisoftwarefactory.world", "k-2", digest, "factoryd image key -file DIR/tmp/images.yaml -name web -base " + base + "\n", "the build key is k-1, factoryd asked for k-2\n"},
 		"a base of another host": {"store.example", "k-1", digest, "", "the base is not the sandbox base image of the factory\n"},
 	} {

@@ -225,14 +225,8 @@ jobs:
           chmod -R go-w .
           store=git.aisoftwarefactory.world/sf
           nologin=$(mktemp -d)
-          # Forgejo's token challenge names the public host, so the bearer
-          # comes from the address inside the cluster, for crane alone.
           pusher=$(mktemp -d)
           auth=$(sed -nE 's/.*"auth":"([^"]+)".*/\1/p' "$DOCKER_CONFIG/config.json")
-          token=$(curl -fsS -H "Authorization: Basic $auth" "http://$REGISTRY/v2/token?service=container_registry" |
-            sed -nE 's/.*"token": *"([^"]+)".*/\1/p')
-          if [ -z "$token" ]; then echo "the store gave no token to the login of this run"; exit 1; fi
-          printf '{"auths":{"%s":{"registrytoken":"%s"}}}' "$REGISTRY" "$token" > "$pusher/config.json"
           # build <line of image-inputs.txt> <Dockerfile> <image> [tag]
           # [buildctl option]... pushes the image and adds its reference by
           # digest to /tmp/pushed. The image's layer cache goes through the pod,
@@ -263,9 +257,16 @@ jobs:
               echo "::warning::no new layer cache of $image"
             digest=$(sed -n 's/^ *"containerimage.digest": "\(sha256:[0-9a-f]\{64\}\)".*/\1/p' "$dir/built.json")
             [ -n "$digest" ]
+            # Forgejo's token challenge names the public host, so crane gets its
+            # bearer here. Each push has a new one: a start of Forgejo's pod ends
+            # the ones before.
+            token=$(curl -fsS -K <(printf 'header = "Authorization: Basic %s"\n' "$auth") "http://$REGISTRY/v2/token?service=container_registry" |
+              sed -nE 's/.*"token": *"([^"]+)".*/\1/p') || token=
+            if [ -z "$token" ]; then echo "The store gave no token to the login of this run. Run the job again. A second failure means that Forgejo does not answer or refuses the run's account: read Forgejo's log."; exit 1; fi
+            printf '{"auths":{"%s":{"registrytoken":"%s"}}}' "$REGISTRY" "$token" > "$pusher/config.json"
             ref=$(DOCKER_CONFIG=$pusher timeout 600 crane push --insecure "$dir/image" "$REGISTRY/sf/$image:${GITHUB_SHA::7}")
             if [ "${ref##*@}" != "$digest" ]; then
-              echo "BuildKit built $image@$digest, and crane pushed $ref: the image changed on its way to the store, so this job signs nothing"
+              echo "BuildKit built $image@$digest, and crane pushed $ref. The image changed on its way to the store, so this job signs nothing. Run the job again. A second failure means a fault in buildctl or crane: compare their lines in upstream-files.txt with those of the last green run."
               exit 1
             fi
             if [ -n "$tag" ]; then DOCKER_CONFIG=$pusher timeout 60 crane tag --insecure "$REGISTRY/sf/$image@$digest" "$tag"; fi

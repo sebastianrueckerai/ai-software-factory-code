@@ -234,9 +234,11 @@ store too:
  lines of `upstream-files.txt`) and the harness version the agent map names.
  The tests compare the places that name one pin with each other and hold no
  version, so a bump changes no `.go` file. A pull request's image build pulls
- from the store too. `buildctl` runs with an empty login folder, since the store
- gives out the packages of `upstream` without a login. The build runner's egress
- policy admits the edge gateway (entity `ingress`, 443), where buildctl fetches the VM's registry tokens.
+ from the store too. `DOCKER_CONFIG` names the folder in which `buildctl` and
+ `crane` look for a login to the store, the login folder. `buildctl` gets an empty
+ one, since the store gives out the packages of `upstream` without a login. The
+ build runner's egress policy admits the edge gateway (entity `ingress`, 443),
+ where buildctl fetches the VM's registry tokens.
 
 The store gets a pull request's new inputs before its checks. Every minute
 factoryd reads the open pull requests of its own code repository, a card's and
@@ -857,21 +859,26 @@ logins that factoryd makes for this one job (`internal/chain/chain_logins.go`):
   and lives 75 minutes at most (infra README, "Image signing").
 
 Both lie as files in the Secret `main-images` of the job's namespace, which the
-pod mounts read-only at `DOCKER_CONFIG`. When the pod ends, factoryd ends the
+pod mounts read-only as its login folder. When the pod ends, factoryd ends the
 signing token and deletes the namespace, and then the store account. The pod
-reaches Forgejo, the store, the module proxy, its VM, OpenBao and the build cache, and no outside host. The job
+reaches Forgejo, the store, the module proxy, its VM, OpenBao and the build
+cache, and no outside host. The job
 runs no action, since an action would run beside the two logins. OpenBao's own
 policy (infra) lets it make only the two requests of a signature. The namespace
 label `factory.ai/ci-main=true` admits its writes to the image caches.
 
 The job builds the six images one after another on its one VM. The VM gets no
-login to the store: `buildctl` runs with an empty login folder. Each image comes
-back to the pod as an OCI layout, a folder that holds an image. `crane` pushes
-it from the pod to the store's address inside the cluster. The job stops when
-the digest that `crane` names is not the digest that BuildKit built. Each
-image's layer cache goes through the pod too: `crane` copies it from the build
-cache into a folder, `buildctl` streams it to the VM, and the layers that the
-folder lacks come back. Then the job runs the pinned opencode's test as a build
+login to the store, since `buildctl` gets an empty login folder in place of the
+pod's. Each image comes back to the pod as an OCI layout, a folder that holds an image. `crane` pushes it from
+the pod to the store's address inside the cluster. The job stops when the digest
+that `crane` names is not the digest that BuildKit built. `crane` also writes the
+tag `sha256-<digest of the image manifest>`, which leads to the provenance entry,
+and the infra repository's rule `package-cleanup` removes it as it removes the
+commit's tag.
+
+Each image's layer cache goes through the pod too: `crane` copies it from the
+build cache into a folder, `buildctl` streams it to the VM, and the layers that
+the folder lacks come back. Then the job runs the pinned opencode's test as a build
 step on the sandbox image, which the VM reads from its layout. Last, cosign
 signs each of the six by its digest, with the image's name in the signed
 statement: the signature does not hold for the same digest under another name.

@@ -82,10 +82,14 @@ jobs:
           dir=$(mktemp -d -p /workspace)
           pusher=$(mktemp -d)
           auth=$(sed -nE 's/.*"auth":"([^"]+)".*/\1/p' "$DOCKER_CONFIG/config.json")
-          token=$(curl -fsS -H "Authorization: Basic $auth" "http://$REGISTRY/v2/token?service=container_registry" |
-            sed -nE 's/.*"token": *"([^"]+)".*/\1/p')
-          if [ -z "$token" ]; then echo "the store gave no token to the login of this run"; exit 1; fi
-          printf '{"auths":{"%s":{"registrytoken":"%s"}}}' "$REGISTRY" "$token" > "$pusher/config.json"
+          # a new bearer for each use, as in main's job images
+          login() {
+            token=$(curl -fsS -K <(printf 'header = "Authorization: Basic %s"\n' "$auth") "http://$REGISTRY/v2/token?service=container_registry" |
+              sed -nE 's/.*"token": *"([^"]+)".*/\1/p') || token=
+            if [ -z "$token" ]; then echo "The store gave no token to the login of this run. Run the job again. A second failure means that Forgejo does not answer or refuses the run's account: read Forgejo's log."; exit 1; fi
+            printf '{"auths":{"%s":{"registrytoken":"%s"}}}' "$REGISTRY" "$token" > "$pusher/config.json"
+          }
+          login
           DOCKER_CONFIG=$pusher timeout 600 crane pull --insecure --format=oci "$REGISTRY/${BASE#*/}" "$dir/base"
           DOCKER_CONFIG=$(mktemp -d) timeout 2700 buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
             build --progress=plain --frontend dockerfile.v0 --local context=/tmp/img --local dockerfile=/tmp/img \
@@ -94,10 +98,11 @@ jobs:
             --output "type=oci,dest=$dir/image,tar=false,rewrite-timestamp=true"
           digest=$(sed -n 's/^ *"containerimage.digest": "\(sha256:[0-9a-f]\{64\}\)".*/\1/p' /tmp/built.json)
           [ -n "$digest" ]
+          login
           ref=$(DOCKER_CONFIG=$pusher timeout 600 crane push --insecure "$dir/image" "$REGISTRY/sf/sandbox-$PROJECT.$IMAGE:$KEY")
           rm -r "$pusher" "$dir"
           if [ "${ref##*@}" != "$digest" ]; then
-            echo "BuildKit built $digest, and crane pushed $ref: the image changed on its way to the store, so this job signs nothing"
+            echo "BuildKit built $digest, and crane pushed $ref. The image changed on its way to the store, so this job signs nothing. Run the job again. A second failure means a fault in buildctl or crane: compare their lines in upstream-files.txt with those of the last green run."
             exit 1
           fi
           echo "$digest" > /tmp/pushed
