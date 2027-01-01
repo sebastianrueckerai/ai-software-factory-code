@@ -239,12 +239,12 @@ func (w *world) reTree(change func(*policy.Tree)) {
 
 // build makes the runner of the world's configuration over its fakes: the
 // tests that wrap one fake rebuild it.
-func (w *world) build(pg *factoryd.PGStore, kube *kube.InClusterKube) *factoryd.Runner {
+func (w *world) build(pg factoryd.RunnerStore, kube *kube.InClusterKube) *factoryd.Runner {
 	w.t.Helper()
 	supervisor := &factoryd.SupervisorModel{GatewayURL: w.gw.URL, Token: "gw-token",
 		Budget: worker.TokenBudget{AnswerTokens: 8192, HeadroomTokens: 16384}}
 	hub := liteHub(w.t)
-	runner, err := factoryd.NewRunner(w.cfg, pg, kube, w.f, &factoryd.Completion{Store: pg, Forgejo: w.f, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: hub.URL, MasterKey: "mk", HTTP: hub.Client()}}, w.obj, supervisor)
+	runner, err := factoryd.NewRunner(w.cfg, pg, kube, w.f, &factoryd.Completion{Store: w.pg, Forgejo: w.f, LiteLLM: &factoryd.LiteLLMAdmin{BaseURL: hub.URL, MasterKey: "mk", HTTP: hub.Client()}}, w.obj, supervisor)
 	if err != nil {
 		w.t.Fatal(err)
 	}

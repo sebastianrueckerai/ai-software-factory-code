@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,7 +66,7 @@ const askRecheck = time.Minute
 // the issues too, holding no slot, and the case keeps a wake at rung 0.
 // Once that card's ask ended, the edge goes and rung 0 resumes the card,
 // the answer its note (askEnd), within the case's hold, so a resume Act
-// refuses hands the case up with why. A card that does not run takes no
+// refuses hands the case up with why. A card that waits elsewhere takes no
 // wait.
 func (r *ladder) waitOnAsk(ctx context.Context, c cases.Case) (bool, error) {
 	t, repo, err := r.Task(ctx, c.TaskID)
@@ -104,14 +105,17 @@ func (r *ladder) waitOnAsk(ctx context.Context, c cases.Case) (bool, error) {
 		}
 		return true, nil
 	}
-	if t.Status != "running" {
+	// waiting-deps: another attempt of this trip moved the card, for its
+	// kinds of stop end a session
+	from := []string{"running", "waiting-deps"}
+	if !slices.Contains(from, t.Status) {
 		return false, nil
 	}
 	h, ok, err := r.openAskAbout(ctx, t)
 	if err != nil || !ok {
 		return false, err
 	}
-	if err := r.store.TransitionTask(ctx, t.ID, []string{"running"}, "waiting-deps"); err != nil {
+	if err := r.store.TransitionTask(ctx, t.ID, from, "waiting-deps"); err != nil {
 		return false, err
 	}
 	if err := r.store.AddTaskDeps(ctx, t.ID, []string{h.ID}); err != nil {
