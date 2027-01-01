@@ -1,0 +1,147 @@
+package workflow_test
+
+import (
+	"bytes"
+	"slices"
+	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
+)
+
+// readCardAs rebuilds the runner over a store that reads the card as status,
+// and takes the issue's state label, as an attempt that died after the move
+// left it.
+func (g *workflowWorld) readCardAs(status string) {
+	g.t.Helper()
+	r, err := factoryd.NewRunner(g.config(), factorydtest.StaleStore{PGStore: g.pg, ID: cardID, Status: status}, kubeFake{}, g.f, nil, g.objects, &factoryd.SupervisorModel{})
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	g.t.Cleanup(r.WaitRungs)
+	g.r = r
+	for _, l := range slices.Clone(g.fj.Issue("sf/app", 1).Labels) {
+		g.fj.Label("sf/app", 1, "poster", l, false)
+	}
+}
+
+// newLabelledCard is newCardWorld whose project has a direct track and whose
+// repository has the factory's labels.
+func newLabelledCard(t *testing.T) *workflowWorld {
+	t.Helper()
+	g := newCardWorld(t, nil)
+	p := g.tree.Projects["app"]
+	p.Process = "maintenance"
+	g.tree.Projects["app"] = p
+	g.record()
+	if _, err := g.f.EnsureLabels(t.Context(), "sf", "app", factoryd.ProjectIssueLabels(g.tree.Processes["maintenance"].Tracks)); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// wantWait checks that the card and its issue's label stand at status.
+func (g *workflowWorld) wantWait(status string) {
+	g.t.Helper()
+	if got, labels := cardStatus(g.t, g), g.fj.Issue("sf/app", 1).Labels; got != status || !slices.Contains(labels, "state/"+status) {
+		g.t.Errorf("card %s, labels %v; want %s on both", got, labels, status)
+	}
+}
+
+func (g *workflowWorld) count(query string, args ...any) int {
+	g.t.Helper()
+	var n int
+	if err := g.pg.DB().QueryRowContext(g.t.Context(), query, args...).Scan(&n); err != nil {
+		g.t.Fatal(err)
+	}
+	return n
+}
+
+// A retry of a state's step after its move holds: the card stays, and the
+// move has one event.
+func TestSetStateHoldsOnARetryAfterItsMove(t *testing.T) {
+	for _, state := range []string{"running", "in-review", "queued", "waiting-deps", "waiting-human", "waiting-poster", "waiting-image"} {
+		t.Run(state, func(t *testing.T) {
+			g := newLabelledCard(t)
+			g.runAct(stepnames.ActivitySetState, cardID, state)
+			moves := g.count(`SELECT count(*) FROM events WHERE task_id = $1 AND kind = $2`, cardID, kernel.EventTaskStatus)
+			g.runAct(stepnames.ActivitySetState, cardID, state)
+			g.wantWait(state)
+			if n := g.count(`SELECT count(*) FROM events WHERE task_id = $1 AND kind = $2`, cardID, kernel.EventTaskStatus); n != moves {
+				t.Errorf("%d status events after the retry, want the first run's %d", n, moves)
+			}
+		})
+	}
+}
+
+// A second attempt of an information request, whether it reads the card
+// moved already or read it before the move, answers the first's comment and
+// asks the author nothing twice.
+func TestRequestInfoHoldsWhenAnotherAttemptMovedTheCard(t *testing.T) {
+	g := newLabelledCard(t)
+	var first int64
+	actOut(t, g.actEnv(), stepnames.ActivityRequestInfo, &first, cardID, "Which version do you use?")
+	g.wantWait("waiting-poster")
+	for _, read := range []string{"waiting-poster", "running"} {
+		g.readCardAs(read)
+		var again int64
+		actOut(t, g.actEnv(), stepnames.ActivityRequestInfo, &again, cardID, "Which version do you use?")
+		g.wantWait("waiting-poster")
+		comments := len(g.fj.Issue("sf/app", 1).Comments)
+		asks := g.count(`SELECT count(*) FROM events WHERE task_id = $1 AND kind = $2`, cardID, kernel.EventQuestionAsked)
+		if again != first || comments != 1 || asks != 1 {
+			t.Errorf("read %s: comment %d, the first's %d, %d comments and %d asks; want one of each", read, again, first, comments, asks)
+		}
+	}
+}
+
+// A second attempt of a park, whether it reads the card moved already or read
+// it before the move, waits on the same tool card and writes the park's row
+// once.
+func TestParkForToolHoldsWhenAnotherAttemptMovedTheCard(t *testing.T) {
+	g := newLabelledCard(t)
+	var first activityio.ToolPark
+	actOut(t, g.actEnv(), stepnames.ActivityParkForTool, &first, cardID, "ffmpeg", "cut a clip")
+	g.wantWait("waiting-image")
+	for _, read := range []string{"waiting-image", "running"} {
+		g.readCardAs(read)
+		var again activityio.ToolPark
+		actOut(t, g.actEnv(), stepnames.ActivityParkForTool, &again, cardID, "ffmpeg", "cut a clip")
+		g.wantWait("waiting-image")
+		timeline, err := g.objects.Get(t.Context(), "sessions/"+cardID+"/timeline.jsonl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, filed := bytes.Count(timeline, []byte(`"step":"image_park"`)), g.count(`SELECT count(*) FROM tasks WHERE id <> $1`, cardID)
+		if again.Park.ToolTask == "" || again.Park.ToolTask != first.Park.ToolTask || !again.Park.CreatedAt.Equal(first.Park.CreatedAt) || rows != 1 || filed != 1 {
+			t.Errorf("read %s: park %+v, the first's %+v, %d rows, %d tool cards; want the first's park, one row and one card", read, again.Park, first.Park, rows, filed)
+		}
+	}
+}
+
+// A card whose image has no pin parks again once its park was woken, with no
+// session between: the new park has a row of its own, and its retry none.
+func TestANewParkWithNoSessionBetweenHasItsOwnRow(t *testing.T) {
+	g := newLabelledCard(t)
+	if _, err := g.pg.DB().ExecContext(t.Context(), `UPDATE tasks SET image = 'browser' WHERE id = $1`, cardID); err != nil {
+		t.Fatal(err)
+	}
+	var first, second, again activityio.ToolPark
+	actOut(t, g.actEnv(), stepnames.ActivityParkForTool, &first, cardID, "", "")
+	if err := g.pg.WakeImagePark(t.Context(), cardID, first.Park.CreatedAt, "no build", ""); err != nil {
+		t.Fatal(err)
+	}
+	g.runAct(stepnames.ActivitySetState, cardID, "running")
+	actOut(t, g.actEnv(), stepnames.ActivityParkForTool, &second, cardID, "", "")
+	actOut(t, g.actEnv(), stepnames.ActivityParkForTool, &again, cardID, "", "")
+	timeline, err := g.objects.Get(t.Context(), "sessions/"+cardID+"/timeline.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := bytes.Count(timeline, []byte(`"step":"image_park"`)); rows != 2 || second.Park.CreatedAt.Equal(first.Park.CreatedAt) || !again.Park.CreatedAt.Equal(second.Park.CreatedAt) {
+		t.Errorf("%d rows for parks %+v, %+v and the retry's %+v; want two parks and a row for each", rows, first.Park, second.Park, again.Park)
+	}
+}

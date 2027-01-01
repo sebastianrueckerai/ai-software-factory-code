@@ -12,6 +12,7 @@ import (
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -59,23 +60,10 @@ func TestRequestPlanBeatsWhileItRuns(t *testing.T) {
 	}
 }
 
-// staleStore reads every task as status, as an attempt read it before
-// another attempt moved it.
-type staleStore struct {
-	*factoryd.PGStore
-	status string
-}
-
-func (s staleStore) Task(ctx context.Context, id string) (kernel.Task, bool, error) {
-	t, ok, err := s.PGStore.Task(ctx, id)
-	t.Status = s.status
-	return t, ok, err
-}
-
-// readStale rebuilds the runner over a store that reads every task as status.
-func (w *world) readStale(status string) {
+// readStale rebuilds the runner over a store that reads task id as status.
+func (w *world) readStale(id, status string) {
 	w.t.Helper()
-	r, err := factoryd.NewRunner(w.cfg, staleStore{w.pg, status}, w.kubeC, w.fj, nil, w.objects, w.labelDoor())
+	r, err := factoryd.NewRunner(w.cfg, factorydtest.StaleStore{PGStore: w.pg, ID: id, Status: status}, w.kubeC, w.fj, nil, w.objects, w.labelDoor())
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -94,7 +82,7 @@ func TestRequestPlanHoldsWhenAnotherAttemptMovedThePlan(t *testing.T) {
 	if err != nil || len(before) != 1 || w.task("t-plan").Status != "waiting-human" {
 		t.Fatalf("after the first attempt: approvals %+v (%v), plan %s", before, err, w.task("t-plan").Status)
 	}
-	w.readStale("running")
+	w.readStale("t-plan", "running")
 	second, err := w.requestPlan("t-plan", 1)
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +112,7 @@ func TestDependenciesHoldWhenAnotherAttemptMovedTheCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.depsAsk("t-c")
-	w.readStale("queued")
+	w.readStale("t-c", "queued")
 	if d := w.depsAsk("t-c"); !slices.Equal(d.Waiting, []int64{a.IssueNumber}) {
 		t.Errorf("second attempt = %+v, want waiting on #%d", d, a.IssueNumber)
 	}

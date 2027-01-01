@@ -287,6 +287,8 @@ func (r *flow) SetState(ctx context.Context, taskID, state string) error {
 	if from == nil {
 		return activityio.TerminalError("unknown task state %q", state)
 	}
+	// a retry after the move finds the task there
+	from = append(from, state)
 	cur, _, err := r.Task(ctx, taskID)
 	if err != nil {
 		return err
@@ -1853,9 +1855,9 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 	}
 	// a card that ended or moved on asks its author nothing; one before its
 	// first session waits queued, or waiting-human once a human let its
-	// screening through
-	from := []string{"running", "in-review", "queued", "waiting-human"}
-	if !slices.Contains(append(from, "waiting-poster"), t.Status) {
+	// screening through; waiting-poster: another attempt moved it
+	from := []string{"running", "in-review", "queued", "waiting-human", "waiting-poster"}
+	if !slices.Contains(from, t.Status) {
 		return 0, activityio.TerminalError("task %s is %s, cannot wait for the issue's author", taskID, t.Status)
 	}
 	mark := requestMark(ctx)
@@ -1896,10 +1898,10 @@ func (r *flow) RequestInfo(ctx context.Context, taskID, reason string, asked *ca
 		if err := r.store.TransitionTask(ctx, taskID, from, "waiting-poster"); err != nil {
 			return 0, activityio.TerminalError("task %s is %s, cannot wait for the issue's author: %v", taskID, t.Status, err)
 		}
-		forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-poster")
-		PullQueued(ctx, r.store, r.cfg.Workflows)
 		t.Status = "waiting-poster"
 	}
+	forge.MirrorTaskState(ctx, r.forgejo, t, "waiting-poster")
+	PullQueued(ctx, r.store, r.cfg.Workflows)
 	return a.CommentID, r.askRequest(ctx, t, *a)
 }
 

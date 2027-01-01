@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/schema/schematest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -80,3 +81,18 @@ func (noLeases) ClaimCommissioned(context.Context) ([]cloudres.Commissioned, err
 
 // noWorkflows fails a test that reaches it with a nil-interface panic.
 type noWorkflows struct{ factoryd.Workflows }
+
+// StaleStore reads task ID as Status, as an attempt read it before
+// another attempt moved it.
+type StaleStore struct {
+	*factoryd.PGStore
+	ID, Status string
+}
+
+func (s StaleStore) Task(ctx context.Context, id string) (kernel.Task, bool, error) {
+	t, ok, err := s.PGStore.Task(ctx, id)
+	if id == s.ID {
+		t.Status = s.Status
+	}
+	return t, ok, err
+}
