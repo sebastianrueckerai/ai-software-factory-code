@@ -63,7 +63,7 @@ ADD --checksum=sha256:a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96
 ADD --checksum=sha256:52aca7f94616f2fee276d6815ed96d34f307e74227166a20ff3f7318d56369ca --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/squawk/v${SQUAWK_VERSION}/squawk-linux-musl-x64 /squawk
 
 # helm, with which the infra repository's config-check renders each chart
-FROM ${UPSTREAM}docker.io/alpine/k8s:1.36.8@sha256:6517c2369898a966adf83ec99f44099b88963db7695759ff15dd57266f85b7a2 AS k8s-tools
+FROM ${UPSTREAM}docker.io/alpine/k8s:1.38.0@sha256:eea607544e42b67860eefc323ba07a01937422086f27ef5c4cd899d62c06634b AS k8s-tools
 
 FROM ${UPSTREAM}docker.io/library/debian:bookworm-slim@sha256:89752e4ca018819124905ecbc6990f385c0e2aab3b7cf7ccb104d7ad3fc5ab5b
 LABEL org.opencontainers.image.source=https://git.aisoftwarefactory.world/sf/ai-software-factory-code
