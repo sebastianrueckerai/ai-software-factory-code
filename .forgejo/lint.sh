@@ -110,8 +110,7 @@ case $1 in
     # Flux applies k8s/ with rights over the whole cluster, so no object of it
     # may reach a namespace that the infra repository guards. No rendered line may
     # name such a namespace, an account group that spans them, or a Flux part,
-    # which could apply any path. Main's CI holds the namespaces here to the list
-    # of that repository, which the pod of a pull request cannot read.
+    # which could apply any path.
     rendered=$(kubectl kustomize k8s)
     found=$(grep -E 'node-update|openbao-unseal|part-guard|namespace: openbao|system:serviceaccounts|system:authenticated|^apiVersion: kustomize\.toolkit\.' <<<"$rendered") || true
     if [ -n "$found" ]; then

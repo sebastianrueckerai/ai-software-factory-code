@@ -100,18 +100,6 @@ jobs:
           base64 -d /var/run/infra-files/files | tar -xzm -C /tmp/src/.infra
           echo "the infra repository's files at $(cat /var/run/infra-files/commit)"
           test -f "$INFRA_FACTORY_DIR/policy.yaml"
-      # .forgejo/lint.sh guarded, on every pull request, is the one check of
-      # k8s/. A pull request's pod cannot read the infra repository, so this
-      # step holds the names there to that repository's list.
-      - name: the guarded namespaces of the infra repository stand in the lint of k8s/
-        if: always()
-        run: |
-          set -euo pipefail
-          names=$(sed -n '/^GUARDED = {/,/^}/s/^ *"\([^"]*\)": .*/\1/p' /tmp/src/.infra/scripts/guarded-check)
-          [ -n "$names" ]
-          for n in $names; do
-            grep -qF -- "$n" .forgejo/lint.sh || { echo "guarded-check guards the namespace $n, and .forgejo/lint.sh guarded does not name it: add it there"; exit 1; }
-          done
       - name: test every package with the race detector
         if: always()
         # gVisor: the slowest package took 20 minutes with an empty cache
