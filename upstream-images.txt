@@ -61,7 +61,7 @@ docker.io/library/node:24-bookworm-slim@sha256:1e2a191da7ef812346099744c3eabe920
 docker.io/library/registry:3@sha256:95c869e56b878d8b286aaac5ae39772c9ce0bb4fbfff740ab105ed4e3495f78e
 # kubectl and the k8s tools follow the cluster's minor, or stand at the newest
 # below it until the makers have that one
-docker.io/alpine/kubectl:1.36.4@sha256:8c43e5a81f279abdcb795516afd0c4f6012fdf41e92568b04fa2b08b14be00e5 minor-of registry.k8s.io/kube-apiserver group kubectl
+docker.io/alpine/kubectl:1.38.0@sha256:15c935ae1a4c3b9181b35aa36dbe3c28ea3592f3161bbf1b40fe94a471cc78d7 minor-of registry.k8s.io/kube-apiserver group kubectl
 docker.io/alpine/k8s:1.38.0@sha256:eea607544e42b67860eefc323ba07a01937422086f27ef5c4cd899d62c06634b minor-of registry.k8s.io/kube-apiserver
 docker.io/amazon/aws-cli:2.44.9@sha256:0ca292910c1724ab5879337de2d5d0d58b280663acfbf0e19ea55a6f9f81a5ef major
 quay.io/openbao/openbao:2.7.4@sha256:e4041d79e8d97bb94101afcaf3aee114717f4173ca2c68576ef6c815aaa5475f
