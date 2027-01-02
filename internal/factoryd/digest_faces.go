@@ -91,6 +91,11 @@ func FaceOf(c cases.Case, f cases.Facts) cardfaces.AskFace {
 		more = slices.DeleteFunc(more, func(a cases.Answer) bool {
 			return a.Action == cases.ActApproveMerge || a.Action == cases.ActDenyMerge || a.Action == cases.ActRerunChecks
 		})
+	case casekinds.CaseMonitorFlag:
+		// a flag that asks nothing ends by its fact
+		if !slices.ContainsFunc(answers, func(a cases.Answer) bool { return a.Action == cases.ActSettle }) {
+			more = slices.DeleteFunc(more, func(a cases.Answer) bool { return a.Action == cases.ActSettle })
+		}
 	case casekinds.CasePlanHeld:
 		// its answers are its whole say on the plan's close and its hold
 		more = slices.DeleteFunc(more, func(a cases.Answer) bool { return a.Action == cases.ActClose || a.Action == cases.ActSettle })
@@ -126,6 +131,12 @@ func AnswerFor(key string, f cases.Facts) (cases.Answer, bool) {
 	a, ok := cases.AnswerOf(key)
 	if !ok || a.Key() == cases.ActClose+"/"+cases.VariantDone && len(f.Dependencies) > 0 {
 		return cases.Answer{}, false
+	}
+	if a.Key() == cases.ActClose && liveChoices(f.Card) {
+		if !alertCard(f.Card) {
+			return cases.Answer{}, false // a fact ends a notice
+		}
+		a.Fields = []cases.Field{cases.RequiredNote("Your reason", "Why nobody has to look at this any more")}
 	}
 	if a.Key() == cases.ActRetry+"/"+cases.VariantThaw && !FreezeCardHolds(f.Card) {
 		// a freeze card whose class resumed has no hold a retry ends

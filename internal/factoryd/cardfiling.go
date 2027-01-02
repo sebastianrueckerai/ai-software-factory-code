@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -355,7 +356,7 @@ func FileFactoryPRTask(ctx context.Context, store interface {
 // for a card that waits for its face. The card records card_created and
 // its ask on tl, decider its poke's decider line ("" for none).
 func FileHumanTask(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, tl *Timeline, repo kernel.Repo, q cases.HumanQuestion, labels []string, t kernel.Task, decider string) (kernel.Task, int64, error) {
-	b := HumanCardText(q, "", false)
+	b := HumanCardText(q, "", t.Source)
 	t.Objective = alerts.IssueObjective(b.Title, b.Body)
 	ask := cases.HumanAsk{Q: q, By: t.Source, Asker: t.Source, Via: kernel.ViaFactoryd, Decider: decider}
 	t, ref, err := FileHumanCard(ctx, store, forgejo, repo, b, append([]string{"human"}, labels...), t, ask)
@@ -384,7 +385,7 @@ func EscalateToHumanWith(ctx context.Context, store HumanCardStore, forgejo *for
 	if card.Source != kernel.SourceChat {
 		via, asker = kernel.ViaFactoryd, card.Source
 	}
-	b := HumanCardText(q, by, card.Source == kernel.SourceChat)
+	b := HumanCardText(q, by, card.Source)
 	t := card
 	t.ID, t.RiskClass, t.Objective, t.Author = cmp.Or(card.ID, kernel.NewTaskID()), "standard", alerts.IssueObjective(b.Title, b.Body), forgejo.BotUser
 	t, _, err := FileHumanCard(ctx, store, forgejo, repo, b, append([]string{"human"}, labels...), t, cases.HumanAsk{Q: q, By: by, Asker: asker, Via: via, Facts: facts})
@@ -401,10 +402,13 @@ type HumanCardStore interface {
 // HumanCardText is the brief of the human card that asks q: the ask on
 // one line as its title, the question's why as its why line, and as its
 // text the question's other parts and the footer naming who asks: the
-// project agent in by's chat when chat is set, else the factory.
-func HumanCardText(q cases.HumanQuestion, by string, chat bool) brief.Text {
+// project agent in by's chat for a card of source SourceChat, else the factory.
+func HumanCardText(q cases.HumanQuestion, by, source string) brief.Text {
 	footer := "The factory asks. Answer on the card in the console or in the chat's inbox, or close this issue once decided."
-	if chat {
+	switch {
+	case liveSource(source):
+		footer = "The factory asks. Answer on the card in the console or in the chat's inbox."
+	case source == kernel.SourceChat:
 		footer = fmt.Sprintf("The project agent asked in %s's chat. Answer in the chat's inbox, or close this issue once decided.", by)
 	}
 	return brief.Text{Title: AskTitle(q), Why: q.Why, Body: questionBody(q, footer)}
@@ -414,6 +418,10 @@ func HumanCardText(q cases.HumanQuestion, by string, chat bool) brief.Text {
 func AskTitle(q cases.HumanQuestion) string {
 	return textutil.OneLine(q.Ask)
 }
+
+// askTail is the end of a text that questionBody wrote: the choices and who
+// asks, which only the human's card says.
+var askTail = regexp.MustCompile(`(?:\n\nChoices:\n(?:- [^\n]*\n)+)?\n(?:The factory asks\.|The project agent asked in )[^\n]*\n\nFiled by the factory\.\s*$`)
 
 // questionBody is a human card's text: the question's parts in order but
 // its why, which the issue's mirror leads with, then footer.

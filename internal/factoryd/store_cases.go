@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
@@ -79,3 +82,55 @@ func (s *ladderStore) FacePlatformCard(ctx context.Context, id, objective, info 
 
 // SourceFaceSQL writes face $2 with its moments $4 on card $1 of source $3.
 const SourceFaceSQL = `UPDATE tasks SET objective = $2, moments = $4::jsonb WHERE id = $1 AND source = $3`
+
+// SleepCase puts live case id of card taskID to sleep until until, out of a
+// human's sight: no rung owns it, and the case-wake pass runs it again then.
+// The issue that faced the case asks no more, so the case's next face is a
+// comment. waited says the project agent chose the wait, which the card's firings take
+// once. ErrNotFound when the case is not live.
+func (s *ladderStore) SleepCase(ctx context.Context, id int64, taskID string, until time.Time, waited bool) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
+	res, err := tx.ExecContext(ctx, `UPDATE cases SET status = $3, owner_rung = 0, wake_on = '{}', next_wake_at = $4, facts = facts - $5::text WHERE id = $1 AND task_id = $2 AND `+cases.CaseLive,
+		id, taskID, cases.CaseOpen, until, factFaceIssue)
+	if err := OneRow(res, err, fmt.Sprintf("live case %d", id)); err != nil {
+		return err
+	}
+	if waited {
+		if _, err := tx.ExecContext(ctx, `UPDATE alert_firings SET waited_at = now() WHERE ended_at IS NULL
+			AND fingerprint IN (SELECT fingerprint FROM alerts WHERE task_id = $1 AND kind = $2)`, taskID, alerts.AlertSigNoz); err != nil {
+			return err
+		}
+	}
+	events, _, err := ChangeStatusOn(ctx, tx, TransitionSet, TransitionWhere, taskID, "waiting-agent", []string{"waiting-human"})
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.RecordStatus(ctx, events)
+	return nil
+}
+
+// AlertWaited reports whether a firing of card taskID's alert that still stands
+// took its wait, on this card or on an earlier one.
+func (s *ladderStore) AlertWaited(ctx context.Context, taskID string) (bool, error) {
+	var waited bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM alert_firings WHERE ended_at IS NULL AND waited_at IS NOT NULL
+		AND fingerprint IN (SELECT fingerprint FROM alerts WHERE task_id = $1 AND kind = $2))`, taskID, alerts.AlertSigNoz).Scan(&waited)
+	return waited, err
+}
+
+// FaultCards are the newest open cards of repositories that work on a fault,
+// at most limit, but card not: each with its issue, and none that a human put
+// off with "Not now".
+func (s *ladderStore) FaultCards(ctx context.Context, repositories []string, not string, limit int) ([]kernel.Task, error) {
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE repository = ANY($1) AND id <> $2 AND source = ANY($3) AND status <> ALL($4) AND issue_number > 0
+		AND NOT EXISTS (SELECT 1 FROM cases c JOIN case_steps st ON st.case_id = c.id WHERE c.task_id = tasks.id AND c.`+cases.CaseLive+` AND st.rung = 3 AND st.decision = $5)
+		ORDER BY created_at DESC, id DESC LIMIT $6`,
+		repositories, not, append([]string{kernel.SourcePlatformDeaths}, fixSources...), manual.FinalStatuses, cases.AnswerPark, limit)
+}

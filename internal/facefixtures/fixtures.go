@@ -325,7 +325,7 @@ func (b *builder) asked(group, name string, t kernel.Task, ask cases.HumanAsk, a
 // card of EscalateToHuman, whose by asks, and of fileHumanTask, whose
 // source does.
 func (b *builder) human(group, name string, n int64, source, by string, ask cases.HumanAsk, age time.Duration) Fixture {
-	br := factoryd.HumanCardText(ask.Q, by, ask.Via == kernel.ViaChat)
+	br := factoryd.HumanCardText(ask.Q, by, source)
 	objective := alerts.IssueObjective(br.Title, br.Body)
 	t := kernel.Task{ID: TaskID(n), Kind: "human", Status: "waiting-human", Repository: Repository, IssueNumber: n, Source: source,
 		Objective: objective, Moments: ask.Q.Moments.In(objective), Why: br.Why, Author: "factory-agent", RiskClass: "standard", CreatedAt: b.now.Add(-age)}
@@ -1673,7 +1673,7 @@ func (b *builder) actions() {
 		case cases.ActDeployNow:
 			fx = humanSourceOf(kernel.SourceProductionHeld).file(b, GroupAction, name, b.next())
 		case cases.ActSettle:
-			fx = b.flag(GroupAction, name, "queued_over_bound")
+			fx = b.flag(GroupAction, name, "wait_over_bound")
 		case cases.ActSalvage:
 			fx = b.flag(GroupAction, name, "wait_over_bound")
 		case cases.ActDropPromise, cases.ActReturnTest:
@@ -1773,24 +1773,10 @@ func (b *builder) cards() {
 	b.out = append(b.out, humanSourceOf(kernel.SourceChat).file(b, GroupCard, "chat escalation", b.next()))
 	firing := intake.AlertQuestion(fiveXX, Project, "factory", intake.AlertHumanWhy(kernel.Project{Agents: policy.AgentsNone}, fiveXX),
 		intake.AlertIssue(fiveXX, Project, "factory", nil).Body)
+	// the choices that the ladder builds when the card reaches a human
+	firing.Choices = slices.Concat(cases.Choices(cases.AnswerGo), factoryd.HumanDoneChoices,
+		[]cases.QuestionChoice{{Value: cases.SameAs(TaskID(2100)), Label: "Same cause as card #2100"}}, cases.Choices(cases.ActClose))
 	b.out = append(b.out, b.escalated(GroupCard, "alert (human)", b.next(), kernel.SourceAlert, "factoryd", firing, nil, 2*time.Hour))
-	// a human kept the card, and the alert cleared: the intake puts the
-	// cleared face on the card, its live ask and the ask's row (AlertOnCard)
-	cleared := b.escalated(GroupCard, "alert that cleared (human)", b.next(), kernel.SourceAlert, "factoryd", firing, nil, 3*time.Hour)
-	until := fiveXX.StartsAt.Add(52 * time.Minute)
-	var set, face map[string]any
-	cleared.Task, set, face = intake.AlertOnCard(cleared.Task, *cleared.Case,
-		intake.AlertClearedQuestion("SigNoz", fiveXX.Labels["alertname"], "factoryd", fiveXX.StartsAt, until),
-		map[string]any{"resolved_at": until.UTC().Format(time.RFC3339)}, cleared.Ask.Detail)
-	maps.Copy(cleared.Case.Facts, set)
-	cleared.Facts = cases.FactsOf(*cleared.Case)
-	row := maps.Clone(cleared.Ask.Detail)
-	for _, k := range []string{"preselected", "recommended_by", "recommendation"} {
-		delete(row, k) // as SetCaseFace stores a face again
-	}
-	maps.Copy(row, face)
-	cleared.Ask.Detail = roundTrip(row)
-	b.out = append(b.out, cleared)
 	b.out = append(b.out, humanSourceOf(kernel.SourceChainStall).file(b, GroupCard, "chain stall", b.next()))
 	b.out = append(b.out, b.filedHuman(GroupCard, "chain repair (human)", b.next(), kernel.SourceChainRepair, "",
 		chain.RepairQuestion(Repository, chainSHA, []string{chain.RequiredContextLine("deploy/staging", "failure")}, "https://git.example/sf/code/actions/runs/88", nil), 2*time.Hour))

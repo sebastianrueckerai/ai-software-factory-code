@@ -1168,6 +1168,19 @@ func (agentDocCardStore) AlertByTask(context.Context, string, string) (alerts.Al
 // SetPauseFix: no captured step repairs a red main.
 func (agentDocCardStore) SetPauseFix(context.Context, string, string) error { return nil }
 
+// The store of an alert's case: no captured step answers one.
+func (agentDocCardStore) SleepCase(context.Context, int64, string, time.Time, bool) error { return nil }
+
+func (agentDocCardStore) AlertWaited(context.Context, string) (bool, error) { return false, nil }
+
+func (agentDocCardStore) FaultCards(context.Context, []string, string, int) ([]kernel.Task, error) {
+	return nil, nil
+}
+
+func (agentDocCardStore) MoveAlerts(context.Context, string, kernel.Task, bool, string) (bool, error) {
+	return false, nil
+}
+
 // MergedCard, HoldStarted, StageOf, StageWaitsOn and MoveWaits: no captured step reverts a card.
 func (agentDocCardStore) MergedCard(context.Context, string, int64, string) (kernel.Task, bool, error) {
 	return kernel.Task{}, false, nil

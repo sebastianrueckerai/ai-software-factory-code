@@ -17,6 +17,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -316,6 +317,13 @@ func planAnswerDef(d factoryd.OperatorTool) factoryd.OperatorTool {
 // offers: its question's choice and the note, no case's action.
 var choiceAnswerKeys = []string{"task_id", "case_id", "choice", "text"}
 
+// needsText says choice c of a case needs the project agent's words: the two of
+// an alert's case alone, and the hand-over.
+func needsText(c string) bool {
+	answer, _ := cases.ChoiceTarget(c)
+	return answer == cases.AnswerGo || answer == cases.AnswerSame || answer == cases.AnswerWait
+}
+
 // choiceAnswerDef is answer's schema d in a wake that holds human cards'
 // questions alone: choiceAnswerKeys, choice one of choices. With none for
 // rung 2 it says that hand_up ends the case.
@@ -324,7 +332,13 @@ func choiceAnswerDef(d factoryd.OperatorTool, choices []string) factoryd.Operato
 	props := maps.Clone(params["properties"].(map[string]any))
 	maps.DeleteFunc(props, func(k string, _ any) bool { return !slices.Contains(choiceAnswerKeys, k) })
 	props["choice"] = map[string]any{"type": "string", "enum": choices, "description": "the value of the choice you take"}
+	if slices.ContainsFunc(choices, func(c string) bool { answer, _ := cases.ChoiceTarget(c); return answer == cases.AnswerGo }) {
+		props["files"] = answerFilesParam()
+	}
 	required := []string{"task_id", "case_id", "choice"}
+	if slices.ContainsFunc(choices, needsText) {
+		required = append(required, "text")
+	}
 	d.Description = "Answer the question of a human card's case with one of its choices and your note."
 	if len(choices) == 0 {
 		props["choice"] = str("Leave this out. Only a human can take a choice here.")

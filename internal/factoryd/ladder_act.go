@@ -103,6 +103,8 @@ type ActResult struct {
 	// Held: rung 2's answer of an action that cannot be undone came with
 	// Hold, so it ran nothing, and Text says what it will do
 	Held bool
+	// Slept: the case waits for its alert's clear and asks again after it
+	Slept bool
 }
 
 // ErrActRefused is Act's refusal: the state that refuses the answer and
@@ -272,7 +274,8 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		}
 	}
 	var f cases.CaseFacts
-	proposing := in.Rung == 2 && c.ID != 0 && res.Action != cases.ActNote && Proposes(r.autonomyOf(t), res.Action)
+	// a wait changes nothing that a human could confirm
+	proposing := in.Rung == 2 && c.ID != 0 && res.Action != cases.ActNote && res.Action != cases.AnswerWait && Proposes(r.autonomyOf(t), res.Action)
 	if in.Rung == 2 && !proposing && t.Track == policy.TrackPlan && !planAsk(c) && res.Action != cases.ActNote {
 		// a plan case's own refusals stand below
 		revision, open, err := PlannerQuestionsOpen(ctx, r.store, t.ID)
@@ -327,6 +330,9 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		if why := rungRefusal(c, f, in.Rung); why != "" {
 			return ActResult{}, agentRefused(why)
 		}
+		if why := settleRefusal(c, f, in); why != "" {
+			return ActResult{}, ErrActRefused(why)
+		}
 		if why := actRefusal(f, in, cases.ShownName(t)); why != "" {
 			return ActResult{}, ErrActRefused(why)
 		}
@@ -373,6 +379,20 @@ func (r *ladder) act(ctx context.Context, in ActInput) (_ ActResult, err error) 
 		return ActResult{}, ErrActRefused("`" + cases.ActRerunChecks + "` on a merge ask needs the re-run's work, which only an answer on the case in the console carries, from the board or the chat")
 	}
 	via := cmp.Or(in.Via, kernel.ViaFactoryd)
+	if choice {
+		if wait, err := r.sleeps(ctx, t, res); err != nil || wait > 0 {
+			if err != nil {
+				return ActResult{}, err
+			}
+			in.Via = via
+			return r.sleep(ctx, t, c, in, own, wait)
+		}
+		if answer, target := cases.ChoiceTarget(res.Action); answer == cases.AnswerSame {
+			if err := r.joinCard(ctx, t, target, in.By, in.Res.Note); err != nil {
+				return ActResult{Case: c}, err
+			}
+		}
+	}
 	var out ActResult
 	var draw *CaseDraw
 	if !choice || res.Action == cases.ActDeployNow || thaws || repairs {
@@ -549,8 +569,9 @@ const faceUnweighed = "unweighed"
 // whose ask failed to write. It also stores again an agent's question whose
 // stored face no longer fits its caps: a cap that binds after the ask,
 // lifts at its reset or by a raise, or gives way to another, within a
-// pass, once the facts are read whole (readWhole). A background pass reads
-// the live facts of each.
+// pass, once the facts are read whole (readWhole), and an alert's card whose
+// choices changed with the other open cards (refreshChoices). A background pass
+// reads the live facts of each.
 func (r *ladder) StoreMissedOffers(ctx context.Context) {
 	waiting, err := r.store.ListTasksByStatus(ctx, "waiting-human")
 	if err != nil {
@@ -584,6 +605,9 @@ func (r *ladder) StoreMissedOffers(ctx context.Context) {
 			continue
 		}
 		for _, c := range r.withdrawReplaced(ctx, t, open) {
+			if c.Status == cases.CaseAtHuman && liveChoices(t) {
+				r.refreshChoices(ctx, t, c)
+			}
 			if c.Status != cases.CaseAtHuman || !AnswersByOffers(c) {
 				continue
 			}
@@ -623,6 +647,24 @@ func (r *ladder) StoreMissedOffers(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// refreshChoices stores the face of card t's case c at the human again when
+// the choices it shows are no longer those its state offers.
+func (r *ladder) refreshChoices(ctx context.Context, t kernel.Task, c cases.Case) {
+	live, err := r.withOffers(ctx, t, c)
+	if err != nil {
+		log.Printf("offers pass: the choices of case %d: %v", c.ID, err)
+		return
+	}
+	if slices.Equal(cardfaces.StoredChoices(live), cardfaces.StoredChoices(c)) {
+		return
+	}
+	if err := r.store.SetCaseFacts(ctx, c.ID, map[string]any{"offers": live.Facts["offers"]}); err != nil {
+		log.Printf("offers pass: the choices of case %d: %v", c.ID, CaseEnded(err))
+		return
+	}
+	r.refreshOffers(ctx, t, live, cases.FactsOf(live))
 }
 
 // withdrawReplaced ends each of card t's live cases that an answer on the
@@ -1070,6 +1112,17 @@ func (r *ladder) overrule(ctx context.Context, t kernel.Task, in ActInput, f cas
 	return nil
 }
 
+// settleRefusal is why a human does not settle the monitor flag's case c on
+// facts f, "" when they may: a flag that asks nothing ends by its fact.
+func settleRefusal(c cases.Case, f cases.CaseFacts, in ActInput) string {
+	face, ok := FlagFaces[f.Flag]
+	if in.Rung != 3 || in.Res.Action != cases.ActSettle || c.Kind != casekinds.CaseMonitorFlag || !ok ||
+		slices.ContainsFunc(face.Answers(cases.Facts{CaseFacts: f, Case: c}), func(key string) bool { return strings.HasPrefix(key, cases.ActSettle) }) {
+		return ""
+	}
+	return "This notice asks nothing. The factory ends it once what it says is over, or once its card merges or ends. Until then, take \u201cNot now\u201d."
+}
+
 // actRefusal is why in may not answer the facts f of card, "" when it
 // may: no such rung, an action the table does not hold, an action that
 // answers a case on a card with none open, or the table's refusal, with
@@ -1136,19 +1189,30 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c cases.Case, i
 		return fmt.Sprintf("%s may not answer a human card: the factory agent and the human may", casekinds.Who(in.Rung)), nil
 	case in.Res.Room != nil:
 		return fmt.Sprintf("card %s is a human card, so its answer draws nothing: answer it without the room", cases.ShownName(t)), nil
-	case len(in.Res.Args) > 0:
+	case len(in.Res.Args) > 0 && !goesWithFiles(in.Res):
 		return fmt.Sprintf("card %s is a human card, so its answer is one of its choices, with no args: answer it without them", cases.ShownName(t)), nil
 	}
-	ask, _ := r.CaseAsk(ctx, c)
-	offers := cases.AskOffers(ask.Detail)
+	takes, humans, err := r.choicesOn(ctx, t, c)
+	if err != nil {
+		return "", err
+	}
+	if alertCard(t) {
+		if why, err := r.alertChoiceRefusal(ctx, t, c, in, takes, humans); err != nil || why != "" {
+			return "", cmp.Or[error](err, agentRefused(why))
+		}
+	}
+	offers := slices.Concat(takes, humans)
 	offered := slices.ContainsFunc(offers, func(o cases.QuestionChoice) bool { return o.Value == in.Res.Action })
 	if in.Rung == 2 && (offered || in.Res.Action == cases.ActClose) {
 		if why := r.rungTwoChoiceRefusal(ctx, t, c, in.Res.Action, in.Chat); why != "" {
 			return "", agentRefused(why)
 		}
 	}
+	if liveChoices(t) && !alertCard(t) && !offered {
+		return noticeRefusal(t, offers), nil
+	}
 	if in.Res.Action == cases.ActClose {
-		return "", nil // End the card ends any human card
+		return "", nil // End the card ends any other human card
 	}
 	switch {
 	case len(offers) == 0:
@@ -1201,31 +1265,14 @@ func (r *ladder) humanChoice(ctx context.Context, t kernel.Task, c cases.Case, i
 // card the case's answer closes: done or closed (humanEnd).
 const EndsFact = "ends"
 
-// EarlierNoteFact is the fact of an alert's case whose alert returned after a
-// note closed an earlier case of it: that note's time, at, and its text,
-// reason.
-const EarlierNoteFact = "earlier_note"
-
-// ReturnedAlert opens the line of a statement whose case carries an
-// EarlierNoteFact.
-const ReturnedAlert = "The alert of this card returned."
-
-// earlierNote is case c's EarlierNoteFact, its time in words; "" for none.
-func earlierNote(c cases.Case) (at, reason string) {
-	note, _ := c.Facts[EarlierNoteFact].(map[string]any)
-	stamp, _ := note["at"].(string)
-	reason, _ = note["reason"].(string)
-	noted, err := time.Parse(time.RFC3339, stamp)
-	if err != nil {
-		return "", ""
-	}
-	return noted.UTC().Format(kernel.LayoutWords) + " UTC", reason
-}
-
 // humanEnd is how the issue's close ends a human card after answer action:
-// End the card ends it closed, so the cards after it ask first; every other
-// answer, "I did it" among them, ends it done.
+// End the card ends it closed, so the cards after it ask first, and so does an
+// alert's join to another card; every other answer, "I did it" among them, ends
+// it done.
 func humanEnd(action string) string {
+	if answer, _ := cases.ChoiceTarget(action); answer == cases.AnswerSame {
+		return "closed"
+	}
 	if action == cases.ActClose || action == cases.AnswerDismiss {
 		return "closed"
 	}
@@ -1240,18 +1287,14 @@ var heldEnds = []string{AnswerClose, cases.AnswerCheckAgain, AnswerHoldWait, cas
 // "" when it may: the one place that says which choices stay with a human.
 // They are the merge of the factory's own pull request and the end of its
 // card, the human's word that work the factory does not check is done, the
-// end of a plan's work card and its return to the planner, work that comes
-// off main, and a note on an alert that returned after one. On a card that waits
+// end of a plan's work card and its return to the planner, and work that comes
+// off main. On a card that waits
 // out of sight for its face they are also a choice that leaves it there,
 // a hand-over its filer kept from an agent, and an end while factoryd
 // finds the card's condition standing, or has no check of it.
 func (r *ladder) rungTwoChoiceRefusal(ctx context.Context, t kernel.Task, c cases.Case, choice string, chat bool) string {
 	card := cases.ShownName(t)
-	up := fmt.Sprintf(" Call `hand_up` with `case_id` %d and `%s` as the recommended answer.", c.ID, choice)
-	if chat {
-		up = fmt.Sprintf(" Call `ask` to offer it to the human. Set `tool` to `answer`, and in `args` set `task_id` to %s, `case_id` to %d and `choice` to `%s`. In the `choice` of `ask`, name the answer whose press runs it.", t.ID, c.ID, choice)
-	}
-	notedAt, _ := earlierNote(c)
+	up := r.passUp(t, c, choice, chat)
 	factoryPR := t.PRNumber != 0 && slices.Contains([]string{cases.ActApproveMerge, cases.ActDenyMerge, cases.ActClose}, choice)
 	switch {
 	case factoryPR:
@@ -1264,17 +1307,11 @@ func (r *ladder) rungTwoChoiceRefusal(ctx context.Context, t kernel.Task, c case
 		return fmt.Sprintf("Card %s is work for a human. Only a human can return it to its planner.", card) + up
 	case strings.HasPrefix(choice, AnswerTakeOffMain+":"):
 		return fmt.Sprintf("The choice `%s` of card %s takes merged work off main. Only a human can take it.", choice, card) + up
-	case choice == cases.AnswerNoted && notedAt != "":
-		why := fmt.Sprintf("The alert of card %s returned after a note closed an earlier case of it on %s. A change that removes the cause ends the alert, and another note does not.", card, notedAt)
-		if chat {
-			return why + " Call `ask` and put the cause and that change to the human."
-		}
-		return why + fmt.Sprintf(" Call `hand_up` with `case_id` %d. Put the cause and that change in `found`, and recommend no choice.", c.ID)
 	case t.Status != "waiting-agent":
 		return ""
 	case choice == cases.AnswerPark || choice == AnswerKeepWaiting:
 		return fmt.Sprintf("Card %s waits out of sight until a human is asked. The choice `%s` would leave it there.", card, choice) + up
-	case choice == cases.AnswerGo:
+	case choice == cases.AnswerGo && !alertCard(t):
 		return fmt.Sprintf("The filer of card %s routed it to a human. Only a human can hand it to an agent.", card) + up
 	case !slices.Contains(heldEnds, choice):
 		return ""
@@ -1287,6 +1324,22 @@ func (r *ladder) rungTwoChoiceRefusal(ctx context.Context, t kernel.Task, c case
 		return why + ". So only a human can end the card." + up
 	}
 	return ""
+}
+
+// passUp is how rung 2 brings choice on case c of card t to a human, in a turn
+// that holds the case or, with chat, in one that does not.
+func (r *ladder) passUp(t kernel.Task, c cases.Case, choice string, chat bool) string {
+	if chat {
+		return fmt.Sprintf(" Call `ask` to offer it to the human. Set `tool` to `answer`, and in `args` set `task_id` to %s, `case_id` to %d and `choice` to `%s`. In the `choice` of `ask`, name the answer whose press runs it.", t.ID, c.ID, choice)
+	}
+	return fmt.Sprintf(" Call `hand_up` with `case_id` %d and `%s` as the recommended answer.", c.ID, choice)
+}
+
+// goesWithFiles says res hands a card's work to an agent and names the files it
+// changes, the one choice with an argument.
+func goesWithFiles(res cases.Resolution) bool {
+	answer, _ := cases.ChoiceTarget(res.Action)
+	return answer == cases.AnswerGo && len(res.Args) == 1 && res.Args["files"] != nil
 }
 
 // splitChoices are those of offers, human card t's on case c, that rung 2 may take
@@ -1313,9 +1366,7 @@ func (r *ladder) RungTwoChoices(ctx context.Context, id int64) (takes, humans []
 	if err != nil {
 		return nil, nil, err
 	}
-	ask, _ := r.CaseAsk(ctx, c)
-	takes, humans = r.splitChoices(ctx, t, c, cases.AskOffers(ask.Detail))
-	return takes, humans, nil
+	return r.choicesOn(ctx, t, c)
 }
 
 // conditionGone tells whether the condition human card t was filed for is
@@ -1406,6 +1457,11 @@ func choiceList(offers []cases.QuestionChoice) string {
 // offers rung 2 may take, and the one that brings the others to a human.
 func (r *ladder) choiceCalls(ctx context.Context, t kernel.Task, c cases.Case, in ActInput, offers []cases.QuestionChoice) string {
 	takes, humans := r.splitChoices(ctx, t, c, offers)
+	if alertCard(t) {
+		if live, all, err := r.choicesOn(ctx, t, c); err == nil {
+			takes, humans = live, all
+		}
+	}
 	say := fmt.Sprintf("the question of card %s takes one of its choices, and no action.", cases.ShownName(t))
 	if len(takes) > 0 {
 		say += fmt.Sprintf(" Call `answer` with `task_id` %s and `case_id` %d. Set `choice` to one of these values: %s. Put your note in `text`.", t.ID, in.CaseID, ChoiceValues(takes))
@@ -1434,10 +1490,10 @@ func ChoiceValues(offers []cases.QuestionChoice) string {
 // wordsRefusal is why free words alone answer no human card whose question
 // offers choices: the answer is a choice, and a note rides with it.
 func (r *ladder) wordsRefusal(ctx context.Context, t kernel.Task, c cases.Case, in ActInput) error {
-	ask, _ := r.CaseAsk(ctx, c)
-	offers := cases.AskOffers(ask.Detail)
-	if len(offers) == 0 {
-		return nil
+	takes, humans, err := r.choicesOn(ctx, t, c)
+	offers := slices.Concat(takes, humans)
+	if err != nil || len(offers) == 0 {
+		return err
 	}
 	return r.choiceRefusal(ctx, t, c, in, offers)
 }

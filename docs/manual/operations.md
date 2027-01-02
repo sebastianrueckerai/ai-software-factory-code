@@ -1533,8 +1533,8 @@ Metrics, the duration buckets 5, 10, 30, 60, 120, 300, 600, 900, 1200,
 - `factory.activity.open_age{activity}`: the age of the oldest running
   activity per name.
 - `factory.alert.count{kind,verdict}`: the `alerts` table at each export,
-  verdict `real`, `noise`, `unjudged`, `same_cause` (rows from before the
-  escalation alert went), or `open` for no verdict yet. A machine
+  verdict `real`, `noise`, `unjudged`, `same_cause` (an alert that joined
+  another card), or `open` for no verdict yet. A machine
   (screening, the supervisor, a task's outcome) sets the verdict; no
   console page does.
 

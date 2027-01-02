@@ -1512,19 +1512,6 @@ func (s *storeBase) ReleaseHandover(ctx context.Context, taskID string) error {
 	return err
 }
 
-// TouchedByPerson reports whether anyone but factoryd and the named bots
-// touched the card: an intake event of another author, or a question
-// factoryd answered. reproBase, the alert intake's human-report gate
-// (roadmap 194), is its sole caller.
-func (s *storeBase) TouchedByPerson(ctx context.Context, taskID string, bots ...string) (bool, error) {
-	var touched bool
-	err := s.db.QueryRowContext(ctx,
-		`SELECT EXISTS (SELECT 1 FROM intake_events WHERE task_id = $1 AND author <> ALL($2))
-		     OR EXISTS (SELECT 1 FROM events WHERE task_id = $1 AND kind = $3)`,
-		taskID, append([]string{kernel.FactoryDecider}, bots...), kernel.EventQuestionAnswered).Scan(&touched)
-	return touched, err
-}
-
 // IntakeColumns are the intake_events columns the reads select, in scan
 // order.
 const IntakeColumns = `id, task_id, kind, author, body, created_at, delivery_id, comment_id, trusted, signalled, asked`

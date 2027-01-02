@@ -528,7 +528,7 @@ func (r *Jobs) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.Ta
 		strings.Contains(t.Objective, acceptedList(res.Accepted)) && strings.Contains(t.Objective, acceptedOpens) == (len(res.Accepted) > 0) {
 		return false, nil
 	}
-	b := factoryd.HumanCardText(q, "", false)
+	b := factoryd.HumanCardText(q, "", t.Source)
 	if t.IssueNumber != 0 {
 		if err := r.Forgejo.EditIssue(ctx, repo.Owner, repo.Name, t.IssueNumber, b.Title, brief.IssueText(b)); err != nil {
 			return false, err
@@ -539,7 +539,7 @@ func (r *Jobs) refaceScanCard(ctx context.Context, repo kernel.Repo, t kernel.Ta
 		return false, err
 	}
 	ask, _ := factoryd.CaseAskIn(ctx, r.Store, c)
-	card, set, face := intake.AlertOnCard(t, c, q, nil, ask.Detail)
+	card, set, face := intake.AlertOnCard(t, c, q, ask.Detail)
 	card.Objective, face["info"] = alerts.IssueObjective(b.Title, b.Body), q.Info
 	if err := r.Routines.SetAskFace(ctx, card, c.ID, set, face); errors.Is(err, kernel.ErrNotFound) {
 		return false, nil

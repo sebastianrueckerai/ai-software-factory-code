@@ -37,7 +37,6 @@ const KeyPark = ActNote + "/" + variantPark
 const (
 	variantPark     = "park"
 	VariantDone     = "done"
-	VariantNoted    = "noted"
 	VariantDismiss  = "dismiss"
 	VariantPlanWait = "plan_wait"
 	VariantRoll     = "roll"

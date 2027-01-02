@@ -3,6 +3,7 @@ package console
 import (
 	"bytes"
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -104,7 +105,11 @@ func (t *turn) routineChange(tool string, in toolInput) (routineChange, error) {
 		for i := range schedule {
 			schedule[i].Cron = strings.Join(strings.Fields(schedule[i].Cron), " ")
 		}
-		ch.rt = policy.Routine{Name: in.Name, Title: in.Title, Why: in.Why, Schedule: schedule, Files: in.Files, Brief: ch.old.Brief, Pass: ch.old.Pass,
+		files := ""
+		if in.Files != nil && json.Unmarshal(in.Files, &files) != nil {
+			return ch, refuse(http.StatusUnprocessableEntity, "`files` is one word: "+policy.FilesHuman+", "+policy.FilesAgent+" or "+policy.FilesReport+".")
+		}
+		ch.rt = policy.Routine{Name: in.Name, Title: in.Title, Why: in.Why, Schedule: schedule, Files: files, Brief: ch.old.Brief, Pass: ch.old.Pass,
 			WhileOpen: cmp.Or(in.WhileOpen, ch.old.WhileOpen), Missed: cmp.Or(in.Missed, ch.old.Missed), Tell: cmp.Or(in.Tell, ch.old.Tell)}
 		if !ch.rt.HasCron() {
 			ch.rt.Missed = in.Missed

@@ -165,13 +165,13 @@ func TestEveryPageOffersTwoToFourAnswers(t *testing.T) {
 					asks[fx.Case.ID] = *fx.Ask
 				}
 				for _, p := range factoryd.CardPages(h.card, h.cases, asks, pending, read) {
-					if n := len(p.Face.Offers); n < 2 || n > 4 {
-						var labels []string
-						for _, o := range p.Face.Offers {
-							labels = append(labels, o.Label)
-						}
-						t.Errorf("%s/%s, %s, %s case, page %s (%s): %q offers %d answers %q, want 2 to 4",
-							fx.Group, fx.Kind, state, h.name, p.Key(), p.Case.Kind, p.Face.Ask, n, labels)
+					var labels []string
+					for _, o := range p.Face.Offers {
+						labels = append(labels, o.Label)
+					}
+					if want := answersWrong(fx.Task.Source, p.Case, labels); want != "" {
+						t.Errorf("%s/%s, %s, %s case, page %s (%s): %q offers %q, want %s",
+							fx.Group, fx.Kind, state, h.name, p.Key(), p.Case.Kind, p.Face.Ask, labels, want)
 					}
 					if p.Case.ID <= 0 && slices.ContainsFunc(p.Face.Offers, func(o cases.AskOffer) bool { return o.Value == cases.ActNote }) {
 						t.Errorf("%s/%s, %s, %s case, page %s (%s): %q offers a Not now that keeps a note, and no case holds the page",
