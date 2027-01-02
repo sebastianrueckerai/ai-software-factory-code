@@ -54,8 +54,7 @@ type ChainStore interface {
 	RefreshChainStatus(ctx context.Context, repository, sha, status string) error
 	RecordChainStall(ctx context.Context, repository, sha string) error
 	ChainHeadSince(ctx context.Context, repository, sha string) (time.Time, bool, error)
-	CreateTask(ctx context.Context, t kernel.Task) error
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
+	factoryd.AgentCardStore
 	ChainCard(ctx context.Context, repository, source string) (kernel.Task, bool, error)
 	ChainLadder(ctx context.Context, repository, sha string) (factoryd.ChainLadder, error)
 	factoryd.CIFacts
@@ -1557,8 +1556,13 @@ func (p *ChainPoller) fileRepair(ctx context.Context, repository string, run for
 		return
 	}
 	b := RepairCard(repository, run.CommitSHA, findings, runURL, issues)
+	id, err := factoryd.FilingID(ctx, p.Store, "chain repair", repository, run.CommitSHA)
+	if err != nil {
+		log.Printf("chain poller: %s: the repair card's id: %v", repository, err)
+		return
+	}
 	t, ref, err := factoryd.FileAgentTask(ctx, p.Store, p.Forgejo, p.Workflows, p.Timeline, proj, b, nil, kernel.Task{
-		ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(p.Policy().Document.Budget, proj.Budget, policy.TrackDirect, 0),
+		ID: id, RiskClass: "standard", BudgetEUR: policy.CardBudget(p.Policy().Document.Budget, proj.Budget, policy.TrackDirect, 0),
 		Objective: alerts.IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: kernel.SourceChainRepair,
 	})
 	if err != nil {

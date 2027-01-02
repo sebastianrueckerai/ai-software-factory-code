@@ -2,7 +2,6 @@ package upkeep_test
 
 import (
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -78,11 +77,11 @@ func TestImagerFilesOneRemovalCardForAnUnusedImage(t *testing.T) {
 			"After this card merges, the factory unpins the image, keeps its last build in the store for 30 days, then deletes it.\n\n" +
 			"Acceptance:\n- factory/images.yaml no longer declares image browser.\n- factory/images.yaml passes the factory's check, which the policy gate runs on this pull request.\n\n" +
 			"```card\nrung: cheap\nrung_reason: one entry deleted\n```"
+		row, _ := r.Pin("demo-app", "browser")
 		issues := r.Issues()
-		if len(issues) != 1 || issues[0].Title != title || strings.TrimPrefix(issues[0].Body, "") != head+body {
+		if len(issues) != 1 || issues[0].Title != title || issues[0].Body != head+body+"\n\n<!-- factoryd card "+row.RemovalTask+" -->" {
 			t.Fatalf("issues %+v; want one titled %q with the head and body", issues, title)
 		}
-		row, _ := r.Pin("demo-app", "browser")
 		card, ok := r.Card(row.RemovalTask)
 		if !ok || card.Source != kernel.SourceImageRemoval || card.Repository != imagerDemoRepo || card.IssueNumber != issues[0].Number || card.Status != "queued" ||
 			card.Objective != title+"\n\n"+body || card.Parent != "" || card.Rung != alerts.RungCheap || card.BudgetEUR <= 0 {

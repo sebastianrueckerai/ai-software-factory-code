@@ -115,6 +115,7 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 		return nil
 	}
 	if open != nil {
+		w.Timeline.CardCreated(ctx, *open, w.Forgejo.BotUser)
 		if closed, err := w.closeWhenQuiet(ctx, *open, endedCard, deaths); closed || err != nil {
 			return err
 		}
@@ -142,18 +143,27 @@ func (w *PlatformCard) Check(ctx context.Context) error {
 		}
 		return nil
 	}
-	repo, err := w.fileRepo(ctx, deaths, hit)
+	// one card follows each that ended
+	last := ""
+	if endedCard != nil {
+		last = endedCard.ID
+	}
+	id, err := FilingID(ctx, w.Store, "platform deaths", last)
+	if err != nil {
+		return err
+	}
+	repo, err := w.fileRepo(ctx, id, deaths, hit)
 	if err != nil {
 		return err
 	}
 	q := PlatformDeathsQuestion(deaths, hit, repo.String())
-	t := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Source: kernel.SourcePlatformDeaths, Author: w.Forgejo.BotUser, CreatedAt: w.Now()}
+	t := kernel.Task{ID: id, RiskClass: "standard", Source: kernel.SourcePlatformDeaths, Author: w.Forgejo.BotUser, CreatedAt: w.Now()}
 	got, _, err := FileHumanCard(ctx, w.Store, w.Forgejo, repo, brief.Text{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t,
 		cases.HumanAsk{Q: q, By: "factoryd", Asker: kernel.SourcePlatformDeaths, Via: kernel.ViaFactoryd})
 	if err != nil {
 		return err
 	}
-	w.Timeline.RecordEvent(ctx, got.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(got.Author, w.Forgejo.BotUser), "issue": got.IssueNumber})
+	w.Timeline.CardCreated(ctx, got, w.Forgejo.BotUser)
 	log.Printf("platform card: %s filed #%d for %d platform deaths", repo, got.IssueNumber, len(deaths))
 	return nil
 }
@@ -279,17 +289,16 @@ func (w *PlatformCard) withoutColdStarts(ctx context.Context, deaths []kube.PodD
 	}), nil
 }
 
-// platformCardTitle is the platform card's title and ask, the same at
-// every filing, so a filing whose row failed finds its issue by it.
+// platformCardTitle is the platform card's title and ask.
 var platformCardTitle = cases.SourceBriefs[kernel.SourcePlatformDeaths](cases.BriefFacts{}).Title
 
 // fileRepo is the repository a new card files on: the first of the
 // repositories the deaths' cards stand on, newest first, then the
-// configuration repository, that holds the bot's open issue of the card's
-// title with no card, which a filing whose row failed left; else the
+// configuration repository, that holds the open issue of card id, which a
+// filing whose row failed left; else the
 // first of them whose search answered. A repository whose search fails is
 // passed over, and only when every search fails is the filing refused.
-func (w *PlatformCard) fileRepo(ctx context.Context, deaths []kube.PodDeath, hit map[string]kernel.Task) (kernel.Repo, error) {
+func (w *PlatformCard) fileRepo(ctx context.Context, id string, deaths []kube.PodDeath, hit map[string]kernel.Task) (kernel.Repo, error) {
 	var repos []kernel.Repo
 	for _, d := range deaths {
 		name := hit[d.TaskID].Repository
@@ -308,7 +317,7 @@ func (w *PlatformCard) fileRepo(ctx context.Context, deaths []kube.PodDeath, hit
 	var readable []kernel.Repo
 	var errs []error
 	for _, r := range repos {
-		n, err := strandedIssue(ctx, w.Store, w.Forgejo, r, platformCardTitle)
+		n, err := cardIssue(ctx, w.Forgejo, r, id)
 		switch {
 		case err != nil:
 			log.Printf("platform card: %s is passed over for the filing: %s", r, MaskedErr(err))

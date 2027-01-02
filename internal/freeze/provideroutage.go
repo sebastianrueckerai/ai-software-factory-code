@@ -92,6 +92,7 @@ func (c *ProviderOutageCards) check(ctx context.Context, repository string, wait
 	for i, card := range cards {
 		if card.Repository == repository && slices.Contains(cases.HumanCardWaits, card.Status) {
 			open = &cards[i]
+			c.Timeline.CardCreated(ctx, card, c.Forgejo.BotUser)
 			break
 		}
 	}
@@ -171,7 +172,11 @@ func (c *ProviderOutageCards) file(ctx context.Context, repository string, waiti
 	if err != nil || !ok {
 		return err
 	}
-	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: kernel.SourceProviderOutage, Author: c.Forgejo.BotUser}
+	id, err := factoryd.FilingID(ctx, c.Store, "provider outage", repository)
+	if err != nil {
+		return err
+	}
+	t := kernel.Task{ID: id, Kind: "human", RiskClass: "standard", Source: kernel.SourceProviderOutage, Author: c.Forgejo.BotUser}
 	_, issue, err := factoryd.FileHumanTask(ctx, c.Store, c.Forgejo, c.Timeline, p.Repo(), factoryd.ProviderOutageQuestion(waiting, since, now), nil, t, "")
 	if err != nil {
 		return err

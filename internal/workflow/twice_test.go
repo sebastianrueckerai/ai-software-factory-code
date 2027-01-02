@@ -269,3 +269,22 @@ func TestAParkThatAsksAHumanPutsTheSameAskOnARetry(t *testing.T) {
 		t.Errorf("asks %q and %q, %d lines, %d tool cards, card %s; want the one ask twice, one line, the first park's card and the card running", first.Ask, again.Ask, asks, filed, cardStatus(t, g))
 	}
 }
+
+// A card whose filing died after its row, before its card_created, gets it
+// from its own run, in the timeline and as a row, once however often the
+// run's first step runs.
+func TestACardsRunRecordsAFilingThatDiedBeforeItDid(t *testing.T) {
+	g := newLabelledCard(t)
+	for range 2 {
+		g.runAct(stepnames.ActivityEnsureIssue, cardID)
+	}
+	timeline, err := g.objects.Get(t.Context(), "sessions/"+cardID+"/timeline.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.Count(timeline, []byte(`"event":"card_created"`))
+	rows := g.count(`SELECT count(*) FROM events WHERE task_id = $1 AND kind = $2 AND detail->>'issue' = '1' AND detail->>'track' = 'direct' AND (detail->>'budget_eur')::float8 = 5`, cardID, kernel.EventCardCreated)
+	if lines != 1 || rows != 1 {
+		t.Errorf("%d timeline lines and %d rows of card_created, want one of each", lines, rows)
+	}
+}

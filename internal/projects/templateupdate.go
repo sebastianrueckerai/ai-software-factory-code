@@ -192,8 +192,12 @@ func (r *Registrar) fileTemplateCard(ctx context.Context, p kernel.Project, numb
 	if r.Cards == nil {
 		return kernel.Task{}, forge.IssueRef{}, nil
 	}
+	id, err := factoryd.FilingID(ctx, r.Cards, "template update", p.Repository, strconv.FormatInt(number, 10))
+	if err != nil {
+		return kernel.Task{}, forge.IssueRef{}, err
+	}
 	t, ref, err := factoryd.FileFactoryPRTask(ctx, r.Cards, r.Forgejo, r.Workflows, r.Timeline, r.Policy().Document.Budget, p, TemplateUpdateCard(p.Template, number, files), []string{"improvement"},
-		kernel.Task{ID: kernel.NewTaskID(), Source: kernel.SourceTemplateUpdate}, number, "")
+		kernel.Task{ID: id, Source: kernel.SourceTemplateUpdate}, number, "")
 	if err == nil {
 		r.templateCards++
 	}

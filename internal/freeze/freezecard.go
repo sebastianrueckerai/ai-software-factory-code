@@ -6,7 +6,6 @@
 package freeze
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -532,6 +531,7 @@ func (w *FreezeCard) rehydrate(ctx context.Context) error {
 		if class == "" {
 			continue
 		}
+		w.Timeline.CardCreated(ctx, t, w.Forgejo.BotUser)
 		events, err := w.Store.IntakeEvents(ctx, t.ID)
 		if err != nil {
 			return err
@@ -1386,21 +1386,23 @@ func freezeHeld(from, to time.Time) string {
 }
 
 // file files the class's freeze card on the events' repository: the issue
-// first, then its row with its ask (FileHumanCard). An open issue of the
-// title that no row holds is taken on, so a filing whose row the store
-// refused leaves no stranded issue behind.
+// first, then its row with its ask (FileHumanCard).
 func (w *FreezeCard) file(ctx context.Context, st *freezeClass, ev factoryd.FreezeEvent, q cases.HumanQuestion) (kernel.Task, error) {
 	repo, err := kernel.SplitRepo(ev.Repository)
 	if err != nil {
 		return kernel.Task{}, err
 	}
 	title := kernel.FreezeCardTitle(st.class)
-	t := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", Repository: ev.Repository,
+	id, err := factoryd.FilingID(ctx, w.Store, "freeze card", ev.Repository, st.class)
+	if err != nil {
+		return kernel.Task{}, err
+	}
+	t := kernel.Task{ID: id, RiskClass: "standard", Repository: ev.Repository,
 		Source: kernel.SourceFreezeCard, Author: w.Forgejo.BotUser, Objective: title + "\n\n" + q.Info}
 	got, _, err := factoryd.FileHumanCard(ctx, w.Store, w.Forgejo, repo, brief.Text{Title: q.Ask, Why: q.Why, Body: q.Info}, []string{"human"}, t, freezeAsk(q))
 	if err != nil {
 		return kernel.Task{}, err
 	}
-	w.Timeline.RecordEvent(ctx, got.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(got.Author, w.Forgejo.BotUser), "issue": got.IssueNumber})
+	w.Timeline.CardCreated(ctx, got, w.Forgejo.BotUser)
 	return got, nil
 }

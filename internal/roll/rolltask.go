@@ -82,7 +82,6 @@ type RollerStore interface {
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 	// a revert on a project without agents is a human card (FileFactoryPRTask)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	SetTaskPR(ctx context.Context, id string, number int64) error
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
 	PauseQueue(ctx context.Context, p cases.QueuePause) (bool, error)
@@ -1101,7 +1100,9 @@ func (r *Roller) file(ctx context.Context, req factoryd.RollRequest) error {
 	if !ok {
 		return fmt.Errorf("no project has the repository %s", r.Repo)
 	}
-	req.TaskID = kernel.NewTaskID()
+	if req.TaskID, err = factoryd.FilingID(ctx, r.Store, "roll", r.Repo.String(), req.SHA); err != nil {
+		return err
+	}
 	if err := r.Store.InsertRollRequest(ctx, req); err != nil {
 		return err
 	}

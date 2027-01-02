@@ -2,6 +2,7 @@ package factoryd
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
 // RecordEvent appends event with detail to taskID's timeline as one line
@@ -28,6 +30,36 @@ func (tl *Timeline) RecordEvent(ctx context.Context, taskID, event string, detai
 		log.Printf("task %s: event %s: %v", taskID, event, err)
 	}
 	tl.RecordRow(ctx, taskID, event, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
+}
+
+// CardCreated records the filing of card t once, an agent card only when
+// the work bound holds it: bot filed it where t names no author, and a
+// delegated card always. The filing records it, and for a filing that died
+// after the row the next run on the card does: an agent card's own
+// (EnsureIssue), a human card's face (fileFace) or the pass that keeps it.
+func (tl *Timeline) CardCreated(ctx context.Context, t kernel.Task, bot string) {
+	if tl == nil || t.Kind != "human" && plans.IsUnbound(t) {
+		return
+	}
+	detail := map[string]any{"by": cmp.Or(t.Author, bot), "issue": t.IssueNumber, "budget_eur": t.BudgetEUR}
+	if t.Kind != "human" {
+		detail["track"] = t.Track
+	}
+	if t.Source == kernel.SourceDelegate {
+		detail["by"], detail["parent"] = bot, t.Parent
+	}
+	entry := map[string]any{"event": kernel.EventCardCreated}
+	maps.Copy(entry, detail)
+	tl.AppendNew(ctx, t.ID, alerts.StepEvent, entry, "event")
+	if tl.Store == nil {
+		return
+	}
+	switch have, err := tl.Store.TaskEventsOfKind(ctx, t.ID, kernel.EventCardCreated, 1); {
+	case err != nil:
+		log.Printf("task %s: event %s: %v", t.ID, kernel.EventCardCreated, err)
+	case len(have) == 0:
+		tl.RecordRow(ctx, t.ID, kernel.EventCardCreated, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
+	}
 }
 
 // hasEvent tells whether taskID's timeline holds event on a line that

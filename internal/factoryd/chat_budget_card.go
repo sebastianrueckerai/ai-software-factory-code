@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"sync"
 	"time"
 
@@ -19,7 +20,6 @@ import (
 type ChatBudgetBook interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
@@ -81,10 +81,15 @@ func (c *ChatBudgetCards) File(ctx context.Context, p kernel.Project, chat kerne
 	}
 	for _, t := range cards {
 		if t.Source == kernel.SourceChatBudget && t.BudgetEUR == chat.BudgetEUR {
+			c.Timeline.CardCreated(ctx, t, c.Forgejo.BotUser)
 			return nil
 		}
 	}
-	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", Source: kernel.SourceChatBudget, Parent: chat.ID, BudgetEUR: chat.BudgetEUR, Author: c.Forgejo.BotUser}
+	id, err := FilingID(ctx, c.Store, "chat budget", chat.ID, strconv.FormatFloat(chat.BudgetEUR, 'f', -1, 64))
+	if err != nil {
+		return err
+	}
+	t := kernel.Task{ID: id, Kind: "human", RiskClass: "standard", Source: kernel.SourceChatBudget, Parent: chat.ID, BudgetEUR: chat.BudgetEUR, Author: c.Forgejo.BotUser}
 	_, _, err = FileHumanTask(ctx, c.Store, c.Forgejo, c.Timeline, p.Repo(), ChatBudgetQuestion(chat), nil, t, "")
 	return err
 }

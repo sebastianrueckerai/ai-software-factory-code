@@ -292,7 +292,11 @@ func (r mainOf) stillRed(ctx context.Context, pause cases.QueuePause, run forge.
 		return nil
 	}
 	q := StillRedQuestion(run.Index, run.CommitSHA, after, r.runLink(run), r.Project.Agents != policy.AgentsNone, r.deploys())
-	t, err := factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, q, "factoryd", kernel.Task{SHA: run.CommitSHA, Source: kernel.SourceStillRed})
+	id, err := factoryd.FilingID(ctx, r.Store, "still red", r.Repo.String(), strconv.FormatInt(run.ID, 10))
+	if err != nil {
+		return err
+	}
+	t, err := factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, q, "factoryd", kernel.Task{ID: id, SHA: run.CommitSHA, Source: kernel.SourceStillRed})
 	if err != nil {
 		return err
 	}
@@ -547,11 +551,15 @@ func (r mainOf) fileCard(ctx context.Context, run forge.ActionRun, spent spentRu
 	if lost != nil {
 		card = "re-run card"
 		why := RerunWhy(spent.refused, spent.unlisted, r.Scrub.String)
+		var id string
+		if id, err = factoryd.FilingID(ctx, r.Store, "re-run", p.Repository, strconv.FormatInt(run.ID, 10)); err != nil {
+			return err
+		}
 		t, err = factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, p.Repo(), RerunQuestion(run.Index, run.CommitSHA, failed, lost, said, why), "factoryd", kernel.Task{
-			SHA: run.CommitSHA, Source: kernel.SourceRerun,
+			ID: id, SHA: run.CommitSHA, Source: kernel.SourceRerun,
 		})
 	} else {
-		t, err = r.fileRepair(ctx, kernel.NewTaskID(), run, failed, green, spent.red, spent.unlisted, "")
+		t, err = r.fileRepair(ctx, "", run, failed, green, spent.red, spent.unlisted, "")
 	}
 	if err != nil {
 		return err
@@ -607,7 +615,8 @@ func (r mainOf) redStatuses(ctx context.Context, run forge.ActionRun) (string, [
 	return strings.Join(names, ", "), red
 }
 
-// fileRepair files repair card id of run, red in failed: its brief
+// fileRepair files repair card id of run, for "" the run's own
+// (factoryd.FilingID), red in failed: its brief
 // (MainFixCard) with note as its first line where set, the failed steps'
 // commands and the log tails of redJobs, or a line saying the run's jobs
 // were not listed (unlisted).
@@ -620,6 +629,12 @@ func (r mainOf) fileRepair(ctx context.Context, id string, run forge.ActionRun, 
 		b.Body += fmt.Sprintf("\n\nfactoryd cannot list the run's jobs, so this card carries no log lines (%s).", textutil.Truncate(textutil.OneLine(r.Scrub.String(unlisted.Error())), mainLogBytes))
 	} else {
 		b.Body += r.stepCommands(ctx, run.CommitSHA, redJobs) + r.failedLogs(ctx, redJobs)
+	}
+	if id == "" {
+		var err error
+		if id, err = factoryd.FilingID(ctx, r.Store, "main fix", r.Repo.String(), strconv.FormatInt(run.ID, 10)); err != nil {
+			return kernel.Task{}, err
+		}
 	}
 	if r.Project.Agents == policy.AgentsNone {
 		return factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, HumanFixQuestion(run.Index, run.CommitSHA, failed, r.runLink(run), r.deploys()), "factoryd", kernel.Task{ID: id, SHA: run.CommitSHA, Source: kernel.SourceMainFix})
