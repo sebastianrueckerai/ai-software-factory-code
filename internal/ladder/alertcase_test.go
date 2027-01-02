@@ -181,6 +181,17 @@ func TestAHumansAnswersOnAnAlertThatFires(t *testing.T) {
 	if got := w.caseByID(c.ID); got.Status != cases.CaseAtHuman || w.taskNow(card.ID).Status != "waiting-human" {
 		t.Fatalf("after Not now the case is %s, the card %s; want both at the human", got.Status, w.taskNow(card.ID).Status)
 	}
+	// each return asks on the issue by one comment; the issue itself asked first
+	returns := func(want int) {
+		t.Helper()
+		is := w.fj.Issue(demoRepo, w.taskNow(card.ID).IssueNumber)
+		w.fj.Edit(func() {
+			if len(is.Comments) != want || want > 0 && !strings.Contains(is.Comments[want-1].Body, "the alert still fires") {
+				t.Errorf("the issue has the comments %+v, want %d that say the alert still fires", is.Comments, want)
+			}
+		})
+	}
+	returns(0)
 	if res, err := human(cases.AnswerDone, "I did it"); err != nil || !res.Slept || w.taskNow(card.ID).Status != "waiting-agent" {
 		t.Fatalf("I did it: %+v, %v, the card %s; want it asleep", res, err, w.taskNow(card.ID).Status)
 	}
@@ -192,6 +203,7 @@ func TestAHumansAnswersOnAnAlertThatFires(t *testing.T) {
 	if happened, _ := c.Facts["happened"].(string); happened != "It has fired for an hour. A human said that the work is done, and the alert still fires." {
 		t.Errorf("the card's story %q, want it to say that the alert outlived the work", happened)
 	}
+	returns(1)
 	if res, err := human(cases.AnswerDone, "I did it"); err != nil || !res.Slept {
 		t.Fatalf("I did it again: %+v, %v; want it asleep", res, err)
 	}
@@ -199,6 +211,7 @@ func TestAHumansAnswersOnAnAlertThatFires(t *testing.T) {
 	if happened, _ := c.Facts["happened"].(string); c.Status != cases.CaseAtHuman || strings.Count(happened, "A human said that the work is done") != 1 {
 		t.Errorf("after a second time the case is %s with the story %q, want it at the human and the sentence once", c.Status, happened)
 	}
+	returns(2)
 }
 
 // A monitor flag that asks nothing takes no "It is fine, go on": its card's

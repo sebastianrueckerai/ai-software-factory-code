@@ -85,7 +85,8 @@ const SourceFaceSQL = `UPDATE tasks SET objective = $2, moments = $4::jsonb WHER
 
 // SleepCase puts live case id of card taskID to sleep until until, out of a
 // human's sight: no rung owns it, and the case-wake pass runs it again then.
-// waited says the project agent chose the wait, which the card's firings take
+// The issue that faced the case asks no more, so the case's next face is a
+// comment. waited says the project agent chose the wait, which the card's firings take
 // once. ErrNotFound when the case is not live.
 func (s *ladderStore) SleepCase(ctx context.Context, id int64, taskID string, until time.Time, waited bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -93,8 +94,8 @@ func (s *ladderStore) SleepCase(ctx context.Context, id int64, taskID string, un
 		return err
 	}
 	defer tx.Rollback() // #nosec G104 -- a no-op after the commit
-	res, err := tx.ExecContext(ctx, `UPDATE cases SET status = $3, owner_rung = 0, wake_on = '{}', next_wake_at = $4 WHERE id = $1 AND task_id = $2 AND `+cases.CaseLive,
-		id, taskID, cases.CaseOpen, until)
+	res, err := tx.ExecContext(ctx, `UPDATE cases SET status = $3, owner_rung = 0, wake_on = '{}', next_wake_at = $4, facts = facts - $5::text WHERE id = $1 AND task_id = $2 AND `+cases.CaseLive,
+		id, taskID, cases.CaseOpen, until, factFaceIssue)
 	if err := OneRow(res, err, fmt.Sprintf("live case %d", id)); err != nil {
 		return err
 	}
