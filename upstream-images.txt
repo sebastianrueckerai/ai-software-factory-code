@@ -77,7 +77,7 @@ ghcr.io/berriai/litellm:1.110.4@sha256:9dbbba55062a27a8ea0622477bdd2a6e6a07c3e09
 docker.io/temporalio/server:1.33.0@sha256:fdcb7db9dddb7c15f4a43cbd32663817dada015933f26285264efea7b1e09dc7 step group temporal
 docker.io/temporalio/admin-tools:1.33.0@sha256:a73ee0eed0333dd5f350a2362c6abce6938910b1f63891ccd882aa0faf9973d2 step group temporal
 docker.io/temporalio/ui:2.61.0@sha256:0ad2586f10ae26e993d6d05d43ccc8bdfb3b247303c1a704e9774d77149a70a1
-docker.io/signoz/signoz:v0.157.2@sha256:d07c7c4192faa404a0638cfd1709d6063bd278f8292e91357c8d03637906b3ce
+docker.io/signoz/signoz:v0.158.0@sha256:e4bb7f5ccfdabaec150766be6c793b475985f420bfd03b74e127c349fdc3d694
 docker.io/signoz/signoz-otel-collector:v0.166.1@sha256:c18e4cbb4f34dfef01523ca0f796c2d4967bc86c9dfde61da62c1b48b9f4eb88
 # the SigNoz and k8s-infra charts pin these: they hold, and move with
 # their chart
