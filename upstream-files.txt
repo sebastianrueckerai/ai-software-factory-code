@@ -41,7 +41,7 @@ gotestsum v1.13.0 gotestsum_1.13.0_linux_amd64.tar.gz https://github.com/gotesty
 # Dockerfile.gate's, Dockerfile.runner's and Dockerfile.sandbox's
 # downloads. kubectl follows the minor of the cluster's kube-apiserver line:
 # dl.k8s.io lists no releases, so the bump asks it for that minor's patches.
-kubectl v1.36.4 kubectl https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl 8b8f088da2dab964f853b38464033b1be15ede2839eca751482357c45abdd05a minor-of registry.k8s.io/kube-apiserver group kubectl
+kubectl v1.38.0 kubectl https://dl.k8s.io/release/v1.38.0/bin/linux/amd64/kubectl 1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd minor-of registry.k8s.io/kube-apiserver group kubectl
 
 # both images' downloads
 node v24.23.0 node-v24.23.0-linux-x64.tar.xz https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz 2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369

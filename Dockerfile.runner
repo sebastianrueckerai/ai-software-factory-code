@@ -8,7 +8,7 @@ ARG SHELLCHECK_VERSION=0.12.0
 ARG HADOLINT_VERSION=2.18.0
 ARG SQUAWK_VERSION=2.77.0
 ARG BIOME_VERSION=2.6.11
-ARG KUBECTL_VERSION=1.36.4
+ARG KUBECTL_VERSION=1.38.0
 
 # Every outside image comes from the factory's store by the digest
 # upstream-images.txt pins (roadmap 203). A build with no login to the
@@ -164,7 +164,7 @@ COPY --from=k8s-tools /usr/bin/helm /usr/local/bin/helm
 # with which config-check renders the manifests:
 # the store's copy of Dockerfile.gate's line of upstream-files.txt, at the
 # line's sha256.
-ADD --checksum=sha256:8b8f088da2dab964f853b38464033b1be15ede2839eca751482357c45abdd05a --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/kubectl/v${KUBECTL_VERSION}/kubectl /usr/local/bin/kubectl
+ADD --checksum=sha256:1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/kubectl/v${KUBECTL_VERSION}/kubectl /usr/local/bin/kubectl
 
 # tsc, which bash check runs over the console's scripts, with the types of
 # Node that the lab scripts read: check finds the types beside tsc.

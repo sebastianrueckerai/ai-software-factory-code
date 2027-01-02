@@ -1,4 +1,4 @@
-ARG KUBECTL_VERSION=1.36.4
+ARG KUBECTL_VERSION=1.38.0
 
 # Every outside image comes from the factory's store by the digest
 # upstream-images.txt pins (roadmap 203). A build with no login to the
@@ -48,7 +48,7 @@ RUN chmod 0644 /etc/apt/keyrings/pgdg.asc \
 
 # kubectl, the store's copy of its line of upstream-files.txt at the line's
 # sha256, at the version of upstream-images.txt's kubectl line.
-ADD --checksum=sha256:8b8f088da2dab964f853b38464033b1be15ede2839eca751482357c45abdd05a --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/kubectl/v${KUBECTL_VERSION}/kubectl /usr/local/bin/kubectl
+ADD --checksum=sha256:1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd --chmod=0755 https://git.aisoftwarefactory.world/api/packages/upstream/generic/kubectl/v${KUBECTL_VERSION}/kubectl /usr/local/bin/kubectl
 
 # Each program answers before the image leaves: a package or the download
 # that is missing fails the build here, not a pod. The daemon is checked
