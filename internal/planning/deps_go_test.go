@@ -12,6 +12,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // A human card waiting on a person goes to the agents as one agent card: a go
@@ -121,15 +122,17 @@ func TestAGoThatDiedAfterItsIssueFilesNoSecondOne(t *testing.T) {
 
 // An alert's human card goes to an agent with the project agent's note: the
 // agent card opens on the line that marks the note as data, holds the note and
-// its files, the task of an analysis, and takes the alert's row, so the clear and the card's end find the
-// work that stands for the alert.
+// its files and the task of an analysis, and ends without the human's choices. It
+// takes the alert's row, so the clear and the card's end find the work that
+// stands for the alert.
 func TestGoHandsAnAlertOverWithTheAgentsNoteAndItsRow(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t)
 	w.depsLabels()
 	is := w.f.AddIssue(repo, botUser, "SigNoz fires the alert", "value=14")
+	asked := factoryd.HumanCardText(cases.HumanQuestion{Ask: "SigNoz fires the alert", Info: "value=14", Choices: factoryd.HumanDoneChoices}, "factoryd", kernel.SourceAlert).Body
 	w.create(kernel.Task{ID: "t-alert", Kind: "human", Status: "waiting-human", Track: "direct", Process: "spec", Repository: repo, IssueNumber: is.Number,
-		Author: botUser, Source: kernel.SourceAlert, Objective: "SigNoz fires the alert\n\nvalue=14", BudgetEUR: 2})
+		Author: botUser, Source: kernel.SourceAlert, Objective: "SigNoz fires the alert\n\n" + asked, BudgetEUR: 2})
 	if _, err := w.pg.InsertAlert(ctx, alerts.Alert{Kind: alerts.AlertSigNoz, Source: "Disk full", TaskID: "t-alert", Fingerprint: "fp", Detail: map[string]any{"issue": is.Number}}); err != nil {
 		t.Fatal(err)
 	}
@@ -142,6 +145,11 @@ func TestGoHandsAnAlertOverWithTheAgentsNoteAndItsRow(t *testing.T) {
 		"The log fills the disk. Cap it.", "deploy/log.yaml", factoryd.AnalysisTask, fmt.Sprintf("Continues #%d.", is.Number), "value=14"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the agent card lacks %q:\n%s", want, body)
+		}
+	}
+	for _, no := range []string{"Choices:", "Not now", "The factory asks"} {
+		if !strings.Contains(asked, no) || strings.Contains(body, no) {
+			t.Errorf("the human's card must say %q and the agent's card must not:\n%s", no, body)
 		}
 	}
 	card, _, err := w.pg.TaskByIssue(ctx, repo, n)

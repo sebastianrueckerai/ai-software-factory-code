@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -417,6 +418,10 @@ func HumanCardText(q cases.HumanQuestion, by, source string) brief.Text {
 func AskTitle(q cases.HumanQuestion) string {
 	return textutil.OneLine(q.Ask)
 }
+
+// askTail is the end of a text that questionBody wrote: the choices and who
+// asks, which only the human's card says.
+var askTail = regexp.MustCompile(`(?:\n\nChoices:\n(?:- [^\n]*\n)+)?\n(?:The factory asks\.|The project agent asked in )[^\n]*\n\nFiled by the factory\.\s*$`)
 
 // questionBody is a human card's text: the question's parts in order but
 // its why, which the issue's mirror leads with, then footer.

@@ -613,7 +613,8 @@ func (h Handover) text() string {
 // Go files human card taskID's work as an agent card (the go action), on the
 // project that to names, and returns its issue, as its card's repository or
 // the other project's names it: an alert's rows follow the work, so a clear is
-// a line on the agent card and its end weighs the alert again. The card's own brief becomes the agent's, its text
+// a line on the agent card and its end weighs the alert again. The card's own brief becomes the agent's, without the
+// human's choices (askTail), its text
 // opening with to's words and "Continues #N.", a routine's card with who handed it over, and
 // the run's row that names the card moves to the new card, so the hold keeps
 // holding and the run ends with the card that ran the work. The hand-over is
@@ -681,7 +682,9 @@ func (r *planning) Go(ctx context.Context, taskID, by string, to Handover) (stri
 	if p.Agents == policy.AgentsNone {
 		return "", ErrNoGo(fmt.Sprintf("project %s runs no agents: the factory cannot do this card; do it yourself and press Done", name))
 	}
-	b := brief.Text{Title: brief.CardTitle(t), Why: t.Why, Summary: t.Summary, Body: cardfaces.ContinuesBody(t)}
+	work := t
+	work.Objective = askTail.ReplaceAllString(t.Objective, "")
+	b := brief.Text{Title: brief.CardTitle(t), Why: t.Why, Summary: t.Summary, Body: cardfaces.ContinuesBody(work)}
 	if p.Repository != t.Repository {
 		b.Body = strings.Replace(b.Body, fmt.Sprintf("Continues #%d.", t.IssueNumber), fmt.Sprintf("Continues %s#%d.", t.Repository, t.IssueNumber), 1)
 	}
