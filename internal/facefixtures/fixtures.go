@@ -726,8 +726,8 @@ var humanSources = []humanSource{
 			"In architecture/layers.json, add `t-5c1e09a2b7d4` under each of them in the list off, as one commit on main, and say that you did it. Or close the plan.")
 	}), cases.BriefFacts{Name: "board export"}},
 	{kernel.SourceRerun, escalates(kernel.SourceRerun, "factoryd", func(*builder) cases.HumanQuestion {
-		return roll.RerunQuestion(3380, mainRedSHA, "test", []string{roll.LostRunnerLine("test, https://git.example/sf/code/actions/runs/3380/jobs/0", "", 0, time.Time{}, new(kernel.Moments))},
-			nil, roll.RerunWhy(nil, nil, same))
+		return roll.RerunQuestion(3380, mainRedSHA, "test", "https://git.example/sf/code/actions/runs/3380",
+			[]string{"- test, attempt 2: the pod reached its 7 GiB memory limit."}, roll.RerunWhy(nil, same))
 	}), cases.BriefFacts{Name: "test"}},
 	{kernel.SourceStillRed, escalates(kernel.SourceStillRed, "factoryd", func(*builder) cases.HumanQuestion {
 		return roll.StillRedQuestion(3384, mainRedSHA, "the repair card #2090 ended failed without a merge", "https://git.example/sf/code/actions/runs/3384", true, false)

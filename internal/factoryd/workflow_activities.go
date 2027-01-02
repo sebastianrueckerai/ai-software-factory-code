@@ -2874,9 +2874,10 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 			}
 		}
 		var notes []string
+		var ends map[int64]JobEnd
 		if res.State == activityio.ChecksFailure {
 			unsettled := false
-			if unsettled, notes = r.unjudgedChecks(ctx, t, repo, cs, &reran); unsettled {
+			if unsettled, notes, ends = r.unjudgedChecks(ctx, t, repo, cs, &reran); unsettled {
 				res.State = ""
 			}
 		}
@@ -2913,7 +2914,7 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 		}
 		if res.State != "" {
 			if res.State == activityio.ChecksFailure {
-				res = checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo))
+				res = checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo, ends))
 				recordRefusals(ctx, r.cfg.Health, t, "ci", sha, codehealth.StructureRefusals(strings.Join(res.Findings, "\n")))
 				res.Findings = append(res.Findings, notes...)
 				r.annotateMainFailures(ctx, t, repo, cs, &res)
@@ -2966,7 +2967,7 @@ func (r *flow) HeadChecks(ctx context.Context, taskID, sha string) (activityio.C
 	if i := slices.IndexFunc(cs.Statuses, func(s forge.CommitStatus) bool { return s.Context == p.Chain.TestContext }); p.Chain.TestContext != "" && i >= 0 {
 		cs = forge.CombinedStatus{State: cs.Statuses[i].State, Statuses: cs.Statuses[i : i+1]}
 	}
-	res := checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo))
+	res := checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo, nil))
 	switch res.State {
 	case activityio.ChecksFailure:
 		r.annotateMainFailures(ctx, t, repo, cs, &res)
@@ -2994,15 +2995,16 @@ func noRunner(cs forge.CombinedStatus) bool {
 
 // jobExcerptOf is excerptOf for a head's failed checks: the excerpt of a
 // check's job (JobLogBlocks), when its target is a job of an actions run of
-// the task's own repository (statusJob).
-func (r *flow) jobExcerptOf(ctx context.Context, t kernel.Task, repo kernel.Repo) func(target string) (string, error) {
+// the task's own repository (statusJob). ends are the ends of the red jobs that
+// were measured, by their ID.
+func (r *flow) jobExcerptOf(ctx context.Context, t kernel.Task, repo kernel.Repo, ends map[int64]JobEnd) func(target string) (string, error) {
 	return func(target string) (string, error) {
 		token, j, err := r.statusJob(ctx, t, repo, target)
 		if err != nil {
 			log.Printf("task %s: job log %s: %v", t.ID, target, err)
 			return "", err
 		}
-		blocks, err := JobLogBlocks(ctx, r.forgejo, token, repo, j, r.Scrub.String)
+		blocks, err := JobLogBlocks(ctx, r.forgejo, token, repo, j, ends[j.ID], r.Scrub.String)
 		if err != nil {
 			log.Printf("task %s: job log %s: %v", t.ID, target, err)
 			return "", err
@@ -3387,39 +3389,25 @@ type logBlock struct {
 	log  string
 }
 
-var (
-	closingLine = regexp.MustCompile(`^[^\w\s]*\s*Job (?:succeeded|failed)\s*$`)
-	failLine    = regexp.MustCompile(`^(?:--- )?FAIL\b`)
-)
-
-// runnerDied reports whether a red job's log ends cut: a runner that ran
-// to its end writes a closing line, "Job failed" or "Job succeeded", and a
-// failing go test writes a FAIL line; a pod killed, evicted or lost mid-job
-// leaves neither.
-func runnerDied(log []byte) bool {
-	for _, line := range strings.Split(string(log), "\n") {
-		line = StripLogTimestamp(strings.TrimRight(line, "\r"))
-		if closingLine.MatchString(line) || failLine.MatchString(line) {
-			return false
-		}
-	}
-	return true
-}
-
 // JobLogBlocks are the parts of the excerpt of job j's log at its attempt,
 // each scrubbed. Forgejo's own steps of the attempt say which failed: the
-// log of each failed step that wrote a line is a block, and the tail of the
-// whole log follows them when the runner died (runnerDied), for the kill
-// lies past the lines Forgejo gave its step. "Complete job", the last
+// log of each failed step that wrote a line is a block. A job that end says
+// ended without a verdict has no step that reported a failure, so the tail of
+// its whole log alone follows the cause. "Complete job", the last
 // step, carries the job's status and the runner's closing lines, so it is
 // never a failed step. A job with no failed step that wrote a line, or
 // whose steps Forgejo lists for another attempt or not at all, has the
 // tail of its whole log alone. The log itself never divides the excerpt:
 // a pull request writes it.
-func JobLogBlocks(ctx context.Context, f *forge.Forgejo, token string, repo kernel.Repo, j forge.ActionJob, scrub func(string) string) ([]logBlock, error) {
+func JobLogBlocks(ctx context.Context, f *forge.Forgejo, token string, repo kernel.Repo, j forge.ActionJob, end JobEnd, scrub func(string) string) ([]logBlock, error) {
 	whole, err := f.ActionJobLog(ctx, token, repo.Owner, repo.Name, j.ID, j.Attempt, forge.WholeLog, mainLogRead)
 	if err != nil {
 		return nil, err
+	}
+	tail := logBlock{log: scrub(string(whole))}
+	if end.Cause != "" {
+		tail.head = "No step of the job reported a failure. The job ended without a verdict: " + end.Cause + ". The last lines of its log:"
+		return []logBlock{tail}, nil
 	}
 	attempt, steps, err := f.ActionJobSteps(ctx, token, repo.Owner, repo.Name, j.ID)
 	if err != nil {
@@ -3442,13 +3430,8 @@ func JobLogBlocks(ctx context.Context, f *forge.Forgejo, token string, repo kern
 			blocks = append(blocks, logBlock{head: fmt.Sprintf("Step %q failed. Its last lines:", textutil.Truncate(textutil.OneLine(scrub(s.Name)), stepNameMax)), log: scrub(string(body))})
 		}
 	}
-	tail := logBlock{log: scrub(string(whole))}
-	switch {
-	case len(blocks) == 0:
+	if len(blocks) == 0 {
 		return []logBlock{tail}, nil
-	case runnerDied(whole):
-		tail.head = "The runner died. The last lines of the job's log:"
-		blocks = append(blocks, tail)
 	}
 	return blocks, nil
 }

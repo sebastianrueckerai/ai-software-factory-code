@@ -53,7 +53,6 @@ type Forgejo struct {
 	teams    map[int64]*Team
 	packages map[string][]Package // by owner
 	held     map[string]bool      // owners whose downloads HoldDownloads holds
-	sessions map[string]string    // web session cookie -> login
 	attach   map[string][]byte
 	nextID   int64
 	nextUser int64
@@ -132,7 +131,7 @@ func New(t testing.TB) *Forgejo {
 		Version: "17.0.1+gitea-1.22.0", MaxItems: 50, DefaultItems: 30, TreeItems: 1000,
 		t: t, git: newStore(t), handlers: http.NewServeMux(), routes: http.NewServeMux(),
 		users: map[string]*User{}, tokens: map[string]*Token{}, repos: map[string]*Repo{}, orgs: map[string]*Org{},
-		teams: map[int64]*Team{}, sessions: map[string]string{}, attach: map[string][]byte{},
+		teams: map[int64]*Team{}, attach: map[string][]byte{},
 		clock: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	f.users[f.BotUser] = &User{ID: f.userID(), Login: f.BotUser, Email: f.BotUser + "@factory.local", Password: f.BotPassword}
 	f.users[f.AdminUser] = &User{ID: f.userID(), Login: f.AdminUser, Email: f.AdminUser + "@factory.local", Password: f.AdminPassword, Admin: true}
@@ -378,7 +377,7 @@ func (f *Forgejo) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if r.URL.Path != "/user/login" && !f.authenticate(w, r) {
+	if !f.authenticate(w, r) {
 		return
 	}
 	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && (strings.HasPrefix(r.URL.Path, "/api/packages/") || strings.HasPrefix(r.URL.Path, "/v2/")) {
@@ -412,8 +411,6 @@ func (f *Forgejo) caller(r *http.Request) string {
 		login = u
 	} else if _, v, ok := strings.Cut(r.Header.Get("Authorization"), " "); ok && f.tokens[v] != nil {
 		login = f.tokens[v].User
-	} else if c, err := r.Cookie(sessionCookie); err == nil {
-		login = f.sessions[c.Value]
 	}
 	if sudo := r.URL.Query().Get("sudo"); sudo != "" && f.users[login] != nil && f.users[login].Admin {
 		return sudo
@@ -501,7 +498,6 @@ func (f *Forgejo) route() {
 	f.routeActions()
 	f.routeAdmin()
 	f.routeRemoval()
-	f.routeWeb()
 }
 
 // errf is a test's own failure in a fixture call.

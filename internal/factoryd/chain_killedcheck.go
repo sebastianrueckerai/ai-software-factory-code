@@ -67,13 +67,14 @@ func runnerUUIDOfLog(log []byte) string {
 // may still come, and while Forgejo or the database is away; a sibling job that
 // merely runs holds nothing back. notes name, for the red verdict, each job
 // that ended without a verdict and gets no further run, and a job that failed
-// at its re-run.
+// at its re-run. ends are the ends of the red jobs by their ID.
 // Anything Forgejo refuses to show leaves the check red as it stands.
-func (r *chain) unjudgedChecks(ctx context.Context, t kernel.Task, repo kernel.Repo, cs forge.CombinedStatus, reran *[]rerunNote) (unsettled bool, notes []string) {
+func (r *chain) unjudgedChecks(ctx context.Context, t kernel.Task, repo kernel.Repo, cs forge.CombinedStatus, reran *[]rerunNote) (unsettled bool, notes []string, ends map[int64]JobEnd) {
+	ends = map[int64]JobEnd{}
 	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
 	if err != nil || !ok {
 		log.Printf("task %s: red checks: no project for %s (%v)", t.ID, t.Repository, err)
-		return err != nil, nil
+		return err != nil, nil, nil
 	}
 	token := r.forgejo.Access(p).Actions
 	seen := map[int64]bool{}
@@ -128,14 +129,14 @@ func (r *chain) unjudgedChecks(ctx context.Context, t kernel.Task, repo kernel.R
 			continue
 		}
 		for _, j := range red {
-			done, note := r.unjudgedJob(ctx, token, repo, run, j, reran)
-			unsettled = unsettled || done
+			end, done, note := r.unjudgedJob(ctx, token, repo, run, j, reran)
+			ends[j.ID], unsettled = end, unsettled || done
 			if note != "" {
 				notes = append(notes, note)
 			}
 		}
 	}
-	return unsettled, notes
+	return unsettled, notes, ends
 }
 
 // CIFacts are the records of what the platform did while a CI run ran.
@@ -412,64 +413,92 @@ func (r *chain) rerunRedChecks(ctx context.Context, t kernel.Task, repo kernel.R
 	return ran, nil
 }
 
-// unjudgedJob judges red job j, and is the one place that says a job ended
-// without a verdict: no step reported a failure (stepVerdict), and the runner
-// ended the job before its steps were done, as a cancelled step or the job's
-// time limit says (reachedLimit), or the runner's pod died, as its death record
-// says. Such
-// a job runs again once, or, when the platform ended its pod, at each attempt
-// up to ciPlatformReruns. unsettled says a re-run was asked for or the
-// death record may still come. note is what the red verdict carries.
-func (r *chain) unjudgedJob(ctx context.Context, token string, repo kernel.Repo, run forge.ActionRun, j forge.ActionJob, reran *[]rerunNote) (unsettled bool, note string) {
-	attempt, steps, err := r.forgejo.ActionJobSteps(ctx, token, repo.Owner, repo.Name, j.ID)
+// JobEnd is how a red job ended. Cause says why it has no verdict, and is ""
+// for a job with one. PodDied says that the cause is its pod's death.
+type JobEnd struct {
+	Cause             string
+	PodDied, platform bool
+}
+
+// RunsAgain reports whether a job that ended so at attempt runs again: once
+// without a verdict, and at each attempt up to ciPlatformReruns when the
+// platform ended its pod.
+func (e JobEnd) RunsAgain(attempt int64) bool {
+	return e.Cause != "" && (attempt == 1 || e.platform && attempt <= ciPlatformReruns)
+}
+
+// EndOf reads how red job j of run ended, and is the one place that says a job
+// ended without a verdict, for a pull request's checks and for main's: no step
+// reported a failure (stepVerdict), and the runner ended the job before its
+// steps were done, as a cancelled step or the job's time limit says
+// (reachedLimit), or the runner's pod died, as its death record says. hold says
+// that the caller reads again instead of judging: Forgejo is away, the job
+// runs again already, or its death record may still come. err is what did not read.
+func EndOf(ctx context.Context, f *forge.Forgejo, facts CIFacts, token string, repo kernel.Repo, run forge.ActionRun, j forge.ActionJob, now time.Time) (end JobEnd, hold bool, err error) {
+	attempt, steps, err := f.ActionJobSteps(ctx, token, repo.Owner, repo.Name, j.ID)
 	if err != nil {
-		log.Printf("checks gate: steps of job %s of run %d: %s", j.Name, run.Index, r.Scrub.String(err.Error()))
-		return forge.Away(err), ""
+		return JobEnd{}, forge.Away(err), fmt.Errorf("the steps of job %s: %w", j.Name, err)
 	}
 	if attempt != j.Attempt {
-		return true, "" // it runs again since the list was read
+		return JobEnd{}, true, nil
 	}
 	failed, cut := stepVerdict(steps)
-	if !failed && !cut {
-		if cut, err = r.reachedLimit(ctx, repo, run, j); err != nil {
-			log.Printf("checks gate: the time limit of job %s of run %d: %s", j.Name, run.Index, r.Scrub.String(err.Error()))
+	if failed {
+		return JobEnd{}, false, nil
+	}
+	if !cut {
+		if cut, err = reachedLimit(ctx, f, repo, run, j); err != nil {
+			err = fmt.Errorf("the time limit of job %s: %w", j.Name, err)
 			if forge.Away(err) {
-				return true, ""
+				return JobEnd{}, true, err
 			}
 		}
 	}
-	var death kube.DeathRecord
-	if !failed {
-		var wait bool
-		if death, wait = r.jobDeath(ctx, token, repo, j); wait {
-			return true, ""
-		}
-	}
-	if failed || !cut && death.Class == "" {
-		if j.Attempt > 1 {
-			note = fmt.Sprintf("job %q of CI run %d failed again at attempt %d, its re-run: a step of it reported the failure", j.Name, run.Index, j.Attempt)
-		}
-		return false, note
-	}
-	cause := "its runner ended it before all its steps were done"
+	death, wait, derr := jobDeath(ctx, f, facts, token, repo, j, now)
+	err = errors.Join(err, derr)
 	switch {
+	case wait:
+		return JobEnd{}, true, err
 	case death.Class != "":
-		cause = limitReached(death)
-	case !j.Started.IsZero() && j.Stopped.After(j.Started):
-		cause = fmt.Sprintf("its runner ended it after %s, before all its steps were done", textutil.DurationText(j.Stopped.Sub(j.Started).Round(time.Minute)))
+		return JobEnd{Cause: limitReached(death), PodDied: true, platform: death.Class == kube.DeathPlatform}, false, err
+	case !cut:
+		return JobEnd{}, false, err
 	}
-	if j.Attempt == 1 || death.Class == kube.DeathPlatform && j.Attempt <= ciPlatformReruns {
-		return r.rerunJob(ctx, token, repo, run.Index, j, cause, reran)
+	ran := ""
+	if !j.Started.IsZero() && j.Stopped.After(j.Started) {
+		ran = " after " + textutil.DurationText(j.Stopped.Sub(j.Started).Round(time.Minute)) + ","
 	}
-	ended := fmt.Sprintf("without a verdict at attempt %d, its re-run: %s", j.Attempt, cause)
+	return JobEnd{Cause: "its runner ended it" + ran + " before all its steps were done"}, false, err
+}
+
+// unjudgedJob runs red job j again when it ended without a verdict (EndOf) and
+// its bound allows it. unsettled says that a re-run was asked for or the end
+// reads later. note is what the red verdict carries.
+func (r *chain) unjudgedJob(ctx context.Context, token string, repo kernel.Repo, run forge.ActionRun, j forge.ActionJob, reran *[]rerunNote) (end JobEnd, unsettled bool, note string) {
+	end, hold, err := EndOf(ctx, r.forgejo, r.cfg.Cluster, token, repo, run, j, time.Now())
+	if err != nil {
+		log.Printf("checks gate: CI run %d: %s", run.Index, r.Scrub.String(err.Error()))
+	}
+	switch {
+	case hold:
+		return end, true, ""
+	case end.RunsAgain(j.Attempt):
+		unsettled, note = r.rerunJob(ctx, token, repo, run.Index, j, end.Cause, reran)
+		return end, unsettled, note
+	case end.Cause == "" && j.Attempt > 1:
+		return end, false, fmt.Sprintf("job %q of CI run %d failed again at attempt %d, its re-run: a step of it reported the failure", j.Name, run.Index, j.Attempt)
+	case end.Cause == "":
+		return end, false, ""
+	}
+	ended := fmt.Sprintf("without a verdict at attempt %d, its re-run: %s", j.Attempt, end.Cause)
 	if i := slices.IndexFunc(*reran, func(n rerunNote) bool { return n.id == j.ID && n.cause != "" }); i >= 0 {
 		times := "twice"
 		if j.Attempt > 2 {
 			times = "more than once"
 		}
-		ended = fmt.Sprintf("without a verdict %s. The first time, %s. The last time, %s", times, (*reran)[i].cause, cause)
+		ended = fmt.Sprintf("without a verdict %s. The first time, %s. The last time, %s", times, (*reran)[i].cause, end.Cause)
 	}
-	return false, fmt.Sprintf("A verdict of a CI job is a step that reports a failure, or the success of all steps. Job %q of CI run %d ended %s. It does not run again on this commit. "+
+	return end, false, fmt.Sprintf("A verdict of a CI job is a step that reports a failure, or the success of all steps. Job %q of CI run %d ended %s. It does not run again on this commit. "+
 		"The change can still be the cause: a test that hangs, or one that needs much more time or memory, ends a job like this.", j.Name, run.Index, ended)
 }
 
@@ -501,12 +530,12 @@ func stepVerdict(steps []forge.ActionStep) (failed, cut bool) {
 // reachedLimit reports whether job j ran for the timeout-minutes that its
 // workflow sets at the run's commit. No cancelled step shows that when the
 // last step is the one cut short. Forgejo's API names no limit of a job.
-func (r *chain) reachedLimit(ctx context.Context, repo kernel.Repo, run forge.ActionRun, j forge.ActionJob) (bool, error) {
+func reachedLimit(ctx context.Context, f *forge.Forgejo, repo kernel.Repo, run forge.ActionRun, j forge.ActionJob) (bool, error) {
 	if j.Started.IsZero() {
 		return false, nil
 	}
 	for _, dir := range kernel.WorkflowDirs {
-		body, err := r.forgejo.FileAt(ctx, repo.Owner, repo.Name, run.CommitSHA, dir+"/workflows/"+run.WorkflowID)
+		body, err := f.FileAt(ctx, repo.Owner, repo.Name, run.CommitSHA, dir+"/workflows/"+run.WorkflowID)
 		if errors.Is(err, kernel.ErrNotFound) {
 			continue
 		}
@@ -562,17 +591,16 @@ func (r *chain) rerunJob(ctx context.Context, token string, repo kernel.Repo, ru
 // jobDeath is the death record of the runner pod that ran j's attempt, by
 // the runner UUID its log's first line names, a zero one when none was read.
 // wait says that it may still come (ciRecordWait).
-func (r *chain) jobDeath(ctx context.Context, token string, repo kernel.Repo, j forge.ActionJob) (death kube.DeathRecord, wait bool) {
-	if r.cfg.Cluster == nil {
-		return kube.DeathRecord{}, false
+func jobDeath(ctx context.Context, f *forge.Forgejo, facts CIFacts, token string, repo kernel.Repo, j forge.ActionJob, now time.Time) (death kube.DeathRecord, wait bool, err error) {
+	if facts == nil {
+		return kube.DeathRecord{}, false, nil
 	}
-	runner, err := runnerOfJob(ctx, r.forgejo, token, repo, j)
+	runner, err := runnerOfJob(ctx, f, token, repo, j)
 	ok := false
 	if err == nil && runner != "" {
-		death, ok, err = r.cfg.Cluster.CIDeath(ctx, runner)
+		if death, ok, err = facts.CIDeath(ctx, runner); err != nil {
+			err = fmt.Errorf("the death of runner %s: %w", runner, err)
+		}
 	}
-	if err != nil {
-		log.Printf("checks gate: the death of the runner of job %s: %s", j.Name, r.Scrub.String(err.Error()))
-	}
-	return death, !ok && time.Since(j.Stopped) < ciRecordWait
+	return death, !ok && now.Sub(j.Stopped).Abs() < ciRecordWait, err
 }

@@ -32,6 +32,25 @@ func TestABlockedRunBehindAFailedJobIsRedAfterTheGrace(t *testing.T) {
 	}
 }
 
+// A red run that its judge says runs again, a stalled one too, pauses nothing and
+// gets no second re-run from the repair of main.
+func TestARunThatRunsAgainByItsJudgePausesNothing(t *testing.T) {
+	w := mfNewWorld(t)
+	w.Stands = true
+	red := w.Run("failure", w.Commit("one"), mfJob("check", "failure", 1, "boom"))
+	w.Polls(2)
+	stalled := w.Run("blocked", w.Commit("two"), mfJob("check", "failure", 1, "boom"), mfJob("image", "blocked", 1, ""))
+	w.Client.HTTP = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	synctest.Test(t, func(*testing.T) {
+		w.Polls(1)
+		time.Sleep(6 * time.Minute)
+		w.Polls(1)
+	})
+	if p, ok := w.Pause(); ok || red.Jobs[0].Attempt != 1 || stalled.Jobs[0].Attempt != 1 || len(w.Issues()) != 0 {
+		t.Fatalf("pause %+v (%v), attempts %d %d, %d issues; want nothing", p, ok, red.Jobs[0].Attempt, stalled.Jobs[0].Attempt, len(w.Issues()))
+	}
+}
+
 // A stalled run whose pause has a card that ended asks again, as any red run
 // does: the red main card that a human closed, and the repair card that merged
 // while the stalled run keeps the merge's own run from starting.

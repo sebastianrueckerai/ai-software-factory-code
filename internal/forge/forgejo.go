@@ -12,7 +12,6 @@ import (
 	"log"
 	"maps"
 	"net/http"
-	"net/http/cookiejar"
 	"net/url"
 	"regexp"
 	"slices"
@@ -1622,121 +1621,6 @@ func (f *Forgejo) CreateCommitStatus(ctx context.Context, owner, repo, sha strin
 	path := fmt.Sprintf("/api/v1/repos/%s/%s/statuses/%s", owner, repo, sha)
 	_, err = f.Call(ctx, http.MethodPost, path, payload, http.StatusCreated)
 	return err
-}
-
-// JobLog fetches the tail of a finished job's raw log, its last
-// MaxForgejoAnswer bytes, where a failed step's error and the runner's
-// own lines stand; a log cut there starts mid-line. Forgejo 15.0.9 has
-// no /api/v1 route for it (its own swagger lists none, and the design's
-// guessed GET /api/v1/repos/{owner}/{repo}/actions/jobs/{job_id}/logs
-// 404s); the web route that serves it (routers/web/web.go: GET
-// .../actions/runs/{run}/jobs/{job}/attempt/{attempt}/logs, actions.Logs)
-// only recognizes a signed-in session — basic auth and a scoped token both
-// 404 on it, though the same credentials 200 the equivalent API calls
-// (verified live against a Forgejo 15.0.9 container: task-115-report.md).
-// factoryd logs in as the bot user, already a write collaborator on every
-// project repository (the registration's collaborator step), to reach it.
-// targetURL is a commit status's target_url, e.g.
-// "/sf/repo/actions/runs/7/jobs/0"; Forgejo redirects it to the run's
-// latest attempt, which this follows before asking for that attempt's log.
-// actions.Logs serves the log with http.ServeContent over a seekable
-// reader (zstd-compressed in storage too), so a suffix Range asks for the
-// tail alone.
-//
-// httpsJar wraps a cookiejar so every lookup and store believes the URL is
-// https, regardless of the scheme actually dialed.
-type httpsJar struct{ http.CookieJar }
-
-func (j httpsJar) SetCookies(u *url.URL, cookies []*http.Cookie) {
-	v := *u
-	v.Scheme = "https"
-	j.CookieJar.SetCookies(&v, cookies)
-}
-
-func (j httpsJar) Cookies(u *url.URL) []*http.Cookie {
-	v := *u
-	v.Scheme = "https"
-	return j.CookieJar.Cookies(&v)
-}
-
-func (f *Forgejo) JobLog(ctx context.Context, targetURL string) ([]byte, error) {
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		return nil, fmt.Errorf("forgejo job log %s: %w", targetURL, err)
-	}
-	base, err := url.Parse(f.BaseURL)
-	if err != nil {
-		return nil, fmt.Errorf("forgejo job log %s: %w", targetURL, err)
-	}
-	client := &http.Client{
-		Timeout: forgejoTimeout,
-		// Production's ROOT_URL is https, so Forgejo marks the session
-		// cookie Secure; cookiejar withholds a Secure cookie from a plain
-		// http request, and BaseURL is always http (the in-cluster
-		// address). httpsJar makes every jar lookup believe it is https,
-		// so the cookie set at login is the one sent back.
-		Jar: httpsJar{jar},
-		// Forgejo's job page redirects to its attempt with an absolute URL
-		// built from its own ROOT_URL, which is PublicURL's host, not
-		// BaseURL's (the Forgejo struct's own split): left alone, the
-		// client would leave the in-cluster address for the human-facing
-		// one. Every redirect is rewritten back onto BaseURL.
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return fmt.Errorf("stopped after %d redirects", len(via))
-			}
-			req.URL.Scheme, req.URL.Host = base.Scheme, base.Host
-			return nil
-		},
-	}
-
-	login, err := http.NewRequestWithContext(ctx, http.MethodPost, f.BaseURL+"/user/login",
-		strings.NewReader(url.Values{"user_name": {f.BotUser}, "password": {f.BotPassword}}.Encode()))
-	if err != nil {
-		return nil, err
-	}
-	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	res, err := client.Do(login)
-	if err != nil {
-		return nil, fmt.Errorf("forgejo job log %s: login: %w", targetURL, err)
-	}
-	_ = res.Body.Close()
-	if res.Request.URL.Path == "/user/login" {
-		return nil, fmt.Errorf("forgejo job log %s: login refused", targetURL)
-	}
-
-	viewReq, err := http.NewRequestWithContext(ctx, http.MethodGet, f.BaseURL+targetURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	view, err := client.Do(viewReq)
-	if err != nil {
-		return nil, fmt.Errorf("forgejo job log %s: %w", targetURL, err)
-	}
-	_ = view.Body.Close()
-
-	logsReq, err := http.NewRequestWithContext(ctx, http.MethodGet, view.Request.URL.String()+"/logs", nil)
-	if err != nil {
-		return nil, err
-	}
-	logsReq.Header.Set("Range", fmt.Sprintf("bytes=-%d", MaxForgejoAnswer))
-	res, err = client.Do(logsReq)
-	if err != nil {
-		return nil, fmt.Errorf("forgejo job log %s: %w", targetURL, err)
-	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, MaxForgejoAnswer+1))
-	if err != nil {
-		return nil, fmt.Errorf("forgejo job log %s: %w", targetURL, err)
-	}
-	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusPartialContent {
-		return nil, fmt.Errorf("forgejo job log %s: status %d", targetURL, res.StatusCode)
-	}
-	if len(body) > MaxForgejoAnswer {
-		// the Range went unheeded: the body is the log's head
-		return nil, fmt.Errorf("forgejo job log %s: %w", targetURL, ErrAnswerTooLong)
-	}
-	return body, nil
 }
 
 // WorkflowTreeEntries maps each workflow directory among commit's

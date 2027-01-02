@@ -185,21 +185,29 @@ func TestAJobWhoseLastStepRanIntoTheTimeLimitRunsAgain(t *testing.T) {
 }
 
 // The re-run ends red. Without a verdict again, the finding names both causes.
-// A step that reported the failure is the verdict. No second re-run
+// A step that reported the failure is the verdict. The excerpt of the log says the
+// cause, or names the step that failed. No second re-run
 // follows either way.
 func TestARerunThatEndsRedGetsNoSecond(t *testing.T) {
 	for name, tc := range map[string]struct {
 		steps []forgetest.Step
 		want  string
+		cause bool
 	}{
-		"no verdict again": {podDied, unjudged("without a verdict twice. The first time, its runner ended it after 55m, before all its steps were done. The last time, " + sandboxGoneText)},
-		"a step failed":    {listed("success", "failure", "success"), `job "check" of CI run 7 failed again at attempt 2, its re-run: a step of it reported the failure`},
+		"no verdict again": {podDied, unjudged("without a verdict twice. The first time, its runner ended it after 55m, before all its steps were done. The last time, " + sandboxGoneText), true},
+		"a step failed":    {listed("success", "failure", "success"), `job "check" of CI run 7 failed again at attempt 2, its re-run: a step of it reported the failure`, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := cutRun(t, true, runnerEnded)
 			r.death(r.uuid(2), sandboxGone)
 			r.failsAt(1, tc.steps, openedBy(r.uuid(2), "ok  \tpkg/a\t1.2s\n"))
-			redWith(t, r, r.waitChecks(), 1, tc.want)
+			r.edit(11, func(j *forgetest.Job) { j.Logs["2/2"] = "the second step's line\n" })
+			res := r.waitChecks()
+			redWith(t, r, res, 1, tc.want)
+			said := strings.Contains(res.Findings[0], "\nNo step of the job reported a failure. The job ended without a verdict: "+sandboxGoneText+". The last lines of its log:\n")
+			if step := strings.Contains(res.Findings[0], "\nStep \"step 2\" failed. Its last lines:\nthe second step's line"); said != tc.cause || step == tc.cause {
+				t.Fatalf("finding %q; want the cause over the log %v, and else the failed step", res.Findings[0], tc.cause)
+			}
 		})
 	}
 }

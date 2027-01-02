@@ -104,7 +104,7 @@ const SourceConfig = "config"
 // without a merge, or merges while main stays red, files the red main
 // card, whose case climbs the ladder and whose answer may file a new
 // repair card. A repair card that cannot start files one too. No time bound ends the pause and nothing reverts by itself.
-// A red whose every failed job lost its runner (killed or shut down) is no commit's fault: its card is the human one
+// A red whose every failed job lost its pod before a verdict, past its re-runs, has the human card
 // to re-run it. The next green run of main ends the pause and the pause's
 // card, unless the card's own merge made main green, then wakes the
 // queue's heads. SourceRevert is the source of a plan's revert card.
