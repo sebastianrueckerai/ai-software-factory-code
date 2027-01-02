@@ -71,7 +71,7 @@ func TestParseTreeAccepts(t *testing.T) {
 		t.Fatalf("demo-app = %+v", demo)
 	}
 	if infra := tree.Projects["ai-software-factory-infra"]; infra.Objects != policy.ObjectsSeed || infra.Agents != policy.AgentsNone || infra.Quota != nil ||
-		*infra.Tokens != (policy.SeedTokens{Read: policy.SecretConfig, Actions: policy.SecretChat, Chat: policy.SecretChat}) {
+		*infra.Tokens != (policy.SeedTokens{Read: policy.SecretConfig, Actions: policy.SecretChat, Merge: policy.SecretMerge, Gate: policy.SecretGate, Chat: policy.SecretChat}) {
 		t.Fatalf("infra = %+v", infra)
 	}
 	if code := tree.Projects["ai-software-factory-code"]; *code.Tokens != (policy.SeedTokens{Read: policy.SecretCIRegistrar, Actions: policy.SecretCIRegistrar, Merge: policy.SecretMerge, Gate: policy.SecretGate, Chat: policy.SecretChat}) || !code.Audit {
@@ -160,7 +160,7 @@ func TestParseTreeRejects(t *testing.T) {
 		"nested project":              {func(f map[string][]byte) { f["projects/x/y.yaml"] = f["projects/ai-software-factory-infra.yaml"] }, `unknown file "projects/x/y.yaml"`},
 		"bad project name":            {func(f map[string][]byte) { f["projects/Infra_2.yaml"] = f["projects/ai-software-factory-infra.yaml"] }, "project Infra_2: the file name"},
 		"no policy":                   {func(f map[string][]byte) { delete(f, "policy.yaml") }, "policy.yaml is missing"},
-		"seed without tokens":         {edit("projects/ai-software-factory-infra.yaml", "tokens: {read: forgejo-config, actions: forgejo-chat, chat: forgejo-chat}\n", ""), "project ai-software-factory-infra: objects seed: tokens.read names the secret"},
+		"seed without tokens":         {edit("projects/ai-software-factory-infra.yaml", "tokens: {read: forgejo-config, actions: forgejo-chat, merge: forgejo-merge, gate: forgejo-gate, chat: forgejo-chat}\n", ""), "project ai-software-factory-infra: objects seed: tokens.read names the secret"},
 		"seed coder without merge":    {edit("projects/ai-software-factory-code.yaml", ", merge: forgejo-merge", ""), "project ai-software-factory-code: objects seed with agents coder: tokens.actions and tokens.merge"},
 		"seed names the projects token": {edit("projects/ai-software-factory-infra.yaml", "read: forgejo-config", "read: forgejo-projects"),
 			`project ai-software-factory-infra: tokens.read "forgejo-projects": want one of [forgejo-ci-registrar forgejo-merge forgejo-config]`},

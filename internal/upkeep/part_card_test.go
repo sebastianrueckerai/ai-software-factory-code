@@ -180,14 +180,10 @@ func TestACardWhoseDataIsRestoredEndsWithItsReturnAlone(t *testing.T) {
 	r := newFollowRig(t, followBehind(), provenData)
 	r.statuses(followFluxRed, followFluxGreen)
 	g := r.guardScript(nil)
-	repo := r.fj.Repo(followRepo)
 	token := r.f.Seeded[policy.SecretGate]
 	r.maps.answer = func(all map[string]map[string]string) {
 		if all["factory/part-move"]["phase"] == "restore" { // main asks for an approval that the factory cannot give
 			delete(r.f.Seeded, policy.SecretGate)
-			r.fj.Edit(func() {
-				repo.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{r.fj.BotUser}, "required_approvals": 1.0}
-			})
 		}
 	}
 	const wayOut = "The new version cannot stay. %s, then choose “Merge the revert”.\n\nChoose an answer of this card on the board. A reply alone changes nothing."

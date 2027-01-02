@@ -16,7 +16,6 @@ import (
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
@@ -32,9 +31,7 @@ func (w *rtWorld) rtMergedPull(title string, files map[string]string) int64 {
 	branch := "b-" + strings.ReplaceAll(strings.ToLower(title), " ", "-")
 	w.f.Commit(rtCode, branch, title, files)
 	is := w.f.AddPull(rtCode, "", branch, "main", w.f.BotUser, title)
-	if err := w.fj.MergePullRequestAsBot(context.Background(), "sf", "ai-software-factory-code", is.Number, w.f.Branch(rtCode, branch), forge.Attribution{}, title); err != nil {
-		w.t.Fatal(err)
-	}
+	w.f.Merge(rtCode, is.Number, title)
 	return is.Number
 }
 
@@ -50,17 +47,8 @@ func rtRevert(t *testing.T, w *rtWorld, pr int64, why string) (cases.RollReverte
 // may give.
 func (w *rtWorld) rtProtectMain() {
 	w.t.Helper()
-	for user, token := range map[string]string{gateresults.MergeUser: "merge-tok", factoryd.GateUser: "gate-tok"} {
-		w.f.AddUser(user, "pw")
-		w.f.AddToken(token, user)
-		w.f.Grant(rtCode, user, "write")
-	}
+	w.f.ProtectMain(rtCode)
 	w.fj.Seeded[policy.SecretMerge], w.fj.Seeded[policy.SecretGate] = "merge-tok", "gate-tok"
-	repo := w.f.Repo(rtCode)
-	w.f.Edit(func() {
-		repo.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{gateresults.MergeUser},
-			"enable_approvals_whitelist": true, "approvals_whitelist_username": []any{factoryd.GateUser}, "required_approvals": float64(1), "dismiss_stale_approvals": true}
-	})
 }
 
 // A roll's merged pull request is taken back by a pull request of the bot
@@ -245,7 +233,7 @@ func TestKeepClosesTheRevertOfAPartsMoveThatBrokeOff(t *testing.T) {
 	w.rtProtectMain()
 	delete(w.fj.Seeded, policy.SecretGate) // so the revert stays open
 	merge := w.f.Issue(rtCode, pr).Pull.MergeCommit
-	opened, why, err := factoryd.LandRevert(t.Context(), w.fj, w.fj, w.store, kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"}, merge,
+	opened, why, err := factoryd.LandRevert(t.Context(), w.fj, kernel.Repo{Owner: "sf", Name: "ai-software-factory-code"}, merge,
 		"factory/part-return-"+textutil.ShortSHA(merge), "Return the part", "b", "routine", func(int64) {})
 	if err != nil || opened.Number == 0 || why == "" {
 		t.Fatalf("LandRevert = %+v, %q, %v; want its pull request open", opened, why, err)

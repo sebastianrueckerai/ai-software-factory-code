@@ -446,8 +446,9 @@ func (r *Jobs) PartBackup(ctx context.Context, taskID string) (string, error) {
 	return "", nil
 }
 
-// PartLand merges the pull request of card taskID's move as the bot, at the
-// head the factory pushed alone, once no check of it fails.
+// PartLand lands the pull request of card taskID's move
+// (forge.LandPullRequest), at the head the factory pushed alone, once no check
+// of it fails.
 func (r *Jobs) PartLand(ctx context.Context, taskID string) (taskflow.PartLanded, error) {
 	defer beat(ctx)()
 	m, pr, err := r.partPull(ctx, taskID)
@@ -1051,7 +1052,7 @@ func (r *Jobs) PartReturn(ctx context.Context, taskID string, landed taskflow.Pa
 	if holds {
 		short := textutil.ShortSHA(merge)
 		body := fmt.Sprintf("The move of the part %s (pull request #%d) failed its test, so this pull request reverts its merge %s.", m.part.Name, m.PRNumber, short)
-		state, stuck, err := factoryd.LandRevert(ctx, r.Forgejo, r.Forgejo, r.Store, m.repo, merge, factoryd.RevertBranch(kernel.SourcePart, merge), "Return the move of the part "+m.part.Name, body, "routine", func(number int64) {
+		state, stuck, err := factoryd.LandRevert(ctx, r.Forgejo, m.repo, merge, factoryd.RevertBranch(kernel.SourcePart, merge), "Return the move of the part "+m.part.Name, body, "routine", func(number int64) {
 			r.partStep(ctx, m, fmt.Sprintf("the test failed: pull request #%d reverts the merge.", number))
 		})
 		if err != nil {

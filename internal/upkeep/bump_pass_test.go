@@ -1,7 +1,9 @@
 package upkeep_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -12,11 +14,14 @@ import (
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/converter"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
@@ -140,6 +145,140 @@ func TestTheFinderFilesACardForEachListedUnitOnce(t *testing.T) {
 	res, err = b.runAt(bumpDue.Add(24 * time.Hour))
 	if err != nil || res.Outcome != "no change" || res.Note != "no new move" || len(updateCards(t, b)) != 3 {
 		t.Errorf("the second run %+v %v, %d cards: want no change and the 3 cards", res, err, len(updateCards(t, b)))
+	}
+}
+
+// A card's title holds no digest and at most 70 characters, whatever the list
+// names.
+func TestAMovesTitleIsShortAndNamesNoDigest(t *testing.T) {
+	commit := strings.Repeat("be3ad306", 5)
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{
+		{Group: "bare", From: "sha256:111111111111, sha256:222222222222", To: "sha256:aaaaaaaaaaaa, sha256:bbbbbbbbbbbb"},
+		{Group: "hashed", From: "111111111111", To: "33997073eb6d"},
+		{Group: "mixed", From: "sha256:8ae84a8fafb7, 1.108.35", To: "sha256:c7ee4285b59c, 1.110.4"},
+		{Group: "envoy", From: "v1.39.6-1797429936-" + commit, To: "v1.40.0"},
+		{Group: "url", From: "https://example.org/a-1.tgz", To: "https://example.org/a-2.tgz"},
+		{Group: "https://github.com/temporalio/helm-charts/releases/download/temporal-1.9.0/temporal-1.9.0.tgz", From: "temporal-1.9.0", To: "temporal-1.10.0"},
+		{Group: "many", From: "1.0.0-alpha, 2.0.0-alpha, 3.0.0-alpha", To: "1.0.0-beta, 2.0.0-beta, 3.0.0-beta"},
+	}})
+	if _, err := b.run(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"Move bare to 2 new references",
+		"Move hashed to 1 new reference",
+		"Move mixed from 1.108.35 to 1.110.4",
+		"Move envoy from v1.39.6-1797429936 to v1.40.0",
+		"Move url to 1 new reference",
+		"Move temporal-1.9.0.tgz from temporal-1.9.0 to temporal-1.10.0",
+		"Move many from 1.0.0-alpha, 2.0.0-alpha, 3.0.0-alpha to 1.0.0-beta…",
+	}
+	if got := titles(updateCards(t, b)); !slices.Equal(got, want) {
+		t.Errorf("titles %q, want %q", got, want)
+	}
+}
+
+// failsFor runs the finder night days after the first night while the first
+// requests of pattern fail, one for each of units: the run fails and names them
+// alone.
+func (b *bumpRig) failsFor(night int, pattern string, units ...string) {
+	b.t.Helper()
+	b.fj.FailTimes(pattern, len(units), http.StatusUnprocessableEntity, `{"message":"refused here"}`)
+	_, err := b.runAt(bumpDue.Add(time.Duration(night) * 24 * time.Hour))
+	if err == nil {
+		b.t.Fatalf("the run ended well, want it to name %q", units)
+	}
+	if errors.As(err, new(*temporal.ApplicationError)) {
+		b.t.Errorf("%v: want an error that the run tries again", err)
+	}
+	rest, ok := strings.CutPrefix(err.Error(), "the update did everything except for these units: ")
+	parts := strings.Split(rest, "; ")
+	if !ok || len(parts) != len(units) {
+		b.t.Fatalf("the run ended with %v, want the failures of %q", err, units)
+	}
+	for i, unit := range units {
+		if !strings.HasPrefix(parts[i], unit+": ") {
+			b.t.Errorf("failure %q, want %s's", parts[i], unit)
+		}
+	}
+}
+
+// A card that cannot be filed stops no other one of its run, which fails with
+// the unit's name. The unit is not dropped, so the next run files it.
+func TestACardThatFailsStopsNoOther(t *testing.T) {
+	b := newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove, bumpNodeMove}})
+	b.failsFor(0, "POST /api/v1/repos/"+bumpRepo+"/issues", "go")
+	if got := titles(updateCards(t, b)); !slices.Equal(got, []string{"Move node from v24.22.2 to v24.22.3"}) {
+		t.Fatalf("cards %q, want node's", got)
+	}
+	if drops := bumpDrops(t, b); len(drops) != 0 {
+		t.Errorf("drops %+v, want none", drops)
+	}
+	if note := b.night(1); note != "filed go 1.26.10 → 1.26.11" {
+		t.Errorf("the next run: %q, want go filed", note)
+	}
+}
+
+// The same for the close of a card and for a second try.
+func TestACloseOrASecondTryThatFailsStopsNoOther(t *testing.T) {
+	both := bumpUpdated{units: []upkeep.Move{bumpGoMove, bumpNodeMove}}
+	b := newBumpRig(t, both, bumpUpdated{})
+	b.night(0)
+	b.failsFor(1, "PATCH /api/v1/repos/"+bumpRepo+"/issues/{n}", "go")
+	if is := b.fj.Issue(bumpRepo, cardOf(t, b, bumpNodeMove.Group).IssueNumber); is.State != "closed" {
+		t.Errorf("node's issue is %s, want it closed", is.State)
+	}
+
+	b = newBumpRig(t, bumpUpdated{units: []upkeep.Move{bumpGoMove, bumpNodeMove, bumpSlimA}}, both)
+	b.night(0)
+	slim := cardOf(t, b, bumpSlimA.Group)
+	b.drop(cardOf(t, b, "go").ID, 41, "test")
+	b.drop(cardOf(t, b, bumpNodeMove.Group).ID, 42, "test")
+	b.exec(`UPDATE bump_drops SET dropped_at = now() - interval '9 days' WHERE grp = 'go'`)
+	b.exec(`UPDATE tasks SET status = 'done', finished_at = now() WHERE id = $1`, slim.ID)
+	b.exec(`INSERT INTO events (repository, task_id, kind, actor, via, detail, at) VALUES ($1, $2, $3, 'factory', 'factoryd', '{}', now() + interval '1 second')`, bumpRepo, slim.ID, kernel.EventPullRequestMerged)
+	b.failsFor(1, "POST /api/v1/repos/"+bumpRepo+"/issues", "go")
+	if got := titles(updateCards(t, b)); len(got) != 4 || got[3] != "Move node from v24.22.2 to v24.22.3" {
+		t.Errorf("cards %q, want node's second try as the newest", got)
+	}
+}
+
+// A newer version whose lookup fails stops no other card either, and the run
+// fails as that lookup did: for good where no retry helps, and as held where a
+// part's move pauses the factory, whose end the run waits for.
+func TestARunFailsAsItsCardDid(t *testing.T) {
+	next := upkeep.Move{Group: bumpNodeMove.Group, From: "v24.22.2", To: "v24.22.4"}
+	for kind, paused := range map[string]bool{activityio.TerminalErrType: false, activityio.PauseHeldErrType: true} {
+		b := newBumpRig(t)
+		b.bumpAtMove(bumpUpdated{units: []upkeep.Move{bumpNodeMove}}, bumpMoved)
+		if _, err := b.run(); err != nil {
+			t.Fatal(err)
+		}
+		b.inReview(0)
+		b.bumpAtMove(bumpUpdated{units: []upkeep.Move{next, bumpGoMove}}, bumpUpdated{units: []upkeep.Move{next}, files: map[string]string{"../out": "x"}})
+		pods := 0
+		b.runner.Upstream.Begin = func(context.Context, string, kube.PodNeed) (string, func(), string, error) {
+			if pods++; pods > 1 && paused {
+				return "", nil, "waits for the move of a part", nil
+			}
+			return "", func() {}, "", nil
+		}
+		var suite testsuite.WorkflowTestSuite
+		env := suite.NewTestWorkflowEnvironment()
+		env.SetTestTimeout(time.Minute)
+		upkeep.Register(env, b.runner)
+		env.ExecuteWorkflow(func(ctx workflow.Context) error {
+			ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{StartToCloseTimeout: time.Hour, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 1}})
+			return workflow.ExecuteActivity(ctx, upkeep.ActivityRoutineRun, activityio.RoutineRunInput{Project: bumpProject, Routine: "weekly-bump", Trigger: "cron", Due: bumpDue.Add(24 * time.Hour)}).Get(ctx, nil)
+		})
+		err := env.GetWorkflowError()
+		var app *temporal.ApplicationError
+		if !errors.As(err, &app) || app.Type() != kind || !app.NonRetryable() || !strings.HasPrefix(app.Message(), "the update did everything except for these units: node: ") {
+			t.Errorf("the run ended with %v, want a failure of node's kind %s", err, kind)
+		}
+		if got := titles(updateCards(t, b)); !slices.Equal(got, []string{"Move node from v24.22.2 to v24.22.3", "Move go from 1.26.10 to 1.26.11"}) {
+			t.Errorf("%s: cards %q, want go's beside node's", kind, got)
+		}
 	}
 }
 
@@ -1066,7 +1205,7 @@ func TestADroppedVersionGetsOneMoreTryAfterAnotherUnitMoved(t *testing.T) {
 // of them, once: its failure ends each version. A unit dropped later than that
 // stays alone.
 func TestUnitsThatDroppedTogetherGetOneJointCard(t *testing.T) {
-	slim := "docker.io/library/debian bookworm-slim"
+	slim, sdk := "docker.io/library/debian bookworm-slim", "github.com/modelcontextprotocol/go-sdk/v2"
 	for name, c := range map[string]struct {
 		units []upkeep.Move
 		late  string // dropped 8 days before the others
@@ -1076,6 +1215,8 @@ func TestUnitsThatDroppedTogetherGetOneJointCard(t *testing.T) {
 		"two": {[]upkeep.Move{bumpGoMove, bumpNodeMove}, "", "Move 2 units together: go and node", map[string]string{"go": "node", bumpNodeMove.Group: "go"}},
 		"three": {[]upkeep.Move{bumpGoMove, bumpNodeMove, bumpSlimA}, "", "Move 3 units together: go, node and " + slim[:len(slim)-len(" bookworm-slim")],
 			map[string]string{"go": "node and docker.io/library/debian", bumpNodeMove.Group: "go and docker.io/library/debian", bumpSlimA.Group: "go and node"}},
+		"a long name": {[]upkeep.Move{bumpGoMove, bumpNodeMove, {Group: sdk, From: "v1.8.0", To: "v1.9.1"}}, "", "Move 3 units together: go, node and…",
+			map[string]string{"go": "node and " + sdk, bumpNodeMove.Group: "go and " + sdk, sdk: "go and node"}},
 		"two of three": {[]upkeep.Move{bumpGoMove, bumpNodeMove, bumpSlimA}, bumpSlimA.Group, "Move 2 units together: go and node", map[string]string{"go": "node", bumpNodeMove.Group: "go", bumpSlimA.Group: ""}},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -533,6 +533,13 @@ red:
   a project with `parts` do not wait again: they come from the lists of the
   code repository, where they waited.
 
+  The title of a card names the unit and its versions, and no digest
+  (`moveTitle`): the card's text holds those. A part whose references are
+  digests alone takes the version of their lines in the lists. A card that the
+  finder cannot file, move or close stops no other card of the run. The run
+  does the rest and then fails with the name of each such unit. Nothing is
+  dropped, so the next run tries these units again.
+
   A queued card whose unit the list no longer names closes. A unit that
   the list names with `failed`, so a failed lookup too, keeps its card. The new version of a card in
   review is one more commit on its pull request, and its run takes the new
@@ -2005,9 +2012,8 @@ firing that a part's move holds ([The move of a
 part](policy.md#the-move-of-a-part)) is that move's and counts here never. A
 rollout the task's wall-clock cap passes unconfirmed, and a watch that finds a
 failure, are reverted. The bot opens a pull request that reverts the roll's
-merge (`factory/roll-revert-<sha>`). `factory-gate` approves it where `main`
-asks for an approval, and `factory-merge` merges it once its checks hold, as it
-merged the roll. The roll then waits for the earlier images to run again. The
+merge (`factory/roll-revert-<sha>`). Once its checks hold, `factory-gate`
+approves it and `factory-merge` merges it, as it merged the roll. The roll then waits for the earlier images to run again. The
 roll ends failed in words that name the failure and the revert's pull request.
 A revert that conflicts with `main`, is refused or does not run leaves the roll
 waiting on a human's `roll_revert` case. The case names the failure and the

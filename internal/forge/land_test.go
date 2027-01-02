@@ -13,6 +13,9 @@ import (
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -31,6 +34,11 @@ func landRig(t *testing.T, files map[string]string) (f *forgetest.Forgejo, c *fo
 	f, c = newForge(t)
 	newRepo(t, f, "sf/r", map[string]string{"a.txt": "a\n", "clash.txt": "base\n"})
 	f.Grant("sf/r", projectsUser, "read")
+	f.ProtectMain("sf/r")
+	c.Seeded = map[string]string{policy.SecretMerge: "merge-tok", policy.SecretGate: "gate-tok"}
+	c.Projects = func(context.Context, string) (kernel.Project, bool, error) {
+		return kernel.Project{Tokens: policy.SeedTokens{Merge: policy.SecretMerge, Gate: policy.SecretGate}}, true, nil
+	}
 	if files != nil {
 		f.Commit("sf/r", "main", "workflows", files)
 	}
@@ -226,6 +234,67 @@ func TestLandFindsAMergeWhoseAnswerWasLost(t *testing.T) {
 			t.Errorf("landed after %s and %d merge calls, want 46 s and 2", took, merges)
 		}
 	})
+}
+
+// Where main asks for one approval and factory-merge alone may merge, the
+// landing is approved by factory-gate at the head and merged by factory-merge.
+// Without one of the two tokens it waits for a human and merges nothing.
+func TestLandApprovesAsTheGateAndMergesAsTheMergeAccount(t *testing.T) {
+	t.Parallel()
+	f, c, head, n := landRig(t, nil)
+	if why := c.LandPullRequest(t.Context(), sfr, n, landAttr, "s", nil); why != "" {
+		t.Fatalf("why = %q, want a merge", why)
+	}
+	pull := f.Issue("sf/r", n).Pull
+	if len(pull.Reviews) != 1 || pull.Reviews[0] != (forgetest.Review{User: "factory-gate", State: "APPROVED", CommitID: head, Body: "The factory's own change: s"}) || pull.MergedBy != "factory-merge" {
+		t.Fatalf("reviews %+v, merged by %q; want factory-gate's at %s and factory-merge", pull.Reviews, pull.MergedBy, head)
+	}
+	for secret, want := range map[string]string{
+		policy.SecretGate:  "the gate's approval of pull request #1 failed: the factory holds no gate token for sf/r: its project file names none, or its registration has not run. Approve and merge it by hand",
+		policy.SecretMerge: "the merge failed: the factory holds no merge token for sf/r: its project file names none, or its registration has not run",
+	} {
+		f, c, _, n := landRig(t, nil)
+		delete(c.Seeded, secret)
+		if why := c.LandPullRequest(t.Context(), sfr, n, landAttr, "s", nil); why != want || len(mergeCalls(f)) != 0 {
+			t.Errorf("without %s: why = %q, merges %v; want %q and none", secret, why, mergeCalls(f), want)
+		}
+	}
+}
+
+// An approval of a head that moved is a refusal in the words of HeadMoved.
+func TestAnApprovalOfAHeadThatMovedIsRefused(t *testing.T) {
+	t.Parallel()
+	f, c, head, n := landRig(t, nil)
+	moved := f.Commit("sf/r", "factory/t1", "moves", map[string]string{"b.txt": "b2\n"})
+	if err := c.ApproveOwn(t.Context(), sfr, n, head, "checked"); !errors.Is(err, kube.ErrRefused) || err.Error() != movedFrom(head, moved) {
+		t.Fatalf("err = %v, want %q", err, movedFrom(head, moved))
+	}
+}
+
+func movedFrom(head, moved string) string {
+	return "the head of pull request #1 is " + textutil.ShortSHA(moved) + ", and the pass pushed " + textutil.ShortSHA(head) + ": a push since then is not checked"
+}
+
+// A push that lands while the checks are read ends the landing: no human is
+// asked to approve a head that no check saw, and the gate's approval of the
+// checked head lets nobody merge the new one.
+func TestLandStopsAtAPushDuringItsChecks(t *testing.T) {
+	t.Parallel()
+	f, c, head, n := landRig(t, nil)
+	f.AddStatus("sf/r", head, "ci/build", "success")
+	moved := ""
+	c.HTTP = &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+		if moved == "" && strings.HasSuffix(req.URL.Path, "/status") {
+			moved = f.Commit("sf/r", "factory/t1", "moves", map[string]string{"b.txt": "b2\n"})
+		}
+		return http.DefaultTransport.RoundTrip(req)
+	})}
+	if why := c.LandPullRequest(t.Context(), sfr, n, landAttr, "s", nil); why != movedFrom(head, moved) || len(mergeCalls(f)) != 0 {
+		t.Fatalf("why = %q, merges %v; want %q and none", why, mergeCalls(f), movedFrom(head, moved))
+	}
+	if err := c.MergeOwn(t.Context(), sfr, n, moved, landAttr, "s"); !errors.Is(err, kube.ErrRefused) || !strings.Contains(err.Error(), "enough approvals") {
+		t.Fatalf("a merge of the new head: %v, want it refused for its approval", err)
+	}
 }
 
 type roundTrip func(*http.Request) (*http.Response, error)

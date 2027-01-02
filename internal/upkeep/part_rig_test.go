@@ -216,15 +216,13 @@ func newFollowRig(t *testing.T, files map[string]string, edit ...func(parts []po
 	fj := forgetest.New(t)
 	fj.AddRepo(followRepo, files)
 	fj.Grant(followRepo, fj.BotUser, "write")
-	fj.AddUser(factoryd.GateUser, "gate-pw")
-	fj.AddToken("gate-tok", factoryd.GateUser)
+	fj.ProtectMain(followRepo)
 	fj.AddUser("factory-config", "config-pw")
 	fj.AddToken("config-tok", "factory-config")
 	fj.Grant(followRepo, "factory-config", "read")
 	fj.AddUser("factory-chat", "chat-pw")
 	fj.AddToken("chat-tok", "factory-chat")
 	fj.Grant(followRepo, "factory-chat", "write")
-	fj.Grant(followRepo, factoryd.GateUser, "write")
 	repo := fj.Repo(followRepo)
 	repo.Labels = append(repo.Labels, forgetest.Label{ID: 1, Name: "routine"})
 	fj.AddRepo(canaryRepo, map[string]string{"canary.txt": "first\n"})
@@ -241,9 +239,10 @@ func newFollowRig(t *testing.T, files map[string]string, edit ...func(parts []po
 		}
 	})
 	r.f = &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword,
-		Seeded: map[string]string{policy.SecretGate: "gate-tok", policy.SecretConfig: "config-tok", policy.SecretChat: "chat-tok"}, HTTP: followClient()}
+		Seeded: map[string]string{policy.SecretMerge: "merge-tok", policy.SecretGate: "gate-tok", policy.SecretConfig: "config-tok", policy.SecretChat: "chat-tok"}, HTTP: followClient()}
 	pg := &upkeep.Store{PGStore: factorydtest.Store(t, "upkeep")}
 	r.pg = pg
+	r.f.Projects = pg.ProjectByRepository
 
 	tree := followTree(t)
 	for _, e := range edit {
@@ -289,14 +288,13 @@ func followTree(t *testing.T) policy.Tree {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokens := *tree.Projects["ai-software-factory-infra"].Tokens
-	tokens.Gate = policy.SecretGate // for a main that asks for approvals
+	tokens := tree.Projects["ai-software-factory-infra"].Tokens
 	coder := tree.Projects["ai-software-factory-code"]
 	coder.Repository, coder.Routines, coder.Companions = canaryRepo, nil, nil
 	tree.Projects = map[string]policy.ProjectConfig{kernel.CanaryProject: coder, followProject: {
 		Repository: followRepo, MergeRule: "human", Objects: policy.ObjectsSeed, Agents: policy.AgentsNone,
 		Namespaces: []string{"platform", "forgejo"},
-		Tokens:     &tokens,
+		Tokens:     tokens,
 		Parts: []policy.Part{
 			{Name: "litellm", Paths: []string{"k8s/platform/litellm"}, Notes: "https://example.org/litellm/releases"},
 			{Name: "cache", Paths: []string{followCache}},
@@ -430,7 +428,7 @@ func (r *followRig) cards() []kernel.Task {
 func (r *followRig) card(part string) kernel.Task {
 	r.t.Helper()
 	for _, c := range slices.Backward(r.cards()) {
-		if strings.HasPrefix(c.Objective, "Move "+part+" from ") {
+		if strings.HasPrefix(c.Objective, "Move "+part+" ") {
 			return c
 		}
 	}
@@ -472,12 +470,10 @@ func (r *followRig) mergeCanary(id string) {
 	if c, _, err := r.pg.Task(ctx, id); err != nil || c.Source != kernel.SourceCanary {
 		return
 	}
-	head := r.fj.Commit(canaryRepo, "add-"+id, "add the line", map[string]string{"canary.txt": "first\n" + id + "\n"})
+	r.fj.Commit(canaryRepo, "add-"+id, "add the line", map[string]string{"canary.txt": "first\n" + id + "\n"})
 	pr, err := r.f.CreatePullRequest(ctx, "canary", "canary", "add-"+id, "main", "the line", "")
 	if err == nil {
-		err = r.f.MergePullRequestAsBot(ctx, "canary", "canary", pr.Number, head, forge.Attribution{Role: "test"}, "the line")
-	}
-	if err == nil {
+		r.fj.Merge(canaryRepo, pr.Number, "the line")
 		err = r.pg.SetTaskPR(ctx, id, pr.Number)
 	}
 	if err != nil {

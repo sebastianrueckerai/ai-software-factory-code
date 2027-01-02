@@ -29,7 +29,7 @@ func imagerBreakMaintenance(r *imagerRig) (good string) {
 // pull request.
 var imagerPullWrites = []string{imagerForkWrites, imagerForkPatch, imagerPushWrite, imagerOpenWrite}
 
-// The bot merges only a pull request that changes the project file's
+// The factory merges only a pull request that changes the project file's
 // images block and nothing else, at a head whose tree passes the config
 // check. Anything else, or Forgejo's repeated refusal, leaves it open with
 // one alert naming why, and nothing is cut again.
@@ -96,7 +96,10 @@ func TestImagerAutoMergeRefusals(t *testing.T) {
 						t.Fatalf("reason %q", reason)
 					}
 				case "merge":
-					if !strings.HasPrefix(reason, "Forgejo refused the bot's merge of pull request #1: ") || !strings.Contains(reason, "User not allowed to merge PR") {
+					if reviews := r.Pulls()[0].Pull.Reviews; len(reviews) != 1 {
+						t.Fatalf("reviews %+v after two tries at one head, want one", reviews)
+					}
+					if !strings.HasPrefix(reason, "the merge of pull request #1 was refused: ") || !strings.Contains(reason, "User not allowed to merge PR") {
 						t.Fatalf("reason %q", reason)
 					}
 				default:
@@ -109,8 +112,8 @@ func TestImagerAutoMergeRefusals(t *testing.T) {
 	}
 }
 
-// imagerWithoutMerges are writes but the merge requests, which a failed
-// merge leaves among them.
+// imagerWithoutMerges are writes but the approval and the merge requests, which
+// a failed merge leaves among them.
 func imagerWithoutMerges(writes []string) []string {
-	return slices.DeleteFunc(slices.Clone(writes), func(w string) bool { return strings.Contains(w, "/merge ") })
+	return slices.DeleteFunc(slices.Clone(writes), func(w string) bool { return strings.Contains(w, "/merge ") || w == imagerGateWrite })
 }

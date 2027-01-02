@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.temporal.io/sdk/activity"
 
@@ -36,6 +39,9 @@ type Move struct {
 	// Pins name the version To exactly, for the apply command alone
 	// (UPDATE_PINS), "" where the project's list prints none.
 	Pins string `json:"pins,omitempty"`
+	// Version is the versions of a part's lines in the lists, which To does
+	// not name where a reference is a digest alone.
+	Version string `json:"version,omitempty"`
 }
 
 // BumpFiled is what an update card moves, its newest EventBumpFiled: the
@@ -125,12 +131,44 @@ func (m Move) name() string {
 	return cmp.Or(strings.TrimRight(name, " :"), m.Group)
 }
 
-// moveTitle is the title of move m's card.
-func moveTitle(m Move) string {
-	if m.newDigest() {
-		return "Move " + m.name() + " " + m.From + " to a new digest"
+// noVersion is what a title leaves out of a reference: a digest or a commit,
+// short or whole, and a URL.
+var noVersion = regexp.MustCompile(`https://\S+|[@-]?\b(?:sha256:)?[0-9a-f]{12,}\b`)
+
+// versions are the distinct versions that refs, joined by commas, name, ""
+// for digests alone.
+func versions(refs string) string {
+	var out []string
+	for ref := range strings.SplitSeq(refs, ", ") {
+		if v := noVersion.ReplaceAllString(ref, ""); v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
 	}
-	return "Move " + m.name() + " from " + m.From + " to " + m.To
+	return strings.Join(out, ", ")
+}
+
+// moveTitle is the title of move m's card: its unit and its versions, or the
+// count of its new references where nothing names a version. One longer than
+// a card's title may be names the unit by the end of its path, and is then
+// cut at a word.
+func moveTitle(m Move) string {
+	from, to := versions(m.From), cmp.Or(versions(m.To), versions(m.Version))
+	if to == "" {
+		to = textutil.Plural(strings.Count(m.To, ", ")+1, "new reference", "new references")
+	}
+	move := " to " + to
+	switch from {
+	case "":
+	case to:
+		move = " " + from + " to a new digest"
+	default:
+		move = " from " + from + move
+	}
+	title := "Move " + m.name() + move
+	if utf8.RuneCountInString(title) > brief.TitleMax {
+		title = "Move " + path.Base(m.name()) + move
+	}
+	return textutil.WordCut(title, brief.TitleMax)
 }
 
 // moveText is move m as a note names it.
@@ -149,7 +187,7 @@ func (f BumpFiled) title() string {
 	if len(f.With) == 0 {
 		return moveTitle(f.Move)
 	}
-	return textutil.WordCut(fmt.Sprintf("Move %d units together: %s", len(f.With)+1, unitNames(f.moves())), 200)
+	return textutil.WordCut(fmt.Sprintf("Move %d units together: %s", len(f.With)+1, unitNames(f.moves())), brief.TitleMax)
 }
 
 func unitNames(moves []Move) string {

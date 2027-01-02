@@ -111,7 +111,7 @@ func newGrRig(t *testing.T) *grRig {
 // done plan card id that it merged, the pull request its issue.
 func (g *grRig) card(id, file, text string) kernel.Task {
 	g.t.Helper()
-	n := grMerge(g.t, g.f, g.c, grRepo, id, map[string]string{file: text})
+	n := grMerge(g.t, g.f, grRepo, id, map[string]string{file: text})
 	pr, err := g.c.PullRequestState(context.Background(), "sf", "repo", n)
 	if err != nil {
 		g.t.Fatal(err)

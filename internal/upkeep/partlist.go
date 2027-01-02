@@ -50,9 +50,9 @@ func (r *Jobs) partList(ctx context.Context, p kernel.Project) (tree mainTree, r
 }
 
 // partVersions is the move of part t: the distinct versions of its
-// references before and after, joined.
+// references before and after and of their lines, each joined.
 func partVersions(t follow.Result) Move {
-	var from, to []string
+	var from, to, lines []string
 	add := func(list *[]string, v string) {
 		if !slices.Contains(*list, v) {
 			*list = append(*list, v)
@@ -61,8 +61,9 @@ func partVersions(t follow.Result) Move {
 	for _, m := range t.Moves {
 		add(&from, m.Before)
 		add(&to, m.After)
+		add(&lines, m.Version)
 	}
-	return Move{Group: t.Part.Name, From: strings.Join(from, ", "), To: strings.Join(to, ", ")}
+	return Move{Group: t.Part.Name, From: strings.Join(from, ", "), To: strings.Join(to, ", "), Version: strings.Join(lines, ", ")}
 }
 
 // partData reports whether part t's move can change its stored data.

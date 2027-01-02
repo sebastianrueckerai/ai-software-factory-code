@@ -1,6 +1,7 @@
 package projects_test
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -65,6 +66,11 @@ func newSchemaWorld(t *testing.T, change func(main map[string]string)) *schemaWo
 	f.AddToken("config-tok", "factory-config")
 	f.AddRepo(schemaUp, main)
 	f.Grant(schemaUp, f.BotUser, "write")
+	f.ProtectMain(schemaUp)
+	client.Seeded = map[string]string{policy.SecretMerge: "merge-tok", policy.SecretGate: "gate-tok"}
+	client.Projects = func(context.Context, string) (kernel.Project, bool, error) {
+		return kernel.Project{Tokens: policy.SeedTokens{Merge: policy.SecretMerge, Gate: policy.SecretGate}}, true, nil
+	}
 	f.Fail("POST "+schemaAPI+schemaUp+"/pulls/{n}/merge", http.StatusMethodNotAllowed, `{"message":"Not allowed to merge"}`)
 	f.Grant(schemaUp, "factory-config", "read")
 	f.AddRepo(schemaCode, map[string]string{"a": "1\n"})
@@ -220,8 +226,8 @@ func TestASchemaPassOpensOnePullRequestForAStaleAndAMissingCopy(t *testing.T) {
 	// the second boot finds its pull request open and writes nothing new
 	before := len(w.writes())
 	w.sync(t)
-	if len(w.pulls()) != 1 || slices.ContainsFunc(w.writes()[before:], func(l string) bool { return !strings.Contains(l, "/merge") }) {
-		t.Fatalf("second boot: %d pull requests, writes %q; want the one, and no write but a merge try", len(w.pulls()), w.writes()[before:])
+	if len(w.pulls()) != 1 || slices.ContainsFunc(w.writes()[before:], func(l string) bool { return !strings.Contains(l, "/merge") && !strings.Contains(l, "/reviews") }) {
+		t.Fatalf("second boot: %d pull requests, writes %q; want the one, and no write but an approval and a merge try", len(w.pulls()), w.writes()[before:])
 	}
 
 	// a human closed it and main took the branch: the boot after cuts it afresh

@@ -115,6 +115,9 @@ type Imager struct {
 	// refusals is the last pass's merge refusal of each project's pin pull
 	// request, by "<project> <code>": one that repeats raises an alert.
 	refusals map[string]string
+	// approved is the head of each project's pin pull request that the gate
+	// approved: a merge tried again needs no second approval.
+	approved map[string]string
 	// dispatchErrs is since when the copy of the files of each build, by
 	// "<repository>:<key>", or its dispatch has failed.
 	dispatchErrs map[string]time.Time
@@ -977,7 +980,8 @@ func (i *Imager) open(ctx context.Context, project, repository string, fork kern
 	return nil
 }
 
-// merge merges pr as the bot unless judge finds against it; a finding
+// merge approves and merges pr (forge.ApproveOwn, MergeOwn) unless judge
+// finds against it; a finding
 // leaves it open with one alert per project and code naming why, and so
 // does a refusal by Forgejo that repeats on a later pass, whichever pull
 // request it refuses; a 405 while the head's checks are pending waits. A
@@ -990,7 +994,10 @@ func (i *Imager) merge(ctx context.Context, project string, pr forge.PullRequest
 	}
 	if code == "" {
 		infra := i.Config.Repo
-		err := i.Forgejo.MergePullRequestAsBot(ctx, infra.Owner, infra.Name, pr.Number, pr.HeadSHA, forge.Attribution{Role: pinRole}, pinTitle(project))
+		err := i.approve(ctx, project, pr)
+		if err == nil {
+			err = i.Forgejo.MergeOwn(ctx, infra, pr.Number, pr.HeadSHA, forge.Attribution{Role: pinRole}, pinTitle(project))
+		}
 		if !errors.Is(err, kube.ErrRefused) {
 			if err == nil {
 				delete(i.refusals, project+" merge")
@@ -1005,7 +1012,7 @@ func (i *Imager) merge(ctx context.Context, project string, pr forge.PullRequest
 				return nil
 			}
 		}
-		code, why = "merge", fmt.Sprintf("Forgejo refused the bot's merge of pull request #%d: %v", pr.Number, err)
+		code, why = "merge", fmt.Sprintf("the merge of pull request #%d was refused: %v", pr.Number, err)
 	}
 	if (code == "check" || code == "merge") && pr.MergeBase != head {
 		return i.closePin(ctx, pr, fmt.Sprintf("its branch was cut from %s, main is at %s now, and %s; the next pass cuts it afresh from main", pr.MergeBase, head, why))
@@ -1021,6 +1028,21 @@ func (i *Imager) merge(ctx context.Context, project string, pr forge.PullRequest
 	}
 	i.alert(ctx, alerts.Alert{Kind: alerts.AlertImage, Source: "pin", Fingerprint: key,
 		Detail: map[string]any{"project": project, "pull_request": pr.Number, "reason": why}})
+	return nil
+}
+
+// approve is the gate's approval of pr at its head, given once.
+func (i *Imager) approve(ctx context.Context, project string, pr forge.PullRequestRef) error {
+	if i.approved[project] == pr.HeadSHA {
+		return nil
+	}
+	if err := i.Forgejo.ApproveOwn(ctx, i.Config.Repo, pr.Number, pr.HeadSHA, "The factory's own change: "+pinTitle(project)); err != nil {
+		return err
+	}
+	if i.approved == nil {
+		i.approved = map[string]string{}
+	}
+	i.approved[project] = pr.HeadSHA
 	return nil
 }
 

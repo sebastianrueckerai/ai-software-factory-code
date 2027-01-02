@@ -24,6 +24,8 @@ type Pull struct {
 // Review is a submitted review.
 type Review struct {
 	User, State, CommitID, Body string
+	// Dismissed: a push came after the approval, and the rule dismisses those
+	Dismissed bool
 }
 
 // AddPull opens a pull request on full from branch head of headRepo
@@ -82,6 +84,11 @@ func (f *Forgejo) refreshPull(r *Repo, is *Issue) {
 			f.fatalf("%v", err)
 		}
 		p.HeadSHA = head
+		if r.Protections[p.Base]["dismiss_stale_approvals"] == true {
+			for i := range p.Reviews {
+				p.Reviews[i].Dismissed = p.Reviews[i].State == "APPROVED"
+			}
+		}
 	}
 	base := f.git.branch(r.Full(), p.Base)
 	if key := head + " " + base; key != p.checked {
@@ -295,9 +302,6 @@ func (f *Forgejo) routePulls() {
 		case is.State != "open":
 			apiError(w, http.StatusMethodNotAllowed, "The PR is closed")
 			return
-		case opt.HeadCommitID != "" && opt.HeadCommitID != p.HeadSHA:
-			apiError(w, http.StatusConflict, "head out of date")
-			return
 		case !p.Mergeable:
 			apiError(w, http.StatusMethodNotAllowed, "Please try again later")
 			return
@@ -306,29 +310,16 @@ func (f *Forgejo) routePulls() {
 			apiError(w, http.StatusMethodNotAllowed, why)
 			return
 		}
-		head := p.Head
-		if p.HeadRepo != repo.Full() {
-			head = p.HeadRepo + ":" + p.Head
-		}
-		message := cmpOr(strings.TrimSpace(opt.Title), "Merge pull request '"+is.Title+"' (#"+itoa(is.Number)+") from "+head+" into "+p.Base)
-		if msg := strings.TrimSpace(opt.Message); msg != "" {
-			message += "\n\n" + msg
-		}
-		sha, conflict, err := f.git.merge(repo.Full(), f.git.branch(repo.Full(), p.Base), p.HeadSHA, message)
-		if err == nil && !conflict {
-			err = f.git.setRef(repo.Full(), "refs/heads/"+p.Base, sha)
-		}
-		switch {
-		case err != nil:
-			apiError(w, http.StatusInternalServerError, err.Error())
-			return
-		case conflict:
-			apiError(w, http.StatusConflict, "Merge conflict")
+		// Forgejo judges the protection before the head, and an empty head
+		// fits every head
+		if opt.HeadCommitID != "" && opt.HeadCommitID != p.HeadSHA {
+			apiError(w, http.StatusConflict, "head out of date")
 			return
 		}
-		p.Merged, p.MergedAt, p.MergedBy, p.MergeCommit = true, f.now(), login, sha
-		f.setState(is, "closed", login)
-		f.refreshPulls()
+		if status, why := f.mergePull(repo, is, login, opt.Title, opt.Message); status != http.StatusOK {
+			apiError(w, status, why)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 	})
 	m.HandleFunc("POST /api/v1/repos/{owner}/{repo}/pulls/{n}/reviews", func(w http.ResponseWriter, r *http.Request) {
@@ -357,6 +348,64 @@ func (f *Forgejo) routePulls() {
 	})
 }
 
+// ProtectMain gives main of full the protection of the factory's own
+// repositories: factory-merge alone merges, after one approval, which
+// factory-gate may give. Their tokens are merge-tok and gate-tok.
+func (f *Forgejo) ProtectMain(full string) {
+	for user, token := range map[string]string{"factory-merge": "merge-tok", "factory-gate": "gate-tok"} {
+		f.AddUser(user, "pw")
+		f.AddToken(token, user)
+		f.Grant(full, user, "write")
+	}
+	repo := f.Repo(full)
+	f.Edit(func() {
+		repo.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{"factory-merge"},
+			"enable_approvals_whitelist": true, "approvals_whitelist_username": []any{"factory-gate"}, "required_approvals": float64(1),
+			"dismiss_stale_approvals": true, "ignore_stale_approvals": true}
+	})
+}
+
+// Merge merges pull request number of full at its head as the bot, whatever
+// main's protection asks: a merge that a test starts from.
+func (f *Forgejo) Merge(full string, number int64, message string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	repo := f.repos[full]
+	is := f.issue(repo, number)
+	f.refreshPull(repo, is)
+	if status, why := f.mergePull(repo, is, f.BotUser, "", message); status != http.StatusOK {
+		f.fatalf("merge of %s#%d: %d %s", full, number, status, why)
+	}
+}
+
+// mergePull merges is into its base as login and answers the API's status,
+// with why when it is no 200.
+func (f *Forgejo) mergePull(repo *Repo, is *Issue, login, title, text string) (status int, why string) {
+	p := is.Pull
+	head := p.Head
+	if p.HeadRepo != repo.Full() {
+		head = p.HeadRepo + ":" + p.Head
+	}
+	message := cmpOr(strings.TrimSpace(title), "Merge pull request '"+is.Title+"' (#"+itoa(is.Number)+") from "+head+" into "+p.Base)
+	if text = strings.TrimSpace(text); text != "" {
+		message += "\n\n" + text
+	}
+	sha, conflict, err := f.git.merge(repo.Full(), f.git.branch(repo.Full(), p.Base), p.HeadSHA, message)
+	if err == nil && !conflict {
+		err = f.git.setRef(repo.Full(), "refs/heads/"+p.Base, sha)
+	}
+	switch {
+	case err != nil:
+		return http.StatusInternalServerError, err.Error()
+	case conflict:
+		return http.StatusConflict, "Merge conflict"
+	}
+	p.Merged, p.MergedAt, p.MergedBy, p.MergeCommit = true, f.now(), login, sha
+	f.setState(is, "closed", login)
+	f.refreshPulls()
+	return http.StatusOK, ""
+}
+
 // protected answers why the base branch's protection refuses login's
 // merge of is, "" when it allows it.
 func (f *Forgejo) protected(r *Repo, is *Issue, login string) string {
@@ -370,7 +419,12 @@ func (f *Forgejo) protected(r *Repo, is *Issue, login string) string {
 	if need, _ := rule["required_approvals"].(float64); need > 0 {
 		var got float64
 		for _, rv := range is.Pull.Reviews {
-			if rv.State == "APPROVED" && (rule["dismiss_stale_approvals"] != true || rv.CommitID == is.Pull.HeadSHA) {
+			if rule["enable_approvals_whitelist"] == true && !slices.Contains(anyStrings(rule["approvals_whitelist_username"]), rv.User) {
+				continue
+			}
+			// an approval of an older head that came after the push counts, unless
+			// the rule ignores stale ones
+			if rv.State == "APPROVED" && !rv.Dismissed && (rule["ignore_stale_approvals"] != true || rv.CommitID == is.Pull.HeadSHA) {
 				got++
 			}
 		}
