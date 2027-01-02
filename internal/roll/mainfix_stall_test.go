@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -29,6 +30,25 @@ func TestABlockedRunBehindAFailedJobIsRedAfterTheGrace(t *testing.T) {
 	})
 	if _, ok := w.Pause(); !ok || stalled.Jobs[0].Attempt != 2 {
 		t.Fatalf("pause %v, attempt %d; want the stalled run worked as a red", ok, stalled.Jobs[0].Attempt)
+	}
+}
+
+// A red run that its judge says runs again, a stalled one too, pauses nothing and
+// gets no second re-run from the repair of main.
+func TestARunThatRunsAgainByItsJudgePausesNothing(t *testing.T) {
+	w := mfNewWorld(t)
+	w.Read = factoryd.RunGoesOn
+	red := w.Run("failure", w.Commit("one"), mfJob("check", "failure", 1, "boom"))
+	w.Polls(2)
+	stalled := w.Run("blocked", w.Commit("two"), mfJob("check", "failure", 1, "boom"), mfJob("image", "blocked", 1, ""))
+	w.Client.HTTP = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	synctest.Test(t, func(*testing.T) {
+		w.Polls(1)
+		time.Sleep(6 * time.Minute)
+		w.Polls(1)
+	})
+	if p, ok := w.Pause(); ok || red.Jobs[0].Attempt != 1 || stalled.Jobs[0].Attempt != 1 || len(w.Issues()) != 0 {
+		t.Fatalf("pause %+v (%v), attempts %d %d, %d issues; want nothing", p, ok, red.Jobs[0].Attempt, stalled.Jobs[0].Attempt, len(w.Issues()))
 	}
 }
 

@@ -63,9 +63,10 @@ type Job struct {
 
 // Step is one step of a job's attempt.
 type Step struct {
-	Number int64  `json:"number"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
+	Number  int64     `json:"number"`
+	Name    string    `json:"name"`
+	Status  string    `json:"status"`
+	Stopped time.Time `json:"stopped,omitzero"`
 }
 
 // Task is one entry of actions/tasks.

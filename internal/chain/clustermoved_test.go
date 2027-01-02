@@ -142,8 +142,8 @@ func TestACheckRedAgainWhileTheClusterMovesIsRed(t *testing.T) {
 	moved(t, r.pg, kernel.SourcePart, 20*time.Minute, 0)
 	r.status("failure", check, jobPath)
 	r.run(7, ranRed(11))
-	r.failsAt(1, testRed)
-	redWith(t, r, r.waitChecks(), 1, `job "check" of CI run 7 failed again at attempt 2, its re-run: a test failure, not a kill`)
+	r.failsAt(1, nil, testRed)
+	redWith(t, r, r.waitChecks(), 1, `Attempt 2 of job "check" of CI run 7 failed: a step reported the failure.`)
 }
 
 // A project's main that failed while a part moved runs again once, with no
@@ -167,10 +167,10 @@ func TestAMainRunThatFailedWhileTheClusterMovedRunsAgainWithNoCard(t *testing.T)
 
 // Forgejo goes away for nine reads of the head's status, more than the five
 // attempts of the activity, and once more, as the check turned red, for three
-// reads of its run. The one attempt waits through both, re-runs the killed job
-// and answers its green.
+// reads of its run. The one attempt waits through both, runs the job without a
+// verdict again and answers its green.
 func TestTheChecksWaitReadsAgainWhileForgejoIsAway(t *testing.T) {
-	r := killedRun(t, true, killed)
+	r := cutRun(t, true, runnerEnded)
 	r.passes()
 	down := `{"message":"down"}`
 	r.fj.FailTimes("GET /api/v1/repos/"+r.repo+"/commits/"+r.head+"/status", 9, http.StatusBadGateway, down)
@@ -369,7 +369,7 @@ func TestACheckCancelledUnderAStandingPauseWaitsForItsEnd(t *testing.T) {
 		_, _ = r.pg.DB().ExecContext(context.Background(), `UPDATE tasks SET status = 'done', finished_at = now() WHERE id = 't-pause'`)
 		shown <- line
 	}()
-	res := r.waitChecks()
+	res := r.waitOnce()
 	if line := <-shown; line != "waits for the update of postgres, card #901: no session, check or merge starts until it ends" {
 		t.Errorf("the card says %q", line)
 	}

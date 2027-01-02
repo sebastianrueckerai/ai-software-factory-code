@@ -205,7 +205,7 @@ func (d DeathReader) Read(ctx context.Context, in sessionfacts.DeathInput) kube.
 		e.Message = ""
 		r.Events = append(r.Events, e)
 	}
-	r.Started = in.Started
+	r.Started, r.KernelRead = in.Started, asked
 	r.Restarts = d.restarts(ctx, in, life)
 	return r
 }

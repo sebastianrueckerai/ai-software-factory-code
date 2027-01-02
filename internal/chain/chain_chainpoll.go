@@ -143,9 +143,9 @@ type ChainPoller struct {
 	// records none.
 	Timeline *factoryd.Timeline
 	// RedMain judges a project's main off its newest push runs and its head
-	// commit, and repairs a red one (roll.MainFix.Judge). stands is
-	// platformRerun on one run.
-	RedMain func(ctx context.Context, proj kernel.Project, runs []forge.ActionRun, head string, stands func(context.Context, forge.ActionRun) bool) error
+	// commit, and repairs a red one (roll.MainFix.Judge). read is
+	// runAgain on one run.
+	RedMain func(ctx context.Context, proj kernel.Project, runs []forge.ActionRun, head string, read func(context.Context, forge.ActionRun) factoryd.RedRead) error
 	// EndRedMain ends the pause of a red main that no poll can judge any more,
 	// since the project is not served, why says (roll.MainFix.End).
 	EndRedMain func(ctx context.Context, proj kernel.Project, why string) error
@@ -168,7 +168,7 @@ type ChainPoller struct {
 	episodes   map[headKey]chainEpisode     // the head rows watched between polls
 	ends       map[string]map[string]string // repository -> covered card -> the end failure it last logged
 	woken      map[string]bool              // the held cards already woken on a landed companion pin
-	rerunMu    sync.Mutex                   // held by platformRerun, which a part's judgment calls beside the poll; guards judged
+	rerunMu    sync.Mutex                   // held by runAgain, which a part's judgment calls beside the poll; guards judged
 	judged     map[string]bool              // repository, run, attempt -> judged: true when Forgejo refused the re-run of a run the platform may have turned red
 
 	pollMu sync.Mutex
@@ -581,9 +581,9 @@ func (p *ChainPoller) record(ctx context.Context, proj kernel.Project, cfg polic
 	}
 	// a fault of the repair stops no recording, and the next tick tries again
 	key := proj.Repository + " red main"
-	if err := p.RedMain(ctx, proj, seen, mainHead, func(ctx context.Context, run forge.ActionRun) bool {
-		stands, _ := p.platformRerun(ctx, proj.Repository, []forge.ActionRun{run})
-		return stands
+	if err := p.RedMain(ctx, proj, seen, mainHead, func(ctx context.Context, run forge.ActionRun) factoryd.RedRead {
+		read, _ := p.runAgain(ctx, proj.Repository, []forge.ActionRun{run})
+		return read
 	}); err != nil {
 		if p.failed[key] != err.Error() {
 			log.Printf("chain poller: %s: red main: %v", proj.Repository, err)
@@ -1118,7 +1118,7 @@ func (p *ChainPoller) headVerdict(ctx context.Context, repo kernel.Repo, cfg pol
 // contexts the project's chain requires. verdict is success, failure or
 // pending; findings name each red or pending run with its link, and each
 // required context with its state and the text of the status. A commit that
-// only CI runs fail is pending while their re-run stands that platformRerun
+// only CI runs fail is pending while their re-run stands that runAgain
 // asks for, the poll's own rule. Such a run whose re-run Forgejo refuses says
 // nothing about the commit, so the verdict is the one without it.
 func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string) (verdict string, findings []string, err error) {
@@ -1149,9 +1149,9 @@ func (p *ChainPoller) CommitVerdict(ctx context.Context, repository, sha string)
 	if verdict == "failure" && !slices.ContainsFunc(combined.Statuses, func(s forge.CommitStatus) bool {
 		return failed(s) && slices.Contains(resolved.Requires, s.Context) && !ofRun(s, stuck)
 	}) {
-		stands, refused := p.platformRerun(ctx, repository, stuck)
+		read, refused := p.runAgain(ctx, repository, stuck)
 		switch {
-		case stands:
+		case read != factoryd.RunIsRed:
 			verdict = "pending"
 		case len(refused) > 0:
 			seen = slices.DeleteFunc(slices.Clone(seen), func(r forge.ActionRun) bool {
@@ -1406,7 +1406,7 @@ func (p *ChainPoller) projectOf(ctx context.Context, repository string) (kernel.
 // to repair and a running one may still end red, so only red contexts on green
 // runs file a card here.
 func (p *ChainPoller) repair(ctx context.Context, repository string, run forge.ActionRun, findings []string, stuck []forge.ActionRun) {
-	if stands, _ := p.platformRerun(ctx, repository, stuck); stands {
+	if read, _ := p.runAgain(ctx, repository, stuck); read != factoryd.RunIsRed {
 		return
 	}
 	log.Printf("chain poller: %s head %s red: %s", repository, run.CommitSHA, strings.Join(findings, "; "))
@@ -1416,25 +1416,35 @@ func (p *ChainPoller) repair(ctx context.Context, repository string, run forge.A
 	}
 }
 
-// platformRerun runs the red runs of a red head again that the platform
-// may have turned red (factoryd.RerunPlatformRed), with no alert and no
-// card. stands is true while such a re-run
-// stands or the answer is not read yet: one asked now, a red run of stuck
-// whose jobs run again, or a read that failed within factoryd.PlatformReadWait of the run's end.
-// refused are the runs whose re-run Forgejo refuses. A project's red run whose
-// jobs rolled is the repair's of a red main alone (factoryd.Rolls). A run is judged once per
-// attempt; an answer that the platform had no part in it stands only from
+// runAgain runs the red runs of a red head again that no test made red: those
+// that the platform may have turned red (factoryd.RerunPlatformRed), and those
+// whose red jobs all ended without a verdict within their bound
+// (factoryd.EndOf), with no alert and no
+// card. read is factoryd.RunGoesOn while such a re-run
+// stands: one asked now, or a red run of stuck
+// whose jobs run again. It is factoryd.RunIsUnread while a read of the run fails
+// or its answer may still come, at most factoryd.PlatformReadWait after the run's end.
+// refused are the runs that the platform may have turned red and whose re-run
+// Forgejo refuses. A project's red run whose
+// jobs rolled is the repair's of a red main alone (factoryd.Rolls): its re-run
+// starts at the job staging. A run is judged once per
+// attempt; an answer that the run is red stands only from
 // PlatformReadWait after its end, since the record of a move may come late.
-func (p *ChainPoller) platformRerun(ctx context.Context, repository string, stuck []forge.ActionRun) (stands bool, refused []forge.ActionRun) {
+// A blocked run comes here only once its red job stands for a minute
+// (roll.MainFix), and its blocked jobs wait for that one.
+func (p *ChainPoller) runAgain(ctx context.Context, repository string, stuck []forge.ActionRun) (read factoryd.RedRead, refused []forge.ActionRun) {
 	p.rerunMu.Lock()
 	defer p.rerunMu.Unlock()
+	early := func(r forge.ActionRun) bool { return p.now().Sub(r.Stopped) < factoryd.PlatformReadWait }
 	proj, ok, err := p.projectOf(ctx, repository)
 	if err != nil {
 		log.Printf("chain poller: %s: read the projects: %v", repository, err)
-		return true, nil
+		if slices.ContainsFunc(stuck, early) {
+			return factoryd.RunIsUnread, nil
+		}
 	}
 	if !ok {
-		return false, nil
+		return factoryd.RunIsRed, nil
 	}
 	judge := func(key string, no bool) {
 		if p.judged == nil || len(p.judged) >= chainRangesKept {
@@ -1444,19 +1454,21 @@ func (p *ChainPoller) platformRerun(ctx context.Context, repository string, stuc
 	}
 	repo, token := proj.Repo(), p.Forgejo.Access(proj).Actions
 	for _, r := range stuck {
-		if r.Status != "cancelled" && r.Status != "failure" {
+		if r.Status != "cancelled" && r.Status != "failure" && r.Status != "blocked" {
 			continue
 		}
 		jobs, err := p.Forgejo.TimedRunJobs(ctx, token, repo.Owner, repo.Name, r)
 		if err != nil {
 			log.Printf("chain poller: %s: read the jobs of run %d: %v", repository, r.Index, err)
-			return true, nil
-		}
-		if slices.ContainsFunc(jobs, func(j forge.ActionJob) bool { return !forge.DoneStatus(j.Status) }) {
-			return true, nil
-		}
-		if factoryd.Rolls(jobs) {
+			if early(r) {
+				return factoryd.RunIsUnread, nil
+			}
 			continue
+		}
+		if slices.ContainsFunc(jobs, func(j forge.ActionJob) bool {
+			return !forge.DoneStatus(j.Status) && (r.Status != "blocked" || j.Status != "blocked")
+		}) {
+			return factoryd.RunGoesOn, nil
 		}
 		attempt, ended := int64(0), time.Time{}
 		for _, j := range jobs {
@@ -1472,25 +1484,66 @@ func (p *ChainPoller) platformRerun(ctx context.Context, repository string, stuc
 			}
 			continue
 		}
-		again, hold, err := factoryd.RerunPlatformRed(ctx, p.Forgejo, p.Store, p.Rollout, token, repo, r, jobs, p.now())
+		// a blocked run whose jobs Forgejo wrote no end of has no time to judge it by
+		if factoryd.Rolls(jobs) || r.Status == "blocked" && ended.IsZero() {
+			continue
+		}
+		again, wait, err := factoryd.RerunPlatformRed(ctx, p.Forgejo, p.Store, p.Rollout, token, repo, r, jobs, p.now())
 		switch {
-		case hold:
+		case wait:
 			log.Printf("chain poller: %s: run %d is red; asking again what the platform did: %v", repository, r.Index, err)
-			return true, nil
+			return factoryd.RunIsUnread, nil
 		case errors.Is(err, forge.ErrNoRerun):
 			log.Printf("chain poller: %s: the platform may have turned run %d red, and its re-run is refused, so it is no evidence against a move: %v", repository, r.Index, err)
 			judge(key, true)
 			refused = append(refused, r)
+			continue
 		case err != nil:
 			log.Printf("chain poller: %s: run %d is red, and what the platform did to it did not read or its re-run failed: %v", repository, r.Index, err)
 		case len(again) > 0:
 			log.Printf("chain poller: %s: the platform took run %d down at %s or moved a part of the cluster while it ran: its red jobs run again", repository, r.Index, r.CommitSHA)
-			return true, nil
-		case p.now().Sub(ended) >= factoryd.PlatformReadWait:
+			return factoryd.RunGoesOn, nil
+		}
+		unjudged, hold := p.unjudged(ctx, repo, token, r, jobs)
+		if hold {
+			return factoryd.RunIsUnread, nil
+		}
+		if unjudged {
+			err := p.Forgejo.RerunRed(ctx, token, repo.Owner, repo.Name, r.ID, forge.RedJobs(jobs))
+			if err == nil {
+				log.Printf("chain poller: %s: the red jobs of run %d at %s ended without a verdict: they run again", repository, r.Index, r.CommitSHA)
+				return factoryd.RunGoesOn, nil
+			}
+			log.Printf("chain poller: %s: the red jobs of run %d ended without a verdict, and their re-run failed: %v", repository, r.Index, err)
+			if errors.Is(err, forge.ErrNoRerun) {
+				judge(key, false)
+			}
+			continue
+		}
+		if p.now().Sub(ended) >= factoryd.PlatformReadWait {
 			judge(key, false)
 		}
 	}
-	return false, refused
+	return factoryd.RunIsRed, refused
+}
+
+// unjudged reports whether every red job of jobs, those of run r, ended without a
+// verdict and may run again (factoryd.EndOf). hold says that one reads later.
+func (p *ChainPoller) unjudged(ctx context.Context, repo kernel.Repo, token string, r forge.ActionRun, jobs []forge.ActionJob) (all, hold bool) {
+	red := forge.RedJobs(jobs)
+	all = len(red) > 0
+	for _, j := range red {
+		if j.Status != "failure" {
+			all = false
+			continue
+		}
+		end, wait, err := factoryd.EndOf(ctx, p.Forgejo, p.Store, token, repo, r, j, p.now())
+		if err != nil {
+			log.Printf("chain poller: %s: run %d: %v", repo, r.Index, err)
+		}
+		all, hold = all && end.RunsAgain(j.Attempt), hold || wait
+	}
+	return all, hold
 }
 
 // raiseChainAlert files the repository's open alert of kind — one row per

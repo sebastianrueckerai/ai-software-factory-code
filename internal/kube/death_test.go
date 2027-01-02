@@ -110,8 +110,11 @@ func TestClassifyNamesTheFirstCauseThatHolds(t *testing.T) {
 }
 
 // A disruption names its cause when Kubernetes names it, and a deletion
-// whose cause Kubernetes does not name keeps its plain words.
+// whose cause Kubernetes does not name keeps its plain words. An end that no
+// rule names reads as what was measured of it: the exit code, the
+// pod's life, and the kernel logs only when they were read.
 func TestShortNamesWhatEndedThePod(t *testing.T) {
+	start := time.Date(2027, 1, 2, 12, 35, 51, 0, time.UTC)
 	for _, c := range []struct {
 		r    kube.DeathRecord
 		want string
@@ -120,6 +123,11 @@ func TestShortNamesWhatEndedThePod(t *testing.T) {
 		{kube.DeathRecord{Rule: kube.RuleDisruption, Condition: "DeletionByTaintManager"}, "Kubernetes stopped the pod: its node was marked for eviction"},
 		{kube.DeathRecord{Rule: kube.RuleDisruption, Condition: "SomethingNew"}, "Kubernetes stopped the pod"},
 		{kube.DeathRecord{Rule: kube.RuleDeleted}, "the pod was deleted outside the factory"},
+		{kube.DeathRecord{Rule: kube.RuleNone}, "no cluster cause found"},
+		{kube.DeathRecord{Rule: kube.RuleNone, ExitCode: 128, Reason: "Error", Started: start, Finished: start.Add(23*time.Minute + 29*time.Second), At: start.Add(2 * time.Hour), KernelRead: true},
+			"the pod's container ended after 23m with exit code 128, the code that a lost gVisor sandbox leaves, and no line of the nodes' kernel logs named a kill of it"},
+		{kube.DeathRecord{Rule: kube.RuleNone, ExitCode: 128, Reason: "StartError"}, "the pod's container ended with exit code 128"},
+		{kube.DeathRecord{Rule: kube.RuleNone, ExitCode: 1, Reason: "Error", Started: start, At: start.Add(3 * time.Minute)}, "the pod's container ended with exit code 1"},
 	} {
 		if got := c.r.Short(); got != c.want {
 			t.Errorf("Short of %s/%s = %q, want %q", c.r.Rule, c.r.Condition, got, c.want)

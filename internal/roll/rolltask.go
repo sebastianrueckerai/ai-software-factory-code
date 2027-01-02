@@ -59,6 +59,7 @@ func registryPath(ref string) string {
 // RollerStore is what the roller keeps: the roll requests and the tasks
 // it files.
 type RollerStore interface {
+	factoryd.CIFacts
 	CreateTask(ctx context.Context, t kernel.Task) error
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 	RollTaskPRs(ctx context.Context, repository string) ([]int64, error)

@@ -183,7 +183,8 @@ func (t *taskRun) waitChecksArgs(commit string, follow bool) []any {
 }
 
 // waitChecks runs the checks wait on commit until its checks end, and starts it
-// again after each pause of a part's move that held them back and while main is
+// again after each pause of a part's move that held them back, after each re-run of
+// a job that ended without a verdict, and while main is
 // red the same way. onRedMain says that a red main held a red head.
 func (t *taskRun) waitChecks(commit string, follow bool, checks *activityio.ChecksResult) (onRedMain bool, v verdict, decided bool, err error) {
 	for {

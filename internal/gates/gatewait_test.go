@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"go.temporal.io/sdk/temporal"
@@ -45,29 +46,31 @@ func TestAGatesPodWaitingForANodeShowsTheWaitOnItsCardUntilItStarts(t *testing.T
 		Need: r.runner.TrackNeed, Namespace: r.runner.SessionNamespace}
 	g2ReproCard(r, "go test ./internal/x -run TestY")
 	c.script(podRuns(g2ReproLine(2, "--- FAIL: TestY at the base")), podRuns(g2ReproLine(0, "ok")))
-	done := make(chan error, 1)
-	go func() { _, err := g2Reproduction(t, r); done <- err }()
-	want := sessionfacts.NodeWaitReason + "a check needs 4Gi of memory, and no node has it free. " + sessionfacts.RoomStaysFull
-	await(t, "the card shows the node wait", func() bool {
-		row, _, err := r.pg.Task(t.Context(), r.task)
-		return err == nil && row.QueueReason == want && row.QueueFactory
-	})
-	row, _, _ := r.pg.Task(t.Context(), r.task)
-	if row.Status != "in-review" || len(c.created()) != 0 {
-		t.Fatalf("while it waits the card is %s with %d pods; want in-review and none", row.Status, len(c.created()))
-	}
-	nodes.full.Store(false)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
+	synctest.Test(t, func(t *testing.T) {
+		done := make(chan error, 1)
+		go func() { _, err := g2Reproduction(t, r); done <- err }()
+		want := sessionfacts.NodeWaitReason + "a check needs 4Gi of memory, and no node has it free. " + sessionfacts.RoomStaysFull
+		await(t, "the card shows the node wait", func() bool {
+			row, _, err := r.pg.Task(t.Context(), r.task)
+			return err == nil && row.QueueReason == want && row.QueueFactory
+		})
+		row, _, _ := r.pg.Task(t.Context(), r.task)
+		if row.Status != "in-review" || len(c.created()) != 0 {
+			t.Fatalf("while it waits the card is %s with %d pods; want in-review and none", row.Status, len(c.created()))
 		}
-	case <-time.After(time.Minute):
-		t.Fatal("the reproduction did not end after the node had room")
-	}
-	if row, _, err := r.pg.Task(t.Context(), r.task); err != nil || row.QueueReason != "" || row.QueueFactory || row.Status != "in-review" {
-		t.Fatalf("after the pods started the card is %s with %q, %v; want in-review and no wait", row.Status, row.QueueReason, err)
-	}
+		nodes.full.Store(false)
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(time.Minute):
+			t.Fatal("the reproduction did not end after the node had room")
+		}
+		if row, _, err := r.pg.Task(t.Context(), r.task); err != nil || row.QueueReason != "" || row.QueueFactory || row.Status != "in-review" {
+			t.Fatalf("after the pods started the card is %s with %q, %v; want in-review and no wait", row.Status, row.QueueReason, err)
+		}
+	})
 }
 
 // tripCount counts the gate_bound alerts of a watch and the trips it signals
@@ -105,14 +108,16 @@ func reproWatched(t *testing.T, logDelay time.Duration) *tripCount {
 			trips.signals.Add(1)
 			return nil
 		}}
-	env := g6watchEnv(t, g, func(env *testsuite.TestActivityEnvironment) { r.runner.RegisterActivities(env) })
-	go func() {
-		time.Sleep(time.Second)
-		nodes.full.Store(false)
-	}()
-	if _, err := env.ExecuteActivity(stepnames.ActivityGateReproduction, r.task, r.pr, r.head); err != nil {
-		t.Fatal(err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		env := g6watchEnv(t, g, func(env *testsuite.TestActivityEnvironment) { r.runner.RegisterActivities(env) })
+		go func() {
+			time.Sleep(time.Second)
+			nodes.full.Store(false)
+		}()
+		if _, err := env.ExecuteActivity(stepnames.ActivityGateReproduction, r.task, r.pr, r.head); err != nil {
+			t.Fatal(err)
+		}
+	})
 	return trips
 }
 
@@ -178,7 +183,7 @@ func TestAGatesWaitStepHoldsItsRoomAndTheGateRunsItsPodsOnItsTurn(t *testing.T) 
 	c := g2Pods(t, r)
 	nodes := &roomNodes{}
 	var older atomic.Bool
-	since := time.Now().Add(-time.Hour)
+	var since time.Time
 	r.runner.Placer = &factoryd.Placer{Kube: nodes, Repos: func(context.Context) ([]factoryd.CIRepo, error) { return nil, nil },
 		Need: r.runner.TrackNeed, Namespace: r.runner.SessionNamespace,
 		Cards: func(context.Context) ([]kernel.Task, error) {
@@ -190,37 +195,40 @@ func TestAGatesWaitStepHoldsItsRoomAndTheGateRunsItsPodsOnItsTurn(t *testing.T) 
 	const command = "go test ./internal/x -run TestY"
 	g2ReproCard(r, command)
 	c.script(podRuns(g2ReproLine(2, "--- FAIL: TestY at the base")), podRuns(g2ReproLine(0, "ok")))
-	done := make(chan error, 1)
-	line := time.Now()
-	go func() { _, err := r.activity(t.Context(), stepnames.ActivityAwaitRoom, r.task, line); done <- err }()
-	want := sessionfacts.NodeWaitReason + "a check needs 4Gi of memory, and no node has it free. " + sessionfacts.RoomStaysFull
-	await(t, "the card shows the node wait", func() bool {
-		row, _, err := r.pg.Task(t.Context(), r.task)
-		return err == nil && row.QueueReason == want && row.QueueFactory
-	})
-	if row, _, _ := r.pg.Task(t.Context(), r.task); row.Status != "in-review" || len(c.created()) != 0 {
-		t.Fatalf("while the step waits the card is %s with %d pods; want in-review and none", row.Status, len(c.created()))
-	}
-	nodes.free.Store(4 << 30)
-	select {
-	case err := <-done:
+	synctest.Test(t, func(t *testing.T) {
+		done := make(chan error, 1)
+		line := time.Now()
+		since = line.Add(-time.Hour)
+		go func() { _, err := r.activity(t.Context(), stepnames.ActivityAwaitRoom, r.task, line); done <- err }()
+		want := sessionfacts.NodeWaitReason + "a check needs 4Gi of memory, and no node has it free. " + sessionfacts.RoomStaysFull
+		await(t, "the card shows the node wait", func() bool {
+			row, _, err := r.pg.Task(t.Context(), r.task)
+			return err == nil && row.QueueReason == want && row.QueueFactory
+		})
+		if row, _, _ := r.pg.Task(t.Context(), r.task); row.Status != "in-review" || len(c.created()) != 0 {
+			t.Fatalf("while the step waits the card is %s with %d pods; want in-review and none", row.Status, len(c.created()))
+		}
+		nodes.free.Store(4 << 30)
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(time.Minute):
+			t.Fatal("the wait step did not end after the node had room")
+		}
+		older.Store(true)
+		res, err := run[gateresults.ReproResult](t, r, stepnames.ActivityGateReproduction, r.task, r.pr, r.head, line)
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Minute):
-		t.Fatal("the wait step did not end after the node had room")
-	}
-	older.Store(true)
-	res, err := run[gateresults.ReproResult](t, r, stepnames.ActivityGateReproduction, r.task, r.pr, r.head, line)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if w := (gateresults.ReproResult{Ran: true, Command: command, Exit: 0, Output: "ok", BaseExit: 2}); res != w || len(c.created()) != 2 {
-		t.Fatalf("result %+v with %d pods; want %+v with 2", res, len(c.created()), w)
-	}
-	if row, _, err := r.pg.Task(t.Context(), r.task); err != nil || row.QueueReason != "" || row.QueueFactory || row.Status != "in-review" {
-		t.Fatalf("after the gate the card is %s with %q, %v; want in-review and no wait", row.Status, row.QueueReason, err)
-	}
+		if w := (gateresults.ReproResult{Ran: true, Command: command, Exit: 0, Output: "ok", BaseExit: 2}); res != w || len(c.created()) != 2 {
+			t.Fatalf("result %+v with %d pods; want %+v with 2", res, len(c.created()), w)
+		}
+		if row, _, err := r.pg.Task(t.Context(), r.task); err != nil || row.QueueReason != "" || row.QueueFactory || row.Status != "in-review" {
+			t.Fatalf("after the gate the card is %s with %q, %v; want in-review and no wait", row.Status, row.QueueReason, err)
+		}
+	})
 }
 
 // livePodNodes is one node of 16 GiB of memory with room for one runner
@@ -336,19 +344,21 @@ func TestAGatesPodThatDoesNotLeaveEndsTheActivityRoomLost(t *testing.T) {
 		Need: r.runner.TrackNeed, Namespace: r.runner.SessionNamespace}
 	g2ReproCard(r, "go test ./internal/x -run TestY")
 	c.script(podRuns(g2ReproLine(2, "--- FAIL: TestY at the base")), podRuns(g2ReproLine(0, "ok")))
-	line := time.Now()
-	if _, err := r.activity(t.Context(), stepnames.ActivityAwaitRoom, r.task, line); err != nil {
-		t.Fatal(err)
-	}
-	began := time.Now()
-	_, err := run[gateresults.ReproResult](t, r, stepnames.ActivityGateReproduction, r.task, r.pr, r.head, line)
-	took := time.Since(began)
-	var app *temporal.ApplicationError
-	if !errors.As(err, &app) || app.Type() != sessionfacts.ErrRoomLost || !strings.HasPrefix(app.Message(), sessionfacts.NodeWaitReason) ||
-		!strings.Contains(app.Message(), "did not leave the node within 2m0s of its deletion") {
-		t.Fatalf("err = %v; want room_lost on the base pod that did not leave", err)
-	}
-	if took < 2*time.Minute || took > 3*time.Minute || len(c.created()) != 1 {
-		t.Fatalf("the gate ended after %s with %d pods; want after its 2m bound with the base pod alone", took, len(c.created()))
-	}
+	synctest.Test(t, func(t *testing.T) {
+		line := time.Now()
+		if _, err := r.activity(t.Context(), stepnames.ActivityAwaitRoom, r.task, line); err != nil {
+			t.Fatal(err)
+		}
+		began := time.Now()
+		_, err := run[gateresults.ReproResult](t, r, stepnames.ActivityGateReproduction, r.task, r.pr, r.head, line)
+		took := time.Since(began)
+		var app *temporal.ApplicationError
+		if !errors.As(err, &app) || app.Type() != sessionfacts.ErrRoomLost || !strings.HasPrefix(app.Message(), sessionfacts.NodeWaitReason) ||
+			!strings.Contains(app.Message(), "did not leave the node within 2m0s of its deletion") {
+			t.Fatalf("err = %v; want room_lost on the base pod that did not leave", err)
+		}
+		if took < 2*time.Minute || took > 3*time.Minute || len(c.created()) != 1 {
+			t.Fatalf("the gate ended after %s with %d pods; want after its 2m bound with the base pod alone", took, len(c.created()))
+		}
+	})
 }

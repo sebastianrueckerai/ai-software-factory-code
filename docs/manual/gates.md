@@ -850,13 +850,44 @@ job's log under a heading that marks it as information, not
 instructions, and the tool `ci_log` reads the whole log of any job of
 the repository in parts. The excerpt is
 the last lines of each step that Forgejo lists as failed, each under a
-line that names the step, and the last lines of the whole log when the
-runner died. A job without such a step shows the last lines of its whole
+line that names the step. A job that ended without a verdict (below) shows the
+last lines of its whole log, under a line that names the measured cause. A job without such a step shows the last lines of its whole
 log. A job shows at most four steps: the first three and the last. The
 steps share 60 lines and 4 KiB a job evenly, the jobs share 8 KiB, and
 the text is scrubbed of secrets. A log factoryd cannot read leaves a line
 that says so. The checks gate gives a red check's finding the same
-excerpt, at most 40 lines and 4 KiB. No time bound ends the pause and
+excerpt, at most 40 lines and 4 KiB.
+
+A verdict of a CI job is a step that reports a failure, or the success of all
+steps. A job can end without one. The factory decides that for a pull request's
+checks and for main's by one rule, from measured facts: the states and the ends of
+the job's steps, its run time against its `timeout-minutes`, and the death record of
+its pod. The record is found by the name of the runner, which the first line of the
+job's log holds. A job with no log line has no record, and it counts as a failure.
+A job without a verdict runs again on the same commit. The cause sets the bound:
+
+- The platform ended the pod, such as a node that restarted: the job runs again
+  after attempt 1 and after attempt 2.
+- The runner ended the job at its time limit: the job runs again after attempt 1.
+- The pod reached its own memory, storage or time limit: the job runs again after
+  attempt 1.
+- The pod ended and no measured fact names a cause: the job runs again after
+  attempt 1.
+
+The attempts count together, whatever ended each one. A job runs at most three times
+on one commit. A job that first runs at attempt 2, because a job it needs ran again,
+gets no re-run of its own unless the platform ended its pod. A job that reached its
+bound fails the check, and the finding names the measured cause. Each re-run has the
+whole time of the checks wait.
+
+On main, a run whose red jobs all ended without a verdict is not red, and the queue
+goes on while they run again. A red run that the factory cannot read yet pauses the
+queue with no card. A main run that already rolled staging pauses the queue and
+starts again once, at the job `staging`. Past the bound, a human gets the card when
+the pods died for another cause than their own limits, and an agent the repair card
+in every other case.
+
+No time bound ends the pause of a red main and
 nothing reverts by itself: only a green push run of main ends it, one that
 tested its commit. A run whose workflow skipped its tests for main's newer
 head (the project's `test_context` is skipped or missing there) ends no
@@ -897,7 +928,7 @@ the new repair card takes the answer's note as its first line, the
 pause names it, and the red main card closes. The green run that
 ends the pause also ends the pause's card, with a comment naming the
 run, unless the card's own merge made main green. When every failed job of the red
-re-run lost its runner, or of a red whose re-run Forgejo refused, the
+re-run lost its pod before a verdict, or of such a red whose re-run Forgejo refused, the
 card is the human one to re-run it instead, and nothing reverts. So that
 turn comes once main is green again; main is merged in,
 and a head that moved runs its checks. With nothing new from main the

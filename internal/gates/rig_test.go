@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,10 @@ import (
 )
 
 const repoFull = "sf/repo"
+
+// unkept keeps no connection: an idle one's goroutine would hold the clock of a
+// synctest bubble still.
+var unkept = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 
 func exec(t *testing.T, s *factoryd.PGStore, q string, args ...any) {
 	t.Helper()
@@ -96,8 +101,8 @@ func newRig(t *testing.T, change func(*policy.Tree)) *rig {
 	r.head = fj.Commit(repoFull, "card", "the card's work", map[string]string{"x.go": "package x\n", "Makefile": "check:\n"})
 	r.pr = fj.AddPull(repoFull, repoFull, "card", "main", fj.BotUser, "the card").Number
 	o := objectstest.New(t)
-	r.objects = &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey}
-	r.f = &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword}
+	r.objects = &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: unkept}
+	r.f = &forge.Forgejo{BaseURL: fj.URL, PublicURL: "https://git.example", BotUser: fj.BotUser, BotPassword: fj.BotPassword, HTTP: unkept}
 	r.cfg = factorydtest.Config(func() policy.Version { return r.v })
 	r.cfg.ChecksPoll = 20 * time.Millisecond
 	r.build()

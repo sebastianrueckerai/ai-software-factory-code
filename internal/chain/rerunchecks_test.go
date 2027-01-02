@@ -85,7 +85,7 @@ func TestRerunChecksRunsTheRedJobAgainOnTheSameHead(t *testing.T) {
 				}
 				return
 			}
-			want := `job "job-env-audit" of CI run 13 failed again at attempt 2, its re-run`
+			want := `Attempt 2 of job "job-env-audit" of CI run 13 failed: a step reported the failure.`
 			if res.State != activityio.ChecksFailure || res.Findings[len(res.Findings)-1] != want || r.reruns(audit.ID) != 1 {
 				t.Fatalf("the wait = %+v, re-runs %d; want red ending in %q and no second re-run", res, r.reruns(audit.ID), want)
 			}

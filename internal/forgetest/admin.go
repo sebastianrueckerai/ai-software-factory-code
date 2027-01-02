@@ -5,13 +5,9 @@ import (
 	"encoding/hex"
 	"maps"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 )
-
-// sessionCookie is the web session's cookie, which Forgejo sets Secure.
-const sessionCookie = "i_like_forgejo"
 
 // admin answers whether the caller is a site admin, and refuses with 403
 // when not.
@@ -360,70 +356,4 @@ func (f *Forgejo) tokensOf(login string) []*Token {
 	}
 	slices.SortFunc(out, func(a, b *Token) int { return int(a.ID - b.ID) })
 	return out
-}
-
-// routeWeb answers the web pages the factory reads: the login form, and an
-// Actions job's page and log, which a signed-in session reads. A job page
-// without an attempt redirects to its latest attempt.
-func (f *Forgejo) routeWeb() {
-	m := f.routes
-	m.HandleFunc("POST /user/login", func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm() // an unreadable form signs no one in
-		u := f.users[r.PostForm.Get("user_name")]
-		if u == nil || u.Password != r.PostForm.Get("password") {
-			w.Header().Set("Content-Type", "text/html")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("<html>Username or password is incorrect.</html>")) // a failed write reaches the client as a cut body
-			return
-		}
-		b := make([]byte, 16)
-		_, _ = rand.Read(b) // crypto/rand does not fail
-		session := hex.EncodeToString(b)
-		f.sessions[session] = u.Login
-		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: session, Path: "/", Secure: true, HttpOnly: true}) // #nosec G124 -- a test fake's session cookie
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-	})
-	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("<html>home</html>")) // a failed write reaches the client as a cut body
-	})
-	m.HandleFunc("GET /{owner}/{repo}/actions/runs/{run}/jobs/{job}/{rest...}", func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(sessionCookie)
-		if err != nil || f.sessions[c.Value] == "" {
-			http.Redirect(w, r, "/user/login?redirect_to="+url.QueryEscape(r.URL.Path), http.StatusSeeOther)
-			return
-		}
-		repo := f.repos[r.PathValue("owner")+"/"+r.PathValue("repo")]
-		if repo == nil || f.permission(f.sessions[c.Value], repo) == "none" {
-			http.NotFound(w, r)
-			return
-		}
-		var job *Job
-		for _, run := range repo.Actions.Runs {
-			if itoa(run.Index) == r.PathValue("run") {
-				if i := int(pathInt(r, "job")); i < len(run.Jobs) {
-					job = run.Jobs[i]
-				}
-			}
-		}
-		if job == nil {
-			http.NotFound(w, r)
-			return
-		}
-		rest := strings.Split(r.PathValue("rest"), "/")
-		switch {
-		case rest[0] == "":
-			http.Redirect(w, r, strings.TrimSuffix(r.URL.Path, "/")+"/attempt/"+itoa(job.Attempt), http.StatusSeeOther) // #nosec G710 -- a test fake redirecting within its own job pages
-		case len(rest) == 2 && rest[0] == "attempt":
-			_, _ = w.Write([]byte("<html>job " + job.Name + "</html>")) // a failed write reaches the client as a cut body
-		case len(rest) == 3 && rest[0] == "attempt" && rest[2] == "logs":
-			log, ok := job.Logs[rest[1]]
-			if !ok {
-				http.NotFound(w, r)
-				return
-			}
-			serveLog(w, r, log)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }

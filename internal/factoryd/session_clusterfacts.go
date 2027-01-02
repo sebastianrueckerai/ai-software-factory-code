@@ -162,6 +162,10 @@ func (r ClusterFactsReader) SessionText(ctx context.Context, taskID, sessionID s
 		line("kill", "memory guard")
 	case "kernel":
 		line("kill", "kernel")
+	case "":
+		if d.KernelRead {
+			line("kill", "no line of the nodes' kernel logs named one")
+		}
 	default:
 		line("kill", d.KillSource)
 	}

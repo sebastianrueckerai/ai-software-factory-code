@@ -72,6 +72,8 @@ type mfWorld struct {
 	Policy policy.Version
 	// Companions are the project's companion repositories.
 	Companions []policy.Companion
+	// Read is what the chain poller answers of a red run.
+	Read factoryd.RedRead
 	// Environments are the project's.
 	Environments []kernel.Environment
 }
@@ -108,7 +110,7 @@ func mfNewWorld(t *testing.T) *mfWorld {
 }
 
 // Polls judges main n times on what Forgejo lists then, as the chain poller
-// does. The platform turned no run red.
+// does, which answers Read of a red run.
 func (w *mfWorld) Polls(n int) {
 	w.t.Helper()
 	ctx := context.Background()
@@ -122,7 +124,9 @@ func (w *mfWorld) Polls(n int) {
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		if err := w.Main.Judge(ctx, p, runs, w.F.Branch(mfRepo, "main"), func(context.Context, forge.ActionRun) bool { return false }); err != nil {
+		if err := w.Main.Judge(ctx, p, runs, w.F.Branch(mfRepo, "main"), func(_ context.Context, run forge.ActionRun) factoryd.RedRead {
+			return w.Read
+		}); err != nil {
 			w.t.Fatal(err)
 		}
 	}
