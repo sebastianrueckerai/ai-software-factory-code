@@ -575,7 +575,7 @@ func parseCheckinAnswer(text string, ask *gateresults.CheckInAsk) (checkinAnswer
 // class the policy reserves for a human, the policy's classes being data
 // (policy.Risk.HumanClasses). A change that touches none, or paths code
 // could not read, refuses the kind and names the other reason kinds.
-func (r *session) policyClassFault(ctx context.Context, tools podTools, a *checkinAnswer) error {
+func (r *session) policyClassFault(ctx context.Context, tools podTools, taskID string, a *checkinAnswer) error {
 	if a.Decision != cases.RungHandUp || a.ReasonKind != sessionfacts.CheckPolicyClass {
 		return nil
 	}
@@ -590,7 +590,11 @@ func (r *session) policyClassFault(ctx context.Context, tools podTools, a *check
 			paths = append(paths, p)
 		}
 	}
-	if len(r.cfg.Policy().Document.Risk.HumanPaths(paths)) == 0 {
+	t, _, err := r.store.Task(ctx, taskID)
+	if err != nil {
+		return fmt.Errorf("`reason_kind` %s could not be checked: %v. Name what else only a human can act on: %s, or answer another decision.", sessionfacts.CheckPolicyClass, err, other)
+	}
+	if len(r.cfg.Policy().Document.Risk.For(t.Repository).HumanPaths(paths)) == 0 {
 		return fmt.Errorf("`reason_kind` %s: the card's change touches no path of a class the policy reserves for a human. Name what else only a human can act on: %s, or answer another decision.", sessionfacts.CheckPolicyClass, other)
 	}
 	return nil
@@ -660,7 +664,7 @@ func (r *session) RunCheckin(ctx context.Context, taskID, alias string, ask *gat
 				err = citeSteps(ctx, tools, a.failure.Steps)
 			}
 			if err == nil {
-				err = r.policyClassFault(ctx, tools, &a)
+				err = r.policyClassFault(ctx, tools, taskID, &a)
 			}
 			parsed = a
 			return err

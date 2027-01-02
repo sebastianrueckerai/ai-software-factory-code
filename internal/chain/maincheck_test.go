@@ -80,7 +80,7 @@ func secretsOf(pod map[string]any) []string {
 func TestMainsCheckGetsTheInfraFilesAndNoLogin(t *testing.T) {
 	r := newCIRig(t)
 	want := map[string]string{"factory/policy.yaml": "p\n", "factory/prompts/a.md": "a\n", "k8s/platform/node-update/update.sh": "u\n",
-		"k8s/platform/part-guard/guard.sh": "g\n", "scripts/guarded-check": "c\n"}
+		"k8s/platform/part-guard/guard.sh": "g\n"}
 	files := map[string]string{"README.md": "x\n", "k8s/platform/forgejo/helmrelease.yaml": "f\n", "scripts/seed-secrets.sh": "s\n"}
 	for name, body := range want {
 		files[name] = body

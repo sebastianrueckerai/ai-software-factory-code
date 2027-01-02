@@ -54,6 +54,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/redact"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/registry"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/render/child"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/retry"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
@@ -79,6 +80,7 @@ var commands = map[string]func(args []string){
 	"follow":           printing,
 	"image":            func(args []string) { os.Exit(runImage(args[1:], os.Stdout, os.Stderr)) },
 	"manual":           printing,
+	"objects":          printing,
 	"register-project": func(args []string) { registerMain(args[1:]) },
 	"remove-project":   func(args []string) { removeProjectMain(args[1:]) },
 	"schema":           printing,
@@ -244,6 +246,7 @@ func main() {
 		GitBaseURL:           gitBase,
 		WorkerPort:           harness.MessagePort,
 		Models:               ladder,
+		ObjectFacts:          child.Facts(daemonURL("FORGEJO_URL")),
 		Bus:                  eventBus,
 		Health:               codehealth.NewStore(store.DB()),
 		AnswerTokens:         envInt("ANSWER_TOKENS", sandbox.LoopBudget.AnswerTokens),

@@ -1919,14 +1919,17 @@ type taskAlerts interface {
 	AlertByTask(ctx context.Context, kind, taskID string) (alerts.Alert, bool, error)
 }
 
-// requestMark names this request across its activity's retries: its run
-// and activity; "" outside an activity.
-func requestMark(ctx context.Context) string {
+// requestMark names this request across its activity's retries.
+func requestMark(ctx context.Context) string { return activityMark(ctx, "info-request") }
+
+// activityMark names what an activity posts across its retries: what it is, the
+// run and the activity; "" outside an activity.
+func activityMark(ctx context.Context, what string) string {
 	if !activity.IsActivity(ctx) {
 		return ""
 	}
 	info := activity.GetInfo(ctx)
-	return "info-request " + info.WorkflowExecution.RunID + "/" + info.ActivityID
+	return what + " " + info.WorkflowExecution.RunID + "/" + info.ActivityID
 }
 
 // markedRequest is the anchor of task taskID's request mark, nil for none

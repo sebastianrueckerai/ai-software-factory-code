@@ -450,11 +450,10 @@ var mainJobs = []mainJob{
 	{name: configCheck, label: "main-config-check", workflow: "config-check.yml", event: "push", infra: true},
 }
 
-// infraPaths are the files of the infra repository that main's check reads:
-// the configuration; the two jobs whose files the risk rules must name; and
-// the list of guarded namespaces that .forgejo/lint.sh repeats. A test that
-// reads another one needs it here one release before.
-var infraPaths = []string{"factory/", "k8s/platform/node-update/", "k8s/platform/part-guard/", "scripts/guarded-check"}
+// infraPaths are the files of the infra repository that main's check reads: the
+// configuration and the files of two jobs. A test that reads another one needs
+// it here one release before.
+var infraPaths = []string{"factory/", "k8s/platform/node-update/", "k8s/platform/part-guard/"}
 
 func NewCISpawner(cfg CIConfig, forgejo *forge.Forgejo, kube kube.Kube, builds *BuildVMs) (*CISpawner, error) {
 	cfg.setDefaults()

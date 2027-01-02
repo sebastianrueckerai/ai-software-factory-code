@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/render/facts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
 )
 
@@ -39,6 +40,10 @@ type PolicyGate struct {
 	// a change to a path of class outcome architect by a card of no
 	// architect's plan: for the agent, through the checks stage's rule.
 	Cheats []string `json:",omitempty"`
+	// Facts are what the change does to the cluster's objects, those that the
+	// policy lists as harmless left out. Only a change of the repository that
+	// describes the cluster has any.
+	Facts []facts.Fact `json:",omitempty"`
 	// FactoryFiles is the findings on factory/images.yaml and
 	// factory/update.yaml at the head of a pull request that changes them
 	// (factoryFileFindings): for the agent, as Cheats.

@@ -1392,6 +1392,58 @@ is exactly its list line. A part may stay behind; the last line counts the
 references behind. The check reaches no network, so it proves a file-derived
 image's tag and a copy's sha256, and leaves the digest to the store test.
 
+## The sorter of the infra repository
+
+The repository that `risk.objects.repository` names describes the cluster, and Flux
+applies its `main`. A path does not tell what such a change does, so the policy gate
+compares the cluster's objects. An object is one item of the cluster, such as a job or a
+network rule, and its name is `<namespace>/<kind>/<name>`.
+
+1. The gate clones `main` and merges the pull request into it, in a directory of its own.
+   A head that is not the checked commit is a moved head, and the gate starts again on it.
+2. `factoryd objects facts` builds the objects of both trees (`internal/render`). It starts
+   at `risk.objects.root`, builds each Flux part that applies this repository, and then
+   each Helm release with its chart, its values and its `postRenderers`. It reads the
+   charts from the store `risk.objects.store`, whose public organisations need no login.
+   It does not check the values against a chart's `values.schema.json`, since a schema can
+   name a file or an address. It is a child process with bounds on time and memory, and it
+   gets no secret (`internal/render/child`).
+3. Each field that differs is one **fact**: a type, the object, the field, and the value
+   before and after. The types are a closed list (`internal/render/facts`). A changed file
+   that builds no object is a fact too, and so is an object that another Flux part applies
+   from now on, since the old part can delete it. A change has 200 facts at most: the last
+   one then counts the rest.
+4. An entry of `risk.objects.harmless` takes a fact away when the two values pass its
+   `when`. `amount` passes from the old value up to 4 times the old value. `seconds` passes
+   from the old value up to 60. No entry covers an object of `risk.objects.base`.
+   A chart's `checksum/` annotation is a hash of its values or of another object. Beside
+   another difference in the objects of the same Helm release it is no fact. Alone it is one.
+5. One fact that is left raises the change to the class with `second_audit: true`. A fact
+   on an object of `risk.objects.human` raises it to `policy`. A stricter class of a path
+   stays.
+
+A tree that does not build goes back to its writer with the error, and the class is the
+one with `second_audit`. Code does not see a value from a Secret, a value that Flux fills
+in after the build (`postBuild`), or an object that a chart reads from the cluster. A change
+of such a reference is a fact of the type `changes-unseen`, and a part with `postBuild` has
+no harmless change.
+
+`factoryd objects check <dir> [--no-charts]` is the same build in the check of a pull
+request. It refuses:
+
+- an entry of `human`, `base` or `alerts` that names no object,
+- a Deployment, StatefulSet or DaemonSet that `programs` does not list for its namespace,
+- an object of a file in `base_files` that `base` does not hold, and an entry of
+  `base_files` that names no file,
+- a YAML file of the class `high` that no build reads, such as a manifest under `k8s/` that
+  no `kustomization.yaml` names.
+
+`FORGEJO_URL` is the address of the store. Without the charts, the first refusal is left out.
+
+`risk.objects.rules` are the path rules of this repository. They take the place of
+`risk.rules`, which hold in every other repository. The first rule that matches a path
+decides.
+
 ## The move of a part
 
 A project with `parts` and a pull-request routine of `pass: update` moves its cluster
