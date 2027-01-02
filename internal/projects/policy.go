@@ -393,7 +393,6 @@ type ConfigBook interface {
 	// InsertIntakeEvent records e, answered with its id.
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	// IntakeEvents are task taskID's intake events, oldest first.
 	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	// ConfirmFactoryClose confirms task taskID's factory-close intake
@@ -447,8 +446,12 @@ func (a *ConfigAlarm) Raise(ctx context.Context, commit string, reason error, cu
 	short := commit[:min(10, len(commit))]
 	stays := ConfigStays(current, loaded)
 	link := fmt.Sprintf("%s/%s/src/commit/%s/%s", a.Forgejo.PublicURL, a.Repo, commit, a.Dir)
+	id, err := factoryd.FilingID(ctx, a.Store, "config rejected", commit)
+	if err != nil {
+		return err
+	}
 	t, err := factoryd.EscalateToHuman(ctx, a.Store, a.Forgejo, a.Repo, factoryd.ConfigRejectedQuestion(a.Dir, short, link, stays, reason.Error()), "factoryd", kernel.Task{
-		SHA: commit, Source: kernel.SourceConfig,
+		ID: id, SHA: commit, Source: kernel.SourceConfig,
 	})
 	if err != nil {
 		return err

@@ -110,10 +110,9 @@ type Registrar struct {
 	// FileFactoryPRTask; nil files none. Workflows starts its workflow
 	// (nil: Temporal's) and Timeline records its events.
 	Tasks interface {
-		CreateTask(ctx context.Context, t kernel.Task) error
+		factoryd.AgentCardStore
 		TaskByPR(ctx context.Context, repository string, pr int64) (kernel.Task, bool, error)
 		CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
-		TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	}
 	// Cards is the store's task side, which the template pass files its
 	// cards through (roadmap 187) and the gate's check its card; nil files

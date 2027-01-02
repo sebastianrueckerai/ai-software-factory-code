@@ -461,7 +461,7 @@ func (r *Jobs) reviewFindings(ctx context.Context, rr *routineRun) (string, bool
 		}
 		b := RoutineCard(rr.rt, body+"\n\nFound by the code review of "+day+".")
 		b.Title = f.Title()
-		t, _, err := r.agentCard(ctx, rr, b)
+		t, _, err := r.agentCard(ctx, rr, f.Identity, b)
 		if err != nil {
 			return "", false, err
 		}

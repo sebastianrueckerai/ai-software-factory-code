@@ -6,11 +6,13 @@ package factorydtest
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/harness"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -95,4 +97,78 @@ func (s StaleStore) Task(ctx context.Context, id string) (kernel.Task, bool, err
 		t.Status = s.Status
 	}
 	return t, ok, err
+}
+
+// DieBeforeRow makes each filing of a card with an issue die between that
+// issue and its row until revive: the row's insert fails, and the issue
+// stays open, as no dead process closes it.
+func DieBeforeRow(t testing.TB, s *factoryd.PGStore, f *forgetest.Forgejo) (revive func()) {
+	t.Helper()
+	const closes = "PATCH /api/v1/repos/{owner}/{repo}/issues/{n}"
+	exec := func(q string) {
+		t.Helper()
+		if _, err := s.DB().ExecContext(context.Background(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE FUNCTION die_before_row() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the filing died'; END $$`)
+	exec(`CREATE TRIGGER die_before_row BEFORE INSERT ON tasks FOR EACH ROW WHEN (NEW.kind = 'agent' OR NEW.status = 'waiting-human') EXECUTE FUNCTION die_before_row()`)
+	f.Fail(closes, 500, `{"message":"the filing died"}`)
+	revive = func() {
+		f.Unhandle(closes)
+		exec(`DROP FUNCTION IF EXISTS die_before_row() CASCADE`)
+	}
+	t.Cleanup(revive)
+	return revive
+}
+
+// StrandedIssues are the issues of repo that a card's filing wrote,
+// each with its card's id in its last line.
+func StrandedIssues(f *forgetest.Forgejo, repo string) []*forgetest.Issue {
+	var out []*forgetest.Issue
+	for _, is := range f.Repo(repo).Issues {
+		if is.Pull == nil && strings.Contains(is.Body, "\n\n<!-- factoryd card t-") {
+			out = append(out, is)
+		}
+	}
+	return out
+}
+
+// WantOneFiling checks that repo holds one card of source, on the one
+// issue a card's filing wrote there, and events card_created rows of
+// it, and answers the card.
+func WantOneFiling(t testing.TB, s *factoryd.PGStore, f *forgetest.Forgejo, repo, source string, events int) kernel.Task {
+	t.Helper()
+	var rows, filed int
+	var id string
+	var issue int64
+	if err := s.DB().QueryRowContext(context.Background(), `SELECT count(*), coalesce(min(id), ''), coalesce(min(issue_number), 0) FROM tasks
+		WHERE repository = $1 AND source = $2`, repo, source).Scan(&rows, &id, &issue); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB().QueryRowContext(context.Background(), `SELECT count(*) FROM events WHERE task_id = $1 AND kind = $2`, id, kernel.EventCardCreated).Scan(&filed); err != nil {
+		t.Fatal(err)
+	}
+	issues := StrandedIssues(f, repo)
+	if rows != 1 || filed != events || len(issues) != 1 || issues[0].Number != issue || !strings.HasSuffix(issues[0].Body, "<!-- factoryd card "+id+" -->") || issues[0].State != "open" {
+		t.Fatalf("%d cards of source %s, the first %s on #%d, %d card_created rows, %d issues; want one card on the one issue that names it, and %d rows", rows, source, id, issue, filed, len(issues), events)
+	}
+	k, _, err := s.Task(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// WantStranded checks that the dead filing left one issue on repo and no
+// card of source.
+func WantStranded(t testing.TB, s *factoryd.PGStore, f *forgetest.Forgejo, repo, source string) {
+	t.Helper()
+	var rows int
+	if err := s.DB().QueryRowContext(context.Background(), `SELECT count(*) FROM tasks WHERE repository = $1 AND source = $2`, repo, source).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if issues := StrandedIssues(f, repo); rows != 0 || len(issues) != 1 {
+		t.Fatalf("after the dead filing %d cards of source %s and %d issues; want its issue alone", rows, source, len(issues))
+	}
 }

@@ -2428,13 +2428,9 @@ func (r *ladder) fileFace(ctx context.Context, t kernel.Task, c cases.Case, repo
 	}
 	if t.IssueNumber == 0 {
 		b := HumanCardText(q, "", false)
-		reuse, err := strandedIssue(ctx, r.store, r.forgejo, repo, b.Title)
-		if err != nil {
-			return t, err
-		}
 		asking := t
 		asking.Status = "waiting-human"
-		filed, _, err := fileOnIssue(ctx, r.forgejo, repo, b, stringsOf(held["labels"]), asking, reuse, func(f kernel.Task) (kernel.Task, error) {
+		filed, _, err := fileOnIssue(ctx, r.forgejo, repo, b, stringsOf(held["labels"]), asking, func(f kernel.Task) (kernel.Task, error) {
 			if err := r.store.SetCaseFact(ctx, c.ID, factFaceIssue, strconv.FormatInt(f.IssueNumber, 10)); err != nil {
 				return f, err
 			}
@@ -2445,6 +2441,7 @@ func (r *ladder) fileFace(ctx context.Context, t kernel.Task, c cases.Case, repo
 		}
 		t.IssueNumber = filed.IssueNumber
 	}
+	r.timeline.CardCreated(ctx, t, r.forgejo.BotUser)
 	if RoutineSource(t.Source) {
 		if err := r.store.RepointRoutineRun(ctx, t.ID, t.ID, t.IssueNumber); err != nil {
 			log.Printf("task %s: the routine run's issue #%d: %v", t.ID, t.IssueNumber, err)

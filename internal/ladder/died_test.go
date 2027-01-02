@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -173,9 +174,9 @@ func TestARetriedTripOnAFlagLeavesTheCardRunning(t *testing.T) {
 	}
 }
 
-// The factory's own human card takes its face's issue once: a climb that died
-// before the question's row is followed by one that posts no comment there.
-func TestAHumanCardsFaceThatDiedAfterItsIssuePostsNoComment(t *testing.T) {
+// heldCard is the factory's own human card t-run with no issue, and its climb
+// to the human.
+func heldCard(t *testing.T) (*world, func() error) {
 	w := newWorld(t)
 	w.repo()
 	card, _, err := w.pg.CreateHumanCard(t.Context(), kernel.Task{ID: "t-run", Kind: "human", Source: kernel.SourceRoutine, Repository: demoRepo, BudgetEUR: 1, Objective: "Which store?"},
@@ -187,11 +188,17 @@ func TestAHumanCardsFaceThatDiedAfterItsIssuePostsNoComment(t *testing.T) {
 	if _, err := w.pg.AppendCaseStep(t.Context(), cases.CaseStep{CaseID: c.ID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepHandedUp}); err != nil {
 		t.Fatal(err)
 	}
-	w.r = w.build(&diesAt{PGStore: w.pg, kind: kernel.EventQuestionAsked}, w.kube)
-	climb := func() error {
+	return w, func() error {
 		_, err := w.r.Climb(t.Context(), w.taskNow("t-run"), w.caseByID(c.ID), cases.CaseFacts{}, 2, "a human decides")
 		return err
 	}
+}
+
+// The factory's own human card takes its face's issue once: a climb that died
+// before the question's row is followed by one that posts no comment there.
+func TestAHumanCardsFaceThatDiedAfterItsIssuePostsNoComment(t *testing.T) {
+	w, climb := heldCard(t)
+	w.r = w.build(&diesAt{PGStore: w.pg, kind: kernel.EventQuestionAsked}, w.kube)
 	if err := climb(); err == nil || w.taskNow("t-run").IssueNumber == 0 {
 		t.Fatalf("the first climb = %v, issue #%d; want it dead after its issue", err, w.taskNow("t-run").IssueNumber)
 	}
@@ -201,6 +208,46 @@ func TestAHumanCardsFaceThatDiedAfterItsIssuePostsNoComment(t *testing.T) {
 	now := w.taskNow("t-run")
 	if is := w.fj.Repo(demoRepo).Issues; len(is) != 1 || len(is[0].Comments) != 0 || now.IssueNumber != 1 || now.Status != "waiting-human" {
 		t.Errorf("%d issues, %d comments, card %s on #%d; want its one issue with none", len(is), len(is[0].Comments), now.Status, now.IssueNumber)
+	}
+}
+
+// unlinked is a store whose first fact of a case is never written, as for an
+// attempt that died before it.
+type unlinked struct {
+	*factoryd.PGStore
+	died bool
+}
+
+func (s *unlinked) SetCaseFact(ctx context.Context, id int64, key, value string) error {
+	if !s.died {
+		s.died = true
+		return errors.New("the attempt died")
+	}
+	return s.PGStore.SetCaseFact(ctx, id, key, value)
+}
+
+// A face that died between its issue and the card's link to it is followed by
+// one that takes that issue on by the card's id, whatever its title now, and
+// writes the card_created row that the card's filing lost.
+func TestAHumanCardsFaceThatDiedBeforeItsLinkFilesNoSecondIssue(t *testing.T) {
+	w, climb := heldCard(t)
+	w.r = w.build(&unlinked{PGStore: w.pg}, w.kube)
+	if err := climb(); err == nil || w.taskNow("t-run").IssueNumber != 0 {
+		t.Fatalf("the first climb = %v, issue #%d; want it dead before the link", err, w.taskNow("t-run").IssueNumber)
+	}
+	if is := w.fj.Repo(demoRepo).Issues; len(is) != 1 {
+		t.Fatalf("%d issues after the dead climb, want its one", len(is))
+	}
+	w.fj.Repo(demoRepo).Issues[0].Title = "Which of the stores?"
+	if err := climb(); err != nil {
+		t.Fatal(err)
+	}
+	now, is, rows := w.taskNow("t-run"), w.fj.Repo(demoRepo).Issues, w.eventRows(kernel.EventCardCreated)
+	if len(is) != 1 || now.IssueNumber != 1 || now.Status != "waiting-human" || !strings.HasSuffix(is[0].Body, "\n\n<!-- factoryd card t-run -->") {
+		t.Errorf("%d issues, card %s on #%d; want it on the one that names it:\n%s", len(is), now.Status, now.IssueNumber, is[0].Body)
+	}
+	if len(rows) != 1 || rows[0]["issue"] != 1.0 {
+		t.Errorf("card_created rows %v, want one that names #1", rows)
 	}
 }
 

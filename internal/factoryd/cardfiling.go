@@ -3,10 +3,13 @@ package factoryd
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/brief"
@@ -99,6 +102,28 @@ func (r *BotRefs) fail(err error) {
 	}
 }
 
+// AgentCardStore is the store side of every agent card's filing.
+type AgentCardStore interface {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+	CreateTask(ctx context.Context, t kernel.Task) error
+}
+
+// FilingID is the id of the card that parts, the facts of one filing, are
+// due: the same for each run until that card has ended, and then the next.
+// A run after one that died files under the same id, by which it finds the
+// issue the dead one left (fileOnIssue) or the card it filed (FileTask).
+func FilingID(ctx context.Context, store interface {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
+}, parts ...string) (string, error) {
+	for n := 0; ; n++ {
+		sum := sha256.Sum256([]byte(strings.Join(append(slices.Clone(parts), strconv.Itoa(n)), "\x00")))
+		id := "t-" + hex.EncodeToString(sum[:6])
+		if t, ok, err := store.Task(ctx, id); err != nil || !ok || !kernel.Final(t.Status) {
+			return id, err
+		}
+	}
+}
+
 // FileTask files task t of brief b the way the API, the alert intake, the
 // roller and the configuration loader do (task 42): the issue on repo
 // first, as the bot, labelled labels and its state, then the task row
@@ -106,28 +131,31 @@ func (r *BotRefs) fail(err error) {
 // An agent task's goes through FileAgentTask; a human card is filed with
 // its ask by FileHumanCard alone. No row exists without its issue, and no
 // issue stands open without its row: a row the store refuses closes the
-// issue filed for it, best effort.
-func FileTask(ctx context.Context, store interface {
-	CreateTask(ctx context.Context, t kernel.Task) error
-}, forgejo *forge.Forgejo, repo kernel.Repo, b brief.Text, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
+// issue filed for it, best effort. A card of t's id that stands is answered
+// with its issue: an earlier run filed it.
+func FileTask(ctx context.Context, store AgentCardStore, forgejo *forge.Forgejo, repo kernel.Repo, b brief.Text, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
 	if t.Kind == "human" {
 		return kernel.Task{}, forge.IssueRef{}, fmt.Errorf("task %s is a human card: FileHumanCard files it with its ask", t.ID)
 	}
-	return fileOnIssue(ctx, forgejo, repo, b, labels, t, 0, func(t kernel.Task) (kernel.Task, error) { return t, store.CreateTask(ctx, t) })
+	if have, ok, err := store.Task(ctx, t.ID); err != nil || ok {
+		return have, forge.IssueRef{Number: have.IssueNumber}, err
+	}
+	return fileOnIssue(ctx, forgejo, repo, b, labels, t, func(t kernel.Task) (kernel.Task, error) { return t, store.CreateTask(ctx, t) })
 }
 
 // FileHumanCard is FileTask for human card t: it has no workflow, and its
 // row lands with ask's row, in one transaction. A card that waits for its
 // case's face (HumanCardStatus) is filed with no issue, ask carrying the
 // labels its face files the issue with. One that asks at once gets its
-// issue now: the bot's open issue of b's title that no task row holds is
-// taken on instead of a new one, for a filing whose row the store refused
-// left it open on purpose, so the retry, which has a new task id, finds it.
-// A card of t's id that stands already refuses the filing by name, and the
-// issue filed or taken on for it is closed with a comment naming that card.
+// issue now. A human card of t's id that stands is answered with its issue:
+// an earlier run filed it. Any other card of t's id that an agent works
+// refuses the filing by name.
 // The card takes the ask's moments its objective names.
 func FileHumanCard(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, b brief.Text, labels []string, t kernel.Task, ask cases.HumanAsk) (kernel.Task, forge.IssueRef, error) {
 	t.Kind, t.Status = "human", cases.HumanCardStatus(t.Source)
+	if have, ok, err := store.Task(ctx, t.ID); err != nil || ok && have.Kind == "human" {
+		return have, forge.IssueRef{Number: have.IssueNumber}, err
+	}
 	for _, m := range ask.Q.Moments {
 		t.Moments.Say(m.At, m.Layout)
 	}
@@ -142,11 +170,7 @@ func FileHumanCard(ctx context.Context, store HumanCardStore, forgejo *forge.For
 		}
 		return got, forge.IssueRef{}, err
 	}
-	reuse, err := strandedIssue(ctx, store, forgejo, repo, b.Title)
-	if err != nil {
-		return kernel.Task{}, forge.IssueRef{}, err
-	}
-	return fileOnIssue(ctx, forgejo, repo, b, labels, t, reuse, func(t kernel.Task) (kernel.Task, error) {
+	return fileOnIssue(ctx, forgejo, repo, b, labels, t, func(t kernel.Task) (kernel.Task, error) {
 		got, created, err := store.CreateHumanCard(ctx, t, ask)
 		if err != nil || created {
 			return got, err
@@ -155,29 +179,23 @@ func FileHumanCard(ctx context.Context, store HumanCardStore, forgejo *forge.For
 	})
 }
 
-// strandedIssue is the number of the bot's open issue of title on repo
-// that no task row holds, 0 for none. An issue a task holds is that
-// card's, such as an earlier routine run's still open.
-func strandedIssue(ctx context.Context, store HumanCardStore, forgejo *forge.Forgejo, repo kernel.Repo, title string) (int64, error) {
-	open, more, err := forgejo.SearchOpenIssues(ctx, repo.Owner, repo.Name, title)
+// cardMark is the mark of card id in the hidden last line of its issue.
+func cardMark(id string) string { return "card " + id }
+
+// cardIssue is the number of the bot's open issue on repo that card id's
+// filing wrote, 0 for none: a filing that died before the row left it.
+func cardIssue(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, id string) (int64, error) {
+	// with no search words Forgejo lists from its database, newest first
+	open, _, err := forgejo.SearchOpenIssues(ctx, repo.Owner, repo.Name, "")
 	if err != nil {
-		return 0, fmt.Errorf("search %s's open issues for a stranded one titled %q: %w; the card is not filed, so file it again", repo, title, err)
+		return 0, fmt.Errorf("the open issues of %s: %w", repo, err)
 	}
-	var number int64
 	for _, is := range open {
-		if is.Title != title || is.Poster.UserName != forgejo.BotUser {
-			continue
-		}
-		if _, held, err := store.TaskByIssue(ctx, repo.String(), is.Index); err != nil {
-			return 0, err
-		} else if !held {
-			number = is.Index
+		if is.Poster.UserName == forgejo.BotUser && strings.HasSuffix(is.Body, forge.Marked("", cardMark(id))) {
+			return is.Index, nil
 		}
 	}
-	if number == 0 && more {
-		log.Printf("the search of %s for %q read %d issues in its first %d pages without the exact title; a new issue is filed", repo, title, len(open), forge.SearchPages)
-	}
-	return number, nil
+	return 0, nil
 }
 
 // cardStands refuses a second filing of human card got, which stands, on
@@ -202,22 +220,26 @@ func cardStands(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, g
 }
 
 // fileOnIssue files t's issue on repo as the bot, labelled labels and t's
-// state, then stores t's row linked to it through store; reuse, when set,
-// is an open issue taken on instead. Brief b, the issue's title and body
-// with the card's why line and summary, passes the filing door first, on
-// the writer's try ctx carries, and the issue mirrors it (IssueText); a
-// card filed without an objective takes the brief's title and text. A
-// row store refuses closes the issue
-// filed for it, best effort, unless t is a human card: its issue stays open
-// for the retry to take on, and a human closes what no retry takes.
-func fileOnIssue(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, b brief.Text, labels []string, t kernel.Task, reuse int64, store func(kernel.Task) (kernel.Task, error)) (kernel.Task, forge.IssueRef, error) {
+// state, then stores t's row linked to it through store. The issue carries
+// the card's id in its hidden last line, and a filing of that id after one
+// that died before its row takes that issue on (cardIssue). Brief b, the
+// issue's title and body with the card's why line and summary, passes the
+// filing door first, on the writer's try ctx carries, and the issue mirrors
+// it (IssueText); a card filed without an objective takes the brief's title
+// and text. A row store refuses closes the issue filed for it, best effort,
+// unless t is a human card: its issue stays open for the retry to take on,
+// and a human closes what no retry takes.
+func fileOnIssue(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, b brief.Text, labels []string, t kernel.Task, store func(kernel.Task) (kernel.Task, error)) (kernel.Task, forge.IssueRef, error) {
 	if err := admitFiling(ctx, forgejo, repo, &t, b); err != nil {
 		return kernel.Task{}, forge.IssueRef{}, err
 	}
-	ref := forge.IssueRef{Number: reuse}
-	if reuse == 0 {
-		var err error
-		if ref, err = forgejo.CreateIssue(ctx, repo.Owner, repo.Name, b.Title, brief.IssueText(b)); err != nil {
+	number, err := cardIssue(ctx, forgejo, repo, t.ID)
+	if err != nil {
+		return kernel.Task{}, forge.IssueRef{}, err
+	}
+	ref := forge.IssueRef{Number: number}
+	if ref.Number == 0 {
+		if ref, err = forgejo.CreateIssue(ctx, repo.Owner, repo.Name, b.Title, forge.Marked(brief.IssueText(b), cardMark(t.ID))); err != nil {
 			return kernel.Task{}, forge.IssueRef{}, fmt.Errorf("create issue: %w", err)
 		}
 	}
@@ -260,42 +282,34 @@ func admitFiling(ctx context.Context, forgejo *forge.Forgejo, repo kernel.Repo, 
 // FileTask, queued on the direct track by plans.FileEntry, and starts it under
 // the work bound (a failed start is logged and healed by the next
 // HealPass). tl records the card's events.
-func FileAgentTask(ctx context.Context, store interface {
-	CreateTask(ctx context.Context, t kernel.Task) error
-}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b brief.Text, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
+func FileAgentTask(ctx context.Context, store AgentCardStore, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b brief.Text, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
 	t, err := plans.FileEntry(p, t)
 	if err != nil {
 		return kernel.Task{}, forge.IssueRef{}, err
 	}
-	return fileStarted(ctx, store, forgejo, workflows, tl, p, b, labels, t, 0)
+	return fileStarted(ctx, store, forgejo, workflows, tl, p, b, labels, t)
 }
 
 // FilePlanTask files agent task t on project p's repository as
 // FileAgentTask does, queued on the plan track with its class, labelled
 // plan: the planner makes the card's plan.
-func FilePlanTask(ctx context.Context, store interface {
-	CreateTask(ctx context.Context, t kernel.Task) error
-}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b brief.Text, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
+func FilePlanTask(ctx context.Context, store AgentCardStore, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b brief.Text, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
 	class, ok := plans.TrackClass(p, policy.TrackPlan)
 	if !ok {
 		return kernel.Task{}, forge.IssueRef{}, fmt.Errorf("project %s follows no process with a plan track", p.Name)
 	}
 	t.Kind, t.Status, t.Track, t.Process, t.RequiredCapabilities = "agent", "queued", policy.TrackPlan, p.Process, []string{class}
-	return fileStarted(ctx, store, forgejo, workflows, tl, p, b, []string{LabelPlan}, t, 0)
+	return fileStarted(ctx, store, forgejo, workflows, tl, p, b, []string{LabelPlan}, t)
 }
 
-// fileStarted files entered agent task t as FileTask does, on the open
-// issue reuse when set, records its filing and starts its workflow.
-func fileStarted(ctx context.Context, store interface {
-	CreateTask(ctx context.Context, t kernel.Task) error
-}, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b brief.Text, labels []string, t kernel.Task, reuse int64) (kernel.Task, forge.IssueRef, error) {
-	t, ref, err := fileOnIssue(ctx, forgejo, p.Repo(), b, labels, t, reuse, func(t kernel.Task) (kernel.Task, error) { return t, store.CreateTask(ctx, t) })
+// fileStarted files entered agent task t as FileTask does, records its
+// filing and starts its workflow.
+func fileStarted(ctx context.Context, store AgentCardStore, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, p kernel.Project, b brief.Text, labels []string, t kernel.Task) (kernel.Task, forge.IssueRef, error) {
+	t, ref, err := FileTask(ctx, store, forgejo, p.Repo(), b, labels, t)
 	if err != nil {
 		return kernel.Task{}, forge.IssueRef{}, err
 	}
-	if !plans.IsUnbound(t) {
-		tl.RecordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "track": t.Track, "budget_eur": t.BudgetEUR})
-	}
+	tl.CardCreated(ctx, t, forgejo.BotUser)
 	if err := workflows.Start(ctx, t.ID); err != nil {
 		log.Printf("task %s: start workflow: %v", t.ID, err)
 	}
@@ -318,9 +332,8 @@ func fileStarted(ctx context.Context, store interface {
 // human to merge it or close it, on the card or in Forgejo, and names
 // refusal, why factoryd did not merge it itself ("" where it never does).
 func FileFactoryPRTask(ctx context.Context, store interface {
-	CreateTask(ctx context.Context, t kernel.Task) error
+	AgentCardStore
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 }, forgejo *forge.Forgejo, workflows Workflows, tl *Timeline, budget policy.Budget, p kernel.Project, b brief.Text, labels []string, t kernel.Task, prNumber int64, refusal string) (kernel.Task, forge.IssueRef, error) {
 	if prNumber == 0 {
 		return kernel.Task{}, forge.IssueRef{}, fmt.Errorf("a %s card needs its pull request", t.Source)
@@ -349,7 +362,7 @@ func FileHumanTask(ctx context.Context, store HumanCardStore, forgejo *forge.For
 	if err != nil {
 		return kernel.Task{}, 0, err
 	}
-	tl.RecordEvent(ctx, t.ID, kernel.EventCardCreated, map[string]any{"by": cmp.Or(t.Author, forgejo.BotUser), "issue": ref.Number, "budget_eur": t.BudgetEUR})
+	tl.CardCreated(ctx, t, forgejo.BotUser)
 	return t, ref.Number, nil
 }
 
@@ -381,8 +394,8 @@ func EscalateToHumanWith(ctx context.Context, store HumanCardStore, forgejo *for
 // HumanCardStore is the store side of every human card's filing: the card's
 // row and its ask row land in one transaction (CreateHumanCard).
 type HumanCardStore interface {
+	Task(ctx context.Context, id string) (kernel.Task, bool, error)
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 }
 
 // HumanCardText is the brief of the human card that asks q: the ask on

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -181,24 +182,33 @@ func (r *Jobs) fileHumanCard(ctx context.Context, rr *routineRun) (RoutineRunRes
 
 // humanCard files q as a human card of the routine's run.
 func (r *Jobs) humanCard(ctx context.Context, rr *routineRun, q cases.HumanQuestion) (kernel.Task, int64, error) {
-	return factoryd.FileHumanTask(ctx, r.Store, r.Forgejo, r.Timeline, rr.p.Repo(), q, []string{"routine"}, kernel.Task{ID: kernel.NewTaskID(), Kind: "human",
+	id, err := factoryd.FilingID(ctx, r.Store, "routine", rr.in.Project, rr.in.Routine, strconv.Itoa(rr.run.Run), "")
+	if err != nil {
+		return kernel.Task{}, 0, err
+	}
+	return factoryd.FileHumanTask(ctx, r.Store, r.Forgejo, r.Timeline, rr.p.Repo(), q, []string{"routine"}, kernel.Task{ID: id, Kind: "human",
 		RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.Forgejo.BotUser}, messenger.RoutineDecider(rr.in.Routine, rr.run.Run, rr.rt.Words()))
 }
 
 func (r *Jobs) fileAgentCard(ctx context.Context, rr *routineRun) (RoutineRunResult, error) {
-	t, number, err := r.agentCard(ctx, rr, RoutineCard(rr.rt, rr.brief))
+	t, number, err := r.agentCard(ctx, rr, "", RoutineCard(rr.rt, rr.brief))
 	if err != nil {
 		return RoutineRunResult{}, err
 	}
 	return rr.filed(t.ID, number, "", rr.told(fmt.Sprintf("%s Filed #%d %q.", messenger.NothingForYou, number, rr.rt.Title)))
 }
 
-// agentCard files b as an agent card of the routine's run.
-func (r *Jobs) agentCard(ctx context.Context, rr *routineRun, b brief.Text) (kernel.Task, int64, error) {
+// agentCard files b as the agent card the routine's run files for what, ""
+// for a run that files one.
+func (r *Jobs) agentCard(ctx context.Context, rr *routineRun, what string, b brief.Text) (kernel.Task, int64, error) {
+	id, err := factoryd.FilingID(ctx, r.Store, "routine", rr.in.Project, rr.in.Routine, strconv.Itoa(rr.run.Run), what)
+	if err != nil {
+		return kernel.Task{}, 0, err
+	}
 	objective := alerts.IssueObjective(b.Title, b.Body)
 	b.Body += "\n\n" + rr.provenance
 	t, ref, err := factoryd.FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, rr.p, b, []string{"routine"},
-		kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: rr.v.Document.Budget.ClampBudget(0), Objective: objective, Source: kernel.SourceRoutine})
+		kernel.Task{ID: id, RiskClass: "standard", BudgetEUR: rr.v.Document.Budget.ClampBudget(0), Objective: objective, Source: kernel.SourceRoutine})
 	return t, ref.Number, err
 }
 
