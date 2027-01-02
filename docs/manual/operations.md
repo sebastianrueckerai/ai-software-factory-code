@@ -1884,8 +1884,9 @@ or folds the roll. At its first judgement it takes the newest only. It never
 takes one older than a run whose commit a roll carries, which would roll `main`
 back. A push to `main` that changes files under `k8s/` alone (a roll's merge, a
 hand roll) starts no `ci.yml` run. The run of the newest commit below it that
-changes a file outside `k8s/` or carries a commit status stands for it. That
-commit is the one `main`'s head was tested as (`TestedCommit`). A project whose
+changes a file outside `k8s/` or carries a commit status of a CI stands for it.
+A status that factoryd posts itself (`factory/upstream`, `factory/roll`) is none.
+That commit is the one `main`'s head was tested as (`TestedCommit`). A project whose
 CI runs for a `k8s/` push has its own. The `current` job of the run that stands
 for the push compares the run's commit with `main`'s head outside `k8s/` only.
 A run rolls in two cases. In the first its commit is the one `main`'s head was

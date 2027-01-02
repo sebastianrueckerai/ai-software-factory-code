@@ -162,7 +162,7 @@ func (s *store) commit(full, sha string) (commit, error) {
 
 // changed are the paths sha changes against its first parent.
 func (s *store) changed(full, sha string) []string {
-	out, _ := s.git(full, "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-m", "--first-parent", sha)
+	out, _ := s.git(full, "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "--diff-merges=first-parent", sha)
 	if out == "" {
 		return nil
 	}
