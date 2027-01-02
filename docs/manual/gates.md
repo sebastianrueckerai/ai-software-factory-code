@@ -856,7 +856,26 @@ log. A job shows at most four steps: the first three and the last. The
 steps share 60 lines and 4 KiB a job evenly, the jobs share 8 KiB, and
 the text is scrubbed of secrets. A log factoryd cannot read leaves a line
 that says so. The checks gate gives a red check's finding the same
-excerpt, at most 40 lines and 4 KiB. No time bound ends the pause and
+excerpt, at most 40 lines and 4 KiB.
+
+A verdict of a CI job is a step that reports a failure, or the success of all
+steps. A job can end without one. The checks gate decides that from
+measured facts, never from the words of the log: the states of the job's steps,
+its run time against its `timeout-minutes`, and the death record of its pod.
+It then runs the job again on the same commit. The cause sets the bound:
+
+- The platform ended the pod, such as a node that restarted: the job runs again
+  after attempt 1 and after attempt 2.
+- The runner ended the job at its time limit: the job runs again after attempt 1.
+- The pod reached its own memory, storage or time limit: the job runs again after
+  attempt 1.
+- The pod ended and no measured fact names a cause: the job runs again after
+  attempt 1.
+
+The attempts count together, whatever ended each one. A job that reached its
+bound fails the check, and the finding names the causes that were measured.
+
+No time bound ends the pause of a red main and
 nothing reverts by itself: only a green push run of main ends it, one that
 tested its commit. A run whose workflow skipped its tests for main's newer
 head (the project's `test_context` is skipped or missing there) ends no

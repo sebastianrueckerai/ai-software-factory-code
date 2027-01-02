@@ -2800,19 +2800,22 @@ var checksNoRunAfter = 5 * time.Minute
 
 // rerunNote is one re-run the checks gate asked of Forgejo: the job, its
 // run's number and the attempt the re-run is. id keeps the gate from asking
-// for the same attempt twice while Forgejo still lists it.
+// for the same attempt twice while Forgejo still lists it. cause is why the
+// attempt before it ended without a verdict, "" for a re-run for another
+// reason.
 type rerunNote struct {
 	Job     string `json:"job"`
 	Run     int64  `json:"run"`
 	Attempt int64  `json:"attempt"`
 	id      int64
+	cause   string
 }
 
 // WaitChecks polls the combined commit status of sha (Forgejo Actions is the
 // first verification gate, architecture 7) until it settles or the checks
 // timeout passes. Forgejo combines worst-state-wins, so a failed job
-// settles the verdict while slower jobs still run, except that a killed job
-// is re-run first as its cause allows (killedChecks) and its re-run awaited.
+// settles the verdict while slower jobs still run, except that a job that ended
+// without a verdict runs again first (unjudgedChecks) and its re-run is awaited.
 // A Forgejo that is away is read again until the timeout.
 // follow, the checks stage's wait (versionChecksFollow), also ends at a
 // head no check reported on within checksNoRunAfter (ChecksNoRun) and at a
@@ -2844,7 +2847,6 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 	}
 	defer func() { show(context.WithoutCancel(ctx), "") }()
 	var reran []rerunNote
-	waited := map[[2]int64]bool{}
 	mainRed := false
 	for {
 		var pr forge.PullRequestRef
@@ -2874,7 +2876,7 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 		var notes []string
 		if res.State == activityio.ChecksFailure {
 			unsettled := false
-			if unsettled, notes = r.killedChecks(ctx, t, repo, cs, r.jobLogOf(ctx, t, repo), &reran, waited); unsettled {
+			if unsettled, notes = r.unjudgedChecks(ctx, t, repo, cs, &reran); unsettled {
 				res.State = ""
 			}
 		}
@@ -3035,27 +3037,6 @@ func (r *flow) statusJob(ctx context.Context, t kernel.Task, repo kernel.Repo, t
 		return "", forge.ActionJob{}, fmt.Errorf("run %d lists %d jobs, no job %d", n, len(jobs), i)
 	}
 	return token, jobs[i], nil
-}
-
-// jobLogOf is logOf for a head's failed checks: the tail of a check's job
-// log, when its target is an actions run of the task's own repository.
-// The bot collaborates on every project repository, so its session can
-// read any of their logs; a status could name one outside this task's own
-// run and pull another project's log (M1, review-task115.md).
-func (r *flow) jobLogOf(ctx context.Context, t kernel.Task, repo kernel.Repo) func(target string) ([]byte, error) {
-	prefix := "/" + repo.Owner + "/" + repo.Name + "/actions/runs/"
-	return func(target string) ([]byte, error) {
-		if !strings.HasPrefix(target, prefix) {
-			err := fmt.Errorf("target %q outside %s", target, prefix)
-			log.Printf("task %s: job log %s: %v", t.ID, target, err)
-			return nil, err
-		}
-		body, err := r.forgejo.JobLog(ctx, target)
-		if err != nil {
-			log.Printf("task %s: job log %s: %v", t.ID, target, err)
-		}
-		return body, err
-	}
 }
 
 // pendingCheckFindings name the checks that have not finished on sha: a
