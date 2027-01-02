@@ -11,7 +11,10 @@ import (
 	"time"
 
 	commonpb "go.temporal.io/api/common/v1"
+	enumspb "go.temporal.io/api/enums/v1"
+	failurepb "go.temporal.io/api/failure/v1"
 	"go.temporal.io/api/serviceerror"
+	workflowpb "go.temporal.io/api/workflow/v1"
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/activity"
 	temporalclient "go.temporal.io/sdk/client"
@@ -24,6 +27,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -31,11 +35,13 @@ import (
 )
 
 // frontend is a Temporal frontend with one activity task to hand out. It
-// answers each heartbeat with beat.
+// answers each heartbeat with beat and each workflow description with
+// describe.
 type frontend struct {
 	workflowservice.UnimplementedWorkflowServiceServer
-	handed atomic.Bool
-	beat   func() (*workflowservice.RecordActivityTaskHeartbeatResponse, error)
+	handed   atomic.Bool
+	beat     func() (*workflowservice.RecordActivityTaskHeartbeatResponse, error)
+	describe func() (*workflowservice.DescribeWorkflowExecutionResponse, error)
 }
 
 func (f *frontend) GetSystemInfo(context.Context, *workflowservice.GetSystemInfoRequest) (*workflowservice.GetSystemInfoResponse, error) {
@@ -62,24 +68,30 @@ func (f *frontend) RecordActivityTaskHeartbeat(context.Context, *workflowservice
 	return f.beat()
 }
 
-// The SDK cancels an activity's context for a heartbeat that Temporal did
-// not take for one throttle interval, and for one of an attempt that
-// Temporal gave up, exactly as for a cancel the workflow asked for. The
-// context's cause alone tells them apart.
+func (f *frontend) DescribeWorkflowExecution(context.Context, *workflowservice.DescribeWorkflowExecutionRequest) (*workflowservice.DescribeWorkflowExecutionResponse, error) {
+	return f.describe()
+}
+
+// The SDK cancels an activity's context for one of an attempt that Temporal
+// gave up, exactly as for a cancel the workflow asked for, and tells them
+// apart in the cause alone. For a heartbeat Temporal did not take for one
+// throttle interval it cancels nothing: the attempt runs on, and the cancel
+// for a lost Temporal comes later, when the server gives the attempt up.
 func TestTheSDKCancelsAnActivityWhoseHeartbeatIsLost(t *testing.T) {
 	for name, tc := range map[string]struct {
-		beat  func() (*workflowservice.RecordActivityTaskHeartbeatResponse, error)
-		asked bool
+		beat    func() (*workflowservice.RecordActivityTaskHeartbeatResponse, error)
+		cancels bool
+		asked   bool
 	}{
 		"Temporal is away": {func() (*workflowservice.RecordActivityTaskHeartbeatResponse, error) {
 			return nil, status.Error(codes.Unavailable, "restarting")
-		}, false},
+		}, false, false},
 		"the attempt timed out": {func() (*workflowservice.RecordActivityTaskHeartbeatResponse, error) {
 			return nil, status.Error(codes.NotFound, "activity task not found")
-		}, false},
+		}, true, false},
 		"the workflow cancels": {func() (*workflowservice.RecordActivityTaskHeartbeatResponse, error) {
 			return &workflowservice.RecordActivityTaskHeartbeatResponse{CancelRequested: true}, nil
-		}, true},
+		}, true, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -112,10 +124,86 @@ func TestTheSDKCancelsAnActivityWhoseHeartbeatIsLost(t *testing.T) {
 			}
 			defer w.Stop()
 			cause := <-causes
+			if !tc.cancels {
+				if cause != nil {
+					t.Fatalf("the context's cause = %T %v, want no cancel", cause, cause)
+				}
+				return
+			}
 			if cause == nil || cause == context.Canceled || temporal.IsCanceledError(cause) != tc.asked {
 				t.Fatalf("the context's cause = %T %v, want a cancel asked for: %v", cause, cause, tc.asked)
 			}
 		})
+	}
+}
+
+// factoryd reads a workflow's pending activities and its status with the
+// SDK's deprecated DescribeWorkflowExecution. Its replacement,
+// DescribeWorkflow, dereferences the search attributes of Temporal's answer
+// without a guard, so it panics on a server that sends none. A workflow
+// Temporal does not know is no error: it is neither alive nor completed.
+// Any other fault of Temporal's is the error.
+func TestTheWorkflowStatusAndLastFailureAreWhatTemporalSaid(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &frontend{}
+	srv := grpc.NewServer()
+	workflowservice.RegisterWorkflowServiceServer(srv, f)
+	go srv.Serve(ln)
+	defer srv.Stop()
+	c, err := temporalclient.Dial(temporalclient.Options{HostPort: ln.Addr().String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	w, ctx := factoryd.TemporalWorkflows{Client: c}, t.Context()
+
+	f.describe = func() (*workflowservice.DescribeWorkflowExecutionResponse, error) {
+		return &workflowservice.DescribeWorkflowExecutionResponse{
+			WorkflowExecutionInfo: &workflowpb.WorkflowExecutionInfo{Status: enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING},
+			PendingActivities:     []*workflowpb.PendingActivityInfo{{ActivityId: "a", LastFailure: &failurepb.Failure{Message: "boom"}}},
+		}, nil
+	}
+	if s, err := w.LastFailure(ctx, "w", "a"); s != "boom" || err != nil {
+		t.Fatalf("LastFailure of a pending activity = %q, %v, want \"boom\" and no error", s, err)
+	}
+	if ok, err := w.Alive(ctx, "t"); !ok || err != nil {
+		t.Fatalf("Alive of a running workflow = %v, %v, want true and no error", ok, err)
+	}
+	if ok, err := w.Completed(ctx, "t"); ok || err != nil {
+		t.Fatalf("Completed of a running workflow = %v, %v, want false and no error", ok, err)
+	}
+
+	// an activity that is not pending has no failure and is no error
+	f.describe = func() (*workflowservice.DescribeWorkflowExecutionResponse, error) {
+		return &workflowservice.DescribeWorkflowExecutionResponse{}, nil
+	}
+	if s, err := w.LastFailure(ctx, "w", "a"); s != "" || err != nil {
+		t.Fatalf("LastFailure of an activity not pending = %q, %v, want \"\" and no error", s, err)
+	}
+
+	// a workflow Temporal does not know: no error, not alive, not completed
+	f.describe = func() (*workflowservice.DescribeWorkflowExecutionResponse, error) {
+		return nil, status.Error(codes.NotFound, "no such workflow")
+	}
+	if ok, err := w.Alive(ctx, "t"); ok || err != nil {
+		t.Fatalf("Alive of a missing workflow = %v, %v, want false and no error", ok, err)
+	}
+	if ok, err := w.Completed(ctx, "t"); ok || err != nil {
+		t.Fatalf("Completed of a missing workflow = %v, %v, want false and no error", ok, err)
+	}
+
+	// any other fault of Temporal's is the error
+	f.describe = func() (*workflowservice.DescribeWorkflowExecutionResponse, error) {
+		return nil, status.Error(codes.PermissionDenied, "no")
+	}
+	if _, err := w.LastFailure(ctx, "w", "a"); err == nil {
+		t.Fatal("LastFailure over a fault of Temporal's = no error")
+	}
+	if _, err := w.Alive(ctx, "t"); err == nil {
+		t.Fatal("Alive over a fault of Temporal's = no error")
 	}
 }
 

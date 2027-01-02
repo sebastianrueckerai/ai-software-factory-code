@@ -270,11 +270,11 @@ var errStoppedBeforeBrief = errors.New("factoryd stopping before the session's b
 var errHeartbeatLost = errors.New("Temporal took no heartbeat of this attempt; the session runs on for the next one")
 
 // heartbeatLost reports whether ctx, the activity's, was cancelled because
-// Temporal took no heartbeat for one interval, or gave the attempt up
-// meanwhile, and not because the workflow asked for it. The SDK cancels
-// for each alike and tells them apart in the cause alone. An attempt that
-// Temporal does not know has a next one only while the card's workflow
-// runs.
+// Temporal lost this attempt, and not because the workflow asked for it.
+// The SDK cancels for each alike and tells them apart in the cause alone.
+// A heartbeat Temporal did not take cancels nothing: the cancel comes once
+// Temporal answers again and gives the attempt up. An attempt that Temporal
+// does not know has a next one only while the card's workflow runs.
 func (r *session) heartbeatLost(ctx context.Context, taskID string) bool {
 	cause := context.Cause(ctx)
 	if !errors.Is(ctx.Err(), context.Canceled) || cause == context.Canceled || temporal.IsCanceledError(cause) {

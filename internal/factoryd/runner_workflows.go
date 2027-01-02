@@ -188,6 +188,7 @@ func (w TemporalWorkflows) SignalGate(ctx context.Context, workflowID string, tr
 // LastFailure is the last failure of the workflow's pending activity run
 // activityID, "" when it has none or is not pending.
 func (w TemporalWorkflows) LastFailure(ctx context.Context, workflowID, activityID string) (string, error) {
+	//lint:ignore SA1019 DescribeWorkflow, its replacement, panics on a workflow Temporal sends no search attributes for
 	res, err := w.Client.DescribeWorkflowExecution(ctx, workflowID, "")
 	if err != nil {
 		return "", err
@@ -217,6 +218,7 @@ func (w TemporalWorkflows) Completed(ctx context.Context, taskID string) (bool, 
 // runStatus is the status of the task's last workflow run, unspecified
 // when it has none.
 func (w TemporalWorkflows) runStatus(ctx context.Context, taskID string) (enumspb.WorkflowExecutionStatus, error) {
+	//lint:ignore SA1019 DescribeWorkflow, its replacement, panics on a workflow Temporal sends no search attributes for
 	res, err := w.Client.DescribeWorkflowExecution(ctx, kernel.WorkflowID(taskID), "")
 	var missing *serviceerror.NotFound
 	if errors.As(err, &missing) {
