@@ -3,6 +3,7 @@ package session_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,6 +117,22 @@ func TestASessionsFactsHoldEveryFieldOfItsRecord(t *testing.T) {
 		"no fault of yours"
 	if err != nil || got != want {
 		t.Fatalf("got (%v)\n%s\nwant\n%s", err, got, want)
+	}
+}
+
+// A record with no kill says so only when the nodes' kernel logs were read for
+// one.
+func TestASessionsFactsSayThatNoKillWasLogged(t *testing.T) {
+	s := factorydtest.Store(t, "session")
+	card(t, s, "t1")
+	at := time.Date(2027, 1, 2, 12, 59, 20, 0, time.UTC)
+	const line = "kill: no line of the nodes' kernel logs named one"
+	for id, read := range map[string]bool{"s1": true, "s2": false} {
+		putDeath(t, s, "t1", id, kube.DeathRecord{Class: kube.DeathUnknown, Rule: kube.RuleNone, At: at, Started: at.Add(-time.Hour), ExitCode: 128, Reason: "Error", KernelRead: read})
+		got, err := factoryd.ClusterFactsReader{Store: s}.SessionText(t.Context(), "t1", id, factsNow, false)
+		if err != nil || strings.Contains(got, line) != read {
+			t.Errorf("the kernel logs read %v: got (%v)\n%s", read, err, got)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package kube
 
 import (
 	"cmp"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -116,8 +117,10 @@ type DeathRecord struct {
 	// Decided: the factoryd that read the end had sent the pod its stop
 	// for a decision it holds. The end is the decision's, never free,
 	// whatever its class.
-	Decided  bool             `json:"decided,omitempty"`
-	Restarts []ServiceRestart `json:"restarts,omitempty"`
+	Decided bool `json:"decided,omitempty"`
+	// KernelRead: the nodes' kernel logs were read for a kill of the pod.
+	KernelRead bool             `json:"kernel_read,omitempty"`
+	Restarts   []ServiceRestart `json:"restarts,omitempty"`
 	// Events hold no message: the record holds no raw message text
 	Events []PodEvent `json:"events,omitempty"`
 	Lines  []string   `json:"lines,omitempty"`
@@ -249,7 +252,8 @@ func storageEviction(msg string) (resource, limit string, ok bool) {
 	return "", "", false
 }
 
-// Short is the phrase for the card's timeline.
+// Short is the phrase for the card's timeline. An end that no rule names
+// reads as what was measured of it.
 func (r DeathRecord) Short() string {
 	switch r.Rule {
 	case RuleGuardKill:
@@ -280,7 +284,21 @@ func (r DeathRecord) Short() string {
 	case RuleDeadline:
 		return "the pod reached its time limit"
 	}
-	return "no cluster cause found"
+	if r.ExitCode == 0 {
+		return "no cluster cause found"
+	}
+	what := "container"
+	if r.ExitCode == 128 && r.Reason != "StartError" {
+		what = "sandbox" // the exit code of a container whose gVisor sandbox is gone
+	}
+	s := fmt.Sprintf("the pod's %s ended with exit code %d", what, r.ExitCode)
+	if !r.Started.IsZero() {
+		s += " after " + textutil.DurationText(r.At.Sub(r.Started).Round(time.Minute))
+	}
+	if r.KernelRead {
+		s += ", and no line of the nodes' kernel logs named a kill of it"
+	}
+	return s
 }
 
 const (
