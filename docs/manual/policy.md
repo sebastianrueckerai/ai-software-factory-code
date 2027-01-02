@@ -1491,7 +1491,7 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    again, the version is dropped, unless they are red on main too.
 3. It starts the pause for a move that can change stored data, and for each move of a part of
    the base layer. The base layer is what all else stands on: the nodes, the network, the disks,
-   the database, Forgejo. `baseParts` in `partmove.go` lists its parts. Then it waits until no session, no CI
+   the database, Forgejo. `BaseParts` in `partmove.go` lists its parts. Then it waits until no session, no CI
    job, no gate's pod and no pod of the factory's own upkeep runs. After 4
    hours the move is put off: the card closes, and the next run files it again.
    After three put-off nights in a row the wait is 8 hours. The pause ends none

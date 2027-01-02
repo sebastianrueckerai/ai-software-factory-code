@@ -1,4 +1,4 @@
-package upkeep
+package upkeep_test
 
 import (
 	"os"
@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 )
 
 // The guard refuses a part that it does not know, so a move of it would never get
@@ -29,7 +31,7 @@ func TestTheGuardKnowsTheBaseLayer(t *testing.T) {
 		knows = append(knows, strings.Split(m[1], " | ")...)
 	}
 	slices.Sort(knows)
-	want := append([]string{"base-layer", "litellm"}, baseParts...)
+	want := append([]string{"base-layer", "litellm"}, upkeep.BaseParts...)
 	slices.Sort(want)
 	if !slices.Equal(knows, want) {
 		t.Fatalf("guard.sh knows the parts %q, want %q", knows, want)

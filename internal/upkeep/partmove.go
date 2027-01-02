@@ -31,10 +31,10 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
-// baseParts are the parts of the cluster's base layer, by their names in the
+// BaseParts are the parts of the cluster's base layer, by their names in the
 // project file, which are also the names that part-guard knows. All else stands on
 // them, and a revert needs them, so each move of one waits for a fresh backup.
-var baseParts = []string{"barman-plugin", "cert-manager", "cilium", "cnpg-operator", "flux", "forgejo", "job-images", "kubernetes", "local-path", "openbao", "postgres", "talos", "temporal"}
+var BaseParts = []string{"barman-plugin", "cert-manager", "cilium", "cnpg-operator", "flux", "forgejo", "job-images", "kubernetes", "local-path", "openbao", "postgres", "talos", "temporal"}
 
 // PartDeps are what a part's move reads and writes beside the jobs' own.
 type PartDeps struct {
@@ -201,7 +201,7 @@ func (r *Jobs) PartOpen(ctx context.Context, taskID string) (taskflow.PartOpened
 	if m.filed.Move.To != list.Units[i].To {
 		m.filed.Again = "" // of another version
 	}
-	m.filed.Move, m.filed.Data, m.filed.Nodes, m.filed.Base = list.Units[i], partData(res), m.part.NodeJob, slices.Contains(baseParts, m.part.Name)
+	m.filed.Move, m.filed.Data, m.filed.Nodes, m.filed.Base = list.Units[i], partData(res), m.part.NodeJob, slices.Contains(BaseParts, m.part.Name)
 	b, objective := r.bumpFace(m.Repository, m.rt, m.filed, kernel.SourcePart, "The references that move:\n- "+strings.Join(movesText(res.Moves), "\n- "))
 	if m.part.Notes != "" { // the project file's own link
 		b.Body += "\n\nThe maker's release notes: " + m.part.Notes
