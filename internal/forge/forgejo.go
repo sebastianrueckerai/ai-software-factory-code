@@ -2753,10 +2753,11 @@ const maxUntestedCommits = 50
 
 // TestedCommit is the commit whose main CI run stands for sha on main:
 // the newest commit of sha's first-parent history that changes a file
-// outside k8s/ or carries a commit status. The factory's main CI does not
-// run for a push that changes only files under k8s/ (an empty push
-// included), so such a commit carries no status and the commit below it
-// holds the same tested code; a project whose CI runs for it has its own.
+// outside k8s/ or carries a commit status of a CI. The factory's main CI
+// does not run for a push that changes only files under k8s/ (an empty push
+// included), so such a commit carries none and the commit below it holds the
+// same tested code; a project whose CI runs for it has its own. A status that
+// factoryd posts itself (factory/...) tells of no run.
 func (f *Forgejo) TestedCommit(ctx context.Context, repo kernel.Repo, sha string) (string, error) {
 	at := sha
 	for range maxUntestedCommits {
@@ -2783,12 +2784,12 @@ func (f *Forgejo) TestedCommit(ctx context.Context, repo kernel.Repo, sha string
 		if err != nil {
 			return "", err
 		}
-		if len(cs.Statuses) > 0 {
+		if slices.ContainsFunc(cs.Statuses, func(s CommitStatus) bool { return !strings.HasPrefix(s.Context, "factory/") }) {
 			return at, nil
 		}
 		at = c.Parents[0].SHA
 	}
-	return "", fmt.Errorf("more than %d commits below %s in %s change only k8s/ and carry no status: no main CI run stands for it", maxUntestedCommits, textutil.ShortSHA(sha), repo)
+	return "", fmt.Errorf("more than %d commits below %s in %s change only k8s/ and carry no status of a CI: no main CI run stands for it", maxUntestedCommits, textutil.ShortSHA(sha), repo)
 }
 
 // CommitParents are a commit's parents, the first parent first.

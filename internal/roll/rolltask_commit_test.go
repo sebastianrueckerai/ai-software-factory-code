@@ -159,3 +159,64 @@ func TestARunBehindAChangeToMainsFilesWaitsForOneThatHoldsIt(t *testing.T) {
 		t.Fatalf("the run holding the change = %+v, %v", r, ok)
 	}
 }
+
+// Two changes merge while a roll is open, and the roll merges after them.
+// The factoryd it starts marks the roll's merge with a status of its own. The
+// run of the newer change rolls as soon as its images are green, cut at the
+// roll's merge, and its pins replace the roll's; the older change's run waits.
+func TestTheRunBelowARollsMergeRollsFromThatMerge(t *testing.T) {
+	w := newRtWorld(t)
+	live := w.pins.with(1, "att-1", "factory-gateway")
+	base := w.push("base", map[string]string{"a.go": "package a\n"}, "success", true)
+	w.publishCommit(base, live)
+	w.f.SetBranch(rtCode, "roll", base)
+	pin := w.f.Commit(rtCode, "roll", "roll the base's images", rtManifests(live, base))
+	older := w.push("older", map[string]string{"b.go": "package b\n"}, "running", false)
+	newer := w.push("newer", map[string]string{"c.go": "package c\n"}, "running", false)
+	merge := w.f.CommitMerge(rtCode, "main", "Merge the roll", rtManifests(live, base), newer, pin)
+	w.f.AddStatus(rtCode, merge, "factory/upstream", "success")
+	w.polls(2)
+
+	w.publishCommit(older, w.pins.with(2, "att-2", "factory-gateway"))
+	w.f.AddStatus(rtCode, older, rtGreen, "success")
+	w.polls(2)
+	if r, ok := w.request(older); ok || !strings.Contains(w.logged(), older+") predates a change on main") {
+		t.Fatalf("the older run = %+v, %v; want it waiting\nlog: %s", r, ok, w.logged())
+	}
+
+	next := w.pins.with(3, "att-3", "factory-gateway")
+	w.publishCommit(newer, next)
+	w.f.AddStatus(rtCode, newer, rtGreen, "success")
+	w.polls(2)
+	r, ok := w.request(newer)
+	if !ok || r.State != roll.RollOpened || strings.Contains(w.logged(), newer+") predates") {
+		t.Fatalf("the newer run = %+v, %v; want it rolled without a wait\nlog: %s", r, ok, w.logged())
+	}
+	head, err := w.rollCommit(r.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parents, err := w.fj.CommitParents(t.Context(), w.f.BotUser, "ai-software-factory-code", head); err != nil || len(parents) != 1 || parents[0] != merge {
+		t.Fatalf("the roll's commit is on %v, %v; want the roll's merge %s", parents, err, merge)
+	}
+	for path, want := range rtManifests(next, newer) {
+		if got := w.forkFile("factory/"+r.TaskID, path); got != want {
+			t.Errorf("%s on the roll's branch:\n%s\nwant\n%s", path, got, want)
+		}
+	}
+}
+
+// A merge after the run changes code and a manifest a roll edits: the run
+// waits, whatever status factoryd posts on that merge.
+func TestARunBehindACodeChangeThatEditsAManifestWaits(t *testing.T) {
+	w := newRtWorld(t)
+	old := w.push("feature", map[string]string{"a.go": "package a\n"}, "success", true)
+	w.publishCommit(old, w.pins.with(1, "att-1", "factory-gateway"))
+	cur, _ := w.f.File(rtCode, "main", "k8s/deployment.yaml")
+	merge := w.push("a flag and its manifest", map[string]string{"b.go": "package b\n", "k8s/deployment.yaml": cur + "# a new flag\n"}, "running", false)
+	w.f.AddStatus(rtCode, merge, "factory/upstream", "success")
+	w.polls(3)
+	if r, ok := w.request(old); ok || !strings.Contains(w.logged(), old+") predates a change on main to k8s/deployment.yaml") {
+		t.Fatalf("the run behind the manifest change = %+v, %v; want it waiting\nlog: %s", r, ok, w.logged())
+	}
+}
