@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/manual"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -87,11 +88,12 @@ func (s *intakeStore) AlertByFingerprint(ctx context.Context, kind, fingerprint 
 }
 
 // CardAlerts are the series of card taskID's SigNoz alert: the newest row
-// of each fingerprint that names the card, oldest first.
+// of each fingerprint that names the card, oldest first. An alert that joined
+// the card as the same cause is none of them: its rule is another.
 func (s *intakeStore) CardAlerts(ctx context.Context, taskID string) ([]alerts.Alert, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+alertColumns+` FROM (
-		SELECT DISTINCT ON (fingerprint) * FROM alerts WHERE kind = $1 AND task_id = $2 AND fingerprint IS NOT NULL ORDER BY fingerprint, id DESC) card
-		ORDER BY id`, alerts.AlertSigNoz, taskID)
+		SELECT DISTINCT ON (fingerprint) * FROM alerts WHERE kind = $1 AND task_id = $2 AND fingerprint IS NOT NULL AND verdict IS DISTINCT FROM $3 ORDER BY fingerprint, id DESC) card
+		ORDER BY id`, alerts.AlertSigNoz, taskID, alerts.VerdictSameCause)
 	if err != nil {
 		return nil, err
 	}
@@ -176,12 +178,14 @@ func (s *intakeStore) ResolveAlert(ctx context.Context, id int64, kind, verdict,
 
 // CloseClearedCard judges the open SigNoz alerts of human card taskID,
 // each series of its rule, unjudged by factoryd, closed as cleared, and
-// moves the card from its wait to closed for reason, as EndClosed does,
-// both or neither: a card with no open alert or no wait rolls both back
-// with ErrNotFound.
+// moves the card from its wait to closed, as EndClosed does, for the first
+// sentence of note. With them it records the close that its issue is owed with
+// note as the comment (IntakeFactoryClosed, which HealFactoryCloses finishes
+// where Forgejo did not take it). All or none: a card with no open alert or no
+// wait rolls them back with ErrNotFound.
 // The task's status event is recorded after the commit, as changeStatus
 // does, so a failed record never undoes the close.
-func (s *intakeStore) CloseClearedCard(ctx context.Context, taskID, reason string) error {
+func (s *intakeStore) CloseClearedCard(ctx context.Context, taskID, note string) error {
 	b, err := json.Marshal(map[string]any{"closed": "cleared"})
 	if err != nil {
 		return err
@@ -199,11 +203,15 @@ func (s *intakeStore) CloseClearedCard(ctx context.Context, taskID, reason strin
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return cmp.Or(err, fmt.Errorf("task %s: no open %s alert: %w", taskID, alerts.AlertSigNoz, kernel.ErrNotFound))
 	}
-	events, changed, err := ChangeStatusOn(ctx, tx, TransitionSet+`, closing_reason = $4`, TransitionWhere, taskID, "closed", cases.HumanCardWaits, reason)
+	events, changed, err := ChangeStatusOn(ctx, tx, TransitionSet+`, closing_reason = $4`, TransitionWhere, taskID, "closed", cases.HumanCardWaits, cases.CloseBodyReason(note))
 	if err == nil && !changed {
 		err = fmt.Errorf("task %s: %w (not waiting, cannot move to closed)", taskID, kernel.ErrNotFound)
 	}
 	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO intake_events (task_id, kind, author, body, comment_id)
+		SELECT id, $2, $3, $4, COALESCE(issue_number, 0) FROM tasks WHERE id = $1 ON CONFLICT DO NOTHING`, taskID, cases.IntakeFactoryClosed, kernel.FactoryDecider, note); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -255,12 +263,117 @@ func (s *intakeStore) CountFiring(ctx context.Context, taskID, at string) (int, 
 	return n, err
 }
 
-// NotedAlertCases are the cases of repository's alert cards that a note
-// closed at since or later, newest first.
-func (s *intakeStore) NotedAlertCases(ctx context.Context, repository string, since time.Time) ([]cases.Case, error) {
-	return s.QueryCases(ctx, `SELECT `+CasesColumns+` FROM cases WHERE repository = $1 AND status = $2 AND resolution->>'action' = $3 AND resolved_at >= $4
-		AND task_id IN (SELECT id FROM tasks WHERE source = $5) ORDER BY resolved_at DESC, id DESC`,
-		repository, cases.CaseResolved, cases.AnswerNoted, since, kernel.SourceAlert)
+// MoveAlerts puts the alerts of card from, those that joined it too, on live
+// card to, in one write. With same they join it as the same cause, by by; else
+// to works on them in from's place. It reports whether to still lives: an
+// ended card takes none.
+func (s *intakeStore) MoveAlerts(ctx context.Context, from string, to kernel.Task, same bool, by string) (bool, error) {
+	detail, err := detailJSON(map[string]any{"issue": to.IssueNumber})
+	if err != nil {
+		return false, err
+	}
+	var live bool
+	err = s.db.QueryRowContext(ctx, `WITH target AS (SELECT id FROM tasks WHERE id = $2 AND status <> ALL($8) FOR UPDATE),
+		moved AS (UPDATE alerts a SET task_id = $2,
+			detail = detail || $3::jsonb || CASE WHEN $4 OR verdict = $5 THEN jsonb_build_object('same_as', $2::text) ELSE '{}'::jsonb END,
+			verdict = CASE WHEN $4 THEN $5 ELSE verdict END,
+			resolved_by = CASE WHEN $4 THEN $6 ELSE resolved_by END,
+			resolved_at = CASE WHEN $4 THEN now() ELSE resolved_at END
+			FROM target WHERE a.task_id = $1 AND a.kind = $7),
+		looked AS (UPDATE alert_firings SET analysis = $2 FROM target WHERE analysis = $1)
+		SELECT EXISTS (SELECT 1 FROM target)`,
+		from, to.ID, detail, same, alerts.VerdictSameCause, by, alerts.AlertSigNoz, manual.FinalStatuses).Scan(&live)
+	return live, err
+}
+
+// StartFiring records firing f once: a firing of its series that still stood
+// open ended by the time f started.
+func (s *intakeStore) StartFiring(ctx context.Context, f alerts.Firing) error {
+	_, err := s.db.ExecContext(ctx, `WITH before AS (
+			UPDATE alert_firings SET ended_at = $6 WHERE fingerprint = $4 AND ended_at IS NULL AND started_at < $6)
+		INSERT INTO alert_firings (repository, rule, cause, fingerprint, event, started_at) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (fingerprint, started_at) DO NOTHING`, f.Repository, f.Rule, f.Cause, f.Fingerprint, f.Event, f.StartedAt)
+	return err
+}
+
+// EndFiring ends the open firing of fingerprint at at.
+func (s *intakeStore) EndFiring(ctx context.Context, fingerprint string, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE alert_firings SET ended_at = GREATEST(started_at, $2) WHERE fingerprint = $1 AND ended_at IS NULL`, fingerprint, at)
+	return err
+}
+
+// FiringsSince are the firings that stood at since or started later, by their
+// start.
+func (s *intakeStore) FiringsSince(ctx context.Context, since time.Time) ([]alerts.Firing, error) {
+	return queryAll(ctx, s.db, `SELECT id, repository, rule, cause, fingerprint, event, started_at, ended_at, COALESCE(analysis, '') FROM alert_firings
+		WHERE started_at >= $1 OR ended_at IS NULL OR ended_at >= $1 ORDER BY started_at, id`, []any{since}, func(row rowScanner) (f alerts.Firing, err error) {
+		return f, row.Scan(&f.ID, &f.Repository, &f.Rule, &f.Cause, &f.Fingerprint, &f.Event, &f.StartedAt, &f.EndedAt, &f.Analysis)
+	})
+}
+
+// SetFiringAnalysis names card taskID on firing id as the one that looks for
+// the cause of its rule's repetition.
+func (s *intakeStore) SetFiringAnalysis(ctx context.Context, id int64, taskID string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE alert_firings SET analysis = $2 WHERE id = $1`, id, taskID)
+	return OneRow(res, err, "firing")
+}
+
+// RuleAnalysis is the newest card that looked for the cause of rule's
+// repetition on repository, of its cause cause alone unless that is ""; the
+// zero Task for none.
+func (s *intakeStore) RuleAnalysis(ctx context.Context, repository, rule, cause string) (kernel.Task, error) {
+	got, err := s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE id = (SELECT analysis FROM alert_firings
+		WHERE repository = $1 AND rule = $2 AND ($3 = '' OR cause = $3) AND analysis IS NOT NULL ORDER BY id DESC LIMIT 1)`, repository, rule, cause)
+	if err != nil || len(got) == 0 {
+		return kernel.Task{}, err
+	}
+	return got[0], nil
+}
+
+// RuleCards are the cards that hold rule's alerts on repository raised since
+// since, oldest first, each as that repository's text names it.
+func (s *intakeStore) RuleCards(ctx context.Context, repository, rule string, since time.Time) ([]string, error) {
+	return queryAll(ctx, s.db, `SELECT CASE WHEN t.repository = $3 THEN '' ELSE t.repository END || '#' || t.issue_number FROM alerts a JOIN tasks t ON t.id = a.task_id
+		WHERE a.kind = $1 AND a.source = $2 AND a.detail->>'repository' = $3 AND a.raised_at >= $4 AND t.issue_number > 0
+		GROUP BY t.repository, t.issue_number ORDER BY min(a.id)`, []any{alerts.AlertSigNoz, rule, repository, since},
+		func(row rowScanner) (ref string, err error) { return ref, row.Scan(&ref) })
+}
+
+// FiledAlert is the newest alert of rule in namespace whose card was filed for
+// it, with the card; false for none.
+func (s *intakeStore) FiledAlert(ctx context.Context, rule, namespace string) (alerts.Alert, kernel.Task, bool, error) {
+	a, err := scanAlert(s.db.QueryRowContext(ctx, `SELECT `+alertColumns+` FROM alerts WHERE kind = $1 AND source = $2 AND detail->>'namespace' = $3
+		AND verdict IS DISTINCT FROM $4 AND EXISTS (SELECT 1 FROM tasks WHERE tasks.id = alerts.task_id) ORDER BY id DESC LIMIT 1`, alerts.AlertSigNoz, rule, namespace, alerts.VerdictSameCause))
+	if errors.Is(err, sql.ErrNoRows) {
+		return alerts.Alert{}, kernel.Task{}, false, nil
+	}
+	if err != nil {
+		return alerts.Alert{}, kernel.Task{}, false, err
+	}
+	t, ok, err := s.Task(ctx, a.TaskID)
+	return a, t, ok, err
+}
+
+// StartCards are the cards that held the firing of fingerprint that started at
+// at, oldest first.
+func (s *intakeStore) StartCards(ctx context.Context, fingerprint, at string) ([]kernel.Task, error) {
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE id IN (SELECT task_id FROM alerts WHERE kind = $1 AND fingerprint = $2 AND detail->>'starts_at' = $3)
+		ORDER BY created_at, id`, alerts.AlertSigNoz, fingerprint, at)
+}
+
+// OpenAlertCards are the human cards that wait with an open alert of their own.
+func (s *intakeStore) OpenAlertCards(ctx context.Context) ([]kernel.Task, error) {
+	return s.QueryTasks(ctx, `SELECT `+kernel.TaskColumns+` FROM tasks WHERE kind = 'human' AND source = $1 AND status = ANY($2)
+		AND EXISTS (SELECT 1 FROM alerts WHERE alerts.task_id = tasks.id AND alerts.kind = $3 AND verdict IS NULL) ORDER BY id`,
+		kernel.SourceAlert, cases.HumanCardWaits, alerts.AlertSigNoz)
+}
+
+// CloserOf is who ended card taskID with an answer, as the newest close answer
+// says; "" for none, as after a bare close of its issue, which says no reason.
+func (s *intakeStore) CloserOf(ctx context.Context, taskID string) (string, error) {
+	var who string
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT author FROM intake_events WHERE task_id = $1 AND kind = $2 ORDER BY id DESC LIMIT 1), '')`, taskID, cases.IntakeCloseAnswer).Scan(&who)
+	return who, err
 }
 
 // SetAlertTask links alert id to the task filed for it, detail merged in.

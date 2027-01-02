@@ -317,7 +317,7 @@ type Config struct {
 	// GoCard files human card taskID's work as an agent card for by and
 	// returns its issue (factoryd's Runner.Go): the go of a card that
 	// waits on a person. A refusal is factoryd.ErrNoGo.
-	GoCard func(ctx context.Context, taskID, by string) (int64, error)
+	GoCard func(ctx context.Context, taskID, by string, to factoryd.Handover) (string, error)
 	// HoldCard puts card taskID on hold for by until a human releases it or
 	// release ("" for none) ends done or merged, and stops a running card's
 	// live session; ReleaseCardHold ends its hold and wakes it (factoryd's

@@ -58,7 +58,7 @@ func ChatBudgetQuestion(chat kernel.Task) cases.HumanQuestion {
 		Info: fmt.Sprintf("The project spent %s EUR of the chat's budget of %s EUR in %s. The budget pays the chat and the judgment of stopped cards. Until it is raised or the UTC month turns, no stopped card is judged, so every stop comes to Needs you.",
 			textutil.EUR(chat.EnforcedSpent()), textutil.EUR(chat.BudgetEUR), month) + "\n\nAdd money to the chat raises it here, and so does Fund and go on in the chat thread that hit the stop. " +
 			"Only a human who approves the project can do either. The raise ends this card.",
-		Choices:  cases.Choices(cases.AnswerFundChat, cases.KeyPark, cases.ActClose+"/"+cases.VariantNoted),
+		Choices:  NoticeChoices(kernel.SourceChatBudget),
 		Happened: fmt.Sprintf("The chat spent %s EUR of its %s EUR for %s.", textutil.EUR(chat.EnforcedSpent()), textutil.EUR(chat.BudgetEUR), cases.MonthWords(month)),
 		Waits:    "Every stopped card comes to you until the budget is raised or the month ends.",
 	}

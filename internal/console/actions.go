@@ -902,11 +902,11 @@ func tailContext(ctx context.Context) (context.Context, context.CancelFunc) {
 }
 
 // goWork hands the work of human card t, which waits on a person, to the
-// factory (factoryd's Go): the card's own words become an agent card and
+// factory as to says (factoryd's Go): the card's own words become an agent card and
 // the card closes on the note, so its wait ends at once. It answers the
 // note's comment.
-func (c *Console) goWork(ctx context.Context, a actor, t kernel.Task) (string, int64, error) {
-	issue, err := c.cfg.GoCard(ctx, t.ID, a.approver())
+func (c *Console) goWork(ctx context.Context, a actor, t kernel.Task, to factoryd.Handover) (string, int64, error) {
+	issue, err := c.cfg.GoCard(ctx, t.ID, a.approver(), to)
 	var no factoryd.ErrNoGo
 	switch {
 	case errors.As(err, &no):
@@ -919,12 +919,12 @@ func (c *Console) goWork(ctx context.Context, a actor, t kernel.Task) (string, i
 		log.Printf("console: %s hands %s to the factory: %v", a.who(), t.ID, err)
 		return "", 0, refuse(http.StatusInternalServerError, "The card could not be handed to the factory: "+errText(err)+". Try again in a moment.")
 	}
-	_, posted, err := c.closeHumanCard(ctx, a, t, fmt.Sprintf("The factory runs it as #%d.", issue))
+	_, posted, err := c.closeHumanCard(ctx, a, t, fmt.Sprintf("The factory runs it as %s.", issue))
 	if err != nil {
 		return "", 0, err
 	}
-	log.Printf("console: %s hands %s (%s#%d) to the factory as #%d via %s", a.who(), t.ID, t.Repository, t.IssueNumber, issue, a.via)
-	return fmt.Sprintf("The factory runs it as #%d; card %s closes.", issue, cardRef(a, t)), posted, nil
+	log.Printf("console: %s hands %s (%s#%d) to the factory as %s via %s", a.who(), t.ID, t.Repository, t.IssueNumber, issue, a.via)
+	return fmt.Sprintf("The factory runs it as %s; card %s closes.", issue, cardRef(a, t)), posted, nil
 }
 
 // planIn is plan task id for a; 409 when it is no plan.
@@ -1690,7 +1690,7 @@ func (c *Console) heldOnRungs(ctx context.Context, a actor, t kernel.Task) error
 // passes the door on its own tries whatever as_written says.
 var answerArgs = []string{"model",
 	"action", "task_id", "depends_on", "title", "why", "summary", "body", "criterion", "verdict", "holdouts", "head",
-	"track", "track_reason", "rung", "rung_reason", "image", "carry_pr", "roadmap_item", "refile_of", cases.AsWritten}
+	"files", "track", "track_reason", "rung", "rung_reason", "image", "carry_pr", "roadmap_item", "refile_of", cases.AsWritten}
 
 // doAnswerAs answers card id with the typed action the chat names, after
 // every answer's gates (routeAnswer): text its note and the comment, args
@@ -2058,12 +2058,21 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 		value = q.ChoiceValue(text)
 	}
 	label := q.ChoiceLabel(value)
-	if label == "" && value == "" && text == "" {
-		return "", refuse(http.StatusBadRequest, fmt.Sprintf("Answer card %s with one of its choices: %s. A remark goes on the issue.", cardRef(a, t), strings.Join(q.Labels(), ", ")))
-	}
 	k, err := c.liveCase(ctx, t)
 	if err != nil {
 		return "", err
+	}
+	if label == "" && value != "" {
+		// an alert's choices follow the other open cards, past those its ask stored
+		takes, humans, err := c.cfg.RungTwoChoices(ctx, k.ID)
+		if err != nil {
+			log.Printf("console: the choices of case %d: %v", k.ID, err)
+			return "", refuse(http.StatusServiceUnavailable, "The card's choices could not be read, so nothing was answered. Try again.")
+		}
+		label = (&cases.HumanQuestion{Choices: slices.Concat(takes, humans)}).ChoiceLabel(value)
+	}
+	if label == "" && value == "" && text == "" {
+		return "", refuse(http.StatusBadRequest, fmt.Sprintf("Answer card %s with one of its choices: %s. A remark goes on the issue.", cardRef(a, t), strings.Join(q.Labels(), ", ")))
 	}
 	// the note beside the choice stands after its label
 	said, beside := label, ""
@@ -2086,6 +2095,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	}
 	res, post, thaws := chosen, (func(context.Context) (int64, error))(nil), false
 	var gone factoryd.ErrStallGone
+	answer, target := cases.ChoiceTarget(value)
 	switch {
 	case label == "" && value == "":
 		res, note = cases.Resolution{Action: cases.ActNote, Note: text}, fmt.Sprintf("Commented on %s; the card keeps waiting.", cardRef(a, t))
@@ -2208,7 +2218,8 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 		}
 	case value == cases.AnswerPark || value == factoryd.AnswerKeepWaiting:
 		note = fmt.Sprintf("The ask is settled: the card keeps waiting; nothing was posted on %s.", cardRef(a, t))
-	case value == cases.AnswerGo:
+	case answer == cases.AnswerGo:
+		to := factoryd.Handover{Project: target, Note: beside, Agent: a.decider == "agent", Files: factoryd.ChoiceFiles(res), Analysis: k.Facts[factoryd.AnalysisFact] != nil}
 		// the agent card is filed with the hand-over: a client that leaves now must not leave the old card waiting
 		var stop context.CancelFunc
 		ctx, stop = tailContext(ctx)
@@ -2216,7 +2227,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 		work = func(ctx context.Context) (int64, error) {
 			var posted int64
 			var err error
-			note, posted, err = c.goWork(ctx, a, t)
+			note, posted, err = c.goWork(ctx, a, t, to)
 			return posted, err
 		}
 	default:
@@ -2226,7 +2237,7 @@ func (c *Console) doHumanAnswer(ctx context.Context, a actor, t kernel.Task, tex
 	if err != nil {
 		return "", err
 	}
-	if out.Proposed || value == cases.ActDeployNow || thaws || value == cases.ActSuccessor && t.Source == kernel.SourceStillRed {
+	if out.Proposed || out.Slept || value == cases.ActDeployNow || thaws || value == cases.ActSuccessor && t.Source == kernel.SourceStillRed {
 		return out.Text, nil
 	}
 	return note, nil

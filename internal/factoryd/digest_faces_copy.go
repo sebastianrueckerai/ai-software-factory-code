@@ -371,8 +371,8 @@ func init() {
 				}
 				return []string{cases.ActMergeRevert, cases.ActKeepRoll, cases.ActNote}
 			}},
-		casekinds.CaseMonitorFlag: {Ask: cases.Fixed("The factory flagged something odd on this card. Is that fine?"),
-			Why: cases.Fixed("The factory watches every card for signs that its work is stuck."), Answers: cardfaces.Keys(cases.ActSettle, cases.ActNote)},
+		casekinds.CaseMonitorFlag: {Ask: cases.Fixed("The factory flagged something odd on this card."),
+			Why: cases.Fixed("The factory watches every card for signs that its work is stuck."), Answers: cardfaces.Keys(cases.ActNote)},
 	}
 	ApprovalFaces = map[string]cardfaces.FaceSpec{
 		kernel.ApprovalMerge:         cardfaces.MergeFace,
@@ -1034,6 +1034,12 @@ func choiceAnswer(value string, f cases.Facts) (cases.Answer, bool) {
 	if a, ok := ArchitectOptionAnswer(f.Case, value, c.Label); ok && f.Case.Kind == casekinds.CaseArchitecture {
 		return a, true
 	}
+	answer, target := cases.ChoiceTarget(c.Value)
+	if answer == cases.AnswerSame {
+		a, ok := AnswerFor(answer, f)
+		a.Value, a.Label = value, c.Label
+		return a, ok
+	}
 	switch v := c.Value; {
 	case key != "":
 	case v == cases.AnswerPark, v == AnswerKeepWaiting, v == AnswerHoldWait:
@@ -1046,6 +1052,8 @@ func choiceAnswer(value string, f cases.Facts) (cases.Answer, bool) {
 		key = cases.ActReplan + "/" + cases.VariantHeld
 	case strings.HasPrefix(v, AnswerTakeOffMain+":"):
 		key = cases.ActReplan + "/" + cases.VariantOffMain
+	case answer == cases.AnswerGo && target != "":
+		key = answer
 	case v == AnswerClose, v == cases.AnswerGo, v == cases.AnswerCheckAgain, v == cases.ActDeployNow:
 		key = v
 	case !cardfaces.Offerable(c.Label):
@@ -1102,18 +1110,18 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 	unjudged := "A check judges each session, and a session no check judged may have gone wrong unseen."
 	out := map[string]cardfaces.FaceSpec{}
 	for flag, ff := range map[string]cardfaces.FlagFace{
-		"answer_changed_nothing": {Notice: true, Fact: cases.Fixed("This card's last answer changed nothing."),
+		"answer_changed_nothing": {Fact: cases.Fixed("This card's last answer changed nothing."),
 			Why: "The card stopped again where it stopped before, and its other question asks how to go on."},
 		"budget_moved_no_event": {Fact: cardfaces.BudgetMoved, Why: "Every change of a card's budget should leave a record."},
-		"checkin_cut":           {Notice: true, Fact: cases.Fixed("This card's last session went unjudged because its check ended early."), Why: unjudged},
-		"checkin_refused":       {Notice: true, Fact: cases.Fixed("This card's last session went unjudged because its check gave no answer."), Why: unjudged},
+		"checkin_cut":           {Fact: cases.Fixed("This card's last session went unjudged because its check ended early."), Why: unjudged},
+		"checkin_refused":       {Fact: cases.Fixed("This card's last session went unjudged because its check gave no answer."), Why: unjudged},
 		"criterion_unproven": {Fact: cases.Fixed("A promise of the plan has no test result yet."), Why: "A plan closes only once each promise has a test result.",
 			Fitting: cases.ActRunCriteria, Question: "Run the plan's tests now?"},
 		"dependency_failed": {Fact: cases.Fixed("A card this one waits for failed."), Why: "This card cannot start while a card it waits for stays failed.",
 			Fitting: cases.ActRetry, Question: "Try it again?"},
-		"faced_unjudged": {Notice: true, Fact: cases.Fixed("This card's question reached a human before the factory's agents judged it."),
+		"faced_unjudged": {Fact: cases.Fixed("This card's question reached a human before the factory's agents judged it."),
 			Why: "The factory's agents judge each question first, and only a change to the factory's code repairs one that skipped them."},
-		"grant_bought_nothing": {Notice: true, Fact: cases.Fixed("This card's last session, which a human or the project agent allowed, changed nothing."),
+		"grant_bought_nothing": {Fact: cases.Fixed("This card's last session, which a human or the project agent allowed, changed nothing."),
 			Why: "The session pushed no change and moved no check, so another one may not help."},
 		"issue_open_after_end": {Fact: cases.Fixed("This card ended, and its issue is still open."),
 			Why:     "An open issue says the work is still to do, though no card works on it any more.",
@@ -1130,9 +1138,9 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 		"prover_refused_thrice": {Fact: cases.Fixed("No test could be written for one of the plan's promises."),
 			Why: "The agent that writes the plan's tests refused this promise three times.", Fitting: cases.ActReplan, Question: replanQuestion},
 		"queued_over_bound": {Fact: cardfaces.PassedOverFact, Why: "The queue starts a card once its issue is filed."},
-		"review_refused_not_run": {Notice: true, Fact: cases.Fixed("This card cannot merge yet because the review did not run on its newest work."),
+		"review_refused_not_run": {Fact: cases.Fixed("This card cannot merge yet because the review did not run on its newest work."),
 			Why: "The review must run on a card's newest work before the card merges."},
-		"session_no_push": {Notice: true, Fact: cases.Fixed("This card's last sessions changed no code."),
+		"session_no_push": {Fact: cases.Fixed("This card's last sessions changed no code."),
 			Why: "A session that changes no code spends money and moves the work no closer to done."},
 		"wait_over_bound": {Fact: cardfaces.WaitedFact, Why: "A card that waits this long may be stuck.", Fitting: cases.ActSalvage, Question: "Rescue the work into a new card?"},
 	} {
@@ -1141,20 +1149,21 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 			return key != "" && ok && cases.AnswerHolds(a, f)
 		}
 		fits := func(f cases.Facts) bool { return offers(ff.Fitting, f) }
+		also := func(f cases.Facts) bool {
+			return slices.ContainsFunc(ff.Also, func(key string) bool { return offers(key, f) })
+		}
 		if ff.Story == nil {
 			ff.Story = flagStory
 		}
 		out[flag] = cardfaces.FaceSpec{
 			Ask: func(f cases.Facts) string {
 				switch {
-				case ff.Notice:
-					return ff.Fact(f)
-				case fits(f) && slices.ContainsFunc(ff.Also, func(key string) bool { return offers(key, f) }):
+				case also(f):
 					return ff.Fact(f) + " " + ff.Open
 				case fits(f):
 					return ff.Fact(f) + " " + ff.Question
 				}
-				return ff.Fact(f) + " Is that fine?"
+				return ff.Fact(f)
 			},
 			Why:     cases.Fixed(ff.Why),
 			Story:   ff.Story,
@@ -1166,8 +1175,10 @@ func flagFaces() map[string]cardfaces.FaceSpec {
 				if len(f.ReviewFindings) > 0 {
 					overrule = []string{cases.ActReverify + "/" + cases.VariantOverrule}
 				}
-				if ff.Notice {
-					return slices.Concat([]string{cases.ActSettle + "/" + cases.VariantNoted}, overrule, []string{cases.ActNote})
+				if !fits(f) && !also(f) {
+					// the flag asks nothing: it ends once its state is over or
+					// its card ends
+					return slices.Concat(overrule, []string{cases.ActNote})
 				}
 				return slices.Concat(holding(f, append([]string{ff.Fitting}, ff.Also...)...), []string{cmp.Or(ff.Settle, cases.ActSettle)}, overrule, []string{cases.ActNote})
 			},

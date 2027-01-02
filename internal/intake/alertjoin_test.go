@@ -13,7 +13,6 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 )
 
 // alertsHumanDemo makes demo-app a project that runs no agents, so its
@@ -97,121 +96,22 @@ func TestTheFailedRunsOfOneCronJobJoinOneCard(t *testing.T) {
 	}
 }
 
-// A CronJob's run fails and its case ends. The next day's run fails too and
-// files a new card. Its case carries the note when Noted ended the first case
-// a day before, and nothing when that note is 8 days old, when another answer
-// ended the case, or when the first failure was another CronJob's or in
-// another namespace.
-func TestAnAlertThatReturnsAfterANoteCarriesTheNote(t *testing.T) {
-	const day, note = 24 * time.Hour, "Noted. The dump outgrew its bound of 5 GB."
-	for name, tc := range map[string]struct {
-		namespace, job, action string
-		ago                    time.Duration
-		carries                bool
-	}{
-		"a day ago":         {"demo-staging", "dump-29965810", cases.AnswerNoted, day, true},
-		"8 days ago":        {"demo-staging", "dump-29965810", cases.AnswerNoted, 8 * day, false},
-		"another answer":    {"demo-staging", "dump-29965810", cases.ActClose, day, false},
-		"another CronJob":   {"demo-staging", "backup-29965810", cases.AnswerNoted, day, false},
-		"another namespace": {"demo-prod", "dump-29965810", cases.AnswerNoted, day, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newAlertRig(t)
-			ctx := context.Background()
-			alertsHumanDemo(r)
-			first, _ := alertsFiring("fp-job-0", "Job failed", tc.namespace, "demo-app", "2026-12-22T03:12:00Z", "event", "true", "k8s.object.name", tc.job)
-			alertsDeliver(r, first)
-			card := alertsTasks(r)[0]
-			open, err := r.pg.OpenCasesOf(ctx, card.ID)
-			if err != nil || len(open) != 1 {
-				t.Fatalf("the open cases of %s: %+v, %v; want one", card.ID, open, err)
-			}
-			if err := r.pg.ResolveCase(ctx, open[0].ID, cases.CaseResolution{By: kernel.ChatUser, Rung: 2, Action: tc.action, Reason: note}, nil, nil, nil); err != nil {
-				t.Fatal(err)
-			}
-			noted := time.Now().Add(-tc.ago).UTC().Truncate(time.Second)
-			if _, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET resolved_at = $2 WHERE id = $1`, open[0].ID, noted); err != nil {
-				t.Fatal(err)
-			}
-			alertsEnd(r, card.ID, "done", time.Now())
-
-			again, _ := alertsFiring("fp-job-1", "Job failed", "demo-staging", "demo-app", "2026-12-23T03:12:00Z", "event", "true", "k8s.object.name", "dump-29967250")
-			alertsDeliver(r, again)
-			var second kernel.Task
-			for _, task := range alertsTasks(r) {
-				if task.ID != card.ID {
-					second = task
-				}
-			}
-			if second.ID == "" {
-				t.Fatal("the second failure filed no card")
-			}
-			got, _ := alertsCaseFacts(r, second.ID)[factoryd.EarlierNoteFact].(map[string]any)
-			if !tc.carries {
-				if got != nil {
-					t.Fatalf("the case carries %v, want no note", got)
-				}
-				return
-			}
-			if got["at"] != noted.Format(time.RFC3339) || got["reason"] != note {
-				t.Fatalf("the case carries %v, want the note of %s", got, noted)
-			}
-		})
-	}
-}
-
-// A rule that clears joins the human card of its last firing while it comes
-// back sooner than its episode lasted. It fires from 14:00 to 14:30 and its
-// card closes; a firing at 14:40, ten minutes after the clear, joins that
-// card (2 firings) and files nothing. That firing clears at 14:50, so it
-// lasted 10 minutes, and a firing at 16:00, 70 minutes after, files a new
-// card.
-func TestAFiringSoonAfterItsClearJoinsTheClosedCard(t *testing.T) {
+// A card that ended takes no firing, for nobody would look at it there: the rule
+// fires from 14:00 to 14:30 and its clear closes the card, and a firing at
+// 14:40, ten minutes later, files a card of its own.
+func TestAFiringAfterItsCardEndedFilesItsOwnCard(t *testing.T) {
 	r := newAlertRig(t)
 	alertsHumanDemo(r)
 	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-22T14:00:00Z", alertsNeverEnds))
 	alertsDeliver(r, sigAlert("resolved", "fp-room", "demo-staging", "2026-12-22T14:00:00Z", "2026-12-22T14:30:00Z"))
 	card := alertsTasks(r)[0]
-	alertsEnd(r, card.ID, "closed", time.Now())
+	if card.Status != "closed" {
+		t.Fatalf("the card is %s after the clear, want closed", card.Status)
+	}
 	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-22T14:40:00Z", alertsNeverEnds))
-	if tasks := alertsTasks(r); len(tasks) != 1 {
-		t.Fatalf("the firing ten minutes after the clear: %d cards, want the one", len(tasks))
-	}
-	if n, last := alertsFirings(r, card.ID); n != 2 || last != "2026-12-22T14:40:00Z" {
-		t.Fatalf("the case counts %v firings, the last %q; want 2 and 14:40", n, last)
-	}
-	alertsDeliver(r, sigAlert("resolved", "fp-room", "demo-staging", "2026-12-22T14:40:00Z", "2026-12-22T14:50:00Z"))
-	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-22T16:00:00Z", alertsNeverEnds))
-	if tasks := alertsTasks(r); len(tasks) != 2 || tasks[1].ID == card.ID {
-		t.Fatalf("the firing 70 minutes after a 50-minute episode: %d cards, want a new one", len(tasks))
-	}
-}
-
-// The window is the last firing's, not the flapping's whole: a rule fires
-// from 00:00 to 10:00 and its card closes; a firing at 19:00, 9 hours
-// after the clear, joins it, and the judge of a part's move still sees it
-// fire. It clears at 19:10, so it lasted 10 minutes, and a firing the next
-// day at 14:00 files a new card.
-func TestAFiringADayAfterAFlappingRuleFilesANewCard(t *testing.T) {
-	r := newAlertRig(t)
-	alertsHumanDemo(r)
-	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-20T00:00:00Z", alertsNeverEnds))
-	alertsDeliver(r, sigAlert("resolved", "fp-room", "demo-staging", "2026-12-20T00:00:00Z", "2026-12-20T10:00:00Z"))
-	card := alertsTasks(r)[0]
-	alertsEnd(r, card.ID, "closed", time.Now())
-	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-20T19:00:00Z", alertsNeverEnds))
-	if tasks := alertsTasks(r); len(tasks) != 1 {
-		t.Fatalf("the firing 9 hours after a 10-hour firing: %d cards, want the one", len(tasks))
-	}
-	since, _ := time.Parse(time.RFC3339, "2026-12-20T18:00:00Z")
-	fired, err := factoryd.PlatformAlertsSince(context.Background(), r.pg, []string{"demo-staging"}, since, time.Now())
-	if err != nil || len(fired) != 1 || fired[0].Detail["starts_at"] != "2026-12-20T19:00:00Z" {
-		t.Fatalf("the judge's alerts since 18:00 = %+v, %v; want the joined 19:00 firing", fired, err)
-	}
-	alertsDeliver(r, sigAlert("resolved", "fp-room", "demo-staging", "2026-12-20T19:00:00Z", "2026-12-20T19:10:00Z"))
-	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-21T14:00:00Z", alertsNeverEnds))
-	if tasks := alertsTasks(r); len(tasks) != 2 || tasks[1].ID == card.ID {
-		t.Fatalf("the firing a day after a 10-minute firing: %d cards, want a new one", len(tasks))
+	tasks := alertsTasks(r)
+	if len(tasks) != 2 || kernel.Final(tasks[1].Status) && kernel.Final(tasks[0].Status) {
+		t.Fatalf("cards %+v, want a second one that is open", tasks)
 	}
 }
 
@@ -294,21 +194,19 @@ func TestTheSeriesOfOneRuleAreOneCardThatClearsWithTheLast(t *testing.T) {
 	}
 }
 
-// An alert that clears while its card waits untouched closes the card at
-// its resolve, whatever raised it: SigNoz's 5xx rule on demo-staging fires
-// at 14:00 and clears at 14:04, and factoryd's own runner alert fires at
-// 14:00 and clears at the poll of 14:05 that sees a runner pod run. Each
-// card closes with when its alert fired and when it cleared, so no card
-// asks a human about an alert that is gone. A card a person touched stays
-// open and says that its alert cleared.
-func TestAnAlertThatClearsClosesItsUntouchedCardWhateverRaisedIt(t *testing.T) {
+// An alert that clears ends its card at every rung, whatever raised it and
+// whoever acted on it: a card that waits for the project agent, one that a human
+// commented on, and one that stands at the human close with when their alert
+// fired and when it cleared, and no ask stays open. factoryd's own runner alert
+// fires at 14:00 and clears at the poll of 14:20 that sees a runner pod run.
+func TestAnAlertThatClearsEndsItsCardAtEveryRung(t *testing.T) {
 	r := newAlertRig(t)
 	ctx := context.Background()
 	alertsHumanDemo(r)
-	alertsDeliver(r, sigAlert("firing", "fp-quiet", "demo-staging", "2026-12-22T14:00:00Z", alertsNeverEnds),
-		sigAlert("firing", "fp-touched", "demo-prod", "2026-12-22T14:00:00Z", alertsNeverEnds))
-	hold := chain.RunnerHold{Key: "no-room", Words: "no node has room for them", At: alertsAt("2026-12-22T14:00:00Z"), Lines: []string{"job 7 gets no runner pod"}}
-	if err := r.alerts.RunnerPass(ctx, []chain.RunnerHold{hold}, false, alertsAt("2026-12-22T14:00:00Z")); err != nil {
+	alertsDeliver(r, sigAlert("firing", "fp-agent", "demo-staging", "2026-12-22T14:00:00Z", alertsNeverEnds),
+		sigAlert("firing", "fp-human", "demo-prod", "2026-12-22T14:00:00Z", alertsNeverEnds))
+	hold := chain.RunnerHold{Key: "no-room", Words: alerts.NoRoomWords, At: alertsAt("2026-12-22T14:00:00Z"), Lines: []string{"job 7 gets no runner pod"}}
+	if err := r.alerts.RunnerPass(ctx, []chain.RunnerHold{hold}, false, alertsAt("2026-12-22T14:15:00Z")); err != nil {
 		t.Fatal(err)
 	}
 	cards := map[string]kernel.Task{}
@@ -318,27 +216,32 @@ func TestAnAlertThatClearsClosesItsUntouchedCardWhateverRaisedIt(t *testing.T) {
 	if len(cards) != 3 {
 		t.Fatalf("cards %+v, want one per alert", cards)
 	}
-	if _, err := r.pg.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: cards["fp-touched"].ID, Kind: "comment", Author: writer, Body: "Looking."}); err != nil {
+	human := cards["fp-human"]
+	if _, err := r.pg.InsertIntakeEvent(ctx, kernel.IntakeEvent{TaskID: human.ID, Kind: "comment", Author: writer, Body: "Looking."}); err != nil {
 		t.Fatal(err)
 	}
-	alertsDeliver(r, sigAlert("resolved", "fp-quiet", "demo-staging", "2026-12-22T14:00:00Z", "2026-12-22T14:04:00Z"),
-		sigAlert("resolved", "fp-touched", "demo-prod", "2026-12-22T14:00:00Z", "2026-12-22T14:04:00Z"))
-	if err := r.alerts.RunnerPass(ctx, nil, true, alertsAt("2026-12-22T14:05:00Z")); err != nil {
+	if _, err := r.pg.DB().ExecContext(ctx, `UPDATE cases SET status = 'at_human', owner_rung = 3, next_wake_at = NULL WHERE task_id = $1`, human.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.pg.TransitionTask(ctx, human.ID, []string{human.Status}, "waiting-human"); err != nil {
+		t.Fatal(err)
+	}
+	alertsDeliver(r, sigAlert("resolved", "fp-agent", "demo-staging", "2026-12-22T14:00:00Z", "2026-12-22T14:04:00Z"),
+		sigAlert("resolved", "fp-human", "demo-prod", "2026-12-22T14:00:00Z", "2026-12-22T14:04:00Z"))
+	if err := r.alerts.RunnerPass(ctx, nil, true, alertsAt("2026-12-22T14:20:00Z")); err != nil {
 		t.Fatal(err)
 	}
 	for fp, want := range map[string]string{
-		"fp-quiet":   "The alert fired from 2026-12-22T14:00:00Z until 2026-12-22T14:04:00Z.",
-		"ci/no-room": "The alert fired from 2026-12-22T14:00:00Z until 2026-12-22T14:05:00Z.",
+		"fp-agent":   "The alert fired from 2026-12-22T14:00:00Z until 2026-12-22T14:04:00Z.",
+		"fp-human":   "The alert fired from 2026-12-22T14:00:00Z until 2026-12-22T14:04:00Z.",
+		"ci/no-room": "The alert fired from 2026-12-22T14:00:00Z until 2026-12-22T14:20:00Z.",
 	} {
 		if got := alertsTask(r, cards[fp].ID); got.Status != "closed" || got.ClosingReason != want {
-			t.Errorf("%s's untouched card %s for %q, want closed for %q", fp, got.Status, got.ClosingReason, want)
+			t.Errorf("%s's card %s for %q, want closed for %q", fp, got.Status, got.ClosingReason, want)
 		}
-	}
-	touched := alertsTask(r, cards["fp-touched"].ID)
-	facts := alertsCaseFacts(r, touched.ID)
-	if kernel.Final(touched.Status) || facts["ask"] != "SigNoz cleared the alert \u201c5xx rate above 5 %\u201d on demo-prod" ||
-		facts["happened"] != "It fired from 22 December at 14:00 UTC until 22 December at 14:04 UTC." {
-		t.Fatalf("the touched card %s, case %+v; want it open, saying its alert cleared", touched.Status, facts)
+		if open, err := r.pg.OpenCasesOf(ctx, cards[fp].ID); err != nil || len(open) != 0 {
+			t.Errorf("%s's card keeps the cases %+v, %v; want none", fp, open, err)
+		}
 	}
 }
 
@@ -368,31 +271,6 @@ func TestASeriesThatFiresAgainFiresOnItsCardsStory(t *testing.T) {
 	}
 }
 
-// A firing that joins a card that ended stays that card's: it fires from
-// 04:10:55, its card is done at 04:14:28, it clears at 04:33:45, and a
-// firing at 04:43:45, ten minutes after the clear, joins the card. Its
-// redelivery, hours after the card ended, files no second card, since it
-// started after the card ended, and its row is unjudged at once, since the
-// card's end judged the card's alerts before it joined.
-func TestAFiringThatJoinsAnEndedCardIsNotFiledAgainAndIsUnjudged(t *testing.T) {
-	r := newAlertRig(t)
-	alertsHumanDemo(r)
-	alertsDeliver(r, sigAlert("firing", "fp-room", "demo-staging", "2026-12-23T04:10:55Z", alertsNeverEnds))
-	card := alertsTasks(r)[0]
-	alertsEnd(r, card.ID, "done", alertsAt("2026-12-23T04:14:28Z"))
-	alertsDeliver(r, sigAlert("resolved", "fp-room", "demo-staging", "2026-12-23T04:10:55Z", "2026-12-23T04:33:45Z"))
-	again := sigAlert("firing", "fp-room", "demo-staging", "2026-12-23T04:43:45Z", alertsNeverEnds)
-	alertsDeliver(r, again)
-	alertsDeliver(r, again)
-	if tasks := alertsTasks(r); len(tasks) != 1 {
-		t.Fatalf("%d cards %+v, want the one", len(tasks), tasks)
-	}
-	rows := alertsRows(r)
-	if len(rows) != 2 || rows[1].TaskID != card.ID || rows[1].Verdict != alerts.VerdictUnjudged || rows[1].ResolvedBy != kernel.FactoryDecider {
-		t.Fatalf("rows %+v, want the joined firing on %s unjudged by factoryd", rows, card.ID)
-	}
-}
-
 // A cause of the CI spawner with an action of its own says that one on its
 // card; a cause with none says the alert's.
 func TestARunnerAlertSaysTheActionOfItsCause(t *testing.T) {
@@ -400,9 +278,9 @@ func TestARunnerAlertSaysTheActionOfItsCause(t *testing.T) {
 	at := alertsAt("2026-12-22T14:00:00Z")
 	holds := []chain.RunnerHold{
 		{Key: "main-queue", Words: "main waits", Action: "give the nodes more room", At: at, Lines: []string{"job 7"}},
-		{Key: "no-room", Words: "no node has room for them", At: at, Lines: []string{"job 8"}},
+		{Key: "no-room", Words: alerts.NoRoomWords, At: at, Lines: []string{"job 8"}},
 	}
-	if err := r.alerts.RunnerPass(t.Context(), holds, false, at); err != nil {
+	if err := r.alerts.RunnerPass(t.Context(), holds, false, at.Add(alerts.CardHold(alerts.RunnerRule+alerts.NoRoomWords))); err != nil {
 		t.Fatal(err)
 	}
 	const own, common = "give the nodes more room", "fix what the runner pods wait on"

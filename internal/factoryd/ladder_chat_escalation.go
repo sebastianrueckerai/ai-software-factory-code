@@ -24,8 +24,8 @@ import (
 const FactAbout = "about"
 
 // Question choice values a question's buttons post: close ends the card
-// with the human's note, done says the human did the card's work, noted
-// that the human read the notice, go resumes the card, and park and keep
+// with the human's note, done says the human did the card's work, go resumes
+// the card, and park and keep
 // waiting record the answer and leave the card waiting on its human, no
 // comment posted, because a posted comment would start the attempt the
 // human declined to start.

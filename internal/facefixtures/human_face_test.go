@@ -86,8 +86,12 @@ func TestEveryNeedsYouCardHoldsACase(t *testing.T) {
 			t.Errorf("%s: no %s case among %d live cases", c.name, at, len(desk.Cases))
 			continue
 		}
-		if face := factoryd.CaseFace(desk.Cases[i], got, desk.Asks[desk.Cases[i].ID]); len(face.Offers) < 2 || len(face.Offers) > 4 {
-			t.Errorf("%s: the case's face offers %+v, want 2 to 4 answers", c.name, face.Offers)
+		var offers []string
+		for _, o := range factoryd.CaseFace(desk.Cases[i], got, desk.Asks[desk.Cases[i].ID]).Offers {
+			offers = append(offers, o.Label)
+		}
+		if want := answersWrong(got.Source, desk.Cases[i], offers); want != "" {
+			t.Errorf("%s: the case's face offers %q, want %s", c.name, offers, want)
 		}
 	}
 }

@@ -397,9 +397,9 @@ func (s *CISpawner) noRoom(ctx context.Context, job int64, label, why string, ma
 		}
 		switch {
 		case !main:
-			st.add(noRoomKey, "no node has room for them", w.since.Add(ciStartWait), line)
+			st.add(noRoomKey, alerts.NoRoomWords, w.since.Add(ciStartWait), line)
 		case alone:
-			st.add(mainRoomKey, "main's check or images wait for room", w.since.Add(ciStartWait), line)
+			st.add(mainRoomKey, alerts.MainRoomWords, w.since.Add(ciStartWait), line)
 		default:
 			st.add(mainQueueKey, "main's check or images have waited an hour behind running work", w.first.Add(mainQueueWait), line)
 		}

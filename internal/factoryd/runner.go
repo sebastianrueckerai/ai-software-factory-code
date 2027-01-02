@@ -265,6 +265,7 @@ type ladder struct {
 	// ChatBudget files the one money case when the judgment budget is
 	// spent; nil files none
 	ChatBudget *ChatBudgetCards
+	alertCases alertCases
 	// DeployNow releases a held repository's main to production for by, via
 	// what and decided by whom, and answers the commit sent
 	// (ReleaseKeeper.DeployNow); Act's deploy_now runs it
@@ -297,6 +298,7 @@ type planning struct {
 	// Namer names a plan when its first revision files; nil names none.
 	Namer        *Namer
 	revisionWait revisionWaitLine
+	alertCases   alertCases
 }
 
 type proofs struct {
@@ -366,6 +368,7 @@ type RunnerStore interface {
 	Store
 	pauseCards
 	taskAlerts
+	alertCases
 }
 
 func NewRunner(cfg RunnerConfig, store RunnerStore, kube kube.Kube, forgejo *forge.Forgejo, completion *Completion, objects objects.ObjectStore, supervisor *SupervisorModel) (*Runner, error) {
@@ -457,6 +460,7 @@ func NewRunner(cfg RunnerConfig, store RunnerStore, kube kube.Kube, forgejo *for
 	runner.session.gateWait, runner.flow.gateWait = gateWait, gateWait
 	runner.flow.pauses = store
 	runner.flow.taskAlerts = store
+	runner.ladder.alertCases, runner.planning.alertCases = store, store
 	runner.planning.revisionWait = revisionWait
 	runner.proofs.rows = rows
 	runner.roll.reverted = reverted

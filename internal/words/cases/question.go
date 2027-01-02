@@ -92,11 +92,29 @@ func (a HumanAsk) Event(t kernel.Task) kernel.Event {
 }
 
 const (
-	AnswerPark  = "park"
-	AnswerDone  = "done"
-	AnswerNoted = "noted"
-	AnswerGo    = "go"
+	AnswerPark = "park"
+	AnswerDone = "done"
+	AnswerGo   = "go"
+	// AnswerSame, with a card's task id behind it (SameAs), and AnswerWait
+	// answer an alert's case alone.
+	AnswerSame = "same"
+	AnswerWait = "wait"
 )
+
+// GoTo is the choice of a change in project, and SameAs the one of card
+// task's cause.
+func GoTo(project string) string { return AnswerGo + ":" + project }
+
+func SameAs(task string) string { return AnswerSame + ":" + task }
+
+// ChoiceTarget splits a choice that names a project or a card (GoTo, SameAs)
+// into its answer and that name; a choice of no such answer is itself.
+func ChoiceTarget(choice string) (answer, target string) {
+	if answer, target, ok := strings.Cut(choice, ":"); ok && (answer == AnswerGo || answer == AnswerSame) {
+		return answer, target
+	}
+	return choice, ""
+}
 
 // HumanQuestion is the question a human card asks. Source names what
 // backs the recommendation: the check-in's judgment, the agent's, or a

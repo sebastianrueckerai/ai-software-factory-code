@@ -49,7 +49,6 @@ var Vocabulary = []Answer{
 	{Action: ActClose, Variant: VariantDone, Label: "I did it", Effect: "The factory does not check this. The card closes."},
 	{Action: ActHandBack, Label: "I cannot do this", Effect: "This card ends, and the planner plans the whole plan again with your note. The plan's other running cards go on unless the new plan drops them.",
 		Fields: []Field{RequiredNote("What stops you", "One line for the planner: what keeps you from doing it")}},
-	{Action: ActClose, Variant: VariantNoted, Label: "Noted", Effect: "Ends this notice."},
 	{Action: ActClose, Variant: VariantIssue, Label: "Close the issue", Effect: "Closes the card's issue."},
 	{Action: ActClose, Variant: kernel.SourceScreening, Label: "End the screening", Effect: "Ends the screening. You then decide whether an agent may work on this card."},
 	{Action: ActClose, Variant: kernel.SourceProver, Label: "End the proof writing", Effect: "Ends the proof writing. The plan goes on without its tests."},
@@ -90,10 +89,9 @@ var Vocabulary = []Answer{
 		Fields: []Field{optionalNote("What shows it")}},
 	{Action: ActRunCriteria, Label: "Run the tests now", Effect: "Runs the plan's tests on main and records each result."},
 	{Action: ActDeployNow, Label: "Deploy now", Effect: "Releases the held production deploy."},
-	{Action: ActSettle, Label: "It is fine, go on", Effect: "Ends this notice. Nothing else changes."},
+	{Action: ActSettle, Label: "It is fine, go on", Effect: "The factory does not do what this question offers. The card goes on as it is, and the factory asks again when its state changes."},
 	{Action: ActSettle, Variant: VariantTests, Label: "It is fine, go on", Effect: "Keeps every test this notice names and ends the notice. No test changes.",
 		Fields: []Field{holdoutsField}},
-	{Action: ActSettle, Variant: VariantNoted, Label: "Noted", Effect: "Ends this notice. Nothing else changes."},
 	{Action: ActSettle, Variant: VariantOpen, Label: "Leave the issue open", Effect: "Ends this notice. The issue stays open."},
 	{Action: ActSalvage, Label: "Rescue the work into a new card", Effect: "Ends the card's run and starts a new card from its branch."},
 	{Action: ActNote, Label: "Not now", Effect: "The card keeps waiting for your answer.", Fields: []Field{optionalNote("A note")}},
@@ -101,6 +99,7 @@ var Vocabulary = []Answer{
 	{Action: ActNote, Variant: VariantOwnWords, Label: "Answer in my words", Effect: "Posts your answer on the issue as you. The card waits until you end it.",
 		Fields: []Field{RequiredNote("Your answer", "The answer, posted on the issue as you")}},
 	{Action: AnswerGo, Label: "Have the factory do it", Effect: "Files the work as a card for an agent."},
+	{Action: AnswerSame, Label: "Same cause as another card", Effect: "Puts this alert on that card and ends this one. If that card ends while the alert still fires, the alert gets a new card."},
 	{Action: AnswerCheckAgain, Label: "Look again", Effect: "Reads the chain's state again."},
 	{Action: AnswerConfirmPlan, Label: "Confirm the plan", Effect: "The plan's cards start."},
 	{Action: AnswerRevisePlan, Label: "Ask for changes", Effect: "The planner revises the plan with your note.",
@@ -251,8 +250,6 @@ func ChoiceValue(a Answer) string {
 		return AnswerDismiss
 	case ActClose + "/" + VariantDone:
 		return AnswerDone
-	case ActClose + "/" + VariantNoted:
-		return AnswerNoted
 	case ActRetry + "/" + VariantRoll:
 		return AnswerRetryRoll
 	}

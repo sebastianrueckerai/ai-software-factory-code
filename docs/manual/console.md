@@ -1562,62 +1562,145 @@ title is `alert: <name> in <namespace>`, or `alert: <name> on <service> in
 
 The issue starts its agent task at the default branch's head (source `alert`,
 standing `telemetry`). The brief marks the text as untrusted. The task has no
-reproduction: the agent brings its own. A firing that started before its task
-ended and is still resent 30 minutes after it ended is filed once more. A later
-firing comments `fired again at <time>` while that task runs and files a new
-issue once it ended. A resend of the same firing does nothing. A firing of the
-same rule in the same namespace as an earlier card joins that card instead of
-filing one, and no new judgment starts. A series is one set of labels and one
-fingerprint, such as the chain poller of one repository. Every series of a rule
-that clears is one card. An event joins only the card of its cause, since each
-failure closes on its own later fact. A cause is the same rule and labels, with
-a failed Job's name read as its CronJob's, so the runs of one CronJob are one
-cause. It joins while the card is live. A human card of a rule that clears also
-takes a firing that starts sooner after the clear than the last firing lasted,
-from its start to that clear. So a rule that flapped for hours files a new card
-when it fires again a day later. Its alerts row names the card, and a row that
-joins a card that ended is `unjudged` by factoryd at once, since the card's end
-judged its alerts before it. A firing of a series the card holds is counted on
-its case (`firings`, `last_fired`) and a live card's story says "It fired N
-times, the last at <time>". A new series is not counted, and its issue comment
-says the alert fires on one more series. The story of a card with several names
-each by the labels that tell them apart ("It has fired since <time> on 3 of 4
-series: ...; <series> cleared at <time>"), under the one headline. An event
-joins a live card only, since the card's end is a fact that changed. An agent
-card that ended merged its fix or closed, so a firing after it files anew. A
-resolve comments `resolved at <time>` once (`for <series>` on a card with
-several), and is recorded on the alerts row even when its filing failed, so a
-later firing files anew. A human card stays while one of its series fires. When
-the last clears, a card that no human touched closes at that resolve. A touch
-is an intake row, an answer, a comment on its issue or the `noise` label. The
-card's line says when the alert fired and when it cleared ("The alert fired on
-4 series from <start> until <clear>."), and factoryd judges every series' row
-`unjudged`. A card that a human touched stays, and its face says that the alert
-cleared. The same holds for factoryd's own alerts below. The answer Noted ends
-an alert's case with a note. An alert can return within 7 days after a case of
-the same cause on the project closed that way. The new card's case then carries
-the earlier note, and the project agent may not take Noted on it again. It
-hands the case up with the cause and the change that removes the cause. Every
-minute, beside the heal pass, factoryd reads SigNoz's list of firing alerts
-(`GET /api/v1/alerts` on SigNoz v0.143.0, logged in as a viewer-role user,
-secret `factory/signoz-factoryd`). It resolves the same way each row that still
-fires while SigNoz no longer lists its fingerprint as active. So a lost resolve
-delivery heals within a minute (SigNoz's rules evaluate every minute). Only the
-issue of a task still running hears of such a resolve, so stale rows of
-finished cards resolve quietly. A list whose active alerts carry no fingerprint
-resolves nothing. An alert card's pre-check before its first model call reads
-the alerts rows of the card's series: when none still fires, the card closes. A
-rule labelled `event: "true"` (`Job failed`, `Volume claim not provisioned`,
+reproduction: the agent brings its own. A resend of the same firing does
+nothing while the card is open.
+
+**Short firings file no card.** Three rules clear by themselves most of the
+time. Code holds each of their firings back and files the card only when the
+alert still fires after the hold: no room for CI pods 15 minutes, `Chain poller
+stopped` 5 minutes, `Forgejo 5xx rate above 5 %` 10 minutes
+(`alerts.CardHold`). A firing that clears before is `noise` and still counts. A
+firing of any rule waits 15 minutes in the same way when a clear ended the
+rule's last card less than an hour before. So a rule that flaps files one card an
+hour at most.
+
+**One card for each rule.** A series is one set of labels and one fingerprint,
+such as the chain poller of one repository. A firing of the same rule in the
+same namespace as an open card joins that card, and no new judgment starts.
+Every series of a rule that clears is one card. An event joins only the card of
+its cause, since each failure closes on its own later fact. A cause is the same
+rule and labels, with a failed Job's name read as its CronJob's, so the runs of
+one CronJob are one cause. A card that ended takes no firing, for nobody would
+look at it there. A firing
+that outlived the window of a rollout files a card of its own, which names the
+rollout. A firing of a series the card holds is counted on its case
+(`firings`, `last_fired`), and the card's story says "It fired N times, the
+last at <time>". A new series is not counted, and its issue comment says the
+alert fires on one more series. The story of a card with several names each by
+the labels that tell them apart ("It has fired since <time> on 3 of 4 series:
+...; <series> cleared at <time>"), under the one headline.
+
+**A clear ends the card at every rung**, also at a human and whoever commented
+or answered. A human card stays while one of its own series fires. When the
+last clears, the ask is withdrawn and the card closes with both times ("The
+alert fired on 4 series from <start> until <clear>."). factoryd judges every
+series' row `unjudged`. The same holds for factoryd's own alerts below. On an
+agent's card the resolve is a comment (`Resolved at <time>`), and the work goes
+on. A pass each minute (`AlertIntake.ClearPass`) ends every open human card whose
+alerts are all resolved. The card ends in the store together with the record of
+the close that its issue is owed. So the heal pass closes an issue that Forgejo
+did not take, with its one comment and its label.
+
+**An alert that outlives its card files again.** 30 minutes after a card ended,
+an alert that still fires from the same start gets a new card, whatever ended
+the card: a merged change, a failure, a close by the project agent, or a bare
+close of its issue on Forgejo. The new card names the cards before it and how
+each ended. Once two agent cards of one start ended, the next card is a human's.
+A card that a human ended with an answer decides its alert, so that alert files
+no more until it fires anew. An event has no clear, so it files again once.
+
+**What the project agent may answer.** The project agent judges an alert's
+human card first. Code builds its choices each time somebody reads them:
+
+- `same:<task>`: the alert has the cause of another open card that works on a
+  fault, of this project or of the factory's other own project. At most the 10
+  newest, without a card that a human put off. The alert's row moves to that
+  card with the verdict `same_cause`, a comment there names it, and this card
+  closes. The alert is no part
+  of the other card: that one ends by its own alert, and the joined alert files
+  its own card 30 minutes later if it still fires. A new firing of it files its
+  own card at once.
+- `go` and `go:<project>`: an agent makes a change in the card's own project,
+  or in the factory's other own project. Only a project with agents is offered.
+  The agent names the files as a list, and code refuses an empty list, an entry
+  that is no clean path and a file that the policy closes to agents. The agent card starts with the note, marked as data, and takes the
+  alert's row.
+- `wait`: the case sleeps, and code asks again if the alert still fires then.
+  Only these rules offer it: no room for CI pods 60 minutes;
+  `CNPG instance not ready for 5 minutes`, `A node is not ready or gone`,
+  `Factory telemetry stopped`, `Chain poller stopped` and
+  `Forgejo 5xx rate above 5 %` 15 minutes (`alerts.Wait`). Each firing offers it
+  once, also when it gets another card.
+
+Code takes each of the three only after an `inspect` call in the same turn, and
+only with words in `text`. Everything else goes up to a human with `hand_up`, and
+only a human ends the card.
+
+**What a human may answer.** "Have the factory do it" and "Same cause as card
+#N" do what `go` and `same` do. "I did it" hides the card for the time of the
+rule's wait, or 15 minutes for a rule without one. If the alert still fires
+then, the card comes back to the human. On an event "I did it" ends the card,
+and the next failed run files a new one. "Not now" leaves the card in the list
+until the alert clears or a human chooses something else. "End the card" needs
+a written reason, which the case keeps.
+
+**Notices take no answer that only ends them.** A card that tells a state which
+code measures ends by that fact (`factoryd.notices`). Its choices are the real
+actions and "Not now", and "End the card" is refused with the fact:
+
+| Card | What ends it | Choices |
+|---|---|---|
+| month cap | the month ends, the count is reset, the limit rises, or a call passes LiteLLM's outer guard again | Not now |
+| provider freeze | five minutes after the model class resumed | Retry now, Not now |
+| provider outage | a call on `big` answers | Not now |
+| chat budget | the budget rises or the month ends | Add money to the chat, Not now |
+
+The card of the platform's deaths ends by itself after a quiet day, but not twice
+in a row. So it keeps "End the card", with a reason, beside "Have the factory do
+it" and "Not now". A bare close of the issue of any of these five cards on Forgejo
+ends nothing: the factory opens the issue again and says there what ends the
+card. A monitor flag offers "It is fine, go on" only where it asks
+about an action. Any other flag offers "Not now", and the overrule where review
+findings stand. It ends once its state is over, or once its card merges or ends.
+
+**Repetition becomes work.** The table `alert_firings` holds each firing with
+its start and its end, also one that files no card. Firings less than an hour
+apart are one episode, and series that fire at the same time count once. At 3
+episodes, or 60 firing minutes, in 7 days a pass each minute opens one analysis
+card for the rule, with the count, the times and the cards of those days
+(`AlertIntake.RepetitionPass`). For an event only the episodes count, for each
+cause by itself. Each rule has at most one analysis open: another cause of an
+event stands on it by a comment. On a project with agents the card is an
+agent's. On a project without, the project agent judges it first, with `go` to
+the factory's code project, `same:<task>` or `hand_up`. The agent's card alone
+carries the task. A later firing adds its count to the
+analysis, and its own card runs as always. After a change, or a failure, the
+firings count from the end of the analysis. After a close by a
+human's answer, the next analysis comes at twice the count. An analysis that
+joined another card counts as open while that card is.
+
+Every minute, beside the heal pass, factoryd reads SigNoz's list of firing
+alerts (`GET /api/v1/alerts` on SigNoz v0.143.0, logged in as a viewer-role
+user, secret `factory/signoz-factoryd`). It resolves the same way each row that
+still fires while SigNoz no longer lists its fingerprint as active. So a lost
+resolve delivery heals within a minute (SigNoz's rules evaluate every minute).
+Only the issue of a task still running hears of such a resolve, so stale rows
+of finished cards resolve quietly. A list whose active alerts carry no
+fingerprint resolves nothing. The same pass files what a hold kept back and
+what outlived its card. An alert card's pre-check before its first model call
+reads the alerts rows of the card's series: when none still fires, the card
+closes.
+
+A rule labelled `event: "true"` (`Job failed`, `Volume claim not provisioned`,
 `HelmRelease failed or went back`, `Premium served by another model`) marks a
 failure that happened. Its resolve is recorded without a comment and closes no
 card, neither through the pre-check nor as a cleared alert. A later fact closes
 it instead, and factoryd looks for it every minute:
 
 - A Job failed card closes once the failed Job's CronJob completes a later run.
-- A claim's card closes once the claim is bound or gone, while no human acted
-  on the card.
+- A claim's card closes once the claim is bound or gone.
 - A HelmRelease's card closes once Flux reads it Ready for its generation or it
-  is gone, while no human acted on the card.
+  is gone.
 
 A Job that a CronJob owns opens no card at all while the later run has not had
 its time. The firing waits for the CronJob's period and a fifth of it after its
@@ -1676,7 +1759,7 @@ The pause of a part's move raises neither. Each cause fires
 `CI runner pods do not start: <cause>` and files a human card: the
 factory's project runs agents, but the cause lies in the cluster. A cause
 the spawner no longer sees resolves once a runner pod runs or no job
-waits, and its untouched card closes as a cleared alert's. The pod stays:
+waits, and its card closes as a cleared alert's. The pod stays:
 the scheduler and the provisioner retry it themselves.
 
 Each project has a row in the table `projects`, which holds the tokens that its

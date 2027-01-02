@@ -2,14 +2,18 @@ package console
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/cloudres"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -20,6 +24,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/roll"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/alerts"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cardfaces"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/casekinds"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -498,115 +503,112 @@ func (raWorkflows) Terminate(context.Context, string, string, string) error { re
 func (raWorkflows) Alive(context.Context, string) (bool, error)                  { return true, nil }
 func (raWorkflows) RunningRuns(context.Context) ([]activityio.RunningRun, error) { return nil, nil }
 
-// The factory agent's wake on an alert's card with the choices Noted and Not
-// now: the answer tool takes a choice of the card and a note, and no action.
-// An action beside a text that starts with a choice's label takes no choice:
-// its refusal names the call that answers the case, with the choice rung 2
-// may take, and leaves Not now to a human, as it would keep the card out of
-// sight. That call ends the case with the choice and the note.
-func TestAHumanCardsQuestionTakesAChoiceAndANote(t *testing.T) {
-	r := newRig(t)
-	ra := newRealAct(t, "t-alert", 51, kernel.SourceAlert, cases.HumanQuestion{Ask: "SigNoz fires the alert “Chain poller stopped” on platform",
-		Choices: []cases.QuestionChoice{{Value: "noted", Label: "Noted"}, {Value: cases.AnswerPark, Label: "Not now"}}}, policy.AutonomyFullAuto)
-	ra.wire(r, "t-alert", false)
-	r.patch(t, "t-alert", `status = $2`, "waiting-agent")
+// wakeOn is the factory agent's wake turn on the case of ra's card.
+func (ra *realAct) wakeOn(t *testing.T, r *rig) *turn {
+	t.Helper()
 	_, s := r.loggedIn(t)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
-	wake := &turn{c: r.c, r: req, p: kernel.Project{Name: "linkshort", Repository: raRepo}, wakeCases: []int64{ra.caseID},
-		a: actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}}
-	tool, _ := r.c.chatTool("answer")
+	return &turn{c: r.c, r: req, p: kernel.Project{Name: "linkshort", Repository: raRepo}, wakeCases: []int64{ra.caseID},
+		a: actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed,
+			reads: func() []cases.CaseRead { return []cases.CaseRead{{Tool: policy.ToolInspect, Bytes: 900}} }}}
+}
 
-	params := wake.def(tool).Parameters.(map[string]any)
-	props := params["properties"].(map[string]any)
-	var names []string
-	for name := range props {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	if want := []string{"case_id", "choice", "task_id", "text"}; !slices.Equal(names, want) || !reflect.DeepEqual(props["choice"].(map[string]any)["enum"], []string{"noted"}) {
-		t.Fatalf("the tool takes %q, choice %v; want %q with noted, the one choice rung 2 may take", names, props["choice"], want)
-	}
-
-	const note = "The Forgejo pod restarted, and the poller's gap counts it."
-	_, _, err := runWriteOn(tool, wake, toolInput{TaskID: "t-alert", CaseID: ra.caseID, Action: cases.ActNote, Text: "Noted. " + note})
-	want := fmt.Sprintf("the question of card #51 takes one of its choices, and no action. Call `answer` with `task_id` t-alert and `case_id` %d. Set `choice` to one of these values: `noted` (Noted). Put your note in `text`. "+
-		"Only a human takes these: `park` (Not now). To recommend one, call `hand_up` with `case_id` %d and its value as the recommended `answer`.", ra.caseID, ra.caseID)
-	if err == nil || err.Error() != want {
-		t.Fatalf("the note: %v\nwant %s", err, want)
-	}
-	if k := ra.caseNow(t); k.Resolution != nil || len(r.fg.patched) != 0 {
-		t.Fatalf("after the refusal the case is %+v, patches %v; want nothing done", k, r.fg.patched)
-	}
-
-	if _, _, err := runWriteOn(tool, wake, toolInput{TaskID: "t-alert", CaseID: ra.caseID, Choice: "noted", Text: note}); err != nil {
-		t.Fatal(err)
-	}
-	k := ra.caseNow(t)
-	if k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Action != "noted" || k.Resolution.Reason != "Noted. "+note || len(r.fg.patched) == 0 {
-		t.Fatalf("case %s, resolution %+v, patches %v; want it ended with noted and the note, and the issue closed", k.Status, k.Resolution, r.fg.patched)
+// The factory agent's wake on an alert's card: the answer tool takes the
+// choices that hold now, a note and the files of a change, and no action. An
+// action beside a text takes no choice: its refusal names the call that answers
+// the case. The join ends the card with the choice and the note, and the go
+// hands the note and the files to the agent card.
+func TestAnAlertsCaseTakesAChoiceANoteAndFiles(t *testing.T) {
+	const note = "The stall is the red run's."
+	for choice, tc := range map[string]struct {
+		files, reason, handed string
+	}{
+		"same:t-fix": {"", "Same cause as card #50. " + note, ""},
+		"go":         {`["a/b.go","c.go"]`, "Have the factory do it. " + note, "t-alert by " + kernel.ChatUser + "  " + note + " a/b.go c.go"},
+	} {
+		t.Run(choice, func(t *testing.T) {
+			r := newRig(t)
+			ra := newRealAct(t, "t-alert", 51, kernel.SourceAlert, cases.HumanQuestion{Ask: "SigNoz fires the alert “Disk full” on platform", Choices: factoryd.HumanDoneChoices}, policy.AutonomyFullAuto)
+			if err := ra.pg.CreateTask(t.Context(), kernel.Task{ID: "t-fix", Kind: "agent", Track: "direct", Status: "running", Source: kernel.SourceMainFix, Repository: raRepo, IssueNumber: 50, Objective: "Repair main"}); err != nil {
+				t.Fatal(err)
+			}
+			ra.wire(r, "t-alert", false)
+			r.patch(t, "t-alert", `status = $2`, "waiting-agent")
+			wake := ra.wakeOn(t, r)
+			tool, _ := r.c.chatTool("answer")
+			props := wake.def(tool).Parameters.(map[string]any)["properties"].(map[string]any)
+			names := slices.Sorted(maps.Keys(props))
+			if want := []string{"case_id", "choice", "files", "task_id", "text"}; !slices.Equal(names, want) || !reflect.DeepEqual(props["choice"].(map[string]any)["enum"], []string{"same:t-fix", "go"}) {
+				t.Fatalf("the tool takes %q, choice %v; want %q with the join and the go", names, props["choice"], want)
+			}
+			_, _, err := runWriteOn(tool, wake, toolInput{TaskID: "t-alert", CaseID: ra.caseID, Action: cases.ActNote, Text: note})
+			want := fmt.Sprintf("the question of card #51 takes one of its choices, and no action. Call `answer` with `task_id` t-alert and `case_id` %d. Set `choice` to one of these values: "+
+				"`same:t-fix` (Same cause as card #50), `go` (Have the factory do it). Put your note in `text`. "+
+				"Only a human takes these: `done` (I did it), `park` (Not now), `close` (End the card). To recommend one, call `hand_up` with `case_id` %d and its value as the recommended `answer`.", ra.caseID, ra.caseID)
+			if err == nil || err.Error() != want {
+				t.Fatalf("the note: %v\nwant %s", err, want)
+			}
+			if k := ra.caseNow(t); k.Resolution != nil || len(r.fg.patched) != 0 {
+				t.Fatalf("after the refusal the case is %+v, patches %v; want nothing done", k, r.fg.patched)
+			}
+			in := toolInput{TaskID: "t-alert", CaseID: ra.caseID, Choice: choice, Text: note}
+			if tc.files != "" {
+				in.Files = json.RawMessage(`"a/b.go"`)
+				if _, _, err := runWriteOn(tool, wake, in); err == nil || !strings.HasPrefix(err.Error(), "`files` is no list.") {
+					t.Fatalf("one path as text: %v, want the refusal that asks for a list", err)
+				}
+				in.Files = json.RawMessage(tc.files)
+			}
+			if _, _, err := runWriteOn(tool, wake, in); err != nil {
+				t.Fatal(err)
+			}
+			k := ra.caseNow(t)
+			if k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Action != choice || k.Resolution.Reason != tc.reason || len(r.fg.patched) == 0 {
+				t.Fatalf("case %s, resolution %+v, patches %v; want it ended with %s and the note, and the issue closed", k.Status, k.Resolution, r.fg.patched, choice)
+			}
+			if got := strings.Join(r.handed, "\n"); got != tc.handed {
+				t.Fatalf("handed over %q, want %q", got, tc.handed)
+			}
+		})
 	}
 }
 
-// An alert returned after a note closed an earlier case of it on 29 December
-// at 03:12 UTC. The agent's statement holds that note. The tool offers no
-// Noted, and a call that takes it is refused with the hand-up, which passes
-// at full auto. A human may still take Noted.
-func TestANoteDoesNotEndAnAlertThatReturnedAfterOne(t *testing.T) {
+// The statement of an alert's case names with its value each id that the two
+// tools which end the case require.
+func TestAnAlertsStatementNamesTheIdsItsToolsRequire(t *testing.T) {
 	r := newRig(t)
-	ra := newRealAct(t, "t-alert", 51, kernel.SourceAlert, cases.HumanQuestion{Ask: "SigNoz fires the alert “Job failed” on platform",
-		Choices: []cases.QuestionChoice{{Value: cases.AnswerNoted, Label: "Noted"}, {Value: cases.AnswerPark, Label: "Not now"}}}, policy.AutonomyFullAuto)
-	const earlier = "Noted. The dump outgrew its bound of 5 GB."
-	if err := ra.pg.SetCaseFacts(t.Context(), ra.caseID, map[string]any{factoryd.EarlierNoteFact: map[string]any{"at": "2026-12-29T03:12:00Z", "reason": earlier}}); err != nil {
+	ra := newRealAct(t, "t-alert", 51, kernel.SourceAlert, cases.HumanQuestion{Ask: "SigNoz fires the alert “Disk full” on platform", Choices: factoryd.HumanDoneChoices}, policy.AutonomyFullAuto)
+	ra.wire(r, "t-alert", false)
+	statement, err := ra.runner.RungTwoStatement(t.Context(), ra.caseID, ra.pg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wake, ids := ra.wakeOn(t, r), map[string]string{"task_id": "t-alert", "case_id": strconv.FormatInt(ra.caseID, 10)}
+	for _, name := range []string{"answer", handUpTool} {
+		tool, _ := r.c.chatTool(name)
+		for _, key := range wake.def(tool).Parameters.(map[string]any)["required"].([]string) {
+			if id := ids[key]; id != "" && !strings.Contains(statement, "`"+key+"` "+id) {
+				t.Errorf("%s requires %s, and the statement names it nowhere:\n%s", name, key, statement)
+			}
+		}
+	}
+}
+
+// The wait keeps the card: no issue closes, and the case sleeps.
+func TestTheWaitOnAnAlertClosesNothing(t *testing.T) {
+	r := newRig(t)
+	ra := newRealAct(t, "t-alert", 51, kernel.SourceAlert, cases.HumanQuestion{Ask: "SigNoz fires the alert “Chain poller stopped” on platform", Choices: factoryd.HumanDoneChoices}, policy.AutonomyFullAuto)
+	start := time.Now().Add(-10 * time.Minute)
+	if _, err := ra.pg.InsertAlert(t.Context(), alerts.Alert{Kind: alerts.AlertSigNoz, Source: "Chain poller stopped", TaskID: "t-alert", Fingerprint: "fp", Detail: map[string]any{"starts_at": alerts.Stamp(start)}}); err != nil {
 		t.Fatal(err)
 	}
 	ra.wire(r, "t-alert", false)
 	r.patch(t, "t-alert", `status = $2`, "waiting-agent")
-	_, s := r.loggedIn(t)
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req = req.WithContext(context.WithValue(req.Context(), ctxKey{}, s))
-	wake := &turn{c: r.c, r: req, p: kernel.Project{Name: "linkshort", Repository: raRepo}, wakeCases: []int64{ra.caseID},
-		a: actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto, wake: true, birth: kernel.EventCaseClimbed}}
 	tool, _ := r.c.chatTool("answer")
-
-	statement, err := ra.runner.RungTwoStatement(t.Context(), ra.caseID, ra.pg)
-	if want := "The alert of this card returned. A note closed an earlier case of it on 29 December at 03:12 UTC: " + earlier + "\n"; err != nil || !strings.Contains(statement, want) {
-		t.Fatalf("the statement %q, %v; want it to hold %q", statement, err, want)
-	}
-	props := wake.def(tool).Parameters.(map[string]any)["properties"].(map[string]any)
-	if enum := props["choice"].(map[string]any)["enum"]; enum != nil {
-		t.Fatalf("the tool offers %v, want no choice", enum)
-	}
-
-	const state = "The alert of card #51 returned after a note closed an earlier case of it on 29 December at 03:12 UTC. A change that removes the cause ends the alert, and another note does not."
-	want := state + fmt.Sprintf(" Call `hand_up` with `case_id` %d. Put the cause and that change in `found`, and recommend no choice.", ra.caseID)
-	if _, _, err := runWriteOn(tool, wake, toolInput{TaskID: "t-alert", CaseID: ra.caseID, Choice: cases.AnswerNoted, Text: "Same fault."}); err == nil || err.Error() != want {
-		t.Fatalf("the second note: %v\nwant %s", err, want)
-	}
-	if k := ra.caseNow(t); k.Resolution != nil || len(r.fg.patched) != 0 {
-		t.Fatalf("after the refusal the case is %+v, patches %v; want nothing done", k, r.fg.patched)
-	}
-
-	if _, err := ra.pg.AppendCaseStep(t.Context(), cases.CaseStep{CaseID: ra.caseID, Rung: 2, Actor: kernel.ChatUser, Outcome: cases.StepInProgress}); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := ra.runner.HandUpRung2(t.Context(), "t-alert", ra.caseID, "The dump holds 6 GB. Raise its bound to 10 GB.", factoryd.RungTwoRecommendation{}, nil); err != nil || got != ra.caseID {
-		t.Fatalf("the hand-up = %d, %v; want case %d handed up", got, err, ra.caseID)
-	}
-	r.patch(t, "t-alert", `status = $2`, "waiting-human")
-	// a turn that holds no case has no hand_up: the refusal names ask
-	chat := wake.a
-	chat.wake, chat.birth = false, ""
-	const ask = state + " Call `ask` and put the cause and that change to the human."
-	if _, err := r.c.doAnswerCase(t.Context(), chat, "t-alert", ra.caseID, "Same fault.", cases.AnswerNoted, nil); err == nil || err.Error() != ask {
-		t.Fatalf("in a chat turn: %v\nwant %s", err, ask)
-	}
-	human := actor{s: s, repository: raRepo, via: kernel.ViaButton, decider: "member", level: policy.AutonomyFullAuto}
-	if _, err := r.c.doAnswerCase(t.Context(), human, "t-alert", ra.caseID, "", cases.AnswerNoted, nil); err != nil {
-		t.Fatal(err)
-	}
-	if k := ra.caseNow(t); k.Status != cases.CaseResolved || k.Resolution == nil || k.Resolution.Action != cases.AnswerNoted {
-		t.Fatalf("case %s, resolution %+v; want the human's Noted to end it", k.Status, k.Resolution)
+	said, _, err := runWriteOn(tool, ra.wakeOn(t, r), toolInput{TaskID: "t-alert", CaseID: ra.caseID, Choice: cases.AnswerWait, Text: "The roll ends in a minute."})
+	if k := ra.caseNow(t); err != nil || k.Status != cases.CaseOpen || k.OwnerRung != 0 || k.NextWakeAt == nil || len(r.fg.patched) != 0 || !strings.Contains(said, "waits for its alert to clear until ") {
+		t.Fatalf("the wait said %q, %v: case %+v, patches %v; want the case asleep and nothing closed", said, err, k, r.fg.patched)
 	}
 }
 
@@ -697,8 +699,8 @@ func TestAChoiceOutOfPlaceIsRefusedWithTheFieldThatFits(t *testing.T) {
 	tu := &turn{c: r.c, r: httptest.NewRequest(http.MethodGet, "/", nil), p: kernel.Project{Name: "linkshort", Repository: raRepo},
 		a: actor{s: s, repository: raRepo, via: kernel.ViaChat, decider: "agent", level: policy.AutonomyFullAuto}}
 	for want, in := range map[string]toolInput{
-		"Pass either `choice` or `action`, never both. `choice` answers a human card's question, and `action` answers any other case.": {TaskID: "t-ag", Choice: "noted", Action: cases.ActRetry},
-		"Card #53 is an agent card, and `choice` answers a human card's question. Pass `action`, or your words alone as `text`.":       {TaskID: "t-ag", Choice: "noted", Text: "x"},
+		"Pass either `choice` or `action`, never both. `choice` answers a human card's question, and `action` answers any other case.": {TaskID: "t-ag", Choice: "check_again", Action: cases.ActRetry},
+		"Card #53 is an agent card, and `choice` answers a human card's question. Pass `action`, or your words alone as `text`.":       {TaskID: "t-ag", Choice: "check_again", Text: "x"},
 	} {
 		if _, err := tu.answerChoice(t.Context(), in); err == nil || err.Error() != want {
 			t.Errorf("%+v: %v, want %q", in, err, want)
@@ -740,7 +742,7 @@ func TestAWakeOnSeveralHumanCardsOffersTheirChoices(t *testing.T) {
 		reads++
 		switch id {
 		case 1:
-			return []cases.QuestionChoice{{Value: "noted", Label: "Noted"}}, nil, nil
+			return []cases.QuestionChoice{{Value: "check_again", Label: "Look again"}}, nil, nil
 		case 2:
 			return nil, []cases.QuestionChoice{{Value: cases.AnswerPark, Label: "Not now"}}, nil
 		}
@@ -754,7 +756,7 @@ func TestAWakeOnSeveralHumanCardsOffersTheirChoices(t *testing.T) {
 		action bool
 		says   string
 	}{
-		{[]int64{1, 2}, []string{"noted"}, false, "Answer the question of a human card's case with one of its choices and your note."},
+		{[]int64{1, 2}, []string{"check_again"}, false, "Answer the question of a human card's case with one of its choices and your note."},
 		{[]int64{2}, nil, false, "Only a human can take the choices of the cases you hold, and the human needs your recommendation with its reason. Call `hand_up` for each case, with its `case_id`. In `found`, say what you learned. In `recommendation`, say what you recommend and why. If you recommend one of the choices, give its value in `recommended.answer`."},
 		{[]int64{1, 3}, nil, true, tool.def(false).Description},
 	} {
