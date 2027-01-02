@@ -577,7 +577,18 @@ func (in *Intake) HealFactoryCloses(ctx context.Context) error {
 	}
 	var errs []error
 	for _, row := range rows {
-		heal := func() error { return HealFactoryClose(ctx, in.Store, in.Forgejo, row, factoryd.ForgejoTerminal) }
+		heal := func() error {
+			if err := HealFactoryClose(ctx, in.Store, in.Forgejo, row, factoryd.ForgejoTerminal); err != nil {
+				return err
+			}
+			// what kept Forgejo from the close kept it from the label of the end
+			if t, ok, err := in.Store.Task(ctx, row.TaskID); err != nil {
+				return err
+			} else if ok && kernel.Final(t.Status) && t.IssueNumber == row.CommentID {
+				forge.MirrorTaskState(ctx, in.Forgejo, t, t.Status)
+			}
+			return nil
+		}
 		if row.CommentID == 0 {
 			heal = func() error { return in.healIssuelessClose(ctx, row) }
 		}

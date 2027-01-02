@@ -178,12 +178,14 @@ func (s *intakeStore) ResolveAlert(ctx context.Context, id int64, kind, verdict,
 
 // CloseClearedCard judges the open SigNoz alerts of human card taskID,
 // each series of its rule, unjudged by factoryd, closed as cleared, and
-// moves the card from its wait to closed for reason, as EndClosed does,
-// both or neither: a card with no open alert or no wait rolls both back
-// with ErrNotFound.
+// moves the card from its wait to closed, as EndClosed does, for the first
+// sentence of note. With them it records the close that its issue is owed with
+// note as the comment (IntakeFactoryClosed, which HealFactoryCloses finishes
+// where Forgejo did not take it). All or none: a card with no open alert or no
+// wait rolls them back with ErrNotFound.
 // The task's status event is recorded after the commit, as changeStatus
 // does, so a failed record never undoes the close.
-func (s *intakeStore) CloseClearedCard(ctx context.Context, taskID, reason string) error {
+func (s *intakeStore) CloseClearedCard(ctx context.Context, taskID, note string) error {
 	b, err := json.Marshal(map[string]any{"closed": "cleared"})
 	if err != nil {
 		return err
@@ -201,11 +203,15 @@ func (s *intakeStore) CloseClearedCard(ctx context.Context, taskID, reason strin
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return cmp.Or(err, fmt.Errorf("task %s: no open %s alert: %w", taskID, alerts.AlertSigNoz, kernel.ErrNotFound))
 	}
-	events, changed, err := ChangeStatusOn(ctx, tx, TransitionSet+`, closing_reason = $4`, TransitionWhere, taskID, "closed", cases.HumanCardWaits, reason)
+	events, changed, err := ChangeStatusOn(ctx, tx, TransitionSet+`, closing_reason = $4`, TransitionWhere, taskID, "closed", cases.HumanCardWaits, cases.CloseBodyReason(note))
 	if err == nil && !changed {
 		err = fmt.Errorf("task %s: %w (not waiting, cannot move to closed)", taskID, kernel.ErrNotFound)
 	}
 	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO intake_events (task_id, kind, author, body, comment_id)
+		SELECT id, $2, $3, $4, COALESCE(issue_number, 0) FROM tasks WHERE id = $1 ON CONFLICT DO NOTHING`, taskID, cases.IntakeFactoryClosed, kernel.FactoryDecider, note); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

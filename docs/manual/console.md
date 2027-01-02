@@ -1597,8 +1597,9 @@ alert fired on 4 series from <start> until <clear>."). factoryd judges every
 series' row `unjudged`. The same holds for factoryd's own alerts below. On an
 agent's card the resolve is a comment (`Resolved at <time>`), and the work goes
 on. A pass each minute (`AlertIntake.ClearPass`) ends every open human card whose
-alerts are all resolved, so a clear that came while Forgejo did not answer still
-ends its card.
+alerts are all resolved. The card ends in the store together with the record of
+the close that its issue is owed. So the heal pass closes an issue that Forgejo
+did not take, with its one comment and its label.
 
 **An alert that outlives its card files again.** 30 minutes after a card ended,
 an alert that still fires from the same start gets a new card, whatever ended

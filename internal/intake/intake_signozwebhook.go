@@ -193,7 +193,7 @@ type AlertBook interface {
 	// MovingPart is the part's move whose window holds at, the zero value for
 	// none.
 	MovingPart(ctx context.Context, at time.Time) (factoryd.PartMoving, error)
-	CloseClearedCard(ctx context.Context, taskID, reason string) error
+	CloseClearedCard(ctx context.Context, taskID, note string) error
 	// CloserOf is who ended the card with an answer, "" for none.
 	CloserOf(ctx context.Context, taskID string) (string, error)
 	// SetAskFace writes card t's objective and why line, merges facts into
@@ -380,8 +380,8 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 		}
 		// the row is resolved even when its filing failed, so it no longer
 		// fires; its issue, if its project still owns one, hears of it,
-		// unless a sweep found the resolve after the task ended or the
-		// alert is an event
+		// unless a sweep found the resolve after the task ended, a human
+		// card ended, which said the clear itself, or the alert is an event
 		at := alerts.Stamp(a.EndsAt)
 		if !seen || row.Detail["resolved_at"] == at {
 			return nil
@@ -411,7 +411,7 @@ func (in *AlertIntake) take(ctx context.Context, a SigNozAlert, now time.Time) e
 				return err
 			}
 		}
-		if filed && ok && t.IssueNumber != 0 && !closed && !(a.swept && kernel.Final(t.Status)) && row.Detail["event"] != true {
+		if filed && ok && t.IssueNumber != 0 && !closed && !(kernel.Final(t.Status) && (a.swept || t.Kind == "human")) && row.Detail["event"] != true {
 			msg := "Resolved at " + at
 			switch {
 			case row.Joined():
@@ -817,9 +817,11 @@ func (in *AlertIntake) closeQuiet(ctx context.Context, t kernel.Task, sentence s
 // endCard judges the open rows of human card t unjudged by factoryd and
 // closes the card, recording why as the end's reason and the note as the
 // issue's last comment, the card storing the note's first sentence as why
-// it closed. A card that left its wait meanwhile stays as it is.
+// it closed. A card that left its wait meanwhile stays as it is. The store
+// keeps the close that the issue is owed in the same write, so the heal pass
+// finishes one that Forgejo did not take (HealFactoryCloses).
 func (in *AlertIntake) endCard(ctx context.Context, t kernel.Task, reason, note string) error {
-	if err := in.Store.CloseClearedCard(ctx, t.ID, cases.CloseBodyReason(note)); err != nil {
+	if err := in.Store.CloseClearedCard(ctx, t.ID, note); err != nil {
 		if errors.Is(err, kernel.ErrNotFound) {
 			return nil
 		}

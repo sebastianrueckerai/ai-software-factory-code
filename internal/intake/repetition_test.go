@@ -544,3 +544,68 @@ func TestThePassEndsACardWhoseAlertClearedBefore(t *testing.T) {
 		}
 	}
 }
+
+// A clear that Forgejo did not take is finished later: the card ends in the
+// store with the close that its issue is owed, whether Forgejo is down or
+// factoryd stops right after that write. Once Forgejo answers, the heal pass
+// closes the issue with one comment that holds both times and the label of the
+// end. A second pass, and SigNoz's second delivery of the clear, add nothing.
+func TestAClearThatForgejoDidNotTakeIsFinishedLater(t *testing.T) {
+	const note = "The alert fired from 2026-12-22T14:00:00Z until 2026-12-22T14:30:00Z. The card closes."
+	for _, how := range []string{"Forgejo is down", "factoryd stops"} {
+		t.Run(how, func(t *testing.T) {
+			r := newAlertRig(t)
+			ctx := context.Background()
+			alertsHumanDemo(r)
+			alertsDeliver(r, sigAlert("firing", "fp", "demo-staging", "2026-12-22T14:00:00Z", alertsNeverEnds))
+			id := alertsTasks(r)[0].ID
+			is := r.fj.AddIssue(demoRepo, r.fj.BotUser, "An alert", "x", "state/waiting-human")
+			if _, err := r.pg.DB().ExecContext(ctx, `UPDATE tasks SET issue_number = $2, status = 'waiting-human' WHERE id = $1`, id, is.Number); err != nil {
+				t.Fatal(err)
+			}
+			cleared := sigAlert("resolved", "fp", "demo-staging", "2026-12-22T14:00:00Z", "2026-12-22T14:30:00Z")
+			if how == "Forgejo is down" {
+				const issues = "/api/v1/repos/" + demoRepo + "/issues/"
+				r.fj.Fail(issues, 502, "down")
+				r.postAlerts(cleared)
+				r.fj.Unhandle(issues)
+			} else if err := r.pg.CloseClearedCard(ctx, id, note); err != nil {
+				t.Fatal(err)
+			}
+			read := func() (state string, labels, said []string) {
+				r.fj.Edit(func() {
+					state, labels = is.State, slices.Clone(is.Labels)
+					for _, c := range is.Comments {
+						said = append(said, c.Body)
+					}
+				})
+				return state, labels, said
+			}
+			if state, _, said := read(); alertsTask(r, id).Status != "closed" || state != "open" || len(said) != 0 {
+				t.Fatalf("before the heal the card is %s, the issue %s with %q; want the card closed and the issue untouched", alertsTask(r, id).Status, state, said)
+			}
+			if _, err := r.pg.DB().ExecContext(ctx, `UPDATE intake_events SET created_at = created_at - interval '3 minutes' WHERE task_id = $1`, id); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := r.in.HealFactoryCloses(ctx); err != nil {
+					t.Fatal(err)
+				}
+				alertsDeliver(r, cleared)
+			}
+			state, labels, said := read()
+			if state != "closed" || !slices.Equal(said, []string{note}) || !slices.Equal(labels, []string{"state/closed"}) {
+				t.Errorf("the issue is %s with the labels %q and the comments %q; want it closed, state/closed and %q once", state, labels, said, note)
+			}
+			owed := 0
+			for _, e := range eventsRecorded(t, r.rig, id) {
+				if e.Kind == cases.IntakeFactoryClosed {
+					owed++
+				}
+			}
+			if owed != 1 {
+				t.Errorf("%d records of the close, want one", owed)
+			}
+		})
+	}
+}
