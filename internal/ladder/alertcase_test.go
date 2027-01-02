@@ -121,7 +121,7 @@ func TestTheProjectAgentWaitsOnceOnAFiring(t *testing.T) {
 	statement, err := w.r.RungTwoStatement(t.Context(), c.ID, w.pg)
 	want := fmt.Sprintf("A case is one question about a card. Case %d asks what to do about the alert of this card. An alert says that a measured value left its bounds or that a job failed. "+
 		"The factory closes the card by itself when the alert clears. That has not happened yet.\n\nChoices:\n- `go`: a change in demo-app/demo-app\n\nFind the cause of the alert. Then end case %[1]d with one call.\n1. Call `inspect` on what the alert names: the object, its events and its log.\n", c.ID)
-	if err != nil || !strings.Contains(statement, want) || !strings.Contains(statement, fmt.Sprintf("Each call takes `case_id` %d.", c.ID)) || !factoryd.StatementEnds(card, c.Kind) {
+	if err != nil || !strings.Contains(statement, want) || !strings.Contains(statement, fmt.Sprintf("Each call takes `task_id` %s and `case_id` %d.", card.ID, c.ID)) || !factoryd.StatementEnds(card, c.Kind) {
 		t.Fatalf("the statement, %v:\n%s\nwant it to hold:\n%s", err, statement, want)
 	}
 

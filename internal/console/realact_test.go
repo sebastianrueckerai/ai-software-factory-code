@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -570,6 +571,27 @@ func TestAnAlertsCaseTakesAChoiceANoteAndFiles(t *testing.T) {
 				t.Fatalf("handed over %q, want %q", got, tc.handed)
 			}
 		})
+	}
+}
+
+// The statement of an alert's case names with its value each id that the two
+// tools which end the case require.
+func TestAnAlertsStatementNamesTheIdsItsToolsRequire(t *testing.T) {
+	r := newRig(t)
+	ra := newRealAct(t, "t-alert", 51, kernel.SourceAlert, cases.HumanQuestion{Ask: "SigNoz fires the alert “Disk full” on platform", Choices: factoryd.HumanDoneChoices}, policy.AutonomyFullAuto)
+	ra.wire(r, "t-alert", false)
+	statement, err := ra.runner.RungTwoStatement(t.Context(), ra.caseID, ra.pg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wake, ids := ra.wakeOn(t, r), map[string]string{"task_id": "t-alert", "case_id": strconv.FormatInt(ra.caseID, 10)}
+	for _, name := range []string{"answer", handUpTool} {
+		tool, _ := r.c.chatTool(name)
+		for _, key := range wake.def(tool).Parameters.(map[string]any)["required"].([]string) {
+			if id := ids[key]; id != "" && !strings.Contains(statement, "`"+key+"` "+id) {
+				t.Errorf("%s requires %s, and the statement names it nowhere:\n%s", name, key, statement)
+			}
+		}
 	}
 }
 

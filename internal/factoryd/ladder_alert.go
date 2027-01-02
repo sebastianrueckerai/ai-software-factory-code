@@ -283,17 +283,17 @@ func (r *ladder) withOffers(ctx context.Context, t kernel.Task, c cases.Case) (c
 	return c, nil
 }
 
-// alertEnd is how a wake ends case id of an alert, at the end of its statement.
-func alertEnd(id int64) string {
-	return strings.ReplaceAll(strings.ReplaceAll(`Find the cause of the alert. Then end case {id} with one call.
+// alertEnd is how a wake ends case id of alert card task, at the end of its statement.
+func alertEnd(task string, id int64) string {
+	return strings.NewReplacer("{task}", task, "{id}", strconv.FormatInt(id, 10), "'", "`").Replace(`Find the cause of the alert. Then end case {id} with one call.
 1. Call 'inspect' on what the alert names: the object, its events and its log.
 2. Compare the cause with the cards among the choices.
-3. Make the one call that fits. Each call takes 'case_id' {id}.
+3. Make the one call that fits. Each call takes 'task_id' {task} and 'case_id' {id}.
    - A card among the choices has the same cause: call 'answer' with that choice. In 'text', name the fact that shows it.
    - A change in a repository removes the cause: call 'answer' with the 'go' choice of that repository. In 'files', list the files to change. In 'text', write the cause and the change. An agent works from your text alone.
    - 'wait' is among the choices, and what you read shows that the cause ends by itself: call 'answer' with 'wait'. In 'text', name the fact that shows it.
    - Anything else: call 'hand_up'. In 'found', write the cause and what you read. In 'recommendation', write the action that removes the cause, or that no action removes it now.
-`, "{id}", strconv.FormatInt(id, 10)), "'", "`")
+`)
 }
 
 // StatementEnds says the statement of a case of kind on card t tells itself how
@@ -338,7 +338,7 @@ func (r *ladder) alertStatement(ctx context.Context, t kernel.Task, c cases.Case
 	if len(takes) == 0 {
 		b.WriteString("- none\n")
 	}
-	return b.String() + "\n" + alertEnd(c.ID), nil
+	return b.String() + "\n" + alertEnd(t.ID, c.ID), nil
 }
 
 // alertChoiceRefusal is why rung may not answer alertCard t's case c with
