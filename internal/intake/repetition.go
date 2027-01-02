@@ -161,7 +161,11 @@ func (in *AlertIntake) fileAnalysis(ctx context.Context, f alerts.Firing, count 
 		body += "\n\nThe cause that fired: " + causeName(f.Cause) + "."
 	}
 	q := AnalysisQuestion(f.Rule, count, body)
-	t := kernel.Task{ID: kernel.NewTaskID(), RiskClass: "standard", BudgetEUR: policy.CardBudget(in.Budget(), p.Budget, policy.TrackDirect, 0),
+	id, err := factoryd.FilingID(ctx, in.Store, "alert analysis", f.Repository, f.Rule)
+	if err != nil {
+		return err
+	}
+	t := kernel.Task{ID: id, RiskClass: "standard", BudgetEUR: policy.CardBudget(in.Budget(), p.Budget, policy.TrackDirect, 0),
 		SHA: sha, ReproBase: sha, Source: kernel.SourceAlert, Author: in.Forgejo.BotUser}
 	// the firing names the card first: a name with no card counts as none, so a
 	// failure on either side files one card
