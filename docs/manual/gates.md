@@ -860,10 +860,11 @@ excerpt, at most 40 lines and 4 KiB.
 
 A verdict of a CI job is a step that reports a failure, or the success of all
 steps. A job can end without one. The factory decides that for a pull request's
-checks and for main's by one rule, from
-measured facts, never from the words of the log: the states of the job's steps,
-its run time against its `timeout-minutes`, and the death record of its pod.
-It then runs the job again on the same commit. The cause sets the bound:
+checks and for main's by one rule, from measured facts: the states and the ends of
+the job's steps, its run time against its `timeout-minutes`, and the death record of
+its pod. The record is found by the name of the runner, which the first line of the
+job's log holds. A job with no log line has no record, and it counts as a failure.
+A job without a verdict runs again on the same commit. The cause sets the bound:
 
 - The platform ended the pod, such as a node that restarted: the job runs again
   after attempt 1 and after attempt 2.
@@ -873,10 +874,18 @@ It then runs the job again on the same commit. The cause sets the bound:
 - The pod ended and no measured fact names a cause: the job runs again after
   attempt 1.
 
-The attempts count together, whatever ended each one. A job that reached its
-bound fails the check, and the finding names the causes that were measured. On
-main, a run whose red jobs all ended without a verdict is not red and pauses
-nothing while they may run again.
+The attempts count together, whatever ended each one. A job runs at most three times
+on one commit. A job that first runs at attempt 2, because a job it needs ran again,
+gets no re-run of its own unless the platform ended its pod. A job that reached its
+bound fails the check, and the finding names the measured cause. Each re-run has the
+whole time of the checks wait.
+
+On main, a run whose red jobs all ended without a verdict is not red, and the queue
+goes on while they run again. A red run that the factory cannot read yet pauses the
+queue with no card. A main run that already rolled staging pauses the queue and
+starts again once, at the job `staging`. Past the bound, a human gets the card when
+the pods died for another cause than their own limits, and an agent the repair card
+in every other case.
 
 No time bound ends the pause of a red main and
 nothing reverts by itself: only a green push run of main ends it, one that

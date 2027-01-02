@@ -121,7 +121,7 @@ func (r *pollRig) newPoller() *chain.ChainPoller {
 			defer r.treeMu.Unlock()
 			return policy.Version{Tree: r.tree}
 		},
-		RedMain: func(context.Context, kernel.Project, []forge.ActionRun, string, func(context.Context, forge.ActionRun) (bool, map[int64]factoryd.JobEnd)) error {
+		RedMain: func(context.Context, kernel.Project, []forge.ActionRun, string, func(context.Context, forge.ActionRun) factoryd.RedRead) error {
 			return nil
 		},
 		EndRedMain: func(context.Context, kernel.Project, string) error { return nil },

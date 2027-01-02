@@ -875,6 +875,8 @@ type ActionStep struct {
 	Number int64  `json:"number"`
 	Name   string `json:"name"`
 	Status string `json:"status"`
+	// Stopped is the end of the step, to the second; zero for one that never ran.
+	Stopped time.Time `json:"stopped"`
 }
 
 // ActionJobSteps reads the steps of owner/repo's job jobID and the attempt

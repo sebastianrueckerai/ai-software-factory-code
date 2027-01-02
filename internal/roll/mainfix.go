@@ -86,13 +86,12 @@ func (m *MainFix) of(p kernel.Project) mainOf {
 // (stillRed). No time bound ends a pause. While the newest commit's runs run
 // or wait, nothing changes: an older run says nothing of main's head. A run
 // that stalled (stalledMain) holds main's CI lane, so it is red as the newest
-// is. read is the one judge of a red run (chain.ChainPoller): stands says that
-// no test made it red and it runs again, or that its end reads later, so main is
-// not red yet, and nothing changes. ends says how its failed jobs ended, by their
-// ID. The first time that the main of a companion repository moved
+// is. read is the one judge of a red run (chain.ChainPoller). A run that runs again
+// is not red, and nothing changes. One that is not read yet pauses the queue with
+// no card, since it may be red. The first time that the main of a companion repository moved
 // in a pause, the red runs start again before all else, and each later time after
 // the repair's step (startAgain).
-func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.ActionRun, head string, read func(context.Context, forge.ActionRun) (stands bool, ends map[int64]factoryd.JobEnd)) error {
+func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.ActionRun, head string, read func(context.Context, forge.ActionRun) factoryd.RedRead) error {
 	r := m.of(p)
 	green, err := r.greenMain(ctx, runs)
 	if err != nil {
@@ -109,11 +108,15 @@ func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.Acti
 	if stalled != nil {
 		red = stalled
 	}
-	var ends map[int64]factoryd.JobEnd
 	if red != nil && !(paused && green != nil && green.ID >= pause.RunID) {
-		var stands bool
-		if stands, ends = read(ctx, *red); stands {
+		switch read(ctx, *red) {
+		case factoryd.RunGoesOn:
 			return nil
+		case factoryd.RunIsUnread:
+			if !paused {
+				_, err = r.Store.PauseQueue(ctx, cases.QueuePause{Project: p.Repository, RunID: red.ID, SHA: red.CommitSHA, Since: time.Now()})
+			}
+			return err
 		}
 	}
 	if pause.Plan != "" {
@@ -142,7 +145,7 @@ func (m *MainFix) Judge(ctx context.Context, p kernel.Project, runs []forge.Acti
 	if err := r.saveCompanions(ctx, &pause, c, holds); err != nil || holds {
 		return err
 	}
-	err = r.follow(ctx, pause, *red, runs, green, ends)
+	err = r.follow(ctx, pause, *red, runs, green)
 	if err != nil || first || len(reds) == 0 {
 		return err
 	}
@@ -466,10 +469,10 @@ func (r mainOf) stalledMain(ctx context.Context, runs []forge.ActionRun) *forge.
 // nothing. A crash before the re-run leaves a pause the next poll re-runs from.
 // Once the pause has a card, that card answers for each red but the ones of
 // runAgainAnyway. The one re-run asks whether a red job with a verdict is a flake,
-// since main's red holds every merge. A job without a verdict is
-// not its question: Judge's read answers it before, and only one past its
-// bound comes here.
-func (r mainOf) follow(ctx context.Context, pause cases.QueuePause, run forge.ActionRun, runs []forge.ActionRun, green *forge.ActionRun, ends map[int64]factoryd.JobEnd) error {
+// since main's red holds every merge. A job without a verdict comes here past its
+// bound, beside a job with a verdict, or in a run that rolled: the one re-run takes
+// it along.
+func (r mainOf) follow(ctx context.Context, pause cases.QueuePause, run forge.ActionRun, runs []forge.ActionRun, green *forge.ActionRun) error {
 	if pause.FixTask != "" {
 		if goes, err := r.runAgainAnyway(ctx, run); err != nil || goes {
 			return err
@@ -483,7 +486,7 @@ func (r mainOf) follow(ctx context.Context, pause cases.QueuePause, run forge.Ac
 	if goes {
 		return nil
 	}
-	return r.fileCard(ctx, run, spent, green, ends)
+	return r.fileCard(ctx, run, spent, green)
 }
 
 // runAgainAnyway gives red run its one re-run where it cannot wait for the card or
@@ -546,11 +549,11 @@ func (r mainOf) runAgain(ctx context.Context, run forge.ActionRun) (goes bool, s
 
 // fileCard files the card of the pause on red run, whose re-run is spent: the
 // human card to re-run the jobs when the pod of every failed one died before a
-// verdict (ends), else the repair card, whose brief names green, main's last green
+// verdict (lostPods), else the repair card, whose brief names green, main's last green
 // push run (nil for none among the poll's runs). A filing that fails leaves the
 // pause with no card, which the next poll judges again, its since kept.
-func (r mainOf) fileCard(ctx context.Context, run forge.ActionRun, spent spentRun, green *forge.ActionRun, ends map[int64]factoryd.JobEnd) error {
-	p := r.Project
+func (r mainOf) fileCard(ctx context.Context, run forge.ActionRun, spent spentRun, green *forge.ActionRun) error {
+	p, ends := r.Project, r.ends(ctx, run)
 	failed := r.redNames(ctx, run)
 	lost := lostPods(spent.red, ends)
 	var t kernel.Task
@@ -563,7 +566,7 @@ func (r mainOf) fileCard(ctx context.Context, run forge.ActionRun, spent spentRu
 		if id, err = factoryd.FilingID(ctx, r.Store, "re-run", p.Repository, strconv.FormatInt(run.ID, 10)); err != nil {
 			return err
 		}
-		t, err = factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, p.Repo(), RerunQuestion(run.Index, run.CommitSHA, failed, r.runLink(run), lost, why), "factoryd", kernel.Task{
+		t, err = factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, p.Repo(), RerunQuestion(run.Index, run.CommitSHA, failed, r.runLink(run), lost, why, r.deploys()), "factoryd", kernel.Task{
 			ID: id, SHA: run.CommitSHA, Source: kernel.SourceRerun,
 		})
 	} else {
@@ -715,15 +718,39 @@ func (r mainOf) endCards(ctx context.Context, pause cases.QueuePause, msg string
 	return factoryd.CloseIssueAsFactory(ctx, r.Store, r.Forgejo, t, msg)
 }
 
+// ends is how each failed job of run ended (factoryd.EndOf), by its ID. One that
+// cannot be read is left out, as a job with a verdict is.
+func (r mainOf) ends(ctx context.Context, run forge.ActionRun) map[int64]factoryd.JobEnd {
+	jobs, err := r.Forgejo.TimedRunJobs(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run)
+	if err != nil {
+		log.Printf("red main: how the jobs of main's run %d ended: %v", run.ID, err)
+	}
+	ends := map[int64]factoryd.JobEnd{}
+	for _, j := range jobs {
+		if j.Status != "failure" {
+			continue
+		}
+		end, _, err := factoryd.EndOf(ctx, r.Forgejo, r.Store, r.Token, r.Repo, run, j, time.Now())
+		if err != nil {
+			log.Printf("red main: main's run %d: %v", run.ID, err)
+		}
+		if end.Cause != "" {
+			ends[j.ID] = end
+		}
+	}
+	return ends
+}
+
 // lostPods names each of red with the cause of its end, when the pod of every one
-// died before a verdict, as ends says; nil else: a change of the code may be what
-// main needs.
+// died before a verdict and not at a limit of its own, as ends says; nil else: a
+// change of the code may be what main needs.
 func lostPods(red []forge.ActionJob, ends map[int64]factoryd.JobEnd) (lost []string) {
 	for _, j := range red {
-		if !ends[j.ID].PodDied {
+		end := ends[j.ID]
+		if end.Death != kube.DeathPlatform && end.Death != kube.DeathUnknown {
 			return nil
 		}
-		lost = append(lost, fmt.Sprintf("- %s, attempt %d: %s.", j.Name, j.Attempt, ends[j.ID].Cause))
+		lost = append(lost, fmt.Sprintf("- %s, attempt %d: %s.", j.Name, j.Attempt, end.Cause))
 	}
 	return lost
 }
@@ -738,24 +765,23 @@ func RerunWhy(refused error, scrub func(string) string) string {
 	case refused != nil:
 		return fmt.Sprintf("The factory runs such a job again itself, but its request failed (%s).", textutil.OneLine(scrub(refused.Error())))
 	}
-	return "The factory ran such a job again itself, and it ended without a verdict again. " +
-		"When the cause is the node or the cluster, check the nodes. When it is the pod's memory, storage or time limit, a change of the code can be behind it: " +
-		"compare with the last green run and read the commits since."
+	return "The factory ran the red jobs again itself, and the newest attempt of each ended without a verdict. " +
+		"Check the nodes first. When they show no cause, compare with the last green run and read the commits since: a change of the code can make a job end like this."
 }
 
 // RerunQuestion is the card of a red main whose push run index of commit
 // sha, at link, is red only in jobs whose pods died before a verdict: failed names
-// the jobs, lost how each ended, and why says why the factory's own re-run did not
-// end it.
-func RerunQuestion(index int64, sha, failed, link string, lost []string, why string) cases.HumanQuestion {
+// the jobs, lost how each ended, why says why the factory's own re-run did not
+// end it, and staging whether the run deploys.
+func RerunQuestion(index int64, sha, failed, link string, lost []string, why string, staging bool) cases.HumanQuestion {
 	b := cases.SourceBriefs[kernel.SourceRerun](cases.BriefFacts{Name: failed})
 	return cases.HumanQuestion{
 		Ask: b.Title,
 		Why: b.Why,
 		Info: fmt.Sprintf("A verdict of a CI job is a step that reports a failure, or the success of all steps. CI run %d on main, at commit %s, is red, "+
-			"but each of its red jobs ended without a verdict, because the pod it ran in died. So no agent works on this card. The run: %s", index, textutil.ShortSHA(sha), link) +
+			"but each of its red jobs ended without a verdict, because the pod it ran in died. No agent works on this card, because the newest attempt shows no failed step. The run: %s", index, textutil.ShortSHA(sha), link) +
 			"\n\n" + strings.Join(lost, "\n") + "\n\n" + why + "\n\n" +
-			"Then run each red job again from the run's page. The project's merge queue is paused until a push run of main is green: the green " +
+			"Then " + rerunAdvice(staging) + ". The project's merge queue is paused until a push run of main is green: the green " +
 			"result ends the pause, and the factory closes this issue.",
 		Choices:  factoryd.HumanDoneChoices,
 		Happened: fmt.Sprintf("CI run %d on main is red in %s, and the pod of each red job died before a verdict.", index, failed),
@@ -1054,5 +1080,5 @@ func (r mainOf) refileRepair(ctx context.Context, pause cases.QueuePause, id, no
 	}
 	failed := r.redNames(ctx, run)
 	jobs, unlisted := r.Forgejo.ActionRunJobs(ctx, r.Token, r.Repo.Owner, r.Repo.Name, run.ID)
-	return r.fileRepair(ctx, id, run, failed, green, forge.RedJobs(jobs), nil, unlisted, note)
+	return r.fileRepair(ctx, id, run, failed, green, forge.RedJobs(jobs), r.ends(ctx, run), unlisted, note)
 }

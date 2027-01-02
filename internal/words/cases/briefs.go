@@ -54,7 +54,7 @@ var SourceBriefs = map[string]func(BriefFacts) brief.Text{
 				"The card merges ahead of the queue, and main's next green run ends the pause."}
 	},
 	kernel.SourceRerun: func(f BriefFacts) brief.Text {
-		return brief.Text{Title: "Re-run the " + checksOf(f.Name) + " on main after a lost pod",
+		return brief.Text{Title: "Run the " + checksOf(f.Name) + " on main again: the pod of a job died",
 			Why: "Main is red because the pod of a CI job died, not because a step failed."}
 	},
 	kernel.SourceStillRed: func(BriefFacts) brief.Text {

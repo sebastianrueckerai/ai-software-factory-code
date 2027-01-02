@@ -727,7 +727,7 @@ var humanSources = []humanSource{
 	}), cases.BriefFacts{Name: "board export"}},
 	{kernel.SourceRerun, escalates(kernel.SourceRerun, "factoryd", func(*builder) cases.HumanQuestion {
 		return roll.RerunQuestion(3380, mainRedSHA, "test", "https://git.example/sf/code/actions/runs/3380",
-			[]string{"- test, attempt 2: the pod reached its 7 GiB memory limit."}, roll.RerunWhy(nil, same))
+			[]string{"- test, attempt 3: the node restarted."}, roll.RerunWhy(nil, same), false)
 	}), cases.BriefFacts{Name: "test"}},
 	{kernel.SourceStillRed, escalates(kernel.SourceStillRed, "factoryd", func(*builder) cases.HumanQuestion {
 		return roll.StillRedQuestion(3384, mainRedSHA, "the repair card #2090 ended failed without a merge", "https://git.example/sf/code/actions/runs/3384", true, false)

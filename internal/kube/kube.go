@@ -167,6 +167,8 @@ type ContainerState struct {
 	Restarts int    `json:"restarts"`
 	// MemoryLimit is the container's memory limit as a quantity ("4Gi").
 	MemoryLimit string `json:"memory_limit,omitempty"`
+	// Finished is the end of a terminated one.
+	Finished time.Time `json:"-"`
 }
 
 // Failed says whether the container ended in failure: a non-zero exit, or
@@ -735,9 +737,10 @@ func (k *InClusterKube) PodLog(ctx context.Context, namespace, name string) (io.
 // gate supervisor's bundle and a session's start read it.
 func (k *InClusterKube) PodDiagnosis(ctx context.Context, namespace, name string) (PodDiagnosis, error) {
 	type detail struct {
-		Reason   string `json:"reason"`
-		Message  string `json:"message"`
-		ExitCode int32  `json:"exitCode"`
+		Reason     string    `json:"reason"`
+		Message    string    `json:"message"`
+		ExitCode   int32     `json:"exitCode"`
+		FinishedAt time.Time `json:"finishedAt"`
 	}
 	type status struct {
 		Name         string `json:"name"`
@@ -801,7 +804,8 @@ func (k *InClusterKube) PodDiagnosis(ctx context.Context, namespace, name string
 		case c.State.Waiting != nil:
 			cs.State, cs.Reason, cs.Message = "waiting", c.State.Waiting.Reason, c.State.Waiting.Message
 		case c.State.Terminated != nil:
-			cs.State, cs.Reason, cs.Message, cs.ExitCode = "terminated", c.State.Terminated.Reason, c.State.Terminated.Message, c.State.Terminated.ExitCode
+			cs.State, cs.Reason, cs.Message = "terminated", c.State.Terminated.Reason, c.State.Terminated.Message
+			cs.ExitCode, cs.Finished = c.State.Terminated.ExitCode, c.State.Terminated.FinishedAt
 		}
 		d.Containers = append(d.Containers, cs)
 	}

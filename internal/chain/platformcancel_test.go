@@ -46,7 +46,7 @@ func TestAPullRequestRunThePlatformCancelledRunsAgain(t *testing.T) {
 		t.Fatalf("re-runs 11: %d, 12: %d, 13: %d; want one each of the cancelled jobs", r.reruns(11), r.reruns(12), r.reruns(13))
 	}
 	want := []any{map[string]any{"job": "check", "run": 7.0, "attempt": 2.0}, map[string]any{"job": "lint", "run": 7.0, "attempt": 2.0}}
-	if got := r.timelineStep("checks")["reran"]; !reflect.DeepEqual(got, want) {
+	if got := r.timelineStep("checks_again")["reran"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("detail reran = %v, want %v", got, want)
 	}
 }

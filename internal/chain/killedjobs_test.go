@@ -1,13 +1,17 @@
 package chain_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kube"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
@@ -18,14 +22,31 @@ const (
 	jobPath = "/sf/repo/actions/runs/7/jobs/0"
 )
 
+// stepsEnd is the end of a job whose steps listed gives.
+var stepsEnd = time.Date(2027, 1, 2, 12, 35, 18, 0, time.UTC)
+
 // listed are the steps of a job as Forgejo lists them, its own two around
-// those of the workflow with statuses.
+// those of the workflow with statuses: each ends a second before the next, and the
+// job a second after the last. One that was cancelled has no end.
 func listed(statuses ...string) []forgetest.Step {
 	out := []forgetest.Step{{Name: "Set up job", Status: "success"}}
-	for _, s := range append(statuses, "failure") {
-		out = append(out, forgetest.Step{Number: int64(len(out)), Name: fmt.Sprintf("step %d", len(out)), Status: s})
+	for i, s := range append(statuses, "failure") {
+		step := forgetest.Step{Number: int64(i + 1), Name: fmt.Sprintf("step %d", i+1), Status: s, Stopped: stepsEnd.Add(time.Duration(i-len(statuses)) * time.Second)}
+		if s == "cancelled" {
+			step.Stopped = time.Time{}
+		}
+		out = append(out, step)
 	}
 	return out
+}
+
+// silent are steps, of which Forgejo ended those from number from on with the job,
+// whose runner went silent.
+func silent(from int, steps []forgetest.Step) []forgetest.Step {
+	for i := from; i < len(steps); i++ {
+		steps[i].Stopped = stepsEnd
+	}
+	return steps
 }
 
 // cutRun is a red head whose check points at job 11 of run 7, which failed
@@ -47,7 +68,7 @@ var runnerEnded = listed("success", "failure", "cancelled")
 
 // podDied are the steps of a job that Forgejo ended for a silent runner while
 // the second step ran.
-var podDied = listed("success", "failure", "failure")
+var podDied = silent(2, listed("success", "failure", "failure"))
 
 // passes lets job 11's re-run pass once it is asked: the check turns green
 // while Forgejo lists the re-run queued, so no read of the gate falls between
@@ -102,21 +123,22 @@ func reran(attempts ...int) []any {
 // sandboxGone is the death of a pod whose sandbox ended after 23 minutes with
 // no cause that the cluster names.
 var sandboxGone = kube.DeathRecord{Class: kube.DeathUnknown, Rule: kube.RuleNone, ExitCode: 128, Reason: "Error", KernelRead: true,
-	Started: time.Date(2027, 1, 2, 12, 35, 51, 0, time.UTC), At: time.Date(2027, 1, 2, 12, 59, 20, 0, time.UTC)}
+	Started: time.Date(2027, 1, 2, 12, 35, 51, 0, time.UTC), Finished: time.Date(2027, 1, 2, 12, 59, 3, 0, time.UTC), At: time.Date(2027, 1, 2, 12, 59, 20, 0, time.UTC)}
 
-const sandboxGoneText = "the pod's sandbox ended with exit code 128 after 23m, and no line of the nodes' kernel logs named a kill of it"
+const sandboxGoneText = "the pod's container ended after 23m with exit code 128, the code that a lost gVisor sandbox leaves, and no line of the nodes' kernel logs named a kill of it"
 
-// unjudged is the finding of a job that ended so, without a verdict, and gets
-// no further run.
-func unjudged(so string) string {
-	return `A verdict of a CI job is a step that reports a failure, or the success of all steps. Job "check" of CI run 7 ended ` + so +
-		`. It does not run again on this commit. The change can still be the cause: a test that hangs, or one that needs much more time or memory, ends a job like this.`
+const openCause = "Nothing measured says whether the change or the platform is the cause. A test that hangs, or one that needs more time or memory than the job has, ends a job like this: check first what the change makes the job do."
+
+// unjudged is the finding of a job that ended at attempt without a verdict for
+// cause, and gets no further run.
+func unjudged(attempt int, cause, next string) string {
+	return fmt.Sprintf(`A verdict of a CI job is a step that reports a failure, or the success of all steps. Attempt %d of job "check" of CI run 7 ended without a verdict: %s. It does not run again on this commit. %s`, attempt, cause, next)
 }
 
 // A job that ended without a verdict runs again once: its runner ended it
 // before its last step, or its pod died, whatever its log says. The gate waits while the
 // re-run runs, the status still red, and answers success when it passes, the
-// re-run in the step's detail.
+// re-run on the timeline.
 func TestAJobWithoutAVerdictRunsAgainOnce(t *testing.T) {
 	deadline := kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleDeadline}
 	memory := kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit, Limit: "5Gi"}
@@ -129,7 +151,7 @@ func TestAJobWithoutAVerdictRunsAgainOnce(t *testing.T) {
 		"its pod died of no named cause":       {podDied, &sandboxGone},
 		"its pod reached its deadline":         {podDied, &deadline},
 		"its pod reached its memory limit":     {podDied, &memory},
-		"its pod died in the last step":        {listed("success", "failure"), &sandboxGone},
+		"its pod died in the last step":        {silent(2, listed("success", "failure")), &sandboxGone},
 		"its runner ended it as its pod ended": {runnerEnded, &deadline},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -142,7 +164,7 @@ func TestAJobWithoutAVerdictRunsAgainOnce(t *testing.T) {
 			if res := r.waitChecks(); res.State != activityio.ChecksSuccess || len(res.Findings) != 0 || r.reruns(11) != 1 {
 				t.Fatalf("result = %+v after %d re-runs, want success after one", res, r.reruns(11))
 			}
-			if got := r.timelineStep("checks")["reran"]; !reflect.DeepEqual(got, reran(2)) {
+			if got := r.timelineStep("checks_again")["reran"]; !reflect.DeepEqual(got, reran(2)) {
 				t.Fatalf("detail reran = %v, want %v", got, reran(2))
 			}
 		})
@@ -156,13 +178,15 @@ func TestAJobWhoseLastStepRanIntoTheTimeLimitRunsAgain(t *testing.T) {
 	for name, tc := range map[string]struct {
 		job   string
 		again bool
+		steps []forgetest.Step
 	}{
-		"at its limit":           {"{timeout-minutes: 55}", true},
-		"named, at its limit":    {"{name: check, timeout-minutes: 55}", true},
-		"before its limit":       {"{timeout-minutes: 56}", false},
-		"no limit":               {"{runs-on: x}", false},
-		"another job's limit":    {"{name: other, timeout-minutes: 55}", false},
-		"a limit it cannot read": {"{timeout-minutes: '${{ vars.LIMIT }}'}", false},
+		"a step failed before":   {"{timeout-minutes: 55}", false, listed("failure", "failure")},
+		"at its limit":           {"{timeout-minutes: 55}", true, listed("success", "failure")},
+		"named, at its limit":    {"{name: check, timeout-minutes: 55}", true, listed("success", "failure")},
+		"before its limit":       {"{timeout-minutes: 56}", false, listed("success", "failure")},
+		"no limit":               {"{runs-on: x}", false, listed("success", "failure")},
+		"another job's limit":    {"{name: other, timeout-minutes: 55}", false, listed("success", "failure")},
+		"a limit it cannot read": {"{timeout-minutes: '${{ vars.LIMIT }}'}", false, listed("success", "failure")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newGateRig(t, true)
@@ -170,7 +194,7 @@ func TestAJobWhoseLastStepRanIntoTheTimeLimitRunsAgain(t *testing.T) {
 			r.status("failure", check, jobPath)
 			stop := time.Now().Add(-5 * time.Minute)
 			j := red(11, "check", "failure", openedBy(r.uuid(1), ""))
-			j.Steps, j.Started, j.Stopped = listed("success", "failure"), stop.Add(-55*time.Minute), stop
+			j.Steps, j.Started, j.Stopped = tc.steps, stop.Add(-55*time.Minute), stop
 			run := r.run(7, j)
 			r.fj.Edit(func() { run.WorkflowID = "pr.yml" })
 			r.passes()
@@ -184,7 +208,8 @@ func TestAJobWhoseLastStepRanIntoTheTimeLimitRunsAgain(t *testing.T) {
 	}
 }
 
-// The re-run ends red. Without a verdict again, the finding names both causes.
+// The re-run ends red. Without a verdict again, the finding names the cause, and
+// what to do about it.
 // A step that reported the failure is the verdict. The excerpt of the log says the
 // cause, or names the step that failed. No second re-run
 // follows either way.
@@ -194,8 +219,8 @@ func TestARerunThatEndsRedGetsNoSecond(t *testing.T) {
 		want  string
 		cause bool
 	}{
-		"no verdict again": {podDied, unjudged("without a verdict twice. The first time, its runner ended it after 55m, before all its steps were done. The last time, " + sandboxGoneText), true},
-		"a step failed":    {listed("success", "failure", "success"), `job "check" of CI run 7 failed again at attempt 2, its re-run: a step of it reported the failure`, false},
+		"no verdict again": {podDied, unjudged(2, sandboxGoneText, openCause), true},
+		"a step failed":    {listed("success", "failure", "success"), `Attempt 2 of job "check" of CI run 7 failed: a step reported the failure.`, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := cutRun(t, true, runnerEnded)
@@ -204,7 +229,7 @@ func TestARerunThatEndsRedGetsNoSecond(t *testing.T) {
 			r.edit(11, func(j *forgetest.Job) { j.Logs["2/2"] = "the second step's line\n" })
 			res := r.waitChecks()
 			redWith(t, r, res, 1, tc.want)
-			said := strings.Contains(res.Findings[0], "\nNo step of the job reported a failure. The job ended without a verdict: "+sandboxGoneText+". The last lines of its log:\n")
+			said := strings.Contains(res.Findings[0], "\nThe job ended before it had a result, and no step reported a failure: "+sandboxGoneText+". The last lines of its log:\n")
 			if step := strings.Contains(res.Findings[0], "\nStep \"step 2\" failed. Its last lines:\nthe second step's line"); said != tc.cause || step == tc.cause {
 				t.Fatalf("finding %q; want the cause over the log %v, and else the failed step", res.Findings[0], tc.cause)
 			}
@@ -214,8 +239,8 @@ func TestARerunThatEndsRedGetsNoSecond(t *testing.T) {
 
 // A job with a verdict is not run again, whatever its log says and though its pod
 // died later: a step failed and the runner went on to the next, a step failed
-// before the one that the runner's end cut short, or the last step
-// failed and no pod died. Nor is a job a human cancelled, or one whose steps
+// before the one that the job's end cut short, or the last step
+// failed before the job's end or with no pod that died. Nor is a job a human cancelled, or one whose steps
 // cannot be read.
 func TestAJobWithAVerdictIsNotRerun(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -224,13 +249,16 @@ func TestAJobWithAVerdictIsNotRerun(t *testing.T) {
 		death  bool
 		hide   bool
 	}{
-		"a step failed, a later one passed":    {"failure", listed("failure", "success"), true, false},
-		"a step failed, a later one skipped":   {"failure", listed("failure", "skipped"), true, false},
-		"a step failed before the one cut":     {"failure", listed("failure", "failure", "cancelled"), false, false},
-		"a step failed long before the end":    {"failure", listed("failure", "success", "failure", "cancelled"), true, false},
-		"the last step failed and no pod died": {"failure", listed("success", "failure"), false, false},
-		"cancelled":                            {"cancelled", runnerEnded, false, false},
-		"its steps are hidden":                 {"failure", runnerEnded, false, true},
+		"a step failed, a later one passed":     {"failure", listed("failure", "success"), true, false},
+		"a step failed, a later one skipped":    {"failure", listed("failure", "skipped"), true, false},
+		"a step failed, then the pod died":      {"failure", silent(2, listed("failure", "failure", "failure")), true, false},
+		"a step failed, the last, then it died": {"failure", listed("success", "failure"), true, false},
+		"no step has an end":                    {"failure", []forgetest.Step{{Status: "success"}, {Status: "failure"}, {Status: "failure"}}, true, false},
+		"a step failed before the one cut":      {"failure", listed("failure", "failure", "cancelled"), false, false},
+		"a step failed long before the end":     {"failure", listed("failure", "success", "failure", "cancelled"), true, false},
+		"the last step failed and no pod died":  {"failure", listed("success", "failure"), false, false},
+		"cancelled":                             {"cancelled", runnerEnded, false, false},
+		"its steps are hidden":                  {"failure", runnerEnded, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := cutRun(t, true, tc.steps)
@@ -247,11 +275,26 @@ func TestAJobWithAVerdictIsNotRerun(t *testing.T) {
 }
 
 // A job past its first attempt that ended without a verdict, whoever asked for
-// its re-run, is run no third time. The gate knows no first cause then.
+// its re-run, is run no third time. A limit of its pod that it reached is named as
+// what the change has to stay under.
 func TestAReRunWithoutAVerdictIsNamedAndNotRerun(t *testing.T) {
-	r := cutRun(t, true, runnerEnded)
-	r.edit(11, func(j *forgetest.Job) { j.Attempt, j.Logs["2"] = 2, j.Logs["1"] })
-	redWith(t, r, r.waitChecks(), 0, unjudged("without a verdict at attempt 2, its re-run: its runner ended it after 55m, before all its steps were done"))
+	memory := kube.DeathRecord{Class: kube.DeathOwnLimit, Rule: kube.RuleMemoryLimit, Limit: "5Gi"}
+	for name, tc := range map[string]struct {
+		death *kube.DeathRecord
+		want  string
+	}{
+		"its runner ended it":   {nil, unjudged(2, "its runner ended it after 55m, before all its steps were done", openCause)},
+		"its pod hit its limit": {&memory, unjudged(2, "the pod reached its 5 GiB memory limit", "That limit is measured. Change what the job does, so that it stays under the limit.")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := cutRun(t, true, runnerEnded)
+			r.edit(11, func(j *forgetest.Job) { j.Attempt, j.Logs["2"] = 2, j.Logs["1"] })
+			if tc.death != nil {
+				r.death(r.uuid(1), *tc.death)
+			}
+			redWith(t, r, r.waitChecks(), 0, tc.want)
+		})
+	}
 }
 
 // A job whose pod the platform ended runs again at two attempts, and no more.
@@ -267,18 +310,18 @@ func TestAJobThePlatformEndedRunsAgainTwice(t *testing.T) {
 	})
 	const cause = "the node's memory guard killed the pod"
 	res := r.waitChecks()
-	if want := unjudged("without a verdict more than once. The first time, " + cause + ". The last time, " + cause); res.State != activityio.ChecksFailure || r.reruns(11) != 2 || res.Findings[len(res.Findings)-1] != want {
+	if want := unjudged(3, cause, "So the platform ended the job, not the change."); res.State != activityio.ChecksFailure || r.reruns(11) != 2 || res.Findings[len(res.Findings)-1] != want {
 		t.Fatalf("result = %+v after %d re-runs, want red after two ending in %q", res, r.reruns(11), want)
 	}
 }
 
 // The death record of a job that just ended may come after it: the gate waits
-// for it up to 30 seconds after the job's end, and judges the job without it then.
+// for it up to two minutes after the job's end, and judges the job without it then.
 func TestTheGateWaitsForTheDeathRecordOfAJobThatJustEnded(t *testing.T) {
 	for name, comes := range map[string]bool{"it comes": true, "none comes": false} {
 		t.Run(name, func(t *testing.T) {
 			r := cutRun(t, true, podDied)
-			r.edit(11, func(j *forgetest.Job) { j.Stopped = time.Now().Add(-27 * time.Second) })
+			r.edit(11, func(j *forgetest.Job) { j.Stopped = time.Now().Add(-117 * time.Second) })
 			r.passes()
 			if comes {
 				r.after(2, http.MethodGet, "/api/v1/repos/sf/repo/actions/jobs/11", func() { r.death(r.uuid(1), sandboxGone) })
@@ -292,6 +335,47 @@ func TestTheGateWaitsForTheDeathRecordOfAJobThatJustEnded(t *testing.T) {
 				t.Fatalf("the job was read %d times, want the gate to read again until the wait's end", n)
 			}
 		})
+	}
+}
+
+// A re-run has the checks wait's whole time: the wait that asked for it ends as
+// held, for the workflow to start it again, and the next one waits for the re-run.
+func TestTheWaitThatAsksForAReRunEndsAsHeld(t *testing.T) {
+	r := cutRun(t, true, runnerEnded)
+	if res := r.waitOnce(); res.State != activityio.ChecksHeld || r.reruns(11) != 1 {
+		t.Fatalf("result = %+v after %d re-runs; want held after one", res, r.reruns(11))
+	}
+	r.after(3, http.MethodGet, "/api/v1/repos/sf/repo/commits/"+r.head+"/status", func() { r.statusAt(r.head, "success", check, jobPath) })
+	if res := r.waitChecks(); res.State != activityio.ChecksSuccess || r.reruns(11) != 1 {
+		t.Fatalf("result = %+v after %d re-runs, want the re-run's success", res, r.reruns(11))
+	}
+}
+
+// brokenDeaths fails the first reads of a runner's death record.
+type brokenDeaths struct {
+	*factoryd.PGStore
+	left atomic.Int64
+}
+
+func (b *brokenDeaths) CIDeath(ctx context.Context, runner string) (kube.DeathRecord, bool, error) {
+	if b.left.Add(-1) >= 0 {
+		return kube.DeathRecord{}, false, errors.New("the database is away")
+	}
+	return b.PGStore.CIDeath(ctx, runner)
+}
+
+// A death record that cannot be read judges nothing for ten minutes after the
+// job's end, here five minutes ago: once it reads, the job runs again.
+func TestADeathRecordThatDoesNotReadHoldsTheVerdict(t *testing.T) {
+	r := cutRun(t, true, podDied)
+	deaths := &brokenDeaths{PGStore: r.pg}
+	deaths.left.Store(3)
+	r.cfg.Cluster = deaths
+	r.build()
+	r.death(r.uuid(1), sandboxGone)
+	r.passes()
+	if res := r.waitChecks(); res.State != activityio.ChecksSuccess || r.reruns(11) != 1 || deaths.left.Load() >= 0 {
+		t.Fatalf("result = %+v after %d re-runs, want success after one", res, r.reruns(11))
 	}
 }
 

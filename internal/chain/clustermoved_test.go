@@ -143,7 +143,7 @@ func TestACheckRedAgainWhileTheClusterMovesIsRed(t *testing.T) {
 	r.status("failure", check, jobPath)
 	r.run(7, ranRed(11))
 	r.failsAt(1, nil, testRed)
-	redWith(t, r, r.waitChecks(), 1, `job "check" of CI run 7 failed again at attempt 2, its re-run: a step of it reported the failure`)
+	redWith(t, r, r.waitChecks(), 1, `Attempt 2 of job "check" of CI run 7 failed: a step reported the failure.`)
 }
 
 // A project's main that failed while a part moved runs again once, with no
@@ -369,7 +369,7 @@ func TestACheckCancelledUnderAStandingPauseWaitsForItsEnd(t *testing.T) {
 		_, _ = r.pg.DB().ExecContext(context.Background(), `UPDATE tasks SET status = 'done', finished_at = now() WHERE id = 't-pause'`)
 		shown <- line
 	}()
-	res := r.waitChecks()
+	res := r.waitOnce()
 	if line := <-shown; line != "waits for the update of postgres, card #901: no session, check or merge starts until it ends" {
 		t.Errorf("the card says %q", line)
 	}

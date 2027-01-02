@@ -188,8 +188,8 @@ func (r *gateRig) activity(ctx context.Context, name string, args ...any) (conve
 	return env.ExecuteActivity(name, args...)
 }
 
-// waitChecks runs the checks wait on the card's head, at most a minute.
-func (r *gateRig) waitChecks() activityio.ChecksResult {
+// waitOnce runs the checks wait on the card's head once, at most a minute.
+func (r *gateRig) waitOnce() activityio.ChecksResult {
 	r.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -199,6 +199,28 @@ func (r *gateRig) waitChecks() activityio.ChecksResult {
 		r.t.Fatalf("WaitChecks: %v", err)
 	}
 	return res
+}
+
+// waitChecks runs the checks wait on the card's head, and
+// again after a re-run it asked for, as the workflow does.
+func (r *gateRig) waitChecks() activityio.ChecksResult {
+	r.t.Helper()
+	for {
+		before, res := r.allReruns(), r.waitOnce()
+		if res.State != activityio.ChecksHeld || r.allReruns() == before {
+			return res
+		}
+	}
+}
+
+// allReruns counts the re-runs asked of Forgejo.
+func (r *gateRig) allReruns() (n int) {
+	for _, q := range r.fj.Requests() {
+		if q.Method == http.MethodPost && strings.HasSuffix(q.Path, "/rerun") {
+			n++
+		}
+	}
+	return n
 }
 
 // headChecks reads the card's head once.

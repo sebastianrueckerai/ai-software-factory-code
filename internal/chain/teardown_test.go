@@ -158,7 +158,7 @@ func TestARunnerPodWhoseSandboxEndedHasWhatWasMeasuredStored(t *testing.T) {
 				pod := r.pod(5)
 				pod["metadata"].(map[string]any)["uid"] = "53631525-c67c-4808-a351-b8184e94a14c"
 				pod["status"] = map[string]any{"phase": "Failed", "containerStatuses": []any{map[string]any{"name": "runner",
-					"state": map[string]any{"terminated": map[string]any{"exitCode": 128, "reason": "Error"}}}}}
+					"state": map[string]any{"terminated": map[string]any{"exitCode": 128, "reason": "Error", "finishedAt": "2027-01-02T12:59:03Z"}}}}}
 				b, _ := json.Marshal(pod)
 				r.api.Put("/api/v1/namespaces/"+ns(5)+"/pods/"+ciRunnerPod, string(b))
 				r.poll()
@@ -167,7 +167,7 @@ func TestARunnerPodWhoseSandboxEndedHasWhatWasMeasuredStored(t *testing.T) {
 				if len(deaths.put) != 1 {
 					t.Fatalf("stored %+v, want one death", deaths.put)
 				}
-				if d := deaths.put[0].Record; d.Class != kube.DeathUnknown || d.Rule != kube.RuleNone || d.ExitCode != 128 || d.Reason != "Error" || d.KernelRead != (kernel != nil) {
+				if d := deaths.put[0].Record; d.Class != kube.DeathUnknown || d.Rule != kube.RuleNone || d.ExitCode != 128 || d.Reason != "Error" || d.KernelRead != (kernel != nil) || !d.Finished.Equal(time.Date(2027, 1, 2, 12, 59, 3, 0, time.UTC)) {
 					t.Fatalf("stored %+v, want exit code 128 with no cause, the kernel logs read %v", d, kernel != nil)
 				}
 			})

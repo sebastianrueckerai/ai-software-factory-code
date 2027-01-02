@@ -119,8 +119,10 @@ type DeathRecord struct {
 	// whatever its class.
 	Decided bool `json:"decided,omitempty"`
 	// KernelRead: the nodes' kernel logs were read for a kill of the pod.
-	KernelRead bool             `json:"kernel_read,omitempty"`
-	Restarts   []ServiceRestart `json:"restarts,omitempty"`
+	KernelRead bool `json:"kernel_read,omitempty"`
+	// Finished is the end of Container.
+	Finished time.Time        `json:"finished,omitzero"`
+	Restarts []ServiceRestart `json:"restarts,omitempty"`
 	// Events hold no message: the record holds no raw message text
 	Events []PodEvent `json:"events,omitempty"`
 	Lines  []string   `json:"lines,omitempty"`
@@ -139,7 +141,7 @@ func Classify(f DeathFacts) DeathRecord {
 	failed := slices.IndexFunc(f.Pod.Containers, ContainerState.Failed)
 	if failed >= 0 {
 		c := f.Pod.Containers[failed]
-		r.Container, r.Reason, r.ExitCode = c.Name, c.Reason, c.ExitCode
+		r.Container, r.Reason, r.ExitCode, r.Finished = c.Name, c.Reason, c.ExitCode, c.Finished
 	}
 	set := func(class DeathClass, rule DeathRule) DeathRecord {
 		r.Class, r.Rule = class, rule
@@ -287,13 +289,15 @@ func (r DeathRecord) Short() string {
 	if r.ExitCode == 0 {
 		return "no cluster cause found"
 	}
-	what := "container"
-	if r.ExitCode == 128 && r.Reason != "StartError" {
-		what = "sandbox" // the exit code of a container whose gVisor sandbox is gone
+	s := "the pod's container ended"
+	if r.Finished.After(r.Started) && !r.Started.IsZero() {
+		s += " after " + textutil.DurationText(r.Finished.Sub(r.Started).Round(time.Minute))
 	}
-	s := fmt.Sprintf("the pod's %s ended with exit code %d", what, r.ExitCode)
-	if !r.Started.IsZero() {
-		s += " after " + textutil.DurationText(r.At.Sub(r.Started).Round(time.Minute))
+	s += fmt.Sprintf(" with exit code %d", r.ExitCode)
+	if r.ExitCode == 128 && r.Reason != "StartError" {
+		// measured at the probe of TestTheLiveGVisorEndsClassify and at five
+		// runner pods on 2027-01-02
+		s += ", the code that a lost gVisor sandbox leaves"
 	}
 	if r.KernelRead {
 		s += ", and no line of the nodes' kernel logs named a kill of it"

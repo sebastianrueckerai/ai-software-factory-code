@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forgetest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -36,7 +37,7 @@ func TestABlockedRunBehindAFailedJobIsRedAfterTheGrace(t *testing.T) {
 // gets no second re-run from the repair of main.
 func TestARunThatRunsAgainByItsJudgePausesNothing(t *testing.T) {
 	w := mfNewWorld(t)
-	w.Stands = true
+	w.Read = factoryd.RunGoesOn
 	red := w.Run("failure", w.Commit("one"), mfJob("check", "failure", 1, "boom"))
 	w.Polls(2)
 	stalled := w.Run("blocked", w.Commit("two"), mfJob("check", "failure", 1, "boom"), mfJob("image", "blocked", 1, ""))

@@ -2799,23 +2799,19 @@ func StageStarts(tl []byte) []time.Time {
 var checksNoRunAfter = 5 * time.Minute
 
 // rerunNote is one re-run the checks gate asked of Forgejo: the job, its
-// run's number and the attempt the re-run is. id keeps the gate from asking
-// for the same attempt twice while Forgejo still lists it. cause is why the
-// attempt before it ended without a verdict, "" for a re-run for another
-// reason.
+// run's number and the attempt the re-run is.
 type rerunNote struct {
 	Job     string `json:"job"`
 	Run     int64  `json:"run"`
 	Attempt int64  `json:"attempt"`
-	id      int64
-	cause   string
 }
 
 // WaitChecks polls the combined commit status of sha (Forgejo Actions is the
 // first verification gate, architecture 7) until it settles or the checks
 // timeout passes. Forgejo combines worst-state-wins, so a failed job
 // settles the verdict while slower jobs still run, except that a job that ended
-// without a verdict runs again first (unjudgedChecks) and its re-run is awaited.
+// without a verdict runs again first (unjudgedChecks): the wait then ends as
+// ChecksHeld and starts again with its whole time, since a job can take all of it.
 // A Forgejo that is away is read again until the timeout.
 // follow, the checks stage's wait (versionChecksFollow), also ends at a
 // head no check reported on within checksNoRunAfter (ChecksNoRun) and at a
@@ -2846,7 +2842,6 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 		}
 	}
 	defer func() { show(context.WithoutCancel(ctx), "") }()
-	var reran []rerunNote
 	mainRed := false
 	for {
 		var pr forge.PullRequestRef
@@ -2874,11 +2869,15 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 			}
 		}
 		var notes []string
-		var ends map[int64]JobEnd
+		var reran []rerunNote
 		if res.State == activityio.ChecksFailure {
 			unsettled := false
-			if unsettled, notes, ends = r.unjudgedChecks(ctx, t, repo, cs, &reran); unsettled {
+			if unsettled, notes = r.unjudgedChecks(ctx, t, repo, cs, &reran); unsettled {
 				res.State = ""
+			}
+			if len(reran) > 0 {
+				r.record(ctx, t.ID, "checks_again", map[string]any{"commit": sha, "reran": reran})
+				return activityio.ChecksResult{State: activityio.ChecksHeld}, nil
 			}
 		}
 		var pause string
@@ -2914,7 +2913,7 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 		}
 		if res.State != "" {
 			if res.State == activityio.ChecksFailure {
-				res = checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo, ends))
+				res = checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo))
 				recordRefusals(ctx, r.cfg.Health, t, "ci", sha, codehealth.StructureRefusals(strings.Join(res.Findings, "\n")))
 				res.Findings = append(res.Findings, notes...)
 				r.annotateMainFailures(ctx, t, repo, cs, &res)
@@ -2922,9 +2921,6 @@ func (r *flow) WaitChecks(ctx context.Context, taskID, sha string, follow bool) 
 			detail := map[string]any{"commit": sha, "state": res.State, "findings": res.Findings}
 			if res.Head != "" {
 				detail["head"] = res.Head
-			}
-			if len(reran) > 0 {
-				detail["reran"] = reran
 			}
 			if p, ok, err := r.store.ProjectByRepository(ctx, t.Repository); err != nil || !ok {
 				log.Printf("task %s: ci jobs of %s: no project for %s (%v)", t.ID, sha, t.Repository, err)
@@ -2967,7 +2963,7 @@ func (r *flow) HeadChecks(ctx context.Context, taskID, sha string) (activityio.C
 	if i := slices.IndexFunc(cs.Statuses, func(s forge.CommitStatus) bool { return s.Context == p.Chain.TestContext }); p.Chain.TestContext != "" && i >= 0 {
 		cs = forge.CombinedStatus{State: cs.Statuses[i].State, Statuses: cs.Statuses[i : i+1]}
 	}
-	res := checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo, nil))
+	res := checksResult(cs, r.forgejo.PublicURL, r.jobExcerptOf(ctx, t, repo))
 	switch res.State {
 	case activityio.ChecksFailure:
 		r.annotateMainFailures(ctx, t, repo, cs, &res)
@@ -2995,16 +2991,19 @@ func noRunner(cs forge.CombinedStatus) bool {
 
 // jobExcerptOf is excerptOf for a head's failed checks: the excerpt of a
 // check's job (JobLogBlocks), when its target is a job of an actions run of
-// the task's own repository (statusJob). ends are the ends of the red jobs that
-// were measured, by their ID.
-func (r *flow) jobExcerptOf(ctx context.Context, t kernel.Task, repo kernel.Repo, ends map[int64]JobEnd) func(target string) (string, error) {
+// the task's own repository (statusJob), with how the job ended (EndOf).
+func (r *flow) jobExcerptOf(ctx context.Context, t kernel.Task, repo kernel.Repo) func(target string) (string, error) {
 	return func(target string) (string, error) {
-		token, j, err := r.statusJob(ctx, t, repo, target)
+		token, run, j, err := r.statusJob(ctx, t, repo, target)
 		if err != nil {
 			log.Printf("task %s: job log %s: %v", t.ID, target, err)
 			return "", err
 		}
-		blocks, err := JobLogBlocks(ctx, r.forgejo, token, repo, j, ends[j.ID], r.Scrub.String)
+		end, _, err := EndOf(ctx, r.forgejo, r.cfg.Cluster, token, repo, run, j, time.Now())
+		if err != nil {
+			log.Printf("task %s: the end of job %s: %s", t.ID, j.Name, r.Scrub.String(err.Error()))
+		}
+		blocks, err := JobLogBlocks(ctx, r.forgejo, token, repo, j, end, r.Scrub.String)
 		if err != nil {
 			log.Printf("task %s: job log %s: %v", t.ID, target, err)
 			return "", err
@@ -3013,32 +3012,36 @@ func (r *flow) jobExcerptOf(ctx context.Context, t kernel.Task, repo kernel.Repo
 	}
 }
 
-// statusJob is the job a commit status's target names, which must be a job
+// statusJob is the job a commit status's target names with its times, which must be a job
 // of an actions run of the task's own repository
 // ("/owner/repo/actions/runs/{number}/jobs/{index}"), and the project's
 // Actions token that reads it. The index counts the run's jobs in the order
 // Forgejo lists them.
-func (r *flow) statusJob(ctx context.Context, t kernel.Task, repo kernel.Repo, target string) (string, forge.ActionJob, error) {
+func (r *flow) statusJob(ctx context.Context, t kernel.Task, repo kernel.Repo, target string) (string, forge.ActionRun, forge.ActionJob, error) {
 	prefix := "/" + repo.Owner + "/" + repo.Name + "/actions/runs/"
-	run, index, ok := strings.Cut(strings.TrimPrefix(target, prefix), "/jobs/")
-	n, errRun := strconv.ParseInt(run, 10, 64)
+	number, index, ok := strings.Cut(strings.TrimPrefix(target, prefix), "/jobs/")
+	n, errRun := strconv.ParseInt(number, 10, 64)
 	i, errIndex := strconv.Atoi(index)
 	if !strings.HasPrefix(target, prefix) || !ok || errRun != nil || errIndex != nil {
-		return "", forge.ActionJob{}, fmt.Errorf("target %q is no job of a run under %s", target, prefix)
+		return "", forge.ActionRun{}, forge.ActionJob{}, fmt.Errorf("target %q is no job of a run under %s", target, prefix)
 	}
 	p, ok, err := r.store.ProjectByRepository(ctx, t.Repository)
 	if err != nil || !ok {
-		return "", forge.ActionJob{}, fmt.Errorf("no project for %s (%v)", t.Repository, err)
+		return "", forge.ActionRun{}, forge.ActionJob{}, fmt.Errorf("no project for %s (%v)", t.Repository, err)
 	}
 	token := r.forgejo.Access(p).Actions
-	jobs, err := r.runJobs(ctx, token, repo, n)
+	run, err := r.runNumbered(ctx, token, repo, n)
 	if err != nil {
-		return "", forge.ActionJob{}, err
+		return "", forge.ActionRun{}, forge.ActionJob{}, err
+	}
+	jobs, err := r.forgejo.TimedRunJobs(ctx, token, repo.Owner, repo.Name, run)
+	if err != nil {
+		return "", forge.ActionRun{}, forge.ActionJob{}, err
 	}
 	if i < 0 || i >= len(jobs) {
-		return "", forge.ActionJob{}, fmt.Errorf("run %d lists %d jobs, no job %d", n, len(jobs), i)
+		return "", forge.ActionRun{}, forge.ActionJob{}, fmt.Errorf("run %d lists %d jobs, no job %d", n, len(jobs), i)
 	}
-	return token, jobs[i], nil
+	return token, run, jobs[i], nil
 }
 
 // pendingCheckFindings name the checks that have not finished on sha: a
@@ -3325,7 +3328,7 @@ func (r *flow) annotateMainFailures(ctx context.Context, t kernel.Task, repo ker
 func (r *flow) sameFailures(ctx context.Context, t kernel.Task, repo kernel.Repo, headTarget, mainTarget string) bool {
 	var sets [2]map[string]bool
 	for k, target := range []string{headTarget, mainTarget} {
-		token, j, err := r.statusJob(ctx, t, repo, target)
+		token, _, j, err := r.statusJob(ctx, t, repo, target)
 		if err == nil {
 			sets[k], err = failuresOf(ctx, r.forgejo, token, repo, j)
 		}
@@ -3406,7 +3409,7 @@ func JobLogBlocks(ctx context.Context, f *forge.Forgejo, token string, repo kern
 	}
 	tail := logBlock{log: scrub(string(whole))}
 	if end.Cause != "" {
-		tail.head = "No step of the job reported a failure. The job ended without a verdict: " + end.Cause + ". The last lines of its log:"
+		tail.head = "The job ended before it had a result, and no step reported a failure: " + end.Cause + ". The last lines of its log:"
 		return []logBlock{tail}, nil
 	}
 	attempt, steps, err := f.ActionJobSteps(ctx, token, repo.Owner, repo.Name, j.ID)

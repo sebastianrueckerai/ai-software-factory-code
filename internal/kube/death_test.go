@@ -124,10 +124,10 @@ func TestShortNamesWhatEndedThePod(t *testing.T) {
 		{kube.DeathRecord{Rule: kube.RuleDisruption, Condition: "SomethingNew"}, "Kubernetes stopped the pod"},
 		{kube.DeathRecord{Rule: kube.RuleDeleted}, "the pod was deleted outside the factory"},
 		{kube.DeathRecord{Rule: kube.RuleNone}, "no cluster cause found"},
-		{kube.DeathRecord{Rule: kube.RuleNone, ExitCode: 128, Reason: "Error", Started: start, At: start.Add(23*time.Minute + 29*time.Second), KernelRead: true},
-			"the pod's sandbox ended with exit code 128 after 23m, and no line of the nodes' kernel logs named a kill of it"},
+		{kube.DeathRecord{Rule: kube.RuleNone, ExitCode: 128, Reason: "Error", Started: start, Finished: start.Add(23*time.Minute + 29*time.Second), At: start.Add(2 * time.Hour), KernelRead: true},
+			"the pod's container ended after 23m with exit code 128, the code that a lost gVisor sandbox leaves, and no line of the nodes' kernel logs named a kill of it"},
 		{kube.DeathRecord{Rule: kube.RuleNone, ExitCode: 128, Reason: "StartError"}, "the pod's container ended with exit code 128"},
-		{kube.DeathRecord{Rule: kube.RuleNone, ExitCode: 1, Reason: "Error", Started: start, At: start.Add(3 * time.Minute)}, "the pod's container ended with exit code 1 after 3m"},
+		{kube.DeathRecord{Rule: kube.RuleNone, ExitCode: 1, Reason: "Error", Started: start, At: start.Add(3 * time.Minute)}, "the pod's container ended with exit code 1"},
 	} {
 		if got := c.r.Short(); got != c.want {
 			t.Errorf("Short of %s/%s = %q, want %q", c.r.Rule, c.r.Condition, got, c.want)
