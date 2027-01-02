@@ -79,13 +79,28 @@ risk:
   classes:
     - {name: forbidden, outcome: forbidden}
     - {name: migration, outcome: requires_approval, migration: true}
+    - {name: policy, outcome: requires_approval, human: true}
+    - {name: cluster, outcome: requires_approval, second_audit: true}
     - {name: high, outcome: requires_approval}
     - {name: normal, outcome: requires_approval}
   rules:
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
     - {class: migration, paths: ["internal/*/migrations/**", "internal/policy/schema.sql"]}
     - {class: high, paths: ["k8s/**", "**/Dockerfile*", "go.mod", "go.sum"]}
+    - {class: forbidden, paths: ["elsewhere/**"]}
   default: normal
+  objects:
+    repository: sf/ai-software-factory-code
+    root: clusters/sf
+    store: store.example
+    human: [a/ConfigMap/human]
+    base: [/Namespace/*]
+    base_files: [k8s/base/**]
+    alerts: [a/ConfigMap/alerts]
+    harmless: []
+    rules:
+      - {class: forbidden, paths: [".forgejo/**", "reserved/**"]}
+      - {class: migration, paths: ["internal/*/migrations/**"]}
 envelope_default: {monthly_eur: 10, server_types: [cx23], max_count: 2, max_lease_hours: 4, volume_max_gb: 20}
 `),
 		"processes/maintenance.yaml": []byte(policy.Header("processes/maintenance.yaml") + `

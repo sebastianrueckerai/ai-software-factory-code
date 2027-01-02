@@ -53,6 +53,7 @@ var enums = map[string][]string{
 	"Document.Labels":                LabelPurposes,
 	"Class.Tools":                    append(slices.Clone(PaidTools), FreeTools...),
 	"RiskClass.Outcome":              {OutcomeForbidden, OutcomeRequiresApproval, OutcomeAuto, OutcomeArchitect},
+	"HarmlessChange.When":            whens,
 	"ProjectConfig.MergeRule":        MergeRules,
 	"ProjectConfig.Objects":          ObjectOwners,
 	"ProjectConfig.Agents":           AgentModes,

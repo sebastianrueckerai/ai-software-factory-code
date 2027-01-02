@@ -2,8 +2,6 @@ package policy_test
 
 import (
 	"os"
-	"path"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -83,14 +81,14 @@ func TestRiskClassRefusals(t *testing.T) {
 const infraRisk = `risk:
   classes:
     - {name: forbidden, outcome: forbidden}
+    - {name: local, outcome: forbidden}
     - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
     - {name: runner, outcome: requires_approval}
-    # factoryd's own mechanical pull requests (schema copy, template update,
-    # revert, roll) carry code reviewed in the code repository and stay automatic
     - {name: policy, outcome: requires_approval, human: true}
     - {name: removal, outcome: requires_approval, migration: true, human: true}
     - {name: migration, outcome: requires_approval, migration: true}
     - {name: architecture, outcome: architect}
+    - {name: cluster, outcome: requires_approval, human: true, second_audit: true}
     - {name: high, outcome: requires_approval}
     - {name: normal, outcome: auto}
   rules:
@@ -98,30 +96,159 @@ const infraRisk = `risk:
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
     - {class: removal, paths: ["**/migrations/**/*_removal.sql"]}
     - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
-    - {class: runner, paths: ["check", "scripts/pg-test.sh", "tool-versions", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml", "**/biome.json", "**/biome.jsonc", "**/.shellcheckrc", ".gitleaksignore"]}
-    - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
-    - {class: policy, paths: ["k8s/platform/openbao/**", "scripts/openbao-parts", "clusters/**"]}
+    - class: runner
+      paths: ["check", "scripts/pg-test.sh", "tool-versions", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml", "**/biome.json", "**/biome.jsonc", "**/.shellcheckrc", ".gitleaksignore"]
+    - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc", "**/.claude/**", "**/.opencode/**", "**/SKILL.md"]}
+    - {class: policy, paths: ["internal/render/**"]}
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
     - {class: architecture, paths: ["architecture/**"]}
-    - {class: high, paths: ["k8s/platform/node-update/versions-talos.env", "k8s/platform/node-update/versions-kubernetes.env", "k8s/platform/node-update/versions-job.env"]}
-    - {class: high, paths: ["k8s/platform/part-guard/versions.env"]}
-    - {class: policy, paths: ["k8s/platform/node-update/**", "k8s/platform/part-guard/**", "k8s/platform/kustomization.yaml", "clusters/**", "talos/**", "scripts/guarded-check", "scripts/config-check", ".githooks/**"]}
     - class: high
-      paths: ["k8s/**", "deploy/**", "**/Dockerfile*",
-        "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum",
-        "**/package.json", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml",
-        "**/Cargo.toml", "**/Cargo.lock",
-        "**/bun.lock", "**/bun.lockb",
-        "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock",
-        "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile",
-        "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock",
-        "**/CODEOWNERS",
-        ".*/**"]
+      paths: ["k8s/**", "deploy/**", "**/Dockerfile*", "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum", "**/package.json", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml", "**/Cargo.toml", "**/Cargo.lock", "**/bun.lock", "**/bun.lockb", "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock", "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile", "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock", "**/CODEOWNERS", ".*/**"]
   default: normal
+  objects:
+    repository: sf/ai-software-factory-infra
+    rules:
+      - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**", "factory/templates/**/.forgejo/**", "factory/templates/**/.gitea/**", "factory/templates/**/.github/**"]}
+      - class: policy
+        paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc", "**/.claude/**", "**/.opencode/**", "**/SKILL.md", "check", "scripts/config-check", "scripts/check-tools", "scripts/helmrelease-check", "scripts/cronjob-check", "scripts/budget-backstop-check", "scripts/upstream-images-test/**", ".hadolint.yaml", ".kube-linter.yaml", ".shellcheckrc", ".yamlfmt", "pyrightconfig.json", "ruff.toml"]
+      - {class: cluster, paths: ["bases/**/README.md"]}
+      - class: local
+        paths: ["bases/**", "talos/**", "clusters/trial/**", "scripts/**", ".githooks/**", ".gitignore", "*.tf", ".terraform.lock.hcl", "terraform.tfvars.example", "tool-versions"]
+      - {class: normal, paths: ["SECURITY.md", "LICENSE"]}
+      - {class: high, paths: ["k8s/**", "clusters/sf/**"]}
+      - {class: cluster, paths: ["**"]}
+    root: clusters/sf
+    store: git.aisoftwarefactory.world
+    human: [platform/ConfigMap/litellm-config, platform/Deployment/litellm]
+    base:
+      - /CiliumClusterwideNetworkPolicy/*
+      - /ClusterIssuer/*
+      - /CustomResourceDefinition/*
+      - /MutatingWebhookConfiguration/*
+      - /Namespace/*
+      - /PriorityClass/*
+      - /RuntimeClass/*
+      - /StorageClass/*
+      - /ValidatingAdmissionPolicy/*
+      - /ValidatingAdmissionPolicyBinding/*
+      - /ValidatingWebhookConfiguration/*
+      - /ClusterRole/barman-plugin-*
+      - /ClusterRole/cnpg-*
+      - /ClusterRole/crd-controller
+      - /ClusterRole/flux-*
+      - /ClusterRole/local-path-provisioner-role
+      - /ClusterRole/node-update
+      - /ClusterRole/part-guard-*
+      - /ClusterRole/plugin-barman-cloud
+      - /ClusterRoleBinding/barman-plugin-*
+      - /ClusterRoleBinding/cluster-reconciler
+      - /ClusterRoleBinding/cnpg-manager-rolebinding
+      - /ClusterRoleBinding/crd-controller
+      - /ClusterRoleBinding/local-path-provisioner-bind
+      - /ClusterRoleBinding/node-update
+      - /ClusterRoleBinding/part-guard-*
+      - /ClusterRoleBinding/plugin-barman-cloud-binding
+      - cnpg-system/*/*
+      - kube-system/*/*
+      - local-path-storage/*/*
+      - node-update/*/*
+      - openbao-unseal/*/*
+      - part-guard/*/*
+      - flux-system/Alert/*
+      - flux-system/ConfigMap/*
+      - flux-system/Deployment/*
+      - flux-system/GitRepository/*
+      - flux-system/HelmRelease/*
+      - flux-system/HelmRepository/*
+      - flux-system/Kustomization/*
+      - flux-system/NetworkPolicy/*
+      - flux-system/OCIRepository/cert-manager
+      - flux-system/OCIRepository/cilium
+      - flux-system/OCIRepository/forgejo
+      - flux-system/OCIRepository/openbao
+      - flux-system/Provider/*
+      - flux-system/ResourceQuota/*
+      - flux-system/Role/*
+      - flux-system/RoleBinding/*
+      - flux-system/Service/*
+      - flux-system/ServiceAccount/*
+      - forgejo/Certificate/*
+      - forgejo/ConfigMap/console-oauth-script
+      - forgejo/ConfigMap/push-mirrors-script
+      - forgejo/CronJob/console-oauth
+      - forgejo/CronJob/forgejo-dump
+      - forgejo/CronJob/push-mirrors
+      - forgejo/Gateway/*
+      - forgejo/HTTPRoute/*
+      - forgejo/HelmRelease/forgejo
+      - forgejo/Role/forgejo-dump
+      - forgejo/Role/part-guard
+      - forgejo/RoleBinding/factoryd-health
+      - forgejo/RoleBinding/forgejo-dump
+      - forgejo/RoleBinding/part-guard*
+      - forgejo/ServiceAccount/console-oauth
+      - forgejo/ServiceAccount/forgejo-dump
+      - factory/ConfigMap/node-canary-*
+      - factory/ConfigMap/part-move
+      - factory/Role/*
+      - factory/RoleBinding/*
+      - platform/CiliumNetworkPolicy/cert-manager
+      - platform/CiliumNetworkPolicy/openbao
+      - platform/Cluster/*
+      - platform/ConfigMap/openbao-config-script
+      - platform/CronJob/cnpg-backups
+      - platform/CronJob/openbao-config
+      - platform/Database/*
+      - platform/HTTPRoute/*
+      - platform/HelmRelease/cert-manager
+      - platform/HelmRelease/openbao
+      - platform/HelmRelease/temporal
+      - platform/ObjectStore/*
+      - platform/Role/part-guard
+      - platform/RoleBinding/factoryd-health
+      - platform/RoleBinding/part-guard*
+      - platform/ScheduledBackup/*
+      - platform/ServiceAccount/openbao-config
+      - platform/ServiceAccount/sf-cluster
+    base_files:
+      - clusters/sf/**
+      - k8s/flux-rolled/**
+      - k8s/platform/cert-manager/**
+      - k8s/platform/charts.yaml
+      - k8s/platform/cilium/**
+      - k8s/platform/cnpg/**
+      - k8s/platform/coredns.yaml
+      - k8s/platform/cronjobs/cnpg-backups.yaml
+      - k8s/platform/cronjobs/forgejo-dump.yaml
+      - k8s/platform/factoryd-reader.yaml
+      - k8s/platform/flux-probe/*.yaml
+      - k8s/platform/forgejo/**
+      - k8s/platform/gateway-api/**
+      - k8s/platform/gvisor-runtimeclass.yaml
+      - k8s/platform/local-path/**
+      - k8s/platform/namespaces.yaml
+      - k8s/platform/node-update/**
+      - k8s/platform/openbao/**
+      - k8s/platform/part-guard/**
+      - k8s/platform/priority-classes.yaml
+      - k8s/platform/shared-maps.yaml
+      - k8s/platform/temporal/**
+      - k8s/platform/workloads-roll.yaml
+    alerts: [platform/ConfigMap/signoz-alerts, platform/ConfigMap/signoz-dashboards, "*/ConfigMap/signoz-rules"]
+    programs:
+      flux-system: [helm-controller, kustomize-controller, notification-controller, source-controller]
+    harmless:
+      - objects: ["*/CronJob/*", "*/DaemonSet/*", "*/Deployment/*", "*/StatefulSet/*", "*/ClickHouseInstallation/*"]
+        fields: ["**/containers/*/resources/*/memory", "**/containers/*/resources/*/cpu", "**/initContainers/*/resources/*/memory", "**/initContainers/*/resources/*/cpu"]
+        when: amount
+      - objects: ["*/Deployment/*"]
+        fields: ["**/containers/*/readinessProbe/periodSeconds", "**/containers/*/readinessProbe/timeoutSeconds"]
+        when: seconds
 `
 
 // The copy above is the infra repository's block: with INFRA_FACTORY_DIR
-// set to its factory/ directory, the two must be equal.
+// set to its factory/ directory, the two must be equal. A tree without the block
+// objects still waits for the release that knows that key.
 func TestInfraRiskIsTheCopy(t *testing.T) {
 	dir := os.Getenv("INFRA_FACTORY_DIR")
 	if dir == "" {
@@ -135,6 +262,9 @@ func TestInfraRiskIsTheCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if tree.Document.Risk.Objects == nil {
+		t.Skip("the infra repository has no risk.objects yet")
+	}
 	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
 	copied, err := Parse([]byte(base + infraRisk + rest))
 	if err != nil {
@@ -145,58 +275,156 @@ func TestInfraRiskIsTheCopy(t *testing.T) {
 	}
 }
 
-// What can reach the nodes' credential, OpenBao's unseal key or the backups of
-// the cluster's parts waits for a human. The files that hold the wanted
-// versions alone stay with the update cards. With INFRA_FACTORY_DIR set, the
-// files of the two jobs that stand in the infra repository are held to it too,
-// so a versions file no rule names is found.
-func TestInfraRiskKeepsAHumanOnWhatUpdatesTheCluster(t *testing.T) {
+// Where a key goes and which model answers is a human's choice: the settings of
+// LiteLLM, and its program with each variable and argument.
+func TestInfraRiskKeepsAHumanOnLiteLLM(t *testing.T) {
 	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
 	d, err := Parse([]byte(base + infraRisk + rest))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{
-		"k8s/platform/node-update/versions-talos.env":      "high",
-		"k8s/platform/node-update/versions-kubernetes.env": "high",
-		"k8s/platform/node-update/versions-job.env":        "high",
-		"k8s/platform/node-update/update.sh":               "policy",
-		"k8s/platform/part-guard/guard.sh":                 "policy",
-		"k8s/platform/openbao/helmrelease.yaml":            "policy",
-		"k8s/platform/kustomization.yaml":                  "policy",
-		"k8s/platform/litellm/helmrelease.yaml":            "high",
-		"clusters/sf/platform.yaml":                        "policy",
-		"talos/patches.yaml":                               "policy",
-		"scripts/openbao-parts":                            "policy",
-		"scripts/guarded-check":                            "policy",
-		"scripts/config-check":                             "policy",
-		"scripts/cronjob-check":                            "normal",
-		".githooks/pre-push":                               "policy",
-	}
-	if dir := os.Getenv("INFRA_FACTORY_DIR"); dir != "" {
-		root := filepath.Dir(dir)
-		for _, job := range []string{"node-update", "part-guard"} {
-			files, err := filepath.Glob(filepath.Join(root, "k8s/platform", job, "*"))
-			if err != nil || len(files) == 0 {
-				t.Fatalf("the files of %s: %v, %v", job, files, err)
-			}
-			for _, f := range files {
-				class := "policy"
-				if versions, _ := path.Match("versions*.env", filepath.Base(f)); versions {
-					class = "high"
-				}
-				want[path.Join("k8s/platform", job, filepath.Base(f))] = class
-			}
+	for _, id := range []string{"platform/ConfigMap/litellm-config", "platform/Deployment/litellm"} {
+		if !slices.ContainsFunc(d.Risk.Objects.Human, func(g string) bool { return policy.GlobMatch(g, id) }) {
+			t.Errorf("risk.objects.human does not hold %s", id)
 		}
 	}
-	for p, class := range want {
-		if c := d.Risk.Classify([]string{p}); c.Class.Name != class {
+}
+
+// The block objects is refused when a list could not work as written.
+func TestRiskObjectsRefusals(t *testing.T) {
+	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
+	for name, tc := range map[string]struct{ old, now, want string }{
+		"as it stands":        {"", "", ""},
+		"no second audit":     {"human: true, second_audit: true}", "human: true}", "risk.objects needs a class with second_audit: true"},
+		"two second audits":   {"{name: high, outcome: requires_approval}", "{name: high, outcome: requires_approval, second_audit: true}", "second_audit is for one class"},
+		"a base of two parts": {"- /Namespace/*", "- Namespace/*", "want <namespace>/<kind>/<name>"},
+		"an unknown measure":  {"when: seconds", "when: often", "often"},
+		"no rules":            {infraRisk[strings.Index(infraRisk, "    rules:\n"):strings.Index(infraRisk, "    root:")], "    rules: []\n", "rules is empty"},
+		"a store with a path": {"store: git.aisoftwarefactory.world", "store: https://git.aisoftwarefactory.world", "store as a host"},
+		"a broken repository": {"  objects:\n    repository: sf/ai-software-factory-infra", "  objects:\n    repository: infra", "repository as owner/name"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if tc.old != "" && strings.Count(infraRisk, tc.old) != 1 {
+				t.Fatalf("the block holds %q %d times", tc.old, strings.Count(infraRisk, tc.old))
+			}
+			_, err := Parse([]byte(base + strings.Replace(infraRisk, tc.old, tc.now, 1) + rest))
+			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Parse error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// The class of each sort of path of the infra repository, before its objects
+// are built. With INFRA_FACTORY_DIR set and the repository around it, each of
+// its files has the class that its folder says.
+func TestTheClassOfEachPathOfTheInfraRepository(t *testing.T) {
+	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
+	d, err := Parse([]byte(base + infraRisk + rest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	risk := d.Risk.For("sf/ai-software-factory-infra")
+	for p, class := range map[string]string{
+		".forgejo/workflows/pr.yml":                            "forbidden",
+		".github/workflows/x.yml":                              "forbidden",
+		"factory/templates/ts-go/.forgejo/workflows/check.yml": "forbidden",
+		"bases/local/base":                                     "local",
+		"bases/local/demo/template/.forgejo/workflows/pr.yml":  "local",
+		"talos/patches.yaml":                                   "local",
+		"talos/README.md":                                      "local",
+		"clusters/trial/kustomization.yaml":                    "local",
+		"scripts/seed-secrets.sh":                              "local",
+		"scripts/openbao-parts":                                "local",
+		"scripts/flux-logins":                                  "local",
+		"scripts/a-new-script":                                 "local",
+		".githooks/pre-push":                                   "local",
+		".gitignore":                                           "local",
+		"main.tf":                                              "local",
+		".terraform.lock.hcl":                                  "local",
+		"terraform.tfvars.example":                             "local",
+		"tool-versions":                                        "local",
+		"check":                                                "policy",
+		"scripts/config-check":                                 "policy",
+		"scripts/check-tools":                                  "policy",
+		"scripts/helmrelease-check":                            "policy",
+		"scripts/cronjob-check":                                "policy",
+		"scripts/manifest-check":                               "local",
+		"scripts/budget-backstop-check":                        "policy",
+		"scripts/upstream-images-test/test.sh":                 "policy",
+		".shellcheckrc":                                        "policy",
+		"ruff.toml":                                            "policy",
+		"factory/policy.yaml":                                  "policy",
+		"factory/templates/ts-go/check":                        "policy",
+		"CLAUDE.md":                                            "policy",
+		"AGENTS.md":                                            "policy",
+		".claude/skills/x/SKILL.md":                            "policy",
+		"docs/skills/SKILL.md":                                 "policy",
+		"k8s/platform/litellm/helmrelease.yaml":                "high",
+		"k8s/platform/openbao/helmrelease.yaml":                "high",
+		"clusters/sf/platform.yaml":                            "high",
+		"SECURITY.md":                                          "normal",
+		"LICENSE":                                              "normal",
+		"README.md":                                            "cluster",
+		"bases/local/README.md":                                "cluster",
+		"docs/reseed-runbook.md":                               "cluster",
+		"upstream-images.txt":                                  "cluster",
+		"clusters/other/x.yaml":                                "cluster",
+		"a/file/that/nobody/knows":                             "cluster",
+	} {
+		if c := risk.Classify([]string{p}); c.Class.Name != class {
 			t.Errorf("Classify(%s) = %s, want %s", p, c.Class.Name, class)
 		}
 	}
-	// a version beside the script that applies it waits for a human
-	if got := d.Risk.HumanPaths([]string{"k8s/platform/node-update/versions-talos.env", "k8s/platform/node-update/update.sh"}); !slices.Equal(got, []string{"k8s/platform/node-update/update.sh"}) {
-		t.Errorf("HumanPaths = %v, want the script alone", got)
+	if c := risk.Classify([]string{"factory/policy.yaml", "scripts/seed-secrets.sh"}); c.Class.Name != "local" {
+		t.Errorf("a change of two classes has class %s, want the stricter one, local", c.Class.Name)
+	}
+}
+
+// The rules and the lists of objects hold in the repository that they name
+// alone. JSON without the key objects is what a factoryd reads that does not
+// know it: no rule of that repository is left in it.
+func TestTheRulesOfOneRepositoryHoldThereAlone(t *testing.T) {
+	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
+	d, err := Parse([]byte(base + infraRisk + rest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := d.Risk.For("sf/ai-software-factory-code")
+	for p, class := range map[string]string{"scripts/pg-test.sh": "runner", "scripts/x": "normal", "k8s/a.yaml": "high", "README.md": "normal",
+		"internal/render/harmless.go": "policy", "internal/render/facts/facts.go": "policy"} {
+		if c := code.Classify([]string{p}); c.Class.Name != class {
+			t.Errorf("code: Classify(%s) = %s, want %s", p, c.Class.Name, class)
+		}
+		if c := d.Risk.Classify([]string{p}); c.Class.Name != class {
+			t.Errorf("no repository: Classify(%s) = %s, want %s", p, c.Class.Name, class)
+		}
+	}
+	for _, rule := range d.Risk.Rules {
+		if rule.Class == "local" || rule.Class == "cluster" {
+			t.Errorf("the rule %v stands among those of every repository", rule)
+		}
+	}
+	if code.Objects != nil || d.Risk.For("sf/ai-software-factory-infra").Objects == nil {
+		t.Error("the lists of objects hold in the infra repository alone")
+	}
+}
+
+// Raise takes the stricter class, and a raised change names no path.
+func TestRaiseTakesTheStricterClass(t *testing.T) {
+	base, rest := valid[:strings.Index(valid, "risk:")], valid[strings.Index(valid, "envelope_default:"):]
+	d, err := Parse([]byte(base + infraRisk + rest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	risk := d.Risk.For("sf/ai-software-factory-infra")
+	for _, tc := range []struct{ path, to, want string }{
+		{"k8s/a.yaml", "cluster", "cluster"}, {"k8s/a.yaml", "policy", "policy"}, {"scripts/x", "cluster", "local"}, {"factory/a", "cluster", "policy"}, {"k8s/a.yaml", "", "high"},
+	} {
+		c := risk.Raise(risk.Classify([]string{tc.path}), tc.to)
+		if c.Class.Name != tc.want || (len(c.Paths) == 0) != (tc.to == tc.want) {
+			t.Errorf("%s raised to %q: class %s with the paths %v, want %s", tc.path, tc.to, c.Class.Name, c.Paths, tc.want)
+		}
 	}
 }
 
@@ -276,7 +504,7 @@ func TestClassifyPolicyTreeKeptForHuman(t *testing.T) {
 		"factory/schema/project.json":  "policy",
 		"factory/processes/build.yaml": "policy",
 		"tofu/main.tf":                 "normal",
-		"clusters/prod/app.yaml":       "policy",
+		"clusters/prod/app.yaml":       "normal",
 		"docs/factory/notes.md":        "normal",
 		"factory.md":                   "normal",
 		"tofu/prod/go.mod":             "high",

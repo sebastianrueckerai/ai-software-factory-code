@@ -290,10 +290,19 @@ func (c *Console) policyText(ctx context.Context, a actor) (string, error) {
 		if cl.Migration {
 			line += ", migration"
 		}
+		if cl.SecondAudit {
+			line += ", second audit"
+		}
 		b.WriteString(line + "\n")
 	}
 	for _, rule := range r.Rules {
 		fmt.Fprintf(&b, "  %s -> %s\n", strings.Join(rule.Paths, ", "), rule.Class)
+	}
+	if r.Objects != nil {
+		fmt.Fprintf(&b, "Risk classes of %s, whose built objects can raise them:\n", r.Objects.Repository)
+		for _, rule := range r.Objects.Rules {
+			fmt.Fprintf(&b, "  %s -> %s\n", strings.Join(rule.Paths, ", "), rule.Class)
+		}
 	}
 	fmt.Fprintf(&b, "Approvers:\n  factory: %s\n", strings.Join(d.Approvers, ", "))
 	for _, name := range names {
