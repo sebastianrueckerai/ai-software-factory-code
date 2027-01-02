@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/activityio"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -25,10 +24,7 @@ func TestRevertCardEndsTheSessionWithTheRevertOnTheBranch(t *testing.T) {
 	w.fj.Grant(repo, w.fj.BotUser, "write")
 	w.fj.Commit(repo, "broke", "Break main", map[string]string{"bad.go": "package bad\n"})
 	pr := w.fj.AddPull(repo, "", "broke", "main", w.fj.BotUser, "Break main")
-	client := &forge.Forgejo{BaseURL: w.fj.URL, BotUser: w.fj.BotUser, BotPassword: w.fj.BotPassword}
-	if err := client.MergePullRequestAsBot(t.Context(), "sf", "ai-software-factory-code", pr.Number, w.fj.Branch(repo, "broke"), forge.Attribution{}, "Break main"); err != nil {
-		t.Fatal(err)
-	}
+	w.fj.Merge(repo, pr.Number, "Break main")
 	merge := w.fj.Branch(repo, "main")
 	w.task(kernel.Task{ID: "t-bad", Kind: "agent", Status: "merged", Objective: "break it", Repository: repo, Track: "direct", Source: kernel.SourceWebhook, IssueNumber: pr.Number, PRNumber: pr.Number})
 	if err := w.pg.SetTaskMergeCommit(t.Context(), "t-bad", merge); err != nil {

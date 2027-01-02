@@ -80,6 +80,11 @@ type imagerRig struct {
 	broken bool
 }
 
+// infraProject is the infra repository's project with the tokens its file names.
+func infraProject(context.Context, string) (kernel.Project, bool, error) {
+	return kernel.Project{Tokens: policy.SeedTokens{Merge: policy.SecretMerge, Gate: policy.SecretGate}}, true, nil
+}
+
 // imagerOpts: Images is demo-app's factory/images.yaml ("" for none); Edit
 // changes the configuration tree (paths under factory/) before it is
 // committed; Unsigned leaves the digests the tree pins unsigned, as in a
@@ -144,6 +149,7 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 	fake.AddRepo(imagerDemoRepo, demo)
 	fake.AddRepo("linkshort/linkshort", map[string]string{"README.md": "linkshort\n"})
 	fake.Grant(imagerInfra, fake.BotUser, "write")
+	fake.ProtectMain(imagerInfra)
 	fake.Grant(imagerCode, fake.BotUser, "read")
 	fake.Grant("linkshort/linkshort", fake.BotUser, "read")
 	fake.Grant(imagerDemoRepo, fake.BotUser, "read")
@@ -163,7 +169,8 @@ func newImagerRig(t *testing.T, o imagerOpts) *imagerRig {
 	}
 	// an idle connection would keep the bubble's clock from moving
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
-	f := &forge.Forgejo{BaseURL: fake.URL, BotUser: fake.BotUser, BotPassword: fake.BotPassword, HTTP: client}
+	f := &forge.Forgejo{BaseURL: fake.URL, BotUser: fake.BotUser, BotPassword: fake.BotPassword, HTTP: client,
+		Seeded: map[string]string{policy.SecretMerge: "merge-tok", policy.SecretGate: "gate-tok"}, Projects: infraProject}
 	r.Imager = &upkeep.Imager{
 		Forgejo:    f,
 		Config:     &forge.ConfigTree{Forgejo: f, Token: "config-tok", Repo: kernel.Repo{Owner: "sf", Name: "ai-software-factory-infra"}, Branch: "main", Dir: "factory"},

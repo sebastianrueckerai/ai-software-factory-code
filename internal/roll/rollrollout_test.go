@@ -1,13 +1,11 @@
 package roll_test
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/stepnames"
 )
@@ -48,10 +46,7 @@ func (w *rtWorld) rtMergedRoll() (task string, pr int64, ref string) {
 		w.t.Fatal(err)
 	}
 	pr = w.openPull(task)
-	branch := "factory/" + task
-	if err := w.fj.MergePullRequestAsBot(context.Background(), "sf", "ai-software-factory-code", pr, w.f.Branch(w.f.BotUser+"/ai-software-factory-code", branch), forge.Attribution{}, "roll"); err != nil {
-		w.t.Fatal(err)
-	}
+	w.f.Merge(rtCode, pr, "roll")
 	return task, pr, rtRegistry + "factory-gateway@" + next["factory-gateway"].digest("factory-gateway")
 }
 

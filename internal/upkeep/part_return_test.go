@@ -14,6 +14,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/taskflow"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/textutil"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
@@ -111,27 +112,20 @@ func TestAMoveThatNeverMergedIsReturnedWhileTheGuardHoldsIt(t *testing.T) {
 	}
 }
 
-// Whether the revert needs the gate's approval is main's protection's
-// question. Without the gate's token it waits, and the return says so.
-func TestTheRevertCarriesTheGatesApprovalExactlyWhenMainAsksForOne(t *testing.T) {
+// The revert merges as factory-merge after factory-gate's approval. Without the
+// gate's token it waits, and the return says so.
+func TestTheRevertCarriesTheGatesApproval(t *testing.T) {
 	for name, tc := range map[string]struct {
-		approvals float64
 		gate      bool
 		reviewers []string
 		why       string
 	}{
-		"main asks none, no gate token": {},
-		"main asks one, a gate token":   {approvals: 1, gate: true, reviewers: []string{factoryd.GateUser}},
-		"main asks one, no gate token": {approvals: 1, why: "The revert did not merge: the factory holds no gate token for " + followRepo +
-			", so pull request #4 cannot be approved: its project file names none, or its registration has not run. Approve and merge it by hand"},
+		"a gate token": {gate: true, reviewers: []string{factoryd.GateUser}},
+		"no gate token": {why: "The revert did not merge: the gate's approval of pull request #4 failed: the factory holds no gate token for " + followRepo +
+			": its project file names none, or its registration has not run. Approve and merge it by hand"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, id, landed := partLanded(t, followFluxRed)
-			repo := r.fj.Repo(followRepo)
-			r.fj.Edit(func() {
-				repo.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{r.fj.BotUser},
-					"required_approvals": tc.approvals, "dismiss_stale_approvals": true}
-			})
 			if !tc.gate {
 				delete(r.f.Seeded, policy.SecretGate)
 			}
@@ -139,12 +133,13 @@ func TestTheRevertCarriesTheGatesApprovalExactlyWhenMainAsksForOne(t *testing.T)
 			if got.Why != tc.why || got.PR != 4 || r.pull(4).Merged != (tc.why == "") {
 				t.Fatalf("returned = %+v, want why %q", got, tc.why)
 			}
+			pull := r.fj.Issue(followRepo, 4).Pull
 			var reviewers []string
-			for _, rv := range r.fj.Issue(followRepo, 4).Pull.Reviews {
+			for _, rv := range pull.Reviews {
 				reviewers = append(reviewers, rv.User)
 			}
-			if !slices.Equal(reviewers, tc.reviewers) {
-				t.Fatalf("reviewers of the return = %v, want %v", reviewers, tc.reviewers)
+			if !slices.Equal(reviewers, tc.reviewers) || tc.why == "" && pull.MergedBy != gateresults.MergeUser {
+				t.Fatalf("reviewers of the return = %v, merged by %q; want %v and %s", reviewers, pull.MergedBy, tc.reviewers, gateresults.MergeUser)
 			}
 		})
 	}
@@ -238,10 +233,6 @@ func TestTheCardSaysOfTheDataWhatTheGuardSaid(t *testing.T) {
 			}
 			gate := r.f.Seeded[policy.SecretGate]
 			delete(r.f.Seeded, policy.SecretGate)
-			repo := r.fj.Repo(followRepo)
-			r.fj.Edit(func() {
-				repo.Protections["main"] = map[string]any{"enable_merge_whitelist": true, "merge_whitelist_usernames": []any{r.fj.BotUser}, "required_approvals": 1.0}
-			})
 			if got := r.back(id, landed, "the chain is red"); !strings.HasPrefix(got.Why, "The revert did not merge: ") || got.NoKeep != tc.noKeep {
 				t.Fatalf("returned = %+v, want the revert to wait and no keep %v", got, tc.noKeep)
 			}

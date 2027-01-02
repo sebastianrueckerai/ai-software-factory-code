@@ -263,6 +263,7 @@ func newRtWorld(t *testing.T) *rtWorld {
 	tl := &factoryd.Timeline{Objects: &objects.S3{Endpoint: o.URL, Region: o.Region, Bucket: o.Bucket, AccessKey: o.AccessKey, SecretKey: o.SecretKey, HTTP: o.Client()}, Store: pg, Events: pg}
 	w.wf = &rtWorkflows{}
 	w.store = &rtStore{PGStore: pg}
+	w.fj.Projects = pg.ProjectByRepository
 	own, _ := kernel.SplitRepo(rtCode)
 	w.roller = &roll.Roller{
 		Forgejo: w.fj, Store: w.store, Workflows: w.wf, Timeline: tl, Repo: own, Token: "projects-tok",

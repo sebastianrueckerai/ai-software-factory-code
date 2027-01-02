@@ -64,7 +64,8 @@ func accBlob(text string) string { return factoryd.ContentHash(text)[:12] }
 // names another refused 404 as Forgejo refuses a ref it does not hold,
 // and the sha guard held — an update of a file whose blob is another
 // refused 409 — the pull request the change opens with a counted number,
-// and the human's merge of it, which lands the branch's files on main.
+// and the human's merge of it at the head that the gate approved, which lands
+// the branch's files on main.
 // a.mu held.
 func (a *AcceptanceRig) serveInfra(w http.ResponseWriter, r *http.Request) {
 	switch {
@@ -128,6 +129,14 @@ func (a *AcceptanceRig) serveInfra(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"number": a.prNext}) // #nosec G104 -- test harness stub response
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, accInfra+"/pulls/") && strings.HasSuffix(r.URL.Path, "/merge"):
 		number, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, accInfra+"/pulls/"), "/merge"), 10, 64)
+		var body struct {
+			Head string `json:"head_commit_id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body) // #nosec G104 -- test harness stub request
+		if body.Head == "" || a.approved[number] != body.Head {
+			http.Error(w, `{"message":"Does not have enough approvals"}`, http.StatusMethodNotAllowed)
+			return
+		}
 		a.merges = append(a.merges, AccInfraMerge{Number: number, Bearer: r.Header.Get("Authorization")})
 		for _, f := range a.branches[a.prBranch[number]] {
 			text, _ := base64.StdEncoding.DecodeString(f.Content) // #nosec G104 -- test harness stub request

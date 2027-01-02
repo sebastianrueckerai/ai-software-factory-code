@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
@@ -24,9 +23,7 @@ func (w *world) plancMergeInto(base, status, key, file, text string) string {
 	w.f.SetBranch(repo, branch, w.f.Branch(repo, base))
 	w.f.Commit(repo, branch, key, map[string]string{file: text})
 	is := w.f.AddPull(repo, "", branch, base, w.f.BotUser, key)
-	if err := w.fj.MergePullRequestAsBot(context.Background(), "linkshort", "linkshort", is.Number, w.f.Branch(repo, branch), forge.Attribution{}, key); err != nil {
-		w.t.Fatal(err)
-	}
+	w.f.Merge(repo, is.Number, key)
 	pr, err := w.fj.PullRequestState(context.Background(), "linkshort", "linkshort", is.Number)
 	if err != nil {
 		w.t.Fatal(err)

@@ -37,8 +37,12 @@ file's first line references its schema for completion and linting in an editor
 generated one: exit 0 ok, 1 refused with every reason, 2 usage. The infra
 repository's CI runs it on every push to `main`. When `main`'s copies differ
 from its build's, factoryd opens one pull request at boot from the bot's fork
-that writes the build's copies and `commit`. It merges the pull request itself
-as the bot once Forgejo reports it mergeable and no check of its head fails.
+that writes the build's copies and `commit`. Once Forgejo reports it mergeable
+and no check of its head fails, `factory-gate` approves it and `factory-merge`
+merges it, as they do for every pull request of the factory's own
+(`forge.LandPullRequest`, for the imager `ApproveOwn` and `MergeOwn`). Their
+tokens are the ones that the project's file names in `tokens.gate` and
+`tokens.merge`. Without one of them the pull request waits for a human.
 The pull request must also change only those files, each to the build's bytes.
 The copies are the schemas under `factory/schema/` and the two upstream lists,
 `upstream-images.txt` and `upstream-files.txt`, at the root of the infra
@@ -57,8 +61,8 @@ graph whose check refuses a dead end or an uncapped cycle.
 factoryd polls the head of `main` of `CONFIG_REPO` (the infra repository, set
 in `k8s/factoryd.yaml`) every 30 s through the Forgejo API with
 `FORGEJO_CONFIG_TOKEN` (secret `forgejo-config`). The token's user is
-`factory-config`, a read collaborator on the infra repository only, and its
-scope is `read:repository` limited to that repository. factoryd reads
+`factory-config`, a read collaborator on the infra and the code repository, and
+its scope is `read:repository` limited to the infra repository. factoryd reads
 `factory/` at that commit (`schema/` left out) and decodes each file strictly:
 one YAML document, the schema header on its first line, no unknown key, the Go
 rules, then the schema (required keys, enumerations). A valid tree becomes an
@@ -1013,8 +1017,9 @@ may call a tool only when one of its classes lists it in the policy
   its own, under `/stage`, and the image takes `/opt` and `/usr/local` from it
   by `COPY` after its apt step, with nothing run after. So a symlink one
   upstream line plants cannot carry another line's write outside those
-  directories. A merge Forgejo refuses with 405 while the head's checks are
-  pending waits; a refusal that repeats, or a finding, raises one alert per
+  directories. `factory-gate` approves a pin's pull request once for each head
+  and `factory-merge` merges it. A merge Forgejo refuses with 405 while the
+  head's checks are pending waits; a refusal that repeats, or a finding, raises one alert per
   project and cause.
 
   The imager keeps the store to the pins. Once a pin changes in force, the
@@ -1439,7 +1444,7 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    After three put-off nights in a row the wait is 8 hours. The pause ends none
    of them. A human who closes the card ends the wait and the pause at once.
 4. For a move that can change stored data it then asks `part-guard` for a backup and waits 75 minutes at most.
-5. It merges as the bot, at the files that the factory pushed and no others.
+5. `factory-gate` approves the pull request and `factory-merge` merges it, at the files that the factory pushed and no others.
 6. For a part with `node_job` it waits, up to 6 hours, for the job `node-update`. The move is
    done when `done_<part>` in the ConfigMap `node-update/state` equals the card's target
    version, and failed when `failed_<part>` equals it. The parts are `talos` and
@@ -1469,7 +1474,7 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    or `no_change: "true"`.
 8. When anything fails after the merge, the factory puts the old versions back. It has
    `part-guard` restore the backup if it made one, before it reads Forgejo, which may be the
-   broken part. Then it reverts the merge on main, waits until `part-guard` has let Flux go
+   broken part. Then it reverts the merge on main by a pull request that lands as the move's own did, waits until `part-guard` has let Flux go
    on, 40 minutes at most, and waits until the chain is green. The
    card ends failed, and the version is dropped: the update tries it once more after another part
    moved, then it waits for the part's next one.

@@ -71,15 +71,12 @@ func grForge(t *testing.T, repos ...string) (*forgetest.Forgejo, *forge.Forgejo)
 
 // grMerge lands files on main of full as a merged pull request from a branch of
 // its own, and answers the pull request's number.
-func grMerge(t *testing.T, f *forgetest.Forgejo, c *forge.Forgejo, full, title string, files map[string]string) int64 {
+func grMerge(t *testing.T, f *forgetest.Forgejo, full, title string, files map[string]string) int64 {
 	t.Helper()
 	branch := "b-" + strings.ReplaceAll(strings.ToLower(title), " ", "-")
 	f.Commit(full, branch, title, files)
 	is := f.AddPull(full, "", branch, "main", f.BotUser, title)
-	owner, name, _ := strings.Cut(full, "/")
-	if err := c.MergePullRequestAsBot(context.Background(), owner, name, is.Number, f.Branch(full, branch), forge.Attribution{}, title); err != nil {
-		t.Fatal(err)
-	}
+	f.Merge(full, is.Number, title)
 	return is.Number
 }
 

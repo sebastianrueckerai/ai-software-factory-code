@@ -1145,7 +1145,14 @@ never gets the projects token. A seed project without `tokens.gate` merges
 nothing on the merge rule `auto`: the merge is refused, naming the missing gate
 token. The code repository names `forgejo-ci-registrar` (read, Actions),
 `forgejo-merge`, `forgejo-gate` and `forgejo-chat`. The infra repository names
-`forgejo-config` (read) and `forgejo-chat` (chat, Actions). The trust gate and
+`forgejo-config` (read), `forgejo-chat` (chat, Actions), and `forgejo-merge` and
+`forgejo-gate`, with which the factory approves and merges its own pull requests
+there. A change that the console writes to a project's file, such as the autonomy
+level, a routine or a new project, is a pull request of the human who pressed.
+Forgejo takes no approval of an own pull request, so `factory-gate` approves the
+commit that the console checked and made, and the human merges it. When a human
+presses merge on a pull request that another account opened, the press also
+approves it as that human. The trust gate and
 the heal pass's close of a human-lane task read with `forgejo-config`, and the
 org-read token adds the teams. `factory-chat` is a write collaborator on no
 whitelist: the trust gate hears its comments as a writer's, as a human's, it

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
-	"github.com/sebastianrueckerai/ai-software-factory-code/internal/forge"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/cases"
@@ -58,13 +57,7 @@ func newEndRig(t *testing.T) *endRig {
 func (e *endRig) land() {
 	e.t.Helper()
 	card := e.task(e.rv)
-	pr, err := e.c.PullRequestState(e.t.Context(), "sf", "repo", card.PRNumber)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	if err := e.c.MergePullRequestAsBot(e.t.Context(), "sf", "repo", card.PRNumber, pr.HeadSHA, forge.Attribution{}, "revert"); err != nil {
-		e.t.Fatal(err)
-	}
+	e.f.Merge(grRepo, card.PRNumber, "revert")
 	merged, err := e.c.PullRequestState(e.t.Context(), "sf", "repo", card.PRNumber)
 	if err != nil {
 		e.t.Fatal(err)

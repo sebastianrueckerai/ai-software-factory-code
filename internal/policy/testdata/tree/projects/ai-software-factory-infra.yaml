@@ -3,4 +3,4 @@ repository: sf/ai-software-factory-infra
 merge_rule: human
 objects: seed
 agents: none
-tokens: {read: forgejo-config, actions: forgejo-chat, chat: forgejo-chat}
+tokens: {read: forgejo-config, actions: forgejo-chat, merge: forgejo-merge, gate: forgejo-gate, chat: forgejo-chat}

@@ -16,6 +16,7 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/objectstest"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/projects"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/gateresults"
 )
 
 const schemaMergePath = "POST " + schemaAPI + schemaUp + "/pulls/{n}/merge"
@@ -61,7 +62,7 @@ func newSchemaCardRig(t *testing.T) *schemaCardRig {
 	return r
 }
 
-// allowMerge lets Forgejo merge: the bot's own merge of a schema pull
+// allowMerge lets Forgejo merge: the factory's own merge of a schema pull
 // request then succeeds.
 func (r *schemaCardRig) allowMerge() { r.forge.Unhandle(schemaMergePath) }
 
@@ -106,7 +107,7 @@ func (r *schemaCardRig) issues() []string {
 }
 
 // A schema pull request that Forgejo reports mergeable, whose head has no check and changes the
-// build's copies alone, is merged with no card. The bot merges it at the head it checked, and the
+// build's copies alone, is merged with no card. factory-merge merges it at the head it checked, after factory-gate's approval, and the
 // next boot opens nothing and files nothing.
 func TestASchemaPassMergesItsOwnPullRequest(t *testing.T) {
 	r := newSchemaCardRig(t)
@@ -117,8 +118,8 @@ func TestASchemaPassMergesItsOwnPullRequest(t *testing.T) {
 		t.Fatalf("cards %+v, started %v, issues %v; want none", cards, r.wf.ids(), r.issues())
 	}
 	pulls := r.pulls()
-	if len(pulls) != 1 || pulls[0].State != "closed" || !pulls[0].Pull.Merged || pulls[0].Pull.MergedBy != r.forge.BotUser {
-		t.Fatalf("pull requests %+v, want the one merged by the bot", pulls)
+	if len(pulls) != 1 || pulls[0].State != "closed" || !pulls[0].Pull.Merged || pulls[0].Pull.MergedBy != gateresults.MergeUser {
+		t.Fatalf("pull requests %+v, want the one merged by factory-merge", pulls)
 	}
 	if got, _ := r.forge.File(schemaUp, "main", "factory/schema/policy.schema.json"); got != string(r.schemas["policy.schema.json"]) {
 		t.Fatal("main's copy of policy.schema.json is not the build's after the merge")
@@ -180,7 +181,7 @@ func TestASchemaPassLeavesARefusedMergeToAHuman(t *testing.T) {
 				if card.Kind != "human" || card.PRNumber != 1 {
 					t.Fatalf("card %+v, want the human card of pull request #1", card)
 				}
-				tried := schemaCount(r.forge.Calls(), "POST "+schemaAPI+schemaUp+"/pulls/1/merge basic factory-agent")
+				tried := schemaCount(r.forge.Calls(), "POST "+schemaAPI+schemaUp+"/pulls/1/merge token merge-tok")
 				if pr := r.pulls()[0]; tried != map[bool]int{true: 1}[tc.tried] || pr.State != "open" || pr.Pull.Merged {
 					t.Fatalf("merge tried %d times, pull request %s; want tried %v, #1 open and not merged", tried, pr.State, tc.tried)
 				}

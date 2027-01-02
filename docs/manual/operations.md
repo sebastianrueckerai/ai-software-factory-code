@@ -2005,9 +2005,8 @@ firing that a part's move holds ([The move of a
 part](policy.md#the-move-of-a-part)) is that move's and counts here never. A
 rollout the task's wall-clock cap passes unconfirmed, and a watch that finds a
 failure, are reverted. The bot opens a pull request that reverts the roll's
-merge (`factory/roll-revert-<sha>`). `factory-gate` approves it where `main`
-asks for an approval, and `factory-merge` merges it once its checks hold, as it
-merged the roll. The roll then waits for the earlier images to run again. The
+merge (`factory/roll-revert-<sha>`). Once its checks hold, `factory-gate`
+approves it and `factory-merge` merges it, as it merged the roll. The roll then waits for the earlier images to run again. The
 roll ends failed in words that name the failure and the revert's pull request.
 A revert that conflicts with `main`, is refused or does not run leaves the roll
 waiting on a human's `roll_revert` case. The case names the failure and the

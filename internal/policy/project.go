@@ -763,10 +763,11 @@ type SeedTokens struct {
 	// Actions lists the Actions jobs, runs a red one again and registers
 	// the runners of agents coder.
 	Actions string `yaml:"actions,omitempty" json:"actions,omitempty"`
-	// Merge merges an approved pull request; agents coder only.
+	// Merge merges an approved pull request, the factory's own included.
 	Merge string `yaml:"merge,omitempty" json:"merge,omitempty"`
 	// Gate approves, as the merge gate, a pull request the gate merges on
-	// the merge rule auto; absent: such a merge is refused.
+	// the merge rule auto, the factory's own pull requests and a human's
+	// change that the console checked; absent: such a merge is refused.
 	Gate string `yaml:"gate,omitempty" json:"gate,omitempty"`
 	// Chat is the project agent's own identity factory-chat in every turn
 	// no human started; absent: such a turn is refused.

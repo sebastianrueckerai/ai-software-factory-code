@@ -31,7 +31,7 @@ const schemaBranchPrefix = "factory/schema-"
 // SchemaCopier brings the configuration repository's copies of the
 // generated schemas to this build: once per process it compares main's
 // with its own and opens one pull request for the difference, as the bot
-// from its fork, the way a roll does, and merges it as the bot once land's
+// from its fork, the way a roll does, and merges it as factory-merge once land's
 // checks hold. A pull request it does not merge gets a card of its own
 // through FileFactoryPRTask (roadmap 187), so the chat, the board and the
 // merge rule cover it; an approver merges through that card.
@@ -177,7 +177,7 @@ func (c *SchemaCopier) sync(ctx context.Context) error {
 	return nil
 }
 
-// land merges the schema pull request number as the bot (LandPullRequest)
+// land merges the schema pull request number (LandPullRequest)
 // once foreign finds it changes this build's copies alone, to this build's
 // bytes. It answers why a human merges it, "" when no human needs to.
 func (c *SchemaCopier) land(ctx context.Context, number int64, schemas map[string][]byte) string {

@@ -104,7 +104,7 @@ func newGrPassRig(t *testing.T, repos ...string) *grPassRig {
 func (r *grPassRig) merge(repository, diff string) int64 {
 	r.t.Helper()
 	r.counter++
-	n := grMerge(r.t, r.f, r.c, repository, fmt.Sprintf("change %d", r.counter), map[string]string{fmt.Sprintf("f%d.txt", r.counter): "x\n"})
+	n := grMerge(r.t, r.f, repository, fmt.Sprintf("change %d", r.counter), map[string]string{fmt.Sprintf("f%d.txt", r.counter): "x\n"})
 	r.f.Handle(fmt.Sprintf("GET /api/v1/repos/%s/pulls/%d.diff", repository, n), func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(diff))
 	})
@@ -230,7 +230,7 @@ func TestThePassReadsADiffPastItsBoundOnce(t *testing.T) {
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	r := newGrPassRig(t, grRepo)
-	n := grMerge(t, r.f, r.c, grRepo, "a big change", map[string]string{"big.txt": "x\n"})
+	n := grMerge(t, r.f, grRepo, "a big change", map[string]string{"big.txt": "x\n"})
 	reads := 0
 	r.f.Handle(fmt.Sprintf("GET /api/v1/repos/%s/pulls/%d.diff", grRepo, n), func(w http.ResponseWriter, _ *http.Request) {
 		reads++
@@ -254,7 +254,7 @@ func TestWorkThatComesBackDoesNotMarkItsRevertReverted(t *testing.T) {
 	for _, ofACard := range []bool{true, false} {
 		t.Run(map[bool]string{true: "a card's merge", false: "no card's"}[ofACard], func(t *testing.T) {
 			r := newGrPassRig(t, grRepo)
-			works := grMerge(t, r.f, r.c, grRepo, "works", map[string]string{"w.txt": "w\n"})
+			works := grMerge(t, r.f, grRepo, "works", map[string]string{"w.txt": "w\n"})
 			taken := r.f.Branch(grRepo, "main")
 			if ofACard {
 				r.card("t-works", grRepo, works, grDay(29, 0))
@@ -265,9 +265,7 @@ func TestWorkThatComesBackDoesNotMarkItsRevertReverted(t *testing.T) {
 			}
 			r.f.Commit(grRepo, "repair", "Revert works\n\nThis reverts commit "+taken+".", map[string]string{"w.txt": ""})
 			pr := r.f.AddPull(grRepo, "", "repair", "main", r.f.BotUser, "Repair main")
-			if err := r.c.MergePullRequestAsBot(t.Context(), "sf", "repo", pr.Number, r.f.Branch(grRepo, "repair"), forge.Attribution{}, "Repair main"); err != nil {
-				t.Fatal(err)
-			}
+			r.f.Merge(grRepo, pr.Number, "Repair main")
 			merge := r.f.Branch(grRepo, "main")
 			r.f.Handle(fmt.Sprintf("GET /api/v1/repos/%s/pulls/%d.diff", grRepo, pr.Number), func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte(grChange("w.go", "a", "b")))
