@@ -29,7 +29,6 @@ import (
 type MonthBook interface {
 	CreateTask(ctx context.Context, t kernel.Task) error
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	MonthSpend(ctx context.Context, at time.Time) (factoryd.MonthSpend, error)
 	ModelAnsweredSince(ctx context.Context, alias string, since time.Time) (time.Time, error)
@@ -234,7 +233,11 @@ func (a *MonthAlarm) file(ctx context.Context, v policy.Version, m factoryd.Mont
 	if factoryd.OuterGuardRefused(m.Refusal, m.EUR, limit) {
 		link = fmt.Sprintf("%s/%s/src/commit/%s/k8s/platform/litellm/helmrelease.yaml", a.Forgejo.PublicURL, a.Repo, v.Commit)
 	}
-	t := kernel.Task{ID: kernel.NewTaskID(), Kind: "human", RiskClass: "standard", SHA: v.Commit, Source: kernel.SourceMonthCap, Author: a.Forgejo.BotUser}
+	card, err := factoryd.FilingID(ctx, a.Store, "month cap", strconv.FormatInt(id, 10))
+	if err != nil {
+		return err
+	}
+	t := kernel.Task{ID: card, Kind: "human", RiskClass: "standard", SHA: v.Commit, Source: kernel.SourceMonthCap, Author: a.Forgejo.BotUser}
 	t, number, err := factoryd.FileHumanTask(ctx, a.Store, a.Forgejo, a.Timeline, a.Repo, factoryd.MonthCapCardQuestion(limit, m, link, now), nil, t, "")
 	if err != nil {
 		return err

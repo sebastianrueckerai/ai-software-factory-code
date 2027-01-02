@@ -32,14 +32,19 @@ func (tl *Timeline) RecordEvent(ctx context.Context, taskID, event string, detai
 	tl.RecordRow(ctx, taskID, event, kernel.FactoryDecider, kernel.ViaFactoryd, detail)
 }
 
-// cardCreated records the filing of bound agent card t once: bot filed it
-// where t names no author, and a delegated card always. The filing records it, and the card's own run
-// (EnsureIssue) for a filing that died after the row.
-func (tl *Timeline) cardCreated(ctx context.Context, t kernel.Task, bot string) {
-	if tl == nil || plans.IsUnbound(t) {
+// CardCreated records the filing of card t once, an agent card only when
+// the work bound holds it: bot filed it where t names no author, and a
+// delegated card always. The filing records it, and for a filing that died
+// after the row the next run on the card does: an agent card's own
+// (EnsureIssue), a human card's face (fileFace) or the pass that keeps it.
+func (tl *Timeline) CardCreated(ctx context.Context, t kernel.Task, bot string) {
+	if tl == nil || t.Kind != "human" && plans.IsUnbound(t) {
 		return
 	}
-	detail := map[string]any{"by": cmp.Or(t.Author, bot), "issue": t.IssueNumber, "track": t.Track, "budget_eur": t.BudgetEUR}
+	detail := map[string]any{"by": cmp.Or(t.Author, bot), "issue": t.IssueNumber, "budget_eur": t.BudgetEUR}
+	if t.Kind != "human" {
+		detail["track"] = t.Track
+	}
 	if t.Source == kernel.SourceDelegate {
 		detail["by"], detail["parent"] = bot, t.Parent
 	}

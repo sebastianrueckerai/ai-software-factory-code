@@ -82,7 +82,6 @@ type RollerStore interface {
 	InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 	// a revert on a project without agents is a human card (FileFactoryPRTask)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	SetTaskPR(ctx context.Context, id string, number int64) error
 	WaitingQueueHeads(ctx context.Context) ([]string, error)
 	PauseQueue(ctx context.Context, p cases.QueuePause) (bool, error)

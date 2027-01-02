@@ -1,10 +1,10 @@
 package intake_test
 
 import (
-	"kernel"
 	"testing"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 )
 
 // An alert whose filing died between its issue and its row files its card on

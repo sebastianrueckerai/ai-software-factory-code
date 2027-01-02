@@ -262,7 +262,7 @@ func (r *flow) EnsureIssue(ctx context.Context, taskID string) error {
 		return activityio.TerminalError("task %s has no linked issue", taskID)
 	}
 	if t.IssueNumber != 0 {
-		r.timeline.cardCreated(ctx, t, r.forgejo.BotUser)
+		r.timeline.CardCreated(ctx, t, r.forgejo.BotUser)
 	}
 	return r.timeline.Append(ctx, taskID, "intake", map[string]any{"source": t.Source, "issue": t.IssueNumber, "started": textutil.RFC3339(t.CreatedAt)})
 }

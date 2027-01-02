@@ -55,7 +55,6 @@ type ChainStore interface {
 	RecordChainStall(ctx context.Context, repository, sha string) error
 	ChainHeadSince(ctx context.Context, repository, sha string) (time.Time, bool, error)
 	factoryd.AgentCardStore
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	ChainCard(ctx context.Context, repository, source string) (kernel.Task, bool, error)
 	ChainLadder(ctx context.Context, repository, sha string) (factoryd.ChainLadder, error)
 	factoryd.CIFacts

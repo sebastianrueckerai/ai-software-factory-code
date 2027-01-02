@@ -182,7 +182,7 @@ func fileDelegation(ctx context.Context, d DelegationDeps, p kernel.Project, par
 			log.Printf("task %s: issue dependency on #%d: %v", t.ID, parent.IssueNumber, err)
 		}
 	}
-	d.Timeline.cardCreated(ctx, t, d.Forgejo.BotUser)
+	d.Timeline.CardCreated(ctx, t, d.Forgejo.BotUser)
 	if err := d.Workflows.Start(ctx, t.ID); err != nil {
 		log.Printf("task %s: start workflow: %v", t.ID, err)
 	}

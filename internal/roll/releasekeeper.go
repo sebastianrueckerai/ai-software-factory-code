@@ -58,7 +58,6 @@ func ReplanChoice(value string) (plan string, takeOff bool, ok bool) {
 // ReleaseStore is what the ReleaseKeeper reads and writes.
 type ReleaseStore interface {
 	CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	OpenGroups(ctx context.Context) (map[string][]gateresults.Group, error)
 	Release(ctx context.Context, repository string) (factoryd.Release, error)
 	Releases(ctx context.Context) ([]factoryd.Release, error)

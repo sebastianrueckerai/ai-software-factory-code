@@ -99,9 +99,9 @@ func (s StaleStore) Task(ctx context.Context, id string) (kernel.Task, bool, err
 	return t, ok, err
 }
 
-// DieBeforeRow makes each filing of an agent card die between its issue and
-// its row until revive: the row's insert fails, and the issue stays open, as
-// no dead process closes it.
+// DieBeforeRow makes each filing of a card with an issue die between that
+// issue and its row until revive: the row's insert fails, and the issue
+// stays open, as no dead process closes it.
 func DieBeforeRow(t testing.TB, s *factoryd.PGStore, f *forgetest.Forgejo) (revive func()) {
 	t.Helper()
 	const closes = "PATCH /api/v1/repos/{owner}/{repo}/issues/{n}"
@@ -112,7 +112,7 @@ func DieBeforeRow(t testing.TB, s *factoryd.PGStore, f *forgetest.Forgejo) (revi
 		}
 	}
 	exec(`CREATE FUNCTION die_before_row() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the filing died'; END $$`)
-	exec(`CREATE TRIGGER die_before_row BEFORE INSERT ON tasks FOR EACH ROW WHEN (NEW.kind = 'agent') EXECUTE FUNCTION die_before_row()`)
+	exec(`CREATE TRIGGER die_before_row BEFORE INSERT ON tasks FOR EACH ROW WHEN (NEW.kind = 'agent' OR NEW.status = 'waiting-human') EXECUTE FUNCTION die_before_row()`)
 	f.Fail(closes, 500, `{"message":"the filing died"}`)
 	revive = func() {
 		f.Unhandle(closes)
@@ -122,7 +122,7 @@ func DieBeforeRow(t testing.TB, s *factoryd.PGStore, f *forgetest.Forgejo) (revi
 	return revive
 }
 
-// StrandedIssues are the issues of repo that an agent card's filing wrote,
+// StrandedIssues are the issues of repo that a card's filing wrote,
 // each with its card's id in its last line.
 func StrandedIssues(f *forgetest.Forgejo, repo string) []*forgetest.Issue {
 	var out []*forgetest.Issue
@@ -134,8 +134,8 @@ func StrandedIssues(f *forgetest.Forgejo, repo string) []*forgetest.Issue {
 	return out
 }
 
-// WantOneFiling checks that repo holds one agent card of source, on the one
-// issue an agent card's filing wrote there, and events card_created rows of
+// WantOneFiling checks that repo holds one card of source, on the one
+// issue a card's filing wrote there, and events card_created rows of
 // it, and answers the card.
 func WantOneFiling(t testing.TB, s *factoryd.PGStore, f *forgetest.Forgejo, repo, source string, events int) kernel.Task {
 	t.Helper()
@@ -143,7 +143,7 @@ func WantOneFiling(t testing.TB, s *factoryd.PGStore, f *forgetest.Forgejo, repo
 	var id string
 	var issue int64
 	if err := s.DB().QueryRowContext(context.Background(), `SELECT count(*), coalesce(min(id), ''), coalesce(min(issue_number), 0) FROM tasks
-		WHERE repository = $1 AND source = $2 AND kind = 'agent'`, repo, source).Scan(&rows, &id, &issue); err != nil {
+		WHERE repository = $1 AND source = $2`, repo, source).Scan(&rows, &id, &issue); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DB().QueryRowContext(context.Background(), `SELECT count(*) FROM events WHERE task_id = $1 AND kind = $2`, id, kernel.EventCardCreated).Scan(&filed); err != nil {
@@ -161,11 +161,11 @@ func WantOneFiling(t testing.TB, s *factoryd.PGStore, f *forgetest.Forgejo, repo
 }
 
 // WantStranded checks that the dead filing left one issue on repo and no
-// agent card of source.
+// card of source.
 func WantStranded(t testing.TB, s *factoryd.PGStore, f *forgetest.Forgejo, repo, source string) {
 	t.Helper()
 	var rows int
-	if err := s.DB().QueryRowContext(context.Background(), `SELECT count(*) FROM tasks WHERE repository = $1 AND source = $2 AND kind = 'agent'`, repo, source).Scan(&rows); err != nil {
+	if err := s.DB().QueryRowContext(context.Background(), `SELECT count(*) FROM tasks WHERE repository = $1 AND source = $2`, repo, source).Scan(&rows); err != nil {
 		t.Fatal(err)
 	}
 	if issues := StrandedIssues(f, repo); rows != 0 || len(issues) != 1 {

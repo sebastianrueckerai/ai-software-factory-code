@@ -50,7 +50,6 @@ type SchemaCopier struct {
 		factoryd.AgentCardStore
 		CreateHumanCard(ctx context.Context, t kernel.Task, ask cases.HumanAsk) (kernel.Task, bool, error)
 		InsertIntakeEvent(ctx context.Context, e kernel.IntakeEvent) (int64, error)
-		TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 		EndClosed(ctx context.Context, id string, from []string, reason string) error
 		JudgeOpenTaskAlerts(ctx context.Context, taskID, verdict, by string) error
 		ListTasksByStatus(ctx context.Context, status string) ([]kernel.Task, error)

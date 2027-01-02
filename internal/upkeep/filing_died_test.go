@@ -1,14 +1,14 @@
 package upkeep_test
 
 import (
-	"factoryd"
-	"kernel"
-	"policy"
 	"testing"
 	"time"
-	"upkeep"
 
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd/factorydtest"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
+	"github.com/sebastianrueckerai/ai-software-factory-code/internal/upkeep"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/plans"
 )
 
@@ -116,8 +116,28 @@ func TestFilingIDFollowsTheCardOfItsFact(t *testing.T) {
 	if got := id("roll", "sf/a", "c1"); got != first {
 		t.Errorf("with its card open the fact's id is %s, want %s", got, first)
 	}
-	w.exec(`UPDATE tasks SET status = 'failed' WHERE id = $1`, first)
+	w.exec(`UPDATE tasks SET status = 'failed', finished_at = now() WHERE id = $1`, first)
 	if got := id("roll", "sf/a", "c1"); got == first {
 		t.Error("with its card failed the fact keeps the failed card's id")
+	}
+}
+
+// A routine's run that files a human card and died before it noted that card
+// answers the same card when it goes on, with one card_created row.
+func TestARoutinesHumanCardIsFiledOnceByARunThatDied(t *testing.T) {
+	w := newWorld(t, bumpAsHuman(t), nil)
+	w.repo()
+	first, err := w.run(codeProject, "weekly-bump", "", at)
+	if err != nil || first.TaskID == "" {
+		t.Fatalf("the run %+v (%v), want a card", first, err)
+	}
+	w.exec(`UPDATE routine_runs SET task_id = '', issue_number = 0, outcome = '' WHERE task_id = $1`, first.TaskID)
+	again, err := w.run(codeProject, "weekly-bump", "", at)
+	if err != nil || again.TaskID != first.TaskID || w.oneCard().Kind != "human" {
+		t.Fatalf("the run after a death %+v (%v), want card %s alone", again, err, first.TaskID)
+	}
+	var rows int
+	if err := w.pg.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM events WHERE kind = $1`, kernel.EventCardCreated).Scan(&rows); err != nil || rows != 1 {
+		t.Errorf("%d card_created rows (%v), want one", rows, err)
 	}
 }

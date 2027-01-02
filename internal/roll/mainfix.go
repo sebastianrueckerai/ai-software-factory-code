@@ -292,7 +292,11 @@ func (r mainOf) stillRed(ctx context.Context, pause cases.QueuePause, run forge.
 		return nil
 	}
 	q := StillRedQuestion(run.Index, run.CommitSHA, after, r.runLink(run), r.Project.Agents != policy.AgentsNone, r.deploys())
-	t, err := factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, q, "factoryd", kernel.Task{SHA: run.CommitSHA, Source: kernel.SourceStillRed})
+	id, err := factoryd.FilingID(ctx, r.Store, "still red", r.Repo.String(), strconv.FormatInt(run.ID, 10))
+	if err != nil {
+		return err
+	}
+	t, err := factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, q, "factoryd", kernel.Task{ID: id, SHA: run.CommitSHA, Source: kernel.SourceStillRed})
 	if err != nil {
 		return err
 	}
@@ -547,8 +551,12 @@ func (r mainOf) fileCard(ctx context.Context, run forge.ActionRun, spent spentRu
 	if lost != nil {
 		card = "re-run card"
 		why := RerunWhy(spent.refused, spent.unlisted, r.Scrub.String)
+		var id string
+		if id, err = factoryd.FilingID(ctx, r.Store, "re-run", p.Repository, strconv.FormatInt(run.ID, 10)); err != nil {
+			return err
+		}
 		t, err = factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, p.Repo(), RerunQuestion(run.Index, run.CommitSHA, failed, lost, said, why), "factoryd", kernel.Task{
-			SHA: run.CommitSHA, Source: kernel.SourceRerun,
+			ID: id, SHA: run.CommitSHA, Source: kernel.SourceRerun,
 		})
 	} else {
 		t, err = r.fileRepair(ctx, "", run, failed, green, spent.red, spent.unlisted, "")
@@ -622,14 +630,14 @@ func (r mainOf) fileRepair(ctx context.Context, id string, run forge.ActionRun, 
 	} else {
 		b.Body += r.stepCommands(ctx, run.CommitSHA, redJobs) + r.failedLogs(ctx, redJobs)
 	}
-	if r.Project.Agents == policy.AgentsNone {
-		return factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, HumanFixQuestion(run.Index, run.CommitSHA, failed, r.runLink(run), r.deploys()), "factoryd", kernel.Task{ID: id, SHA: run.CommitSHA, Source: kernel.SourceMainFix})
-	}
 	if id == "" {
 		var err error
 		if id, err = factoryd.FilingID(ctx, r.Store, "main fix", r.Repo.String(), strconv.FormatInt(run.ID, 10)); err != nil {
 			return kernel.Task{}, err
 		}
+	}
+	if r.Project.Agents == policy.AgentsNone {
+		return factoryd.EscalateToHuman(ctx, r.Store, r.Forgejo, r.Repo, HumanFixQuestion(run.Index, run.CommitSHA, failed, r.runLink(run), r.deploys()), "factoryd", kernel.Task{ID: id, SHA: run.CommitSHA, Source: kernel.SourceMainFix})
 	}
 	t, _, err := factoryd.FileAgentTask(ctx, r.Store, r.Forgejo, r.Workflows, r.Timeline, r.Project, b, nil, kernel.Task{
 		ID: id, RiskClass: "standard", BudgetEUR: policy.CardBudget(r.Policy().Document.Budget, r.Project.Budget, policy.TrackDirect, 0), Objective: alerts.IssueObjective(b.Title, b.Body), SHA: run.CommitSHA, Source: kernel.SourceMainFix,

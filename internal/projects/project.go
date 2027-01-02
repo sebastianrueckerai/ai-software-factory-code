@@ -42,7 +42,6 @@ type FactoryPRCardStore interface {
 	IntakeEvents(ctx context.Context, taskID string) ([]kernel.IntakeEvent, error)
 	ConfirmFactoryClose(ctx context.Context, taskID string, issue int64) error
 	// a project without agents gets a human card (FileFactoryPRTask)
-	TaskByIssue(ctx context.Context, repository string, issueNumber int64) (kernel.Task, bool, error)
 	// ChainCard is repository's newest card of source, which the gate's
 	// check reads before it files its own.
 	ChainCard(ctx context.Context, repository, source string) (kernel.Task, bool, error)

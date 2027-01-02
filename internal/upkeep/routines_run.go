@@ -182,7 +182,11 @@ func (r *Jobs) fileHumanCard(ctx context.Context, rr *routineRun) (RoutineRunRes
 
 // humanCard files q as a human card of the routine's run.
 func (r *Jobs) humanCard(ctx context.Context, rr *routineRun, q cases.HumanQuestion) (kernel.Task, int64, error) {
-	return factoryd.FileHumanTask(ctx, r.Store, r.Forgejo, r.Timeline, rr.p.Repo(), q, []string{"routine"}, kernel.Task{ID: kernel.NewTaskID(), Kind: "human",
+	id, err := factoryd.FilingID(ctx, r.Store, "routine", rr.in.Project, rr.in.Routine, strconv.Itoa(rr.run.Run), "")
+	if err != nil {
+		return kernel.Task{}, 0, err
+	}
+	return factoryd.FileHumanTask(ctx, r.Store, r.Forgejo, r.Timeline, rr.p.Repo(), q, []string{"routine"}, kernel.Task{ID: id, Kind: "human",
 		RiskClass: "standard", Source: kernel.SourceRoutine, Author: r.Forgejo.BotUser}, messenger.RoutineDecider(rr.in.Routine, rr.run.Run, rr.rt.Words()))
 }
 
