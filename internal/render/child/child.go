@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -75,6 +77,14 @@ func Run(args []string, store string, limit time.Duration, stdin io.Reader, stdo
 		return 1
 	}
 	debug.SetMemoryLimit(memory * 3 / 4)
+	// stderr is the refusal's text, so the libraries' warnings go nowhere
+	log.SetOutput(io.Discard)
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	os.Stderr = null
 	time.AfterFunc(limit, func() {
 		fmt.Fprintf(stderr, "the build of the objects took longer than %s: make the change smaller, or call `escalate` with this text\n", limit)
 		os.Exit(1)
@@ -134,6 +144,10 @@ func Run(args []string, store string, limit time.Duration, stdin io.Reader, stdo
 	return usage()
 }
 
+// noMemory matches the last words of Go's runtime when it gets no more memory.
+// The runtime may also use the memory that it did not get, which ends in SIGSEGV.
+var noMemory = regexp.MustCompile(`^(fatal error|runtime): .*memory|^fatal error: unexpected signal|^SIGSEGV`)
+
 // slot lets one child build objects at a time: the bounds of two would
 // pass the memory of factoryd's container.
 var slot = make(chan struct{}, 1)
@@ -181,7 +195,10 @@ func Facts(store string) func(ctx context.Context, risk policy.Risk, before, aft
 			return nil, fmt.Errorf("factoryd objects facts: %w: %s", err, textutil.Truncate(says, 1000))
 		case exit.ExitCode() != 1:
 			line, _, _ := strings.Cut(says, "\n")
-			return nil, facts.Refused(fmt.Sprintf("the build of the objects ended without an answer (%s: %s). It may use %d MiB of memory: make the change smaller if it adds many or large objects, else call `escalate` with this text", err, textutil.Truncate(line, 200), memory>>20))
+			if noMemory.MatchString(line) {
+				return nil, facts.Refused(fmt.Sprintf("the build of the objects reached its bound of %d MiB of memory (%s): make the change smaller if it adds many or large objects, else call `escalate` with this text", memory>>20, textutil.Truncate(line, 200)))
+			}
+			return nil, facts.Refused(fmt.Sprintf("the build of the objects ended without an answer (%s: %s): call `escalate` with this text", err, textutil.Truncate(line, 200)))
 		}
 		return nil, facts.Refused(textutil.Truncate(says, 2000))
 	}

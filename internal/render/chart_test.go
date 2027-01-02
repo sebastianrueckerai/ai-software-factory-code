@@ -30,7 +30,7 @@ func chartArchive(t *testing.T, version string) []byte {
 		"app/values.yaml": "memory: 1Gi\nmode: fast\npassword: none\n",
 		"app/templates/app.yaml": `apiVersion: apps/v1
 kind: Deployment
-metadata: {name: {{ .Release.Name }}, labels: {chart: "{{ .Chart.Version }}"}}
+metadata: {name: {{ .Release.Name }}, labels: {chart: "{{ .Chart.Version }}"}, annotations: {checksum/config: {{ toYaml .Values | sha256sum }}}}
 spec:
   selector: {matchLabels: {app: app}}
   template:
@@ -135,6 +135,12 @@ func releasedWith(t *testing.T, old, now string) map[string]string {
 	return out
 }
 
+// valuesSum is the chart's checksum/config: the hash of all its values as YAML,
+// with more between the other keys.
+func valuesSum(memory, more string) string {
+	return strings.TrimPrefix(digest([]byte(more+"memory: "+memory+"\nmode: slow\npassword: (a value from a Secret)")), "sha256:")
+}
+
 // postRenderer is the release's one entry of postRenderers, as JSON.
 const postRenderer = `{"kustomize":{"patches":[{"patch":"[{\"op\": \"add\", \"path\": \"/spec/template/spec/priorityClassName\", \"value\": \"%s\"}]","target":{"kind":"Deployment","name":"app"}}]}}`
 
@@ -152,8 +158,9 @@ func TestAChangeOfAReleaseShowsInItsObjects(t *testing.T) {
 		"the file's value":          {"mode: slow", "mode: odd", []facts.Fact{{Type: facts.ChangesSetting, Object: dep, Field: app + "env/[MODE]/value", Before: "slow", After: "odd"}, {Type: facts.ChangesConfig, Object: "platform/ConfigMap/app-values", Field: "data/values.yaml/mode", Before: "slow", After: "odd"}}},
 		"a patch after the chart": {`"value": "high"`, `"value": "low"`, []facts.Fact{{Type: facts.ChangesField, Object: dep, Field: spec + "priorityClassName", Before: "high", After: "low"},
 			{Type: facts.ChangesDelivery, Object: rel, Field: "spec/postRenderers/[]", Before: fmt.Sprintf(postRenderer, "high")}, {Type: facts.ChangesDelivery, Object: rel, Field: "spec/postRenderers/[]", After: fmt.Sprintf(postRenderer, "low")}}},
-		"a value that shows nowhere": {"values: {memory: 2Gi}", "values: {memory: 2Gi, hidden: 1}", []facts.Fact{{Type: facts.ChangesDelivery, Object: rel, Field: "spec/values/hidden", After: "1"}}},
-		"another key of the Secret":  {"valuesKey: password", "valuesKey: admin", []facts.Fact{{Type: facts.ChangesUnseen, Object: rel, Field: "spec/valuesFrom/[app]/valuesKey", Before: "password", After: "admin"}}},
+		"a value that shows nowhere": {"values: {memory: 2Gi}", "values: {memory: 2Gi, hidden: 1}", []facts.Fact{{Type: facts.ChangesDelivery, Object: rel, Field: "spec/values/hidden", After: "1"},
+			{Type: facts.ChangesLabel, Object: dep, Field: "metadata/annotations/checksum/config", Before: valuesSum("2Gi", ""), After: valuesSum("2Gi", "hidden: 1\n")}}},
+		"another key of the Secret": {"valuesKey: password", "valuesKey: admin", []facts.Fact{{Type: facts.ChangesUnseen, Object: rel, Field: "spec/valuesFrom/[app]/valuesKey", Before: "password", After: "admin"}}},
 		"another version": {"version: 1.0.0", "version: 1.1.0", []facts.Fact{
 			{Type: facts.ChangesDelivery, Object: rel, Field: "spec/chart/spec/version", Before: "1.0.0", After: "1.1.0"},
 			{Type: facts.ChangesLabel, Object: dep, Field: "metadata/labels/chart", Before: "1.0.0", After: "1.1.0"}}},
@@ -180,7 +187,8 @@ func TestABaseLayerReleaseCoversItsObjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, got, []facts.Fact{{Type: facts.ChangesResources, Object: "base/Deployment/app", Base: true, Field: spec + "containers/[app]/resources/limits/memory", Before: "2Gi", After: "3Gi"}})
+	same(t, got, []facts.Fact{{Type: facts.ChangesResources, Object: "base/Deployment/app", Base: true, Field: spec + "containers/[app]/resources/limits/memory", Before: "2Gi", After: "3Gi"},
+		{Type: facts.ChangesLabel, Object: "base/Deployment/app", Base: true, Field: "metadata/annotations/checksum/config", Before: valuesSum("2Gi", ""), After: valuesSum("3Gi", "")}})
 }
 
 // The same chart from the OCI repository builds the same objects.

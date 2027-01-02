@@ -1,6 +1,8 @@
 package render
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -140,6 +142,12 @@ func (s sorter) compare(a, b *build) []facts.Fact {
 	maps.Copy(keys, b.objects)
 	var out []facts.Fact
 	shown := map[string]map[[2]string]bool{} // by release, the two values of each change in the objects of its chart
+	moved := map[string]bool{}               // the releases whose objects differ in more than a checksum
+	for key, is := range b.objects {
+		if is.from != "" && !moved[is.from] {
+			moved[is.from] = slices.ContainsFunc(differences(a.objects[key], is), func(l leaf) bool { return !isChecksum(l) })
+		}
+	}
 	for _, key := range slices.Sorted(maps.Keys(keys)) {
 		was, had := a.objects[key]
 		is, has := b.objects[key]
@@ -156,7 +164,7 @@ func (s sorter) compare(a, b *build) []facts.Fact {
 				continue
 			}
 		}
-		out = append(out, s.object(was, is, had, has)...)
+		out = append(out, s.object(was, is, had, has, moved[is.from])...)
 		if has && is.from != "" {
 			if shown[is.from] == nil {
 				shown[is.from] = map[[2]string]bool{}
@@ -207,8 +215,23 @@ func plainText(v any) string {
 // chart show.
 var chartFields = []string{"values", "postRenderers"}
 
-// object gives the facts of one object.
-func (s sorter) object(was, is object, had, has bool) []facts.Fact {
+// isChecksum tells whether l is a checksum/ annotation that had a SHA-256 and has
+// another one. A chart computes it from the values or from another object, so it
+// follows from a change that shows on its own.
+func isChecksum(l leaf) bool {
+	n := len(l.path)
+	return n > 2 && l.path[n-2] == "annotations" && strings.HasPrefix(l.path[n-1], "checksum/") && isSHA256(l.before) && isSHA256(l.after)
+}
+
+func isSHA256(v any) bool {
+	s, _ := v.(string)
+	b, err := hex.DecodeString(s)
+	return err == nil && len(b) == sha256.Size
+}
+
+// object gives the facts of one object. moved: its release differs in more than
+// a checksum.
+func (s sorter) object(was, is object, had, has, moved bool) []facts.Fact {
 	switch {
 	case !has:
 		t := facts.RemovesObject
@@ -227,7 +250,7 @@ func (s sorter) object(was, is object, had, has bool) []facts.Fact {
 	}
 	var out []facts.Fact
 	for _, l := range differences(was, is) {
-		if s.harmless(was, is, l) {
+		if s.harmless(was, is, l) || moved && isChecksum(l) && !s.isBase(was) && !s.isBase(is) {
 			continue
 		}
 		out = append(out, s.fact(was, is, l, s.typeOf(is, l)))

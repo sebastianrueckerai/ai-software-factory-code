@@ -39,13 +39,19 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// objectTree is an infra tree of one ConfigMap with the value data.
+// objectTree is an infra tree of one ConfigMap with the value data, and of a
+// release whose values make Helm warn. Kustomize warns of commonLabels.
 func objectTree(t *testing.T, data string) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, body := range map[string]string{
-		"clusters/sf/kustomization.yaml": "resources: [map.yaml]\n",
-		"clusters/sf/map.yaml":           "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a, namespace: b}\ndata:\n  k: x\n" + data,
+		"clusters/sf/kustomization.yaml": "resources: [release.yaml, map.yaml]\ncommonLabels: {a: b}\n",
+		"clusters/sf/release.yaml": "apiVersion: source.toolkit.fluxcd.io/v1\nkind: GitRepository\nmetadata: {name: infra, namespace: b}\nspec: {url: https://store.example/sf/infra}\n---\n" +
+			"apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata: {name: app, namespace: b}\nspec:\n  chart: {spec: {chart: ./app, sourceRef: {kind: GitRepository, name: infra}}}\n  values: {table: {a: 1}}\n",
+		"app/Chart.yaml":         "apiVersion: v2\nname: app\nversion: 1.0.0\n",
+		"app/values.yaml":        "table: 1\n",
+		"app/templates/app.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: app}\n",
+		"clusters/sf/map.yaml":   "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a, namespace: b}\ndata:\n  k: x\n" + data,
 	} {
 		p := filepath.Join(dir, name)
 		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o750), os.WriteFile(p, []byte(body), 0o600)); err != nil {
@@ -69,12 +75,12 @@ func TestTheChildThatBuildsTheObjectsAnswersOrRefuses(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ data, want string }{
 		"no YAML":         {"  : [\n", "clusters/sf does not build"},
-		"too much memory": {strings.Repeat("  ? [a, b, c, d]\n  : {a: b}\n", 2_000_000), "ended without an answer (exit status 2"},
+		"too much memory": {strings.Repeat("  ? [a, b, c, d]\n  : {a: b}\n", 2_000_000), "reached its bound of 384 MiB of memory"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			found, err := child.Facts("")(t.Context(), risk, before, objectTree(t, c.data))
 			var refused facts.Refused
-			if !errors.As(err, &refused) || !strings.Contains(err.Error(), c.want) || found != nil {
+			if !errors.As(err, &refused) || !strings.Contains(err.Error(), c.want) || strings.Contains(strings.ToLower(err.Error()), "warning") || found != nil {
 				t.Fatalf("facts %v, error %v, want a refusal that says %q", found, err, c.want)
 			}
 		})

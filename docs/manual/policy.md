@@ -1416,6 +1416,8 @@ network rule, and its name is `<namespace>/<kind>/<name>`.
 4. An entry of `risk.objects.harmless` takes a fact away when the two values pass its
    `when`. `amount` passes from the old value up to 4 times the old value. `seconds` passes
    from the old value up to 60. No entry covers an object of `risk.objects.base`.
+   A chart's `checksum/` annotation is a hash of its values or of another object. Beside
+   another difference in the objects of the same Helm release it is no fact. Alone it is one.
 5. One fact that is left raises the change to the class with `second_audit: true`. A fact
    on an object of `risk.objects.human` raises it to `policy`. A stricter class of a path
    stays.
