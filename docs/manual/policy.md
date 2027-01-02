@@ -1406,8 +1406,10 @@ network rule, and its name is `<namespace>/<kind>/<name>`.
    each Helm release with its chart, its values and its `postRenderers`. It reads the
    charts from the store `risk.objects.store`, whose public organisations need no login.
    It does not check the values against a chart's `values.schema.json`, since a schema can
-   name a file or an address. It is a child process with bounds on time and memory, and it
-   gets no secret (`internal/render/child`).
+   name a file or an address. The build runs in a child process, which gets no secret of
+   factoryd and ends itself after 90 s. Its parent reads its resident memory every 10 ms
+   and ends it at 384 MiB. So the bound of memory holds under every container runtime
+   (`internal/render/child`).
 3. Each field that differs is one **fact**: a type, the object, the field, and the value
    before and after. The types are a closed list (`internal/render/facts`). A changed file
    that builds no object is a fact too, and so is an object that another Flux part applies
@@ -1429,7 +1431,7 @@ of such a reference is a fact of the type `changes-unseen`, and a part with `pos
 no harmless change.
 
 `factoryd objects check <dir> [--no-charts]` is the same build in the check of a pull
-request. It refuses:
+request, in a child process with the same bounds. It refuses:
 
 - an entry of `human`, `base` or `alerts` that names no object,
 - a Deployment, StatefulSet or DaemonSet that `programs` does not list for its namespace,

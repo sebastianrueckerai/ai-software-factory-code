@@ -1,12 +1,9 @@
-//go:build !race
-
-// The race detector takes more memory than the run's bound. A pull request's
-// check runs the tests without it.
-
 package child_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -30,7 +28,7 @@ func TestMain(m *testing.M) {
 			limit = child.Time
 		}
 		code := child.Run(os.Args[2:], "", limit, os.Stdin, os.Stdout, os.Stderr)
-		if n := runtime.GOMAXPROCS(0); n > 2 {
+		if n := runtime.GOMAXPROCS(0); os.Args[2] == "child" && n > 2 {
 			fmt.Fprintf(os.Stderr, "the run used %d processors, and its bound of memory is for 2\n", n)
 			code = 1
 		}
@@ -73,17 +71,54 @@ func TestTheChildThatBuildsTheObjectsAnswersOrRefuses(t *testing.T) {
 	if err != nil || len(found) != 1 || found[0] != want {
 		t.Fatalf("facts %v, error %v, want %v", found, err, want)
 	}
-	for name, c := range map[string]struct{ data, want string }{
-		"no YAML":         {"  : [\n", "clusters/sf does not build"},
-		"too much memory": {strings.Repeat("  ? [a, b, c, d]\n  : {a: b}\n", 2_000_000), "reached its bound of 384 MiB of memory"},
+	// 2,000,000 entries, written in parts: Linux counts the memory of this
+	// process at the start of a child as the child's
+	tooMuch := objectTree(t, "")
+	large, err := os.OpenFile(filepath.Join(tooMuch, "clusters/sf/map.yaml"), os.O_APPEND|os.O_WRONLY, 0) // #nosec G304 -- a file of this test
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2000 {
+		if _, err := large.WriteString(strings.Repeat("  ? [a, b, c, d]\n  : {a: b}\n", 1000)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := large.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ after, want string }{
+		"no YAML":         {objectTree(t, "  : [\n"), "clusters/sf does not build"},
+		"too much memory": {tooMuch, "reached its bound of 384 MiB of memory"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			found, err := child.Facts("")(t.Context(), risk, before, objectTree(t, c.data))
+			found, err := child.Facts("")(t.Context(), risk, before, c.after)
 			var refused facts.Refused
 			if !errors.As(err, &refused) || !strings.Contains(err.Error(), c.want) || strings.Contains(strings.ToLower(err.Error()), "warning") || found != nil {
 				t.Fatalf("facts %v, error %v, want a refusal that says %q", found, err, c.want)
 			}
 		})
+	}
+	t.Run("too much memory for the command", func(t *testing.T) {
+		rules, err := json.Marshal(risk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "objects", "facts", before, tooMuch) // #nosec G204 G702 -- this test's own program
+		cmd.Stdin = bytes.NewReader(rules)
+		says, err := cmd.CombinedOutput()
+		if cmd.ProcessState.ExitCode() != 1 || !strings.HasPrefix(string(says), "the build of the objects reached its bound of 384 MiB of memory: ") {
+			t.Fatalf("error %v, it says %q, want exit code 1 and the bound", err, says)
+		}
+	})
+	// 768 = 2 x 384: the parent reads the memory every 10 ms, so a child that
+	// takes up to 37 GiB a second is ended below twice the bound
+	var used syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_CHILDREN, &used); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("the largest child took %d MiB", used.Maxrss>>10)
+	if used.Maxrss >= 768<<10 {
+		t.Errorf("the largest child took %d MiB, want less than 768", used.Maxrss>>10)
 	}
 }
 
