@@ -31,6 +31,11 @@ import (
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/words/sessionfacts"
 )
 
+// BaseParts are the parts of the cluster's base layer, by their names in the
+// project file, which are also the names that part-guard knows. All else stands on
+// them, and a revert needs them, so each move of one waits for a fresh backup.
+var BaseParts = []string{"barman-plugin", "cert-manager", "cilium", "cnpg-operator", "flux", "forgejo", "job-images", "kubernetes", "local-path", "openbao", "postgres", "talos", "temporal"}
+
 // PartDeps are what a part's move reads and writes beside the jobs' own.
 type PartDeps struct {
 	// Chain judges a commit of main by the rule of the chain poller's head
@@ -39,8 +44,8 @@ type PartDeps struct {
 		CommitVerdict(ctx context.Context, repository, sha string) (verdict string, findings []string, err error)
 	}
 	Rollout *factoryd.RolloutChecks
-	// Pauses starts the pause of a move that can change stored data or
-	// restarts the nodes, and Busy are the namespaces where a session or a
+	// Pauses starts the pause of a move that can change stored data or is of
+	// the base layer, and Busy are the namespaces where a session or a
 	// check runs or is about to (Placer.Busy).
 	Pauses factoryd.Pauses
 	Busy   func(ctx context.Context) ([]string, error)
@@ -196,7 +201,7 @@ func (r *Jobs) PartOpen(ctx context.Context, taskID string) (taskflow.PartOpened
 	if m.filed.Move.To != list.Units[i].To {
 		m.filed.Again = "" // of another version
 	}
-	m.filed.Move, m.filed.Data, m.filed.Nodes = list.Units[i], partData(res), m.part.NodeJob
+	m.filed.Move, m.filed.Data, m.filed.Nodes, m.filed.Base = list.Units[i], partData(res), m.part.NodeJob, slices.Contains(BaseParts, m.part.Name)
 	b, objective := r.bumpFace(m.Repository, m.rt, m.filed, kernel.SourcePart, "The references that move:\n- "+strings.Join(movesText(res.Moves), "\n- "))
 	if m.part.Notes != "" { // the project file's own link
 		b.Body += "\n\nThe maker's release notes: " + m.part.Notes
@@ -271,7 +276,7 @@ func (r *Jobs) nodesRefuse(ctx context.Context, p kernel.Project, m Move) bool {
 
 // opened is m's open pull request pr as the card's run reads it.
 func (m partRun) opened(pr forge.PullRequestRef) taskflow.PartOpened {
-	return taskflow.PartOpened{PR: gateresults.PullRequest{Number: pr.Number, URL: pr.URL}, Head: m.filed.Head, Data: m.filed.Data, Nodes: m.part.NodeJob}
+	return taskflow.PartOpened{PR: gateresults.PullRequest{Number: pr.Number, URL: pr.URL}, Head: m.filed.Head, Data: m.filed.Data, Nodes: m.part.NodeJob, Base: m.filed.Base}
 }
 
 // openPart commits changes on card m's branch, cut from head of main, and
@@ -300,7 +305,7 @@ func (r *Jobs) openPart(ctx context.Context, m *partRun, head string, changes ma
 }
 
 // PartPause pauses every project for the move of card taskID's part, which
-// can change stored data or restarts the nodes, and waits until no session and
+// can change stored data or is of the base layer, and waits until no session and
 // no check runs. It answers "", or why the move is put off: some still ran
 // after partPauseShort, and after taskflow.PartPauseLong once partShortNights
 // nights put it off. It ends none of them. The next run tries the move again.
@@ -427,8 +432,9 @@ func (r *Jobs) guardState(ctx context.Context, m partRun, asked time.Time) map[s
 	return state
 }
 
-// PartBackup asks the guard for a backup of the data of card taskID's part
-// and is why there is none, "" once it stands.
+// PartBackup asks the guard for the backup before the move of card taskID's part,
+// of the part's own data and of what a new cluster needs, and is why there is
+// none, "" once it stands.
 func (r *Jobs) PartBackup(ctx context.Context, taskID string) (string, error) {
 	defer beat(ctx)()
 	m, pr, err := r.partPull(ctx, taskID)
@@ -438,7 +444,7 @@ func (r *Jobs) PartBackup(ctx context.Context, taskID string) (string, error) {
 	said, why, err := r.askGuard(ctx, m, phaseBackup, guardBackedUp)
 	if err != nil || why != "" {
 		if why != "" {
-			why = "the backup of the part's data failed: " + why
+			why = "the factory did not merge the move, since the backup before it failed: " + why
 		}
 		return why, err
 	}
@@ -624,14 +630,30 @@ func (r *Jobs) awaitNodeJob(ctx context.Context, m partRun, pin string, merged t
 	}
 }
 
+// putBack says on the card that the old version is back, and backMark is that with
+// what the nodes keep, the end of the cause that the return records.
+func (m partRun) putBack() string {
+	if m.part.NodeJob {
+		return "The factory put the pin of " + m.filed.Move.From + " back"
+	}
+	return "The factory put " + m.filed.Move.From + " back"
+}
+
+func (m partRun) backMark() string {
+	if m.part.NodeJob {
+		return m.putBack() + ". A node that already ran " + m.filed.Move.To + " keeps it."
+	}
+	return m.putBack() + "."
+}
+
 // PartJudge judges the merge of card taskID's move and is why it fails, ""
 // when the cluster passes. In order: the project's chain is green on the
 // merge, the dependencies answer but for those down before it, a canary card
 // merges (a move of the nodes has the canary of its own job), and after
 // alerts.RolloutSettle the dependencies answer again, no alert that the
 // project's namespaces raised since counts (factoryd.AwaitAlertJudgment), and
-// the platform ended no session since. A move that went back already fails: a restore of Temporal
-// starts the card's run again before that return.
+// the platform ended no session since. A move that went back already fails for the cause that its first
+// judgment gave: a restore of Temporal starts the card's run again before that return.
 func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.PartLanded) (taskflow.PartFault, error) {
 	defer beat(ctx)()
 	fault := func(why string, err error) (taskflow.PartFault, error) { return taskflow.PartFault{Why: why}, err }
@@ -639,7 +661,8 @@ func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.Par
 	if err != nil {
 		return fault("", err)
 	}
-	marks, err := r.Store.TaskEventsOfKind(ctx, taskID, kernel.EventBumpClosed, 1)
+	var closed factoryd.UpdateClose
+	back, err := r.bumpEvent(ctx, taskID, kernel.EventBumpClosed, "close", &closed)
 	if err != nil {
 		return fault("", err)
 	}
@@ -647,7 +670,10 @@ func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.Par
 	if err != nil {
 		return fault("", err)
 	}
-	if len(marks) > 0 || phase == phaseRestore || phase == phaseReverted {
+	if back && closed.Why != "" { // the first judgment's cause, which the return wrote
+		return taskflow.PartFault{Why: strings.TrimSuffix(closed.Why, ". "+m.backMark()), Again: closed.Again}, nil
+	}
+	if back || phase == phaseRestore || phase == phaseReverted {
 		return fault("the factory took this move back already, and its run started again", nil)
 	}
 	if phase == phaseEnded { // an earlier attempt judged the move and broke off
@@ -1008,13 +1034,8 @@ func (r *Jobs) PartReturn(ctx context.Context, taskID string, landed taskflow.Pa
 			return taskflow.PartReturned{Said: "Nothing merged, so the cluster keeps " + m.filed.Move.From}, nil
 		}
 	}
-	back := "The factory put " + m.filed.Move.From + " back"
-	mark := back + "."
-	if m.part.NodeJob {
-		back = "The factory put the pin of " + m.filed.Move.From + " back"
-		mark = back + ". A node that already ran " + m.filed.Move.To + " keeps it."
-	}
-	if err := r.markClosed(ctx, taskID, factoryd.UpdateClose{Again: fault.Again, Why: strings.TrimSuffix(fault.Why, ".") + ". " + mark}); err != nil {
+	back := m.putBack()
+	if err := r.markClosed(ctx, taskID, factoryd.UpdateClose{Again: fault.Again, Why: strings.TrimSuffix(fault.Why, ".") + ". " + m.backMark()}); err != nil {
 		return taskflow.PartReturned{}, err
 	}
 	restore := m.filed.Data && phase != phaseReverted // else an earlier return came past it

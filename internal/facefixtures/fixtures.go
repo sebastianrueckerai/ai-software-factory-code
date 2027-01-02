@@ -569,7 +569,7 @@ var agentSources = []agentSource{
 	}, cases.BriefFacts{Name: "Move go from 1.26.10 to 1.26.11", Of: update.Name, Why: update.Why}},
 	{kernel.SourcePart, func(b *builder, n int64, status string) kernel.Task {
 		brief := cases.SourceBriefs[kernel.SourcePart](cases.BriefFacts{Name: "Move forgejo from 17.0.1 to 17.1.0", Of: update.Name, Why: update.Why})
-		brief.Body = upkeep.PartText(upkeep.Move{Group: "forgejo", From: "17.0.1", To: "17.1.0"}, true, false)
+		brief.Body = upkeep.PartText(upkeep.Move{Group: "forgejo", From: "17.0.1", To: "17.1.0"}, true, true, false)
 		t := b.briefed(n, status, kernel.SourcePart, 3*time.Hour, brief)
 		t.Author, t.AuthorWriter = "factory-agent", false
 		return t

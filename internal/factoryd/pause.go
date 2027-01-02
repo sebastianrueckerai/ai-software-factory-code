@@ -19,7 +19,7 @@ import (
 )
 
 // PartPause is the pause of every project for the move of a part that can
-// change stored data or restarts the nodes: while it holds, no session, no CI
+// change stored data or is of the base layer: while it holds, no session, no CI
 // job and no gate's runner pod starts, and no card merges its pull request. It
 // holds while its card is open, or until EndPause.
 type PartPause struct {
@@ -127,8 +127,8 @@ func (s *cardStore) ClusterMoved(ctx context.Context, from, to time.Time) (moved
 }
 
 // PartMoving is a part's move in whose window an alert started: Issue is its
-// card's, 0 for none, and Nodes and Data say which machinery moves it, the job
-// node-update or part-guard.
+// card's, 0 for none, and Nodes and Data say which machinery works for it, the job
+// node-update or part-guard, which also makes the backup of the base layer.
 type PartMoving struct {
 	Issue       int64
 	Nodes, Data bool
@@ -139,7 +139,7 @@ type PartMoving struct {
 // end of one move and the start of the next: Nodes and Data are of either.
 func (s *cardStore) MovingPart(ctx context.Context, at time.Time) (PartMoving, error) {
 	var m PartMoving
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(min(m.issue_number), 0), COALESCE(bool_or((f.filed->>'Nodes')::boolean), false), COALESCE(bool_or((f.filed->>'Data')::boolean), false)
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(min(m.issue_number), 0), COALESCE(bool_or((f.filed->>'Nodes')::boolean), false), COALESCE(bool_or((f.filed->>'Data')::boolean OR (f.filed->>'Base')::boolean), false)
 		FROM (`+movesSQL+`) m LEFT JOIN LATERAL (SELECT e.detail->'filed' AS filed FROM events e WHERE e.task_id = m.id AND e.kind = $4 ORDER BY e.id DESC LIMIT 1) f ON true
 		WHERE m.source = $3 AND m.during && tstzrange($1, $2, '(]')`, // #nosec G202 -- movesSQL is built from constants
 		at.Add(-alerts.RolloutSettle), at, kernel.SourcePart, kernel.EventBumpFiled).Scan(&m.Issue, &m.Nodes, &m.Data)

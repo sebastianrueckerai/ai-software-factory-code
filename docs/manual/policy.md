@@ -1489,13 +1489,19 @@ The card's run (`internal/taskflow/part.go`, `internal/upkeep/partmove.go`) does
    either while `retry_after` in the state of `node-update` lies ahead: the job starts nothing until then.
 2. It waits for the checks of the pull request. Red ones run once more. When they are red
    again, the version is dropped, unless they are red on main too.
-3. It starts the pause for a move that can change stored data, and for a part
-   with `node_job`, whose nodes restart. Then it waits until no session, no CI
+3. It starts the pause for a move that can change stored data, and for each move of a part of
+   the base layer. The base layer is what all else stands on: the nodes, the network, the disks,
+   the database, Forgejo. `BaseParts` in `partmove.go` lists its parts. Then it waits until no session, no CI
    job, no gate's pod and no pod of the factory's own upkeep runs. After 4
    hours the move is put off: the card closes, and the next run files it again.
    After three put-off nights in a row the wait is 8 hours. The pause ends none
    of them. A human who closes the card ends the wait and the pause at once.
-4. For a move that can change stored data it then asks `part-guard` for a backup and waits 75 minutes at most.
+4. For the same moves it then asks `part-guard` for a fresh backup and waits 75 minutes at most. The
+   backup holds the part's own data and three pieces for a new cluster: a base backup of the database,
+   Forgejo's repositories and a snapshot of etcd, the store of the cluster's own objects. It stops
+   nothing. New sessions and checks wait until the card ends. When the backup fails or is late,
+   nothing merges: the card ends failed with the guard's reason, the pause ends, no version is
+   dropped, and the next run tries the move again.
 5. `factory-gate` approves the pull request and `factory-merge` merges it, at the files that the factory pushed and no others.
 6. For a part with `node_job` it waits, up to 6 hours, for the job `node-update`. The move is
    done when `done_<part>` in the ConfigMap `node-update/state` equals the card's target
@@ -1554,6 +1560,8 @@ How the pause ends:
   passed with no answer is written again, since the guard ignores one that is a day old.
   The guard refuses `ended` and `reverted` while a failed restore left the old data in place: Keep
   is no answer then, and "Merge the revert" asks for the restore again.
+- **Another part of the base layer, such as Cilium.** Nothing restores data there and no node moves,
+  so the pause ends with the card, or before a human is asked about a return that failed.
 - **A part with `node_job`.** Nothing restores data there, so the pause ends with the work on the
   nodes, before any question to a human. The job drains and restarts a node also after it wrote
   `failed_<part>`. The wait ends when `phase` was empty or `idle` for 5 minutes and one more thing
@@ -1578,7 +1586,7 @@ An event, such as "Job failed", tells what happened, so it files its card at
 once, also during a move. There is one exception. A failed Job of the machinery
 that this move uses belongs to the move's card and files nothing in that time
 (`ownJob`). For a part with `node_job` that is each Job in the namespace
-`node-update`. For a move of stored data it is each Job in the namespace
+`node-update`. For a move that waits for a backup it is each Job in the namespace
 `part-guard` or with a name that starts with `part-guard-`. A stop of the other
 one files its card, since the move does not read it. Outside a move, such a Job
 files its card too and the card stays open as long as `stopped` in the state of
@@ -1613,11 +1621,17 @@ pause stands and the move goes back like any failed one.
 
 | `phase` of the ask | What the guard does | Its answer | At the deadline |
 |---|---|---|---|
-| `backup` | stops Flux for the part and makes a backup | `backed-up` or `failed` | it ends by itself and starts Flux again (75 minutes) |
+| `backup` | makes the backup, while everything runs | `backed-up` or `failed`, and the card gives its `why` | it ends by itself (75 minutes) |
 | `merge` | lets Flux apply the new version | none | it restores the backup, since no verdict came (3 hours after the merge) |
 | `restore` | restores the backup now, or for a part that stores nothing says so and holds nothing | `restored` or `failed`, and the card gives its `why` | the factory asks a human (75 minutes) |
 | `reverted` | empties `touched`, starts Flux again and empties `held` once Flux applied main: main holds the old version | `failed` when the restore did not end | the factory asks a human (40 minutes) |
 | `ended` | the same as `reverted`, and restores nothing: the move is over. Each data move ends with it or with `reverted` | `failed` when the old data is back | the factory asks a human (40 minutes) |
+
+A move of the base layer that cannot change stored data gets the ask `backup` alone. Its way back is
+the revert, so no deadline restores anything, and the guard holds nothing for it.
+
+`part-guard` has no way to the nodes, so the job `node-update` makes the etcd snapshot. It reads the
+running backup in `part-guard/state` and answers with `snapshot_for` and `snapshot` in its own state.
 
 The job `node-update` asks for its canary the same way. It writes `id`, `node` and `target`
 into `factory/node-canary-request`. factoryd files one canary card for each `id`, pinned to

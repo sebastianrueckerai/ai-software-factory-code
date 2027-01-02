@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/workflow"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/kernel"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/policy"
@@ -128,14 +129,16 @@ func (p *partRig) want(t *testing.T, final, reason string, drops []bool, steps .
 
 const partDone = "the cluster runs the new versions, and its test passed"
 
-// A move that changes no stored data and restarts no node pauses nothing. The
-// other two wait for quiet before the merge. A move of stored data makes a
-// backup too and tells the guard its end. For a move of the nodes their job is
-// waited for before the judgment.
+// A move outside the base layer that changes no stored data pauses nothing. The
+// others wait for quiet and a backup before the merge. A move of stored data tells
+// the guard its end. For a move of the nodes their job is waited for before the
+// judgment. Nodes without Base is a card that an older factoryd opened.
 func TestAPartsMoveMergesAndIsJudged(t *testing.T) {
 	newPartRig(t, nil).want(t, "done", partDone, nil, "open", "land", "judge")
 	newPartRig(t, func(p *partRig) { p.opened.Data = true }).want(t, "done", partDone, nil, "open", "pause", "backup", "land", "judge", "end")
 	newPartRig(t, func(p *partRig) { p.opened.Nodes = true }).want(t, "done", partDone, nil, "open", "pause", "land", "nodes", "judge", "unpause")
+	newPartRig(t, func(p *partRig) { p.opened.Base = true }).want(t, "done", partDone, nil, "open", "pause", "backup", "land", "judge")
+	newPartRig(t, func(p *partRig) { p.opened.Nodes, p.opened.Base = true, true }).want(t, "done", partDone, nil, "open", "pause", "backup", "land", "nodes", "judge", "unpause")
 	newPartRig(t, func(p *partRig) { p.opened = taskflow.PartOpened{Current: "nothing left"} }).want(t, "done", "nothing left", nil, "open")
 }
 
@@ -157,6 +160,8 @@ func TestAFailedMoveIsReturned(t *testing.T) {
 		want(t, "failed", "not mergeable", []bool{false}, "open", "land")
 	newPartRig(t, func(p *partRig) { p.opened.Data, p.backup = true, "no space" }).
 		want(t, "failed", "no space", []bool{false}, "open", "pause", "backup", "end")
+	newPartRig(t, func(p *partRig) { p.opened.Base, p.backup = true, "no etcd snapshot" }).
+		want(t, "failed", "no etcd snapshot", []bool{false}, "open", "pause", "backup")
 	newPartRig(t, func(p *partRig) { p.judgeErr = activityio.TerminalError("the store is away") }).
 		want(t, "failed", "the test of the cluster did not run: the store is away. The factory put 1.0 back", []bool{true}, "open", "land", "judge", "return")
 	newPartRig(t, func(p *partRig) { p.judgeWhy, p.again = "a session died", true }).
@@ -173,6 +178,36 @@ func TestAFailedMoveIsReturned(t *testing.T) {
 	if len(p.landings) != 1 || p.landings[0].Commit != "m1" {
 		t.Errorf("the return was asked with %+v, want the merge commit m1", p.landings)
 	}
+}
+
+// A card that the new factoryd opened and the old one took past the backup has no
+// marker of it in its history, so the run goes on as it did.
+func TestAMoveFromBeforeTheBaseLayersBackupGoesOn(t *testing.T) {
+	before := func(nodes bool) *partRig {
+		p := newPartRig(t, func(p *partRig) { p.opened.Base, p.opened.Nodes = true, nodes })
+		p.env.OnGetVersion("part-base-backup", workflow.DefaultVersion, workflow.Version(1)).Return(workflow.DefaultVersion)
+		return p
+	}
+	before(false).want(t, "done", partDone, nil, "open", "land", "judge")
+	before(true).want(t, "done", partDone, nil, "open", "pause", "land", "nodes", "judge", "unpause")
+}
+
+// The pause of a move of the base layer that changes no stored data ends before a
+// human is asked about its return, and the ask does not say that it stands.
+func TestAStuckMoveOfTheBaseLayerEndsItsPauseFirst(t *testing.T) {
+	p := newPartRig(t, func(p *partRig) {
+		p.opened.Base, p.judgeWhy = true, "the chain is red"
+		p.returns = []taskflow.PartReturned{{Took: true, Why: "The revert did not merge: a conflict"}}
+	})
+	p.env.RegisterDelayedCallback(func() {
+		if len(p.steps) == 0 || p.steps[len(p.steps)-1] != "unpause" || len(p.tripInputs) != 1 {
+			t.Errorf("steps %v and %d asks while the human is asked, want the pause ended", p.steps, len(p.tripInputs))
+		}
+	}, 2*time.Hour)
+	p.answerRevertAfter(3*time.Hour, 701, cases.ActKeepRoll)
+	const asked = "The move failed: the chain is red. The revert did not merge: a conflict" + orKeep
+	p.want(t, "done", asked+"; a human kept the change, so it stays live", nil, "open", "pause", "backup", "land", "judge", "return", "unpause")
+	p.asked(t, asked)
 }
 
 // Checks run before the pause. Red ones run once more; red again, the move

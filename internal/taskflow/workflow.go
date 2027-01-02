@@ -636,6 +636,10 @@ const (
 	// refutation code read goes to a human once, on the findings-repeated
 	// ask (dispute). A run from before sends it back to the agent.
 	versionFindingDisputes workflow.Version = 1
+	// versionPartBaseBackup (change id "part-base-backup", read before the
+	// pause of a move of the base layer's part): the move waits for a fresh
+	// backup, under a pause when it had none. A run from before merges without.
+	versionPartBaseBackup workflow.Version = 1
 	// versionPolicyFindingsStage (change id "policy-findings-stage", read
 	// where the policy gate's cheat findings go back): they are recorded
 	// and counted under the stage policy. A run from before keeps them

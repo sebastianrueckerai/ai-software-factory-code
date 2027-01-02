@@ -168,12 +168,49 @@ func TestADataMoveTellsTheGuardItsPhases(t *testing.T) {
 	}
 }
 
+// A move of the base layer that changes no stored data waits for the guard's
+// backup and tells it nothing more: no deadline restores anything, since the
+// revert is its way back.
+func TestAMoveOfTheBaseLayerWaitsForItsBackup(t *testing.T) {
+	r := newFollowRig(t, followBehind(), func(parts []policy.Part) { parts[0].Name = "cilium" })
+	r.maps.answer = guard(map[string]string{"backup": "backed-up"})
+	c, opened := r.open("cilium")
+	if !opened.Base || opened.Data || opened.Nodes {
+		t.Fatalf("opened = %+v, want the base layer alone", opened)
+	}
+	followWant(t, c.Objective, "The rest of the cluster stands on this part. Before the merge the factory starts no new session and no new check, and waits for the running ones. "+
+		"Then it makes a backup of the database, of Forgejo's repositories and of etcd, the store of the cluster's own objects. Without that backup it does not merge.")
+	if why := must[string](t)(step[string](t, r, taskflow.ActivityPartBackup, c.ID)); why != "" {
+		t.Fatalf("the backup: %s", why)
+	}
+	if ask := r.maps.data["factory/part-move"]; ask["id"] != c.ID || ask["part"] != "cilium" {
+		t.Fatalf("part-move = %v, want the part cilium of %s", ask, c.ID)
+	}
+	// a failed Job of part-guard in that time belongs to this card
+	if _, err := r.pg.StartPause(t.Context(), c.ID, "cilium", time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := r.pg.MovingPart(t.Context(), time.Now()); err != nil || m.Issue != c.IssueNumber || !m.Data || m.Nodes {
+		t.Fatalf("moving = %+v, %v, want card %d with the jobs of part-guard", m, err, c.IssueNumber)
+	}
+	if why := r.judge(c.ID, r.land(c)); why != "" {
+		t.Fatalf("the judgment: %s", why)
+	}
+	if want := []string{"backup"}; !slices.Equal(r.maps.writes, want) {
+		t.Fatalf("phases %v, want %v", r.maps.writes, want)
+	}
+	// a part outside the base layer waits for none
+	if _, opened := newFollowRig(t, followBehind()).open("litellm"); opened.Base {
+		t.Error("litellm is of the base layer")
+	}
+}
+
 // Without a backup nothing merges: a guard that fails, and one that never
 // answers.
 func TestADataMoveNeedsItsBackup(t *testing.T) {
 	for answer, want := range map[string]string{
-		"failed": "the backup of the part's data failed: no space left",
-		"":       "the backup of the part's data failed: the job part-guard, which backs up and restores a part's data, did not answer within 75 minutes. Read its log in the namespace part-guard",
+		"failed": "the factory did not merge the move, since the backup before it failed: no space left",
+		"":       "the factory did not merge the move, since the backup before it failed: the job part-guard, which backs up and restores a part's data, did not answer within 75 minutes. Read its log in the namespace part-guard",
 	} {
 		r := newFollowRig(t, followBehind(), provenData)
 		r.maps.answer = guard(map[string]string{"backup": answer})
@@ -516,7 +553,8 @@ func TestAReturnFindsTheMergeOfAStepThatBrokeOff(t *testing.T) {
 }
 
 // A restored Temporal starts the card's run again before its merge. The
-// cluster it would test is the restored one, so the move stays failed.
+// cluster it would test is the restored one, so the move stays failed, and for the
+// cause that the first judgment gave, with its word on the next try.
 func TestAJudgmentAfterARestoreFails(t *testing.T) {
 	const want = "the factory took this move back already, and its run started again"
 	for _, phase := range []string{"restore", "reverted"} {
@@ -526,13 +564,16 @@ func TestAJudgmentAfterARestoreFails(t *testing.T) {
 			t.Errorf("phase %s: why = %q, want %q", phase, why, want)
 		}
 	}
-	r, id, landed := partLanded(t, followFluxGreen)
-	r.back(id, landed, "the canary did not merge")
-	if why := r.judge(id, landed); why != want {
-		t.Errorf("a recorded return: why = %q, want %q", why, want)
+	for _, nodes := range []bool{false, true} {
+		r, id, landed := partLanded(t, followFluxGreen, func(parts []policy.Part) { parts[0].NodeJob = nodes })
+		first := taskflow.PartFault{Why: "the alert “Job failed” of namespace platform fired after the merge", Again: nodes}
+		must[taskflow.PartReturned](t)(step[taskflow.PartReturned](t, r, taskflow.ActivityPartReturn, id, landed, first))
+		if got := must[taskflow.PartFault](t)(step[taskflow.PartFault](t, r, taskflow.ActivityPartJudge, id, landed)); got != first {
+			t.Errorf("nodes %v, a recorded return: %+v, want the first cause %+v", nodes, got, first)
+		}
 	}
 	// another card's phase says nothing about this one
-	r, id, landed = partLanded(t, followFluxGreen, provenData)
+	r, id, landed := partLanded(t, followFluxGreen, provenData)
 	r.maps.put("factory/part-move", map[string]string{"id": "t-other", "phase": "restore"})
 	if why := r.judge(id, landed); why != "" {
 		t.Errorf("another card's restore: why = %q, want none", why)
