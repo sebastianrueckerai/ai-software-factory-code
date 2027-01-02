@@ -553,7 +553,8 @@ func TestAReturnFindsTheMergeOfAStepThatBrokeOff(t *testing.T) {
 }
 
 // A restored Temporal starts the card's run again before its merge. The
-// cluster it would test is the restored one, so the move stays failed.
+// cluster it would test is the restored one, so the move stays failed, and for the
+// cause that the first judgment gave, with its word on the next try.
 func TestAJudgmentAfterARestoreFails(t *testing.T) {
 	const want = "the factory took this move back already, and its run started again"
 	for _, phase := range []string{"restore", "reverted"} {
@@ -563,13 +564,16 @@ func TestAJudgmentAfterARestoreFails(t *testing.T) {
 			t.Errorf("phase %s: why = %q, want %q", phase, why, want)
 		}
 	}
-	r, id, landed := partLanded(t, followFluxGreen)
-	r.back(id, landed, "the canary did not merge")
-	if why := r.judge(id, landed); why != want {
-		t.Errorf("a recorded return: why = %q, want %q", why, want)
+	for _, nodes := range []bool{false, true} {
+		r, id, landed := partLanded(t, followFluxGreen, func(parts []policy.Part) { parts[0].NodeJob = nodes })
+		first := taskflow.PartFault{Why: "the alert “Job failed” of namespace platform fired after the merge", Again: nodes}
+		must[taskflow.PartReturned](t)(step[taskflow.PartReturned](t, r, taskflow.ActivityPartReturn, id, landed, first))
+		if got := must[taskflow.PartFault](t)(step[taskflow.PartFault](t, r, taskflow.ActivityPartJudge, id, landed)); got != first {
+			t.Errorf("nodes %v, a recorded return: %+v, want the first cause %+v", nodes, got, first)
+		}
 	}
 	// another card's phase says nothing about this one
-	r, id, landed = partLanded(t, followFluxGreen, provenData)
+	r, id, landed := partLanded(t, followFluxGreen, provenData)
 	r.maps.put("factory/part-move", map[string]string{"id": "t-other", "phase": "restore"})
 	if why := r.judge(id, landed); why != "" {
 		t.Errorf("another card's restore: why = %q, want none", why)

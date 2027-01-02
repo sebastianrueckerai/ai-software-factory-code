@@ -630,14 +630,30 @@ func (r *Jobs) awaitNodeJob(ctx context.Context, m partRun, pin string, merged t
 	}
 }
 
+// putBack says on the card that the old version is back, and backMark is that with
+// what the nodes keep, the end of the cause that the return records.
+func (m partRun) putBack() string {
+	if m.part.NodeJob {
+		return "The factory put the pin of " + m.filed.Move.From + " back"
+	}
+	return "The factory put " + m.filed.Move.From + " back"
+}
+
+func (m partRun) backMark() string {
+	if m.part.NodeJob {
+		return m.putBack() + ". A node that already ran " + m.filed.Move.To + " keeps it."
+	}
+	return m.putBack() + "."
+}
+
 // PartJudge judges the merge of card taskID's move and is why it fails, ""
 // when the cluster passes. In order: the project's chain is green on the
 // merge, the dependencies answer but for those down before it, a canary card
 // merges (a move of the nodes has the canary of its own job), and after
 // alerts.RolloutSettle the dependencies answer again, no alert that the
 // project's namespaces raised since counts (factoryd.AwaitAlertJudgment), and
-// the platform ended no session since. A move that went back already fails: a restore of Temporal
-// starts the card's run again before that return.
+// the platform ended no session since. A move that went back already fails for the cause that its first
+// judgment gave: a restore of Temporal starts the card's run again before that return.
 func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.PartLanded) (taskflow.PartFault, error) {
 	defer beat(ctx)()
 	fault := func(why string, err error) (taskflow.PartFault, error) { return taskflow.PartFault{Why: why}, err }
@@ -645,7 +661,8 @@ func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.Par
 	if err != nil {
 		return fault("", err)
 	}
-	marks, err := r.Store.TaskEventsOfKind(ctx, taskID, kernel.EventBumpClosed, 1)
+	var closed factoryd.UpdateClose
+	back, err := r.bumpEvent(ctx, taskID, kernel.EventBumpClosed, "close", &closed)
 	if err != nil {
 		return fault("", err)
 	}
@@ -653,7 +670,10 @@ func (r *Jobs) PartJudge(ctx context.Context, taskID string, landed taskflow.Par
 	if err != nil {
 		return fault("", err)
 	}
-	if len(marks) > 0 || phase == phaseRestore || phase == phaseReverted {
+	if back && closed.Why != "" { // the first judgment's cause, which the return wrote
+		return taskflow.PartFault{Why: strings.TrimSuffix(closed.Why, ". "+m.backMark()), Again: closed.Again}, nil
+	}
+	if back || phase == phaseRestore || phase == phaseReverted {
 		return fault("the factory took this move back already, and its run started again", nil)
 	}
 	if phase == phaseEnded { // an earlier attempt judged the move and broke off
@@ -1014,13 +1034,8 @@ func (r *Jobs) PartReturn(ctx context.Context, taskID string, landed taskflow.Pa
 			return taskflow.PartReturned{Said: "Nothing merged, so the cluster keeps " + m.filed.Move.From}, nil
 		}
 	}
-	back := "The factory put " + m.filed.Move.From + " back"
-	mark := back + "."
-	if m.part.NodeJob {
-		back = "The factory put the pin of " + m.filed.Move.From + " back"
-		mark = back + ". A node that already ran " + m.filed.Move.To + " keeps it."
-	}
-	if err := r.markClosed(ctx, taskID, factoryd.UpdateClose{Again: fault.Again, Why: strings.TrimSuffix(fault.Why, ".") + ". " + mark}); err != nil {
+	back := m.putBack()
+	if err := r.markClosed(ctx, taskID, factoryd.UpdateClose{Again: fault.Again, Why: strings.TrimSuffix(fault.Why, ".") + ". " + m.backMark()}); err != nil {
 		return taskflow.PartReturned{}, err
 	}
 	restore := m.filed.Data && phase != phaseReverted // else an earlier return came past it
