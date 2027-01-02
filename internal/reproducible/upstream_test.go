@@ -145,8 +145,17 @@ func TestOutsideImagesComeFromTheStore(t *testing.T) {
 	if strings.Contains(string(pr), "UPSTREAM=") {
 		t.Error("pr.yml overrides UPSTREAM: a pull request's build takes the outside images from their upstreams")
 	}
-	if !regexp.MustCompile(`"auths":\{"git\.aisoftwarefactory\.world":\{"auth":"%s"\}\}\}' "\$\(printf 'job:%s' "\$FORGEJO_TOKEN" \| base64 -w0\)"`).Match(pr) {
-		t.Error("pr.yml: no store login from the job token for buildctl")
+	_, imageBuild, _ := strings.Cut(string(pr), "\n  image-build:\n")
+	// The two steps of image-build that call buildctl each give it a new, empty folder, and the job names no
+	// token and no file of a login.
+	if got := regexp.MustCompile(`.*(DOCKER_CONFIG|config\.json|FORGEJO_TOKEN|GITHUB_TOKEN|github\.token|secrets\.|"auths"|auth login).*`).FindAllString(imageBuild, -1); !reflect.DeepEqual(got, []string{
+		"          export DOCKER_CONFIG=$(mktemp -d)", "          export DOCKER_CONFIG=$(mktemp -d)"}) {
+		t.Errorf("image-build of pr.yml can give buildctl a store login:\n%s", strings.Join(got, "\n"))
+	}
+	// its one checkout is the build context, which the build machine can read, so it leaves the job's token out of .git/config
+	if strings.Count(imageBuild, "actions/checkout") != 1 ||
+		!strings.Contains(imageBuild, "      - uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n      - name:") {
+		t.Error("image-build of pr.yml: the checkout keeps the job's token in the build context")
 	}
 }
 
