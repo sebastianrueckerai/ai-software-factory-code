@@ -66,7 +66,7 @@ barman-cloud-plugin v0.16.0 manifest.yaml https://github.com/cloudnative-pg/plug
 local-path-provisioner v0.0.39 local-path-storage.yaml https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.39/deploy/local-path-storage.yaml 6e588dc255fea9799e13e5d34336fbd84fe1d9a9700acf61c6dd6138cc754103 group local-path-provisioner
 # The infra repository's copy of it is clusters/sf/flux-system/gotk-components.yaml.
 # The image lines of Flux's controllers are named-by this line, so they move with it.
-flux2 v2.9.5 install.yaml https://github.com/fluxcd/flux2/releases/download/v2.9.5/install.yaml cc3dcd743af16215838b6937e1fce83745bf24c0dcc6c59737c59df15429caaf
+flux2 v2.10.2 install.yaml https://github.com/fluxcd/flux2/releases/download/v2.10.2/install.yaml 428a968ef6b2bcb3c2b9b99ec03add8cf2384374c2df3fedb2e8c32e3c8fc374
 
 # the jobs that build and sign images (.forgejo/workflows/) download it
 cosign v3.1.7 cosign-linux-amd64 https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64 51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
