@@ -533,6 +533,13 @@ red:
   a project with `parts` do not wait again: they come from the lists of the
   code repository, where they waited.
 
+  The title of a card names the unit and its versions, and no digest
+  (`moveTitle`): the card's text holds those. A part whose references are
+  digests alone takes the version of their lines in the lists. A card that the
+  finder cannot file, move or close stops no other card of the run. The run
+  does the rest and then fails with the name of each such unit. Nothing is
+  dropped, so the next run tries these units again.
+
   A queued card whose unit the list no longer names closes. A unit that
   the list names with `failed`, so a failed lookup too, keeps its card. The new version of a card in
   review is one more commit on its pull request, and its run takes the new
