@@ -22,7 +22,7 @@ spec:
       imagePullSecrets: [{name: forgejo-registry}]
       containers:
         - name: fake-provider
-          image: git.aisoftwarefactory.world/sf/fake-provider@sha256:cc540493c5b5d0495e8dff72790fda67834d689f9b2b448b02a1a841d83f668e
+          image: git.aisoftwarefactory.world/sf/fake-provider@sha256:a5b8b411a28e3a8fde7c41654277aecdd4044ab3c681a89200d013b57f5a7d33
           ports: [{name: http, containerPort: 8080}]
           resources:
             requests: {cpu: 50m, memory: 32Mi}
