@@ -28,7 +28,7 @@ func TestTheFinderFilesACardForEachPartBehind(t *testing.T) {
 	if len(cards) != 2 {
 		t.Fatalf("%d cards, want 2", len(cards))
 	}
-	for i, title := range []string{"Move litellm from 1.102.4 to 1.108.17", "Move cache from 3@000000000000 to 3@888888888888"} {
+	for i, title := range []string{"Move litellm from 1.102.4 to 1.108.17", "Move cache 3 to a new digest"} {
 		c := cards[i]
 		if got, _, _ := strings.Cut(c.Objective, "\n\n"); got != title || c.Source != kernel.SourcePart || c.Kind != "agent" || c.Status != "queued" || c.PRNumber != 0 || len(c.RequiredCapabilities) != 0 {
 			t.Errorf("card %+v, want a queued card of no class titled %q", c, title)
@@ -42,6 +42,31 @@ func TestTheFinderFilesACardForEachPartBehind(t *testing.T) {
 	if res := r.mustRun("cron"); res.Outcome != "no change" || len(r.cards()) != 2 {
 		t.Fatalf("the same lists again: %+v and %d cards", res, len(r.cards()))
 	}
+}
+
+// The references of a part may be digests alone: its card's title then names the
+// version of their lines, and its text the digests.
+func TestACardOfDigestsIsTitledByTheVersionOfTheirLines(t *testing.T) {
+	files, chart := followLists(), ""
+	for i, image := range []string{"charts/cert-manager", "cert-manager-controller", "cert-manager-acmesolver", "cert-manager-startupapicheck", "cert-manager-cainjector", "cert-manager-webhook"} {
+		files["upstream-images.txt"] += "quay.io/jetstack/" + image + ":v1.22.0@sha256:" + followZeros(string("abcdef"[i])) + "\n"
+		chart += "# pin quay.io/jetstack/" + image + "\nref: {digest: \"sha256:" + followZeros(string("123456"[i])) + "\"}\n"
+	}
+	files["k8s/platform/cert-manager/helmrelease.yaml"] = chart
+	files[followCache] = followRegistryAt("0")
+	r := newFollowRig(t, files, func(parts []policy.Part) {
+		parts[0].Name, parts[0].Paths = "cert-manager", []string{"k8s/platform/cert-manager"}
+	})
+	r.mustRun("cron")
+	cards := r.cards()
+	if len(cards) != 2 {
+		t.Fatalf("%d cards, want cert-manager's and the cache's", len(cards))
+	}
+	title, body, _ := strings.Cut(cards[0].Objective, "\n\n")
+	if title != "Move cert-manager to v1.22.0" {
+		t.Errorf("title %q", title)
+	}
+	followWant(t, body, "sha256:111111111111", "sha256:ffffffffffff")
 }
 
 // A move from the part's data step on is listed as waiting for its restore

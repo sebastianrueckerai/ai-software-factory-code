@@ -428,7 +428,7 @@ func (r *followRig) cards() []kernel.Task {
 func (r *followRig) card(part string) kernel.Task {
 	r.t.Helper()
 	for _, c := range slices.Backward(r.cards()) {
-		if strings.HasPrefix(c.Objective, "Move "+part+" from ") {
+		if strings.HasPrefix(c.Objective, "Move "+part+" ") {
 			return c
 		}
 	}

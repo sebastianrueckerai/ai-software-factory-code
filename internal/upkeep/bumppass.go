@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"go.temporal.io/sdk/temporal"
+
 	pins "github.com/sebastianrueckerai/ai-software-factory-code"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/bump"
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -37,6 +39,7 @@ const jointWithin = 7 * 24 * time.Hour
 // the units that stay at their version: the listed moves the update
 // dropped, the moves the list could not make, and the moves that wait: of
 // parts that sessions or checks put off, and to versions that are too new.
+// failed are the cards it could not file, move or close, each with why.
 type updateRun struct {
 	filed, moved []Move
 	again        []string
@@ -44,6 +47,35 @@ type updateRun struct {
 	drops        []BumpDrop
 	kept         []Move
 	waiting      []Move
+	failed       []error
+}
+
+// fail keeps err, the failure of the card of unit, and lets the run go on.
+func (u *updateRun) fail(unit string, err error) {
+	if err != nil {
+		u.failed = append(u.failed, fmt.Errorf("%s: %w", unit, err))
+	}
+}
+
+// err is the run's failure, which names each card of failed, nil for none:
+// terminal when no retry fixes any of them.
+func (u *updateRun) err() error {
+	if len(u.failed) == 0 {
+		return nil
+	}
+	all, retry := u.failed[0], false
+	for i, err := range u.failed {
+		if i > 0 {
+			all = fmt.Errorf("%w; %w", all, err)
+		}
+		app := (*temporal.ApplicationError)(nil)
+		retry = retry || !errors.As(err, &app) || !app.NonRetryable()
+	}
+	all = fmt.Errorf("the update did everything except for these units: %w", all)
+	if !retry {
+		return activityio.TerminalError("%v", all)
+	}
+	return all
 }
 
 // openBump is an open update card with what it moves.
@@ -67,8 +99,9 @@ func waits(t kernel.Task) bool { return t.Status == "queued" && t.AdmittedAt == 
 // one that it does, and waits when there is none. A unit the daily scan names in
 // in takes such a version when it holds the fix, else the newest at once, and
 // comes first among the project's update cards. The versions of parts waited before they came on the lists. It
-// files the held card too (heldCard). A second run over the same list
-// changes nothing.
+// files the held card too (heldCard). An update card that fails stops no other: the run
+// does the rest and then fails with its name (updateRun.err). A second run over
+// the same list changes nothing.
 func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routine, n int, in activityio.RoutineRunInput) (updateRun, error) {
 	lock, _ := r.updateLocks.LoadOrStore(p.Repository, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
@@ -179,24 +212,19 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 		switch {
 		case !ok:
 			filed, err := r.fileBump(ctx, p, rt, f, source, priority)
-			if err != nil {
-				return updateRun{}, err
-			}
+			did.fail(m.name(), err)
 			if filed {
 				did.filed = append(did.filed, m)
 			}
 		case o.filed.Move.To != m.To:
 			moved, err := r.retarget(ctx, p, rt, head, o, f, priority)
-			if err != nil {
-				return updateRun{}, err
-			}
+			did.fail(m.name(), err)
 			if moved {
 				did.moved = append(did.moved, m)
 			}
 		case priority > o.Priority && waits(o.Task):
-			if _, err := r.Routines.RetargetBump(ctx, o.ID, o.Objective, priority, []string{"queued"}); err != nil {
-				return updateRun{}, err
-			}
+			_, err := r.Routines.RetargetBump(ctx, o.ID, o.Objective, priority, []string{"queued"})
+			did.fail(m.name(), err)
 		}
 	}
 	for _, group := range slices.Sorted(maps.Keys(open)) {
@@ -205,15 +233,16 @@ func (r *Jobs) updatePass(ctx context.Context, p kernel.Project, rt policy.Routi
 			continue
 		}
 		closed, err := r.closeUnlisted(ctx, o.ID, head)
-		if err != nil {
-			return updateRun{}, err
-		}
+		did.fail(group, err)
 		if closed {
 			did.closed = append(did.closed, cases.ShownName(o.Task))
 			maps.DeleteFunc(open, func(_ string, c openBump) bool { return c.ID == o.ID })
 		}
 	}
-	return did, r.tryAgain(ctx, p, rt, n, source, again, &did)
+	if err := r.tryAgain(ctx, p, rt, n, source, again, &did); err != nil {
+		return updateRun{}, err
+	}
+	return did, did.err()
 }
 
 // tryAgain files the second try of each version of again, which failed once and
@@ -254,9 +283,7 @@ func (r *Jobs) tryAgain(ctx context.Context, p kernel.Project, rt policy.Routine
 			f.Again, note = againText(set[0], word, since), " (after the move of "+moveText(since)+")"
 		}
 		filed, err := r.fileBump(ctx, p, rt, f, source, 0)
-		if err != nil {
-			return err
-		}
+		did.fail(unitNames(f.moves()), err)
 		if filed {
 			did.again = append(did.again, f.text()+note)
 		}
