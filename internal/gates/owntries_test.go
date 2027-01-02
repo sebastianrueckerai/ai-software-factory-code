@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"go.temporal.io/sdk/activity"
@@ -96,19 +97,21 @@ func TestAReproductionKeepsItsAttemptsWhileThePlatformFailsIt(t *testing.T) {
 			c := g2Pods(t, r)
 			g2ReproCard(r, "go test ./internal/x -run TestY")
 			c.script(tc.pod, tc.pod, tc.pod, tc.pod, tc.pod)
-			var ts testsuite.WorkflowTestSuite
-			env := ts.NewTestWorkflowEnvironment()
-			env.SetTestTimeout(time.Minute)
-			counted := &attempts{}
-			env.SetWorkerOptions(worker.Options{Interceptors: []interceptor.WorkerInterceptor{&factoryd.TerminalForgejoErrors{}, counted}})
-			r.runner.RegisterActivities(env)
-			env.ExecuteWorkflow(func(ctx workflow.Context) error {
-				return workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, workflow.ActivityOptions{StartToCloseTimeout: time.Minute,
-					RetryPolicy: &temporal.RetryPolicy{InitialInterval: time.Second, MaximumAttempts: 5}}), stepnames.ActivityGateReproduction, r.task, r.pr, r.head).Get(ctx, nil)
+			synctest.Test(t, func(t *testing.T) {
+				var ts testsuite.WorkflowTestSuite
+				env := ts.NewTestWorkflowEnvironment()
+				env.SetTestTimeout(time.Minute)
+				counted := &attempts{}
+				env.SetWorkerOptions(worker.Options{Interceptors: []interceptor.WorkerInterceptor{&factoryd.TerminalForgejoErrors{}, counted}})
+				r.runner.RegisterActivities(env)
+				env.ExecuteWorkflow(func(ctx workflow.Context) error {
+					return workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, workflow.ActivityOptions{StartToCloseTimeout: time.Minute,
+						RetryPolicy: &temporal.RetryPolicy{InitialInterval: time.Second, MaximumAttempts: 5}}), stepnames.ActivityGateReproduction, r.task, r.pr, r.head).Get(ctx, nil)
+				})
+				if env.GetWorkflowError() == nil || counted.n != tc.tries {
+					t.Fatalf("%d attempts, error %v; want %d and the error", counted.n, env.GetWorkflowError(), tc.tries)
+				}
 			})
-			if env.GetWorkflowError() == nil || counted.n != tc.tries {
-				t.Fatalf("%d attempts, error %v; want %d and the error", counted.n, env.GetWorkflowError(), tc.tries)
-			}
 		})
 	}
 }

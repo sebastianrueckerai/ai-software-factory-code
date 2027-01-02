@@ -68,6 +68,8 @@ func TestThePauseOfAPartsMoveHoldsTheChecksWait(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, nil)
+			r.cfg.ChecksPoll = time.Second
+			r.build()
 			r.fj.AddStatus(repoFull, r.head, "ci / check", "pending")
 			r.runner.Placer = &factoryd.Placer{Pauses: r.pg}
 			if err := r.pg.CreateTask(t.Context(), kernel.Task{ID: "t-part", Kind: "agent", Status: "in-review", Objective: "move the nodes", Repository: "sf/infra", Source: kernel.SourcePart, Track: "direct", IssueNumber: 40}); err != nil {

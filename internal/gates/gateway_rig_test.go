@@ -148,5 +148,5 @@ func (g *gatewayFake) supervisor() *factoryd.SupervisorModel {
 }
 
 func (g *gatewayFake) litellm() *factoryd.LiteLLMAdmin {
-	return &factoryd.LiteLLMAdmin{BaseURL: g.URL, MasterKey: "mk"}
+	return &factoryd.LiteLLMAdmin{BaseURL: g.URL, MasterKey: "mk", HTTP: unkept}
 }

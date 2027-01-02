@@ -3,6 +3,7 @@ package gates_test
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sebastianrueckerai/ai-software-factory-code/internal/factoryd"
@@ -63,13 +64,12 @@ func TestAGatesWaitStepRecordsHowLongItWaitedForANode(t *testing.T) {
 			r.runner.Placer = &factoryd.Placer{Kube: nodes, Repos: func(context.Context) ([]factoryd.CIRepo, error) { return nil, nil },
 				Need: r.runner.TrackNeed, Namespace: r.runner.SessionNamespace}
 			g2ReproCard(r, "go test ./internal/x -run TestY")
-			go func() {
-				time.Sleep(time.Second)
-				nodes.full.Store(false)
-			}()
-			if _, err := r.activity(t.Context(), stepnames.ActivityAwaitRoom, r.task, time.Now()); err != nil {
-				t.Fatal(err)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				time.AfterFunc(time.Second, func() { nodes.full.Store(false) })
+				if _, err := r.activity(t.Context(), stepnames.ActivityAwaitRoom, r.task, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			})
 			if w, _ := r.timelineStep("gate_room")["wait_s"].(float64); w < tc.min || w > tc.max {
 				t.Errorf("wait_s = %v; want %v to %v", w, tc.min, tc.max)
 			}
